@@ -460,7 +460,8 @@ with nothing else:
   {"channel": "messages", "members": ["+15550101", "+15550102"], "service": "SMS", "chat": "chat-9", "text": "Landed."}]}
 ```
 
-A connector call is the tool's exact name and its exact input. A browser send on Messenger is the conversation's
+A connector call is the tool's exact name, as the hook of the session that sends the batch names the call (below), and
+its exact input. A browser send on Messenger is the conversation's
 address in its one canonical form (`facebook.com/messages/t/<id>`, `facebook.com/messages/e2ee/t/<id>`,
 `messenger.com/t/<id>` or `messenger.com/e2ee/t/<id>`, with nothing before or after it) and the exact text. A send by
 the local messages sender (`messages_send.py`) is the handle `--to` takes and the text, or for `--members` each
@@ -477,24 +478,40 @@ name holding more than letters, digits and `_ . : -` (its third round: the listi
 separator in one drew a line of the agent's own), a key given twice, a number JSON does not have, a repeated entry and
 a file over 1 MB.
 
+**The tool's name** is the one the hook of the session that sends the batch gives the call, which a tool list does not
+always show (A25, 2026-11-20: Codex's code mode listed a Slack tool of its apps connector as
+`mcp__codex_apps__slack_slack_send_message`, a batch took that spelling and the principal granted it, and Codex's hook
+named the call `mcp__codex_apps__slack__slack_send_message`, so the entry went unspent and the call waited for its own
+code). Claude Code hands its hooks the name it gives the model, a server's own marks kept
+(`mcp__workspace-mcp__send_gmail_message`); Codex's hook writes each mark of a server's or a tool's name other than `_`
+as `_`, a `.` in a tool's name as `__` (`mcp__workspace_mcp__send_gmail_message`), and names each tool of its apps
+connector under its app, `mcp__codex_apps__<app>__<tool>`. `synthesis sends batch` reads which harness runs its session (where the harness
+keeps the session's record, as its prompt hook noted it, else the environment it gave the session's shell) and refuses,
+before any code is issued, a connector entry whose name that hook never gives a call, naming the one it gives, or, where
+a listing joined an app and its tool with one `_`, each one it may be: the right one is the one whose `<app>` is the
+app's own name, as Codex lists its namespace (`mcp__codex_apps__<app>`). A Claude Code session takes no name of Codex's
+apps connector, and outside a Claude Code or Codex session (a Muse session gets no approval) a batch with a connector
+entry is refused, since no hook's names are known there to check it by: run the command in the session that will send
+it. A spend still compares the name exactly, so no spelling spends an entry written with another.
+
 **Asking.** `synthesis sends batch <file>` prints the digest (SHA-256 of the batch's canonical JSON: sorted keys, no
-spaces, UTF-8), the count and each entry's channel and recipient; `--show` also prints every text in full and opens
-nothing, so it needs no code. Every listing quotes each text as JSON and prints as it is a letter, mark, digit,
-punctuation or symbol, a plain space and a line break; every other character (a control, format, separator, private
-or unassigned one, every other space) is written as its code, and so is any character of those kinds that is one of
-the listed fillers, blanks and variation selectors (U+1D159 and U+16FE4 among them, the third round) or whose name says
-it is a blank, filler, joiner, subjoiner, conjoiner or selector (U+13441, U+2D7F, U+1107F, U+11A47 and U+1BC9D among
-them, review round 4, #8). The
+spaces, UTF-8), the count and each entry's channel, recipient and text, and files the request for its code; `--show`
+prints the same listing and files nothing, so it needs no code. Every listing quotes each text as JSON and prints as it
+is a letter, mark, digit, punctuation or symbol, a plain space and a line break; every other character (a control,
+format, separator, private or unassigned one, every other space) is written as its code, and so is any character of
+those kinds that is one of the listed fillers, blanks and variation selectors (U+1D159 and U+16FE4 among them, the
+third round) or whose name says it is a blank, filler, joiner, subjoiner, conjoiner or selector (U+13441, U+2D7F,
+U+1107F, U+11A47 and U+1BC9D among them, review round 4, #8). The
 file's path, the batch's name and its project are shown the same way (the review of 5.24.0), and a connector call's
-input prints one field to a line. The command opens a batch only on the principal's code for exactly that
-digest, typed in the session that runs it, from any terminal: an agent could fake a terminal of the principal's own, so
-there is no such shortcut. It spends the code itself, so a file changed after the hold has another digest and gets
-nothing. The guard holds the command with the code and the whole listing, texts included, so the principal reads in the
-hold exactly what the code grants; a packet built from the same file is a convenience, never the record. The guard
-reads every `synthesis sends` in a command line with the CLI's own parser; one it cannot read as the CLI would (a word
-the shell changes first, or one the CLI refuses) waits for a code of its own, and a file goes only with `sends batch`.
-At the grant the entries are copied into the synthesis state with the digest, the project, the grant's time, the
-session that ran the command and the code the principal typed in it, so editing the file afterwards changes nothing.
+input prints one field to a line. The command only asks (the guard's sandbox): its request is for exactly that
+digest and carries the batch, and it prints the code with the whole listing, texts included, so the principal reads
+exactly what the code grants; a packet built from the same file is a convenience, never the record. The hook opens the
+batch once the record of the session the principal types the code in shows it typed (at that prompt, the session's next
+tool call or the turn's end), so no command runs again, and a file changed after the request changes nothing: the batch
+opens as it was shown. No terminal opens a batch without the code, the principal's own included: an agent could fake
+one, so there is no such shortcut. A file goes only with `sends batch`. At the grant the entries are copied into the
+synthesis state with the digest, the project, the grant's time, the session the principal typed the code in and the
+code, so editing the file afterwards changes nothing.
 
 **What an entry covers.** Exactly that entry, compared after each string's line endings are written as `\n`, and
 nothing else is overlooked: a trailing space, a lookalike letter, another case or one more character is another
@@ -593,7 +610,7 @@ conversation is a page's site and path, its trailing slash and query left off: t
 four forms above are four distinct conversations (every chat facebook.com lists links to `/messages/e2ee/t/<id>/`), and
 a send on one never spends an entry for another. Each entry sends once, decided under the send guard's lock; only within
 12 hours of the principal typing the batch's code (what `synthesis sends status` names as its end); and only from the
-session that ran the granted command, as the guard is told it (a hook's payload). The messages sender names no session
+session the principal typed that code in, as the guard is told it (a hook's payload). The messages sender names no session
 (its third round: a link or runpy kept a `--session` naming another): for each run of the sender a command the guard
 lets through makes, its program resolved as the write rules resolve one (an interpreter's file or module, a script run
 by its path, each through its links), the guard files a one-use ticket for the session its hook names, bound to that
