@@ -12,6 +12,7 @@ back to the code per call.
 import copy
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -2163,3 +2164,163 @@ def test_files_of_several_lines_into_a_named_folder_go_in_a_batch():
                                          "content": f"# Note {n}\nline one\nline two\n", "folder_id": "1sharedFolderId"}} for n in range(2)]
     assert sends.read_batch(str(batch_file(entries)))
 
+
+# --- A25 (2026-11-20): an entry names its tool as the sending session's hook names the call --------------------------
+# The principal's Codex operations seat, 13:39: Codex's code mode listed a Slack tool of its apps connector as
+# mcp__codex_apps__slack_slack_send_message, the batch took that spelling and the principal granted it, and Codex's hook
+# named the call mcp__codex_apps__slack__slack_send_message, so the entry went unspent and the call was rightly held for
+# its own code. The name is now checked as the batch is filed, before any code; a spend still compares it exactly.
+
+LISTED, WIRE = "mcp__codex_apps__slack_slack_send_message", "mcp__codex_apps__slack__slack_send_message"
+NOTES = {"to": "pat@example.com", "subject": "Notes", "body": "<p>Thanks, Tuesday works.</p>", "body_format": "html"}
+CODEX = {"session_id": "S-codex"}
+
+
+@pytest.fixture
+def codex(monkeypatch):
+    """A Codex session on the batch's project whose shell runs the batch command: its record a rollout in Codex's own
+    sessions folder, noted as its prompt hook notes it. `codex(reason)` is the principal typing the hold's code there,
+    and the hook applying it at the session's next event."""
+    rollout = paths.transcript_roots()["codex"] / "2026" / "11" / "20" / "rollout-2026-11-20T13-39-00-0001.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.touch()
+    approvals.remember("S-codex", str(rollout))
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S-codex")
+    board.touch("S-codex", project=PROJECT)
+
+    def approve(reason: str) -> list:
+        code = re.search(r"\bcode ([a-z0-9]{6})\b", reason).group(1)
+        at = (datetime.now(timezone.utc) + timedelta(milliseconds=5)).isoformat()
+        with rollout.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "item_completed", "item": {
+                "type": "UserMessage", "content": [{"type": "text", "text": f"approve {code}"}]}}}) + "\n")
+        approvals.grant_from_prompt(f"approve {code}")
+        return hook.apply_effects({"session_id": "S-codex", "transcript_path": str(rollout)})
+    return approve
+
+
+def left(name="replies-1") -> str:
+    return sends.describe_batch(next(b for b in sends.batches() if b["batch"] == name))
+
+
+def test_the_spelling_codexs_code_mode_lists_is_refused_before_any_code_and_the_hooks_name_is_given(codex):
+    """The report itself: the listed spelling never reaches the principal, and the refusal names the call as the hook
+    will, in the double-underscore form of Codex's apps connector."""
+    file = batch_file([{"tool": LISTED, "input": SAID}])
+    with pytest.raises(ValueError, match=f"entry 1 names {LISTED}") as refused:
+        sends.read_batch(str(file))
+    assert WIRE in str(refused.value) and "Codex" in str(refused.value)
+    for args in (("sends", "batch", str(file)), ("sends", "batch", str(file), "--show")):
+        done = _cli(*args)
+        assert done.returncode == 2 and WIRE in done.stderr and not held(done.stdout + done.stderr), args
+    assert approvals.pending() == [] and sends.batches() == []
+
+
+@pytest.mark.parametrize("written, named", [
+    (LISTED, [WIRE, "mcp__codex_apps__slack_slack__send_message", "mcp__codex_apps__slack_slack_send__message"]),
+    ("mcp__codex_apps__slack.slack_send_message", [WIRE]),  # a tool as Codex's record names it, under its app
+    ("mcp__codex_apps__google_calendar_create_event", ["mcp__codex_apps__google__calendar_create_event",
+                                                       "mcp__codex_apps__google_calendar__create_event",
+                                                       "mcp__codex_apps__google_calendar_create__event"]),
+    ("mcp__workspace-mcp__send_gmail_message", ["mcp__workspace_mcp__send_gmail_message"]),  # A15: each mark but _ as _
+    ("mcp__codex_apps__slack", ["mcp__codex_apps__<app>__<tool>"]),  # an app, and no tool of it
+    ("slack_send_message", ["mcp__<server>__<tool>"]),  # no server at all
+])
+def test_a_codex_entry_is_refused_unless_named_exactly_as_codexs_hook_names_the_call(codex, written, named):
+    with pytest.raises(ValueError, match=f"entry 1 names {re.escape(written)}") as refused:
+        sends.read_batch(str(batch_file([{"tool": written, "input": SAID}])))
+    assert all(name in str(refused.value) for name in named), str(refused.value)
+    assert approvals.pending() == []
+
+
+@pytest.mark.parametrize("harness, written, names", [
+    ("codex", WIRE, [WIRE]),
+    ("codex", "mcp__slack__slack_send_message", ["mcp__slack__slack_send_message"]),
+    ("codex", LISTED, [WIRE, "mcp__codex_apps__slack_slack__send_message", "mcp__codex_apps__slack_slack_send__message"]),
+    ("codex", "mcp__codex_apps__slack.slack_send_message", [WIRE]),
+    ("codex", "mcp__codex-apps__slack__slack_send_message", [WIRE]),
+    ("codex", "mcp__workspace-mcp__send_gmail_message", ["mcp__workspace_mcp__send_gmail_message"]),
+    ("codex", "mcp__a1-b2.c3:d__slack_send_message", ["mcp__a1_b2_c3_d__slack_send_message"]),
+    ("codex", "mcp__codex_apps__slack", []), ("codex", "mcp__codex_apps__", []), ("codex", "slack_send_message", []),
+    ("claude-code", "mcp__workspace-mcp__send_gmail_message", ["mcp__workspace-mcp__send_gmail_message"]),
+    ("claude-code", "mcp__a1-b2.c3:d__slack_send_message", ["mcp__a1-b2.c3:d__slack_send_message"]),
+    ("claude-code", "SendMessage", ["SendMessage"]),
+    ("claude-code", WIRE, []), ("claude-code", LISTED, []),
+])
+def test_the_names_each_harnesss_hook_gives_the_call_an_entry_names(harness, written, names):
+    """Claude Code hands its hooks the name it gives the model, so its session's own list is the hook's; Codex's hook
+    writes each mark of a name but _ as _ and a tool of the apps connector under its app, mcp__codex_apps__<app>__<tool>,
+    which only the app's name (as Codex lists its namespace) tells apart where its listing joined them with one _."""
+    assert sends.hook_names(written, harness) == names
+
+
+def test_an_entry_named_as_codexs_hook_names_the_call_opens_and_is_spent_once(codex):
+    batch = sends.read_batch(str(batch_file([{"tool": WIRE, "input": SAID}])))
+    assert "the batch it approved is open" in codex(sends.batch_request(batch, "replies-1.json"))[0]
+    assert guards.check(WIRE, SAID, CONFIG, session=CODEX) is None
+    assert held(guards.check(WIRE, SAID, CONFIG, session=CODEX))  # once
+    assert today()[-1]["how"] == f"batch:{sends.batch_digest(batch)[:12]}:0" and "0 of 1 entries left" in left()
+
+
+def test_exact_matching_holds_a_call_under_any_other_spelling_and_leaves_its_entry_unspent(codex):
+    """No spelling spends an entry written with another: no table of names that stand for each other, either way."""
+    codex(sends.batch_request(sends.read_batch(str(batch_file([{"tool": WIRE, "input": SAID}]))), "replies-1.json"))
+    assert held(guards.check(LISTED, SAID, CONFIG, session=CODEX)) and "1 of 1 entries left" in left()
+    assert guards.check(WIRE, SAID, CONFIG, session=CODEX) is None
+    sends.close_mark()
+    # The report's own case: a batch of the listed spelling, opened by other means than the command (a release before
+    # this check). The hook's call is held for its own code and the entry stays unspent.
+    unchecked = {"batch": "replies-2", "project": PROJECT, "entries": [{"tool": LISTED, "input": {**SAID, "channel_id": "D0124"}}]}
+    codex(sends.batch_request(unchecked, "unchecked.json"))
+    assert held(guards.check(WIRE, {**SAID, "channel_id": "D0124"}, CONFIG, session=CODEX))
+    assert "1 of 1 entries left" in left("replies-2")
+    for one, other in ((WIRE, LISTED), ("mcp__workspace-mcp__send_gmail_message", "mcp__workspace_mcp__send_gmail_message")):
+        assert not sends.call_entry({"tool": one, "input": SAID}, other, SAID)
+        assert not sends.call_entry({"tool": other, "input": SAID}, one, SAID)
+        assert sends.call_entry({"tool": one, "input": SAID}, one, SAID)
+
+
+def test_a_claude_code_entry_is_named_as_its_session_is_given_and_never_as_codexs_apps_connector():
+    """The principal's session here is Claude Code's (the `principal` fixture's record): its server names keep their own
+    marks, and Codex's apps connector is no server of its own."""
+    assert sends.read_batch(str(batch_file([{"tool": MAIL, "input": NOTES}])))
+    file = batch_file([{"tool": WIRE, "input": SAID}], name="replies-2")
+    with pytest.raises(ValueError, match=f"entry 1 names {WIRE}, a name Claude Code's hook never gives"):
+        sends.read_batch(str(file))
+    done = _cli("sends", "batch", str(file))
+    assert done.returncode == 2 and "Claude Code" in done.stderr and approvals.pending() == []
+
+
+def test_a_connector_entry_is_refused_outside_a_claude_code_or_codex_session(monkeypatch):
+    """With no session, or a Muse one (where no code is ever granted), no hook's names are known to check an entry by:
+    the batch is filed from the session that will send it, as the procedure says. A batch that names no tool files."""
+    monkeypatch.delenv("SYNTHESIS_SESSION")
+    for muse in (False, True):
+        if muse:
+            monkeypatch.setenv("MUSE_SESSION_ID", "S-muse")
+        with pytest.raises(ValueError, match="entry 1 names a connector's tool.*no Claude Code or Codex session"):
+            sends.read_batch(str(batch_file([CALL])))
+        assert sends.read_batch(str(batch_file([CHAT, TEXT, GROUP])))
+    assert approvals.pending() == []
+
+
+def test_the_sessions_own_record_names_its_harness_before_the_shells_environment(codex, monkeypatch):
+    """A Codex shell started from Claude Code keeps CLAUDECODE, and a Claude Code shell started from Codex keeps
+    CODEX_THREAD_ID: where the harness keeps the session's record decides."""
+    monkeypatch.setenv("CLAUDECODE", "1")
+    with pytest.raises(ValueError, match="Codex's hook"):
+        sends.read_batch(str(batch_file([{"tool": LISTED, "input": SAID}])))
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S-principal")
+    monkeypatch.delenv("CLAUDECODE")
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-1")
+    assert sends.read_batch(str(batch_file([{"tool": MAIL, "input": NOTES}])))
+
+
+def test_the_reference_says_an_entry_names_its_tool_as_the_sending_sessions_hook_names_the_call():
+    folder = ROOT / "skills" / "synthesis-message-guard" / "references"
+    text = (folder / "config.md").read_text(encoding="utf-8")
+    batches = text[text.index("## Batches"):text.index("## Computer use and the browser")]
+    assert LISTED in batches and WIRE in batches and "mcp__workspace_mcp__" in batches and "mcp__workspace-mcp__" in batches
+    assert "spends an entry written with another" in batches, batches[:300]
+    step = next(line for line in (folder / "procedure.md").read_text(encoding="utf-8").splitlines() if "A reviewed batch" in line)
+    assert "named as that session's hook names the call" in step
