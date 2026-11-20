@@ -388,6 +388,7 @@ def test_a_shell_ends_a_window_early_and_never_extends_one(sealed):
 def test_a_batch_opens_on_the_principals_code_by_the_hook(principal, sealed, tmp_path):
     from synthesis import board
     board.touch("S-principal", project="inbox")
+    principal.transcript.touch()  # the harness keeps the session's record from its start, which names the batch's harness (A25)
     file = tmp_path / "replies.json"
     entry = {"tool": "mcp__slack__slack_send_message", "input": {"channel_id": "D0123", "message": "Tuesday works."}}
     file.write_text(json.dumps({"batch": "replies", "project": "inbox", "entries": [entry]}), encoding="utf-8")

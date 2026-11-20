@@ -2249,8 +2249,9 @@ def test_a_codex_entry_is_refused_unless_named_exactly_as_codexs_hook_names_the_
 ])
 def test_the_names_each_harnesss_hook_gives_the_call_an_entry_names(harness, written, names):
     """Claude Code hands its hooks the name it gives the model, so its session's own list is the hook's; Codex's hook
-    writes each mark of a name but _ as _ and a tool of the apps connector under its app, mcp__codex_apps__<app>__<tool>,
-    which only the app's name (as Codex lists its namespace) tells apart where its listing joined them with one _."""
+    writes each mark of a name but _ as _ (a tool's . as __) and names a tool of the apps connector under its app,
+    mcp__codex_apps__<app>__<tool>, which only the app's name (as Codex lists its namespace) tells apart where its listing
+    joined them with one _."""
     assert sends.hook_names(written, harness) == names
 
 

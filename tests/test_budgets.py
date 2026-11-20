@@ -2998,8 +2998,19 @@ ROOT = Path(__file__).resolve().parents[1]
 # links_of 11 (the ways into the call left out), the closing guard 11 (a refusal is exit 2 and one line, never a
 # traceback), is_hold 7, mine 7, plain 6, slug 5, stop 4, norm 4 and the bytecode line 2, each with the blank lines
 # after it.
-CORE_BUDGET = 26419
-PLUGIN_BUDGET = 53652
+# Then each 51 more, all in synthesis/sends.py, for BACKLOG A25 (the principal's Codex operations seat, 2026-11-20 13:39:
+# Codex's code mode listed a Slack tool of its apps connector as mcp__codex_apps__slack_slack_send_message, the batch took
+# that spelling and the principal granted it, and Codex's hook named the call mcp__codex_apps__slack__slack_send_message,
+# so the entry went unspent): a connector entry named otherwise than the sending session's hook names the call is refused
+# before any code, with the name or names that hook gives. read_batch 1 more (the sending harness, read once when an entry
+# names a tool; the name's check before the words', in the problem's own line); the section's comment 5, APPS 1 and
+# HOOKS 1, with their 2 blank lines; sending_harness 6 (its line, docstring 2, the import, the session's record, the
+# harness that record or else the environment names); hook_names 14 (its line, docstring 4, Claude Code's names and none
+# for another harness 2, the import, the name split at its server, Codex's name for it, the one name 2, the apps
+# connector's rest and each name it may be 2); _unseen 15 (its line, docstring 2, the names and the hook's harness 1, no
+# Claude Code or Codex session 3, what the refusal says 7, the answer 1); each function with its 2 blank lines.
+CORE_BUDGET = 26470
+PLUGIN_BUDGET = 53703
 
 
 def _lines(files):
