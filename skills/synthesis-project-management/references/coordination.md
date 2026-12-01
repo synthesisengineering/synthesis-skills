@@ -279,9 +279,10 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   harness)`, from the live claims, else the claims log), and each owner hears it on the board at its next prompt,
   once an hour at most. Nothing of it is stashed, discarded, reset over or committed by another session; its owner
   publishes it with its own handoff, or keeps it in a worktree of its own.
-- **Resume reads by content.** `synthesis resume` counts a commit whose copy was published from a clean checkout as
-  neither behind nor unpushed, and names `synthesis worktree land <repo>` as the step for a checkout behind its
-  upstream.
+- **Every reader counts by content.** `synthesis resume`, the doctor's unsaved records, the strand scan and
+  `synthesis review` count a commit whose copy was published from a clean checkout as neither behind nor unpushed
+  (the strand scan reports it as `published`), and name `synthesis worktree land <repo>` as the step for a checkout
+  that holds such commits and is behind its upstream.
 
 ## Priority, stale claims and takeover
 
