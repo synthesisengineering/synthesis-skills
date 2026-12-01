@@ -2325,3 +2325,24 @@ def test_the_reference_says_an_entry_names_its_tool_as_the_sending_sessions_hook
     assert "spends an entry written with another" in batches, batches[:300]
     step = next(line for line in (folder / "procedure.md").read_text(encoding="utf-8").splitlines() if "A reviewed batch" in line)
     assert "named as that session's hook names the call" in step
+
+
+def test_codexs_hook_spends_a_slack_entry_on_its_exact_recipient_and_arguments_alone(codex, write_config, capsys):
+    """The regression the report of 2026-11-24 (A25) asks for: the entry, named as Codex's hook names the Slack call, is
+    spent by that hook on the call it holds and on no other. Another recipient, other words, an argument added and one
+    left out are each held for a code of their own and leave the entry unspent; the exact call goes once."""
+    write_config(CONFIG)
+    batch = sends.read_batch(str(batch_file([{"tool": WIRE, "input": SAID}])))
+    assert "the batch it approved is open" in codex(sends.batch_request(batch, "replies-1.json"))[0]
+    rollout = approvals.transcript(CODEX)
+
+    def judged(given: dict) -> str:  # as Codex runs the hook: its payload names the session's rollout and the call
+        hook.pre_tool_use({**CODEX, "transcript_path": rollout, "cwd": str(FOLDER), "tool_name": WIRE, "tool_input": given})
+        return capsys.readouterr().out
+    for other in ({**SAID, "channel_id": "D0999"}, {**SAID, "message": REPLY + " See you then."},
+                  {**SAID, "thread_ts": "1764000000.000100"}, {"channel_id": SAID["channel_id"]}):
+        said = judged(other)
+        assert '"permissionDecision": "deny"' in said and "1 of 1 entries left" in left(), other
+    assert judged(SAID) == "" and "0 of 1 entries left" in left()
+    assert today()[-1]["how"] == f"batch:{sends.batch_digest(batch)[:12]}:0" and today()[-1]["tool"] == WIRE
+    assert held(json.loads(judged(SAID))["hookSpecificOutput"]["permissionDecisionReason"])  # once
