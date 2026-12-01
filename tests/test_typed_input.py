@@ -86,8 +86,11 @@ def codex(tmp_path, monkeypatch):
         """The principal types approve <code> in the Codex session; the prompt hook grants it."""
         code = re.search(r"\bcode ([a-z0-9]{6})\b", reason).group(1)
         time.sleep(0.01)
-        add({"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": [
-            {"type": "text", "text": f"approve {code}"}]}}})
+        turn = f"01a00000-0000-7000-8000-{code:0>12}"  # a turn the principal began in the app, as Codex records it (A39)
+        add({"type": "event_msg", "payload": {"type": "task_started", "turn_id": turn, "turn_attribution": {
+            "turn_id": turn, "turn_trigger": "composer", "parent_turn_id": None, "initiating_agent_path": None, "root_turn_id": turn}}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": turn, "item": {"type": "UserMessage", "content": [
+                {"type": "text", "text": f"approve {code}"}]}}})
         return approvals.grant_from_prompt(f"approve {code}", str(rollout))
 
     session = {"session_id": "019a-codex-thread", "transcript_path": str(rollout), "tool_use_id": "call_current"}

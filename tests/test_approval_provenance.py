@@ -62,6 +62,15 @@ def codex_user(text, when):
         "type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": text}]}}}
 
 
+def codex_turn(text, when, trigger="composer", turn="01a00000-0000-7000-8000-00000000a39a"):
+    """A message in a Codex turn, after the start Codex records for the turn, which names what began it (A39)."""
+    begun = {"timestamp": _iso(when), "type": "event_msg", "payload": {"type": "task_started", "turn_id": turn, "turn_attribution": {
+        "turn_id": turn, "turn_trigger": trigger, "parent_turn_id": None, "initiating_agent_path": None, "root_turn_id": turn}}}
+    said = codex_user(text, when)
+    said["payload"]["turn_id"] = turn
+    return [begun, said]
+
+
 def muse_intent(text, when, source=SID):
     return {"id": "e0", "recorded_at": int(when * 1e6), "record_type": "event", "payload_type": "runtime.user_intent.accepted",
             "payload": {"source_session_id": source, "surface": "main", "semantic_kind": {"kind": "chat"},
@@ -78,9 +87,7 @@ TYPED = {
     "claude prompt typed while the agent worked": lambda t, w: {
         "type": "attachment", "timestamp": _iso(w), "attachment": {
             "type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"}, "prompt": t}},
-    "codex user message": codex_user,
-    "codex user message, older format": lambda t, w: {
-        "timestamp": _iso(w), "type": "event_msg", "payload": {"type": "user_message", "message": t}},
+    "codex user message in a turn the principal began": codex_turn,
     "muse chat intent": muse_intent,
 }
 
@@ -111,6 +118,10 @@ NOT_TYPED = {
         "type": "item_completed", "item": {"type": "HookPrompt", "fragments": [{"text": t}]}}},
     "codex stop-hook prompt as a user message": lambda t, w: {"timestamp": _iso(w), "type": "response_item", "payload": {
         "type": "message", "role": "user", "content": [{"type": "input_text", "text": f"<hook_prompt>{t}</hook_prompt>"}]}},
+    "codex user message in a turn a queued message began": lambda t, w: codex_turn(t, w, "queue"),  # A39: `codex queue` too
+    "codex user message naming no turn": codex_user,
+    "codex user message, older format, naming no turn": lambda t, w: {
+        "timestamp": _iso(w), "type": "event_msg", "payload": {"type": "user_message", "message": t}},
     "muse hook context": lambda t, w: {"recorded_at": int(w * 1e6), "payload_type": "runtime.session", "payload": {
         "kind": "run", "event": {"kind": "context_block_updated", "role": "developer", "source": "runtime_hook", "text": t}}},
     "muse intent from another session": lambda t, w: muse_intent(t, w, source="0a1b2c3d-0000-4000-8000-0000000fffff"),
@@ -122,7 +133,8 @@ def _grant_with(tmp_path, record_fn, typed_before_request=False):
     code = _code(reason)
     when = time.time() + (-60 if typed_before_request else 0.01)
     transcript = tmp_path / "transcript.jsonl"
-    transcript.write_text(json.dumps(record_fn(f"approve {code}", when)) + "\n", encoding="utf-8")
+    lines = record_fn(f"approve {code}", when)
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in (lines if isinstance(lines, list) else [lines])), encoding="utf-8")
     assert approvals.grant_from_prompt(f"approve {code}")  # the prompt hook ran, by whoever's hand
     return {"session_id": SID, "transcript_path": str(transcript)}
 

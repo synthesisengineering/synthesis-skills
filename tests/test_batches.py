@@ -2190,9 +2190,12 @@ def codex(monkeypatch):
 
     def approve(reason: str) -> list:
         code = re.search(r"\bcode ([a-z0-9]{6})\b", reason).group(1)
-        at = (datetime.now(timezone.utc) + timedelta(milliseconds=5)).isoformat()
-        with rollout.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "item_completed", "item": {
+        at, turn = (datetime.now(timezone.utc) + timedelta(milliseconds=5)).isoformat(), f"01a00000-0000-7000-8000-{code:0>12}"
+        with rollout.open("a", encoding="utf-8") as handle:  # a turn the principal began in the app, as Codex records it (A39)
+            handle.write(json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "task_started", "turn_id": turn,
+                                     "turn_attribution": {"turn_id": turn, "turn_trigger": "composer", "parent_turn_id": None,
+                                                          "initiating_agent_path": None, "root_turn_id": turn}}}) + "\n")
+            handle.write(json.dumps({"timestamp": at, "type": "event_msg", "payload": {"type": "item_completed", "turn_id": turn, "item": {
                 "type": "UserMessage", "content": [{"type": "text", "text": f"approve {code}"}]}}}) + "\n")
         approvals.grant_from_prompt(f"approve {code}")
         return hook.apply_effects({"session_id": "S-codex", "transcript_path": str(rollout)})
