@@ -92,7 +92,7 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 | `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `MUSE_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). |
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
-| `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line. |
+| `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
 | `tool_name`, `tool_input` | PreToolUse | The call to check. A shell command is read from `tool_input.command` or `tool_input.cmd`, as a string or an argv list; `tool_input.workdir` is the fallback directory. A Codex code-mode script (`exec`) is passed on purpose: see [Codex code mode](#codex-code-mode). |
 | `tool_use_id` | PreToolUse | The call's own id: for a script sent under `command`, whether Codex's record shows this very call as its code-mode tool ([Codex code mode](#codex-code-mode)). |
 | `last_assistant_message` | Stop | The reply to check. |
@@ -245,7 +245,14 @@ spent.
 | Muse | `transcript_path`, else the session log found by its id under `$XDG_DATA_HOME/muse/sessions/` | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
-`<task-notification>`, `<bash-stdout>`, pasted content) does not count. A script run
+`<task-notification>`, `<bash-stdout>`, pasted content) does not count. Nor does a code the
+person only names (R10, 2026-11-27: a question that named a displayed code granted its send): a
+list counts on a line that is a plain approval, with nothing before its first `approve` in that
+sentence but yes, ok, please and the like, a list's mark or markup, no quotation open around it
+and no quoted line, and no question mark or word that makes it conditional, changes it or puts it
+off (if, unless, once, when, after, before, until, but, except, wait, hold, later, first, should
+and their like) anywhere in its paragraph, or, on a list's item, in the item or the lines before
+the list. The prompt hook and the record's check read a prompt by this one rule. A script run
 from a harness's shell (the iMessage sender) has no hook payload, so it finds the
 session's transcript by the session id its shell carries, at the path the prompt hook
 recorded. That path counts only inside the folders each harness keeps its records in as
