@@ -1,0 +1,353 @@
+"""The forward inventory: every occurrence on the principal's chosen calendars, known by its provider id.
+
+R13, requirement 1 (2026-11-30, the principal's request through the operations seat): at invitation, amendment,
+day-start, day-close and weekly review, reconcile the chosen calendars, their time zones and each occurrence's
+organizer, attendees, response, agenda, files, location and conflicts; link moved, recurring and duplicate-looking
+events by provider occurrence id; tell a person, a reserved room and a private busy mirror apart; treat an unanswered
+invitation as conditional; record declines and cancellations. Requirement 11 gives occurrence identity and change
+detection to this skill. `occurrences.py` keeps the inventory as an append-only journal in the workspace's own
+records and writes nothing else. These tests hold it to the acceptance rows that are this skill's: two same-day
+meetings that share a title, a reschedule that needs other people's consent, and a vendor's phone room the host says
+nobody uses. Every person, meeting and place here is invented. Committed before the script.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+OCCURRENCES = SCRIPTS / "occurrences.py"
+TRAVEL = SCRIPTS / "travel_check.py"
+SKILL = SCRIPTS.parent
+PREFS = {"timezone": "America/New_York", "principal_addresses": ["pat@example.com", "pat@example.org"],
+         "working_hours": {"start": "09:00", "end": "17:00"},
+         "calendar_guardian": {"holds": {"title": "Hold"}, "personal_markers": ["#reserved"]},
+         "travel_policy": {"home": {"label": "Home", "address": "10 River St, Springfield"}, "places": [], "car": False,
+                           "local_minutes": 15, "arrive_early_minutes": 15, "latest_return": "23:30", "block_title": "Travel",
+                           "online": ["zoom", "google meet", "phone", "online", "virtual"]}}
+WORK = {"id": "pat@example.com", "read": True, "timeZone": "America/New_York"}
+HOME = {"id": "pat@example.org", "read": True, "timeZone": "America/New_York"}
+
+
+def at(day: str, hhmm: str, offset: str = "-05:00", zone: str = "America/New_York") -> dict:
+    return {"dateTime": f"{day}T{hhmm}:00{offset}", "timeZone": zone}
+
+
+def me(answer: str = "accepted", email: str = "pat@example.com", **more) -> dict:
+    return {"email": email, "displayName": "Pat Example", "self": True, "responseStatus": answer, **more}
+
+
+def person(name: str, answer: str = "accepted", domain: str = "example.com", **more) -> dict:
+    return {"email": f"{name.split()[0].lower()}@{domain}", "displayName": name, "responseStatus": answer, **more}
+
+
+def room(name: str, answer: str = "accepted") -> dict:
+    slug = "-".join(name.lower().split())
+    return {"email": f"c_{slug}@resource.calendar.google.com", "displayName": name, "responseStatus": answer, "resource": True}
+
+
+def event(ident: str, title: str, day: str, start: str, end: str, *people: dict, calendar: str = "pat@example.com",
+          organizer=None, **more) -> dict:
+    found = {"id": ident, "summary": title, "start": at(day, start), "end": at(day, end), "attendees": list(people),
+             "calendar": calendar, "status": "confirmed", "iCalUID": f"{ident}@example.com",
+             "organizer": organizer or {"email": "pat@example.com", "self": True}}
+    found.update(more)
+    return found
+
+
+def calendar_read(*events: dict, calendars=None, window=("2026-12-01", "2027-01-31")) -> dict:
+    return {"window": {"from": window[0], "through": window[1]}, "calendars": calendars or [WORK], "events": list(events)}
+
+
+class Desk:
+    """One workspace's readiness folder and the principal's preferences, in a home of the test's own."""
+
+    def __init__(self, tmp_path: Path, prefs=PREFS):
+        self.tmp, self.store = tmp_path, tmp_path / "knowledge" / "meeting-readiness"
+        self.config = tmp_path / "preferences.json"
+        self.config.write_text(json.dumps(prefs), encoding="utf-8")
+        self.reads = 0
+
+    def save(self, read: dict) -> Path:
+        self.reads += 1
+        path = self.tmp / f"read-{self.reads}.json"
+        path.write_text(json.dumps(read), encoding="utf-8")
+        return path
+
+    def run(self, script: Path, *args, env=None) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True,
+                              env={**os.environ, "HOME": str(self.tmp / "home"), "TZ": "America/New_York", **(env or {})})
+
+    def occ(self, command: str, *args, by: str = "seat-claude", config: bool = True) -> subprocess.CompletedProcess:
+        return self.run(OCCURRENCES, command, "--store", self.store, *(["--config", self.config] if config else []),
+                        "--by", by, *args)
+
+    def json(self, command: str, *args, code=(0,), **kwargs) -> dict:
+        done = self.occ(command, *args, "--json", **kwargs)
+        assert done.returncode in code and done.stdout.strip().startswith(("{", "[")), (done.returncode, done.stdout, done.stderr)
+        return json.loads(done.stdout)
+
+    def reconcile(self, read: dict, now: str, trigger: str = "day-start", **kwargs) -> dict:
+        return self.json("reconcile", "--read", self.save(read), "--trigger", trigger, "--now", now, **kwargs)
+
+    def show(self, now: str, *args) -> dict:
+        return self.json("show", "--now", now, "--from", "2026-12-01", "--through", "2027-01-31", *args)
+
+    def lines(self, journal: str) -> int:
+        return sum(len(f.read_text(encoding="utf-8").splitlines()) for f in (self.store / journal).glob("*.jsonl"))
+
+
+def occurrence(found: dict, key: str) -> dict:
+    return next(o for o in found["occurrences"] if o["key"] == key)
+
+
+# ---- two same-day meetings share a title, and a reschedule crosses a consent boundary ------------------------------
+
+AM = event("dr-am", "Design review", "2026-12-08", "10:00", "11:00", me(), person("Sam Taylor"), person("Jordan Rivers"),
+           organizer={"email": "sam@example.com", "displayName": "Sam Taylor"})
+PM = event("dr-pm", "Design review", "2026-12-08", "15:00", "16:00", me(), person("Jordan Rivers"),
+           person("Casey Morgan", domain="client.example"))
+BUDGET = event("bs-1", "Budget sync", "2026-12-09", "15:00", "15:30", me(), person("Riley Chen"))
+
+
+def test_two_same_day_meetings_that_share_a_title_stay_two_and_a_reschedule_moves_one_and_is_complete_only_on_consent(tmp_path):
+    """The acceptance row: changes target one occurrence; the organizer, audience and expected effect are verified;
+    no change or contact is labeled complete without confirmation."""
+    desk = Desk(tmp_path)
+    first = desk.reconcile(calendar_read(AM, PM, BUDGET), "2026-12-07T07:30")
+    assert sorted((c["key"], c["change"]) for c in first["changes"]) == [
+        ("pat@example.com|bs-1", "new"), ("pat@example.com|dr-am", "new"), ("pat@example.com|dr-pm", "new")]
+
+    by_title = desk.occ("change", "--title", "Design review", "--day", "2026-12-08", "--start", "2026-12-09T15:00",
+                        "--end", "2026-12-09T16:00", "--now", "2026-12-07T08:00")
+    assert by_title.returncode == 2 and by_title.stdout == ""           # a title is no identity: nothing is requested
+    assert "pat@example.com|dr-am" in by_title.stderr and "pat@example.com|dr-pm" in by_title.stderr
+
+    request = desk.json("change", "--key", "pat@example.com|dr-pm", "--start", "2026-12-09T15:00", "--end", "2026-12-09T16:00",
+                        "--why", "the client asked for Wednesday", "--now", "2026-12-07T08:00")
+    assert request["id"].startswith("ch-") and request["state"] == "requested" and request["key"] == "pat@example.com|dr-pm"
+    assert (request["from"]["start"], request["to"]["start"]) == ("2026-12-08T15:00:00-05:00", "2026-12-09T15:00:00-05:00")
+    assert request["principal_organizes"] is True and "the principal's write" in request["action"]
+    assert [(c["email"], c["state"]) for c in request["consent"]] == [("casey@client.example", "awaiting"),
+                                                                      ("jordan@example.com", "awaiting")]
+    assert [p["email"] for p in request["audience"]["people"] if p["outside"]] == ["casey@client.example"]
+    assert request["effect"]["conflicts"] == ["pat@example.com|bs-1"] and request["effect"]["scope"] == "this occurrence"
+    assert request["untouched"] == ["pat@example.com|dr-am"]           # the other Design review that day, named
+    lines = desk.lines("occurrences")
+    again = desk.json("change", "--key", "pat@example.com|dr-pm", "--start", "2026-12-09T15:00", "--end", "2026-12-09T16:00",
+                      "--why", "the client asked for Wednesday", "--now", "2026-12-07T08:05")
+    assert again["id"] == request["id"] and desk.lines("occurrences") == lines  # the same request again records nothing
+
+    moved = {**PM, "start": at("2026-12-09", "15:00"), "end": at("2026-12-09", "16:00"),
+             "attendees": [me(), person("Jordan Rivers"), person("Casey Morgan", "needsAction", domain="client.example")]}
+    second = desk.reconcile(calendar_read(AM, moved, BUDGET), "2026-12-07T12:00", trigger="sweep")
+    assert [(c["key"], c["change"]) for c in second["changes"]] == [("pat@example.com|dr-pm", "moved")]
+    state = next(r for r in second["requests"] if r["id"] == request["id"])
+    assert state["state"] == "applied" and state["verified"] == {"time": True, "audience": True}
+    assert {c["email"]: c["state"] for c in state["consent"]} == {"casey@client.example": "awaiting",
+                                                                  "jordan@example.com": "carried over"}
+    text = desk.occ("show", "--now", "2026-12-07T12:01", "--from", "2026-12-07", "--through", "2026-12-10").stdout
+    assert request["id"] in text and not any(word in text.lower() for word in ("confirmed", "complete", " done"))
+
+    accepted = {**moved, "attendees": [me(), person("Jordan Rivers"), person("Casey Morgan", domain="client.example")]}
+    third = desk.reconcile(calendar_read(AM, accepted, BUDGET), "2026-12-08T07:30")
+    state = next(r for r in third["requests"] if r["id"] == request["id"])
+    assert state["state"] == "applied"                                  # Jordan's acceptance came over from before the move
+    assert {c["email"]: c["state"] for c in state["consent"]} == {"casey@client.example": "confirmed",
+                                                                  "jordan@example.com": "carried over"}
+    confirmed = desk.json("confirm", "--change", request["id"], "--who", "jordan@example.com", "--now", "2026-12-08T08:00",
+                          "--evidence", "Jordan's reply, 2026-12-07 13:10: 'Wednesday at 3 works'")
+    assert confirmed["state"] == "confirmed" and all(c["state"] == "confirmed" for c in confirmed["consent"])
+
+    found = desk.show("2026-12-08T08:01")
+    assert occurrence(found, "pat@example.com|dr-am")["start"] == "2026-12-08T10:00:00-05:00"  # never touched
+    assert occurrence(found, "pat@example.com|dr-am")["changed_at"] == "2026-12-07T07:30:00-05:00"
+    theirs = desk.json("change", "--key", "pat@example.com|dr-am", "--start", "2026-12-08T11:00", "--end", "2026-12-08T12:00",
+                       "--now", "2026-12-08T08:10")
+    assert theirs["principal_organizes"] is False and "Sam Taylor" in theirs["action"]  # Sam's to make; the principal proposes
+    assert "sam@example.com" in [c["email"] for c in theirs["consent"]]
+
+
+# ---- a vendor's phone room on the calendar while the host says remote ----------------------------------------------
+
+RAW = "Northwind HQ, Phone Room 3B\n200 Example Street, Springfield"
+VENDOR = event("vo-1", "Vendor onboarding", "2026-12-10", "11:00", "12:00", me(), person("Dana Fox", domain="northwind.example"),
+               organizer={"email": "dana@northwind.example", "displayName": "Dana Fox"}, location=RAW,
+               description="Agenda\n- Account setup\n- Data import\n\nDial in: +1 555 0100")
+LUNCH = event("pl-1", "Partner lunch", "2026-12-10", "13:00", "14:00", me(), person("Riley Chen"),
+              location="Harbor Grill, 45 Pier Road, Springfield")
+
+
+def test_a_vendor_phone_room_keeps_its_raw_location_and_travel_follows_the_hosts_word_that_the_principal_attends_remotely(tmp_path):
+    desk = Desk(tmp_path)
+    read = calendar_read(VENDOR, LUNCH)
+    desk.reconcile(read, "2026-12-09T07:30")
+    events = desk.save(read)
+    before = desk.run(TRAVEL, "--events", events, "--config", desk.config, "--today", "2026-12-09", "--json")
+    assert before.returncode == 1 and json.loads(before.stdout)["in_person"] == 2  # the room's address reads as a trip
+
+    source = "email from Dana Fox, 2026-12-01 10:02: 'we will all join remotely; the phone room is our own team's'"
+    said = desk.json("attend", "--key", "pat@example.com|vo-1", "--mode", "remote", "--source", source,
+                     "--said-by", "Dana Fox, the host", "--now", "2026-12-09T07:40")
+    assert said["mode"] == "remote" and said["source"] == source
+    found = occurrence(desk.show("2026-12-09T07:41"), "pat@example.com|vo-1")
+    assert found["location"] == RAW                                    # the calendar's words, byte for byte
+    assert found["evidence"] == {"mode": "remote", "source": source, "said_by": "Dana Fox, the host"}
+    assert found["travel"].startswith("none: the principal attends remotely") and "Dana Fox, the host" in found["travel"]
+    assert found["attended"] is None                                   # the calendar and the host's word prove no attendance
+
+    after = desk.run(TRAVEL, "--events", events, "--config", desk.config, "--today", "2026-12-09", "--inventory", desk.store, "--json")
+    report = json.loads(after.stdout)
+    assert after.returncode == 1 and report["in_person"] == 1          # the lunch the principal goes to still needs its trip
+    assert [e["summary"] for e in report["events"]] == ["Partner lunch"]
+    remote = report["not_in_person"]
+    assert [(r["summary"], r["start"]) for r in remote] == [("Vendor onboarding", "2026-12-10T11:00:00-05:00")]
+    assert "remote" in remote[0]["why"] and source in remote[0]["why"]
+    rows = [json.loads(row) for f in (desk.store / "occurrences").glob("*.jsonl") for row in f.read_text(encoding="utf-8").splitlines()]
+    assert [r["record"]["location"] for r in rows if r.get("kind") == "occurrence" and r["key"] == "pat@example.com|vo-1"] == [RAW]
+
+
+# ---- a person, a reserved room and a private busy mirror ------------------------------------------------------------
+
+def test_a_person_a_reserved_room_and_a_private_busy_mirror_are_told_apart(tmp_path):
+    desk = Desk(tmp_path)
+    planning = event("pl-9", "Planning", "2026-12-07", "13:00", "14:00", me(), person("Jordan Rivers"), room("Conference Room 4A"))
+    mirror = event("busy-1", "Busy", "2026-12-07", "13:00", "14:00", calendar="pat@example.org", visibility="private",
+                   organizer={"email": "pat@example.org", "self": True})
+    stray = event("busy-2", "Busy", "2026-12-07", "16:00", "17:00", calendar="pat@example.org", visibility="private",
+                  organizer={"email": "pat@example.org", "self": True})
+    london = event("ld-1", "London check-in", "2026-12-07", "15:00", "15:30", me(), person("Morgan Lee", domain="example.co.uk"),
+                   start=at("2026-12-07", "20:00", "+00:00", "Europe/London"), end=at("2026-12-07", "20:30", "+00:00", "Europe/London"))
+    found = desk.reconcile(calendar_read(planning, mirror, stray, london, calendars=[WORK, HOME]), "2026-12-07T07:30")
+    assert found["mirrors"] == [{"key": "pat@example.org|busy-1", "of": "pat@example.com|pl-9"},
+                                {"key": "pat@example.org|busy-2", "of": None}]
+    shown = desk.show("2026-12-07T07:31")
+    plan = occurrence(shown, "pat@example.com|pl-9")
+    assert [p["email"] for p in plan["people"]] == ["jordan@example.com"]
+    assert plan["rooms"] == [{"email": "c_conference-room-4a@resource.calendar.google.com", "name": "Conference Room 4A",
+                              "response": "accepted"}]
+    assert plan["attendance"] == "planned" and plan["conflicts"] == []   # its own mirror is no collision
+    assert (occurrence(shown, "pat@example.org|busy-1")["attendance"], occurrence(shown, "pat@example.org|busy-1")["mirror_of"]) == (
+        "mirror", "pat@example.com|pl-9")
+    loose = occurrence(shown, "pat@example.org|busy-2")
+    assert loose["attendance"] == "mirror" and loose["mirror_of"] is None and "no calendar read" in loose["why"]
+    abroad = occurrence(shown, "pat@example.com|ld-1")
+    assert (abroad["start"], abroad["zone"]) == ("2026-12-07T15:00:00-05:00", "Europe/London")
+    assert [(c["account"], c["zone"]) for c in shown["calendars"]] == [("pat@example.com", "America/New_York"),
+                                                                       ("pat@example.org", "America/New_York")]
+
+
+# ---- links by provider id, never by title ----------------------------------------------------------------------------
+
+def test_a_moved_recurring_instance_and_one_meeting_on_two_calendars_link_by_provider_id_and_never_by_title(tmp_path):
+    desk = Desk(tmp_path)
+    series = {"recurringEventId": "ts", "iCalUID": "ts@example.com", "originalStartTime": at("2026-12-08", "10:00")}
+    work = event("ts_20261208T150000Z", "Team sync", "2026-12-08", "10:00", "10:30", me(), person("Jordan Rivers"), **series)
+    home = {**work, "calendar": "pat@example.org", "attendees": [me(email="pat@example.org"), person("Jordan Rivers")]}
+    lookalike = event("zz-9", "Team sync", "2026-12-08", "10:00", "10:30", me(), person("Sam Taylor"))
+    desk.reconcile(calendar_read(work, home, lookalike, calendars=[WORK, HOME]), "2026-12-07T07:30")
+    shown = desk.show("2026-12-07T07:31")
+    first = occurrence(shown, "pat@example.com|ts_20261208T150000Z")
+    assert first["series"] == "ts" and first["primary"] == first["key"]
+    assert first["copies"] == ["pat@example.org|ts_20261208T150000Z"] and first["conflicts"] == ["pat@example.com|zz-9"]
+    assert occurrence(shown, "pat@example.org|ts_20261208T150000Z")["primary"] == first["key"]
+    assert occurrence(shown, "pat@example.com|zz-9")["looks_like"] == ["pat@example.com|ts_20261208T150000Z"]
+
+    later = {"start": at("2026-12-08", "11:00"), "end": at("2026-12-08", "11:30")}
+    moved = desk.reconcile(calendar_read({**work, **later}, {**home, **later}, lookalike, calendars=[WORK, HOME]), "2026-12-07T12:00")
+    assert sorted((c["key"], c["change"]) for c in moved["changes"]) == [
+        ("pat@example.com|ts_20261208T150000Z", "moved"), ("pat@example.org|ts_20261208T150000Z", "moved")]
+    assert all("from 2026-12-08T10:00" in " ".join(c["what"]) for c in moved["changes"])
+    assert occurrence(desk.show("2026-12-07T12:01"), "pat@example.com|zz-9")["looks_like"] == []
+
+
+# ---- the journal: a retry records nothing; declines, cancellations and gone meetings are recorded --------------------
+
+def test_a_second_reconcile_of_the_same_read_records_nothing_and_declines_cancellations_and_gaps_are_recorded(tmp_path):
+    desk = Desk(tmp_path)
+    one = event("rr-1", "Roadmap review", "2026-12-08", "09:00", "10:00", me(), person("Sam Taylor"),
+                organizer={"email": "sam@example.com", "displayName": "Sam Taylor"})
+    two = event("vd-1", "Vendor demo", "2026-12-08", "11:00", "12:00", me(), person("Casey Morgan", domain="client.example"))
+    three = event("hs-1", "Hiring sync", "2026-12-08", "14:00", "14:30", me(), person("Jordan Rivers"))
+    read = calendar_read(one, two, three)
+    desk.reconcile(read, "2026-12-07T07:30")
+    lines = desk.lines("occurrences")
+    retry = desk.reconcile(read, "2026-12-07T07:45")
+    assert retry["changes"] == [] and retry["unchanged"] == 3 and desk.lines("occurrences") == lines
+
+    declined = {**one, "attendees": [me("declined"), person("Sam Taylor")]}
+    cancelled = {**two, "status": "cancelled"}
+    after = desk.reconcile(calendar_read(declined, cancelled), "2026-12-07T18:00", trigger="day-close")
+    assert sorted((c["key"], c["change"]) for c in after["changes"]) == [
+        ("pat@example.com|hs-1", "gone"), ("pat@example.com|rr-1", "declined"), ("pat@example.com|vd-1", "cancelled")]
+    shown = desk.show("2026-12-07T18:01")
+    assert [(o["key"], o["attendance"]) for o in shown["occurrences"]] == [
+        ("pat@example.com|rr-1", "declined"), ("pat@example.com|vd-1", "cancelled"), ("pat@example.com|hs-1", "gone")]
+
+    unread = calendar_read(calendars=[{"id": "pat@example.com", "read": False, "error": "the sign-in expired"}])
+    done = desk.occ("reconcile", "--read", desk.save(unread), "--trigger", "day-start", "--now", "2026-12-08T07:30")
+    assert done.returncode == 2 and "GAP" in done.stdout and "unknown, not none" in done.stdout
+    assert not [line for line in done.stdout.splitlines() if line.startswith("GONE")]  # an unread calendar says nothing of its meetings
+    assert [o["attendance"] for o in desk.show("2026-12-08T07:31")["occurrences"]] == ["declined", "cancelled", "gone"]
+
+
+def test_an_invitation_read_names_its_own_events_and_concludes_nothing_of_the_rest(tmp_path):
+    desk = Desk(tmp_path)
+    desk.reconcile(calendar_read(AM, PM, BUDGET), "2026-12-07T07:30")
+    invite = event("nw-1", "Pricing call", "2026-12-08", "12:00", "12:30", me("needsAction"), person("Dana Fox", domain="partner.example"),
+                   organizer={"email": "dana@partner.example", "displayName": "Dana Fox"})
+    found = desk.reconcile(calendar_read(invite, window=("2026-12-08", "2026-12-08")), "2026-12-07T09:00", trigger="invitation")
+    assert [(c["key"], c["change"]) for c in found["changes"]] == [("pat@example.com|nw-1", "new")]
+    assert occurrence(desk.show("2026-12-07T09:01"), "pat@example.com|nw-1")["attendance"] == "conditional"
+
+
+# ---- what cannot be read is refused, and nothing is recorded ---------------------------------------------------------
+
+@pytest.mark.parametrize("case", ["no id", "no calendar in a read of two", "not json", "no preferences", "no timezone",
+                                  "an unknown key to attend", "an unknown key to change", "a mode that is none"])
+def test_what_cannot_be_read_is_refused_in_one_line_and_nothing_is_recorded(tmp_path, case):
+    desk = Desk(tmp_path, prefs={k: v for k, v in PREFS.items() if k != "timezone"} if case == "no timezone" else PREFS)
+    if case in ("an unknown key to attend", "an unknown key to change", "a mode that is none"):
+        desk.reconcile(calendar_read(PM), "2026-12-07T07:30")
+    lines = desk.lines("occurrences") if (desk.store / "occurrences").is_dir() else 0
+    nameless = {k: v for k, v in PM.items() if k != "id"}
+    homeless = {k: v for k, v in PM.items() if k != "calendar"}
+    args = {
+        "no id": ("reconcile", "--read", desk.save(calendar_read(nameless)), "--trigger", "day-start"),
+        "no calendar in a read of two": ("reconcile", "--read", desk.save(calendar_read(homeless, calendars=[WORK, HOME])),
+                                         "--trigger", "day-start"),
+        "not json": ("reconcile", "--read", desk.tmp / "broken.json", "--trigger", "day-start"),
+        "no preferences": ("reconcile", "--read", desk.save(calendar_read(PM)), "--trigger", "day-start"),
+        "no timezone": ("reconcile", "--read", desk.save(calendar_read(PM)), "--trigger", "day-start"),
+        "an unknown key to attend": ("attend", "--key", "pat@example.com|nope", "--mode", "remote", "--source", "x", "--said-by", "y"),
+        "an unknown key to change": ("change", "--key", "pat@example.com|nope", "--start", "2026-12-09T10:00", "--end", "2026-12-09T11:00"),
+        "a mode that is none": ("attend", "--key", "pat@example.com|dr-pm", "--mode", "maybe", "--source", "x", "--said-by", "y"),
+    }[case]
+    (desk.tmp / "broken.json").write_text("{calendars", encoding="utf-8")
+    done = desk.occ(*args, "--now", "2026-12-07T08:00", config=case != "no preferences")
+    assert done.returncode == 2 and done.stdout == "" and "Traceback" not in done.stderr, (case, done.stderr)
+    assert len(done.stderr.strip().splitlines()) == 1 and done.stderr.startswith("occurrences: "), (case, done.stderr)
+    assert (desk.lines("occurrences") if (desk.store / "occurrences").is_dir() else 0) == lines, case
+
+
+# ---- the skill tells an agent to run it ------------------------------------------------------------------------------
+
+def test_the_skill_names_the_inventory_its_commands_and_what_it_owns():
+    reference = (SKILL / "references" / "forward-inventory.md").read_text(encoding="utf-8")
+    text = " ".join(reference.split())
+    for words in ("occurrences.py reconcile", "occurrences.py show", "occurrences.py attend", "occurrences.py change",
+                  "occurrences.py confirm", "--trigger", "invitation", "amendment", "day-start", "day-close", "weekly-review",
+                  "provider occurrence id", "a reserved room", "private busy mirror", "conditional", "carried over",
+                  "never by title", "travel_check.py", "--inventory", "append-only", "readiness.md", "lead_times.py"):
+        assert words in text, words
+    contents = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("## Contents")[1]
+    assert "references/forward-inventory.md" in contents
+    guardian = " ".join((SKILL / "references" / "calendar-guardian.md").read_text(encoding="utf-8").split())
+    assert "forward-inventory.md" in guardian and "mirror_titles" in guardian
+    travel = " ".join((SKILL / "references" / "in-person-travel.md").read_text(encoding="utf-8").split())
+    assert "--inventory" in travel
