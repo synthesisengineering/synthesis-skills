@@ -126,6 +126,7 @@ def settings(config: dict) -> SimpleNamespace:
         personal=set(strings(own.get("personal_calendars") or [], "execution_time.personal_calendars")),
         own=strings(config.get("principal_addresses") or [], "principal_addresses"),
         senior=[str(e).lower() for name in ("priority", "above") for e in tiers.get(name) or [] if "@" in str(e)],
+        named={" ".join(str(e).split()).casefold() for name in ("priority", "above") for e in tiers.get(name) or [] if "@" not in str(e)} - {""},
         long=int(slot.part(guardian, "thresholds").get("maker_block_minutes", 120)))
 
 
@@ -165,6 +166,7 @@ def records(read: dict, cfg) -> tuple:
         me = [g for g in guests if g.get("self") is True or matches(g.get("email"), cfg.own)]
         others = sorted({str(g.get("email") or g.get("displayName")).strip().lower() for g in guests  # a room is no one
                          if g not in me and not g.get("resource") and (g.get("email") or g.get("displayName"))})
+        names = {" ".join(str(g.get("displayName") or "").split()).casefold() for g in guests if g not in me and not g.get("resource")}
         said = {re.sub(r"[\s_-]", "", str(g.get("responseStatus") or "")).lower() for g in me}
         boss = entry.get("organizer") if isinstance(entry.get("organizer"), dict) else {}
         low, form = raw.lower(), re.sub(r"[\s_-]", "", str(entry.get("eventType") or "")).lower()
@@ -182,7 +184,8 @@ def records(read: dict, cfg) -> tuple:
             kind = "meeting"
         found.setdefault((a, b), []).append({
             "start": a, "end": b, "title": title, "kind": kind, "whole": whole, "people": others, "entries": [n],
-            "optional": any(g.get("optional") is True for g in me), "binds": any(matches(p, cfg.senior) for p in others),
+            "optional": any(g.get("optional") is True for g in me),  # whose timing binds: by address, or by the name shown
+            "binds": any(matches(p, cfg.senior) for p in others) or bool(names & cfg.named),
             "organizer": "" if not boss or boss.get("self") is True or matches(boss.get("email"), cfg.own)
             else str(boss.get("email") or boss.get("displayName") or ""), "series": str(entry.get("recurringEventId") or ""),
             "calendar": calendar, "calendars": {calendar}, "uids": {str(entry.get("iCalUID") or "")} - {""},
@@ -192,7 +195,8 @@ def records(read: dict, cfg) -> tuple:
         here = []
         for r in sorted(group, key=lambda r: r["copy"]):  # named entries first, then what shows only busy time
             same = next((h for h in here if r["uids"] & h["uids"] or not r["copy"] and r["title"].casefold() == h["title"].casefold()), None)
-            twin = same or next((h for h in here if r["copy"] and (not r["calendar"] or r["calendar"] not in h["calendars"])), None)
+            twin = same or next((h for h in here if r["copy"] and h["kind"] != "free"  # a copy only of an entry that takes time
+                                 and (not r["calendar"] or r["calendar"] not in h["calendars"])), None)
             if twin is None:
                 here.append(r)
                 continue
@@ -243,15 +247,16 @@ def movable(r, res) -> bool:
             and res["opens"] <= r["start"] and r["end"] <= res["closes"])
 
 
-def search(cfg, now, days, state, results, read, config) -> dict:
+def search(cfg, now, days, state, results, read, config, window) -> dict:
     """Up to TRADES changes for each short day after today, the best first, each made before the next is sought: a meeting
     moved beside what is already there, to a time on a workday after today where it takes no block, if slot_check.py does
-    not refuse that time; or one the principal is optional on skipped. Never a meeting with someone whose timing binds, the
-    principal's own time, a day under way, a meeting moved twice, or one moved into a week where it meets again (two
-    standups on one morning). A trade counts when it recovers a block's worth of the shortfall, or all that is left of it,
-    or gives the day its first long block. Best: the most recovered; then one that gives the day its first long block; then
-    the lightest: a skip, a move on the same day, the fewest minutes asked of the fewest people; then the longest block;
-    then the earliest."""
+    not refuse that time; or one the principal is optional on skipped. The state holds the blocks the plan proposes, so no
+    trade lands on one. Never a meeting with someone whose timing binds, the principal's own time, a day under way, a
+    meeting moved twice, or one moved into a week where it meets again (two standups on one morning). A trade counts when
+    it recovers a block's worth of the shortfall, or all that is left of it, or gives the day its first long block. Best:
+    the most recovered; then one that gives the day its first long block; then the lightest: a skip, a move on the same
+    day, the fewest minutes asked of the fewest people; then the longest block; then the nearest day, a later one before an
+    earlier one as near, since a meeting put off asks less of its people than one brought forward; then the earliest."""
     found, gone, added, today = {d: [] for d in days}, set(), [], now.date()
 
     def score(d, d2, r, s=None, e=None):
@@ -284,11 +289,12 @@ def search(cfg, now, days, state, results, read, config) -> dict:
 
     def checks(r, s, e) -> list:
         """slot_check.py's checks of r at s-e, on the calendar as the trades so far and the planned blocks leave it."""
-        planned = [{"start": a.isoformat(), "end": b.isoformat(), "summary": cfg.title} for d in days for a, b in results[d]["place"]]
-        events = [x for i, x in enumerate(read["events"]) if i not in gone and i not in r["entries"]] + added + planned
+        planned = [(x["start"], x["end"]) for d in days for x in state[d] if x.get("planned")] + [p for d in days for p in results[d]["place"]]
+        events = [x for i, x in enumerate(read["events"]) if i not in gone and i not in r["entries"]] + added + [
+            {"start": a.isoformat(), "end": b.isoformat(), "summary": cfg.title} for a, b in planned]
         ask = SimpleNamespace(start=s.isoformat(), end=e.isoformat(), attendee=[p for p in r["people"] if "@" in p], requester=None,
                               deadline=None, in_person=False, travel_before=0, travel_after=0, today=today.isoformat())
-        return slot.judge(ask, config, {"window": read["window"], "events": events})["checks"]
+        return slot.judge(ask, config, {"window": window, "events": events})["checks"]
 
     def vetted(r, s, e, inside: bool):
         """(verdict, notes) for r's new time, or None when slot_check.py refuses it. Moved inside its own day, r adds
@@ -309,12 +315,12 @@ def search(cfg, now, days, state, results, read, config) -> dict:
         for d in (d for d in days if d > today and results[d]["short"] and not results[d]["off"] and len(found[d]) < TRADES):
             for r in (r for r in state[d] if movable(r, results[d])):
                 scored = score(d, d, r) if r["optional"] else None
-                options += [((*scored[:2], 2, 0, scored[2], -d.toordinal(), 0, -r["start"].timestamp()), d, d, r, None, None)] if scored else []
+                options += [((*scored[:2], 2, 0, scored[2], 0, 0, 0, -r["start"].timestamp()), d, d, r, None, None)] if scored else []
                 asked = -mins((r["start"], r["end"])) * (1 + len(r["people"]))  # the minutes a move asks, of everyone on it
                 for d2 in (d2 for d2 in days if d2 > today and not results[d2]["off"] and (d2 == d or not meets(r, d2))):
                     for s, e in spots(r, d2):
                         scored = score(d, d2, r, s, e)
-                        options += [((*scored[:2], int(d2 == d), asked, scored[2], -d2.toordinal(), -s.timestamp(),
+                        options += [((*scored[:2], int(d2 == d), asked, scored[2], -abs((d2 - d).days), int(d2 > d), -s.timestamp(),
                                       -r["start"].timestamp()), d, d2, r, s, e)] if scored else []
         chosen = verdict = None
         for option in sorted(options, key=lambda o: o[0], reverse=True):
@@ -347,8 +353,8 @@ def causes(cfg, now, short_days, state, results) -> list:
     for d in short_days:
         for r in (r for r in state[d] if r["kind"] == "meeting" and not r["whole"]):
             groups.setdefault(kin(r), {}).setdefault(d, []).append(r)
-    found = []
-    for by_day in (g for g in groups.values() if len(g) > 1):
+    found = []  # two occurrences or more: one event that runs over several days is no recurring meeting
+    for by_day in (g for g in groups.values() if len({id(r) for held in g.values() for r in held}) > 1):
         gain = sum(results[d]["short"] - assess(d, [x for x in state[d] if all(x is not y for y in held)], cfg, now)["short"]
                    for d, held in by_day.items())
         one = next(iter(by_day.values()))[0]
@@ -359,12 +365,13 @@ def causes(cfg, now, short_days, state, results) -> list:
 
 def judge(args, config: dict, read: dict) -> dict:
     cfg = settings(config)
-    try:
-        now = datetime.fromisoformat(args.now) if args.now else datetime.now(cfg.zone)
+    try:  # the moment on the minute, as the slot check reads every time: a block starts on one
+        now = slot.moment(args.now, cfg.zone) if args.now else datetime.now(cfg.zone).replace(second=0, microsecond=0)
         first = date.fromisoformat(args.start) if args.start else None
-    except ValueError:
+    except (ValueError, SystemExit):
+        now = None
+    if not now:
         stop("--now is written YYYY-MM-DDTHH:MM and --from YYYY-MM-DD")
-    now = now.astimezone(cfg.zone) if now.tzinfo else now.replace(tzinfo=cfg.zone)
     first = first or now.date()
     if first < now.date() or not 1 <= args.days <= 31:
         stop(f"the plan covers today or later, for 1 to 31 days: --from {first} and --days {args.days} do not")
@@ -377,6 +384,8 @@ def judge(args, config: dict, read: dict) -> dict:
         stop(f"the calendar read does not cover {first} through {last} (it covers {covered[0]} through {covered[1]}); "
              "read the calendars for those days first")
     listed = read.get("calendars")
+    if listed == []:
+        stop("the calendar read lists no calendars, so nothing in it was read: list each calendar the principal schedules from")
     if listed is not None and (not isinstance(listed, list) or not all(isinstance(c, dict) and c.get("id") for c in listed)):
         stop('the calendar read\'s "calendars" must list each calendar as {"id": ..., "read": true}, or "read": false with its "error"')
     unread = [c for c in listed or [] if c.get("read") is not True]
@@ -388,8 +397,12 @@ def judge(args, config: dict, read: dict) -> dict:
     state = {d: [r for r in recs if r["start"] < datetime.combine(d + timedelta(days=1), time.min, cfg.zone)
                  and r["end"] > datetime.combine(d, time.min, cfg.zone)] for d in days}
     base = {d: assess(d, state[d], cfg, now) for d in days}
-    final = dict(base)
-    trades = search(cfg, now, days, {d: list(state[d]) for d in days}, final, read, config)
+    # The trades are sought on the calendar as it will stand with the proposed blocks placed, so none lands on one.
+    held = {d: state[d] + [{"start": a, "end": b, "title": cfg.title, "kind": "block", "whole": False, "people": [], "entries": [],
+                            "binds": False, "series": "", "planned": True} for a, b in base[d]["place"]] for d in days}
+    final = {d: assess(d, held[d], cfg, now) for d in days}
+    window = {"from": covered[0].isoformat(), "through": covered[1].isoformat()}  # by its days, as slot_check.py compares it
+    trades = search(cfg, now, days, held, final, read, config, window)
 
     # Recurring: more short workdays in a week than its exceptions allow, or one weekday short in two weeks. A day already
     # under way says nothing of the pattern.
@@ -434,7 +447,9 @@ def judge(args, config: dict, read: dict) -> dict:
             "place": [] if off else [{"start": a.isoformat(), "end": b.isoformat(), "title": cfg.title} for a, b in res["place"]],
             "trades": trades[d], "no_trade": "" if off or not res["short"] or trades[d] else "a day under way takes no trade"
             if d <= now.date() else "no move or skip recovers time here without taking a block or failing the slot check"
-            if any(movable(r, res) for r in state[d]) else "every meeting here is with someone whose timing binds, or is the principal's own time"})
+            if any(movable(r, res) for r in state[d]) else "every meeting here is with someone whose timing binds, or is the principal's own time"
+            if all(r["binds"] for r in state[d] if r["kind"] == "meeting") else
+            "every meeting here binds, runs past the working day or lasts all day, or is the principal's own time"})
     result["short_days"] = sum(1 for day in result["days"] if day["shortfall_minutes"])
     return result
 
