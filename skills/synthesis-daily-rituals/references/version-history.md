@@ -16,6 +16,40 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.21.0 — The Day Sweep, a close's logical cutoff, the worker plan, a host's travel, quiet hours
+
+**The Day Sweep** ([day-sweep.md](day-sweep.md)). The principal asked on 2026-11-20, through the personal operations
+seat, for a ritual run during the day whenever he asks, more than once the same day, with every configured messaging
+surface synced and every configured inbox cleaned, and no repository synced. Built on the mid-day sync and its scripts,
+in the order he approved: what others rely on first; every declared source from its last verified read, his sent mail
+included; the calendar and reminders of today and tomorrow, reconciled against the last read; the dry-run-first inbox
+cleanup; the plan changed only where something changed; each sweep recorded as `day-sweep`. His addendum is part of
+it: a private brief with talking points for each newly accepted or self-scheduled meeting, an existing one refreshed,
+and for the declared recordings provider a transcription started only where none exists, a running job kept, its
+state read back and every gap said, custody and holds honored. `day_sweep.py` plans the sweep, reconciles the calendar
+and judges the recordings; it writes nothing.
+
+**A close's logical cutoff.** On 2026-11-24 a close written the next morning read every target through the logical day,
+and the gate held each stale against the morning's run start. `sync_watermark.py begin --cutoff <day>` makes the cutoff
+part of the run: its windows end there, and its gate asks for a read through the cutoff recorded in this run. A run
+begun without one is unchanged ([sync-watermarks.md](sync-watermarks.md), [day-end.md](day-end.md) Step 1).
+
+**The worker plan.** On 2026-11-25 a seat whose workspace keeps its plans as ritual-worker artifacts recorded its
+day-start with 0 choices, since the record read only `YYYY-MM-DD.md`, while the plan it named put one. The record now
+reads the day's dated plan, the worker plan of its own run and a `--pointer` named as a plan of that day; the sweep and
+the plate read the newest day's plans of both kinds.
+
+**A host's travel.** On 2026-12-01 a dinner and its group ride were both an outside organizer's; the travel gate could
+be passed only by editing a colleague's events or writing times that were not theirs, and the registrar recorded the
+morning while the checker refused it. The principal's private cross-reference now carries such a way, its exception
+for arriving at the start and a night the host books (synthesis-chief-of-staff's in-person-travel.md); the record
+judges any travel result it is handed and keeps the travel facts, partial or clean.
+
+**Quiet hours** (BACKLOG A26, the principal's request of 2026-11-20). The critical alert's spoken line keeps the
+principal's audio windows through `synthesis audio`: quiet in weekday working hours, heard in the evening and weekend
+windows only while a fresh free/busy read shows no meeting, quiet when the calendar cannot be read; the mute flag and a
+timed `audio on --until` stand above the schedule, and banners always post ([mid-day-and-modes.md](mid-day-and-modes.md)).
+
 ## v3.20.0 — Same-day meeting briefs at day-start
 
 The principal's request of 2026-11-20, relayed by an operations seat: same-day prep becomes a required day-start
