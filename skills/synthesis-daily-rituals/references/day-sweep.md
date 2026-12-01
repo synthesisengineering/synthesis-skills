@@ -1,8 +1,8 @@
 # Day Sweep
 
 Read when the principal asks for a Day Sweep ("do a day sweep", "sweep everything", "sync and clean up the inboxes"), at
-any hour of the workday and as often as asked. `<rituals>` is the runtime's copy of this skill,
-`$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals`; `<W>` is the workspace (its folder under `~/workspaces/`).
+any hour of the workday and as often as asked.
+`<rituals>` is the runtime's copy of this skill, `$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals`; `<W>` is the workspace (its folder under `~/workspaces/`).
 
 Contents: What it is · The order · The report and the record · Beside other seats · What it never does · Why.
 
