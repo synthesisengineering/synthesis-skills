@@ -83,9 +83,9 @@ class Desk:
         return subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True,
                               env={**os.environ, "HOME": str(self.tmp / "home"), "TZ": "America/New_York", **(env or {})})
 
-    def occ(self, command: str, *args, by: str = "seat-claude", config: bool = True) -> subprocess.CompletedProcess:
+    def occ(self, command: str, *args, by: str = "seat-claude", config: bool = True, env=None) -> subprocess.CompletedProcess:
         return self.run(OCCURRENCES, command, "--store", self.store, *(["--config", self.config] if config else []),
-                        "--by", by, *args)
+                        "--by", by, *args, env=env)
 
     def json(self, command: str, *args, code=(0,), **kwargs) -> dict:
         done = self.occ(command, *args, "--json", **kwargs)
@@ -148,7 +148,7 @@ def test_two_same_day_meetings_that_share_a_title_stay_two_and_a_reschedule_move
     second = desk.reconcile(calendar_read(AM, moved, BUDGET), "2026-12-07T12:00", trigger="sweep")
     assert [(c["key"], c["change"]) for c in second["changes"]] == [("pat@example.com|dr-pm", "moved")]
     state = next(r for r in second["requests"] if r["id"] == request["id"])
-    assert state["state"] == "applied" and state["verified"] == {"time": True, "audience": True}
+    assert state["state"] == "applied" and state["verified"] == {"time": True, "audience": True, "added": [], "removed": []}
     assert {c["email"]: c["state"] for c in state["consent"]} == {"casey@client.example": "awaiting",
                                                                   "jordan@example.com": "carried over"}
     text = desk.occ("show", "--now", "2026-12-07T12:01", "--from", "2026-12-07", "--through", "2026-12-10").stdout
@@ -173,6 +173,105 @@ def test_two_same_day_meetings_that_share_a_title_stay_two_and_a_reschedule_move
     assert "sam@example.com" in [c["email"] for c in theirs["consent"]]
 
 
+def test_an_acceptance_from_before_the_move_a_person_the_move_added_and_a_move_back_are_never_consent(tmp_path):
+    """The first review's findings 2 and 9: an acceptance the provider carried through the move, a person the move added
+    who never answered, a move back to the old time, and the same change asked again once one ended."""
+    desk = Desk(tmp_path)
+    pm = event("dr-pm", "Design review", "2026-12-08", "15:00", "16:00", me(), person("Casey Morgan", "needsAction", domain="client.example"))
+    desk.reconcile(calendar_read(pm), "2026-12-07T07:30")
+    to = ("--start", "2026-12-09T15:00", "--end", "2026-12-09T16:00")
+    request = desk.json("change", "--key", "pat@example.com|dr-pm", *to, "--now", "2026-12-07T08:00")
+
+    def state_at(read: dict, now: str) -> dict:
+        found = desk.reconcile(calendar_read(read), now, trigger="sweep")["requests"]
+        return next(r for r in found if r["id"] == request["id"])
+    old_yes = {**pm, "attendees": [me(), person("Casey Morgan", domain="client.example")]}  # Casey accepts the old time
+    assert state_at(old_yes, "2026-12-07T10:00")["state"] == "requested"
+    moved = {**old_yes, "start": at("2026-12-09", "15:00"), "end": at("2026-12-09", "16:00"),
+             "attendees": [*old_yes["attendees"], person("Riley Chen", "needsAction", domain="rival.example")]}
+    state = state_at(moved, "2026-12-07T12:00")  # the provider kept Casey's answer, and the move added Riley
+    assert state["state"] == "applied" and state["verified"] == {"time": True, "audience": False, "added": ["riley@rival.example"],
+                                                                 "removed": []}
+    assert {c["email"]: c["state"] for c in state["consent"]} == {"casey@client.example": "carried over",
+                                                                  "riley@rival.example": "awaiting"}
+    text = desk.occ("show", "--now", "2026-12-07T12:01", "--from", "2026-12-07", "--through", "2026-12-10").stdout
+    assert "the audience differs from the plan (+ riley@rival.example)" in text and "may be from before the move" in text
+    assert state_at({**moved, "start": pm["start"], "end": pm["end"]}, "2026-12-07T14:00")["state"] == "requested"  # moved back
+    desk.reconcile(calendar_read({**moved, "start": at("2026-12-10", "15:00"), "end": at("2026-12-10", "16:00")}),
+                   "2026-12-07T15:00", trigger="sweep")
+    assert next(r for r in desk.show("2026-12-07T15:01")["requests"] if r["id"] == request["id"])["state"] == "differs"
+    unanswered = {**moved, "attendees": [me(), person("Casey Morgan", "needsAction", domain="client.example"),
+                                         person("Riley Chen", "needsAction", domain="rival.example")]}
+    assert state_at(unanswered, "2026-12-07T16:00")["state"] == "applied"  # at the new time again: a first look once more
+    yes = {**moved, "attendees": [me(), person("Casey Morgan", domain="client.example"), person("Riley Chen", domain="rival.example")]}
+    assert state_at(yes, "2026-12-07T17:00")["state"] == "confirmed"  # each person now on it accepted after the move
+    desk.reconcile(calendar_read({**yes, "start": pm["start"], "end": pm["end"]}), "2026-12-08T07:30")  # later moved back
+    again = desk.json("change", "--key", "pat@example.com|dr-pm", *to, "--now", "2026-12-08T08:00")
+    assert again["id"] != request["id"] and again["state"] == "requested"  # a new request, never the finished one
+
+
+def test_a_read_older_than_the_last_is_refused_and_one_run_records_each_read_and_each_gone_once(tmp_path):
+    desk = Desk(tmp_path)
+    desk.reconcile({**calendar_read(AM, PM, calendars=[WORK, HOME]), "read_at": "2026-12-07T14:00:00Z"}, "2026-12-07T09:10")
+    assert {c["account"] for c in desk.show("2026-12-07T09:11")["calendars"]} == {"pat@example.com", "pat@example.org"}
+    older = {**calendar_read(AM), "read_at": "2026-12-07T13:00:00Z"}  # read at 08:00, before the 09:00 read above
+    done = desk.occ("reconcile", "--read", desk.save(older), "--trigger", "day-start", "--now", "2026-12-07T09:15")
+    assert done.returncode == 2 and "would move the inventory back" in done.stderr and done.stdout == ""
+    lines = desk.lines("occurrences")
+    twice = desk.json("reconcile", "--read", desk.save(calendar_read(AM)), "--read", desk.save(calendar_read(AM)), "--trigger",
+                      "sweep", "--now", "2026-12-07T09:30")
+    assert [(c["key"], c["change"]) for c in twice["changes"]] == [("pat@example.com|dr-pm", "gone")]
+    assert desk.lines("occurrences") == lines + 2  # one read and one gone, however many reads say so
+
+
+def test_two_machines_each_record_a_consent_and_both_stand_once_their_journals_meet(tmp_path):
+    """The first review's finding 10: an update made on one Mac before the other's journal arrived carried every
+    consent it knew, so the later one undid the other Mac's confirmation."""
+    desk = Desk(tmp_path)
+    desk.reconcile(calendar_read(AM, PM, BUDGET), "2026-12-07T07:30")
+    request = desk.json("change", "--key", "pat@example.com|dr-pm", "--start", "2026-12-09T15:00", "--end", "2026-12-09T16:00",
+                        "--now", "2026-12-07T08:00")
+    moved = {**PM, "start": at("2026-12-09", "15:00"), "end": at("2026-12-09", "16:00"),
+             "attendees": [me(), person("Jordan Rivers", "needsAction"), person("Casey Morgan", "needsAction", domain="client.example")]}
+    desk.reconcile(calendar_read(AM, moved, BUDGET), "2026-12-07T12:00", trigger="sweep")
+    yes = {**moved, "attendees": [me(), person("Jordan Rivers", "needsAction"), person("Casey Morgan", domain="client.example")]}
+    desk.reconcile(calendar_read(AM, yes, BUDGET), "2026-12-07T12:20", trigger="sweep")  # this Mac sees Casey's
+    reply = ("--change", request["id"], "--who", "jordan@example.com", "--evidence", "Jordan's reply, 12:10: 'Wednesday works'")
+    desk.json("confirm", *reply, "--now", "2026-12-07T12:10", env={"SYNTHESIS_HOST": "the-other-mac"})  # synced in after
+    assert len(list((desk.store / "occurrences").glob("*.jsonl"))) == 2
+    final = desk.json("confirm", *reply, "--now", "2026-12-07T12:30")
+    assert final["state"] == "confirmed" and [c["state"] for c in final["consent"]] == ["confirmed", "confirmed"]
+
+
+def test_an_all_day_occurrence_moves_by_days(tmp_path):
+    desk = Desk(tmp_path)
+    offsite = {**event("os-1", "Team offsite", "2026-12-08", "09:00", "17:00", me(), person("Jordan Rivers")),
+               "start": {"date": "2026-12-08"}, "end": {"date": "2026-12-09"}}
+    desk.reconcile(calendar_read(offsite), "2026-12-07T07:30")
+    timed = desk.occ("change", "--key", "pat@example.com|os-1", "--start", "2026-12-09T09:00", "--end", "2026-12-09T17:00",
+                     "--now", "2026-12-07T08:00")
+    assert timed.returncode == 2 and "whole days" in timed.stderr
+    request = desk.json("change", "--key", "pat@example.com|os-1", "--start", "2026-12-09", "--end", "2026-12-09", "--now", "2026-12-07T08:00")
+    moved = {**offsite, "start": {"date": "2026-12-09"}, "end": {"date": "2026-12-10"}}
+    found = desk.reconcile(calendar_read(moved), "2026-12-07T12:00", trigger="sweep")["requests"]
+    state = next(r for r in found if r["id"] == request["id"])
+    assert (state["state"], state["to"]) == ("applied", {"start": "2026-12-09", "end": "2026-12-09"})
+
+
+def test_a_change_request_waits_while_its_occurrence_is_missing_from_a_narrow_read_and_ends_only_when_cancelled(tmp_path):
+    desk = Desk(tmp_path)
+    desk.reconcile(calendar_read(AM, PM, BUDGET), "2026-12-07T07:30")
+    request = desk.json("change", "--key", "pat@example.com|dr-pm", "--start", "2026-12-14T15:00", "--end", "2026-12-14T16:00",
+                        "--now", "2026-12-07T08:00")
+    swept = desk.reconcile(calendar_read(AM, BUDGET, window=("2026-12-07", "2026-12-09")), "2026-12-07T14:00", trigger="sweep")
+    assert next(r for r in swept["requests"] if r["id"] == request["id"])["state"] == "requested"  # moved past the sweep's days
+    moved = {**PM, "start": at("2026-12-14", "15:00"), "end": at("2026-12-14", "16:00")}
+    later = desk.reconcile(calendar_read(AM, moved, BUDGET), "2026-12-08T07:30")
+    assert next(r for r in later["requests"] if r["id"] == request["id"])["state"] == "applied"
+    desk.reconcile(calendar_read(AM, {**moved, "status": "cancelled"}, BUDGET), "2026-12-08T09:00")
+    assert request["id"] not in [r["id"] for r in desk.show("2026-12-08T09:01")["requests"]]  # superseded: no longer open
+
+
 # ---- a vendor's phone room on the calendar while the host says remote ----------------------------------------------
 
 RAW = "Northwind HQ, Phone Room 3B\n200 Example Street, Springfield"
@@ -181,15 +280,17 @@ VENDOR = event("vo-1", "Vendor onboarding", "2026-12-10", "11:00", "12:00", me()
                description="Agenda\n- Account setup\n- Data import\n\nDial in: +1 555 0100")
 LUNCH = event("pl-1", "Partner lunch", "2026-12-10", "13:00", "14:00", me(), person("Riley Chen"),
               location="Harbor Grill, 45 Pier Road, Springfield")
+DINNER = event("cd-1", "Client dinner", "2026-12-10", "19:00", "21:00", me(), person("Casey Morgan", domain="client.example"),
+               location="The Grand Bistro, 12 Main Street, Springfield")
 
 
 def test_a_vendor_phone_room_keeps_its_raw_location_and_travel_follows_the_hosts_word_that_the_principal_attends_remotely(tmp_path):
     desk = Desk(tmp_path)
-    read = calendar_read(VENDOR, LUNCH)
-    desk.reconcile(read, "2026-12-09T07:30")
-    events = desk.save(read)
+    declined = {**DINNER, "attendees": [me("declined"), person("Casey Morgan", domain="client.example")]}
+    desk.reconcile(calendar_read(VENDOR, LUNCH, declined), "2026-12-09T07:30")
+    events = desk.save(calendar_read(VENDOR, LUNCH, DINNER))  # read later, after the principal accepted the dinner again
     before = desk.run(TRAVEL, "--events", events, "--config", desk.config, "--today", "2026-12-09", "--json")
-    assert before.returncode == 1 and json.loads(before.stdout)["in_person"] == 2  # the room's address reads as a trip
+    assert before.returncode == 1 and json.loads(before.stdout)["in_person"] == 3  # the room's address reads as a trip
 
     source = "email from Dana Fox, 2026-12-01 10:02: 'we will all join remotely; the phone room is our own team's'"
     said = desk.json("attend", "--key", "pat@example.com|vo-1", "--mode", "remote", "--source", source,
@@ -203,8 +304,8 @@ def test_a_vendor_phone_room_keeps_its_raw_location_and_travel_follows_the_hosts
 
     after = desk.run(TRAVEL, "--events", events, "--config", desk.config, "--today", "2026-12-09", "--inventory", desk.store, "--json")
     report = json.loads(after.stdout)
-    assert after.returncode == 1 and report["in_person"] == 1          # the lunch the principal goes to still needs its trip
-    assert [e["summary"] for e in report["events"]] == ["Partner lunch"]
+    assert after.returncode == 1 and report["in_person"] == 2  # the lunch, and the dinner the read says the principal goes to
+    assert [e["summary"] for e in report["events"]] == ["Partner lunch", "Client dinner"]
     remote = report["not_in_person"]
     assert [(r["summary"], r["start"]) for r in remote] == [("Vendor onboarding", "2026-12-10T11:00:00-05:00")]
     assert "remote" in remote[0]["why"] and source in remote[0]["why"]
@@ -221,8 +322,8 @@ def test_a_person_a_reserved_room_and_a_private_busy_mirror_are_told_apart(tmp_p
                    organizer={"email": "pat@example.org", "self": True})
     stray = event("busy-2", "Busy", "2026-12-07", "16:00", "17:00", calendar="pat@example.org", visibility="private",
                   organizer={"email": "pat@example.org", "self": True})
-    london = event("ld-1", "London check-in", "2026-12-07", "15:00", "15:30", me(), person("Morgan Lee", domain="example.co.uk"),
-                   start=at("2026-12-07", "20:00", "+00:00", "Europe/London"), end=at("2026-12-07", "20:30", "+00:00", "Europe/London"))
+    london = {**event("ld-1", "London check-in", "2026-12-07", "15:00", "15:30", me(), person("Morgan Lee", domain="example.co.uk")),
+              "start": at("2026-12-07", "20:00", "+00:00", "Europe/London"), "end": at("2026-12-07", "20:30", "+00:00", "Europe/London")}
     found = desk.reconcile(calendar_read(planning, mirror, stray, london, calendars=[WORK, HOME]), "2026-12-07T07:30")
     assert found["mirrors"] == [{"key": "pat@example.org|busy-1", "of": "pat@example.com|pl-9"},
                                 {"key": "pat@example.org|busy-2", "of": None}]
@@ -264,6 +365,12 @@ def test_a_moved_recurring_instance_and_one_meeting_on_two_calendars_link_by_pro
         ("pat@example.com|ts_20261208T150000Z", "moved"), ("pat@example.org|ts_20261208T150000Z", "moved")]
     assert all("from 2026-12-08T10:00" in " ".join(c["what"]) for c in moved["changes"])
     assert occurrence(desk.show("2026-12-07T12:01"), "pat@example.com|zz-9")["looks_like"] == []
+    weekly = [event(f"wk_{day}", "Weekly sync", f"2026-12-{day}", "09:00", "09:30", me(), person("Sam Taylor"),
+                    iCalUID="wk@example.com", recurringEventId="wk") for day in ("09", "16")]  # read with no original start
+    desk.reconcile(calendar_read(*weekly), "2026-12-07T13:00", trigger="invitation")
+    shown = desk.show("2026-12-07T13:01")
+    assert [(occurrence(shown, k)["primary"], occurrence(shown, k)["copies"]) for k in ("pat@example.com|wk_09", "pat@example.com|wk_16")] == [
+        ("pat@example.com|wk_09", []), ("pat@example.com|wk_16", [])]  # two instances, never one meeting's copies
 
 
 # ---- the journal: a retry records nothing; declines, cancellations and gone meetings are recorded --------------------
@@ -288,6 +395,9 @@ def test_a_second_reconcile_of_the_same_read_records_nothing_and_declines_cancel
     shown = desk.show("2026-12-07T18:01")
     assert [(o["key"], o["attendance"]) for o in shown["occurrences"]] == [
         ("pat@example.com|rr-1", "declined"), ("pat@example.com|vd-1", "cancelled"), ("pat@example.com|hs-1", "gone")]
+    lines = desk.lines("occurrences")
+    morning = desk.reconcile(calendar_read(declined, cancelled), "2026-12-08T06:00")  # the same calendar, read again the next day
+    assert morning["changes"] == [] and desk.lines("occurrences") == lines + 1  # one entry, the read, so its freshness is known
 
     unread = calendar_read(calendars=[{"id": "pat@example.com", "read": False, "error": "the sign-in expired"}])
     done = desk.occ("reconcile", "--read", desk.save(unread), "--trigger", "day-start", "--now", "2026-12-08T07:30")
