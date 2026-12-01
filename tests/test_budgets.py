@@ -3181,8 +3181,26 @@ ROOT = Path(__file__).resolve().parents[1]
 # each way's day and time, in the lines they took. ritual_state.py 7: _way 2 (its docstring 1; a night as words 1; a
 # way's day and time, in order, in its line); travel 5 (its docstring 1; a result judged whether or not the workspace
 # turns the check on, held to its own days, 1; the day a way back arrives and a night arranged said 2; kept 1).
+# Then the plugin 335 more, all in synthesis-daily-rituals, for the principal's request of 2026-11-20 and its addendum
+# (R1, the Day Sweep); the core is as it was. day_sweep.py 318, new: the shebang and its docstring 24 (the request, the
+# three commands, what each prints and its exit codes); the imports 9, and the bytecode guard with the scripts it builds
+# on 8; the declared sources, the answers' words and the recordings' states 9; stop 4 and load 8; plan 53 (the
+# workspace's declarations, its ritual settings and the watermark store read; each source from its last verified read,
+# held while deferred within the day, never read where declared and unread; a mailbox not due left out; the recordings
+# provider held to its form; the repositories counted and left alone; the sweeps of the day); plan_text 25; calendar 53
+# (the preferences and the read as meeting_briefs.py reads them; today and tomorrow against each earlier read that
+# covers them: new, changed (moved, answered, cancelled), unclear, gone and overlapping meetings, and the briefs to write
+# or refresh by the packs meeting_briefs.py assigns); _same 6 and _covers 7; reminders 16 (due by tomorrow and open,
+# done since the read before, none in the read said); calendar_text 20; recordings 27 (ready, a running job kept, a
+# transcription started only where none is, held, another workspace's, and as a gap a failure after a sweep started it,
+# a state it cannot read or a recording pending before and gone from the listing); main 41 (the three commands and their
+# exit codes); the closing guard 8 (a refusal is one line and exit 2). meeting_briefs.py 14: judge's first lines become
+# principal and checked, which the Day Sweep reads as the day-start does (principal's signature and docstring 2 more;
+# its return, 2 blank lines and checked's signature and docstring 4 more; every day a read must cover 1; checked's
+# return, 2 blank lines, judge's signature and its first three lines 7). ritual_state.py 3: the day-sweep direction and
+# why 1 more; the summary's last Day Sweep 2.
 CORE_BUDGET = 27003
-PLUGIN_BUDGET = 55068
+PLUGIN_BUDGET = 55403
 
 
 def _lines(files):

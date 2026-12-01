@@ -78,8 +78,9 @@ MAX_RECORD_BYTES = 2048  # structured data only; the narrative belongs in the se
 # A sync sounds the critical alert, runs the travel check and puts what it finds in the day's plan (mid-day-and-modes.md),
 # so its record is held to the deadlines, travel, choices and commitments, as a day-start's is. The prompts wait for the
 # close, which reconciles the whole day: at noon the morning's may still be work under way (2026-11-18). No view counts
-# a sync as opening or closing a workday.
-DIRECTIONS = ("day-start", "midday", "day-end", "weekly-review")
+# a sync as opening or closing a workday. A Day Sweep (`day-sweep`, references/day-sweep.md) is recorded as a sync is, each
+# sweep its own record, as many in a day as the principal asks for.
+DIRECTIONS = ("day-start", "midday", "day-sweep", "day-end", "weekly-review")
 OUTCOMES = ("clean", "complete", "completed", "success", "partial", "failed", "skipped", "blocked", "degraded")
 VIEWS = ("summary", "last", "open", "streak", "weekly-review")
 CLEAN = ("clean", "complete", "completed", "success")  # outcomes that claim nothing was left uncovered
@@ -576,11 +577,13 @@ def cmd_record(args) -> int:
 def row(records: list[dict], cfg: dict, workspace: str, today: date, here: str = "") -> dict:
     end, start = rituals.last(records, workspace), rituals.last(records, workspace, "day-start")
     review, sync = rituals.last(records, workspace, "weekly-review"), rituals.last(records, workspace, "midday")
+    sweep = rituals.last(records, workspace, "day-sweep")
     closes = [(r.get("host") or here, r["date"]) for r in records if r.get("workspace") == workspace and r["direction"] == "day-end"]
     return {"last_day_end": {k: end[k] for k in ("date", "mode", "outcome") if k in end} if end else None,
             "last_day_end_by_host": {host: max(d for h, d in closes if h == host) for host in sorted({h for h, _ in closes})},
             "last_day_start": {k: start[k] for k in ("date", "mode") if k in start} if start else None,
             "last_midday": {k: sync[k] for k in ("date", "ts", "mode", "outcome") if k in sync} if sync else None,
+            "last_day_sweep": {k: sweep[k] for k in ("date", "ts", "mode", "outcome") if k in sweep} if sweep else None,
             "streak": rituals.streak(records, cfg, workspace, today),
             "last_weekly_review": review["date"] if review else None,
             "weekly_review_owed": rituals.weekly_owed(records, cfg, workspace, today),
