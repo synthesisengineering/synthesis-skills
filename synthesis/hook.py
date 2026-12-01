@@ -241,24 +241,28 @@ def user_prompt_submit(payload):
     """Grant approvals the principal typed, brief a session whose project changed, deliver board messages."""
     from synthesis import approvals, board, paths
 
-    prompt, turn = str(payload.get("prompt") or payload.get("user_prompt") or ""), str(payload.get("turn_id") or "")
+    prompt, turn, shut = str(payload.get("prompt") or payload.get("user_prompt") or ""), str(payload.get("turn_id") or ""), ""
+    if paths.harness(payload) == "dsh":  # what the principal typed among the messages dsh claimed, and why none may grant (C9)
+        from synthesis import dsh
+        prompt, shut = dsh.typed_text(payload.get("messages")), dsh.uncounted(payload)
     approvals.remember(paths.session_id(payload), str(payload.get("transcript_path") or ""))  # where the CLI finds it later
     waiting, harness, record = set(approvals.pending()), paths.harness(payload), approvals.transcript(payload)
-    muse, codex = harness == "muse", harness == "codex" or bool(turn)  # Codex alone names a turn, which a typed code counts by (A39)
-    notes = [] if muse else [f"Approved by the principal: {s}" for s in approvals.grant_from_prompt(
+    shut = MUSE if harness == "muse" else shut  # where a typed code grants nothing, and why
+    codex = harness == "codex" or bool(turn)  # Codex alone names a turn, which a typed code counts by (A39)
+    notes = [] if shut else [f"Approved by the principal: {s}" for s in approvals.grant_from_prompt(
         prompt, record, paths.session_id(payload), turn, codex)]
-    notes += [f"Not granted: {MUSE}"] if muse and approvals.typed_codes(prompt) else []
+    notes += [f"Not granted: {shut}"] if shut and approvals.typed_codes(prompt) else []
     try:  # where the harness recorded the prompt before this hook ran; else at the turn's next tool call or its end
         notes += [f"Took effect: {s}" for s in apply_effects(payload)]
     except Exception:
         pass
     # A typed code that matched nothing is said aloud, so no one assumes it took (2026-10-13)
-    typed = [] if muse else approvals.counted(prompt, record, turn, codex)
+    typed = [] if shut else approvals.counted(prompt, record, turn, codex)
     notes += [f"Not granted: no pending request has the code {c}; it may have expired (15 minutes), been used, or "
               "been mistyped. Run the call again for a new code." for c in typed if c not in waiting]
     # So is a pending code that is in the message and was not approved (2026-11-11: eight of nine were passed over)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
-    turned = set() if muse or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
+    turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
     notes += [(f"Not granted: the pending code {c} was typed in a turn begun by {approvals.begun_by(approvals.began(record, turn))}. "
                "In Codex a typed approval counts only in a turn the principal began, in the Codex app or its iPhone app or by "
                "answering a card (A39): ask them to type the word and the code again as a new message there once this turn "
@@ -273,7 +277,7 @@ def user_prompt_submit(payload):
                     "of whose options carries the code (a picked option is the agent's words), given in the turn that asked "
                     "it or in one a card's answer began (R12). Ask them to type the word and the code in the card's answer "
                     "or the main chat.")
-              for c in ([] if muse else approvals.mentioned(prompt)) if c in waiting and c not in typed]
+              for c in ([] if shut else approvals.mentioned(prompt)) if c in waiting and c not in typed]
     session_id = paths.session_id(payload)
     if session_id:
         me = board.load(session_id)
@@ -334,7 +338,7 @@ def pre_tool_use(payload, began=None):
                 paths.keep_homes(config)  # the Claude folders it names, for a call judged while it cannot be read (C2)
             except (OSError, ValueError) as exc:
                 config, unreadable = paths.homes_unread(), exc
-            if unreadable is not None and tool not in guards.FILE_TOOLS:
+            if unreadable is not None and not guards.file_tool(tool):
                 reason = (f"synthesis guard config is unreadable ({unreadable}); fix {paths.config_file()}"
                           if guards.guarded(tool, tool_input) else "")
             else:  # a file tool is judged without the config it cannot read: the folders and settings it guards need none (22.20),
