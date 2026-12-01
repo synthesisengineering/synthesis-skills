@@ -135,7 +135,12 @@ def test_the_record_line_says_whether_the_pinned_interpreter_reads_dshs_compress
     launcher.parent.mkdir(parents=True, exist_ok=True)
     launcher.write_text(install.launcher_text(str(python), "hook.py"), encoding="utf-8")
     found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path)))["dsh record"]
-    assert (found.status, "compression.zstd" in found.detail) == (("ok", True) if reads else ("unknown", True))
+    assert (found.status, "compression.zstd" in found.detail) == (("ok", True) if reads else ("warn", True))
+
+
+def test_the_record_line_cannot_tell_where_no_hook_launcher_pins_an_interpreter(mac, tmp_path):
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path)))["dsh record"]
+    assert found.status == "unknown" and "no hook launcher" in found.detail
 
 
 def test_a_dsh_home_with_no_dsh_command_still_claims_nothing(mac):
