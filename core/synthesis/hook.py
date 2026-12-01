@@ -243,21 +243,27 @@ def user_prompt_submit(payload):
 
     prompt, turn = str(payload.get("prompt") or payload.get("user_prompt") or ""), str(payload.get("turn_id") or "")
     approvals.remember(paths.session_id(payload), str(payload.get("transcript_path") or ""))  # where the CLI finds it later
-    waiting, muse, record = set(approvals.pending()), paths.harness(payload) == "muse", approvals.transcript(payload)
+    waiting, harness, record = set(approvals.pending()), paths.harness(payload), approvals.transcript(payload)
+    muse, codex = harness == "muse", harness == "codex" or bool(turn)  # Codex alone names a turn, which a typed code counts by (A39)
     notes = [] if muse else [f"Approved by the principal: {s}" for s in approvals.grant_from_prompt(
-        prompt, record, paths.session_id(payload), turn)]
+        prompt, record, paths.session_id(payload), turn, codex)]
     notes += [f"Not granted: {MUSE}"] if muse and approvals.typed_codes(prompt) else []
     try:  # where the harness recorded the prompt before this hook ran; else at the turn's next tool call or its end
         notes += [f"Took effect: {s}" for s in apply_effects(payload)]
     except Exception:
         pass
     # A typed code that matched nothing is said aloud, so no one assumes it took (2026-10-13)
-    typed = [] if muse else list(dict.fromkeys(approvals.typed_codes(prompt) + approvals.card_codes(prompt, record, turn)))
+    typed = [] if muse else approvals.counted(prompt, record, turn, codex)
     notes += [f"Not granted: no pending request has the code {c}; it may have expired (15 minutes), been used, or "
               "been mistyped. Run the call again for a new code." for c in typed if c not in waiting]
     # So is a pending code that is in the message and was not approved (2026-11-11: eight of nine were passed over)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
-    notes += [(f"Not granted: the pending code {c} is in the message, but not as a plain approval in the principal's own "
+    turned = set() if muse or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
+    notes += [(f"Not granted: the pending code {c} was typed in a turn begun by {approvals.begun_by(approvals.began(record, turn))}. "
+               "In Codex a typed approval counts only in a turn the principal began, in the Codex app or its iPhone app or by "
+               "answering a card (A39): ask them to type the word and the code again as a new message there once this turn "
+               "has ended; one queued while a turn runs counts for nothing.") if c in turned else
+              (f"Not granted: the pending code {c} is in the message, but not as a plain approval in the principal's own "
                "words: the word approve with the code right after it on its line, nothing before the word in its sentence "
                "but yes, ok or please, and in its paragraph no question, condition or change (if, unless, once, after, "
                "before, until, but, except), quotation, negation or tagged block (R10). If the principal meant it, ask "

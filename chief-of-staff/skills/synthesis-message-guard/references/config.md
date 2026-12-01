@@ -43,7 +43,7 @@ those itself.
 | `forbidden_phrases[].channels` | Optional on a register rule: the channels (`jira`, `bitbucket`, `slack`, `docs`...) where it holds; elsewhere the rule is skipped. For a line that fits some channels only: on 2026-10-27 a line saying the principal had not reviewed the details, which fits scheduling, went out on Jira answers. |
 | `messaging_apps` | Extra bundle ids of chat apps where computer use counts as messaging (Return sends, shift with Return writes a line), beside the built-in list below. A value that is not a list of strings stops every computer-use action. |
 | `same_day_meetings` | `{"exempt": ["<address or pattern>"], "own": ["<address or pattern>"]}` (`own` optional: the principal's addresses beyond those `account_routing` names). With this key present, a calendar create, update or move that starts today and invites anyone but the principal waits for an approval of its own that names it same-day. A meeting with an exempt attendee keeps the ordinary approval. Absent means no rule; a value that is not this shape blocks calendar writes. See below. |
-| `fresh_calendar` | `{"minutes": 10, "reads": ["<the end of a tool's name>", ...]}` (both optional; `{}` turns the rule on with ten minutes). With this key present, a message to a person (a call whose name says it sends, replies, forwards or drafts a message, on mail, Slack, chat or texts or by a connector the guard has no name for; a text or a mail from the shell) whose words name a clock time is held unless this session read a calendar, and the read succeeded, in those minutes before the call. `reads` names tools that read a calendar beside the ones the guard knows, each by its whole name, a pattern over it, or its end. Any other shape blocks messages until it is fixed, `null` included; leaving the key out, or `false`, turns the rule off. See below. |
+| `fresh_calendar` | `{"minutes": 10, "reads": ["<the end of a tool's name>", ...]}` (both optional; `{}` turns the rule on with ten minutes). With this key present, a message to a person (a call whose name says it sends, replies, forwards or drafts a message, on mail, Slack, chat or texts or by a connector the guard has no name for; a text or a mail from the shell) whose words name a clock time is held unless this session read a calendar, and the read succeeded and holds the times the words name, in those minutes before the call. `reads` names tools that read a calendar beside the ones the guard knows, each by its whole name, a pattern over it, or its end. Any other shape blocks messages until it is fixed, `null` included; leaving the key out, or `false`, turns the rule off. See below. |
 | `in_person_travel` | `{"preferences": "<the chief-of-staff preferences file>"}`. With this key present, a calendar write that creates an event at a place, or gives one a place, is refused unless the call carries the event's travel line (`Travel: ...` in its description). What a place is comes from that file's `travel_policy` and the chief of staff's `travel_check.py`. No approval is asked. Without the key nothing changes; a policy that cannot be read refuses the write |
 | `temporary_addresses` | `{"hosts": ["<more host names>"], "local": true}` (both optional; `{}` turns the rule on). With this key present, a send, a draft, a shell post or typed words that hold an address that can change, or that only this machine or its network answers, are refused before any approval is asked, and starting a quick tunnel waits for a code of its own. Absent means no rule; a value that is not this shape, `null` included, blocks sends. See below. |
 | `preferred_names` | People who go by a name other than their official first name: `[{"official": "Robert", "preferred": "Bob", "identifiers": ["bob@example.test", "U0EXAMPLE"]}]`. Optional; absent means no name check. See below. |
@@ -155,7 +155,7 @@ when this session last read a calendar. With `fresh_calendar` in the config:
 
 - **What it holds:** a message to a person whose words name a clock time, anywhere in the call's text, while this
   session's record shows no calendar read that succeeded in the last ten minutes (`minutes` sets another number,
-  1 to 60).
+  1 to 60) and holds each time the words name (see what a read holds, below).
 - **A message to a person** is a call the guard takes for a send whose own name says it sends, replies, forwards
   or drafts a message (`send_gmail_message`, `reply`, `forward`, `slack_send_message_draft`, `imessage_send`), on a
   channel of messages (mail, Slack, chat, texts) or on one the guard has no name for, as a mail connector whose
@@ -188,7 +188,10 @@ when this session last read a calendar. With `fresh_calendar` in the config:
   N minutes ago` (or `has not read a calendar`) `: one is read in the 10 minutes before such a message goes. Read
   the calendar for the day it names, check each time against what is there, and make this identical call again
   ... If its time is no calendar's, or this session has no calendar to read, show the principal the exact text
-  and ask them to type approve followed by the code <code> to send it as it is.`
+  and ask them to type approve followed by the code <code> to send it as it is.` Where reads in those minutes hold
+  none of the times: `This message names a time (...), and the calendar reads this session made in the last 10
+  minutes do not cover it: the newest asked for <its start> to <its end>. Read the calendar for the day and the
+  hours it names ...`, and the rest as above.
 - **The code of its own:** a status note that says when something happened names a time and offers none, and a
   session may have no calendar to read. The principal releases such a message by the code the hold gives, whose
   request says what it waives. It stands in place of the ordinary code, for that exact message, once, whatever
@@ -204,16 +207,34 @@ when this session last read a calendar. With `fresh_calendar` in the config:
   `reads` adds tools: each entry is a tool's whole name, a pattern over it (`mcp__0a1b*__list_events`, or a whole
   server, `mcp__acme-cal__*`) or its end after the last `__`. A calendar connector whose server is named by an id
   needs an entry. A read that failed, one with no result yet, a calendar write (whatever names its server), and a
-  result dated more than a minute ahead of the clock are none. The time is the one on the result.
-- **Whose record:** the guard reads the last 8 MB of a Claude Code transcript. A sender that asks from a script,
-  as the local-messaging skill's does, passes no record, and the guard finds the session's by its id. In Codex and
-  Muse it does not see a calendar read, and the hold says so: there, reading the calendar cannot clear it, and the
-  code of its own is the release, after the agent says when it read. The same holds for a sub-agent, whose calls
-  and results are kept apart from its session's: its hold says its own reads are not seen. A session whose record
-  cannot be read has read no calendar. A sub-agent's read in the main record is not this session's.
-- **What it cannot see:** whether the read covered the day the message names, and whether the agent compared: the
-  read puts the calendar in front of the agent at the moment of sending, and the hold's words say what to check.
-  A draft the principal sends himself is fresh when it is made, not when it leaves.
+  result dated more than a minute ahead of the clock are none. The time is the one on the result. In Codex each
+  call to an MCP tool, a script's and the model's own alike, is one `item_completed` event (`McpToolCall`: server,
+  tool, arguments, status, result): it is read under the name Codex's hook gives the tool
+  (`mcp__workspace_mcp__get_events`), by the time it completed, and one whose status is not `completed` or whose
+  result is an error is none.
+- **What a read holds** (R14's follow-up, 2026-12-01): only the times inside the range its call asked for, by
+  `time_min` and `time_max` or another pair of the same kind (`timeMin`/`timeMax`, `start_time`/`end_time`,
+  `startTime`/`endTime`, `start_date`/`end_date`, `startDate`/`endDate`, `start`/`end`). A time counts on a day
+  the message names, written as a date (`2026-12-03`), with its month's name and a year (`3 December 2026`,
+  `Dec 3, 2026`) or with the month in capitals and no year (`December 3`, the nearest such day), else on any day
+  of the range; one with no am or pm is either half of the day. A date alone runs through that day, and a date or a
+  time with no offset is in this Mac's zone. A range of a day or more holds every time of a message that names no
+  day, an end the call does not give or that cannot be read is open, and a read whose call asks for no range (an
+  event by its id, a search) holds every time, as before: the guard cannot tell what it showed. A day named in words
+  (`tomorrow`, `Thursday`) is not read, and a month in lower case with no year names none, since may is a word too.
+- **Whose record:** the guard reads the last 8 MB of the session's own record: a Claude Code transcript, or a
+  Codex rollout, where a read counts only in the rollout's own thread as its first line names it (R14's follow-up,
+  2026-12-01: in Codex a detailed read through `workspace-mcp` in the same session cleared nothing, and an email
+  stating a time checked against it waited for the code of its own). A sender that asks from a script, as the
+  local-messaging skill's does, passes no record, and the guard finds the session's by its id. In Muse it does not
+  see a calendar read, and the hold says so: there, reading the calendar cannot clear it, and the code of its own
+  is the release, after the agent says when it read. The same holds for a sub-agent, whose calls and results are
+  kept apart from its session's: its hold says its own reads are not seen. A session whose record cannot be read
+  has read no calendar. A sub-agent's read in the main record is not this session's, and neither is a read in
+  another session's record.
+- **What it cannot see:** whether the agent compared, and what a read that asked for no range showed: the read puts
+  the calendar in front of the agent at the moment of sending, and the hold's words say what to check. A draft the
+  principal sends himself is fresh when it is made, not when it leaves.
 
 Replayed with the rule's own code over recorded messages (2026-11-13, as it stands after a second review): of 451
 distinct messages sent to people on 76 days, 143 named a clock time, and 89 of those would have been held at their

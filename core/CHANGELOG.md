@@ -4,6 +4,38 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.34.0] - 2026-12-01
+
+- **In Codex, a typed approval counts only in a turn the principal began** (A39). Codex begins turns for more than the
+  principal's typing (`codex queue` from any shell, `codex exec`, an automation's heartbeat, an app's tool, a plugin's
+  suggestion, its reviewer, another agent), and records what began each before the prompt hook runs. A typed code now
+  grants only in a turn the Codex app or its iPhone app began, or one a question card's answer began, and both hooks
+  apply the same rule. A queued follow-up cannot be told from `codex queue`, so a code typed while a turn runs counts
+  for nothing; the note asks for it again as a new message once the turn has ended. A missing or unknown trigger
+  grants nothing. Claude Code and Muse are unchanged.
+- **A Codex session's own calendar read counts as calendar evidence** (R14's follow-up). The check that a message's
+  stated time was verified against the calendar held every Codex session as unseen, because it read only Claude Code's
+  record format; Codex records each MCP call as one completion event. Those events now count when they completed
+  without error, are recent and belong to the session's own thread. In both harnesses, a read whose call names a range
+  covers only the times inside it; another session's read, a stale read and one that does not cover the stated time
+  still hold the message. Message guard 2.16.0.
+- **The chief of staff plans the time the work takes, beside the meetings** (R13, requirement 10; chief of staff 2.5.0).
+  `execution_time.py` reads every calendar the principal schedules from and counts the same busy time once: a copy on
+  another calendar, shown as `Busy` or with the same title, is the entry it copies, and a calendar not read stops the
+  plan. It keeps personal obligations, travel and recovery, and plans each workday's blocks against the private target
+  in `execution_time` (`daily_minutes`, `title`), the longest free time first and inside working hours only, never a
+  longer day. For each workday it shows the minutes protected, the longest block, the fragments, the shortfall left and
+  realistic trades for the principal's approval: a meeting moved beside others to a time where it takes no block, that
+  time vetted by `slot_check.py`, or one the principal is optional on skipped; never a meeting with someone whose timing
+  binds, the principal's own time or an occurrence moved into a week where its series meets again. One crowded day is an
+  exception; more short days in a week, or one weekday short in two weeks, lead the plan as a recurring shortfall with
+  the meeting behind it. Blocks already placed are found by their title, or as the calendar's own focus time, so a run
+  after approval places nothing twice. `slot_check.py` reads a placed block, the calendar's own focus time included,
+  and its copy on another calendar, as the day's deep work, so a protected day still takes meetings beside its blocks.
+  The example preferences show neutral values; the line budget rises by the measured 548, itemized. Two independent
+  review rounds; every finding fixed tests first.
+
+
 ## [5.33.0] - 2026-12-01
 
 - **Concurrent sessions integrate from a clean checkout** (R15). Sessions with disjoint claims shared one checkout

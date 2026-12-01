@@ -47,6 +47,14 @@
     "same_day_exceptions": "reuse the tiers section",
     "weekly_review_day": "Friday"
   },
+  "execution_time": {
+    "daily_minutes": 120,
+    "title": "Focus block",
+    "min_block_minutes": 30,
+    "exceptions_per_week": 1,
+    "days": [0, 1, 2, 3, 4],
+    "personal_calendars": []
+  },
   "travel": {
     "notification_tiers": [],
     "itinerary_recipients": []
