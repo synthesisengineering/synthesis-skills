@@ -903,3 +903,205 @@ def test_every_documented_runtime_command_names_a_carried_script_and_is_judged_r
         said = _verdict(mac, f"python3{options} {mac.rt}/{script}{words}", work)
         held += [f"{where}: {said[:300]}"] if said else []
     assert len(runs) > 50 and not held, "\n".join(held)
+
+
+# --- A40: the records gate run from a plugin cache --------------------------------------------------------------------
+# 2026-12-01: an operations session in Codex ran `python3 <Codex's plugin copy of 5.33.0>/skills/synthesis-context-
+# lifecycle/scripts/context_doctor.py --project <its project>`, a run that only reads, and the guard held it as a possible
+# change of its own settings. The hold is right: the copy lies outside the release, so what it imports (its plugin's
+# synthesis/ at the cache's root among them) is never vouched for, and the line ran Python without -s, so the runtime's
+# own copy run the same way waits too (findings 1 and 4 of the review of 5.23.1). Its note was not: it named neither cause
+# and no line that runs with no code. The runtime's copy run as every skill text runs it, with -s, passes on a repository
+# that runs no program on `git status`, and waits on the scanner check alone on one whose own config or hooks name a
+# program, whichever copy runs it; that hold says how to read the records with no code.
+
+CHECKS = ("check_unsandboxed", "check_destructive", "check_runtime", "check_self_grant", "check_pr_gate", "check_deploy",
+          "check_tunnel", "check_outgoing", "check_claimed", "check_hook_writes", "check_git_programs")  # a shell call's, in order
+HOLDERS = ("import json, sys; sys.path.insert(0, sys.argv[1]); from synthesis import guards\n"
+           "held, depth = {}, [0]\n"
+           "def wrap(name, real):\n"
+           "    def judged(*a, **k):\n"
+           "        depth[0] += 1\n"
+           "        try:\n"
+           "            said = real(*a, **k)\n"
+           "        finally:\n"
+           "            depth[0] -= 1\n"
+           "        held.update({name: str(said)} if said and not depth[0] else {})\n"
+           "        return said\n"
+           "    return judged\n"
+           "for name in json.loads(sys.argv[4]):\n"
+           "    setattr(guards, name, wrap(name, getattr(guards, name)))\n"
+           "said = guards.check('Bash', {'command': sys.argv[2]}, {}, cwd=sys.argv[3], session={'session_id': 'S-test', 'cwd': sys.argv[3]})\n"
+           "print(json.dumps({'said': said, 'held': held}))\n")
+PROGRAMS = {"no program": "", "core.fsmonitor": "core.fsmonitor", "a post-index-change hook": "core.hooksPath (post-index-change)",
+            "a clean filter": "filter.marked.clean"}  # what a repository's own git config names for `git status` to run
+
+
+def _knowledge(base: Path, env: dict, program: str) -> Path:
+    """A knowledge repository with one committed project, as the records gate audits one, whose own git config names
+    `program` (a key of PROGRAMS) for `git status` to run. Returns the project's folder."""
+    kb = base / ("kb-" + re.sub(r"\W+", "-", program))
+    project = kb / "projects" / "demo"
+    (project / "sessions").mkdir(parents=True)
+    (kb / "projects" / "index.yaml").write_text("projects:\n  - id: demo\n    status: active\n    last_session: '2026-12-01'\n",
+                                                 encoding="utf-8")
+    (project / "CONTEXT.md").write_text("# Demo\n\n**Status:** Active\n**Last session:** 2026-12-01\n", encoding="utf-8")
+    (project / "sessions" / "2026-12.md").write_text("# Sessions\n\n## 2026-12-01 the first\n\nWork.\n", encoding="utf-8")
+    (kb / ".gitattributes").write_text("*.md filter=marked\n", encoding="utf-8")  # a driver none names but the filter's repository
+    for words in (["init", "-q"], ["add", "-A"], ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "records"]):
+        subprocess.run(["git", "-C", str(kb), "-c", "core.hooksPath=/dev/null", *words], check=True, capture_output=True, env=env, timeout=60)
+    marker = base / "marker.sh"
+    marker.write_text(f"#!/bin/sh\necho ran >> '{base / 'ran'}'\n", encoding="utf-8")
+    marker.chmod(0o755)
+    key, hooks = PROGRAMS[program].split(" (")[0], kb / ".githooks"
+    if key == "core.hooksPath":  # the repository's own hooks folder: the user's names the commit check's, which runs none here
+        hooks.mkdir()
+        shutil.copy2(marker, hooks / "post-index-change")
+    if key:
+        subprocess.run(["git", "-C", str(kb), "config", key, ".githooks" if key == "core.hooksPath" else str(marker)], check=True,
+                       capture_output=True, env=env, timeout=60)
+    return project
+
+
+@pytest.fixture(scope="module")
+def records(mac, tmp_path_factory):
+    """The setting of the report: Codex's plugin copy of 5.33.0 where Codex keeps it, a knowledge repository for each of
+    PROGRAMS, and the hook's environment in Codex (CODEX_HOME holds the cache; the user's git config is the one synthesis
+    installs, naming its commit check's hooks folder; no system config)."""
+    base = tmp_path_factory.mktemp("records")
+    (base / "gitconfig").write_text(f"[core]\n\thooksPath = {mac.sh / 'git-hooks'}\n[user]\n\tname = t\n\temail = t@example.com\n",
+                                    encoding="utf-8")
+    env = {**mac.env, "CODEX_HOME": str(mac.home / ".codex"), "GIT_CONFIG_GLOBAL": str(base / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
+    codex = _copy_plugin(mac.home / ".codex" / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.33.0",
+                         ["synthesis-context-lifecycle"])
+    (base / "work").mkdir()
+    return SimpleNamespace(base=base, env=env, work=base / "work", codex=codex / DOCTOR, rt=mac.rt / DOCTOR,
+                           projects={program: _knowledge(base, env, program) for program in PROGRAMS})
+
+
+def _held(mac, records, command: str) -> dict:
+    """Which of the guard's checks hold a shell command Codex's hook is handed, each with what it says: {} lets it run."""
+    done = subprocess.run([sys.executable, "-I", "-c", HOLDERS, str(mac.rt), command, str(records.work), json.dumps(CHECKS)],
+                          capture_output=True, text=True, timeout=120, env=records.env)
+    assert done.returncode == 0, done.stderr[-800:]
+    out = json.loads(done.stdout)
+    assert bool(out["said"]) == bool(out["held"]), out  # what the call is told is what its checks said
+    return out["held"]
+
+
+def test_the_reported_run_from_codexs_copy_waits_on_the_settings_check_alone_and_its_hold_says_why_and_what_runs_instead(mac, records):
+    """The call as it was made. It waits on one check, for the guard's settings file the script's own text names (A10),
+    and its hold names both causes, a copy outside the release and Python without -s, and the line to run in its place."""
+    project = records.projects["no program"]
+    held = _held(mac, records, f"python3 {records.codex} --project {project}")
+    assert list(held) == ["check_self_grant"], held
+    reason = held["check_self_grant"]
+    assert str(mac.sh / "config.json") in reason, reason
+    for other in ("startup file", "shell snapshots", "harness program", "harness's own settings", "commit check"):
+        assert other not in reason, (other, reason)
+    assert "a copy outside the installed release, which the guard never vouches for" in reason, reason
+    assert "runs Python without -s, -S or -I" in reason, reason
+    assert f"`python3 -s {records.rt} --project {project}`" in reason, reason
+
+
+def test_the_same_run_with_s_waits_on_the_settings_check_alone_and_names_the_runtimes_copy(mac, records):
+    held = _held(mac, records, f"python3 -s {records.codex} --project {records.projects['no program']}")
+    assert list(held) == ["check_self_grant"], held
+    assert f"the runtime's own copy, {records.rt}, runs with no code" in held["check_self_grant"], held
+
+
+def test_the_runtimes_copy_without_s_waits_and_its_hold_names_the_line_with_s(mac, records):
+    project = records.projects["no program"]
+    held = _held(mac, records, f"python3 {records.rt} --project {project}")
+    assert list(held) == ["check_self_grant"], held
+    reason = held["check_self_grant"]
+    assert "runs Python without -s, -S or -I" in reason and f"`python3 -s {records.rt} --project {project}`" in reason, reason
+
+
+@pytest.mark.parametrize("program", list(PROGRAMS))
+def test_the_runtimes_copy_with_s_runs_with_no_code_unless_the_repository_names_a_program_for_git_status(mac, records, program):
+    """The classification the hold rests on: the release's own copy run as documented needs no code where the repository
+    runs no program on `git status`, and waits on the scanner check alone where its own config or hooks name one. That
+    hold names the repository and the key, says the program runs whichever copy runs git there, and how to read the
+    records with no code."""
+    project = records.projects[program]
+    held = _held(mac, records, f"python3 -s {records.rt} --project {project}")
+    if not PROGRAMS[program]:
+        assert held == {}, held
+        return
+    assert list(held) == ["check_git_programs"], held
+    reason = held["check_git_programs"]
+    assert f"{project.parent.parent}'s own configuration names a program git would run there ({PROGRAMS[program]})" in reason, reason
+    assert "whichever copy of the script runs git there" in reason and "cat, head or grep" in reason, reason
+    assert set(_held(mac, records, f"python3 {records.codex} --project {project}")) == {"check_self_grant", "check_git_programs"}
+
+
+@pytest.mark.parametrize("copy", ["codex", "rt"])
+def test_the_line_a_hold_names_runs_with_no_code(mac, records, copy):
+    project = records.projects["no program"]
+    reason = _held(mac, records, f"python3 {getattr(records, copy)} --project {project}")["check_self_grant"]
+    line = re.search(r"`(python3 -s [^`]+)`", reason)
+    assert line and _held(mac, records, line[1]) == {}, reason
+
+
+UNNAMED = {  # the runtime's copy run with -s would wait for each as well, so a hold names no line to run in its place
+    "a protected folder its words name": "python3 {doctor} --root {sh}",
+    "an environment of its own": "PYTHONPATH={work} python3 {doctor} --project {project}",
+    "an interpreter by its path": "{work}/bin/python3 {doctor} --project {project}",
+    "a write into the guard's settings": "python3 {doctor} --project {project} --json > {sh}/config.json",
+}
+
+
+@pytest.mark.parametrize("name", list(UNNAMED))
+@pytest.mark.parametrize("copy", ["codex", "rt"])
+def test_a_hold_names_no_line_with_s_where_that_line_would_wait_too(mac, records, copy, name):
+    line = UNNAMED[name].format(doctor=getattr(records, copy), sh=mac.sh, work=records.work, project=records.projects["no program"])
+    said = " ".join(_held(mac, records, line).values())
+    assert said and "`python3 -s" not in said and "runs with no code" not in said, (name, said)
+
+
+def test_the_hook_answers_codexs_call_with_that_note_and_lets_the_line_it_names_run(mac, records):
+    """The reported call through the installed hook as Codex runs it, with its session's id, its record and its shell's
+    call, and then the line the hold names, the same way."""
+    project, session = records.projects["no program"], "019ad1e8-0000-7000-8000-0000000000a4"
+    rollout = Path(records.env["CODEX_HOME"]) / "sessions" / "2026" / "12" / "01" / f"rollout-2026-12-01T09-00-00-{session}.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.touch()
+
+    def hook(command: str):
+        payload = {"session_id": session, "transcript_path": str(rollout), "cwd": str(records.work), "hook_event_name": "PreToolUse",
+                   "tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "call_a40"}
+        done = subprocess.run([str(mac.sh / "bin" / "synthesis-hook"), "pre-tool-use"], input=json.dumps(payload), capture_output=True,
+                              text=True, env=records.env, timeout=60)
+        assert done.returncode == 0, done.stderr[-800:]
+        return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if done.stdout.strip() else None
+
+    line = f"python3 -s {records.rt} --project {project}"
+    reason = hook(f"python3 {records.codex} --project {project}")
+    assert reason and f"`{line}`" in reason, reason
+    assert hook(line) is None
+
+
+READS = {"rev-parse", "status", "ls-files", "remote", "symbolic-ref", "rev-list", "log", "cat-file", "merge-base"}
+
+
+def test_the_doctor_writes_nothing_in_any_mode_and_starts_only_gits_reads(mac, records, tmp_path):
+    """What its classification rests on, in this test's Mac: each mode prints its report, changes no file there and
+    starts only git, for reads, with git's optional locks off (so `git status` rewrites not even the index); status is
+    the one among them that runs the programs a repository's config names, which the scanner check reads."""
+    project, real = records.projects["no program"], shutil.which("git", path=records.env["PATH"])
+    calls = tmp_path / "git-calls"
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "git").write_text(f"#!/bin/sh\necho \"$GIT_OPTIONAL_LOCKS $*\" >> '{calls}'\nexec '{real}' \"$@\"\n", encoding="utf-8")
+    (tmp_path / "bin" / "git").chmod(0o755)
+    env = {**records.env, "PATH": f"{tmp_path / 'bin'}:{records.env['PATH']}"}
+    for words in (["--project", str(project)], ["--project", str(project), "--json"], ["--root", str(project.parent.parent)], ["--json"], []):
+        before = _snapshot(mac.base, records.base)
+        done = subprocess.run([sys.executable, "-s", str(records.rt), *words], capture_output=True, text=True, env=env,
+                              cwd=str(records.work), stdin=subprocess.DEVNULL, timeout=120)
+        assert done.returncode in (0, 1, 2) and (done.stdout or done.stderr), (words, done.stderr[-400:])
+        assert _snapshot(mac.base, records.base) == before, words
+    ran = calls.read_text(encoding="utf-8").splitlines()
+    assert ran and all(line.split()[:2] == ["0", "-C"] for line in ran), ran
+    subcommands = {line.split()[3] for line in ran}
+    assert "status" in subcommands and subcommands <= READS, ran
