@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.35.0] - 2026-12-01
 
+- **A held run of a carried script says why, and the run that needs no code** (A40). A read-only context doctor run
+  from a harness's plugin-cache copy, without `python3 -s`, was held as a possible change of the guard's settings with
+  no cause named. The hold is right and stays: a cache copy's imports are writable, and without `-s` the user's site
+  folder loads. Its note now names both causes and the exact runtime command that runs with no code (`python3 -s
+  ~/.synthesis/v5/current/skills/.../context_doctor.py --project <p>`), and only where that command really needs none.
+  The hold on a repository whose git runs a program on status now says it applies to every copy, and names cat, head
+  or grep as the reads that run no program. No decision changed (48 cases compared); docs/runtime-integration.md's
+  cache-copy passage is corrected.
 - **Meeting readiness: the forward inventory, each deliverable's records, and lead times** (R13, requirements 1, 2, 7,
   11 and 12; the principal's request of 2026-11-30). The Chief of Staff keeps a forward inventory of the chosen
   calendars (`occurrences.py`): each occurrence known by its provider's ids and never by its title (a move, a series

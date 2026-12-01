@@ -3411,8 +3411,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # _uninstall 4 (it stops while the adapter is installed); the import of dsh in its line.
 # skills/synthesis-skills-manager/scripts/release.py 8: the docstring's line 1, --dsh 2, the dsh step 5; MANIFESTS, the
 # manifests' line, `unset` and complete in theirs. The root conftest.py 10: no test runs this Mac's dsh or reads its home.
-CORE_BUDGET = 28142
-PLUGIN_BUDGET = 59103
+# BACKLOG A40 (a Codex session's report of 2026-12-01: the context doctor run from a plugin cache by plain python3 waited
+# as a possible change of the guard's settings, its hold naming no cause and no line to run instead), each 11 more, all in
+# guards.py, no decision changed. _self_grant 9: twin 2 (the runtime's own copy of a script it carries, no kit script),
+# quiet 1 (a line that writes no file but /dev/null), unsited 1 (plain but for -s); copy 1 more (the config the runtime's
+# copy follows, read as for its own run); the note 4 more (the command with -s, the clause for a script that runs git
+# itself, the cause for a copy or a run without -s, then); heard reaches a line plain but for -s in its line.
+# check_git_programs 2: its docstring 1, its hold 1 (whichever copy runs git there; cat, head or grep read it).
+CORE_BUDGET = 28153
+PLUGIN_BUDGET = 59114
 
 
 def _lines(files):

@@ -495,11 +495,23 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      expressions as BSD sed reads them) with no `w`,
      `W` or `e`, a shell whose script is on the line, on its input or in a file `cat` pipes to
      it (each of its commands is judged; a script on its input that cannot be read waits),
-     Python its reader proves, and the plugin's own scripts: inside the release the guard runs
-     from (`releases/<hash>/` under the synthesis home), or byte for byte that release's copy at
-     the same relative path, with the modules beside it that it imports (a skill's script in a
-     harness's plugin cache). The installed runtime (`releases`, `current` and `bin` under the
-     synthesis home) is a protected folder, so no command plants or changes a file there. A
+     Python its reader proves, and the plugin's own scripts: those inside the release the guard
+     runs from (`releases/<hash>/` under the synthesis home) and nowhere else, run by the
+     interpreter's plain word (Python's with `-s`, `-S` or `-I`, which leave out the user's own site
+     folder; a help request, `--help` or `-h` alone, needs none: A10). A copy in a harness's plugin cache
+     is judged as any other script, whatever its bytes, since what it imports lies in folders the
+     agent can write (its plugin's `synthesis/`, the skill's root, a module planted beside it:
+     review of 5.23.1, finding 1). When such a copy, or the runtime's own copy run without `-s`,
+     waits, its hold names that cause and the same command with `-s` on the runtime's own copy,
+     which runs with no code in its place (A40, 2026-12-01). It names that command only where it
+     would: the line runs the script by the interpreter's plain word, gives it no environment of
+     its own, writes no file but `/dev/null` and names no protected folder; the script is not one
+     of the release kit's; and its runtime copy follows no configuration file that names a
+     protected folder. A script that runs git itself also waits, from any copy, on a repository
+     whose own config or hooks name a program git would run there, and that hold says to read
+     the repository with `cat`, `head` or `grep`, which run no program. The installed
+     runtime (`releases`, `current` and `bin` under the synthesis home) is a protected folder, so
+     no command plants or changes a file there. A
      script, a module or Python on the line that uses synthesis's own code from outside the
      release waits only when it names one of synthesis's functions that write (its state,
      approvals, send windows and batches, board or archive: the list a test keeps to what the
