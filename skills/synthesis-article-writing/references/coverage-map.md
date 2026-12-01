@@ -33,6 +33,27 @@ The coverage check reports these four lines. Each was changed only so it stays t
 
 Two moved lines were reworded at equal strength, because the public repo's commit scanner refuses two privacy-marker words on added lines: draft-review.md now says "expose information that must stay private", and research-and-drafting.md lists "An employer's or client's internal systems or strategies". The originals are in git history at origin/main.
 
+## 3.1.0: binding rule 15 (2026-12-01)
+
+Added, nothing removed: binding rule 15 (check the first draft against the author's brief, dictation or notes before it
+becomes the baseline, and every later revision against the author's source, by synthesis-writing-craft's binding rule
+11); a First-Draft Fidelity subsection in Phase 2 (references/research-and-drafting.md); in Phase 3
+(references/draft-review.md), a source-check sub-step under lens 2 and, under lens 3, a paragraph sending sequences,
+frameworks and unseen outlines to synthesis-reader-briefing's first-use method (binding rule 6). Phase 3 still has
+eleven lenses.
+
+Four lines changed only to name what was added; their 3.0.0 text, word for word:
+
+```markdown
+- [references/research-and-drafting.md](references/research-and-drafting.md): Phase 1 (research principles, confidence levels, deliverables, output format) and Phase 2 (writing principles, content architecture, voice, hyperlinks, alt text, ethical storytelling and anonymization, output deliverables, author bios, success criteria). Read it before researching or drafting.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 2.3.0 text now lives.
+- Lenses 1 to 3: credibility and positioning, substance density, stranger read (with the translation-pass re-verification sub-step)
+- Phase 2, Writing the Article: mission, critical writing principles, content architecture, voice and tone, hyperlink strategy, images and alt text, ethical storytelling and anonymization, output deliverables, author bios, success criteria
+```
+
+The first two are SKILL.md's Contents lines; the third opens references/draft-review.md and the fourth
+references/research-and-drafting.md.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

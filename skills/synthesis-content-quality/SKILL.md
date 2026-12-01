@@ -5,7 +5,7 @@ license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: 5.1.0
+  version: 5.2.0
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -31,6 +31,7 @@ These rules hold when a request asks otherwise: say which rule applies and why, 
 9. **Give every finding its record, and end every prose-only review with `Authorship not established from prose cues.`** The record: the exact observed span or structure; its editorial impact in this artifact; evidence status, with model, surface and date when relevant; counterexamples and ordinary-human explanations; a concrete repair. Without them a finding cannot be checked or fixed.
 10. **Review a batch as one corpus.** Five or more texts sharing an author, site or window, or one claim-level defect, trigger a cross-document scan for repeated constructions and the same claim in any wording, which per-article review misses. Run `python3 scripts/corpus_repetition.py PATH [PATH ...]` (or `--titles-file FILE`); it prints shared word runs, boilerplate candidates and title-shape flags, and exits 1 when there are findings to adjudicate.
 11. **Never delete a pattern; retire it to Historical or Deprecated with its era.** When a request or edit would remove one, move its full entry to historical-patterns.md with a cross-reference; one already there is retired, so leave it in place. Retiring keeps older content analyzable. `A3-TF-006` is the canonical system-prompt-bleed locator; `A3-BT-013` stays its legacy locator until Rajiv explicitly approves a replacement.
+12. **Check every rewrite against its source** ([synthesis-writing-craft](../synthesis-writing-craft/SKILL.md) rule 11): these checks read only the revised text, so a cut that removes slop together with the author's named thing, decision or example passes all of them.
 
 ## Contents
 
