@@ -13,6 +13,7 @@
 - [Hook trust stays with the person](#hook-trust-stays-with-the-person)
 - [An approval that lasts through releases (`--codex-user-hooks`)](#an-approval-that-lasts-through-releases---codex-user-hooks)
 - [Restart, verify, uninstall](#restart-verify-uninstall)
+- [DeepSeek Harness, only when asked (`setup.py dsh`)](#deepseek-harness-only-when-asked-setuppy-dsh)
 - [Coming from the starter edition (Codex)](#coming-from-the-starter-edition-codex)
 - [Pick your collections (`--collections`)](#pick-your-collections---collections)
 
@@ -454,6 +455,41 @@ person's that Codex would not read is a `codex hooks file` warning of its own.
   runtime), restores `core.hooksPath`, removes only files the install wrote that are
   unedited, and keeps `config.json` and `state/` (settings, board, approvals), saying
   what it kept.
+
+## DeepSeek Harness, only when asked (`setup.py dsh`)
+
+synthesis claims no protection in DeepSeek Harness (`dsh`) until its adapter's live run passes
+(`docs/runtime-integration.md`, DeepSeek Harness): every line below says what is installed, never that dsh is guarded.
+Setup never installs it on its own; `setup.py dsh` does, and only:
+
+1. Finds dsh: `SYNTHESIS_DSH_BIN`, `dsh` on `PATH`, or the desktop app's own CLI
+   (`/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`), and reads `dsh --version`. A release
+   outside the line the adapter declares in `engines.dsh` (`>=0.2.2-rc.5 <0.2.3-0`) is refused before anything changes.
+2. Builds the adapter bundle from the plugin folder: `.dsh-plugin/` (its tests left out), synthesis's skills and both
+   licenses, packed as npm packs a tarball, with `tarfile`, so the same files give the same bytes.
+3. Waits for the principal's code for exactly that install (the bundle's digest, dsh's home, the profiles), as every
+   `synthesis install` does, filed under the session `--session` names.
+4. Installs it into the `desktop` and `web` profiles that are here, and no other, with
+   `dsh plugin --profile <p> add <tarball>` (dsh hands that to pnpm, which must be on `PATH`), the tarball kept in the
+   sealed install folder where the profile's dependency points. It reads each installed copy back from
+   `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/` and, where the bytes are not the bundle's or dsh's command
+   fails, takes out what it added and records nothing.
+5. Keeps the adapter's row on in `$DSH_HOME/cordis.patch.yml`, a marked block after the file's own rows (or in place of an
+   empty `[]`): that file outranks each profile's own `cordis.patch.yml`, which dsh's `plugin_manager` tool writes. A
+   profile's own patch is never edited, and a home patch of another form stops setup, naming the lines to add.
+6. Records dsh's home, its sessions root (the only folder the hook reads a dsh log in), the profiles, the version and the
+   files' digest in `install/registrations.json`, where the doctor reads them.
+
+Then restart the DeepSeek Harness app, and any `dsh web`: a running profile keeps the bundles it started with.
+`setup.py dsh --dry-run` says what it would do and changes nothing. `setup.py dsh --remove` takes the adapter out of each
+profile with `dsh plugin --profile <p> remove synthesis-skills-dsh`, its block out of the home patch (the file too, where
+setup made it and nothing else is left) and the record, on the principal's code. `setup.py uninstall` stops, removing
+nothing, while the adapter is installed, since it runs the runtime the uninstall takes away. A release installs it only
+with `--dsh`, from its own clone, through the same steps and the same code.
+
+What the principal decides in dsh itself: its model key; whether it uploads session logs to DeepSeek (Settings, General:
+on by default with the official API); whether dsh keeps loading `~/.agents/skills` before the adapter is in place; and
+keeping its `workspace-write` default, since full access voids approvals there. The doctor reports each.
 
 ## Coming from the starter edition (Codex)
 

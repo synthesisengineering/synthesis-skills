@@ -7,6 +7,7 @@ and optionally a workspace's repositories or an organization's configuration.
     python3 setup.py workspace [--kb URL|PATH] [--workspace NAME]   # new Mac: clone repos.yaml
     python3 setup.py org --org-repo URL [--personal-source PATH]
     python3 setup.py sandbox [--dry-run]  # stage the guard's two administrator files; prints the command for each
+    python3 setup.py dsh [--remove] [--dry-run]   # synthesis's adapter into DeepSeek Harness, only when asked (C9)
     python3 setup.py uninstall [--dry-run]
 
 Every step is safe to rerun: finished work is reported, not redone. Questions go to the
@@ -36,7 +37,7 @@ sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; 
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 try:
-    from synthesis import doctor, install, paths, sandbox  # noqa: E402  (the plugin's own core: listings, CLI finder, TOML reader)
+    from synthesis import doctor, dsh, install, paths, sandbox  # noqa: E402  (the plugin's own core: listings, CLI finder, TOML reader)
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
     print(f"{__file__} needs the synthesis runtime, which cannot be imported ({exc}), so nothing ran. Run it from the "
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
@@ -1336,9 +1337,169 @@ def guard_plugin(binary: str, collections: bool) -> tuple:
     return f"{doctor.CORE}@{doctor.COLLECTIONS}", held[doctor.CORE].get("path")
 
 
+# ---- DeepSeek Harness (C9): synthesis's adapter, installed only when asked ---------------------------------------
+# `setup.py dsh` (and a release's --dsh) installs the adapter bundle into dsh's desktop and web profiles with dsh's own
+# command, reads the installed bytes back, keeps the adapter's row on in $DSH_HOME/cordis.patch.yml (which outranks each
+# profile's own patch, the one dsh's plugin_manager tool writes) and records it all in the sealed install folder; `setup.py
+# dsh --remove` reverses both. Each waits for the principal's code. Until the live run passes, synthesis claims no
+# protection in dsh.
+
+dsh_version = dsh.version_of
+DSH_SKIPPED = ("tests", "__pycache__", ".pytest_cache", "node_modules")
+
+
+def dsh_files(source: Path) -> dict:
+    """{path in the package: the file it is made of} of the adapter bundle from a plugin folder: .dsh-plugin's own files,
+    synthesis's skills under skills/, and both licenses; tests, test files and compiled code left out."""
+    source, found = Path(source), {}
+    if not (source / ".dsh-plugin" / "package.json").is_file() or not (source / "skills").is_dir():
+        raise SetupError(f"dsh: {source} holds no .dsh-plugin package or no skills, so it has no adapter to install")
+    for base, under in ((source / ".dsh-plugin", ""), (source / "skills", "skills/")):
+        for top, dirs, names in os.walk(base):
+            dirs[:] = sorted(d for d in dirs if d not in DSH_SKIPPED)
+            for name in sorted(n for n in names if not n.startswith("test_") and n != ".DS_Store" and not n.endswith(".pyc")):
+                found[under + os.path.relpath(os.path.join(top, name), base).replace(os.sep, "/")] = os.path.join(top, name)
+    return {**found, **{name: str(source / name) for name in ("LICENSE-APACHE", "LICENSE-CC0")}}
+
+
+def dsh_tarball(files: dict, folder: Path) -> Path:
+    """The bundle as npm packs one, each file under package/, made with tarfile so the same files give the same bytes: in
+    order, owned by no one, of one fixed time, 0755 where the source is executable and 0644 elsewhere."""
+    import gzip
+    import io
+    named = json.loads(Path(files["package.json"]).read_text(encoding="utf-8"))
+    folder.mkdir(parents=True, exist_ok=True)
+    made, raw = folder / f"{named['name']}-{named['version']}.tgz", io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for name in sorted(files):
+            data, entry = Path(files[name]).read_bytes(), tarfile.TarInfo(f"package/{name}")
+            entry.size, entry.mtime, entry.mode = len(data), 499162500, 0o755 if os.stat(files[name]).st_mode & 0o111 else 0o644
+            entry.uid = entry.gid = 0
+            entry.uname = entry.gname = ""
+            tar.addfile(entry, io.BytesIO(data))
+    with open(made, "wb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0) as packed:
+        packed.write(raw.getvalue())
+    return made
+
+
+def dsh_differences(folder: Path, bundle: dict) -> list:
+    """How an installed package's files differ from the bundle's: each file that differs, is missing or is extra."""
+    found = dsh.package_files(folder)
+    return ([f"differs {n}" for n in sorted(set(found) & set(bundle)) if found[n] != bundle[n]] + [f"missing {n}" for n in
+            sorted(set(bundle) - set(found))] + [f"extra {n}" for n in sorted(set(found) - set(bundle))])
+
+
+def _dsh_approve(subject: dict, said: str, session: dict | None) -> None:
+    """Spend the principal's code for this change of dsh, or file its request and stop saying how it is given, as
+    install.approval does for the runtime."""
+    from synthesis import approvals
+    try:
+        if approvals.consume("dsh-install", subject, session) or approvals.answered("dsh-install", subject, session):
+            return
+    except (approvals.Unverified, approvals.Sealed) as exc:
+        raise SetupError(f"dsh: {exc}") from None
+    code = approvals.request("dsh-install", subject, f"DeepSeek Harness: {said[:150]}")
+    raise SetupError(f"dsh: this {said}. The adapter runs in DeepSeek Harness's own process with its full authority, so it changes "
+                     f"only on the principal's word: show them this exact command and ask them to type {approvals.how(code)}; then "
+                     "run the identical command again." + ("" if paths.session_id(session) else " This shell names no session: pass "
+                     "--session with the one the principal types it in."))
+
+
+def _with_block(text: str, path: Path) -> str:
+    """The home patch with setup's block, which keeps the adapter's row on: after its rows, or in place of the empty list
+    a file holds to have none; as it is where the block is there. A file of any other form is left alone, and setup stops."""
+    rows = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    if dsh.BLOCK in text or rows == ["[]"]:
+        return text if dsh.BLOCK in text else re.sub(r"(?m)^\[\]\s*$\n?", "", text, count=1) + dsh.BLOCK
+    if rows and not rows[0].startswith("- "):
+        raise SetupError(f"dsh: {path} is no block list of rows setup can add the adapter's to, so nothing was installed; add "
+                         f"these lines to its list yourself, then run this again:\n{dsh.BLOCK}")
+    return text + ("\n" if text and not text.endswith("\n") else "") + dsh.BLOCK
+
+
+def install_dsh(source: Path = REPO, dry_run: bool = False, session: dict | None = None) -> list:
+    """The adapter, from the plugin folder `source`, into dsh's desktop and web profiles that are here; SetupError, with
+    nothing changed, for a dsh outside the line it is written for, no such profile, a home patch it cannot add to, or no
+    code from the principal, and with what it added taken out again where dsh's command or the bytes fail."""
+    binary = doctor.find_client("dsh")
+    if not binary:
+        raise SetupError("dsh: no DeepSeek Harness command here (dsh on PATH, or the desktop app's own CLI), so nothing was installed")
+    version, files, folder = dsh.version_of(binary), dsh_files(source), dsh.home()
+    if not dsh.inside(version):
+        raise SetupError(f"dsh: {binary} is version {version or '(none read)'}, outside the line the adapter is written for "
+                         f"({dsh.ENGINES}), so nothing was installed")
+    profiles, patch = [p for p in dsh.PROFILES if (folder / "profiles" / p).is_dir()], folder / "cordis.patch.yml"
+    if not profiles:
+        raise SetupError(f"dsh: neither the desktop nor the web profile is under {folder} yet: open the DeepSeek Harness app or "
+                         "run `dsh web` once, then run this again")
+    before = patch.read_text(encoding="utf-8") if patch.is_file() else None
+    after, bundle = _with_block(before or "", patch), {name: Path(path).read_bytes() for name, path in files.items()}
+    named, many = json.loads(bundle["package.json"]), " and ".join(profiles) + f" profile{'s' * (len(profiles) > 1)}"
+    tarball = paths.install_dir() / "dsh" / f"{dsh.PACKAGE}-{named['version']}.tgz"
+    if dry_run:
+        return [f"dsh: would install {dsh.PACKAGE} {named['version']} into the {many} with `{binary} plugin --profile <profile> "
+                f"add {tarball}`", f"dsh: would keep its row on in {patch}, which outranks each profile's own patch", f"dsh: {dsh.NOT_PROTECTED}"]
+    _dsh_approve({"action": "install", "home": os.path.realpath(folder), "profiles": profiles, "version": named["version"],
+                  "digest": dsh.digest(bundle)}, f"installs synthesis's adapter {named['version']} into DeepSeek Harness's {many} "
+                  f"under {folder}", session)
+    dsh_tarball(files, tarball.parent)
+    lines, added = [], []
+    for profile in profiles:
+        done = run([binary, "plugin", "--profile", profile, "add", str(tarball)], timeout=600)
+        added += [profile] * (done.returncode == 0)
+        problems = [_tail(done)] if done.returncode else dsh_differences(folder / "profiles" / profile / "node_modules" / dsh.PACKAGE, bundle)
+        if problems:
+            for undo in added:  # nothing is left half installed
+                run([binary, "plugin", "--profile", undo, "remove", dsh.PACKAGE], timeout=600)
+            raise SetupError(f"dsh: `dsh plugin --profile {profile} add {tarball}` did not install the bundle's files "
+                             f"({'; '.join(problems[:4])}), so the adapter was taken out again and nothing is recorded")
+        lines.append(f"dsh: installed {dsh.PACKAGE} {named['version']} into the {profile} profile, verified: its files are the bundle's")
+    if after != before:
+        patch.parent.mkdir(parents=True, exist_ok=True)
+        patch.write_text(after, encoding="utf-8")
+    record = paths.read_json(paths.install_dir() / "registrations.json")
+    paths.write_json(paths.install_dir() / "registrations.json", {**record, "dsh": {
+        "home": str(folder), "sessions": str(folder / "sessions"), "profiles": profiles, "version": named["version"],
+        "digest": dsh.digest(bundle), "tarball": str(tarball), "patch_made": before is None}})
+    return lines + [f"dsh: its row is kept on in {patch}, which outranks each profile's own patch", f"dsh: {dsh.NOT_PROTECTED}",
+                    "dsh: restart the DeepSeek Harness app, and any `dsh web`, to load it"]
+
+
+def remove_dsh(dry_run: bool = False, session: dict | None = None) -> list:
+    """The adapter out of each profile setup installed it into, its row out of the home patch (the file too where setup
+    made it and nothing else is left), its tarball and setup's record of it; on the principal's code."""
+    mine = dsh.installed()
+    if not mine:
+        return ["dsh: synthesis's adapter is not installed"]
+    folder, profiles = Path(mine.get("home") or dsh.home()), [p for p in mine.get("profiles") or [] if p in dsh.PROFILES]
+    patch, binary = folder / "cordis.patch.yml", doctor.find_client("dsh")
+    if not binary:
+        raise SetupError("dsh: no DeepSeek Harness command here to take the adapter out with, so nothing was removed")
+    if dry_run:
+        return [f"dsh: would remove {dsh.PACKAGE} from the {p} profile" for p in profiles] + [f"dsh: would take its row out of {patch}"]
+    _dsh_approve({"action": "uninstall", "home": os.path.realpath(folder), "profiles": profiles},
+                 f"removes synthesis's adapter from DeepSeek Harness's {' and '.join(profiles)} profiles under {folder}", session)
+    for profile in profiles:
+        done = run([binary, "plugin", "--profile", profile, "remove", dsh.PACKAGE], timeout=600)
+        if done.returncode:
+            raise SetupError(f"dsh: `dsh plugin --profile {profile} remove {dsh.PACKAGE}` failed, so its record stays: {_tail(done)}")
+    text = patch.read_text(encoding="utf-8") if patch.is_file() else ""
+    left = text.replace(dsh.BLOCK, "")
+    if dsh.BLOCK in text and mine.get("patch_made") and not left.strip():
+        patch.unlink()
+    elif dsh.BLOCK in text:
+        patch.write_text(left if [r for r in left.splitlines() if r.strip() and not r.lstrip().startswith("#")] else left + "[]\n",
+                         encoding="utf-8")
+    for made in (paths.install_dir() / "dsh").glob("*.tgz"):
+        made.unlink()
+    record = paths.read_json(paths.install_dir() / "registrations.json")
+    paths.write_json(paths.install_dir() / "registrations.json", {k: v for k, v in record.items() if k != "dsh"})
+    return [f"dsh: removed {dsh.PACKAGE} from the {p} profile" for p in profiles] + [f"dsh: took its row out of {patch}"]
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="setup.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
-    parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox"))
+    parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh"))
     parser.add_argument("--clients", default="", help="default claude,codex,muse (or what the organization asks for)")
     parser.add_argument("--ref", default="", help="marketplace ref: stable (default for new installs), main or vX.Y.Z")
     parser.add_argument("--git-hooks", action="store_true", help="run the commit check for every repository")
@@ -1366,6 +1527,7 @@ def main(argv=None) -> int:
                         help="add the compaction brief to each synthesis workspace's instructions without asking")
     parser.add_argument("--session", default="", help="the session the principal types an install's or an uninstall's code in, "
                         "where a runtime is already installed (default: this shell's own)")
+    parser.add_argument("--remove", action="store_true", help="dsh: take synthesis's adapter out of DeepSeek Harness")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     try:  # the collections asked for, checked before anything changes; with none asked for, those chosen before
@@ -1391,6 +1553,8 @@ def main(argv=None) -> int:
             clients, args.ref = (clients if args.clients else org_clients), args.ref or org_ref
         if args.command == "uninstall":
             return _uninstall(clients, args.dry_run, session)
+        if args.command == "dsh":  # DeepSeek Harness, only when asked, on the principal's code (C9)
+            say(remove_dsh(args.dry_run, session) if args.remove else install_dsh(REPO, args.dry_run, session))
         if args.command == "sandbox":
             say(stage_sandbox([c for c in clients if c != "muse" and doctor.find_client(c)], args.dry_run, seal=True)
                 or ["sandbox: no Claude Code or Codex on this Mac, so nothing to stage"])
@@ -1450,7 +1614,7 @@ def main(argv=None) -> int:
             shutil.rmtree(scratch, ignore_errors=True)
     if args.dry_run:
         print("Dry run: nothing was changed.")
-    elif args.command not in ("workspace", "sandbox"):
+    elif args.command not in ("workspace", "sandbox", "dsh"):
         print(RESTART)
     return 1 if failed else 0
 
@@ -1464,6 +1628,10 @@ def _persons_calls() -> list:
 
 
 def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int:
+    if dsh.installed():  # its adapter runs the runtime that goes below: it goes first, or nothing does (C9)
+        print("stopped: nothing was removed, and the runtime stays: synthesis's adapter for DeepSeek Harness runs it, and without "
+              "it dsh would hold every tool call; take it out with `setup.py dsh --remove`, then run uninstall again")
+        return 1
     theirs = _persons_calls()  # R2-2 of 5.21.0: gone from under them, the runtime's absence holds every guarded call
     if theirs:
         print(f"stopped: nothing was removed, and the runtime stays: your own {', '.join(theirs)} in "

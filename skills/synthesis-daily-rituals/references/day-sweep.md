@@ -3,6 +3,9 @@
 Read when the principal asks for a Day Sweep ("do a day sweep", "sweep everything", "sync and clean up the inboxes"), at
 any hour of the workday and as often as asked.
 `<rituals>` is the runtime's copy of this skill, `$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals`; `<W>` is the workspace (its folder under `~/workspaces/`).
+`<cos>` is the runtime's copy of synthesis-chief-of-staff, `$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff`.
+`<meeting-prep>` is the runtime's copy of synthesis-meeting-prep, `$HOME/.synthesis/v5/current/skills/synthesis-meeting-prep`.
+`<store>` is the workspace's readiness folder ([day-start.md](day-start.md), its header).
 
 Contents: What it is · The order · The report and the record · Beside other seats · What it never does · Why.
 
@@ -65,8 +68,17 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
      `synthesis-meeting-prep`, as day-start Step 1a builds one: the purpose and the decision or ask first, the
      invitation and the agenda read live, the primary sources. `refresh <pack>` updates the pack in place; `write
      <path>` writes a new one; a meeting never gets a second pack.
+   - **The inventory and its lead times.** Reconcile the same read and plan again:
+     `python3 -s <cos>/scripts/occurrences.py reconcile --store <store> --read <this read> --trigger sweep`,
+     `python3 -s <meeting-prep>/scripts/readiness.py discover --store <store>`,
+     `python3 -s <meeting-prep>/scripts/readiness.py status --record --store <store>` and
+     `python3 -s <rituals>/scripts/lead_times.py plan --store <store> --workspace <W> --trigger sweep`. The sweep's two
+     days never take back how far the morning's read reached. A `MOVED` step re-dates its item in the plan; a `LATE` step
+     or a `NUDGE` group goes into the report's first lines; a deliverable that reopened is named with why. A meeting new
+     since the last read whose work starts past tomorrow is read through its horizon before the plan is trusted.
    - **Travel**, where the workspace checks it: `travel_check.py` over today and the next six days, as the mid-day sync
-     runs it ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)).
+     runs it ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)), with
+     `--inventory <store>` so travel follows the principal's actual attendance.
    - **Quiet hours.** Keep the read's busy times for the alerts of the evening: `synthesis audio busy --read <this read>`
      (times only, never a title; [mid-day-and-modes.md](mid-day-and-modes.md), "Autonomous Work and Audio Alerts").
 4. **The inbox cleanup, dry run first,** where `~/.synthesis/inbox-cleanup/scopes.yaml` exists:

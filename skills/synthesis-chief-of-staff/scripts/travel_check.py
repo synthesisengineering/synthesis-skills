@@ -29,6 +29,11 @@ confirmation with the date it was given, and, for a way there, `arrive_buffer_mi
 where arriving that close to the start is accepted, or for a way back the principal's `decision` and `overnight`
 where the host arranges a night away. The host's ride, as read, is then that way: the event needs no line of the
 principal's, and nothing of the host's is edited.
+
+`--inventory` is the workspace's readiness folder, whose forward inventory (occurrences.py) says how the principal
+attends (R13, 2026-11-30: a vendor's phone room stood on the calendar while the host said everyone joins remotely). An
+event the read shows cancelled or declined by the principal, and one the principal attends remotely by what someone
+said, is no trip: it is listed under `not_in_person` with why, its location left as the calendar gives it.
 """
 from __future__ import annotations
 
@@ -180,6 +185,34 @@ def arranged(path: Path, zone) -> list:
     return entries
 
 
+def absences(store: Path, config: dict, zone):
+    """Why an event of the read is no trip, or None: the read's own word for a cancellation or the principal's decline
+    (the inventory may be older than the read), and the forward inventory's (occurrences.py) for remote attendance
+    someone stated, found by calendar account and provider id, or by the id alone where no other account holds it."""
+    import occurrences  # the inventory, read only when it is named
+    occurrences.NAME = "travel_check"
+    found = occurrences.view(store, config, zone)["occurrences"]
+    if not found:
+        stop(f"the inventory at {store} holds no occurrences: reconcile the calendar with occurrences.py first")
+    addresses = [str(a).strip().lower() for a in config.get("principal_addresses") or [] if str(a).strip()]
+    remote, ids = {}, {}
+    for r in found.values():
+        said = r["evidence"] or {}
+        if said.get("mode") == "remote":
+            remote[(r["account"], r["id"])] = f"the principal attends remotely, as {said['said_by']} said: {said['source']}"
+            ids.setdefault(r["id"], set()).add(remote[(r["account"], r["id"])])
+    remote.update({("", i): next(iter(w)) for i, w in ids.items() if len(w) == 1})
+
+    def absent(entry: dict):
+        mine = [p for p in entry.get("attendees") or [] if isinstance(p, dict) and occurrences.briefs.mine(p, addresses)]
+        if str(entry.get("status") or "").lower() == "cancelled":
+            return "cancelled on the calendar"
+        if mine and all(occurrences.answer(p) == "declined" for p in mine):
+            return "the principal declined it"
+        return remote.get((str(entry.get("calendar") or ""), str(entry.get("id") or ""))) or remote.get(("", str(entry.get("id") or "")))
+    return absent
+
+
 def judge(args, config: dict, read: dict) -> dict:
     policy = slot.part(config, "travel_policy")
     if not policy:
@@ -197,7 +230,8 @@ def judge(args, config: dict, read: dict) -> dict:
              "read the calendar for those days first")
     title = str(policy.get("block_title") or "Travel").lower()
     cross = arranged(args.arranged, zone) if args.arranged else []
-    blocks, commitments, others, loose, untimed, rides = [], [], [], [], [], {}
+    away = absences(args.inventory, config, zone) if args.inventory else None
+    blocks, commitments, others, loose, untimed, rides, remote = [], [], [], [], [], {}, []
     entries = read.get("events")
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         stop('the calendar read\'s "events" is not a list of entries, so it cannot be judged: save the read again')
@@ -217,6 +251,11 @@ def judge(args, config: dict, read: dict) -> dict:
             continue
         loose += [(a, b, summary)] if a and b and (TRIP.search(summary) or title in summary.lower()) else []
         span, spot = days(entry, a, b), tidy(entry.get("location"))
+        absent = away and away(entry)
+        if absent and span:  # the principal goes nowhere for it: no trip, whatever its location says
+            shown = {"summary": summary, "start": a.isoformat() if a else span[0].isoformat(), "why": absent}
+            remote += [shown] if place(spot, policy) == "away" and span[0] <= last and span[1] >= first and shown not in remote else []
+            continue
         if not span and place(spot, policy) == "away":
             stop(f'"{summary}" is at a place and has no start this can read, so it cannot be judged: read the calendar again')  # never passed over
         found = {"summary": summary, "title": " ".join(summary.lower().split()), "start": a, "end": b or a,
@@ -340,7 +379,7 @@ def judge(args, config: dict, read: dict) -> dict:
         events.append({**found, "lacks": lacks})
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,
-            "verdict": "REFUSE" if flagged else "OK", "events": events,
+            "verdict": "REFUSE" if flagged else "OK", "events": events, **({"not_in_person": remote} if args.inventory else {}),
             **({"unmatched": [{"event": x["event"], "start": x["start"], "way": x["way"]} for x in cross if "used" not in x]} if cross else {})}
 
 
@@ -352,6 +391,7 @@ def main(argv=None) -> int:
     parser.add_argument("--today", help="YYYY-MM-DD; defaults to today in the principal's zone")
     parser.add_argument("--config", type=Path, default=Path.home() / ".synthesis" / "chief-of-staff" / "preferences.json")
     parser.add_argument("--arranged", type=Path, help="the principal's private cross-reference of transport a host arranges")
+    parser.add_argument("--inventory", type=Path, help="the workspace's readiness folder, whose inventory says how the principal attends")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -378,6 +418,8 @@ def main(argv=None) -> int:
             print(f"          - {item}")
     for x in result.get("unmatched", []):
         print(f"  CROSS-REFERENCE {x['start']} {x['event']}: matches no event in the days judged; the host may have moved it")
+    for x in result.get("not_in_person", []):
+        print(f"  NOT IN PERSON {x['start'][:16].replace('T', ' ')} {x['summary']}: {x['why']}")
     return 1 if flagged else 0
 
 

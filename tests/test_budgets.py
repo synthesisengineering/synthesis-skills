@@ -3325,8 +3325,101 @@ ROOT = Path(__file__).resolve().parents[1]
 # calendar's own focus time included, and its copy on another calendar, as the day's deep work (the comment 2, the
 # block's title and the blocks 2, the focus time gathered as the read is walked 1; the taken time, and the list the walk
 # starts, in their lines).
-CORE_BUDGET = 27627
-PLUGIN_BUDGET = 56652
+# Then the core 1 more and the plugin 1,751, for the principal's request of 2026-11-30 (R13, requirements 1, 2, 7, 11
+# and 12): the forward inventory, each deliverable's records and lead times, the foundation the brief steps build on,
+# with the twenty findings of its two reviews mended. synthesis/install.py 1: STABLE_SKILL_SCRIPTS carries
+# synthesis-meeting-prep, whose readiness.py every ritual runs from the runtime's copy. synthesis-chief-of-staff's
+# occurrences.py 818, new: the shebang and its docstring 26 (the request, the five commands, what they print and their
+# exit codes); the imports 13; the bytecode guard, the rituals' scripts and meeting_briefs.py, whose calendar-read
+# parser it shares, 4; the refusal's name, the triggers, modes, the runtime's session variables, attendance words,
+# changed fields, their ranking, the missing occurrence's words, the epoch and a change request's open states 15; the
+# journals 103 (stop 4 and borrowed 10; host 11, a file per machine; seat 5; entries 22, every machine's file read whole
+# in time order; held 22, one lock for a read, compare and append; records 19, a record's fields with hand edits kept
+# and its claim; holder 10); times and the principal 44 (preferences 17, refused with no timezone; principal 5; when 11,
+# a closing Z read as UTC, which Python 3.9 does not read itself; moment 6; shown 5); an entry as an occurrence 87
+# (answer 7; is_room 7; snapshot 46, the calendar's words, people apart from rooms, the principal's answer, agenda,
+# files and the raw location; load_read 27, each event under its calendar and with its id); the inventory as it stands
+# 121 (fold 36, consents merged person by person, a reply's kept against a reconcile that had not seen it; view 67,
+# copies by provider id only across calendars, an instance with no original start by its own id, a second live entry on
+# one calendar a meeting of its own and a gone copy splitting nothing, the copy first seen keying the work and the copy
+# still read, on a calendar whose last read succeeded, standing for it, busy mirrors, look-alikes, conflicts, what was
+# said of attendance and how far each calendar's whole reads reached; ordered 4; ends 5; days_of 9); reconcile 99
+# (compare 31; reconcile 68, a read older than any the inventory took refused, each read, an invitation's too, and each
+# gone recorded once, each change request settled); change requests 168 (domains 7; settle 46, applied, confirmed only
+# on an acceptance after the move or a reply and at once when no consent is needed, a reply taken back by a decline the
+# calendar shows after it, a person the move added asked, one it removed no longer, back to requested at the old time,
+# waiting while missing; request_view 11; change 62, one meeting counted once by title, an all-day one moved by days, a
+# new request once one ended; confirm 22, the person's consent alone with the calendar's answer it speaks over, an old
+# reply refused over a later decline; attend 20); what is printed 74 (span_text 8, request_text 16, show 15, show_text
+# 19, reconcile_text 16); main 51 and the closing guard 13. travel_check.py 42: the docstring 5 (`--inventory` and why);
+# absences 28 with its 2 blank lines (the read's own cancellations and declines, the inventory's remote attendance);
+# judge 6 (the inventory read 1; an event not attended in person kept apart 5; the remote list and the result's
+# `not_in_person` in the lines they took); main 3 (`--inventory` 1; each line not in person 2). synthesis-meeting-prep's
+# readiness.py 564, new: the shebang and its docstring 35; the imports 10; the bytecode guard and the inventory's module
+# 4; the refusal's name, kinds, statuses, access, editable fields, steps, what a reader checks in the document itself,
+# the slug, labels and what ends generated work 14; helpers 97 (context 6; slug 6; occurrence 12, any copy's key to the
+# meeting's work key; entry 4; public 7; write 31, one entry when it changes anything, defaults set once, fields
+# cleared, a hand edit kept, a claim held; sha 4; text 7; zone_of 10; holidays 10); the writes 184 (discover 40, packs
+# for planned meetings, work superseded and restored, promises put as decisions, missing meetings named; decision 5;
+# promise 13, an explicit promise lifting a supersession; bound 19 with its 2 blank lines, the version a check is of,
+# the one its round started on and 0 before any; require 23, each dependency's fields and its check's version; mark 23,
+# a waiver refused there; source 16; version 23, a version only when its bytes change; edit 10; hold 12); status 130
+# (assess 90, the six states and what keeps each from ready, a check of no version or of another said, research's
+# unreachable sources kept in view, the live copy's time and people, ready only for a meeting the inventory places;
+# record 23, ready and reopened kept, a held record's waiting; item_text 17); main 77 and the closing guard 13.
+# synthesis-daily-rituals' lead_times.py 326, new: the shebang and its docstring 22; the imports 12; the bytecode guard,
+# the runtime's guarded import and the inventory's module 14; the refusal's name, the horizons, settled statuses, the
+# principal's own side and the hour's pattern 7; working 4, earlier 8, back 14 (whole working days in the owner's zone,
+# each ending by the due time), hours_of 8 and decay_id 4; steps_of 71 (each live deliverable's steps back from its
+# decision date through the copy that stands for its meeting, the decisions owed, the steps that cannot be dated or
+# whose meeting is missing, the longest chain); plan 67 (the horizon, coverage with each whole read's freshness, late
+# and due steps, moved deadlines recorded, nudges grouped by owner and said once); plan_text 34; nudged 19; main 29 and
+# the closing guard 13.
+# Then the core 514 more and the plugin 700, for backlog C9 (2026-12-01): DeepSeek Harness, steps 1 to 4 of that day's
+# research and plan, with the doctor's lines and the live run's checklist; synthesis claims no protection in dsh until
+# that run passes. synthesis/dsh.py 307, new: its docstring 13; its imports 12 with their blank lines; the constants 14
+# (PACKAGE, PROFILES, FLOOR and NEXT, ENGINES, FORMATS, FULL, NOT_PROTECTED over 2, the LOG and VERSION patterns, BEGIN
+# and END, BLOCK over 3) with the blank line before them; then, each with its 2 blank lines, home 3, installed 5, encode 8
+# (a session id escaped by UTF-16 unit, as dsh escapes it), record 21 (the newest generation under the recorded root
+# alone; none where two projects hold the id, both encodings are kept, or the file is a link or leads out), owns 4, read
+# 17 (the committed lines, each JSON, a session header of a format it reads), _decoded 20 (compression.zstd, else
+# Uncounted naming the Python; the complete frames sized, then decoded at once; a frame that does not decode refuses the
+# log), typed 6, typed_text 4, _typed 16 (the principal's prompts after a fork's seed marker; a fork's log with none
+# refused), prompts 3, _sealed 5, _overlap 8, refusal 24 (the profile; a working or writable folder that holds or lies in a
+# sealed one; full access in the log or the call; a sandbox dsh did not report), uncounted 9, showing 11, _key 3, _earlier
+# 7, inside 5, version_of 7, package_files 11, digest 6 and setting 18 (a patch's value for one row, read line by line
+# for the doctor). synthesis/guards.py 99: the dsh section 82 (its comment 9; DSH_CHANGES 2, DSH_READS, DSH_PACKAGE and
+# DSH_ASKS 3, with the 2 blank lines after; _dsh_call 10, check_dsh_change 18, _dsh_args 11 and check_dsh_command 19, each
+# with its 2 blank lines); _check 5 (dsh's calls read as Codex's and a shell's, its changes and reads judged, the
+# editor's view passed); DSH_FILE_TOOLS 1 and file_tool 5 with its 2 blank lines (dsh's file tools, which no hook
+# matcher names; the hook with its config unreadable and the batches ask it in their lines); _env_key DSH_HOME 1,
+# PACKAGES dsh's npm name 1, RELEASE_OPTIONS --dsh 1, UNSANDBOXED dsh's two values 1, guarded 1, the shell's
+# check_dsh_command 1; HARNESS, the calendar rule and SHELL_TOOLS' note name dsh in their lines. synthesis/doctor.py 79:
+# the section's comment 2 and its blank line; dsh_checks 35, _dsh_plugin 20 and _dsh_record 15 (a pinned Python with no
+# reader warned of, none pinned unknown), each with its 2 blank lines; CLIENT_ENV and run_checks name dsh in their lines.
+# synthesis/approvals.py 16: Uncounted 5 with its blank lines; transcript's dsh branch 3; showing's session 1 and its dsh
+# branch 4; _backing's session 1, its call over 2 lines, and its Uncounted 2; typed, answered and ready pass the session
+# in their lines. synthesis/paths.py 6: PROGRAM_PLACES the desktop app's CLI 1; transcript_roots dsh's sessions 1;
+# harness_settings 2 (dsh's home, its three settings); harness 2 (DSH_SESSION_ID or DSH_SHELL); session_id and INSTALLS
+# name dsh in their lines. synthesis/hook.py 4: the prompt hook reads the messages dsh claimed and why none may grant 3,
+# `shut` in place of `muse`, with Codex's turn rule on a line of its own, 1; the guard's hook asks file_tool in its line.
+# synthesis/sessions.py 2: searches says it cannot tell in dsh; natives passes dsh's logs over in its line.
+# synthesis/install.py 1: KEPT dsh's four and SYNTHESIS_DSH_BIN. Beyond the core: skills/synthesis-onboarding/scripts/
+# setup.py 168: the usage line 1; the dsh section 160 (its comment 6 and blank line, dsh_version and DSH_SKIPPED 2, then,
+# each with its 2 blank lines, dsh_files 12, dsh_tarball 18, dsh_differences 5, _dsh_approve 14, _with_block 10,
+# install_dsh 46 and remove_dsh 30); main 3 (--remove 1, the dsh step 2; the command and no restart line in theirs);
+# _uninstall 4 (it stops while the adapter is installed); the import of dsh in its line.
+# skills/synthesis-skills-manager/scripts/release.py 8: the docstring's line 1, --dsh 2, the dsh step 5; MANIFESTS, the
+# manifests' line, `unset` and complete in theirs. The root conftest.py 10: no test runs this Mac's dsh or reads its home.
+# BACKLOG A40 (a Codex session's report of 2026-12-01: the context doctor run from a plugin cache by plain python3 waited
+# as a possible change of the guard's settings, its hold naming no cause and no line to run instead), each 11 more, all in
+# guards.py, no decision changed. _self_grant 9: twin 2 (the runtime's own copy of a script it carries, no kit script),
+# quiet 1 (a line that writes no file but /dev/null), unsited 1 (plain but for -s); copy 1 more (the config the runtime's
+# copy follows, read as for its own run); the note 4 more (the command with -s, the clause for a script that runs git
+# itself, the cause for a copy or a run without -s, then); heard reaches a line plain but for -s in its line.
+# check_git_programs 2: its docstring 1, its hold 1 (whichever copy runs git there; cat, head or grep read it).
+CORE_BUDGET = 28153
+PLUGIN_BUDGET = 59114
 
 
 def _lines(files):

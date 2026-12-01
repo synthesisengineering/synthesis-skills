@@ -2,10 +2,12 @@
 
 What a harness adapter must provide for the synthesis runtime to work in it.
 Claude Code and Codex meet this contract, and Muse meets it with the gaps stated
-under [Muse](#muse); an adapter for another harness meets the same one. The M5
+under [Muse](#muse); an adapter for another harness meets the same one. DeepSeek
+Harness has an adapter whose live run has not passed, so synthesis claims no
+protection there ([DeepSeek Harness](#deepseek-harness)). The M5
 sandbox run of 2026-10-05 (Claude Code 2.1.288, Codex 0.160.0, Muse 1.4.3) is the
 evidence for what this page says about each harness. The code it describes is `hooks/hooks.json`,
-`.muse-plugin/`, `synthesis/hook.py` and `synthesis/install.py`.
+`.muse-plugin/`, `.dsh-plugin/`, `synthesis/hook.py`, `synthesis/install.py` and `synthesis/dsh.py`.
 
 ## Skills
 
@@ -89,7 +91,7 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 
 | Field | Events | Used for |
 |---|---|---|
-| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `MUSE_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
+| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or `DSH_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
 | `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
@@ -103,10 +105,12 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 The harness is identified first from where its transcript lives: under
 `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`) it is Claude Code, under
 `$CODEX_HOME/sessions` or in a file named `rollout-*` it is Codex, under
-`$XDG_DATA_HOME/muse/sessions` (default `~/.local/share`) it is Muse. Without a
+`$XDG_DATA_HOME/muse/sessions` (default `~/.local/share`) it is Muse, under
+`$DSH_HOME/sessions` (default `~/.dsh`) it is DeepSeek Harness. Without a
 transcript path it comes from the environment (`CLAUDECODE` or
 `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or
-`MUSE_PLUGIN_ROOT`). Codex sets `CODEX_THREAD_ID` in its shell tool but not in hook
+`MUSE_PLUGIN_ROOT`, then `DSH_SESSION_ID`, which dsh's adapter sets for its hook, or
+`DSH_SHELL`, which dsh sets in its shells). Codex sets `CODEX_THREAD_ID` in its shell tool but not in hook
 processes, which is why every Codex session once showed as `unknown` (M5 defect 2).
 A session's recorded harness is never overwritten with `unknown`. An adapter for a
 new harness adds its transcript folder and variables to `synthesis/paths.py`.
@@ -167,8 +171,9 @@ record, as the prompt hook names it), `sends/` (the window, the day's ledger, ba
 their spends and code records, the sender's tickets), `deploys/`, `desktop/`, `typed/`,
 `imessage-sends/`, `stop/`, `release-grants/`, `browser.json` (the latest browser selection), `browser-homes/` (that of
 each other Claude account's folder the config names), `browser-accounts.json`,
-`lock` and `line-allowances.json`. `install/` holds `codex-user-hooks.json` and `registrations.json`
-(what install replaced, which uninstall restores). What a shell
+`lock` and `line-allowances.json`. `install/` holds `codex-user-hooks.json`, `registrations.json`
+(what install replaced, which uninstall restores, and setup's record of its DeepSeek Harness install) and `dsh/`
+(the adapter's tarball, where dsh's profiles find it). What a shell
 may write stays in `state/`: the requests it files (`state/requests/`, named as a shell's
 when granted, and never granted under a code the hook filed), the close mark of
 `synthesis sends close`, the doctor's notes and the autopilot's pointers.
@@ -244,6 +249,7 @@ spent.
 | Claude Code | `transcript_path` (JSONL) | `user` entries, and `queued_command` prompt attachments (typed while the agent worked), whose `origin`, when present, is `human` | tool results; `isMeta` entries (Stop-hook feedback, messages from other sessions); `isSidechain` entries (subagents); compaction summaries; hook attachments; the agent's own text |
 | Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items in a turn the person began, whose start (`task_started`) names `composer` (the Codex app), `remote_ios` (its iPhone app) or `send_user_message_async_question` (a card's answer) and neither a parent turn nor an agent (A39); a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs); a message in a turn anything else began (`queue`, which `codex queue` from a shell makes too, `exec`, an automation's heartbeat, an app's tool, a plugin's suggestion, Codex's reviewer, another agent), or whose start names no trigger or is not in the record, the `user_message` events of older rollouts among them |
 | Muse | `transcript_path`, else the session log found by its id under `$XDG_DATA_HOME/muse/sessions/` | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
+| DeepSeek Harness | the session's log, found by its id under the sessions root setup recorded, read with `compression.zstd`; no protection is claimed until the live run passes | `user/message` with source `user`, an `rpcId` and no `principal`, after a fork's seed marker, in the desktop and web profiles, in a session no writable folder or full access unseals ([DeepSeek Harness](#deepseek-harness)) | injected context of every kind (instructions, runtime context, the skill catalog, hooks, synthesis's own); schedules, goals, team and agent messages, tools, retries; a `user` prompt with no `rpcId` (an SDK's, a headless task's) or with a `principal` (a LiveShare viewer); history inherited before the seed marker |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
 `<task-notification>`, `<bash-stdout>`, pasted content) does not count. Nor does a code the
@@ -489,11 +495,23 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      expressions as BSD sed reads them) with no `w`,
      `W` or `e`, a shell whose script is on the line, on its input or in a file `cat` pipes to
      it (each of its commands is judged; a script on its input that cannot be read waits),
-     Python its reader proves, and the plugin's own scripts: inside the release the guard runs
-     from (`releases/<hash>/` under the synthesis home), or byte for byte that release's copy at
-     the same relative path, with the modules beside it that it imports (a skill's script in a
-     harness's plugin cache). The installed runtime (`releases`, `current` and `bin` under the
-     synthesis home) is a protected folder, so no command plants or changes a file there. A
+     Python its reader proves, and the plugin's own scripts: those inside the release the guard
+     runs from (`releases/<hash>/` under the synthesis home) and nowhere else, run by the
+     interpreter's plain word (Python's with `-s`, `-S` or `-I`, which leave out the user's own site
+     folder; a help request, `--help` or `-h` alone, needs none: A10). A copy in a harness's plugin cache
+     is judged as any other script, whatever its bytes, since what it imports lies in folders the
+     agent can write (its plugin's `synthesis/`, the skill's root, a module planted beside it:
+     review of 5.23.1, finding 1). When such a copy, or the runtime's own copy run without `-s`,
+     waits, its hold names that cause and the same command with `-s` on the runtime's own copy,
+     which runs with no code in its place (A40, 2026-12-01). It names that command only where it
+     would: the line runs the script by the interpreter's plain word, gives it no environment of
+     its own, writes no file but `/dev/null` and names no protected folder; the script is not one
+     of the release kit's; and its runtime copy follows no configuration file that names a
+     protected folder. A script that runs git itself also waits, from any copy, on a repository
+     whose own config or hooks name a program git would run there, and that hold says to read
+     the repository with `cat`, `head` or `grep`, which run no program. The installed
+     runtime (`releases`, `current` and `bin` under the synthesis home) is a protected folder, so
+     no command plants or changes a file there. A
      script, a module or Python on the line that uses synthesis's own code from outside the
      release waits only when it names one of synthesis's functions that write (its state,
      approvals, send windows and batches, board or archive: the list a test keeps to what the
@@ -1270,7 +1288,123 @@ What the M5 sandbox showed for Muse 1.4.3, and what it could not test:
   Muse reruns SessionStart after compacting is unknown), resume from Muse's TUI (it
   needs a terminal that answers cursor queries), and `muse session-message`.
 
+## DeepSeek Harness
 
+DeepSeek Harness (`dsh`) is DeepSeek's MIT-licensed harness, a developer preview in which every part, the agent loop
+included, is a Cordis plugin. synthesis's adapter for it is `.dsh-plugin/`, an npm bundle that runs in dsh's own
+process. **synthesis claims no protection in DeepSeek Harness until the adapter's live run passes**: `synthesis doctor`
+says so on every run that finds dsh, setup's install line says so, and this page claims nothing more. The adapter is
+written against dsh 0.2.2-rc.5's source and documentation, read for the research of 2026-12-01 (backlog C9); what this
+section says of dsh was read there, not yet seen in a running dsh, and the conformance audit's checklist for the live
+run (`skills/synthesis-agent-conformance/references/audit.md`) is what will show it.
+
+### The adapter
+
+- **In dsh's process, never DeepSeek's hook bridges.** dsh ships experimental bridges that run a Claude Code or Codex
+  `hooks.json`. They let a call through when a hook times out, cannot start or exits with anything but 2, drop
+  `onFailure`, hand every hook an empty `transcript_path`, and, by their source, run hooks through `ctx.shell`, the
+  sandboxed shell, where a hook could not write its sealed records. The adapter runs the stable launcher itself, with
+  Node's `child_process`, never through `ctx.shell`.
+- **The four events.** `agent/created`, which dsh awaits before an agent's first work, runs `session-start` and injects
+  the brief with `agent.inject`. `agent/pre-step` runs `user-prompt-submit` with each message dsh claimed for the step
+  and its source (`messages: [{source, text}]`), and adds the hook's context to the step's messages. `tools/pre-execute`
+  runs `pre-tool-use` for every tool, since dsh has no matcher. `agent/turn-stopping` runs `stop` with the turn's last
+  whole reply (each `assistant/message` that `session/event` publishes) and `stop_hook_active`, and sends the reply
+  back at most once in a row, since dsh caps no forced continuation. The bridges rerun nothing after compaction, and
+  whether dsh announces a compacted agent again (`agent/created` names a `compact` source) is open, so the adapter also
+  runs `session-start` on each `compaction/end` that records no error; the live run settles which reaches the session.
+- **It fails closed.** A `pre-tool-use` hook that cannot start, crashes, prints what is no JSON object or answers past 5
+  seconds holds the call, and its process group is killed. Each verdict is kept by the call's token, and a guard of
+  dsh's own (`ctx.tools.guard`), which has no allow, so no later listener can undo it, holds any call the adapter did not
+  judge: one a listener before it decided, or one dsh hands no token. A session start or a prompt whose hook fails goes
+  on, and the failure is logged; a turn end whose hook fails goes on.
+- **What it hands the hook** is the payload above, in Claude Code's shape: `session_id` (the header's id),
+  `transcript_path` empty (dsh exposes no log path), `cwd`, `hook_event_name`, the event's own fields, and `dsh.sandbox`:
+  the mode, working root and other writable roots `ctx.sandboxPolicy` resolved for the session, `null` where it could
+  not. Its environment is dsh's own with no other harness's variables, `DSH_SHELL` and dsh's other `DSH_*` replaced by
+  `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps.
+- **Skills.** The bundle carries synthesis's skills, and a second row of dsh's own `dsh-skill-filesystem` lists them
+  (`providerName: synthesis`, no default roots); dsh reads their `SKILL.md` unchanged.
+
+### The record, and when an approval counts there
+
+dsh keeps each session as an append-only log, `<root>/--<project>--/<the id, escaped>/session.v<N>.jsonl`, the
+highest N current: a header line, then one event a line (`type`, `data`, `seq`, `time`), each append batch a checksummed
+Zstandard frame of its own by default (`.jsonl.zstd`). Since the adapter hands no path, the hook finds the log by the
+session's id, and only inside the sessions root setup recorded in the sealed install folder: a root the environment
+names is never read, and a log that is a link, leads out of the root, is kept twice or in both encodings is no record.
+`synthesis/dsh.py` reads it with Python's own `compression.zstd` (3.14 and later), frame by frame up to the last whole
+one (a frame dsh is still writing is left out, as dsh's own reader leaves it). The principal's prompt is a
+`user/message` whose source is `user` with an `rpcId` and no `principal`; text a typed prompt wraps in a tag block does
+not count, as in every harness.
+
+No prompt in a dsh session carries an approval, and the spend says which of these holds:
+
+- the session runs in a profile other than `desktop` or `web` (`DSH_PROFILE`): `sdk`, `sdk-minimal`, `acp` and
+  `headless` have no person typing at a composer;
+- its working folder, the working root dsh resolved for the call, or another writable root it names holds the
+  synthesis home, dsh's home or its sessions root, or lies in one of them: dsh's sandbox lets the session's shells write
+  there;
+- its log shows a turn at `danger-full-access`, or dsh resolved the call at full access, or the adapter could not say
+  how the session's sandbox is set;
+- the log cannot be read whole: the interpreter the launcher pins has no `compression.zstd` (Apple's 3.9 has none), a
+  complete frame does not decode, a line is no JSON, the format is one synthesis does not read yet (it reads 4), or a
+  fork's log names no seed marker where its own history begins.
+
+The prompt hook says "Not granted" with that reason, and grants nothing. A subagent's call is judged in its own session,
+whose log holds no prompt the principal typed, so a code typed in the parent does not approve it.
+
+### The guard's reading of dsh's tools
+
+- `bash`, one-shot or persistent, by its `command` and `workdir`; `sandbox_permissions` (`workspace-write` or
+  `danger-full-access`) waits for the principal's code of exactly that command, as Codex's escalation does.
+- `terminal_send` is text typed into a terminal, judged as Codex's `write_stdin` is: as a command line, and, since the
+  record shows no terminal's start, anything but a line that only reads waits for the code.
+- `write`, `edit`, `apply_patch` and `str_replace_editor` (but its `view`) by the paths they write: dsh's home patch,
+  its profiles (their patches, bundle lists, `pnpm-workspace.yaml` and the adapter's installed files) and
+  `.credentials.yaml` are among each harness's settings, which wait for the code, and its sessions root is among the
+  folders only a harness writes.
+- `run_code` runs its program in a Node process of its own with Node's APIs, under the session's sandbox, unlike
+  Codex's isolate, so it is judged as the `node -e` line that runs it; each tool it calls is judged as a call of its own.
+- `plugin_manager`'s `install_bundle`, `remove_bundle`, `set_plugin`, `set_bundle` and `set_version_exemption` wait
+  for the code; its lists pass. Creator mode's Cordis tools past `cordis_inspect_list` and `cordis_inspect_query` (at
+  0.2.2-rc.5 no model tool defines or runs a dynamic plugin) wait too.
+- `schedule_create`, and `schedule_edit` but its `delete`, wait: a scheduled task is a prompt dsh delivers later as the
+  person's, with no one asking. `schedule_list` and `schedule_view` pass.
+- `mcp__<server>__<tool>` as in Claude Code.
+- dsh's own command in a shell (`dsh`, the desktop app's CLI, `npx @deepseek-ai/dsh`, `pnpm dsh`) starts a session
+  where only the desktop and web profiles carry the adapter, or changes dsh's plugins and profiles: it waits for the
+  code, its `--version` and `--help` aside. `dsh` is among the harness programs whose write waits for the code.
+
+### Installing it
+
+Only when asked. `setup.py dsh` finds dsh (on `PATH`, or the desktop app's own CLI), refuses a release outside the line
+the adapter declares in `engines.dsh` (from 0.2.2-rc.5 to the next patch line), builds the bundle as npm packs one, with
+`tarfile`, so the same files give the same bytes, and waits for the principal's code. It then installs the bundle into
+the `desktop` and `web` profiles that are here with `dsh plugin --profile <p> add <tarball>`, reads the installed bytes
+back from `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/`, keeps the adapter's row on in
+`$DSH_HOME/cordis.patch.yml` (it outranks each profile's own patch, which dsh's `plugin_manager` writes) and records it
+all in `install/registrations.json`. It never edits a profile's own patch. `setup.py dsh --remove` reverses both, on the
+code too, and `setup.py uninstall` stops while the adapter is installed, since it runs the runtime. A release installs it
+only with `--dsh`, from its own clone, through the same path and the same code.
+
+### The gaps
+
+| # | Gap | What synthesis does |
+|---|---|---|
+| G1 | Hooks exist in dsh only as experimental bridges, without a support commitment. | Uses neither: the adapter is synthesis's own row. |
+| G2 | The bridges let a call through on a timeout, a hook that cannot start or a config they cannot read. | The adapter denies any call the hook did not clear in time, and its guard denies a call it did not judge. |
+| G3 | The bridges run hooks through the sandboxed `ctx.shell`. | The adapter starts the launcher itself, outside the sandbox, as Claude Code, Codex and Muse do. |
+| G4 | No log path reaches a hook, and the log is multi-frame Zstandard. | The hook finds the log by id in the recorded root and decodes it with `compression.zstd`; where the pinned interpreter lacks it, no approval counts, with that reason. |
+| G5 | A `user` source is not proof of typing: mods submit `user` messages, and an SDK's prompt carries no `rpcId`. | Only `user` with an `rpcId` and no `principal` counts, and only in the desktop and web profiles. |
+| G6 | Stop gets no last reply, `stop_hook_active` is always false, and nothing caps forced continuations. | The adapter supplies both, and sends a reply back at most once in a row. |
+| G7 | Nothing reruns SessionStart after compaction. | The adapter briefs again on `compaction/end`. |
+| G8 | Seatbelt confines writes only outside the working root, `/tmp` and extra roots; a session can run at full access, and one call can escalate. | No approval in a session whose writable folders hold or lie in a sealed folder, or that shows or runs at full access; an escalated call waits for the code. |
+| G9 | The adapter can be removed or turned off from inside dsh: patches, `plugin_manager`, Creator mode's dynamic plugins, any plugin. | Plugin changes, scheduled prompts, unknown Cordis tools and dsh's own command wait for the code; the home patch keeps the row on; dsh's settings and programs wait for the code; the doctor reads each profile. |
+| G10 | The terminal panel, MCP servers' own processes and other plugins' direct service calls never reach `tools/pre-execute`. | A stated boundary, as Claude Code's terminal panel is. |
+| G11 | dsh uploads each session's log to DeepSeek's API by default with the official API. | The principal's setting; the doctor reports it. |
+| G12 | dsh loads `~/.agents/skills` by default, with no guard where no adapter is installed. | The doctor warns while the adapter is not installed. |
+| G13 | Every dsh release is a prerelease, and breaking changes are announced. | `engines.dsh` pins the line; setup refuses and the doctor warns outside it. |
 
 ## Failure behavior
 
@@ -1304,6 +1438,9 @@ What the M5 sandbox showed for Muse 1.4.3, and what it could not test:
   alone, where Codex reads it and hashes the hook without it. UserPromptSubmit and
   SessionStart keep the default: holding a person's prompt or a session's start
   on a hook failure costs more than it protects.
+- **In DeepSeek Harness** the adapter, not the harness, runs the hook, and it holds a
+  call whose hook cannot start, crashes, prints what is no JSON object or answers past
+  5 seconds; its guard holds a call it did not judge ([DeepSeek Harness](#deepseek-harness)).
 - **Stop fails open**, because a turn-end check that fails closed loops
   forever. The reply check sends a reply back at most once in a row, and an
   autopilot run is asked to continue at most `autopilot.max_continuations`

@@ -74,3 +74,10 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Act as a principal's chief of staff and executive assistant: meeting triage, calendar scheduling and defense, look-ahead reviews, overcommitment checks, tracked holds, travel, correspondence and a follow-up ledger, per private preferences. Use for scheduling, meeting requests, calendar replies."
 ```
+
+## 2.6.0: one passage moved word for word
+
+The last two paragraphs of SKILL.md's "Configuration contract" (why the config is private, what to do when it is
+missing, how to create it) moved word for word to [configuration.md](configuration.md), to keep SKILL.md under 8,000
+bytes when the forward inventory and execution time were added. SKILL.md keeps the heading, where the config lives
+and a pointer; binding rule 1 stays.

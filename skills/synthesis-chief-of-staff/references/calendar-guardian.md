@@ -42,7 +42,9 @@ takes is defended at the same horizons as the meetings.
 For every entry on tomorrow's calendar:
 
 1. **Is it real?** Resolve mirror blocks («Busy») to their originating event.
-   Flag entries that are placeholders for plans that fell through.
+   Flag entries that are placeholders for plans that fell through. The forward
+   inventory links each mirror to its original by time across calendars, and
+   names one whose original is on no calendar read ([forward-inventory.md](forward-inventory.md)).
 2. **Is it answered?** Unanswered RSVPs on tomorrow's meetings are a hygiene
    failure visible to every other attendee. Surface them for decision.
 3. **Is it prepared?** Every meeting should have its prep artifact or an
@@ -303,6 +305,10 @@ Under `calendar_guardian` in the private preferences file:
 
 Thresholds are the principal's to tune; the defaults above are a starting
 point, not a claim about anyone's ideal day.
+
+`mirror_titles`, a list under `calendar_guardian` (`["Busy"]` when it is not
+set), names the titles a private busy mirror carries; the forward inventory
+reads it to tell a mirror from a meeting ([forward-inventory.md](forward-inventory.md)).
 
 `personal_markers` are words a title carries when the event is the principal's
 own block (a reserved hold, training with a coach). Such an event is taken time

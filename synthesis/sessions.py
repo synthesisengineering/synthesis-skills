@@ -836,7 +836,7 @@ def natives(days: float = 0, unread: list | None = None) -> list:
     listed is in `unread` too; so are those of each other Claude account's folder the config names (C2), and a config
     whose Claude homes cannot be read is in `unread` as the config file."""
     since, found, absent = time.time() - days * 86400 if days else 0, [], (FileNotFoundError, NotADirectoryError)
-    for harness, base in paths.transcript_roots().items():
+    for harness, base in [(h, b) for h, b in paths.transcript_roots().items() if h != "dsh"]:  # dsh's: approvals' alone (C9)
         pattern = {"claude-code": "*/**/*.jsonl", "codex": "**/rollout-*.jsonl", "muse": "*/*/*/*"}[harness]
         extra = {"codex": [base.parent / "archived_sessions"]}.get(harness, [])
         if harness == "claude-code":  # the desktop app's agent-mode sessions, and any folder on the way that cannot be listed
@@ -1378,6 +1378,8 @@ def searches(session: str) -> dict:
     id (a row written twice, a forked agent's copy of its parent's calls)."""
     from synthesis import approvals
     recorded, unlisted = approvals.transcript({"session_id": session}), []
+    if recorded and paths.harness({"transcript_path": recorded}) == "dsh":
+        return {"harness": "dsh", "count": None, "why": "dsh's log is read for approvals alone, never for its searches"}
     every = [] if recorded else natives(0, unlisted)
     name = os.path.basename(recorded)
     own = [("codex" if name.startswith("rollout-") else "muse" if name == "session.jsonl" else "claude-code", Path(recorded))] if recorded else [
