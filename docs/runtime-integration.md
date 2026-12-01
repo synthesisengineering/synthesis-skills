@@ -1206,7 +1206,9 @@ as one; Codex's records show hooks refusing such nested calls inside the scripts
   approval had counted in any turn, and neither hook looked at what began it, while Codex begins turns for more than
   the person's typing, and an agent can set the words of several. Codex records what began each turn before the prompt
   hook runs: the turn's `task_started` event carries `turn_attribution`, whose `turn_trigger` names it, with the parent
-  turn and the agent of a turn another agent began. Read on one Mac's 3,014 rollouts (Codex 0.142 to 0.171, each turn
+  turn and the agent of a turn another agent began (Codex's own log runs the prompt hooks in
+  `run_hooks_and_record_inputs`, inside the turn's `session_task.run` and `run_turn`, so after the turn has started and
+  before the message is recorded). Read on one Mac's 3,014 rollouts (Codex 0.142 to 0.171, each turn
   once): `composer` (the Codex app, 221 turns), `remote_ios` (its iPhone app, 40) and `send_user_message_async_question`
   (a card's answer after its turn ended, 14) are the person's typing; `queue` (19) is the app's follow-up typed while a
   turn ran and `codex queue` run from a shell alike: the same trigger and provenance, a client id on both, and on a busy
