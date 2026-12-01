@@ -70,8 +70,11 @@ compiled file in Apple's cache runs inside it (review round 1 of 5.23.1, P1, P3 
 The guard lets exactly that launcher run with no code: alone on the line in plain words (no
 quote, variable, pipe, redirect or second command), by its absolute path, with only the options
 the tool documents (`--repo-root` by an absolute path for a release, or `--install-only --tag
-vX.Y.Z`; `--dry-run`, `--clients`, `--session` as the asking session's own id; no
-abbreviation), on the canonical checkout above. The same line passes from Codex's shell tool
+vX.Y.Z`; `--dry-run`, `--clients`, `--dsh`, `--session` as the asking session's own id; no
+abbreviation), on the canonical checkout above. `--dsh` installs synthesis's adapter into DeepSeek
+Harness from the clone as `setup.py dsh` does, after the runtime, and only when given: that step waits
+for the principal's own code, a release whose dsh step waits or fails is not complete, and synthesis
+claims no protection in dsh until its live run passes (`docs/runtime-integration.md`). The same line passes from Codex's shell tool
 (`bash -lc <line>`). A release from a checkout's copy waits for the principal's code, and so
 does every other way of running the tool: by its own path, a copy elsewhere, a copy of the
 launcher, the scripts the runtime carries for it (never trusted as the plugin's own), an option
@@ -120,7 +123,7 @@ Before anything is pushed it refuses when:
 - the version is older than the running runtime or than GitHub's highest version tag, or
   GitHub's tags cannot be read;
 - the fresh clone cannot be made at that commit, or does not hold that version;
-- the three plugin manifests disagree or lack a version;
+- the four manifests (the three plugins' and the DeepSeek Harness adapter's package) disagree or lack a version;
 - the CHANGELOG's newest entry is not that version;
 - the version's tag already names another commit;
 - CI has not passed for HEAD on that repository (read with `gh run list -R

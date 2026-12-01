@@ -4,6 +4,28 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **DeepSeek Harness, prepared, with no protection claimed** (C9). synthesis's adapter for DeepSeek Harness (`dsh`),
+  `.dsh-plugin/`, is an npm bundle that runs in dsh's own process and runs synthesis's stable hook launcher with Node's
+  `child_process` for each session start, prompt, tool call and turn end, never through DeepSeek's experimental hook
+  bridges, which let a call through on a timeout and hand the hook no transcript. A hook that cannot start, crashes,
+  prints what is no JSON object or answers past 5 seconds holds the call, and a guard of dsh's own holds any call the
+  adapter did not judge. An approval counts only from a prompt the principal typed, read from dsh's own session log
+  (found by the session's id in the sessions root setup recorded, and decoded with Python's `compression.zstd`, 3.14 and
+  later), only in the desktop and web profiles, and only in a session whose writable folders hold no sealed folder and
+  that never ran at full access; where the pinned interpreter cannot read the log, the grant is spent unused and says
+  why. The guard reads dsh's own tools: `bash` and its `sandbox_permissions`, `terminal_send`, the file tools by the
+  paths they write (dsh's patches, profiles and credentials wait for the code; its session logs are refused), `run_code`
+  as the Node program it is, and `plugin_manager`, unknown Creator-mode Cordis tools, scheduled prompts and dsh's own
+  command, which wait for the code. `setup.py dsh` installs the adapter into the desktop and web profiles with dsh's own
+  command, only when asked and on the principal's code, reads the installed bytes back and keeps the adapter's row on in
+  dsh's home patch; `setup.py dsh --remove` reverses it, and a release installs it only with `--dsh`. `synthesis doctor`
+  reports dsh in seven lines, the first saying on every run that finds dsh that synthesis claims no protection there
+  until the live run passes; the conformance audit holds that run's checklist. A message naming a time is held in dsh as
+  in Muse, since the guard sees no calendar read in dsh's log. CI requires Node for the adapter's own tests
+  (`SYNTHESIS_REQUIRE_NODE=1`). Onboarding 3.8.0, agent conformance 2.4.0, skills manager 3.9.0, message guard 2.16.1.
+
 ## [5.34.0] - 2026-12-01
 
 - **In Codex, a typed approval counts only in a turn the principal began** (A39). Codex begins turns for more than the
