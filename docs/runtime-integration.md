@@ -241,7 +241,7 @@ spent.
 | Harness | Record | Counts | Never counts |
 |---|---|---|---|
 | Claude Code | `transcript_path` (JSONL) | `user` entries, and `queued_command` prompt attachments (typed while the agent worked), whose `origin`, when present, is `human` | tool results; `isMeta` entries (Stop-hook feedback, messages from other sessions); `isSidechain` entries (subagents); compaction summaries; hook attachments; the agent's own text |
-| Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items, and `user_message` events in older rollouts | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs) |
+| Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items, and `user_message` events in older rollouts; a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs) |
 | Muse | `transcript_path`, else the session log found by its id under `$XDG_DATA_HOME/muse/sessions/` | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
@@ -1185,9 +1185,19 @@ as one; Codex's records show hooks refusing such nested calls inside the scripts
   client wraps a card's reply in one block, a JSON list of question and answer, which the parser had dropped whole as
   harness text. Now each answer is read alone: a code in it counts when the session's record shows the card's asking
   call and none of the options that call offered carries the code, since a picked option is the agent's words. The
-  question never counts, nor does a reply inside other text or, in the record, one its client did not send: Codex also
-  records an automation's heartbeat, whose words an agent sets, as the user's message (review round 1 of 5.27.1). A replay of the 66 card answers in this Mac's 1,003 Codex rollouts found three carrying a code,
-  the three the principal typed, and all three count.
+  question never counts, nor does a reply inside other text: Codex also records an automation's heartbeat, whose words
+  an agent sets, as the user's message (review round 1 of 5.27.1). A replay of the 66 card answers in this Mac's 1,003
+  Codex rollouts found three carrying a code, the three the principal typed, and all three count.
+- **A card's answer counts by the turn it came in, at both hooks** (R12, 2026-11-29). The prompt hook announced a card
+  answer's code approved and the check at the spend refused it: the prompt hook judged the payload's words, and the check
+  also asked for a client id on the record's message, which Codex leaves off a card's answer from its iPhone app. Both
+  now judge one thing each reads the same way, the turn the answer came in: the turn that asked the question, or a turn
+  a card's answer began (`send_user_message_async_question`). The prompt hook reads it from its payload's `turn_id`,
+  the check from the record's message, and each finds in the record where the question was asked
+  (`internal_chat_message_metadata_passthrough.turn_id` on the asking call) and how that turn began (its
+  `task_started` event's `turn_attribution.turn_trigger`), which Codex writes before the prompt hook runs. A block that
+  opens a turn of its own (a command line's `exec`, an automation's heartbeat, an app's tool) counts for nothing, and a
+  made-up answer fed to the prompt hook is refused at the spend, where the record shows none.
 - **The doctor proves that Codex still runs hooks on nested calls.** Its `codex nested hooks`
   line reads Codex's newest rollouts for a hook's refusal in a script's result, which only
   a hook run on a nested call makes, and names the Codex version and the date it proves:
