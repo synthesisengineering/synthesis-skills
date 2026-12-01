@@ -232,6 +232,46 @@ def test_a_ready_determination_reopens_when_the_attendees_the_pack_or_its_versio
     assert any("version 2" in w and "no source" in w for w in item["not_ready"])
 
 
+def test_a_check_is_of_the_version_its_round_started_on_and_one_made_before_any_version_is_of_none(tmp_path):
+    """The second review's finding 1: a review marked done was bound to the version current when it was marked, so a
+    pack changed while its reader read the old one read ready, and a review done before any version counted for all."""
+    desk = Desk(tmp_path)
+    path = prepared(desk)
+    desk.json("waive", *PACK, "--id", "legal", "--evidence", "the principal, 2026-12-14 09:02: 'skip legal'", "--now", "2026-12-14T09:02")
+    sent = desk.json("mark", *PACK, "--id", "review-jordan", "--status", "requested", "--evidence", "sent v1 to Jordan, 09:05",
+                     "--now", "2026-12-14T09:05")
+    assert sent["record"]["for_version"] == 1
+    path.write_text(path.read_text(encoding="utf-8").replace("hold the floor", "lower the floor"), encoding="utf-8")
+    desk.json("version", *PACK, "--path", path, "--now", "2026-12-14T10:00")  # changed while Jordan reads version 1
+    desk.json("source", *PACK, "--version", "2", "--id", "finance-export", "--supports", "the Q4 discount totals",
+              "--read-at", "2026-12-14T10:01", "--now", "2026-12-14T10:01")
+    done = desk.json("mark", *PACK, "--id", "review-jordan", "--status", "done", "--evidence", "Jordan, 10:30, on v1: 'the figures check out'",
+                     "--now", "2026-12-14T10:35")
+    assert done["record"]["for_version"] == 1
+    item = desk.item("2026-12-14T10:40", KEY)
+    assert item["ready"] is False and any(w.startswith("review-jordan: done for version 1") and "version 2" in w for w in item["not_ready"])
+    desk.json("mark", *PACK, "--id", "review-jordan", "--status", "requested", "--evidence", "sent v2 to Jordan, 10:45",
+              "--now", "2026-12-14T10:45")  # a new round, of the version there is now
+    desk.json("mark", *PACK, "--id", "review-jordan", "--status", "done", "--evidence", "Jordan, 11:10: 'v2 checks out too'",
+              "--now", "2026-12-14T11:10")
+    item = desk.item("2026-12-14T11:15", KEY)
+    assert (item["ready"], prerequisite(item, "review-jordan")["for_version"]) == (True, 2)
+
+    brief = ("--key", KEY, "--artifact", "brief")
+    desk.json("promise", *brief, "--to", "Dana Fox", "--source", "Dana's ask, 2026-12-11", "--now", "2026-12-14T11:20")
+    desk.json("require", *brief, *REVIEW, "--status", "done", "--now", "2026-12-14T11:21")  # done before any version was written
+    first = desk.pack("2026-12-15-brief.md", "# Brief for Dana\n")
+    desk.json("version", *brief, "--path", first, "--now", "2026-12-14T11:30")
+    desk.json("source", *brief, "--version", "1", "--id", "price-list", "--supports", "the list prices", "--read-at", "2026-12-14T11:30",
+              "--now", "2026-12-14T11:31")
+    item = desk.item("2026-12-14T11:35", KEY, "brief")
+    assert prerequisite(item, "review-jordan")["for_version"] == 0 and item["ready"] is False
+    assert any("before any version was recorded" in w and "version 1" in w for w in item["not_ready"])
+    desk.json("mark", *brief, "--id", "review-jordan", "--status", "done", "--for-version", "1",
+              "--evidence", "Jordan, 11:40, on version 1: 'fine'", "--now", "2026-12-14T11:40")
+    assert desk.item("2026-12-14T11:45", KEY, "brief")["ready"] is True
+
+
 def test_a_decision_owed_by_a_named_person_is_the_state_until_it_is_made(tmp_path):
     desk = Desk(tmp_path)
     prepared(desk)
@@ -270,9 +310,10 @@ def test_an_input_no_one_can_reach_stays_named_from_research_to_the_last_version
     assert (item["unresolved"], item["ready"]) == ([], True)  # read now, its range named
 
 
-def test_a_promise_made_after_a_decline_goes_to_the_principal_and_a_whole_day_workshop_is_prepared_that_morning(tmp_path):
+def test_a_promise_made_after_a_decline_goes_to_the_principal_an_inferred_one_does_not_and_a_whole_day_workshop_is_prepared(tmp_path):
     """The first review's findings 6 and 11: a promise on a superseded pack stayed superseded, and an all-day meeting
-    read that morning counted as over."""
+    read that morning counted as over. The second review's finding 8: an inferred one took the supersession back, and
+    discover put it back, two entries at every retry."""
     desk = Desk(tmp_path)
     review = event("rv-1", "Partner review", "2026-12-10", "10:00", "11:00", me(), person("Dana Fox", domain="partner.example"))
     workshop = {**event("ws-1", "Strategy workshop", "2026-12-08", "09:00", "17:00", me(), person("Jordan Rivers")),
@@ -290,6 +331,11 @@ def test_a_promise_made_after_a_decline_goes_to_the_principal_and_a_whole_day_wo
     assert item["state"] != "superseded" and "still owed" in item["decision"]
     again = desk.json("discover", "--now", "2026-12-08T08:06")
     assert again["superseded"] == [] and [(d["occurrence"], d["artifact"]) for d in again["decisions"]] == [("pat@example.com|rv-1", "pack")]
+    notes, lines = ("--key", "pat@example.com|rv-1", "--artifact", "notes"), desk.lines("work")
+    for now in ("2026-12-08T08:10", "2026-12-08T08:20", "2026-12-08T08:30"):  # no one asked for it: off with the meeting, once
+        desk.json("promise", *notes, "--inferred", "--to", "Dana Fox", "--source", "background Dana may find useful", "--now", now)
+        desk.json("discover", "--now", now)
+    assert desk.lines("work") == lines + 2 and desk.item("2026-12-08T08:31", "pat@example.com|rv-1", "notes")["state"] == "superseded"
 
 
 # ---- each open dependency carries its owner and its clock -------------------------------------------------------------

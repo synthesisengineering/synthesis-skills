@@ -391,6 +391,53 @@ def test_one_meeting_on_two_calendars_is_prepared_once_and_its_live_copy_stands_
     assert (request["key"], request["untouched"]) == ("pat@example.com|ps-1", [])
 
 
+def test_a_moved_instance_read_on_one_calendar_and_a_copy_back_under_a_new_id_stay_one_meeting_with_one_pack(tmp_path):
+    """The second review's findings 4 and 5: an instance read with no original start was grouped by its time, so a move
+    read on one calendar split its copies and made a second pack while the first kept the old time; two entries on
+    one calendar split the whole group, a gone copy among them, so a copy back under a new id stranded the promised
+    brief and made new packs; and status by the other copy's key found nothing."""
+    desk = Desk(tmp_path)
+    home_cal = {"id": "pat@example.org", "read": True, "timeZone": "America/New_York"}
+    weekly = event("ws_20261208", "Weekly sync", "2026-12-08", "10:00", "10:30", me(), person("Jordan Rivers"),
+                   recurringEventId="ws", iCalUID="ws@example.com")
+    weekly_home = {**weekly, "calendar": "pat@example.org", "attendees": [me(email="pat@example.org"), person("Jordan Rivers")]}
+    review = event("pr-1", "Partner review", "2026-12-10", "13:00", "14:00", me(), person("Dana Fox", domain="partner.example"),
+                   iCalUID="pr@partner.example", organizer={"email": "dana@partner.example", "displayName": "Dana Fox"})
+    review_home = {**review, "calendar": "pat@example.org",
+                   "attendees": [me(email="pat@example.org"), person("Dana Fox", domain="partner.example")]}
+    desk.reconcile(calendar_read(weekly_home, calendars=[home_cal]), "2026-12-07T07:00", trigger="invitation")
+    desk.reconcile(calendar_read(weekly, review, weekly_home, review_home, calendars=[WORK, home_cal]), "2026-12-07T07:30")
+    found = desk.ready("discover", "--now", "2026-12-07T07:31")["discovered"]
+    assert [d["occurrence"] for d in found] == ["pat@example.org|ws_20261208", "pat@example.com|pr-1"]
+    brief = ("--key", "pat@example.org|pr-1", "--artifact", "brief")  # named through the copy the work is not kept under
+    desk.ready("promise", *brief, "--to", "Dana Fox", "--source", "Dana's ask, 2026-12-04", "--now", "2026-12-07T07:32")
+    desk.ready("require", *brief, *step("review-avery", "review", "Avery Lee", "1", "delivery"), "--now", "2026-12-07T07:33")
+    for key in ("pat@example.com|pr-1", "pat@example.org|pr-1"):
+        shown = desk.ready("status", "--key", key, "--now", "2026-12-07T07:34")["items"]
+        assert [(i["occurrence"], i["artifact"]) for i in shown] == [("pat@example.com|pr-1", "brief"), ("pat@example.com|pr-1", "pack")]
+
+    moved = {**weekly, "start": at("2026-12-08", "14:00"), "end": at("2026-12-08", "14:30")}
+    unread = {"id": "pat@example.org", "read": False, "error": "the sign-in expired"}
+    desk.reconcile(calendar_read(moved, review, calendars=[WORK, unread]), "2026-12-07T12:00", trigger="sweep", code=2)
+    assert desk.ready("discover", "--now", "2026-12-07T12:01")["discovered"] == []  # one meeting, still one pack
+    plan = desk.plan("sweep", "2026-12-07T12:02")
+    assert [(s["occurrence"], s["meeting"]) for s in plan["steps"] if s["artifact"] == "pack" and s["id"] == "delivery"][0] == (
+        "pat@example.org|ws_20261208", "2026-12-08T14:00:00-05:00")  # the time the calendar read today shows
+
+    desk.reconcile(calendar_read(moved, {**weekly_home, "start": moved["start"], "end": moved["end"]}, review_home,
+                                 calendars=[WORK, home_cal]), "2026-12-08T07:30")  # the work copy of the review is gone
+    again = {**review, "id": "pr-1-copy"}  # and back on the work calendar under a new id
+    desk.reconcile(calendar_read(moved, {**weekly_home, "start": moved["start"], "end": moved["end"]}, again, review_home,
+                                 calendars=[WORK, home_cal]), "2026-12-08T12:00", trigger="sweep")
+    assert {k: v for k, v in desk.ready("discover", "--now", "2026-12-08T12:01").items() if v} == {}  # no new pack, nothing lost
+    items = [(i["occurrence"], i["artifact"], i["attendance"]) for i in desk.ready("status", "--now", "2026-12-08T12:02")["items"]]
+    assert items == [("pat@example.com|pr-1", "brief", "planned"), ("pat@example.com|pr-1", "pack", "planned"),
+                     ("pat@example.org|ws_20261208", "pack", "planned")]
+    plan = desk.plan("sweep", "2026-12-08T12:03")
+    assert ("pat@example.com|pr-1", "brief", "review-avery") in [(s["occurrence"], s["artifact"], s["id"]) for s in plan["steps"]]
+    assert not any("look it up" in gap for gap in plan["gaps"])
+
+
 # ---- the same fixture, as Claude Code and as Codex call it -----------------------------------------------------------
 
 CLIENTS = {
