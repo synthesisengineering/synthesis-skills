@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Synthesis",
+    "description": "synthesis's hooks for each session start, prompt, tool call and turn end, run by synthesis's own launcher, and synthesis's skills. synthesis claims no protection in DeepSeek Harness until this adapter's live run passes."
+  }
+}

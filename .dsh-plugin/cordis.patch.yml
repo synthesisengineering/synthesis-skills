@@ -1,0 +1,14 @@
+- insert:
+    - id: synthesis-skills-dsh
+      name: synthesis-skills-dsh
+    - id: synthesis-skills-dsh-skills
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      config:
+        providerName: synthesis
+        includeDefaultRoots: false
+        watch: false
+        customSkillDirs: !!js "[ctx.get('profileContext').dir + '/node_modules/synthesis-skills-dsh/skills']"
+# synthesis's adapter for DeepSeek Harness. The first row runs synthesis's hook launcher in dsh's own process for each
+# session start, prompt, tool call and turn end (index.js); setup.py keeps it on in $DSH_HOME/cordis.patch.yml, which
+# outranks each profile's own patch. The second lists synthesis's skills, which this bundle carries, as a skill provider
+# of their own beside dsh's.
