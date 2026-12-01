@@ -1,0 +1,285 @@
+// synthesis's adapter for DeepSeek Harness (C9, step 2), with Node's own test runner: dsh's plugin context is a stub
+// that records listeners and the tool guard (dsh-v0.2.2-rc.5's documented shapes), and the hook launcher is a stub
+// that records how it was run and answers as each test asks. tests/test_dsh_adapter.py runs this file.
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DEFAULTS, HOOK, LIMITS, apply, createAdapter, inject, name } from '../index.js'
+
+const SANDBOX = { mode: 'workspace-write', workspaceRoot: '/work/project', additionalWritableRoots: [] }
+
+// A stand-in for ~/.synthesis/v5/bin/synthesis-hook: one line of JSON for each run (its event, payload and the
+// variables that name a harness), then the answer answers.json holds for that event.
+const STUB = `
+const fs = require('node:fs'), path = require('node:path')
+const dir = path.dirname(process.argv[1]), event = process.argv[2]
+let input = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (d) => { input += d })
+process.stdin.on('end', () => {
+  const named = ['DSH_SESSION_ID', 'DSH_PROFILE', 'DSH_HOME', 'DSH_SHELL', 'CLAUDECODE', 'CODEX_THREAD_ID', 'HOME']
+  const env = Object.fromEntries(named.filter((k) => k in process.env).map((k) => [k, process.env[k]]))
+  fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ event, payload: JSON.parse(input || '{}'), env }) + '\\n')
+  const answer = JSON.parse(fs.readFileSync(path.join(dir, 'answers.json'), 'utf8'))[event] || {}
+  const reply = () => { process.stdout.write(answer.stdout || ''); process.exit(answer.code || 0) }
+  answer.sleep ? setTimeout(reply, answer.sleep) : reply()
+})
+`
+
+function stubHook(answers = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'synthesis-dsh-'))
+  const hook = join(dir, 'synthesis-hook')
+  writeFileSync(hook, `#!${process.execPath}\n${STUB}`)
+  chmodSync(hook, 0o755)
+  const answer = (given) => writeFileSync(join(dir, 'answers.json'), JSON.stringify(given))
+  answer(answers)
+  const calls = () => existsSync(join(dir, 'calls.jsonl'))
+    ? readFileSync(join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    : []
+  return { hook, answer, calls }
+}
+
+// dsh's plugin context as the adapter meets it: listeners by event, the tool guard, the services it reads, and a
+// ctx.shell that fails any test that reaches for it.
+function harness({ profile = 'desktop', sandbox = SANDBOX } = {}) {
+  const listeners = new Map()
+  const guards = []
+  const warnings = []
+  const agents = new Map()
+  const services = {
+    profileContext: { name: profile, home: '/h/.dsh', dir: `/h/.dsh/profiles/${profile}` },
+    sandboxPolicy: { resolve: () => sandbox },
+    workingDirectory: { get: () => '/work/project' },
+    agents: { get: (id) => agents.get(id) },
+  }
+  const ctx = {
+    on (event, listener) { listeners.set(event, [...(listeners.get(event) ?? []), listener]); return () => {} },
+    tools: { guard (fn) { guards.push(fn); return () => {} } },
+    logger: { warn: (text) => warnings.push(String(text)), info: () => {} },
+    get: (key) => services[key],
+    get shell () { throw new Error('the adapter reached for ctx.shell') },
+  }
+  const emit = async (event, ...args) => {
+    let result
+    for (const listener of listeners.get(event) ?? []) result = await listener(...args)
+    return result
+  }
+  return { ctx, emit, guards, warnings, agents }
+}
+
+function agent (id = 'session-1') {
+  const injected = []
+  const steered = []
+  return {
+    session: { id, header: { id, cwd: '/work/project' } },
+    inject: (message) => injected.push(message),
+    steer: (message) => steered.push(message),
+    injected,
+    steered,
+  }
+}
+
+const context = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } })
+const until = async (done) => { for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 50)) }
+
+test('the module is a dsh plugin that waits for the tool registry and runs the stable hook with child_process', () => {
+  assert.equal(name, 'synthesis-skills-dsh')
+  assert.deepEqual(inject, ['tools'])
+  assert.equal(typeof apply, 'function')
+  assert.equal(HOOK, join(homedir(), '.synthesis', 'v5', 'bin', 'synthesis-hook'))
+  assert.equal(DEFAULTS.hook, HOOK)
+  assert.equal(DEFAULTS.launch, spawn)
+  assert.deepEqual({ ...LIMITS }, { 'session-start': 10000, 'user-prompt-submit': 5000, 'pre-tool-use': 5000, stop: 10000 })
+})
+
+test('a session start runs session-start in a clean environment and injects its brief', async () => {
+  const stub = stubHook({ 'session-start': { stdout: context('SessionStart', 'the brief') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent()
+  const saved = { CLAUDECODE: process.env.CLAUDECODE, DSH_SHELL: process.env.DSH_SHELL, DSH_SESSION_ID: process.env.DSH_SESSION_ID }
+  Object.assign(process.env, { CLAUDECODE: '1', DSH_SHELL: '1', DSH_SESSION_ID: 'session-of-another' })
+  try {
+    await h.emit('agent/created', { agent: a, source: 'startup' })
+  } finally {
+    for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : (process.env[key] = value)
+  }
+  const [call] = stub.calls()
+  assert.equal(call.event, 'session-start')
+  const { dsh, ...rest } = call.payload
+  assert.deepEqual(rest, { session_id: 'session-1', transcript_path: '', cwd: '/work/project', hook_event_name: 'SessionStart',
+                           source: 'startup' })
+  assert.deepEqual(dsh, { sandbox: SANDBOX, parent_session: '' })
+  assert.deepEqual([call.env.DSH_SESSION_ID, call.env.DSH_PROFILE, call.env.DSH_HOME], ['session-1', 'desktop', '/h/.dsh'])
+  assert.ok(!('DSH_SHELL' in call.env) && !('CLAUDECODE' in call.env), JSON.stringify(call.env))
+  assert.equal(a.injected.length, 1)
+  assert.deepEqual([a.injected[0].role, a.injected[0].content, a.injected[0].source],
+                   ['user', [{ type: 'text', text: 'the brief' }], { kind: 'synthesis' }])
+  assert.ok(Object.isFrozen(a.injected[0]) && typeof a.injected[0].id === 'string' && a.injected[0].id.length > 0)
+})
+
+test('a prompt runs user-prompt-submit with each claimed message and its source, and adds the hook\'s context', async () => {
+  const stub = stubHook({ 'user-prompt-submit': { stdout: context('UserPromptSubmit', 'one board message') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent()
+  const typed = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'approve ' }, { type: 'text', text: '1a2b3c' }],
+                  source: { kind: 'user', rpcId: 'rpc-1' } }
+  const told = { id: 'm2', role: 'user', content: [{ type: 'text', text: 'runtime facts' }], source: { kind: 'runtime-context' } }
+  const decision = await h.emit('agent/pre-step', { agent: a, messages: [typed, told], turn: 1, step: 1 },
+                                async () => ({ kind: 'enter', messages: [typed, told] }))
+  const [call] = stub.calls()
+  assert.deepEqual([call.event, call.payload.hook_event_name, call.payload.session_id], ['user-prompt-submit', 'UserPromptSubmit', 'session-1'])
+  assert.deepEqual(call.payload.messages, [{ source: { kind: 'user', rpcId: 'rpc-1' }, text: 'approve 1a2b3c' },
+                                           { source: { kind: 'runtime-context' }, text: 'runtime facts' }])
+  assert.equal(decision.kind, 'enter')
+  assert.equal(decision.messages.length, 3)
+  assert.deepEqual([decision.messages[2].content, decision.messages[2].source], [[{ type: 'text', text: 'one board message' }], { kind: 'synthesis' }])
+  const later = await h.emit('agent/pre-step', { agent: a, messages: [decision.messages[2]], turn: 1, step: 2 },
+                             async () => ({ kind: 'enter', messages: [decision.messages[2]] }))
+  assert.equal(stub.calls().length, 1)  // a claim of synthesis's own text alone runs nothing
+  assert.equal(later.messages.length, 1)
+  const rejected = await h.emit('agent/pre-step', { agent: a, messages: [typed], turn: 2, step: 1 }, async () => ({ kind: 'reject' }))
+  assert.deepEqual(rejected, { kind: 'reject' })  // a later listener's own decision stands
+})
+
+test('every tool call runs pre-tool-use, and a deny is both the call\'s denial and the guard\'s', async () => {
+  const reason = 'This sends a message on the principal\'s behalf. Show them the exact text and ask them to type approve followed by the code 1a2b3c.'
+  const stub = stubHook({ 'pre-tool-use': { stdout: JSON.stringify({ hookSpecificOutput: {
+    hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }) } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const send = { name: 'mcp__chat__send_message', arguments: { text: 'hello' }, callId: 'call-1', token: Symbol('call-1'), agent: agent() }
+  let reached = false
+  const decision = await h.emit('tools/pre-execute', send, async () => { reached = true; return { kind: 'allow' } })
+  assert.deepEqual(decision, { kind: 'deny', reason })
+  assert.equal(reached, false)
+  assert.equal(h.guards.length, 1)
+  assert.equal(h.guards[0](send), reason)
+  const [call] = stub.calls()
+  assert.deepEqual([call.event, call.payload.hook_event_name, call.payload.tool_name, call.payload.tool_input, call.payload.tool_use_id],
+                   ['pre-tool-use', 'PreToolUse', 'mcp__chat__send_message', { text: 'hello' }, 'call-1'])
+  stub.answer({ 'pre-tool-use': { stdout: '' } })
+  const read = { name: 'read', arguments: { file_path: 'README.md' }, callId: 'call-2', token: Symbol('call-2'), agent: agent() }
+  assert.deepEqual(await h.emit('tools/pre-execute', read, async () => ({ kind: 'allow' })), { kind: 'allow' })
+  assert.equal(h.guards[0](read), undefined)
+  assert.match(h.guards[0](read), /did not judge/)  // a verdict lets one call through, once
+})
+
+for (const [what, answer, said] of [
+  ['answers past its limit', { sleep: 4000 }, /did not answer within 0\.5 seconds/],
+  ['crashes', { code: 3, stdout: '' }, /exited with status 3/],
+  ['prints what is no JSON', { stdout: 'Traceback (most recent call last):' }, /no JSON/],
+  ['prints JSON that is no object', { stdout: '[]' }, /no object/],
+]) {
+  test(`a hook that ${what} holds the call`, async () => {
+    const stub = stubHook({ 'pre-tool-use': answer })
+    const h = harness()
+    createAdapter(h.ctx, { hook: stub.hook, limits: { ...LIMITS, 'pre-tool-use': 500 } })
+    const call = { name: 'bash', arguments: { command: 'ls' }, callId: 'c', token: Symbol('c'), agent: agent() }
+    const began = Date.now()
+    const decision = await h.emit('tools/pre-execute', call, async () => ({ kind: 'allow' }))
+    assert.ok(Date.now() - began < 3000, 'a hook past its limit is stopped, not waited for')
+    assert.equal(decision.kind, 'deny')
+    assert.match(decision.reason, said)
+    assert.match(decision.reason, /held/)
+    assert.match(h.guards[0](call), said)
+  })
+}
+
+test('a hook that cannot start holds the call', async () => {
+  const h = harness()
+  createAdapter(h.ctx, { hook: join(tmpdir(), 'synthesis-no-such-folder', 'synthesis-hook') })
+  const call = { name: 'bash', arguments: { command: 'ls' }, callId: 'c', token: Symbol('c'), agent: agent() }
+  const decision = await h.emit('tools/pre-execute', call, async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /could not start/)
+})
+
+test('the guard holds a call synthesis never judged, and one dsh hands no token', () => {
+  const h = harness()
+  createAdapter(h.ctx, { hook: stubHook().hook })
+  assert.match(h.guards[0]({ name: 'bash', arguments: { command: 'ls' }, token: Symbol('skipped') }), /did not judge/)
+  assert.match(h.guards[0]({ name: 'bash', arguments: { command: 'ls' } }), /token/)
+})
+
+test('a turn end runs stop with the last reply, and the reply is sent back at most once in a row', async () => {
+  const block = { decision: 'block', reason: 'Before this reply goes out, revise it: files named without a clickable link.' }
+  const stub = stubHook({ stop: { stdout: JSON.stringify(block) } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent()
+  await h.emit('session/event', a.session, { type: 'assistant/message', data: { turn: 1, step: 1, message: {
+    role: 'assistant', content: [{ type: 'reasoning', text: 'thinking' }, { type: 'text', text: 'The build ' },
+                                 { type: 'tool-call', id: 't', name: 'bash', arguments: '{}' }, { type: 'text', text: 'passed.' }] } } })
+  await h.emit('agent/turn-stopping', { agent: a, turn: 1 })
+  await h.emit('agent/turn-stopping', { agent: a, turn: 1 })
+  assert.deepEqual(stub.calls().map((c) => [c.event, c.payload.hook_event_name, c.payload.stop_hook_active, c.payload.last_assistant_message]),
+                   [['stop', 'Stop', false, 'The build passed.'], ['stop', 'Stop', true, 'The build passed.']])
+  assert.equal(a.steered.length, 1)
+  assert.deepEqual([a.steered[0].content, a.steered[0].source], [[{ type: 'text', text: block.reason }], { kind: 'synthesis' }])
+  stub.answer({ stop: { stdout: '' } })
+  await h.emit('agent/turn-stopping', { agent: a, turn: 2 })
+  stub.answer({ stop: { stdout: JSON.stringify(block) } })
+  await h.emit('agent/turn-stopping', { agent: a, turn: 3 })
+  assert.equal(a.steered.length, 2)  // a turn end it let go resets the count
+})
+
+test('an interrupted reply is not the reply the turn ends on', async () => {
+  const stub = stubHook({ stop: { stdout: '' } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent()
+  const said = (text, extra = {}) => ({ type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'text', text }] }, ...extra } })
+  await h.emit('session/event', a.session, said('the whole answer'))
+  await h.emit('session/event', a.session, said('the cut', { interrupted: true }))
+  await h.emit('agent/turn-stopping', { agent: a, turn: 1 })
+  assert.equal(stub.calls()[0].payload.last_assistant_message, 'the whole answer')
+})
+
+test('compaction briefs the session again, and a failed compaction does not', async () => {
+  const stub = stubHook({ 'session-start': { stdout: context('SessionStart', 'the brief again') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent()
+  h.agents.set('session-1', a)
+  await h.emit('session/event', a.session, { type: 'compaction/end', data: { compactionId: 'c1', turn: 3, error: 'no room' } })
+  await h.emit('session/event', a.session, { type: 'compaction/end', data: { compactionId: 'c2', turn: 4 } })
+  await until(() => a.injected.length > 0)
+  const calls = stub.calls()
+  assert.deepEqual(calls.map((c) => [c.event, c.payload.source]), [['session-start', 'compact']])
+  assert.equal(a.injected[0].content[0].text, 'the brief again')
+})
+
+test('a session start or a prompt whose hook fails goes on, and the failure is logged', async () => {
+  const stub = stubHook({ 'session-start': { code: 1 }, 'user-prompt-submit': { stdout: 'not json' } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent()
+  await h.emit('agent/created', { agent: a, source: 'resume' })
+  assert.equal(a.injected.length, 0)
+  const typed = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user', rpcId: 'r' } }
+  const decision = await h.emit('agent/pre-step', { agent: a, messages: [typed], turn: 1, step: 1 },
+                                async () => ({ kind: 'enter', messages: [typed] }))
+  assert.deepEqual(decision, { kind: 'enter', messages: [typed] })
+  assert.ok(h.warnings.some((w) => /session-start/.test(w)) && h.warnings.some((w) => /user-prompt-submit/.test(w)), h.warnings.join('\n'))
+})
+
+test('the sandbox dsh resolved is passed as it is, and none when dsh cannot say', async () => {
+  const stub = stubHook({ 'pre-tool-use': { stdout: '' } })
+  const roots = { mode: 'workspace-write', workspaceRoot: '/work/project', additionalWritableRoots: ['/work/shared'] }
+  const h = harness({ sandbox: roots, profile: 'web' })
+  createAdapter(h.ctx, { hook: stub.hook })
+  await h.emit('tools/pre-execute', { name: 'read', arguments: {}, callId: 'c', token: Symbol('c'), agent: agent() }, async () => ({ kind: 'allow' }))
+  const broken = harness()
+  broken.ctx.get = (key) => key === 'sandboxPolicy' ? { resolve: () => { throw new Error('no root') } } : undefined
+  createAdapter(broken.ctx, { hook: stub.hook })
+  await broken.emit('tools/pre-execute', { name: 'read', arguments: {}, callId: 'd', token: Symbol('d') }, async () => ({ kind: 'allow' }))
+  const [first, second] = stub.calls()
+  assert.deepEqual([first.payload.dsh.sandbox, first.env.DSH_PROFILE], [roots, 'web'])
+  assert.deepEqual([second.payload.dsh.sandbox, second.payload.session_id, second.env.DSH_PROFILE], [null, '', ''])
+})

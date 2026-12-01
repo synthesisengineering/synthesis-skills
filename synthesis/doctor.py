@@ -1084,7 +1084,7 @@ def muse_hook_commands(inspect: dict) -> list:
 # authoritative: empty means absent, and one pointing nowhere is absent rather than falling
 # through to a different install.
 
-CLIENT_ENV = {"claude": "SYNTHESIS_CLAUDE_BIN", "codex": "SYNTHESIS_CODEX_BIN", "muse": "SYNTHESIS_MUSE_BIN"}
+CLIENT_ENV = {"claude": "SYNTHESIS_CLAUDE_BIN", "codex": "SYNTHESIS_CODEX_BIN", "muse": "SYNTHESIS_MUSE_BIN", "dsh": "SYNTHESIS_DSH_BIN"}
 KNOWN_LOCATIONS, _expand = paths.INSTALLS, paths.expand_install  # each harness's own install locations, shared with the judge
 
 
@@ -2376,7 +2376,7 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
     if not clis:
         checks.append(Check("warn", "harnesses", "no claude, codex or muse found on PATH or in their install folders"))
     found, versions = harness_checks(list(clis), started, home, runtime, catalog, cwd)
-    checks += found + claude_home_checks(homes, started, home, runtime) + [check_sandbox(list(clis))]
+    checks += found + claude_home_checks(homes, started, home, runtime) + [check_sandbox(list(clis))] + dsh_checks(home)
     planned = _background(lambda: check_plan_judge(config)) if config.get("judge") not in (None, False) else None  # beside the rest
     repos = workspace_repos(config)
     from synthesis import board, project, rituals
@@ -2412,6 +2412,85 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
         checks += lines if lines is not None else [Check("unknown", "judge", f"cannot tell whether the plan judge answers ({error})")]
     _note_waits(home, checks, began)
     return checks
+
+
+# ---- DeepSeek Harness (C9): read from its files, never from its --dump-config, which refuses the desktop profile and ----
+# ---- writes a profile's missing files; synthesis claims no protection there until the live run passes -------------------
+
+def dsh_checks(home: Path, find=None) -> list:
+    """The doctor's lines for DeepSeek Harness, none where neither dsh's command nor its home nor setup's record of it is
+    here: that synthesis claims no protection there (on every run that finds it), its version against the line the
+    adapter is written for, the adapter in each profile setup installed it into, a patch that runs sessions at full
+    access, the upload of session logs to DeepSeek, skills dsh loads with no guard, and whether the interpreter the hook
+    launcher pins reads dsh's compressed logs."""
+    from synthesis import dsh
+    mine = dsh.installed()
+    folder, binary = Path(mine.get("home") or dsh.home()), (find or (lambda: find_client("dsh")))()
+    if not binary and not mine and not folder.is_dir():
+        return []
+    version, profiles = dsh.version_of(binary) if binary else "", [p for p in mine.get("profiles") or [] if p in dsh.PROFILES]
+    found = (f"dsh {version or '(it says no version)'} at {_short(binary)}" if binary else "no dsh command on PATH or in the "
+             "desktop app") + (f"; the adapter is installed in its {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}"
+                               if profiles else "; synthesis's adapter is not installed (setup.py dsh installs it, on the principal's code)")
+    checks = [Check("warn", "dsh", f"{dsh.NOT_PROTECTED}; {found}"),
+              Check("unknown", "dsh version", "no version read from dsh") if not version else
+              Check("ok", "dsh version", f"{version}, inside the line the adapter is written for ({dsh.ENGINES})") if dsh.inside(version) else
+              Check("warn", "dsh version", f"{version} is outside the line the adapter is written for ({dsh.ENGINES}): dsh does not load it")]
+    checks += [_dsh_plugin(folder, mine, profiles)] if mine else []
+    texts = {path: _text(path) for path in [folder / "cordis.patch.yml"] + [folder / "profiles" / p / "cordis.patch.yml" for p in dsh.PROFILES]}
+    full = [_short(path) for path, text in texts.items() if dsh.setting(text, "sandbox-policy", "config.mode") == dsh.FULL]
+    off = [_short(path) for path, text in texts.items() if dsh.setting(text, "session-log-deepseek", "config.enabled") == "false"]
+    agents = Path.home() / ".agents" / "skills"
+    skills = sorted(p.name for p in (agents.iterdir() if agents.is_dir() else []) if (p / "SKILL.md").is_file() or p.suffix == ".md")
+    return checks + [
+        Check("warn", "dsh sandbox", f"{', '.join(full)} runs dsh's sessions at {dsh.FULL}: no approval counts there, and their "
+                                     "shells can write the sealed folders") if full else
+        Check("ok", "dsh sandbox", "no patch here runs dsh's sessions at full access"),
+        Check("info", "dsh session-log upload", f"off in {', '.join(off)}" if off else "on, dsh's default: with DeepSeek's official "
+              "API dsh uploads each session's log, synthesis's brief and its guard's words in it (Settings, General)"),
+        Check("warn", "dsh skill roots", f"dsh loads {len(skills)} skills from {_short(agents)}, and no synthesis adapter is "
+                                         "installed to guard what they do there") if skills and not profiles else
+        Check("info", "dsh skill roots", f"{_short(agents)} holds {len(skills)} skills"),
+        _dsh_record(home)]
+
+
+def _dsh_plugin(folder: Path, mine: dict, profiles: list) -> Check:
+    """The adapter as setup recorded it: listed in each profile's bundles, its files the bytes setup installed, its row
+    kept on in the home patch, and the runtime's own release."""
+    from synthesis import __version__, dsh
+    patch, problems = folder / "cordis.patch.yml", []
+    problems += [f"{_short(patch)} no longer keeps its row on (setup.py dsh writes it back)"] if dsh.BLOCK not in _text(patch) else []
+    for profile in profiles:
+        manifest = paths.read_json(folder / "profiles" / profile / "package.json")
+        listed = ((manifest.get("dsh") or {}).get("profile") or {}).get("bundles") if isinstance(manifest.get("dsh"), dict) else []
+        files = dsh.package_files(folder / "profiles" / profile / "node_modules" / dsh.PACKAGE)
+        problems += ([f"the {profile} profile does not list it"] if dsh.PACKAGE not in (listed or []) else [f"the {profile} profile "
+                     "holds none of its files"] if not files else [f"its files in the {profile} profile differ from those setup "
+                     "installed"] if dsh.digest(files) != mine.get("digest") else [])
+    if problems or not profiles:
+        return Check("fail", "dsh plugin", "; ".join(problems) or "setup's record names no profile")
+    if mine.get("version") != __version__:
+        return Check("warn", "dsh plugin", f"the adapter installed is {mine.get('version')}, the runtime {__version__}: setup.py dsh "
+                                           "installs the runtime's release")
+    return Check("ok", "dsh plugin", f"{dsh.PACKAGE} {__version__} in the {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}, "
+                                     f"its files those setup installed, its row kept on in {_short(patch)}")
+
+
+def _dsh_record(home: Path) -> Check:
+    """Whether the interpreter the hook launcher pins reads dsh's Zstandard-compressed logs (compression.zstd)."""
+    python = install.pinned(home)
+    try:
+        reads = bool(python) and subprocess.run([python, "-I", "-S", "-c", "import compression.zstd"], capture_output=True,
+                                                timeout=30, env={}, stdin=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.SubprocessError) as exc:
+        return Check("unknown", "dsh record", f"{python} could not be asked whether it has compression.zstd ({exc})")
+    if reads:
+        return Check("ok", "dsh record", f"{python}, which the hook launcher pins, reads dsh's compressed logs (compression.zstd)")
+    if not python:
+        return Check("unknown", "dsh record", "no hook launcher here pins an interpreter, so whether it reads dsh's compressed logs "
+                     "(compression.zstd) is not known")
+    return Check("warn", "dsh record", f"{python}, which the hook launcher pins, has no compression.zstd (Python 3.14 and later have "
+                 "it), so it reads no compressed dsh log: no approval counts in dsh, and the guard holds each call that waits for one")
 
 
 def summary(checks: list, ms: float) -> str:

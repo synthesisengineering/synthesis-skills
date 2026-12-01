@@ -11,8 +11,9 @@ Codex and Muse while remaining compatible with the Agent Skills standard.
 - `skills/` owns every public skill, script, reference, asset, license, and
   Codex interface.
 - `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json` and
-  `.muse-plugin/plugin.json` own the three client manifests. Their versions must
-  match.
+  `.muse-plugin/plugin.json` own the three client manifests, and
+  `.dsh-plugin/package.json` the DeepSeek Harness adapter's (synthesis claims no
+  protection in dsh until its live run passes). Their versions must match.
 - `.agents/plugins/marketplace.json` and
   `.claude-plugin/marketplace.json` own marketplace discovery.
 - `hooks/hooks.json` owns shared lifecycle-hook registration.
@@ -110,7 +111,7 @@ can rewrite it. So, with any login that can act on this repository:
 
 ## Releases
 
-- Use semantic versioning; bump all three plugin manifests together and add the
+- Use semantic versioning; bump all four manifests together and add the
   CHANGELOG entry for that version in the same pull request.
 - Use a feature branch and a pull request; merge only after CI passes. GitHub enforces it: `main` and `stable`
   require the `ci` check (branch protection, admins included), and with auto-merge allowed,

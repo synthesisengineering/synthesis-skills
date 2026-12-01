@@ -24,4 +24,5 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for key in ("SYNTHESIS_CLAUDE_BIN", "SYNTHESIS_CODEX_BIN", "SYNTHESIS_MUSE_BIN"):
         monkeypatch.setenv(key, "")
+    monkeypatch.delenv("DSH_HOME", raising=False)  # dsh's home is then ~/.dsh under the temporary HOME, as where none is set
     return home
