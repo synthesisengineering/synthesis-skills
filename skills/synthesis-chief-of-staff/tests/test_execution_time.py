@@ -147,6 +147,40 @@ def test_the_lighter_of_two_equal_trades_is_proposed(tmp_path):
     assert [(t["title"], t["to"]["start"][:10], *spans([t["to"]])[0]) for t in monday["trades"]] == [("Check-in", TUE, "12:00", "12:30")]
 
 
+SHIFT = [event(MON, "09:00", "09:30", "Sync A", [ME, "a@example.com"]), event(MON, "09:40", "10:10", "Sync B", [ME, "b@example.com"]),
+         event(MON, "10:30", "11:00", "Sync C", [ME, "c@example.com"]), event(MON, "11:00", "17:00", "Workshop", [ME, "d@example.com"])]
+
+
+def test_a_meeting_shifted_inside_its_own_day_joins_fragments(tmp_path):
+    """Moved within its own day, a meeting adds nothing to it: the slot check's day-wide checks (deep work, meeting load)
+    judge a day the meeting is already on, so they bind only when the move makes them fail. A check of the time itself,
+    such as protected hours, binds as it does for any new time."""
+    code, got = plan(tmp_path, SHIFT, days=1)
+    monday = day(got, MON)
+    assert monday["shortfall_minutes"] == 180 and [f["minutes"] for f in monday["fragments"]] == [10, 20], monday
+    trades = [(t["title"], t["to"]["start"][:10], *spans([t["to"]])[0], t["beside"], t["gain_minutes"], t["slot_check"]) for t in monday["trades"]]
+    assert trades == [("Sync B", MON, "09:30", "10:00", "Sync A", 30, "REVIEW")], trades
+    assert {n.split(":")[0] for n in monday["trades"][0]["notes"]} >= {"deep work", "meeting load"}, monday["trades"][0]["notes"]
+    guarded = {**CONFIG, "protected_hours": [{"start": "09:30", "end": "10:00", "label": "a protected half hour"}]}
+    code, got = plan(tmp_path, SHIFT, days=1, config=guarded)
+    assert [(t["title"], *spans([t["to"]])[0], t["beside"]) for t in day(got, MON)["trades"]] == [("Sync B", "10:00", "10:30", "Sync C")]
+
+
+def test_a_short_day_with_no_trade_says_why(tmp_path):
+    code, got = plan(tmp_path, HEAVY)
+    assert day(got, WED)["no_trade"] == "every meeting here is with someone whose timing binds, or is the principal's own time"
+    assert day(got, MON)["no_trade"] == "" and day(got, TUE)["no_trade"] == ""
+    code, said = plan(tmp_path, HEAVY, text=True)
+    assert ("  TRADE   none: every meeting here is with someone whose timing binds, or is the principal's own time"
+            in said.splitlines()), said
+    code, today = plan(tmp_path, LATE, now=f"{MON}T13:00", days=5, calendars=None)
+    assert day(today, MON)["no_trade"] == "a day under way takes no trade"
+    crowded = [dict(e, start=e["start"].replace(MON, d), end=e["end"].replace(MON, d)) for d in (MON, TUE) for e in SHIFT[3:]]
+    code, got = plan(tmp_path, crowded + [event(MON, "09:00", "11:00", "Review", [ME, "f@example.com"])], days=2)  # no room anywhere
+    assert day(got, MON)["trades"] == [] and day(got, MON)["no_trade"] == (
+        "no move or skip recovers time here without taking a block or failing the slot check"), day(got, MON)
+
+
 def test_an_occurrence_is_never_moved_into_a_week_where_its_series_meets_again(tmp_path):
     """A daily standup's occurrence moved to another day of its week sits beside that day's own: two standups on one
     morning. Its fix is a change to the series, which the CAUSE line names."""
