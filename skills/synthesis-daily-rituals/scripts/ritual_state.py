@@ -177,26 +177,29 @@ def _day(moment) -> str:
 
 
 _is_day = rituals.is_day  # one day written YYYY-MM-DD, read where the prompt check's first day is read
-CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+CLOCK = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01]\d|2[0-3]):[0-5]\d")  # a day and a time: a way may run overnight
 
 
 def _way(a) -> bool:
     """Whether a way an outside host arranges reads as `travel_check.py --arranged` writes one: there or back, the host,
-    the ride, the principal's confirmation, its real times, and an arrival exception only with its reason (2026-12-01)."""
-    buffer = a.get("buffer") if isinstance(a, dict) else 0
+    the ride, the principal's confirmation, its real day and times in order, an arrival exception only with its reason,
+    and a night away only as words (2026-12-01)."""
+    buffer, night = (a.get("buffer"), a.get("overnight")) if isinstance(a, dict) else (0, 0)
     return (isinstance(a, dict) and a.get("way") in ("there", "back") and all(isinstance(a.get(k), str) and a[k].strip()
                                                                             for k in ("host", "ride", "confirmed"))
-            and all(isinstance(a.get(k), str) and CLOCK.fullmatch(a[k]) for k in ("leave", "arrive"))
+            and all(isinstance(a.get(k), str) and CLOCK.fullmatch(a[k]) for k in ("leave", "arrive")) and a["leave"] <= a["arrive"]
             and (buffer is None or isinstance(buffer, dict) and type(buffer.get("minutes")) is int and buffer["minutes"] >= 0
-                 and isinstance(buffer.get("reason"), str) and bool(buffer["reason"].strip())))
+                 and isinstance(buffer.get("reason"), str) and bool(buffer["reason"].strip()))
+            and (night is None or isinstance(night, str) and bool(night.strip())))
 
 
 def travel(workspace: str, day: str, given) -> tuple:
     """The line `record` prints about travel and the facts the record keeps (the result it rests on, its days, the
     in-person count and each way a host arranges, by its real times and with no name), or a refusal: no result, one for
-    other days, an event without its travel."""
+    other days, an event without its travel. A result the record is handed is judged whether or not the workspace turns
+    the check on, so the registrar never records over what the checker refused (2026-12-01)."""
     wanted = rituals.settings(rituals.config(), workspace).get("travel_check")
-    if not wanted:
+    if not wanted and not given:
         return "", None
     days = int(wanted.get("days", 7)) if isinstance(wanted, dict) else 7
     last = (date.fromisoformat(day) + timedelta(days=days - 1)).isoformat()
@@ -219,6 +222,7 @@ def travel(workspace: str, day: str, given) -> tuple:
     if not sound:  # a result edited by hand, or cut short
         refuse(f"the travel result {given} does not agree with itself (its counts, its verdict and its events differ), "
                f"so it is not what {again} printed; run it again")
+    last = last if wanted else through  # a workspace that asks for no days is held to the result's own
     if first != day or through < last:
         refuse(f"the travel result covers {first} through {through}, and this record needs {day} "
                f"through {last}. Run {again} for those days")
@@ -228,11 +232,14 @@ def travel(workspace: str, day: str, given) -> tuple:
                + "\nWork each trip out from a live source and add its blocks, or put the event to the principal. Never "
                "write a time that no block gives.")
     ways = [(e, a) for e in events for a in e.get("arranged") or []]
-    said = "".join(f"; {a['way']} on {e['start'][:10]}, {a['leave']} to {a['arrive']}" + (
-        f", {a['buffer']['minutes']} minutes before the start by the principal's exception" if a["buffer"] else "") for e, a in ways)
+    said = "".join(f"; {a['way']} on {a['leave'][:10]}, {a['leave'][11:]} to {a['arrive'][11:]}"
+                   + f" on {a['arrive'][:10]}" * (a["arrive"][:10] != a["leave"][:10]) + ", after a night the host arranged" * bool(
+                       a.get("overnight")) + (f", {a['buffer']['minutes']} minutes before the start by the principal's exception"
+                                              if a["buffer"] else "") for e, a in ways)
     facts = {"result": str(Path(given).resolve()), "through": through, "in_person": len(events), **({"arranged": [
         {"start": e["start"], "way": a["way"], "leave": a["leave"], "arrive": a["arrive"],
-         **({"buffer": a["buffer"]["minutes"]} if a["buffer"] else {})} for e, a in ways][:6]} if ways else {})}
+         **({"buffer": a["buffer"]["minutes"]} if a["buffer"] else {}), **({"overnight": True} if a.get("overnight") else {})}
+        for e, a in ways][:6]} if ways else {})}
     return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each with its travel" + (
         f"; {len(ways)} way{'s' * (len(ways) != 1)} arranged by {'its host' if len(ways) == 1 else 'their hosts'} and confirmed "
         "by the principal" + said if ways else "")), facts

@@ -26,8 +26,9 @@ principal confirmed riding (2026-12-01: a dinner and its group ride were both an
 passed only by editing a colleague's events): {"arranged": [{"event", "start", "way": "there" or "back", "host",
 "ride", "ride_start", "confirmed"}]}, the event and the host's ride named as the calendar shows them, the
 confirmation with the date it was given, and, for a way there, `arrive_buffer_minutes` with its `buffer_reason`
-where arriving that close to the start is accepted, or for a way back the principal's `decision`. The host's
-ride, as read, is then that way: the event needs no line of the principal's, and nothing of the host's is edited.
+where arriving that close to the start is accepted, or for a way back the principal's `decision` and `overnight`
+where the host arranges a night away. The host's ride, as read, is then that way: the event needs no line of the
+principal's, and nothing of the host's is edited.
 """
 from __future__ import annotations
 
@@ -164,11 +165,12 @@ def arranged(path: Path, zone) -> list:
         what = f'the cross-reference\'s arrangement for "{e.get("event") or "an event"}"'
         if not all(isinstance(e.get(k), str) and e[k].strip() for k in ("event", "start", "way", "host", "ride", "ride_start", "confirmed")):
             stop(f"{what} lacks one of event, start, way, host, ride, ride_start and confirmed")
-        minutes, why = e.get("arrive_buffer_minutes"), str(e.get("buffer_reason") or "").strip()
+        minutes, why, night = e.get("arrive_buffer_minutes"), str(e.get("buffer_reason") or "").strip(), e.get("overnight")
         if e["way"] not in ("there", "back") or not re.search(r"\d{4}-\d{2}-\d{2}", e["confirmed"]) or (
-                minutes is not None and not (type(minutes) is int and minutes >= 0 and why and e["way"] == "there")):
-            stop(f"{what} is a way there or back, confirmed with the date it was given, and an arrival exception is whole "
-                 "minutes with its reason, on a way there")
+                minutes is not None and not (type(minutes) is int and minutes >= 0 and why and e["way"] == "there")) or (
+                night is not None and not (isinstance(night, str) and night.strip() and e["way"] == "back")):
+            stop(f"{what} is a way there or back, confirmed with the date it was given; an arrival exception is whole "
+                 "minutes with its reason, on a way there, and a night the host arranges is said on a way back")
         try:
             e["key"], e["ride_key"] = ((norm(e[name]), slot.moment(e[at], zone)) for name, at in (("event", "start"), ("ride", "ride_start")))
         except SystemExit:
@@ -308,13 +310,20 @@ def judge(args, config: dict, read: dict) -> dict:
             ask = "the principal's decision, written as the cross-reference's `decision`" if after.get("host") else ASK
             if after["start"] < c["end"] and not decided:
                 lacks.append(f"{word} leaves {slot.hm(after['start'])}, before the {slot.hm(c['end'])} end: {ask}")
-            late = latest and (after["end"].date() > c["start"].date() or after["end"].time() > latest)
+            # A night the host arranges is spent where it says, so the ride home the next day is no late return; the
+            # event's own last day is the day a return is late after (2026-12-01: overnight travel a host arranged).
+            night = (after.get("host") or {}).get("overnight")
+            if night and after["start"].date() <= c["days"][1]:
+                lacks.append(f"the cross-reference says the principal stays the night, and {word} leaves {slot.hm(after['start'])} "
+                             "the same day: read the host's ride again, or say no night")
+            late = latest and ((after["end"].date() > c["days"][1] and not night) or after["end"].time() > latest)
             if late and not decided:
                 lacks.append(f"home at {slot.hm(after['end'])}, after {latest:%H:%M}: {ask}")
             apart_from = {b["entry"] for b in (before, after) if b}  # the outing's own way there and back is no commitment of the next morning
+            since = after["start"] if night else c["start"]  # after a night away, the trip home is the outing the morning follows
             short = slot.morning_after(after["end"], [(a, s) for a, s, entry in others if entry not in apart_from],
-                                       policy.get("sleep_hours"), slot.hour(policy, "morning_starts"), c["start"])
-            morning = slot.morning_day(after["end"], slot.hour(policy, "morning_starts"), c["start"])
+                                       policy.get("sleep_hours"), slot.hour(policy, "morning_starts"), since)
+            morning = slot.morning_day(after["end"], slot.hour(policy, "morning_starts"), since)
             blank = next((u["summary"] for u in untimed if u is not c and u["days"][0] <= morning <= u["days"][1]), None)
             if short and not decided:
                 lacks.append(f"home at {slot.hm(after['end'])} and {slot.first_thing(short, policy['sleep_hours'])}: {ask}")
@@ -323,11 +332,11 @@ def judge(args, config: dict, read: dict) -> dict:
                              f"so the night cannot be judged: give it its times, or {ask}")
             found.update(home=slot.hm(after["end"]))
         if hosted:  # each way the host arranges, with its real times and the principal's confirmation, for the record
-            found["arranged"] = [{"way": way, "host": x["host"], "ride": x["ride"], "leave": slot.hm(x["used"]["start"]),
-                                  "arrive": slot.hm(x["used"]["end"]), "confirmed": x["confirmed"],
+            found["arranged"] = [{"way": way, "host": x["host"], "ride": x["ride"], "leave": f"{x['used']['start']:%Y-%m-%dT%H:%M}",
+                                  "arrive": f"{x['used']['end']:%Y-%m-%dT%H:%M}", "confirmed": x["confirmed"],
                                   "buffer": {"minutes": x["arrive_buffer_minutes"], "reason": x["buffer_reason"].strip()}
-                                  if x.get("arrive_buffer_minutes") is not None else None, "cross_reference": str(args.arranged)}
-                                 for way, x in hosted.items() if x.get("used")]
+                                  if x.get("arrive_buffer_minutes") is not None else None, "overnight": x.get("overnight"),
+                                  "cross_reference": str(args.arranged)} for way, x in hosted.items() if x.get("used")]
         events.append({**found, "lacks": lacks})
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,

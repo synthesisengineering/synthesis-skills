@@ -3173,8 +3173,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # parser 1; its words to its own parser 3, the tuple of such commands in its line. Beyond the core, synthesis-daily-
 # rituals' decay_sweep.py 1 (the alert's docstring: its audio keeps the quiet hours) and synthesis-autopilot's
 # autopilot_cli.py 2 (the docstring 1; the decision beside the mute flag 1).
+# Then the plugin 16 more, for the operations seat's follow-up of 2026-12-01 to R14: the checker refused a host-owned
+# dinner while the registrar recorded the morning over it, and overnight travel a host arranges; the core is as it was.
+# travel_check.py 9: the docstring 1 (`overnight`); a night said only on a way back, in the cross-reference's check 1;
+# the way back's night 7 (why, with its comment 2; the night read 1; a night said for a ride home the same day flagged
+# 3; the trip home as the outing the morning follows 1); the late return read against the event's own last day, and
+# each way's day and time, in the lines they took. ritual_state.py 7: _way 2 (its docstring 1; a night as words 1; a
+# way's day and time, in order, in its line); travel 5 (its docstring 1; a result judged whether or not the workspace
+# turns the check on, held to its own days, 1; the day a way back arrives and a night arranged said 2; kept 1).
 CORE_BUDGET = 27003
-PLUGIN_BUDGET = 55052
+PLUGIN_BUDGET = 55068
 
 
 def _lines(files):
