@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.32.0] - 2026-12-01
 
 - **A revision is checked against its source, and a draft introduces what its reader has not seen.** Writing craft
   2.1.0's binding rule 11 compares any edit, condensation, adaptation or review with the author's original or last
