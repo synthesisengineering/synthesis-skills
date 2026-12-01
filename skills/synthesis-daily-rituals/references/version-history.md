@@ -37,7 +37,7 @@ begun without one is unchanged ([sync-watermarks.md](sync-watermarks.md), [day-e
 **The worker plan.** On 2026-11-25 a seat whose workspace keeps its plans as ritual-worker artifacts recorded its
 day-start with 0 choices, since the record read only `YYYY-MM-DD.md`, while the plan it named put one. The record now
 reads the day's dated plan, the worker plan of its own run and a `--pointer` named as a plan of that day; the sweep and
-the plate read the newest day's plans of both kinds.
+the plate read the newest day's plans of both kinds, and the plate takes the same pointer (`plate.py --pointer`).
 
 **A host's travel.** On 2026-12-01 a dinner and its group ride were both an outside organizer's; the travel gate could
 be passed only by editing a colleague's events or writing times that were not theirs, and the registrar recorded the
