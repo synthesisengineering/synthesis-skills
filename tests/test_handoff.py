@@ -111,7 +111,9 @@ def test_a_detached_head_is_refused(kb):
     assert "detached HEAD" in report[0] and report[-1].startswith("NOT READY")
 
 
-def test_earlier_unpushed_commits_are_pushed_and_being_behind_is_only_a_note(kb, tmp_path):
+def test_earlier_unpushed_commits_are_pushed_and_a_checkout_behind_lands_where_nothing_is_in_the_way(kb, tmp_path):
+    """R15: a checkout behind its upstream moves to it at the handoff; uncommitted work where the upstream changed keeps
+    it where it is, said in the report, and the handoff of this session's own records is READY either way."""
     (kb / "mine" / "CONTEXT.md").write_text("committed earlier\n", encoding="utf-8")
     _git(kb, "commit", "-qam", "earlier")
     report = project.handoff("S1")
@@ -121,8 +123,15 @@ def test_earlier_unpushed_commits_are_pushed_and_being_behind_is_only_a_note(kb,
     (other / "theirs" / "CONTEXT.md").write_text("later\n", encoding="utf-8")
     _git(other, "commit", "-qam", "later")
     _git(other, "push", "-q", "origin", "main")
+    (kb / "theirs" / "CONTEXT.md").write_text("someone's edit in progress\n", encoding="utf-8")
     report = project.handoff("S1")
-    assert any("1 commit(s) behind origin/main" in line for line in report) and report[-1].startswith("READY")
+    assert any("Not landed" in line and "theirs/CONTEXT.md" in line for line in report), report
+    assert report[-1].startswith("READY")
+    assert (kb / "theirs" / "CONTEXT.md").read_text(encoding="utf-8") == "someone's edit in progress\n"
+    _git(kb, "checkout", "-q", "--", "theirs/CONTEXT.md")
+    report = project.handoff("S1")
+    assert any(line.startswith("Landed") or "Landed:" in line for line in report) and report[-1].startswith("READY"), report
+    assert _git(kb, "rev-parse", "HEAD") == _git(tmp_path / "remote.git", "rev-parse", "main")
 
 
 def test_a_claim_outside_any_checkout_is_skipped_and_named(kb, tmp_path):
