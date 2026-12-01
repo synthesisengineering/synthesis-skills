@@ -230,3 +230,16 @@ def test_asking_dsh_its_version_or_help_needs_no_code(dsh_home, tmp_path, comman
 
 def test_the_release_launcher_documents_the_dsh_option():
     assert "--dsh" in guards.RELEASE_OPTIONS and guards.RELEASE_OPTIONS["--dsh"] is None
+
+
+def test_a_message_naming_a_time_is_held_in_dsh_as_in_muse_since_no_calendar_read_is_seen(dsh_home, monkeypatch):
+    """The guard reads dsh's log for approvals alone, never for the calendar reads a session made, so a read there clears
+    nothing: the hold says the guard cannot see one, and asks for no read that could not clear it."""
+    monkeypatch.setenv("DSH_SESSION_ID", SID)
+    config = {"send_tools": ["mcp__*__send_gmail_message"], "fresh_calendar": {},
+              "account_routing": {"default_account": "me@example.com"}}
+    given = {"to": "a@example.com", "subject": "A time to meet", "body": "<p>Would Tuesday at 2:00 pm work for you?</p>",
+             "body_format": "html", "user_google_email": "me@example.com"}
+    held = guards.check("mcp__workspace__send_gmail_message", given, config, cwd="/tmp", session={"session_id": SID})
+    assert held and "names a time" in held and "cannot see a calendar read in this harness's record" in held, held
+    assert "make this identical call again:" not in held
