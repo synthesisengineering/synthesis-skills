@@ -249,7 +249,11 @@ def judge(args, config: dict, read: dict) -> dict:
 
     need, blocks = int(limits.get("maker_block_minutes", 120)), int(limits.get("min_maker_blocks_per_day", 1))
     long_enough = lambda gaps: [g for g in gaps if g[1] - g[0] >= timedelta(minutes=need)]  # noqa: E731
-    taken = [(a, b) for a, b, _ in that_day + whole]  # a day blocked whole is taken whole
+    # A placed execution block (execution_time.py) is the day's deep work, not time taken from it, and so is its copy on
+    # another calendar: an entry no one else is on, at the block's hours (R13, 2026-12-01).
+    focus = " ".join(str(part(config, "execution_time").get("title") or "").split()).lower()
+    kept = {(a, b) for a, b, s in that_day if focus and " ".join(s.split()).lower() == focus}
+    taken = [(a, b) for a, b, s in that_day + whole if (a, b) not in kept or (a, b, s) in joined]  # a day blocked whole is taken whole
     before = long_enough(free_blocks(taken, opens, closes))
     after = long_enough(free_blocks(taken + [(start - out, end + back)], opens, closes))
     if len(after) < blocks:
