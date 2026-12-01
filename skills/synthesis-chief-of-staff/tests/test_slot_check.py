@@ -549,3 +549,12 @@ def test_a_placed_execution_block_is_the_days_deep_work(tmp_path):
     shared = day[:1] + [meeting(THURSDAY, "09:00", "12:00", "Busy", ["d@example.com"])] + day[2:]   # someone else on it: a meeting, no copy
     code, got = check(tmp_path, "14:00", "14:30", shared, "--attendee", "c@example.com", config=focus)
     assert levels(got)["deep work"] == "REFUSE", got
+
+
+def test_the_calendars_own_focus_time_is_the_days_deep_work_too(tmp_path):
+    """The execution-time plan counts the calendar's own focus time as a block already placed, so the check reads it
+    as the plan does, whatever its title and whether or not the preferences name one."""
+    day = [{**meeting(THURSDAY, "09:00", "12:00", "Heads down"), "eventType": "focusTime"},
+           meeting(THURSDAY, "13:00", "14:00", "Review", ["a@example.com"]), meeting(THURSDAY, "15:00", "16:00", "Planning", ["b@example.com"])]
+    code, got = check(tmp_path, "14:00", "14:30", day, "--attendee", "c@example.com", config={**CONFIG, "protected_hours": []})
+    assert levels(got)["deep work"] == "OK" and "09:00-13:00" in detail(got, "deep work"), got
