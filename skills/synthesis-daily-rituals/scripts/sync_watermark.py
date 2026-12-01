@@ -17,11 +17,15 @@ question unanswered that had been answered at 09:27. So:
   surface or target this run did not re-read; the store only knows what has
   been written, so status refuses an empty declared set;
 * a watermark advances only after a successful write, never backwards, never
-  into the future; a gap that cannot close is deferred with a reason, for one day.
+  into the future; a gap that cannot close is deferred with a reason, for one day;
+* a close written after the day it closes begins with `--cutoff`: its windows end at
+  that day's cutoff, and its gate asks of each target a read through the cutoff,
+  recorded in this run (2026-11-24: a close written the next morning read every
+  target through the day and was held stale against the morning's run start).
 A read through the harness's own connectors advances like any other: no token
 or receipt is required (2026-10-01: requiring them stopped every bookmark).
 
-    sync_watermark.py begin   --workspace W [--label L]
+    sync_watermark.py begin   --workspace W [--label L] [--cutoff YYYY-MM-DD|TS]
     sync_watermark.py window  --workspace W --surface S [--target T]
     sync_watermark.py advance --workspace W --surface S --through TS [--target T ...] [--surface-level]
                               [--coverage FILE]   (required for a local message store: imessage, whatsapp;
@@ -47,7 +51,7 @@ import json
 import os
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 DEFERRAL_MAX_AGE = timedelta(days=1)  # an indefinite silence is how a gap becomes furniture
@@ -193,28 +197,49 @@ def _checked(target: str | None) -> str | None:
     return target
 
 
-def begin(workspace: str, label: str = "", now: datetime | None = None, home: Path | None = None) -> dict:
+def begin(workspace: str, label: str = "", now: datetime | None = None, home: Path | None = None,
+          cutoff: str | None = None) -> dict:
+    """Stamp the run. A cutoff (a day, meaning its last second, or a moment) makes it a run for a logical day that is
+    over: its windows end there, and its gate asks of each target a read through it, recorded in this run."""
     moment = now or now_local()
+    end = None
+    if cutoff is not None:
+        raw = str(cutoff).strip()
+        last = datetime.combine(date.fromisoformat(raw), time(23, 59, 59)) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw) else None
+        # a day's last second, with that day's own offset on this Mac's clock (a close across a change of clocks), or
+        # in the zone of a clock the caller gives
+        end = parse_moment(raw, moment) if last is None else last.astimezone() if now is None else last.replace(tzinfo=moment.tzinfo)
+        if end > moment:
+            raise ValueError(f"the logical day's cutoff {human(end)} has not come: a cutoff closes a day that is over; "
+                             "a close of today begins without one")
     with held(workspace, home) as data:
-        data["run"] = {"started_at": stamp(moment), "label": label.strip()}
-    return {"started_at": stamp(moment), "label": label.strip(), "human": human(moment)}
+        data["run"] = {"started_at": stamp(moment), "label": label.strip(), **({"cutoff": stamp(end)} if end else {})}
+    return {"started_at": stamp(moment), "label": label.strip(), "human": human(moment), "cutoff": stamp(end) if end else None}
 
 
 def window(workspace: str, surface: str, target: str | None = None, now: datetime | None = None,
            home: Path | None = None) -> dict:
-    moment = now or now_local()
     data = load(workspace, home)
+    cutoff = _stored((data.get("run") or {}).get("cutoff"))
+    clock = now or now_local()
+    moment = min(clock, cutoff) if cutoff else clock  # a run for a logical day reads to its cutoff
     through, source = _stored(_entry(data, surface, _checked(target)).get("through")), "own watermark"
     if target is not None and through is None and _stored(_entry(data, surface).get("through")):
         through, source = _stored(_entry(data, surface).get("through")), "surface watermark (target never read alone)"
     label = surface if target is None else f"{surface} (target {target})"
     oldest = int(through.timestamp()) if through else None
+    said = (f"{label}: read through {human(through)}, past the logical day's cutoff {human(moment)}: nothing of that day "
+            f"is left to read; record this run's read with advance --through {int(moment.timestamp())}"
+            if cutoff and through and through >= moment else
+            f"{label}: {human(through)} → {human(moment)} ({span(moment - through)})" if through else
+            f"{label}: no watermark yet → read to the workspace's backfill bound and state that bound")
     return {"surface": surface, "target": target, "to": stamp(moment), "to_epoch": int(moment.timestamp()),
             "latest": int(moment.timestamp()), "from": stamp(through) if through else None,
             "from_epoch": oldest, "oldest": oldest, "source": source if through else None,
-            "bootstrap": through is None, "span": span(moment - through) if through else None,
-            "human": (f"{label}: {human(through)} → {human(moment)} ({span(moment - through)})" if through else
-                      f"{label}: no watermark yet → read to the workspace's backfill bound and state that bound")}
+            "bootstrap": through is None, "span": span(moment - through) if through and through <= moment else None,
+            "cutoff": stamp(cutoff) if cutoff else None,
+            "human": said + (f" (to the logical day's cutoff, run begun {human(_stored(data['run']['started_at']))})"
+                             if cutoff and not (through and through >= moment) else "")}
 
 
 def _store_reach(surface: str, targets: list, coverage, moment: datetime) -> datetime | None:
@@ -254,6 +279,7 @@ def advance(workspace: str, surface: str, through: str, targets=(), now: datetim
                 if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(through).strip()) else "")
         raise ValueError(f"refusing a future watermark: {through} is {human(new)}, after {human(moment)}{hint}")
     with held(workspace, home) as data:
+        cutoff = _stored((data.get("run") or {}).get("cutoff"))
         entry = data["surfaces"].setdefault(surface, {})
         entry.setdefault("targets", {})
         if not targets and entry["targets"] and not surface_level:
@@ -264,6 +290,11 @@ def advance(workspace: str, surface: str, through: str, targets=(), now: datetim
         rows = []
         for target, slot in slots:
             old = _stored(slot.get("through"))
+            if old is not None and new < old and cutoff is not None and new >= cutoff:  # a close's read, the store past it
+                slot["read_at"] = stamp(moment)
+                rows.append({"key": _key(surface, target), "moved": False, "received": True, "through": stamp(old),
+                             "detail": f"kept at {human(old)}, past the cutoff; recorded as this run's read through it"})
+                continue
             if old is not None and new < old:
                 rows.append({"key": _key(surface, target), "moved": False, "through": stamp(old),
                              "detail": f"refused: {human(new)} is behind the recorded {human(old)}"})
@@ -273,7 +304,8 @@ def advance(workspace: str, surface: str, through: str, targets=(), now: datetim
             rows.append({"key": _key(surface, target), "moved": True, "through": stamp(new),
                          "detail": f"advanced to the store's reach, not {through}: the reader read no further" if capped
                          else "advanced"})
-    return {"surface": surface, "through": stamp(new), "entries": rows, "moved": all(r["moved"] for r in rows)}
+    return {"surface": surface, "through": stamp(new), "entries": rows, "moved": all(r["moved"] for r in rows),
+            "recorded": all(r["moved"] or r.get("received") for r in rows)}
 
 
 def defer(workspace: str, surface: str, reason: str, target: str | None = None,
@@ -287,11 +319,18 @@ def defer(workspace: str, surface: str, reason: str, target: str | None = None,
     return {"key": _key(surface, target), "deferred_at": stamp(moment)}
 
 
-def _judge(data: dict, key: str, through, moment: datetime, since, max_age) -> dict:
+def received(slot: dict):
+    """When a read of this slot was last recorded: its last advance, or a close's read through its cutoff."""
+    return max(filter(None, (_stored(slot.get("updated_at")), _stored(slot.get("read_at")))), default=None)
+
+
+def _judge(data: dict, key: str, through, moment: datetime, since, max_age, cutoff=None, read=None) -> dict:
     deferral = data["deferrals"].get(key) or {}
     at = _stored(deferral.get("deferred_at"))
     live = at is not None and moment - at <= DEFERRAL_MAX_AGE and (since is None or at >= since)  # this run's, not an earlier one's
     fresh = through is not None and (since is None or through >= since) and (max_age is None or moment - through <= max_age)
+    if cutoff is not None:  # a run for a logical day: covered through its cutoff, and read in this run
+        fresh = through is not None and through >= cutoff and read is not None and read >= since
     state = "current" if fresh else ("deferred" if live else ("missing" if through is None else "stale"))
     return {"key": key, "through": stamp(through) if through else None, "state": state,
             "blocking": state in ("missing", "stale"), "deferral_reason": deferral.get("reason") if live else None,
@@ -307,17 +346,19 @@ def status(workspace: str, surfaces=(), targets: dict | None = None, *, since=No
     if not names:
         raise ValueError("status requires the declared surface set: every surface with --surface and every "
                          "target with --target or --targets-from; an empty set cannot vouch for a ritual")
-    bound_source = "explicit"
+    bound_source, cutoff = "explicit", None
     if since == "run" or (since is None and max_age is None):
         since, bound_source = _stored((data.get("run") or {}).get("started_at")), "run"
+        cutoff = _stored((data.get("run") or {}).get("cutoff"))
         if since is None:
             raise ValueError("status needs a freshness bound: --since run (after `begin`), --since <moment>, "
                              "or --max-age <duration>")
     rows, blocking = [], []
     for surface in names:
-        surface_row = _judge(data, surface, _stored(_entry(data, surface).get("through")), moment, since, max_age)
+        surface_row = _judge(data, surface, _stored(_entry(data, surface).get("through")), moment, since, max_age,
+                             cutoff, received(_entry(data, surface)))
         target_rows = [_judge(data, _key(surface, t), _stored(_entry(data, surface, t).get("through")),
-                              moment, since, max_age) for t in targets.get(surface, [])]
+                              moment, since, max_age, cutoff, received(_entry(data, surface, t))) for t in targets.get(surface, [])]
         if target_rows and surface_row["state"] != "deferred":
             blocked = [t["key"] for t in target_rows if t["blocking"]]
             throughs = [t["through"] for t in target_rows]
@@ -328,7 +369,7 @@ def status(workspace: str, surfaces=(), targets: dict | None = None, *, since=No
             blocking.append(surface)
         rows.append({**surface_row, "targets": [dict(t, state="deferred", blocking=False) for t in target_rows] if surface_row["state"] == "deferred" else target_rows})
     return {"workspace": workspace, "as_of": stamp(moment), "since": stamp(since) if since else None,
-            "bound_source": bound_source, "surfaces": rows, "blocking": blocking}
+            "bound_source": bound_source, "cutoff": stamp(cutoff) if cutoff else None, "surfaces": rows, "blocking": blocking}
 
 
 def parse_targets(entries, path: str | None) -> dict:
@@ -362,6 +403,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--json", action="store_true")
         if name == "begin":
             p.add_argument("--label", default="")
+            p.add_argument("--cutoff", help="the logical day a close covers, YYYY-MM-DD (its last second), or a moment: "
+                           "for a day that is over")
         if name in ("window", "advance", "defer"):
             p.add_argument("--surface", required=True)
         if name in ("window", "defer"):
@@ -383,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "begin":
-            result = begin(args.workspace, args.label)
+            result = begin(args.workspace, args.label, cutoff=args.cutoff)
         elif args.command == "window":
             result = window(args.workspace, args.surface, args.target)
         elif args.command == "advance":
@@ -403,11 +446,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.json or args.command in ("advance", "defer"):
         print(json.dumps(result, indent=2))
     elif args.command == "begin":
-        print(f"run started {result['human']}" + (f" ({result['label']})" if result["label"] else ""))
+        print(f"run started {result['human']}" + (f" ({result['label']})" if result["label"] else "")
+              + (f", for the logical day through {human(_stored(result['cutoff']))}" if result["cutoff"] else ""))
     elif args.command == "window":
         print(result["human"])
         print(f"oldest={result['oldest']} latest={result['latest']}" if result["oldest"] else f"latest={result['latest']}")
     else:
+        print(f"gate: each read through {human(_stored(result['cutoff']))}, the logical day's cutoff, and recorded in this "
+              f"run (since {human(_stored(result['since']))})") if result["cutoff"] else None
         for row in result["surfaces"]:
             for item in [row] + [t for t in row["targets"] if t["state"] != "current"]:
                 note = (f" ({item['deferral_reason']})" if item["deferral_reason"]
@@ -417,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
         if result["blocking"]:
             print(f"{len(result['blocking'])} not re-read this run: {', '.join(result['blocking'])}. Read each now, "
                   "or record a reason with `defer`. A gap in prose is not a closed gap.")
-    return 1 if args.command == "status" and result["blocking"] else (2 if args.command == "advance" and not result["moved"] else 0)
+    return 1 if args.command == "status" and result["blocking"] else (2 if args.command == "advance" and not result["recorded"] else 0)
 
 
 if __name__ == "__main__":

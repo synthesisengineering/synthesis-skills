@@ -3133,8 +3133,19 @@ ROOT = Path(__file__).resolve().parents[1]
 # the older rule took. ritual_state.py 8: choices' docstring 1 (which plans it reads, and why), the pointer read when its
 # name is a dated plan or a run's artifact of that day 3, the plans by where they really lead 2, and a day with no plan
 # said rather than read as none 2.
+# Then the plugin 46 more, in synthesis-daily-rituals' sync_watermark.py, for a board request of 2026-11-24 (R3): a close
+# written the next morning read every target through its logical day, and the gate held each stale against the morning's
+# run start; the core is as it was. The module's docstring 4 (the cutoff and why); begin 13 (its signature on two lines
+# and its docstring 3; the cutoff read as a day's last second, with that day's own offset on this Mac's clock or in the
+# zone of a clock the caller gives, or as a moment, 7 with its comment 2; one that has not come refused 3; the run keeps
+# it in the lines it took); window 8 (the run's cutoff and the reading clock 3 in place of 1; what the window says 5, a
+# window past the cutoff said with what to record; its cutoff in the answer and its note 1 more); advance 7 (the run's
+# cutoff 1; a read through the cutoff behind a store already past it kept as this run's receipt 5; recorded beside moved
+# 1); received 5 with its 2 blank lines (a slot's last advance, or a close's read through its cutoff); _judge 2 (covered
+# through the cutoff, and read in this run); status 2 (the run's cutoff 1; the surface's row on two lines 1); the command
+# line 5 (--cutoff 2; begin's line 1 more; the gate's line 2). mailboxes.py reads each account's receipt in its 2 lines.
 CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54660
+PLUGIN_BUDGET = 54706
 
 
 def _lines(files):
