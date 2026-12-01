@@ -856,7 +856,7 @@ def _calendar_reads(transcript: str, reads: list) -> list:
         if '"tool_use"' in line and any(hint in line for hint in hints):
             calls.update((call["id"], call.get("input")) for call in _blocks(line) if call.get("type") == "tool_use"
                          and isinstance(call.get("id"), str) and _reads_calendar(str(call.get("name") or ""), reads))
-        elif '"McpToolCall"' in line and any(hint in line for hint in hints):
+        if '"McpToolCall"' in line and any(hint in line for hint in hints):
             try:
                 body = json.loads(line)["payload"]
                 item, done = body["item"], float(body.get("completed_at_ms") or 0) / 1000
