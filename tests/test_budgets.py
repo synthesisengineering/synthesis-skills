@@ -3251,52 +3251,58 @@ ROOT = Path(__file__).resolve().parents[1]
 # Then the core 1 more and the plugin 1, for A26 again: guards.py's SYNTHESIS_WRITES names the audio module's four
 # writers (the override, the free/busy read, the command and the file they share), on a line of their own, since a test
 # holds that list to every function of synthesis that writes a file.
-# Then the core 1 more and the plugin 1,708, for the principal's request of 2026-11-30 (R13, requirements 1, 2, 7, 11
+# Then the core 1 more and the plugin 1,751, for the principal's request of 2026-11-30 (R13, requirements 1, 2, 7, 11
 # and 12): the forward inventory, each deliverable's records and lead times, the foundation the brief steps build on,
-# with the twelve findings of its review mended. synthesis/install.py 1: STABLE_SKILL_SCRIPTS carries
+# with the twenty findings of its two reviews mended. synthesis/install.py 1: STABLE_SKILL_SCRIPTS carries
 # synthesis-meeting-prep, whose readiness.py every ritual runs from the runtime's copy. synthesis-chief-of-staff's
-# occurrences.py 798, new: the shebang and its docstring 26 (the request, the five commands, what they print and their
-# exit codes); the imports 13; the bytecode guard, the rituals' scripts and meeting_briefs.py, whose calendar-read parser
-# it shares, 4; the refusal's name, the triggers, modes, the runtime's session variables, attendance words, changed
-# fields, their ranking, the missing occurrence's words, the epoch and a change request's open states 15; the journals
-# 103 (stop 4 and borrowed 10; host 11, a file per machine; seat 5; entries 22, every machine's file read whole in time
-# order; held 22, one lock for a read, compare and append; records 19, a record's fields with hand edits kept and its
-# claim; holder 10); times and the principal 44 (preferences 17, refused with no timezone; principal 5; when 11, a closing
-# Z read as UTC, which Python 3.9 does not read itself; moment 6; shown 5); an entry as an occurrence 87 (answer 7;
-# is_room 7; snapshot 46, the calendar's words, people apart from rooms, the principal's answer, agenda, files and the
-# raw location; load_read 27, each event under its calendar and with its id); the inventory as it stands 108 (fold 31,
-# consents merged person by person; view 59, copies by provider id only across calendars and with each instance's own
-# time, the copy first seen keying the work and the copy still read standing for it, busy mirrors, look-alikes,
-# conflicts, what was said of attendance and how far each calendar was read; ordered 4; ends 5; days_of 9); reconcile 99
-# (compare 31; reconcile 68, a read older than the inventory's refused, each read and each gone recorded once, each
-# change request settled); change requests 161 (domains 7; settle 43, applied, confirmed only on an acceptance after the
-# move or a reply, a person the move added asked, one it removed no longer, back to requested at the old time, waiting
-# while missing; request_view 11; change 62, one meeting counted once by title, an all-day one moved by days, a new
-# request once one ended; confirm 18; attend 20); what is printed 74 (span_text 8, request_text 16, show 15, show_text
+# occurrences.py 818, new: the shebang and its docstring 26 (the request, the five commands, what they print and their
+# exit codes); the imports 13; the bytecode guard, the rituals' scripts and meeting_briefs.py, whose calendar-read
+# parser it shares, 4; the refusal's name, the triggers, modes, the runtime's session variables, attendance words,
+# changed fields, their ranking, the missing occurrence's words, the epoch and a change request's open states 15; the
+# journals 103 (stop 4 and borrowed 10; host 11, a file per machine; seat 5; entries 22, every machine's file read whole
+# in time order; held 22, one lock for a read, compare and append; records 19, a record's fields with hand edits kept
+# and its claim; holder 10); times and the principal 44 (preferences 17, refused with no timezone; principal 5; when 11,
+# a closing Z read as UTC, which Python 3.9 does not read itself; moment 6; shown 5); an entry as an occurrence 87
+# (answer 7; is_room 7; snapshot 46, the calendar's words, people apart from rooms, the principal's answer, agenda,
+# files and the raw location; load_read 27, each event under its calendar and with its id); the inventory as it stands
+# 121 (fold 36, consents merged person by person, a reply's kept against a reconcile that had not seen it; view 67,
+# copies by provider id only across calendars, an instance with no original start by its own id, a second live entry on
+# one calendar a meeting of its own and a gone copy splitting nothing, the copy first seen keying the work and the copy
+# still read, on a calendar whose last read succeeded, standing for it, busy mirrors, look-alikes, conflicts, what was
+# said of attendance and how far each calendar's whole reads reached; ordered 4; ends 5; days_of 9); reconcile 99
+# (compare 31; reconcile 68, a read older than any the inventory took refused, each read, an invitation's too, and each
+# gone recorded once, each change request settled); change requests 168 (domains 7; settle 46, applied, confirmed only
+# on an acceptance after the move or a reply and at once when no consent is needed, a reply taken back by a decline the
+# calendar shows after it, a person the move added asked, one it removed no longer, back to requested at the old time,
+# waiting while missing; request_view 11; change 62, one meeting counted once by title, an all-day one moved by days, a
+# new request once one ended; confirm 22, the person's consent alone with the calendar's answer it speaks over, an old
+# reply refused over a later decline; attend 20); what is printed 74 (span_text 8, request_text 16, show 15, show_text
 # 19, reconcile_text 16); main 51 and the closing guard 13. travel_check.py 42: the docstring 5 (`--inventory` and why);
-# absences 28 with its 2 blank lines (the read's own cancellations and declines, the inventory's remote attendance); judge
-# 6 (the inventory read 1; an event not attended in person kept apart 5; the remote list and the result's
+# absences 28 with its 2 blank lines (the read's own cancellations and declines, the inventory's remote attendance);
+# judge 6 (the inventory read 1; an event not attended in person kept apart 5; the remote list and the result's
 # `not_in_person` in the lines they took); main 3 (`--inventory` 1; each line not in person 2). synthesis-meeting-prep's
-# readiness.py 542, new: the shebang and its docstring 34; the imports 10; the bytecode guard and the inventory's module 4;
-# the refusal's name, kinds, statuses, access, editable fields, steps, what a reader checks in the document itself, the
-# slug, labels and what ends generated work 14; helpers 97 (context 6; slug 6; occurrence 12, any copy's key to the
-# meeting's work key; entry 4; public 7; write 31, one entry when it changes anything, defaults set once, fields cleared,
-# a hand edit kept, a claim held; sha 4; text 7; zone_of 10; holidays 10); the writes 164 (discover 40, packs for planned
-# meetings, work superseded and restored, promises put as decisions, missing meetings named; decision 5; promise 13, a
-# promise lifting a supersession; require 22, each dependency's fields; mark 23, a waiver refused there and a review
-# bound to the version it read; source 16; version 23, a version only when its bytes change; edit 10; hold 12); status
-# 129 (assess 89, the six states and what keeps each from ready, research's unreachable sources kept in view, the live
-# copy's time and people, ready only for a meeting the inventory places; record 23, ready and reopened kept, a held
-# record's waiting; item_text 17); main 77 and the closing guard 13. synthesis-daily-rituals' lead_times.py 325, new: the
-# shebang and its docstring 22; the imports 12; the bytecode guard, the runtime's guarded import and the inventory's
-# module 14; the refusal's name, the horizons, settled statuses, the principal's own side and the hour's pattern 7;
-# working 4, earlier 8, back 14 (whole working days in the owner's zone, each ending by the due time), hours_of 8 and
-# decay_id 4; steps_of 71 (each live deliverable's steps back from its decision date through the copy that stands for its
-# meeting, the decisions owed, the steps that cannot be dated or whose meeting is missing, the longest chain); plan 66
-# (the horizon, coverage with each read's freshness, late and due steps, moved deadlines recorded, nudges grouped by owner
-# and said once); plan_text 34; nudged 19; main 29 and the closing guard 13.
+# readiness.py 564, new: the shebang and its docstring 35; the imports 10; the bytecode guard and the inventory's module
+# 4; the refusal's name, kinds, statuses, access, editable fields, steps, what a reader checks in the document itself,
+# the slug, labels and what ends generated work 14; helpers 97 (context 6; slug 6; occurrence 12, any copy's key to the
+# meeting's work key; entry 4; public 7; write 31, one entry when it changes anything, defaults set once, fields
+# cleared, a hand edit kept, a claim held; sha 4; text 7; zone_of 10; holidays 10); the writes 184 (discover 40, packs
+# for planned meetings, work superseded and restored, promises put as decisions, missing meetings named; decision 5;
+# promise 13, an explicit promise lifting a supersession; bound 19 with its 2 blank lines, the version a check is of,
+# the one its round started on and 0 before any; require 23, each dependency's fields and its check's version; mark 23,
+# a waiver refused there; source 16; version 23, a version only when its bytes change; edit 10; hold 12); status 130
+# (assess 90, the six states and what keeps each from ready, a check of no version or of another said, research's
+# unreachable sources kept in view, the live copy's time and people, ready only for a meeting the inventory places;
+# record 23, ready and reopened kept, a held record's waiting; item_text 17); main 77 and the closing guard 13.
+# synthesis-daily-rituals' lead_times.py 326, new: the shebang and its docstring 22; the imports 12; the bytecode guard,
+# the runtime's guarded import and the inventory's module 14; the refusal's name, the horizons, settled statuses, the
+# principal's own side and the hour's pattern 7; working 4, earlier 8, back 14 (whole working days in the owner's zone,
+# each ending by the due time), hours_of 8 and decay_id 4; steps_of 71 (each live deliverable's steps back from its
+# decision date through the copy that stands for its meeting, the decisions owed, the steps that cannot be dated or
+# whose meeting is missing, the longest chain); plan 67 (the horizon, coverage with each whole read's freshness, late
+# and due steps, moved deadlines recorded, nudges grouped by owner and said once); plan_text 34; nudged 19; main 29 and
+# the closing guard 13.
 CORE_BUDGET = 27161
-PLUGIN_BUDGET = 57342
+PLUGIN_BUDGET = 57385
 
 
 def _lines(files):

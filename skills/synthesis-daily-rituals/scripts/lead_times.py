@@ -181,7 +181,8 @@ def plan(args) -> dict:
     steps, decisions, undated, longest = steps_of(seen["occurrences"], inv.records(store), conf, zone, now, hours)
     days = base + (longest["days"] if longest else 0)
     through = now.date() + timedelta(days=days)
-    gaps = [] if seen["calendars"] else ["no calendar has been reconciled into the inventory: run occurrences.py reconcile first"]
+    gaps = [] if seen["calendars"] else ["no calendar has been read whole into the inventory: reconcile a day-start, day-close, "
+                                         "weekly-review or sweep read first (occurrences.py)"]
     for acct, e in sorted(seen["calendars"].items()):
         if not e["read"]:
             gaps.append(f"{acct}: not read ({e['why'] or 'no reason given'}): its meetings are unknown, not none")

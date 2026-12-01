@@ -61,26 +61,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   in no collection installed stays, and setup names those skills and how to replace it. Codex's whole plugin list is
   read only when its cache holds a copy. Onboarding 3.7.0, skills manager 3.8.0.
 - **Meeting readiness: the forward inventory, each deliverable's records, and lead times** (R13, requirements 1, 2, 7,
-  11 and 12; the principal's request of 2026-11-30). The Chief of Staff keeps a forward inventory of the chosen calendars
-  (`occurrences.py`): each occurrence known by its provider's ids and never by its title (a move, a series instance and
-  one meeting on two calendars linked; two same-day meetings that share a title kept two), with its organizer, people,
-  reserved rooms, the principal's answer, agenda, files, raw location and conflicts; a private busy mirror linked to its
-  original or named as one whose original is unread; declines and cancellations recorded; an unanswered invitation
-  conditional. A change to one occurrence is planned with its organizer, audience and effect, and is complete only when
-  the calendar shows it and each consent is in, an acceptance carried over from before the move counting for none. What
-  a host says of the principal's attendance is kept beside the raw location, and `travel_check.py --inventory` makes
-  travel follow it. Meeting prep keeps each deliverable's records (`readiness.py`), keyed by calendar account,
-  occurrence id, artifact version and prerequisite: each dependency with its owner, what they owe, source, status,
-  consequence and what can be done meanwhile; and states it as discovered, researching, work in progress, waiting for a
-  named decision, ready or superseded, ready only with a current check of the material sources and every due
-  prerequisite done, verified or waived by the principal, a usable brief with one unresolved input named. The rituals
-  plan each step back from when others need it (`lead_times.py`): reading days, each owner's zone and holidays, review
-  windows, a week daily and six weeks weekly, each reaching further for the longest known chain; the first action, its
-  owner and its dated handoff, deadlines that move with a rebooking and never duplicate, live blockers grouped by owner
-  and nudged once per date, and a gap for a calendar not read today or not far enough. Retries record nothing new and keep
-  hand-edited text and another seat's claim; the three journals are append-only, one file per machine. Day-start,
-  day-close, the Day Sweep and the weekly review run them; the runtime carries synthesis-meeting-prep's scripts, and its
-  SKILL.md runs them from there. Chief of Staff 2.5.0, meeting prep 2.1.0 (the debrief loop moved word for word to
+  11 and 12; the principal's request of 2026-11-30). The Chief of Staff keeps a forward inventory of the chosen
+  calendars (`occurrences.py`): each occurrence known by its provider's ids and never by its title (a move, a series
+  instance and one meeting on two calendars linked; two same-day meetings that share a title kept two), with its
+  organizer, people, reserved rooms, the principal's answer, agenda, files, raw location and conflicts; a private busy
+  mirror linked to its original or named as one whose original is unread; declines and cancellations recorded; an
+  unanswered invitation conditional. A change to one occurrence is planned with its organizer, audience and effect,
+  and is complete only when the calendar shows it and each consent is in (at once when none is needed), an acceptance
+  carried over from before the move counting for none and a reply, recorded on either Mac, standing until the calendar
+  shows a decline after it. What a host says of the principal's attendance is kept beside the raw location, and
+  `travel_check.py --inventory` makes travel follow it. Meeting prep keeps each deliverable's records
+  (`readiness.py`), keyed by calendar account, occurrence id, artifact version and prerequisite: each dependency with
+  its owner, what they owe, source, status, consequence and what can be done meanwhile; and states it as discovered,
+  researching, work in progress, waiting for a named decision, ready or superseded, ready only with a current check of
+  the material sources and every due prerequisite done, verified or waived by the principal (a review counting for the
+  version its round started on), a usable brief with one unresolved input named. The rituals plan each step back from
+  when others need it (`lead_times.py`): reading days, each owner's zone and holidays, review windows, a week daily
+  and six weeks weekly, each reaching further for the longest known chain; the first action, its owner and its dated
+  handoff, deadlines that move with a rebooking and never duplicate, live blockers grouped by owner and nudged once
+  per date, and a gap for a calendar not read today or not far enough. Retries record nothing new and keep hand-edited
+  text and another seat's claim; the three journals are append-only, one file per machine. Day-start, day-close, the
+  Day Sweep and the weekly review run them; the runtime carries synthesis-meeting-prep's scripts, and its SKILL.md
+  runs them from there. Chief of Staff 2.5.0, meeting prep 2.1.0 (the debrief loop moved word for word to
   `references/debrief-loop.md`), daily rituals 3.22.0.
 
 ## [5.31.1] - 2026-11-23
