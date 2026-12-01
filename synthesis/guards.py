@@ -16,7 +16,7 @@ import os
 import re
 import shlex
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from synthesis import approvals, paths
 
@@ -836,21 +836,38 @@ def _reads_calendar(name: str, reads: list) -> bool:
         or any(sends.matches(name, [known]) or known == short for known in reads))
 
 
-def _calendar_read(transcript: str, reads: list) -> float | None:
-    """When this session last read a calendar: the newest time on a result that is no error, of a call to a tool
-    that reads one, in a Claude Code transcript's last 8 MB. None where there is none or the record cannot be read.
-    Each line is looked at once: the calls first, then the results that name one of them."""
-    lines, calls = _tail(transcript), set()
+def _calendar_reads(transcript: str, reads: list) -> list:
+    """(when, what its call asked for) for each read of a calendar this session made that came back and was no error, in
+    its record's last 8 MB, newest first: in a Claude Code transcript a call and the time on its result; in a Codex
+    rollout a call to an MCP tool, which Codex records, a script's and the model's own alike, as one `item_completed`
+    event (`McpToolCall`) with its status and when it completed, of the rollout's own thread as its first line names it
+    (R14's follow-up). [] where there is none or the record cannot be read. Each line is looked at once: the calls first,
+    then the results that name one of them."""
+    lines, calls, found = _tail(transcript), {}, []
     fixed = [max(re.split(r"[*?\[\]]", known), key=len) for known in reads]  # the longest stretch of an entry that is no pattern
-    hints = ("event", "freebusy", "suggest_time", *fixed) if all(fixed) else ("",)  # an entry with none can name any tool: every call is looked at
+    hints = ("event", "freebusy", "suggest_time", *fixed, *(f.rsplit("__", 1)[-1] for f in fixed)) if all(fixed) else ("",)  # an entry with none can name any tool
+    try:
+        with open(transcript, encoding="utf-8") as handle:
+            head = json.loads(handle.readline() or "{}")
+    except (OSError, ValueError):
+        head = {}
+    own = str((head.get("payload") or {}).get("id") or "") if isinstance(head, dict) and head.get("type") == "session_meta" else ""
     for line in lines:
         if '"tool_use"' in line and any(hint in line for hint in hints):
-            calls |= {call["id"] for call in _blocks(line) if call.get("type") == "tool_use" and isinstance(call.get("id"), str)
-                      and _reads_calendar(str(call.get("name") or ""), reads)}
-    if not calls:
-        return None
-    named, newest = re.compile("|".join(map(re.escape, calls))), None
-    for line in lines:
+            calls.update((call["id"], call.get("input")) for call in _blocks(line) if call.get("type") == "tool_use"
+                         and isinstance(call.get("id"), str) and _reads_calendar(str(call.get("name") or ""), reads))
+        elif '"McpToolCall"' in line and any(hint in line for hint in hints):
+            try:
+                body = json.loads(line)["payload"]
+                item, done = body["item"], float(body.get("completed_at_ms") or 0) / 1000
+                result = item.get("result") if isinstance(item.get("result"), dict) else {}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            found += [(done, item.get("arguments"))] if (
+                item.get("type") == "McpToolCall" and item.get("status") == "completed" and not result.get("isError") and done
+                and body.get("thread_id", own) == own and _reads_calendar(_mcp_name(str(item.get("server") or ""), str(item.get("tool") or "")), reads)) else []
+    named = re.compile("|".join(map(re.escape, calls))) if calls else None
+    for line in lines if named else []:
         if '"tool_result"' not in line or not named.search(line):
             continue
         try:
@@ -861,9 +878,77 @@ def _calendar_read(transcript: str, reads: list) -> float | None:
         except (ValueError, KeyError, TypeError):
             continue  # a line that is no record, or a result with no time on it, places nothing
         at = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()  # a time with no zone is universal, as the harness writes it
-        if came and not entry.get("isSidechain") and at <= time.time() + 60:  # a result dated ahead of the clock is no read that has happened
-            newest = at if newest is None else max(newest, at)
-    return newest
+        found += [(at, calls[r["tool_use_id"]]) for r in came] if not entry.get("isSidechain") else []
+    return sorted((f for f in found if f[0] <= time.time() + 60), key=lambda f: -f[0])  # one dated ahead of the clock has not happened
+
+
+# A read covers the times its range holds (R14's follow-up): the keys a calendar's read names its range by, and the days
+# a message's words name with certainty, by a date or by their month's name.
+SPANS = (("time_min", "time_max"), ("timeMin", "timeMax"), ("start_time", "end_time"), ("startTime", "endTime"),
+         ("start_date", "end_date"), ("startDate", "endDate"), ("start", "end"))
+MONTH = r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+NAMED_DAY = _Pattern(rf"(?i)\b(?:(\d{{4}})-(\d\d)-(\d\d)|(\d{{1,2}})(?:st|nd|rd|th)?\s+({MONTH})\b\.?,?\s+(\d{{4}})"
+                     rf"|({MONTH})\b\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?)")
+
+
+def _span(given) -> tuple | None:
+    """The range a calendar read asked for, as two aware times, an end it does not give or that cannot be read open
+    (None); None where it asks for no range. A date alone runs from that day's start to its end, and it and a time with
+    no offset are in this Mac's zone."""
+    for low, high in SPANS if isinstance(given, dict) else ():
+        ends = []
+        for value, last in ((given.get(low), False), (given.get(high), True)):
+            try:
+                moment = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) and value else None
+            except ValueError:
+                moment = None
+            moment = moment + timedelta(days=1, microseconds=-1) if moment and last and len(value) == 10 else moment
+            ends.append(moment if moment is None or moment.tzinfo else moment.astimezone())
+        if any(ends):
+            return tuple(ends)
+    return None
+
+
+def _minutes(found: str) -> set:
+    """The minutes of the day a clock time in a message can be: one with am or pm, or past noon or at midnight in 24
+    hours, is one; any other is either half of the day."""
+    hour, minute, half = re.match(r"(\d{1,2})(?:[:.h](\d\d))?\s?([ap])?", found.lower()).groups()
+    at = int(hour) % 12 * 60 + int(minute or 0)
+    return {at + 720 * (half == "p")} if half else {int(hour) * 60 + int(minute or 0)} if int(hour) > 12 or int(hour) == 0 else {at, at + 720}
+
+
+def _days(texts: list) -> set:
+    """The days a message's words name with certainty: as a date (2026-12-03), or with their month's name and a year (3
+    December 2026, Dec 3, 2026), or a month's name in capitals and no year (December 3), the day of that name nearest
+    today; a month in lower case and no year names none, since may is a word too."""
+    today, found = _today(), set()
+    for text in texts:
+        for m in NAMED_DAY.finditer(text):
+            year, month, day = (m[1], m[2], m[3]) if m[1] else (m[6], m[5], m[4]) if m[4] else (m[9], m[7], m[8])
+            number = int(month) if m[1] else MONTHS.index(month[:3].lower()) + 1
+            near = []
+            for each in [int(year)] if year else [today.year - 1, today.year, today.year + 1]:
+                try:
+                    near.append(date(each, number, int(day)))
+                except ValueError:  # no such day: none is named
+                    continue
+            found |= {min(near, key=lambda d: abs((d - today).days))} if near and (year or month[:1].isupper()) else set()
+    return found
+
+
+def _covers(given, times: list, days: set) -> bool:
+    """Whether a calendar read holds each clock time a message names (`times`, the minutes of the day each can be): on
+    a day the message names (`days`), else on any day of the range its call asked for. A range of a day or more holds
+    every time of a message that names no day, and a read that asked for no range holds every time: the guard cannot
+    tell what it showed."""
+    span = _span(given)
+    if span is None or not days and (None in span or span[1] - span[0] >= timedelta(days=1)):
+        return True
+    low, high = span
+    zone = (low or high).tzinfo
+    dates = days or {low.astimezone(zone).date(), high.astimezone(zone).date()}
+    return all(any((low is None or low <= moment) and (high is None or moment <= high) for day in dates for minute in each
+                   for moment in [datetime.combine(day, datetime.min.time(), zone) + timedelta(minutes=minute)]) for each in times)
 
 
 # A forwarded or replied-to message's quoted header (A10, 2026-11-18: a forward was held for the time in its quoted Date
@@ -904,9 +989,9 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     """Config: {"fresh_calendar": {"minutes": 10, "reads": ["<a tool's whole name, a pattern over it, or its end>", ...]}};
     off when the key is absent or false, and `{}` is ten minutes with the tools the guard knows. For the words of a
     message to a person: None where the rule is off or they name no clock time; "" where this session read a
-    calendar in those minutes; else the hold's words, with `{code}` where the code of its own goes. A setting of
-    another shape is its own refusal, which begins with the key. Where the record is another harness's, which this
-    does not read for a calendar read, the hold says so: reading one there cannot clear it."""
+    calendar in those minutes, holding each time they name (`_covers`); else the hold's words, with `{code}` where the
+    code of its own goes. A setting of another shape is its own refusal, which begins with the key. Where the record is
+    one this does not read for a calendar read (Muse's, a sub-agent's), the hold says so: reading one cannot clear it."""
     rule = config.get("fresh_calendar", False)
     if rule is False:
         return None
@@ -914,21 +999,28 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     if not (type(minutes) is int and 1 <= minutes <= 60 and isinstance(reads, list) and all(isinstance(name, str) and name for name in reads)):
         return ('fresh_calendar in the synthesis config needs "minutes" as a whole number from 1 to 60 and "reads" as a list of '
                 "tool names, each where it has one; messages are blocked until it is fixed")
-    times = list(dict.fromkeys(found.group(0).strip() for text in texts if CLOCK.search(text) for found in CLOCK.finditer(_quoted_headers_out(text))))
+    said = [_quoted_headers_out(text) for text in texts if CLOCK.search(text)]
+    times = list(dict.fromkeys(found.group(0).strip() for text in said for found in CLOCK.finditer(text)))
     if not times:
         return None
     named = f"This message names a time ({', '.join(f'`{t}`' for t in times[:3])})"
     release = "show the principal the exact text and ask them to type {code} to send it as it is."
     unseen = ("a sub-agent's own record" if (session or {}).get("agent_id") else "this harness's record"
-              if paths.harness(session) in ("codex", "muse") else "")  # a sub-agent's reads are kept apart from its session's
+              if paths.harness(session) == "muse" else "")  # a sub-agent's reads are kept apart from its session's
     if unseen:
         return (f"{named}, and the guard cannot see a calendar read in {unseen}, so reading one does not clear this. "
                 f"Read the calendar for the day it names and check each time against what is there; then say to the principal when "
                 f"you read it, {release}")
-    at = _calendar_read(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
-    ago = None if at is None else max(0.0, time.time() - at) / 60
-    if ago is not None and ago < minutes:
+    seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
+    fresh, wanted, days = [given for at, given in seen if time.time() - at < minutes * 60], [_minutes(t) for t in times], _days(said)
+    if any(_covers(given, wanted, days) for given in fresh):
         return ""
+    if fresh:  # read, but for other days or hours
+        return (f"{named}, and the calendar reads this session made in the last {minutes} minutes do not cover it: the newest asked "
+                f"for {' to '.join(f'{end:%Y-%m-%d %H:%M}' if end else 'open' for end in _span(fresh[0]))}. Read the calendar for the "
+                "day and the hours it names, check each time against what is there, and make this identical call again: an approval "
+                f"already typed for it stands. If its time is no calendar's, or this session has no calendar to read, {release}")
+    ago = max(0.0, time.time() - seen[0][0]) / 60 if seen else None
     return (f"{named}, and this session " + ("has not read a calendar" if ago is None else f"last read a calendar {int(ago)} minutes ago")
             + f": one is read in the {minutes} minutes before such a message goes. Read the calendar for the day it names, check each "
             "time against what is there, and make this identical call again: an approval already typed for it stands. If its time "

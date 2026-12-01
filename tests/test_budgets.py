@@ -3294,8 +3294,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # the reason, 3 more); _backing 2 (the reason that names that turn). synthesis/hook.py 6: the harness read once and Codex
 # told by it or by a turn its payload names 1; the codes typed in a turn the principal did not begin 1; the note that says
 # so 4; grant_from_prompt and the hook's own count ask `counted`, in their lines.
-CORE_BUDGET = 27535
-PLUGIN_BUDGET = 56012
+# Then the core 92 more and the plugin 92, for R14's follow-up (2026-12-01: in a Codex session a calendar read through the
+# workspace server did not count, so an email stating a time already checked against it drew the code of its own): a
+# Codex session's own read counts, and in both harnesses a read holds only the times inside the range it asked for.
+# synthesis/guards.py 92: _calendar_reads 16 more than _calendar_read, whose place it takes (its docstring 3 more; the
+# rollout's own thread read from its first line 6; a Codex call read from its `item_completed` event 10; each result kept
+# with what its call asked for, newest first, 3 fewer); the comment, SPANS over 2, MONTH and NAMED_DAY over 2, 7, and their
+# 2 blank lines; _span 16, _minutes 6, _days 17 and _covers 13, each with its 2 blank lines; _time_without_calendar 7 more
+# (the words read once for times and days 1; a read that covers each time, and the hold for reads of other days or hours,
+# 6). Its datetime import names timedelta in its line.
+CORE_BUDGET = 27627
+PLUGIN_BUDGET = 56104
 
 
 def _lines(files):
