@@ -17,9 +17,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   binds, the principal's own time or an occurrence moved into a week where its series meets again. One crowded day is an
   exception; more short days in a week, or one weekday short in two weeks, lead the plan as a recurring shortfall with
   the meeting behind it. Blocks already placed are found by their title, or as the calendar's own focus time, so a run
-  after approval places nothing twice. `slot_check.py` reads a placed block, and its copy on another calendar, as the
-  day's deep work, so a protected day still takes meetings beside its blocks. The example preferences show neutral
-  values; the line budget rises by the measured 532, itemized.
+  after approval places nothing twice. `slot_check.py` reads a placed block, the calendar's own focus time included,
+  and its copy on another calendar, as the day's deep work, so a protected day still takes meetings beside its blocks.
+  The example preferences show neutral values; the line budget rises by the measured 533, itemized.
 
 ## [5.33.0] - 2026-12-01
 

@@ -261,8 +261,9 @@ Bringing it to the principal, and after approval:
   shows as `PLACED` and none is proposed again, and time a trade freed is planned anew.
 - A trade the principal declines is not brought again that week; the day plan records the decision.
 
-`slot_check.py` reads a placed block, and its copy on another calendar, as the day's deep work, so a day whose
-work is protected still takes meetings beside its blocks ([scheduling-protocol.md](scheduling-protocol.md)).
+`slot_check.py` reads a placed block, the calendar's own focus time included, and its copy on another calendar,
+as the day's deep work, so a day whose work is protected still takes meetings beside its blocks
+([scheduling-protocol.md](scheduling-protocol.md)).
 
 ### Config keys
 
