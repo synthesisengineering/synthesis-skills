@@ -1,4 +1,4 @@
-# The directory package: method skills without hooks
+# The directory package: the starter edition, without hooks
 
 How the hook-free package for OpenAI's plugin directory is defined, built and checked,
 and what a submission needs that this repository cannot supply. Read it before building
@@ -10,6 +10,8 @@ Contents:
 - Build it, check it, and see what changed
 - What fails the check
 - A skill that fails leaves the list
+- A skill that acts is withheld
+- Moving to the full system
 - What a submission asks of the owner
 - What is not yet established
 
@@ -20,13 +22,16 @@ OpenAI's public plugin directory does not list a plugin that registers lifecycle
 turn). The synthesis plugin registers four, and its guards, its board, its session brief
 and its approvals all hang on them, so the plugin as it ships cannot be listed there.
 
-The directory package is a second package, built for that directory: the method skills
-that need nothing from the runtime, each file copied byte for byte, with a manifest that
-registers no hook, as one ZIP. It is cut from the same commit as a plugin release and
-has no release train of its own.
+The directory package is a second package, built for that directory: the starter
+edition, the method skills that are safe and useful without the guard (ruling C11,
+2026-11-20). Each needs nothing from the runtime, and none acts beyond the conversation:
+none sends, deploys or handles credentials. Each file is copied byte for byte, with a
+manifest that registers no hook, as one ZIP. It is cut from the same commit as a plugin
+release and has no release train of its own.
 
 It is not the synthesis system, and it adds nothing to it: the plugin holds every skill
-in the package, so a person installs one or the other. An install without hooks has no
+in the package, so a person installs one or the other, and moving to the full system
+replaces it (below). An install without hooks has no
 guard: nothing checks a send, a deploy, a commit, a calendar write or a destructive
 command, and no approval code exists. It has no session brief, no reply check and no
 `synthesis` command, and so no board, claims, doctor or handoff. The package's name and
@@ -40,7 +45,8 @@ person who publishes this plugin and makes the policy attestations a submission 
 ## What it holds
 
 - **The skills on the list.** [assets/directory-package.json](../assets/directory-package.json)
-  names them under `skills`: the writing, review, planning and thinking methods. Each
+  names them under `skills`: the writing, review, planning and thinking methods that
+  act only in the conversation. Each
   is whole but for its tests: every tracked file that is not in a `tests/` folder and
   is not named `test_*`. A test is the repository's check on a skill, not part of it,
   and one of them imports the synthesis core, which the package does not carry.
@@ -98,7 +104,7 @@ version 5.8.2; nothing written` (exit 0). It reads the checkout's files as they 
 so an edit can be checked before it is committed. On a defect either command
 prints `refused: 2 problems; nothing written`, then one line for each problem, and exits
 1. CI makes the same checks on every pull request, in
-[tests/test_skills_manager_directory_package.py](https://github.com/synthesisengineering/synthesis-skills/blob/v5.32.0/skills/synthesis-skills-manager/tests/test_skills_manager_directory_package.py).
+[tests/test_skills_manager_directory_package.py](https://github.com/synthesisengineering/synthesis-skills/blob/v5.33.0/skills/synthesis-skills-manager/tests/test_skills_manager_directory_package.py).
 
 ```bash
 python3 skills/synthesis-skills-manager/scripts/build_directory_package.py --changed-since v5.7.0
@@ -175,7 +181,35 @@ skill through. A phrase that matches what it was never meant to, an ordinary sen
 word, is corrected as its own change, with a line under `SPARED` in the tests that shows
 the ordinary sense. A skill under `left_out` whose text stops failing is named by a
 test, and may return. Adding a skill is the same edit in the other direction: put its
-name under `skills`, run `--check`, and read what it reports.
+name under `skills`, run `--check`, and read what it reports, then ask whether it acts
+(the next section).
+
+## A skill that acts is withheld
+
+The starter holds no skill that acts beyond the conversation: one that sends a message
+or a post, deploys, or works with the person's credentials. In the full system the
+guard holds each such act for the person's approval; in this package nothing would.
+Such a skill may pass rule 7, since its text promises no guard, so the check cannot find
+it. It is named under `withheld` in the list instead, with the act that keeps it out:
+Bitbucket (its API token, pull requests and comments, and a pipeline that can deploy),
+code integration (it deploys) and content distribution (it shares posts). A test holds
+each withheld skill to that list alone, with a reason, and to passing rule 7 (one that
+fails it belongs under `left_out`). Whether a new skill acts is read from what it tells
+its reader to do; that is a judgment made on the pull request that lists it.
+
+## Moving to the full system
+
+The listing says the package is a starter, that the full system adds the guards, and
+that it replaces this edition. The full system's one-line install (`onboard.sh`, then
+setup, the onboarding skill's script) sets up the guarded core and the collections the
+person picks in one step. In Codex, setup then looks in Codex's plugin cache for a copy
+of the starter, `synthesis-skills-starter`. Only when there is one does it read Codex's
+whole plugin list, which decides what is installed. A copy whose every skill synthesis
+now holds is removed, since each would otherwise load twice: `codex: removed the starter
+edition (<id>): synthesis holds all N of its skills, which beside it would load twice`.
+A copy with a skill in no collection installed stays, and the line names those skills
+and how to replace it: the collections that hold them, or `codex plugin remove <id>`. A
+dry run says `would remove`. A removal that fails fails the run, naming the command.
 
 ## What a submission asks of the owner
 
@@ -204,7 +238,7 @@ The submission page's field reference was read from the page's own text on 2026-
   possible. The package carries both, and a test holds this repository's images to
   those limits. The build itself checks only that the two are named and held (rule 8).
 - **Lengths.** `displayName` and `shortDescription` at most 30 characters each (the
-  list's are 25 and 28); `description` and `longDescription` at most 4,000;
+  list's are 25 and 26); `description` and `longDescription` at most 4,000;
   `developerName` at most 80; `author.name` at most 120; `name` at most 64, in lowercase
   letters, digits and single hyphens; at most 20 capability labels of at most 120
   characters; at most three starter prompts of at most 128. A brand color is `#RRGGBB`
@@ -216,7 +250,7 @@ The submission page's field reference was read from the page's own text on 2026-
 - **Links.** A website, support, privacy-policy and terms link are required of a plugin
   with an MCP server, and not of a skills-only one.
 
-The package's name (`Synthesis Skills: methods`), its short description and its
+The package's name (`Synthesis Skills: starter`), its short description and its
 paragraph are the owner's to choose. They are in the list file, and changing them
 changes nothing else.
 
@@ -227,7 +261,7 @@ To find out before any upload:
 - whether the owner's OpenAI organization is already a verified publisher, and what
   verification asks for;
 - how long a review takes;
-- whether the directory accepts skills that carry scripts. Four listed skills do:
-  bitbucket, clean-text, content-quality and local-model-runtime. The submission page
+- whether the directory accepts skills that carry scripts. Three listed skills do:
+  clean-text, content-quality and local-model-runtime. The submission page
   says a required skill scan must finish successfully before a submission, and does not
   say what the scan checks.

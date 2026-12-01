@@ -203,11 +203,65 @@ def typed_text(prompt: str) -> str:
     return CUT.join(kept + [prompt[at:]])
 
 
+# R10 (2026-11-27): the principal asked for a review before approving a send, naming its displayed code in the question,
+# and the question granted it. A list now counts only on a line that is a plain approval: since the line's last sentence
+# end, nothing before its first approve but yes, ok, please and the like, a list's mark or markup; no quotation open
+# before it and no quoted line; and no question mark and no word that makes it conditional, changes it or puts it off
+# where it bears on the line: in its paragraph, or for a list's item in the item and the lines before the list, since
+# each item answers its own question. Several codes after one approve, and several approvals on one line, still count.
+PLAIN = re.compile(r"(?:[\s*_~`/\u2022\u00b7.,:;!()\[\]\u2013\u2014-]|<[^<>\n]*>|\d{1,3}[.)]|(?:yes|yeah|yep|yup|ok|okay|"
+                   r"sure|please|pls|fine|good|great|perfect|thanks|thank you|alright|all right|go ahead|looks good|"
+                   r"lgtm|confirmed|also|and|no|i|hereby)\b)*", re.IGNORECASE)
+DOUBT = re.compile(r"[?\uff1f]|\b(?:if|unless|but|except|once|when|whenever|after|before|until|till|provided|providing|"
+                   r"assuming|pending|whether|though|although|however|instead|otherwise|wait|hold|later|first|yet|maybe|"
+                   r"perhaps|should|would|could|might)\b", re.IGNORECASE)
+ENDS = re.compile(r"[.!?;:](?=\s)")  # where a sentence ends inside a line
+QUOTES = ("\u201c\u201d", "\u00ab\u00bb", "\u2018\u2019")  # an opening mark with no closing one after it: a quotation is open
+ITEM = re.compile(r"(?m)^[ \t]*(?:\d{1,3}[.)]|[-*\u2022])[ \t]")  # a line that starts a list's item
+
+
 def typed_codes(prompt: str) -> list[str]:
     """The codes the principal approved in what they typed. One "approve" may carry several (2026-11-11: nine were
-    typed after the word and eight were passed over). A negation before the word approves nothing."""
-    lists = [m[2] for m in CODE.finditer(typed_text(prompt)) if not m[1]]
-    return list(dict.fromkeys(code.lower() for codes in lists for code in re.findall(ONE, codes, re.IGNORECASE)))
+    typed after the word and eight were passed over). A negation before the word approves nothing, and neither does a
+    line that is no plain approval (R10): the line's first approve decides for the line. Each line and paragraph is
+    found once, and what a paragraph's words say is read once, so a long prompt is read in one pass."""
+    text, found, plain, seen = typed_text(prompt), [], {}, {}
+    ends = [m.start() for m in re.finditer("\n", text)] + [len(text)]
+    tops = [m.end() for m in re.finditer(r"\n[ \t\u00a0]*\n", text)] + [len(text) + 1]  # where each later paragraph starts
+    line = para = 0
+    for m in CODE.finditer(text):
+        while ends[line] < m.start():
+            line += 1
+        begin = ends[line - 1] + 1 if line else 0
+        if begin not in plain:
+            while tops[para] <= m.start():
+                para += 1
+            span = (tops[para - 1] if para else 0, min(tops[para], len(text)), begin, ends[line])
+            plain[begin] = not m[1] and _plain(text[begin:m.start()]) and not _doubted(text, span, seen)
+        found += re.findall(ONE, m[2], re.IGNORECASE) if plain[begin] and not m[1] else []
+    return list(dict.fromkeys(code.lower() for code in found))
+
+
+def _plain(lead: str) -> bool:
+    """Whether what stands before a line's first approve leaves the line a plain approval (R10): no quoted line, no
+    quotation left open, and since the line's last sentence end only yes, ok, please and the like, a list's mark or markup."""
+    if lead.lstrip().startswith(">") or lead.count('"') % 2 or any(lead.count(a) > lead.count(b) for a, b in QUOTES):
+        return False
+    return bool(PLAIN.fullmatch(lead[max((e.end() for e in ENDS.finditer(lead)), default=0):]))
+
+
+def _doubted(text: str, span: tuple, seen: dict) -> bool:
+    """Whether a question mark or a doubting word bears on the line `span` names (its paragraph's top and bottom, its own
+    start and end): anywhere in the paragraph, or for a list's item in the item and the lines before the list. What a
+    paragraph says, and what the lines before its list say, is read once (`seen`)."""
+    top, bottom, begin, end = span
+    if top not in seen:
+        first = ITEM.search(text, top, bottom)
+        seen[top] = (bool(DOUBT.search(text, top, bottom)), bool(first and DOUBT.search(text, top, first.start())))
+    if not ITEM.match(text, begin):
+        return seen[top][0]
+    after = ITEM.search(text, end + 1, bottom)
+    return seen[top][1] or bool(DOUBT.search(text, begin, after.start() if after else bottom))
 
 
 # A Codex question card's answer reaches the prompt hook, and the session's record, inside one block its client writes:
@@ -215,9 +269,14 @@ def typed_codes(prompt: str) -> list[str]:
 # since the question is the agent's words. The answer is the principal's (Rajiv, 2026-11-19: "allow approval codes from
 # inside cards as well as long as the approval code is sent by me"): a code in it counts when the record shows the call
 # that asked and none of the options that call offered carries the code, since a picked option is the agent's words. A
-# reply counts only standing alone, and in the record only on a message its client sent: Codex also records an
-# automation's heartbeat, whose words an agent sets, as the user's message (review round 1 of 5.27.1, finding 1).
+# reply counts only standing alone, and only in the turn that asked its question or in one a card's answer began (R12,
+# 2026-11-29): the prompt hook reads the turn from its payload and the check at the spend from the record's message, and
+# each finds where the question was asked and how that turn began in the record. The check had asked instead for the id
+# of the client that sent the message, and Codex's iPhone app sends a card's answer with none, so a genuine answer was
+# granted, then refused. An automation's heartbeat, whose words an agent sets (review round 1 of 5.27.1, finding 1), a
+# command line's prompt and an app's tool each open a turn of their own, which counts for nothing.
 CARD = "send_user_message_question_reply"
+CARD_TURN = "send_user_message_async_question"  # what Codex records as beginning a turn that a card's answer began
 CARD_REACH = 64 << 20  # how far back the record is read for the asking call; an answer to one asked before counts for nothing
 CARDS: dict = {}  # the last answer read, by prompt and record as it stood: the hook asks for it twice
 
@@ -246,33 +305,43 @@ def card_answers(prompt: str) -> list:
     return found
 
 
-def _offered(transcript_path: str, call: str, at: int) -> list | None:
+def _offered(transcript_path: str, call: str, at: int, turn: str) -> list | None:
     """The options offered with the question an answer is to, read from the record's request for it, each as its text;
-    None when the record, read back CARD_REACH from its end, does not show that request."""
+    None when the record, read back CARD_REACH from its end, does not show that request, or shows it made in a turn other
+    than `turn`, the one the answer came in, when no card's answer began that one (R12)."""
+    begun = ""
     try:
         for line in _lines_back(transcript_path, stop=max(0, os.path.getsize(transcript_path) - CARD_REACH)):
+            if turn in line and "task_started" in line and not begun:  # a later turn starts after the question was asked
+                body = json.loads(line).get("payload") or {}
+                said = body.get("turn_attribution") if body.get("type") == "task_started" and body.get("turn_id") == turn else {}
+                begun = str(said.get("turn_trigger") or "") if isinstance(said, dict) else ""
             if call in line and "request_user_input" in line:
                 body = json.loads(line).get("payload") or {}
                 if (body.get("type") == "function_call" and body.get("call_id") == call
                         and str(body.get("name", "")).startswith("request_user_input")):
+                    made = (body.get("internal_chat_message_metadata_passthrough") or {}).get("turn_id")
                     offered = json.loads(body.get("arguments") or "{}")["questions"][at].get("options") or []
-                    return [o if isinstance(o, str) else json.dumps(o) for o in offered] if isinstance(offered, list) else None
+                    return ([o if isinstance(o, str) else json.dumps(o) for o in offered] if isinstance(offered, list)
+                            and (made == turn or begun == CARD_TURN) else None)
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
     return None
 
 
-def card_codes(prompt: str, transcript_path: str) -> list[str]:
+def card_codes(prompt: str, transcript_path: str, turn: str) -> list[str]:
     """The codes the principal typed into question cards' answers (CARD): none from an answer whose asking call the
-    record does not show, nor one that any option it offered carries."""
-    if f"<{CARD}>" not in (prompt or "") or not transcript_path or not os.path.isfile(transcript_path):
+    record does not show, nor one that any option it offered carries, nor one that came in `turn` (the prompt hook's
+    payload names it, the record's message for the check at the spend) when that turn neither asked the question nor was
+    begun by a card's answer (R12)."""
+    if f"<{CARD}>" not in (prompt or "") or not turn or not transcript_path or not os.path.isfile(transcript_path):
         return []
     state = os.stat(transcript_path)
-    key = (prompt, transcript_path, state.st_size, state.st_mtime_ns)
+    key = (prompt, transcript_path, turn, state.st_size, state.st_mtime_ns)
     if key not in CARDS:
         codes = []
         for call, at, answer in card_answers(prompt):
-            offered = _offered(transcript_path, call, at)
+            offered = _offered(transcript_path, call, at, turn)
             codes += [c for c in typed_codes(answer) if offered is not None and not any(c in o.lower() for o in offered)
                       and c in prompt.lower()]  # as typed: no client escapes a letter or a digit
         CARDS.clear()
@@ -286,16 +355,17 @@ def mentioned(prompt: str) -> list[str]:
     return list(dict.fromkeys(code.lower() for code in re.findall(rf"\b{ONE}", prompt or "", re.IGNORECASE)))
 
 
-def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "") -> list[str]:
+def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "") -> list[str]:
     """Grant every pending request whose code the prompt carries, each with where the session's record ended when the
-    principal typed, so that finding his prompt reads only from there, and the session it was typed in. A request of a
-    kind in EFFECTS waits in effects/ for the hook to apply it. Returns the summaries granted, a shell's named as one."""
+    principal typed, so that finding his prompt reads only from there, and the session it was typed in; a card's answer
+    by the turn the harness says it came in (`turn`, R12). A request of a kind in EFFECTS waits in effects/ for the hook
+    to apply it. Returns the summaries granted, a shell's named as one."""
     said, me = [], session_id or paths.session_id()
     try:
         ended = {"record_at": os.path.getsize(transcript_path)} if transcript_path and os.path.isfile(transcript_path) else {}
     except OSError:
         ended = {}
-    for code in dict.fromkeys(typed_codes(prompt) + card_codes(prompt, transcript_path)):
+    for code in dict.fromkeys(typed_codes(prompt) + card_codes(prompt, transcript_path, turn)):
         pending_file = _request_file(code)
         data, shell = paths.read_json(pending_file), pending_file.parent == paths.requests()
         for entry in _entries(data) if data.get("digest") else []:  # every request the code carries (A5)
@@ -491,10 +561,10 @@ def showing(transcript_path: str, code: str, since: float, session_id: str = "",
                 record = json.loads(line)
                 when, texts = _prompt(record, session_id)
                 body = record.get("payload") if isinstance(record.get("payload"), dict) else {}
-                sent = isinstance(body.get("item"), dict) and bool(body["item"].get("client_id"))  # its client's, not a heartbeat
+                turn = str(body.get("turn_id") or "") if isinstance(body.get("item"), dict) else ""  # the turn it came in (R12)
             except (ValueError, TypeError, AttributeError):
-                when, texts, sent = 0.0, [], False
-            if when > since and any(code in typed_codes(text) or sent and code in card_codes(text, transcript_path) for text in texts):
+                when, texts, turn = 0.0, [], ""
+            if when > since and any(code in typed_codes(text) or code in card_codes(text, transcript_path, turn) for text in texts):
                 return when, hashlib.sha256(line.encode("utf-8", "replace")).hexdigest()
         stamps = [] if bounded else _stamps(line)
         if stamps:

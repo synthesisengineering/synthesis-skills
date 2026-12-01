@@ -1,6 +1,6 @@
 ---
 name: synthesis-daily-rituals
-description: "Day start, day end, mid-day sync and weekly review: sync channels, mail and repos, sweep deadlines, plan or close the day."
+description: "Day start, day end, mid-day sync, day sweep and weekly review: sync channels, mail and repos, sweep deadlines, plan or close the day."
 license: "Apache-2.0"
 depends_on:
   - synthesis-context-lifecycle
@@ -9,7 +9,7 @@ depends_on:
   - synthesis-checkpoint
 metadata:
   author: "Rajiv Pant"
-  version: "3.20.0"
+  version: "3.21.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -45,6 +45,7 @@ metadata:
 - [references/day-start.md](references/day-start.md): the full Day-Start checklist, Steps 1 to 8. Read at day-start.
 - [references/day-end.md](references/day-end.md): modes and Steps 1 to 11, with the memory sweep, provenance scan and publishing. Read at day-end.
 - [references/mid-day-and-modes.md](references/mid-day-and-modes.md): mid-day sync, observer and concurrent-sessions modes, audio alerts. Read on a sync request or when a mode applies.
+- [references/day-sweep.md](references/day-sweep.md): the Day Sweep, on demand and repeatable the same day; no repo sync. Read when one is asked for.
 - [references/weekly-and-longer.md](references/weekly-and-longer.md): the weekly loose-ends review, the lapse register, quarterly and longer reviews. Read when a review is owed.
 - [references/scripts.md](references/scripts.md): each script's command line, output and exit codes. Read before running one.
 - [references/machine-review.md](references/machine-review.md): `synthesis review`, the whole Mac with a repair plan. Read before running it.

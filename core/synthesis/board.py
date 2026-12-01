@@ -48,6 +48,7 @@ class Session:
     briefed: str = ""  # the project whose brief this session was last given
     version: str = ""  # the runtime release this session last saw; a newer one earns a note once
     ended: float = 0.0  # when its last turn ended, for the next prompt's time-away note
+    root: str = ""  # the Codex session a thread an agent spawned works in, whose claims are its own (R5, R11)
     started: float = 0.0
     seen: float = 0.0
     schema: int = SCHEMA
@@ -173,10 +174,17 @@ def split_overlap(a: tuple, b: tuple) -> bool:
     return (sa and len(pa) < len(pb)) or (sb and len(pb) < len(pa))
 
 
-def holders(path: str, *, exclude: str = "") -> list[Session]:
-    """Live sessions other than `exclude` whose claims cover or overlap `path`."""
+def holders(path: str, *, exclude: str = "", root: str = "") -> list[Session]:
+    """Live sessions whose claims cover or overlap `path`, other than those that own it with `exclude` (`mine`)."""
     return [s for s in sessions()
-            if s.session != exclude and not s.stale and any(overlaps(c, path) for c in s.claims)]
+            if not mine(s, exclude, root) and not s.stale and any(overlaps(c, path) for c in s.claims)]
+
+
+def mine(seat: Session, me: str, root: str = "") -> bool:
+    """Whether a seat owns its claims with session `me` (R5, R11): it is `me`, or the Codex session `me` works in (`root`,
+    which a check run from a thread's shell reads from the thread's rollout), or a seat recorded as working in either. A
+    hook names only the session its harness gives it, so what a seat records never adds a session to its owner."""
+    return bool({seat.session, seat.root} & ({me, root} - {""}))
 
 
 @contextmanager
@@ -201,9 +209,9 @@ def claim(session_id: str, claims: list[str], *, take_stale: bool = False, **upd
 
 def _claim(session_id: str, claims: list[str], *, take_stale: bool = False, **updates) -> Session:
     normalized = [as_claim(c) for c in claims]
-    ceding = []
+    ceding, root = [], updates.get("root") or getattr(load(session_id), "root", "")
     for other in sessions():  # decide everything before changing anything
-        if other.session == session_id:
+        if mine(other, session_id, root):  # its own, its session's and its session's other threads' (R5, R11)
             continue
         hit = [o for o in other.claims if any(overlaps(c, o) for c in normalized)]
         if not hit:

@@ -122,7 +122,7 @@ def due_accounts(
 
 def _judge_account(store: dict, address: str, run_started: datetime) -> tuple[str, str | None]:
     entry = watermarks._entry(store, SURFACE, address)
-    advanced_at = watermarks._stored(entry.get("updated_at"))
+    advanced_at = watermarks.received(entry)  # its last advance, or a close's read through its cutoff
     if advanced_at is not None and advanced_at >= run_started:
         through = entry.get("through")
         return "SWEPT", f"advanced this run (through {through})"
@@ -179,7 +179,7 @@ def report_accounts(
     for address in sorted(targets):
         if address in seen:
             continue
-        advanced_at = watermarks._stored((targets[address] or {}).get("updated_at"))
+        advanced_at = watermarks.received(targets[address] or {})
         if advanced_at is None or advanced_at < run_started:
             continue
         account = by_address.get(address, {})

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Everything open for a seat, in one list built from the records.
 
-    plate.py --workspace W --as-of YYYY-MM-DD [--out FILE] [--with-gaps]
+    plate.py --workspace W --as-of YYYY-MM-DD [--out FILE] [--with-gaps] [--pointer PLAN]
 
 One task lives as many copies: in each plan that carried it, a ledger, a register (an audit of 2026-11-11 found
 one in nine plans). This builds a single list from the deadline sweep over the folders the workspace declares, so
@@ -12,7 +12,8 @@ at its newest copy, and marked only where no copy carries a Lapsed mark for its 
 with an ID: with no ID, copies are paired by their order in each plan, and two of one title and date in one plan
 are two entries), the dated items ahead (copies listed once the same way), the newest plan's commitments with no
 date and no park, a ledger's open rows, and the
-choices the newest plan puts with no decision. Each entry says where it sits.
+choices the newest plan, or a plan of the day given as --pointer, puts with no decision. Each entry says
+where it sits.
 
 It reads, and writes only the file it is told to: never a file in a folder the workspace declares (its plans, its
 artifacts, its records, however the config writes the folder and by whatever name the file system takes for it,
@@ -83,8 +84,11 @@ def newest(rows: list) -> dict:
     return max(rows, key=lambda row: (row.get("plan_date") or "", row["path"], row["line"]))
 
 
-def build(workspace: str, as_of, out: Path | None, with_gaps: bool) -> tuple[str, int]:
-    """(the list as Markdown, how many entries it holds); exits 2 where it cannot be everything."""
+def build(workspace: str, as_of, out: Path | None, with_gaps: bool, pointer: Path | None = None) -> tuple[str, int]:
+    """(the list as Markdown, how many entries it holds); exits 2 where it cannot be everything. A pointer named as a plan of
+    the day (a seat's plan kept where it pointed the record, R6) adds its choices; any other pointer is refused."""
+    if pointer is not None and not (decay_sweep.named_plan(pointer, as_of.isoformat()) and pointer.is_file()):
+        raise SystemExit(f"plate: {pointer} is no plan of {as_of} by its name (YYYY-MM-DD.md or YYYY-MM-DD-<run>.md), so it is not read")
     try:
         roots = decay_sweep.declared(rituals.config(), workspace)
     except (ValueError, OSError) as exc:
@@ -122,7 +126,7 @@ def build(workspace: str, as_of, out: Path | None, with_gaps: bool) -> tuple[str
         return f" `{row['identity'][3:]}`" if str(row.get("identity", "")).startswith("id:") else ""
 
     choices = []
-    for path in report.get("plans_read", []):
+    for path in {os.path.realpath(p): str(p) for p in [*report.get("plans_read", []), *[pointer] * bool(pointer)]}.values():
         text = Path(path).read_text(encoding="utf-8", errors="replace")
         choices += [(title, path, line) for line, title, _, _ in ritual_state.open_choices(text, located=True)]  # the line it opens on
     owed = report["owed"]["rows"]
@@ -164,10 +168,12 @@ def main(argv=None) -> int:
     parser.add_argument("--as-of", required=True, help="verified current calendar date, YYYY-MM-DD")
     parser.add_argument("--out", type=Path, help="write the list to this file; its links then lead from that file")
     parser.add_argument("--with-gaps", action="store_true", help="build the list over a sweep with gaps, the gaps named at its head")
+    parser.add_argument("--pointer", type=Path, help="a plan of the day kept outside the declared folders, as the record was pointed to it")
     args = parser.parse_args(argv)
     try:
         as_of = decay_sweep.iso_day(args.as_of)
-        text, count = build(args.workspace, as_of, args.out.expanduser().absolute() if args.out else None, args.with_gaps)
+        text, count = build(args.workspace, as_of, args.out.expanduser().absolute() if args.out else None, args.with_gaps,
+                            args.pointer.expanduser() if args.pointer else None)
     except ValueError as exc:
         print(f"plate: --as-of {args.as_of!r}: {exc}", file=sys.stderr)
         return 2

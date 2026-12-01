@@ -190,8 +190,15 @@ next: send the completion alert and the completion report
 banner and spoken text carry only the count and a pointer ("Autopilot run is
 blocked: 2 question(s) need you. Run autopilot status for details."). The audio
 is suppressed while the mute flag exists (`~/.synthesis/quiet-audio`, or
-`autopilot.mute_flag` in config). It prints one outcome per channel and the note
-to copy onto the blocker; it exits 1 when nothing was posted or played:
+`autopilot.mute_flag` in config), and outside the principal's quiet hours'
+allowance (`synthesis audio status`: quiet in weekday working hours, heard in the
+evening and weekend windows only on a fresh free/busy read with no meeting under
+way, quiet when the calendar cannot be read; synthesis-daily-rituals,
+references/mid-day-and-modes.md). Before an alert in those windows, read free/busy
+and keep it with `synthesis audio busy --read <the answer>`. The banner always
+posts. It prints one outcome per channel, a suppressed audio with its reason
+(`audio: suppressed (working hours, 09:00-18:00)`), and the note to copy onto the
+blocker; it exits 1 when nothing was posted or played:
 
 ```text
 $ python3 -S "$AP" alert --kind blocked --count 2

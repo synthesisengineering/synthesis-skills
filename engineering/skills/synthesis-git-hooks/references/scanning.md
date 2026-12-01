@@ -201,7 +201,7 @@ approved the same way as a file line, bound to the repository and the line
 ## An entry's own time
 
 Off unless the config has `record_times` (`{}` turns it on; see the guardrails'
-[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.32.0/skills/synthesis-agent-guardrails/references/config.md)). In a Markdown
+[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.33.0/skills/synthesis-agent-guardrails/references/config.md)). In a Markdown
 file (`.md`, `.markdown`) outside a folder of transcripts and outside what the setting's
 `skip` list names, the check reads the time an added entry gives for itself. An entry
 states one in four places:
@@ -302,7 +302,7 @@ ending in T for a zone, neither of which those commits bear out
 ## A status and its evidence
 
 Off unless the config has `status_evidence` (`{}` turns it on; see the guardrails'
-[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.32.0/skills/synthesis-agent-guardrails/references/config.md)). On 2026-11-12
+[config reference](https://github.com/synthesisengineering/synthesis-skills/blob/v5.33.0/skills/synthesis-agent-guardrails/references/config.md)). On 2026-11-12
 obligation statuses said colleagues could use a tool "now" when none of them could: the
 status had been written from an assumption, and nothing asked what it rested on. That a
 line claims a thing works is meaning, which the check does not read. That a table has a
@@ -381,7 +381,9 @@ Every staged path, both sides of a rename and deletions included, is checked aga
 coordination board: a path inside another live session's claim is refused, naming the
 holder, its project and goal. The committer is the harness session the shell belongs to
 (`SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID`),
-never an id copied from text. With no session identity, unclaimed paths pass and a
+never an id copied from text. A thread a Codex agent spawned commits with the session it
+works in, which its rollout's first line names: a claim held by that session or by any
+of its threads is the committer's own (R5, R11). With no session identity, unclaimed paths pass and a
 claimed path is refused with how to identify. No board on the machine: the commit passes
 with a note. A board entry that can't be read: the commit blocks
 (`tests/test_commit_check.py`).

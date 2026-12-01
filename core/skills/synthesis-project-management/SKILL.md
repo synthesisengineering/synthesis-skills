@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.6.0"
+  version: "3.7.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -26,7 +26,7 @@ board (one small file per session).
 2. **Read the board, then claim before writing.** `synthesis who`, then `synthesis claim` on the smallest coherent area. A refused claim stops that write and everything depending on it.
 3. **One context owner per project.** Only one live session writes CONTEXT.md, REFERENCE.md, sessions/, the plan and the index entry; others write `resources/artifacts/contributions/<short id>.md` for the owner to reconcile.
 4. **`projects/index.yaml` has many writers.** Set a field with `synthesis index set <project> <field> <value>`, which edits atomically and commits only that change; other edits claim the file, re-read it, commit only it, then release.
-13. **Leave no uncommitted work unowned.** `synthesis release` refuses while released paths hold uncommitted changes: commit them, or `--hand-to` a session or project. A claim names who left changes there; `synthesis journal <path>` restores an overwritten edit from snapshots.
+13. **Leave no uncommitted work unowned.** `synthesis release` commits the completed work under released paths, every hook running, or `--hand-to` gives work in progress to a session or project. A claim names who left changes there; `synthesis journal <path>` restores an overwritten edit from snapshots.
 5. **Autonomous claims keep priority** over interactive ones unless the principal reorders them.
 6. **Stale claims are advisory, never deleted by hand.** After 8 quiet hours a claim stops blocking commits; take over only with `synthesis claim --take`, which tells the holder. Never release or edit another session's claims.
 7. **Address peers by board id only:** session id, short name or `project:<id>`. Ambiguous addresses are refused, never guessed; display names are not addresses (seven misdeliveries, 2026-08-19 to 09-02).
@@ -38,12 +38,13 @@ board (one small file per session).
 14. **One ordered backlog per project.** One checklist, in the plan CONTEXT.md names on `**Plan:**`, each item marked `origin: principal` (the principal's request or backlog, a build their ruling ordered, or another session's request) or `origin: self` (it only fixes, reviews or re-reviews what the work produced).
 15. **The backlog must shrink.** Write its count of open principal items at each day's first session; when it rises two days running, stop and re-plan with the principal. At every checkpoint count principal items closed and self items added since the last checkpoint; when, over a day, the second outnumbers the first, stop new work and ask the principal one line: continue, narrow or stop.
 16. **Finish before starting.** Work the list top-down: finish, ship and install an item before starting anything new. A side quest is fine only when it serves the principal's goals; anything else goes on the list at its place.
+17. **Integrate from a clean checkout.** Another session's work in a checkout blocks a merge, rebase or pull there, or is swept in; `synthesis handoff` publishes your own commits from a clean worktree of the upstream (2026-12-01).
 
 ## Contents
 
 - **Procedure** (below): start, work, pause, hand off. Read at every session start.
 - [references/records-and-conventions.md](references/records-and-conventions.md): folder layout, design principles, index fields and status vocabulary, project naming, tiers, lesson formats, agent attribution. Read when creating a project, a lesson or an attribution line.
-- [references/coordination.md](references/coordination.md): how claims behave, scope over a task, context ownership and contribution files, the index claim, priority and stale claims, peer messages, worktrees, release trains, crashes, version skew, durable placement. Read before claiming alongside other sessions, and when a claim or message is refused.
+- [references/coordination.md](references/coordination.md): how claims behave, scope over a task, context ownership and contribution files, the index claim, integration from a clean checkout, priority and stale claims, peer messages, worktrees, release trains, crashes, version skew, durable placement. Read before claiming alongside other sessions, and when a claim or message is refused.
 - [references/discovery-and-handoff.md](references/discovery-and-handoff.md): project discovery and the wrong-project guard, scope re-verification, status table, session start and end, handoff to another harness or Mac, work briefs between agents, sub-agent fan-out, common mistakes. Read when resuming, handing off or dispatching.
 - [references/codex-dispatch.md](references/codex-dispatch.md): the wrapper, its output, and the failures it removes. Read before dispatching to Codex.
 - [references/backlog.md](references/backlog.md): the one ordered backlog, each item's origin and times, the count at every checkpoint, the daily count that must fall, finishing first, and the side-quest test. Read when planning, when adding an item, and at each checkpoint.

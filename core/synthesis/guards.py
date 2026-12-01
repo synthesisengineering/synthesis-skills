@@ -4260,7 +4260,8 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
 
 def check_claimed(targets: list[str], cwd: str, session: dict | None) -> str | None:
     """A write into a path another live session has claimed is refused when it is written, not first at commit
-    (2026-10-20: a claimed file was emptied, and claims were checked only at commit)."""
+    (2026-10-20: a claimed file was emptied, and claims were checked only at commit). The session the harness names owns
+    with every seat recorded as working in it, a Codex thread its agent spawned (R5, R11)."""
     from synthesis import board
     me = paths.session_id(session)
     for target in targets:
@@ -5780,8 +5781,10 @@ SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
     ("approvals", "_expire _file _ledger _spend alone answered apply consume grant_from_prompt one_code put_back remember request void"),
     ("guards", "_record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
+    ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
     ("checkout", "_append _staged_commit _tree_commit index_set log_claims snapshot snapshot_paths"),
+    ("integrate", "_integrate _tell _waits checkpoint land publish"),
     ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("doctor", "_note_waits check_seal check_wait_check main run_checks"),
@@ -5789,14 +5792,14 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
                 "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "keep_homes note_wait write_json"),
-    ("project", "_carry_out _mark_carried_out _peers _recent_conversation handoff resume"),
+    ("project", "_carry_out _handoff_repo _mark_carried_out _peers _recent_conversation handoff resume"),
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
     ("sandbox", "_append _broker _create _delete _hook _remove _rename probes"),  # the seal check's probes (doctor --seal)
     ("sends", "_note _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
               "sender_ticket settle ticket undo window_request"),
     ("sessions", "_Session _export _ritual_history _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
-    ("wait", "_watch live main record unread watching"), ("worktree", "create main retire")) for name in names.split())
+    ("wait", "_watch live main record unread watching"), ("worktree", "create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
                                                                     "paths"))  # the writers approvals rest on; the board's grant nothing
 SYNTHESIS_DEFS: dict = {}  # a module of synthesis: the names it imports

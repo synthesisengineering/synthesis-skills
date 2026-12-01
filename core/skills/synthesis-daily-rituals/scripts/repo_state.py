@@ -15,7 +15,9 @@ Every repository lands in exactly one state, worst first:
                hid seven repos and 39 commits for weeks)
   DIRTY        uncommitted changes (listed; never pulled over)
   DECISION     ahead of its upstream, or diverged: push, rebase or merge is a decision
-  BEHIND       behind only: a fast-forward is safe (`--ff` takes it when the tree is clean)
+  BEHIND       behind only: a fast-forward is safe (`--ff` takes it when the tree is clean). Counted
+               by content: a commit whose copy a handoff published from a clean checkout is
+               `published`, never ahead, and `synthesis worktree land` lands such a branch
   CURRENT      level with an upstream fetched this run (CACHED without --fetch)
   EXCLUDED     dormant workspace or repo, or `ritual_sync: no`
 
@@ -92,11 +94,12 @@ def check(row: dict, fetch: bool, ff: bool) -> dict:
         try:
             upstream = git(row["path"], "rev-parse", "--abbrev-ref", f"{branch}@{{upstream}}")
             local, remote = git(row["path"], "rev-parse", f"refs/heads/{branch}", f"{upstream}^{{commit}}").split()
-            ahead, behind = map(int, git(row["path"], "rev-list", "--left-right", "--count",
-                                         f"{local}...{remote}").split())
-            item.update(upstream=upstream, ahead=ahead, behind=behind,
+            ahead, behind = map(int, git(row["path"], "rev-list", "--left-right", "--count", "--cherry-pick",
+                                         f"{local}...{remote}").split())  # by content: a copy on the upstream is no commit ahead
+            published = int(git(row["path"], "rev-list", "--count", f"{remote}..{local}")) - ahead  # such copies (R15)
+            item.update(upstream=upstream, ahead=ahead, behind=behind, **({"published": published} if published else {}),
                         state="DECISION" if ahead else "BEHIND" if behind else ("CURRENT" if fetch else "CACHED"))
-            if ff and item["state"] == "BEHIND" and not (branch == current and dirty):
+            if ff and item["state"] == "BEHIND" and not published and not (branch == current and dirty):
                 if branch == current:
                     git(row["path"], "merge", "--ff-only", "--quiet", remote)
                 else:  # compare-and-swap: refused if the branch moved since it was read

@@ -299,6 +299,13 @@ reply from the word continue, narrow or stop, keep the whole reply on the checke
 and ask again only when it holds none of the three. The first-word rule stays. What remains
 is on the open list in `docs/runtime-integration.md`.
 
+**2026-12-01 (4.3.0), quiet hours for the alert's audio (BACKLOG A26).** `alert` asks the runtime's
+`synthesis audio` decision before it speaks: the mute flag still mutes first, and otherwise weekday working hours are
+quiet, the evening and weekend windows play only on a fresh free/busy read with no meeting under way, and a calendar
+that cannot be read is quiet. The banner always posts, and a suppressed audio says why on its outcome line
+([turn-end-check.md](turn-end-check.md), [delegation.md](delegation.md)). `alert()` takes the decision as `decide`, so
+its test states the hour's answer instead of depending on the clock.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.
