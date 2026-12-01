@@ -7529,9 +7529,13 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         args = words[1:] if "/" in words[0] and not (SCRIPT.match(head) or head in SHELLS) else words[_program(words)[1] + 1:]
         asks = python and bool(ran) and args in (["--help"], ["-h"]) and _answers_help(ran)  # its usage alone (A10)
         unplain = _plainly(words, where, command + "\n" + text, found, given, asks) if ran and (mine_run or python) else "is not run"  # finding 4
+        twin = _runtime_copy(ran) if python and ran else ""  # the runtime's own copy of a script it carries, never the kit's (A40)
+        twin = twin if twin and _shipped(_real(twin)) else ""
+        quiet = not [t for t, _ in redirects if t != "/dev/null"]  # a line that writes no file, where a copy's hold may name a line
+        unsited = bool(twin and unplain and quiet) and not _plainly(words, where, command + "\n" + text, found, given, True)  # but for -s
         values = [v for v in (m[3].strip("'\"") for m in given) if not paths.inside(ran, _real(os.path.join(where, os.path.expanduser(v))))]
         heard = (_spells([fed, *args, *values], [head, *args], where, env, raw, linked) or (where if within else "") or (  # what its line names,
-            "the files xargs hands it" if HANDED in words and names else "")) if ran and not unplain else ""  # past where the script lies
+            "the files xargs hands it" if HANDED in words and names else "")) if ran and (not unplain or unsited) else ""  # past where it lies
         heard = heard or (_follows(code, where, args, env, raw, linked) if mine_run and not unplain else "")  # and the config it follows
         trusted = mine_run and not unplain  # the release's own code, run as the release holds it
         if trusted and os.path.relpath(ran, _release()) in SERVICE_WRITERS:
@@ -7539,9 +7543,14 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
                                       "with no one asking")
         shipped = trusted and not heard  # the plugin's own: what its own text names is exempt, never what its line names (finding 2)
         named = (heard or named) if trusted else named
-        copy = _runtime_copy(ran) if python and ran and not mine_run and not unplain and not heard else ""  # a copy of a script the runtime carries
-        then = (f"; it is a copy outside the installed release, which the guard never vouches for: the runtime's own copy, {copy}, runs with "
-                "no code" if copy else f", while the line {unplain}" if mine_run and unplain else "")
+        copy = twin if twin and quiet and (not unplain or unsited) and not heard and not _follows((_regular(twin, TEXT_LIMIT) or (b"",))[
+            0].decode("utf-8", "replace"), where, args, env, raw, linked) else ""  # the runtime's copy, which runs with no code in its place
+        instead = shlex.join([words[0], "-s", *words[1:_program(words)[1]], copy, *args]) if copy and unplain else ""  # the same, with -s
+        scans = " unless a repository it reaches names a program git would run there" if os.path.basename(ran) in GIT_SCANNERS and not asks else ""
+        cause = (f", while the line {unplain}" if mine_run else "; it is a copy outside the installed release, which the guard never "
+                 "vouches for" + (f", and the line {unplain}" if unplain else "")) if (mine_run and unplain) or (twin and not mine_run) else ""
+        then = cause + (f": `{instead}` runs with no code in its place{scans}" if instead else
+                        f": the runtime's own copy, {copy}, runs with no code{scans}" if copy and not mine_run else "")
         source, argv = _python_source(words, fed) if head.startswith("python") else ("", [])
         start = _program(words)[1]  # what it is handed to load, and the values the line gives variables (review round 4 of 5.23.1's approval fix)
         loaded = [m[3].strip("'\"") for m in given] + (argv[1:] if source else words[start + 1 + (words[start:start + 1] == ["-m"]):])
@@ -11194,7 +11203,8 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
 
 def check_git_programs(command: str, config: dict, cwd: str, session: dict | None = None) -> str | None:
     """A git command waits as each program its configuration names would, judged where git runs it (see above); a
-    plugin script that runs git itself waits when a repository it reaches names a program of its own (round 1)."""
+    plugin script that runs git itself waits when a repository it reaches names a program of its own (round 1), from
+    any copy, and its hold says how to read that repository with no code (A40)."""
     commands = _parse(command, cwd)[0] if re.search(r"(?<![\w.-])git(?![\w.-])|" + "|".join(n[:-3] for n in GIT_SCANNERS), command) else []
     found = [(what, text, folder, scope) for words, where in commands if words and os.path.basename(words[0]) == "git"
              for what, text, folder, scope in _git_programs(words, where, command)]
@@ -11212,8 +11222,9 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
         code = approvals.request("protected-read", subject, f"a scanner reaches a repository whose config names a program: {command[:120]}")
         top, what = reached[0]
         return (f"This command runs a plugin script that runs git itself in the repositories it is handed, and {top}'s own "
-                f"configuration names a program git would run there ({what}). Show the principal this exact command and ask them "
-                f"to type {approvals.how(code)}; then run the identical command again.")
+                f"configuration names a program git would run there ({what}), whichever copy of the script runs git there. Show the "
+                f"principal this exact command and ask them to type {approvals.how(code)}; then run the identical command again. To "
+                "read that repository's files with no code, use cat, head or grep, which run no program.")
     for what, text, folder, scope in dict.fromkeys(found):
         if text is None or GIT_DEPTH[0] >= 2:
             subject = {"command": command, "runs_in": os.path.realpath(cwd), "git": what}
