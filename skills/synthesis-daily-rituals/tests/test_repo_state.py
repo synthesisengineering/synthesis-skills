@@ -137,6 +137,25 @@ def test_ahead_or_diverged_is_a_decision_and_skip_leaves_a_repo_alone(tmp_path: 
     assert repos["held"]["state"] == "BEHIND" and not (held / "second").exists()
 
 
+def test_a_commit_whose_change_the_upstream_holds_as_a_copy_is_no_decision_and_never_forced(tmp_path: Path) -> None:
+    """A handoff publishes a session's commit from a clean checkout of the upstream (R15). A checkout that could not
+    land holds that commit by its own id: by content it is only behind, it says how many such copies it holds, and
+    `--ff` leaves it to `synthesis worktree land`, since no fast-forward reaches the upstream from there."""
+    origin, clone = origin_and_clone(tmp_path, "one")
+    commit(clone, "shared")  # here, and as a copy on the origin with other words, then one more there
+    (origin / "shared").write_text("shared", encoding="utf-8")
+    git(origin, "add", "shared")
+    git(origin, "commit", "-qm", "the same change, published from a clean checkout")
+    commit(origin, "later")
+    before = git(clone, "rev-parse", "HEAD")
+    root = manifest(tmp_path, "repos:\n  - name: one\n    ritual_sync: yes\n")
+    code, repos = run("--workspace-root", str(root), "--fetch", "--ff")
+    branch = repos["one"]["branches"][0]
+    assert repos["one"]["state"] == "BEHIND" and code == 0, repos
+    assert (branch["ahead"], branch["behind"], branch["published"]) == (0, 1, 1)
+    assert git(clone, "rev-parse", "HEAD") == before
+
+
 def test_discover_finds_every_repo_and_reports_a_detached_head(tmp_path: Path) -> None:
     _, one = origin_and_clone(tmp_path, "one")
     _, two = origin_and_clone(tmp_path, "two")
