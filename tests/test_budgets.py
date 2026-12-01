@@ -3325,8 +3325,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # calendar's own focus time included, and its copy on another calendar, as the day's deep work (the comment 2, the
 # block's title and the blocks 2, the focus time gathered as the read is walked 1; the taken time, and the list the walk
 # starts, in their lines).
-CORE_BUDGET = 27627
-PLUGIN_BUDGET = 56652
+# BACKLOG A40 (a Codex session's report of 2026-12-01: the context doctor run from a plugin cache by plain python3 waited
+# as a possible change of the guard's settings, its hold naming no cause and no line to run instead), each 11 more, all in
+# guards.py, no decision changed. _self_grant 9: twin 2 (the runtime's own copy of a script it carries, no kit script),
+# quiet 1 (a line that writes no file but /dev/null), unsited 1 (plain but for -s); copy 1 more (the config the runtime's
+# copy follows, read as for its own run); the note 4 more (the command with -s, the clause for a script that runs git
+# itself, the cause for a copy or a run without -s, then); heard reaches a line plain but for -s in its line.
+# check_git_programs 2: its docstring 1, its hold 1 (whichever copy runs git there; cat, head or grep read it).
+CORE_BUDGET = 27638
+PLUGIN_BUDGET = 56663
 
 
 def _lines(files):
