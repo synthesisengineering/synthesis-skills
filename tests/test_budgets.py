@@ -3285,7 +3285,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # worktree land`, its step over 2 lines in place of 1); skills/synthesis-daily-rituals/scripts/repo_state.py 3 (check:
 # counted by content in its lines, the copies counted 1; the module docstring's BEHIND 2).
 # Then the plugin 548 more, the core as it was, for R13's requirement 10 (the principal's request of 2026-11-30, relayed by
-# the operations seat: protect execution time), through one review round. skills/synthesis-chief-of-staff/scripts/
+# the operations seat: protect execution time), through two review rounds. skills/synthesis-chief-of-staff/scripts/
 # execution_time.py 543, new: search 99 (up to three trades for each short day after today, best first, each made before
 # the next is sought, on the calendar as it stands with the proposed blocks held: a meeting moved beside what is there to
 # a time that takes no block and leaves that day's shortfall no larger, the nearest day first and a later one before an
@@ -3294,12 +3294,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # (the moment on the minute; the read's window, calendars (none listed is refused) and days checked; each workday
 # assessed; the proposed blocks held for the search; the recurring weeks and weekdays; each day's record with its blocks
 # placed and to place, its trades and why it has none), records 78 (one record for each event however many calendars
-# carry it: copies by id, by title or as busy time on another calendar, and only of an entry that takes time; each
-# entry's kind; the people on it, rooms left out; whose timing binds, by address or by the name the calendar shows),
-# report 54 (the plan as text), settings 43 (the preferences checked: target, title, days, markers as slot_check.py holds
+# carry it: copies by id, by title or as busy time on another calendar, only of an entry that takes time or of the
+# agent's hold; each entry's kind; the people on it, rooms left out; whose timing binds, by address or by the name the
+# calendar shows), report 54 (the plan as text), settings 43 (the preferences checked: target, title, days, markers as slot_check.py holds
 # them, the tiers' addresses and names, zone and hours), the docstring 26, assess 23 (a workday's taken time, its blocks,
 # the blocks it still needs, the longest free time first, its fragments and shortfall), main 22, causes 17 (a meeting
-# with two or more occurrences on the recurring short days and what a change to it recovers), the imports 12, minus 12,
+# with occurrences on two or more of the recurring short days and what a change to it recovers), the imports 12, minus 12,
 # union 11, the closing guard 11 (a refusal is exit 2 and one line, never a traceback), movable 7, strings 6, the
 # constants 5, kin 5, stop 4, mins 4, total 4, matches 4, the bytecode and path lines 2, the slot_check import 2 and the
 # shebang 1, each with the blank lines after it. slot_check.py 5: the deep-work check reads a placed execution block, the

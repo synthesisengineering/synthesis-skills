@@ -174,7 +174,8 @@ second week that shows whether a weekday falls short every week, which a plan of
 each day-start for today through the rest of the week, and again after the principal approves:
 
 ```bash
-python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff/scripts/execution_time.py" --events read.json --from 2026-11-16 --days 7
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff/scripts/execution_time.py" --events read.json --from 2026-11-16 --days 14   # the weekly review
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff/scripts/execution_time.py" --events read.json                             # a day-start: today and the six days after
 ```
 
 `read.json` is the read `slot_check.py` takes ([scheduling-protocol.md](scheduling-protocol.md)), from every
@@ -182,10 +183,10 @@ calendar the principal schedules from, each event with the `calendar` it came fr
 the top: `"calendars": [{"id": "work", "read": true}, {"id": "home", "read": false, "error": "..."}]`. Give the
 events as the connector does: `attendees` (`email`, `displayName`, `self`, `optional`, `resource`,
 `responseStatus`), `organizer`, `status`, `transparency`, `eventType`, `iCalUID` and `recurringEventId`; an
-all-day entry with its `transparency` as the calendar shows it, `opaque` when it shows the principal as busy. `--from` defaults to today
-and `--days` to 7 (at most 31); `--now` names the moment when it is not this machine's; `--config` another
-preferences file; `--json` prints the same plan as JSON. Its output, as an illustration of the fixed shape (the
-week is the synthetic one its tests use):
+all-day entry with its `transparency` as the calendar shows it, `opaque` when it shows the principal as busy.
+`--from` defaults to today and `--days` to 7 (at most 31); `--now` names the moment when it is not this
+machine's; `--config` another preferences file; `--json` prints the same plan as JSON. Its output for a plan of
+seven days, as an illustration of the fixed shape (the week is the synthetic one its tests use):
 
 ```text
 execution time Mon 2026-11-16 through Sun 2026-11-22: 180 min each workday as "Focus block", in blocks of 30 min or more inside 09:00-17:00
@@ -218,18 +219,18 @@ What it counts:
   time on two calendars counts once. An entry is a copy of another when it has the same id or title at the same
   hours, or shows only busy time there (`Busy`, `Private`, no title) on another calendar with no one else on it.
   A copy takes the original's part: a block's copy is the block, and a bare copy of an invitation is that
-  invitation. Only an entry that takes time has copies: a busy entry beside a declined invitation stands as the
-  principal's own. A calendar listed as not read, or a read that lists no calendars, stops the plan: its busy
-  time is unknown, not free.
+  invitation. Only an entry that takes time, or the agent's own hold, has copies: a busy entry beside a declined
+  invitation stands as the principal's own, and a hold's busy copy is that hold. A calendar listed as not read,
+  or a read that lists no calendars, stops the plan: its busy time is unknown, not free.
 - **What takes no time:** an invitation the principal declined, a cancelled meeting, an entry shown as free, a
   working location, the agent's own hold (`calendar_guardian.holds.title`) and an all-day note.
 - **Kept time.** The principal's own entries are taken time that no block covers and no trade touches: an entry
   no one else is on (a room is no one), one with a personal marker, out of office, and every timed entry on a
   calendar listed in `execution_time.personal_calendars`. Personal obligations, travel blocks and recovery stay
   where they are. A workday the principal's own entries cover whole is off: no target and no shortfall. An
-  all-day entry takes its day, on any calendar, only when it shows the principal as busy, is out of office or
-  carries a personal marker, as `slot_check.py` reads it: a birthday or a holiday with no busy mark takes none of
-  it, so a day away is marked out of office or busy.
+  all-day entry takes its day, on any calendar, only when it shows the principal as busy or carries a personal
+  marker (as `slot_check.py` reads it too) or is out of office: a birthday or a holiday with no busy mark takes
+  none of it, so a day away is marked out of office or busy.
 - **Blocks already placed.** An entry titled exactly `execution_time.title`, or the calendar's own focus time, is a
   block. It counts for its part inside working hours that no meeting was booked over, and it is never placed
   again, so a run after approval proposes only what the target still lacks. The title is the whole test, as for
