@@ -302,6 +302,33 @@ def test_landing_stops_where_the_remote_would_write_over_uncommitted_work_and_te
     assert rel in " ".join(m["text"] for m in board.inbox("B"))
 
 
+@pytest.mark.parametrize("began,state", [("merge", "MERGE_HEAD"), ("cherry-pick", "CHERRY_PICK_HEAD")])
+def test_landing_leaves_a_merge_or_cherry_pick_someone_began_in_the_checkout_as_it_is(world, began, state):
+    """A checkout where someone began integrating by hand, stopped at a conflict they then resolved and staged, is not
+    moved: `git reset --keep` would end a cherry-pick for them (git refuses it only for a merge). Here every commit
+    it holds is on the remote already, by content, so nothing else would keep it back."""
+    w = world
+    late = {"projects/index.yaml": SEED["projects/index.yaml"] + "- id: gamma\n  status: active\n"}
+    publish_elsewhere(w, {**late, "projects/alpha/x.md": "x\n"})
+    git(w.records, "checkout", "-q", "-b", "side")
+    write(w.records / "projects/index.yaml", SEED["projects/index.yaml"] + "- id: delta\n  status: active\n")
+    git(w.records, "commit", "-q", "-am", "Update project records")
+    git(w.records, "checkout", "-q", "main")
+    for rel, text in {**late, "projects/alpha/x.md": "x\n"}.items():  # the same change as the remote's, made here
+        write(w.records / rel, text)
+    git(w.records, "add", "-A")
+    git(w.records, "commit", "-q", "-m", "Update the records here")
+    assert subprocess.run(["git", "-C", str(w.records), began, "side"], capture_output=True).returncode  # a conflict
+    resolved = SEED["projects/index.yaml"] + "- id: gamma\n  status: active\n- id: delta\n  status: active\n"
+    write(w.records / "projects/index.yaml", resolved)
+    git(w.records, "add", "projects/index.yaml")  # resolved and staged, not yet committed
+    head = git(w.records, "rev-parse", "HEAD")
+    landed, why = worktree.land(str(w.records))
+    assert not landed and began in why, why
+    assert git(w.records, "rev-parse", "HEAD") == head and (w.records / ".git" / state).exists()
+    assert git(w.records, "show", ":projects/index.yaml") + "\n" == resolved  # the resolution stays staged
+
+
 def test_after_publishing_the_shared_checkout_lands_past_work_the_remote_does_not_touch(world, capsys):
     """Once A's work is published, the shared checkout moves to the remote's main (A's own commit there is replaced by
     its published copy), so it keeps no divergence for the next session, while B's work in progress stays as it is."""
