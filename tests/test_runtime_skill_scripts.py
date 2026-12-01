@@ -1049,6 +1049,7 @@ UNNAMED = {  # the runtime's copy run with -s would wait for each as well, so a 
     "an environment of its own": "PYTHONPATH={work} python3 {doctor} --project {project}",
     "an interpreter by its path": "{work}/bin/python3 {doctor} --project {project}",
     "a write into the guard's settings": "python3 {doctor} --project {project} --json > {sh}/config.json",
+    "the same write, with -s": "python3 -s {doctor} --project {project} --json > {sh}/config.json",
 }
 
 
