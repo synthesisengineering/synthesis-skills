@@ -284,7 +284,7 @@ CARDS: dict = {}  # the last answer read, by prompt and record as it stood: the 
 # reviewer, another agent), and records what began each before the prompt hook runs: the `task_started` event's
 # `turn_attribution` names the trigger, and the parent turn and agent of one an agent began. Read on the principal's Mac,
 # these three alone are his typing; `queue` is his queued follow-up and `codex queue` alike, and a client id proves
-# nothing. Any other trigger, one synthesis does not know, and a start that names none (Codex before 0.158) grant nothing.
+# nothing. Any other trigger, one synthesis does not know, and a start that names none (an older Codex's) grant nothing.
 TYPED_TURNS = ("composer", "remote_ios", CARD_TURN)  # typed in the Codex app or its iPhone app, or a card's answer
 AGENT = "agent"  # what `began` says of a turn another agent began, under whatever trigger its root turn carries
 BEGUN_BY = {"queue": "a queued message, which `codex queue` run from any shell makes too", "exec": "`codex exec`, a command line "

@@ -24,7 +24,7 @@ Read on the principal's Mac (2026-12-01: 3,014 rollouts of Codex 0.142 to 0.171,
   the tool's result a function's output;
 - 21 turns name a trigger together with the parent turn and the agent that began them (13 `composer`, 3 `remote_ios`,
   3 `exec`, 2 `queue`): an agent's message to the agent it spawned, under its root turn's trigger;
-- 21,643 turns, from Codex before 0.158, name no trigger.
+- 21,643 turns, recorded before 2026-10-09 by an older Codex, name no trigger.
 
 Of the 551 messages there carrying a code after the word approve, the principal's turns held 74 typed and 31 in a
 card's answer; `queue` turns 6 (five with the iPhone app's client id, which proves nothing), an `exec` turn 1, a turn
@@ -72,7 +72,7 @@ def started(turn=TURN, trigger="composer", parent=None, agent=None, when=None):
 
 
 def unattributed(turn=TURN):
-    """A turn's start as Codex before 0.158 recorded it: nothing in it names what began the turn."""
+    """A turn's start as an older Codex recorded it (to 2026-10-09 here): nothing in it names what began the turn."""
     return {"timestamp": _iso(time.time()), "type": "event_msg", "payload": {
         "type": "task_started", "turn_id": turn, "started_at": int(time.time()), "model_context_window": 258400,
         "collaboration_mode_kind": "default"}}
@@ -142,7 +142,7 @@ CASES = {  # how the turn began: (its start as the record shows it, whether a ty
     "Codex's reviewer": (lambda: started(trigger="guardian_review", parent=EARLIER), False, "Codex's reviewer"),
     "a trigger synthesis does not know": (lambda: started(trigger="voice_dictation_beta"), False, "`voice_dictation_beta`"),
     "a start that names no trigger": (lambda: started(trigger=None), False, "nothing the record shows"),
-    "a start from before Codex 0.158": (unattributed, False, "nothing the record shows"),
+    "a start an older Codex recorded": (unattributed, False, "nothing the record shows"),
     "no start of the turn in the record": (lambda: None, False, "nothing the record shows"),
     "the app's trigger on a turn another agent began": (lambda: started(trigger="composer", parent=EARLIER, agent="/root"),
                                                         False, "another agent"),
