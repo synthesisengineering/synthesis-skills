@@ -38,7 +38,8 @@ Each write holds a lock on its machine's file while it reads, compares and appen
 finds the first one's entries, and a retry writes nothing. The journals are shared by every seat: never claim them on
 the board and never edit them by hand; a record an agent works on is claimed inside the records (`readiness.py claim`).
 Nothing is judged on a journal that cannot be read whole: a line that is no entry stops every script, with its file and
-line named.
+line named. A last line still being written is left for the next read, and a machine's file whose last line was cut
+short takes no further entries until someone looks at it.
 
 An occurrence is keyed `<calendar account>|<provider occurrence id>`, the account the calendar read names and the
 id the provider gives the occurrence (for an instance of a series, the instance's own id). Work records add the
@@ -55,14 +56,14 @@ python3 -s <cos>/scripts/occurrences.py show --store <store> [--from YYYY-MM-DD]
 each chosen calendar with `read` and, where the read failed, the `error` its connector gave, and its `timeZone`; each
 event in Google Calendar's field names with its `id` and, where the read holds more than one calendar, its `calendar`.
 Repeat `--read` for reads of several accounts. `--trigger` is `invitation`, `amendment`, `day-start`, `day-close`,
-`weekly-review` or `sweep`: the last four read whole windows of each calendar, so only they record each calendar's
-read and say an occurrence the read no longer holds is gone; an invitation or an amendment read names its own events
-and concludes nothing of the rest. A whole read is recorded once a day, with the read's own `read_at` where it gives one (the
-reconcile's time otherwise): a retry the same day records nothing, and the next day's read, even unchanged, says the
-calendar was read again. A calendar counts as read as far as its whole reads of the last day reached, so a sweep's
-two days never take back the morning's horizon. A read made before one the inventory already holds for that calendar
-is refused, since reconciling it would move the inventory back. The preferences are required (binding rule 1), with
-their `timezone`.
+`weekly-review` or `sweep`: the last four read whole windows of each calendar, so only they say how far and when a
+calendar was read and that an occurrence the read no longer holds is gone; an invitation or an amendment read names its
+own events and concludes nothing of the rest. Each read is recorded once a day, with the read's own `read_at` where it
+gives one (the reconcile's time otherwise): a retry the same day records nothing, and the next day's read, even
+unchanged, says the calendar was read again. A calendar counts as read as far as its whole reads of the last day
+reached, so a sweep's two days never take back the morning's horizon. A read made before any read the inventory
+already holds for that calendar, an invitation's or an amendment's included, is refused, since reconciling it would
+move the inventory back. The preferences are required (binding rule 1), with their `timezone`.
 
 ```text
 inventory: day-start at Mon 2026-12-07 07:30; calendars read 1 of 2
@@ -84,8 +85,8 @@ anything is refused, said in one line beginning `occurrences:`, with nothing rec
 the days given (today and the next seven by default): each occurrence with its attendance, its location as the calendar
 gives it, its conflicts, copies, look-alikes and mirror, and each open change request. `--json` gives each occurrence's
 `organizer`, `people`, `rooms`, `response`, `attendance`, `agenda`, `files`, `location`, `conflicts`, `copies`,
-`primary`, `mirror_of`, `looks_like`, `evidence`, `travel`, `first_seen` and `changed_at`, and each calendar's latest
-read with its `zone` and the day it reaches.
+`primary`, `work_key`, `group`, `mirror_of`, `looks_like`, `evidence`, `travel`, `first_seen` and `changed_at`, and
+each calendar's latest whole read with its `zone` and the day it reaches.
 
 ## One occurrence, known by its provider's id
 
@@ -94,11 +95,14 @@ An occurrence is linked by the provider's ids and never by title:
 - **Moved:** the same provider occurrence id at another time is the same occurrence, `MOVED`, whose work moves with it.
 - **Recurring:** an instance carries its series (`recurringEventId`) and where it first stood (`originalStartTime`),
   which the provider keeps through a move.
-- **One meeting on two calendars:** the same `iCalUID` and original start on two accounts is one meeting (two entries
-  on one calendar never are, and an instance read with no original start keeps its own time). Its copies are linked.
-  The copy first seen is its `work_key`, under which its work is kept whichever copy a command names, so a meeting is
-  prepared once; its `primary` is the copy that stands for it now, the first seen of those still read, so a meeting
-  whose first copy goes missing keeps its work, its steps and its conflicts through the other. The principal's answers
+- **One meeting on two calendars:** the same `iCalUID` and original start on two accounts is one meeting; an instance
+  read with no original start is linked by its own id, which a move keeps. A second entry still on one calendar is a
+  meeting of its own, while a copy gone from that calendar never splits the rest, so a copy back under a new id joins
+  its meeting again. Its copies are linked. The copy first seen is its `work_key`, under which its work is kept
+  whichever copy a command names, so a meeting is prepared once; its `primary` is the copy that stands for it now, the
+  first seen of those still read, on a calendar whose last whole read succeeded when one is, so a meeting whose first
+  copy goes missing, or whose other calendar could not be read, keeps its work, its steps and its conflicts at the time
+  the calendar read shows. The principal's answers
   on its copies are read together, as the day-start briefs read them: accepted on one and declined on another is
   conditional.
 - **Duplicate-looking:** two entries with one title at one time that no id links stay two occurrences, each listed as
@@ -141,8 +145,9 @@ python3 -s <cos>/scripts/occurrences.py attend --store <store> --key "<account>|
 invitation is kept as written, while the host's message saying everyone joins remotely is kept as the evidence. Travel
 follows the principal's actual attendance: `travel_check.py --inventory <store>` leaves out an event its own read
 shows cancelled or declined by the principal (the read is newer than the inventory), and one the principal attends
-remotely by what someone said, from the inventory, and lists each under `not_in_person` with why ([in-person-travel.md](in-person-travel.md), "The check"). An invitation not yet answered is
-still checked, so its trip is worked out before the ask (binding rule 14).
+remotely by what someone said, from the inventory, and lists each under `not_in_person` with why
+([in-person-travel.md](in-person-travel.md), "The check"). An invitation not yet answered is still checked, so its
+trip is worked out before the ask (binding rule 14).
 
 ## Changing one occurrence
 
@@ -169,13 +174,17 @@ A request moves through its states at each reconcile, and nothing calls it compl
 - `applied`: the calendar shows the new time. The audience is checked against the plan, and anyone the move added or
   removed is said; a person it added is asked too, and one it removed is no longer asked.
 - `confirmed`: applied, and each person now required on the occurrence, and the organizer when the principal is not,
-  accepted after the move or confirmed it in a reply (`confirm`, with the reply as evidence). The first read that shows
-  the move cannot tell an acceptance carried over from before it, so an acceptance it finds is shown as `carried over`
-  and that person is asked again; only an acceptance that follows an unanswered one after the move counts.
+  accepted after the move or confirmed it in a reply (`confirm`, with the reply as evidence); at once when no one's
+  consent is needed, every guest optional. The first read that shows the move cannot tell an acceptance carried over
+  from before it, so an acceptance it finds is shown as `carried over` and that person is asked again; only an
+  acceptance that follows an unanswered one after the move counts. A reply stands until the calendar shows that person
+  declining after it; then only what they said since confirms them, and `confirm` refuses the old reply.
 - `differs` (the calendar shows a third time, until it shows the new one) and `superseded` (the occurrence was
   cancelled). One missing from a read of its days keeps its state until it is found.
 
-Consents are recorded person by person, so two machines' records of two consents both stand once their journals meet.
+Consents are recorded person by person, so two machines' records of two consents both stand once their journals meet,
+and a reply recorded on one stands against a reconcile on the other that had not seen it. `confirm` records the
+person's consent alone, with the calendar's answer it speaks over; the request's state is the calendar's to say.
 The same request made twice records nothing; the same change asked again after one ended is a new request. Series changes keep the guardian's rules: preview occurrence by
 occurrence, split rather than move, and read back every date the write touched ([calendar-guardian.md](calendar-guardian.md)).
 

@@ -297,7 +297,8 @@ def load_read(path, ctx: dict) -> dict:
 def fold(store: Path) -> dict:
     """The journal folded: each occurrence's latest record with when it was first seen and when its material last
     changed, each calendar's reads, what someone said of the principal's attendance, and each change request, whose
-    consents merge person by person so that two machines' entries both stand."""
+    consents merge person by person so that two machines' entries both stand: a consent confirmed in a reply stands
+    against a reconcile that did not know of it, and gives way only to a decline the calendar shows after it."""
     occurrences, reads, said, requests = {}, {}, {}, {}
     for e in entries(store, "occurrences"):
         kind = e.get("kind")
@@ -314,11 +315,15 @@ def fold(store: Path) -> dict:
             said[e["key"]] = e
         elif kind == "request":
             old = requests.get(e["id"], {})
-            consent = {**old.get("consent", {}), **{k: {**old.get("consent", {}).get(k, {}), **v} for k, v in (e.get("consent") or {}).items()}}
+            consent = dict(old.get("consent", {}))
+            for k, v in (e.get("consent") or {}).items():
+                was = consent.get(k, {})
+                replied = was.get("state") == "confirmed" and was.get("evidence") and not v.get("evidence")
+                if not replied or (v.get("state") == "declined" and was.get("calendar_answer") != "declined"):
+                    consent[k] = {**was, **v}
             merged = {**old, **{k: v for k, v in e.items() if k not in ("v", "kind", "by")}, "consent": consent}
-            live = [c for c in consent.values() if c["state"] != "removed"]
-            if merged["state"] == "applied" and live and all(c["state"] == "confirmed" for c in live):
-                merged["state"] = "confirmed"  # each consent in, whichever machine recorded which
+            if merged.get("state") == "applied" and all(c["state"] in ("confirmed", "removed") for c in consent.values()):
+                merged["state"] = "confirmed"  # each consent in, whichever machine recorded which; or none needed
             requests[e["id"]] = merged
     return {"occurrences": occurrences, "reads": reads, "said": said, "requests": requests}
 
@@ -326,21 +331,35 @@ def fold(store: Path) -> dict:
 def view(store: Path, prefs: dict, zone, state=None) -> dict:
     """The inventory with what follows from the whole set: each occurrence's copies on other calendars, the copy first
     seen (`work_key`, which keys the meeting's work) and the copy that stands for it now (`primary`: the first seen of
-    those still read), the busy block it mirrors, the entries it looks like but is not, its conflicts, and what someone
-    said of the principal's attendance. Nothing here is attendance proven."""
+    those still read, on a calendar whose last whole read succeeded when one is), the busy block it mirrors, the entries
+    it looks like but is not, its conflicts, and what someone said of the principal's attendance. Nothing here is
+    attendance proven."""
     state = state or fold(store)
     recs = {k: dict(r) for k, r in state["occurrences"].items()}
+    reads = {}
+    for acct, rows in state["reads"].items():  # a narrow read (a sweep's two days) never takes back what a wider one reached
+        rows = [r for r in rows if r.get("whole", True)]  # an invitation's read names its own events: it covers no days
+        if not rows:
+            continue
+        last = datetime.fromisoformat(rows[-1]["read_at"])
+        reach = max((r["window"]["through"] for r in rows if r["read"] and last - datetime.fromisoformat(r["read_at"]) <= timedelta(hours=24)),
+                    default=None)
+        reads[acct] = {**rows[-1], "reach": reach if rows[-1]["read"] else None}
     titles = {str(t).casefold() for t in ((prefs.get("calendar_guardian") or {}).get("mirror_titles") or ["Busy"])}
     groups = {}
-    for r in recs.values():  # an instance read with no original start keeps its own time, so two instances never merge
-        groups.setdefault(f"{r['ical']}|{r['original_start'] or (r['start'] if r['series'] else '')}" if r["ical"] else r["key"], []).append(r)
-    for group, members in list(groups.items()):
-        if len({m["account"] for m in members}) < len(members):  # copies stand on different calendars: these are meetings
-            del groups[group]
-            groups.update({m["key"]: [m] for m in members})
+    for r in recs.values():  # an instance read with no original start is known by its own id, which a move keeps
+        groups.setdefault(f"{r['ical']}|{r['original_start'] or (r['id'] if r['series'] else '')}" if r["ical"] else r["key"], []).append(r)
+    for group, members in list(groups.items()):  # copies stand on different calendars: a second live entry on one is a meeting
+        taken = set()
+        for m in sorted(members, key=lambda r: (moment(r["first_seen"], zone), r["key"])):
+            if m["attendance"] != "gone" and m["account"] in taken:
+                members.remove(m)
+                groups[m["key"]] = [m]
+            taken |= {m["account"]} if m["attendance"] != "gone" else set()
     for group, members in groups.items():
         order = sorted(members, key=lambda r: (moment(r["first_seen"], zone), r["key"]))
         live = [r for r in order if r["attendance"] != "gone"] or order
+        current = [r for r in live if (reads.get(r["account"]) or {}).get("read")] or live  # a copy whose calendar failed may be stale
         answers = {r["response"] for r in live}
         if len(live) > 1 and all(r["attendance"] in MEETINGS for r in live):
             together = briefs.combine({a for a in answers if a and a != "both"} | ({"accepted", "declined"} if "both" in answers else set()),
@@ -351,7 +370,7 @@ def view(store: Path, prefs: dict, zone, state=None) -> dict:
         evidence = max((state["said"][r["key"]] for r in members if r["key"] in state["said"]), default=None,
                        key=lambda e: datetime.fromisoformat(e["at"]))
         for r in members:
-            r.update(group=group, work_key=order[0]["key"], primary=live[0]["key"], copies=sorted(m["key"] for m in members if m is not r),
+            r.update(group=group, work_key=order[0]["key"], primary=current[0]["key"], copies=sorted(m["key"] for m in members if m is not r),
                      attended=None, evidence=evidence and {k: evidence[k] for k in ("mode", "source", "said_by")}, mirror_of=None)
             r["travel"] = evidence and evidence["mode"] == "remote" and (
                 f"none: the principal attends remotely ({evidence['said_by']}: {evidence['source']})") or None
@@ -373,12 +392,6 @@ def view(store: Path, prefs: dict, zone, state=None) -> dict:
         r["conflicts"] = sorted(x["key"] for x in primaries if x["group"] != r["group"] and r["attendance"] in MEETINGS[:2]
                                 and x["attendance"] in MEETINGS[:2] and not x["all_day"] and not r["all_day"]
                                 and moment(x["start"], zone) < span[1] and span[0] < moment(x["end"], zone))
-    reads = {}
-    for acct, rows in state["reads"].items():  # a narrow read (a sweep's two days) never takes back what a wider one reached
-        last = datetime.fromisoformat(rows[-1]["read_at"])
-        reach = max((r["window"]["through"] for r in rows if r["read"] and last - datetime.fromisoformat(r["read_at"]) <= timedelta(hours=24)),
-                    default=None)
-        reads[acct] = {**rows[-1], "reach": reach if rows[-1]["read"] else None}
     return {"occurrences": recs, "calendars": reads, "requests": state["requests"]}
 
 
@@ -454,12 +467,12 @@ def reconcile(args) -> dict:
                          f"{latest.astimezone(zone):%Y-%m-%d %H:%M}: reconciling it would move the inventory back; read the calendar again")
                 mine = sorted((r for r in read["events"] if r["account"] == account), key=lambda r: r["key"])
                 stamp = hashlib.sha256(json.dumps([account, read["window"][0].isoformat(), read["window"][1].isoformat(), cal.get("read") is True,
-                                                   str(cal.get("error") or ""), mine, made.date().isoformat()],
+                                                   str(cal.get("error") or ""), mine, made.date().isoformat(), trigger in WHOLE],
                                                   sort_keys=True).encode("utf-8")).hexdigest()[:16]
                 gaps += [] if cal.get("read") is True else [{"account": account, "why": str(cal.get("error") or cal.get("why") or "").strip()}]
-                if trigger in WHOLE and stamp not in stamps:
+                if stamp not in stamps:  # every read, so that one older than any the inventory took is refused
                     stamps.add(stamp)
-                    new.append({"v": 1, "at": at, "by": by, "trigger": trigger, "kind": "read", "account": account,
+                    new.append({"v": 1, "at": at, "by": by, "trigger": trigger, "kind": "read", "account": account, "whole": trigger in WHOLE,
                                 "read": cal.get("read") is True, "why": str(cal.get("error") or cal.get("why") or "").strip(),
                                 "window": {"from": read["window"][0].isoformat(), "through": read["window"][1].isoformat()},
                                 "zone": cal.get("timeZone"), "read_at": made.isoformat(), "fingerprint": stamp})
@@ -509,9 +522,10 @@ def domains(addresses: list, recs: dict) -> set:
 def settle(request: dict, state: dict, zone, at: str, by: str):
     """A request's state against the calendar as it now stands, as an entry to append (carrying only the consents that
     moved), or None when nothing did. At the new time it is applied, and confirmed once each person now required on the
-    occurrence (and an organizer other than the principal) accepted it after the move or confirmed it in a reply: an
-    acceptance the first read of the move finds may be from before it, so it counts for nothing. Back at the old time it
-    is requested again; elsewhere it differs; cancelled, it is superseded; missing from a read of its days, it waits."""
+    occurrence (and an organizer other than the principal) accepted it after the move or confirmed it in a reply, at once
+    when no one's consent is needed: an acceptance the first read of the move finds may be from before it, so it counts
+    for nothing, and a decline the calendar shows after a reply takes the reply back. Back at the old time it is
+    requested again; elsewhere it differs; cancelled, it is superseded; missing from a read of its days, it waits."""
     rec = state["occurrences"].get(request["key"])
     if rec is None or rec["status"] == "gone":
         return None
@@ -528,8 +542,11 @@ def settle(request: dict, state: dict, zone, at: str, by: str):
         for email, p in required.items():  # a person the move added is asked too
             consent.setdefault(email, {"name": p["name"], "state": "awaiting", "response": None, "open": True})
         for email, c in consent.items():
-            if c["state"] == "confirmed" and c.get("evidence"):
-                continue  # confirmed in a reply
+            if c["state"] == "confirmed" and c.get("evidence"):  # confirmed in a reply, unless the calendar declines it since
+                said = required[email]["response"] if email in required else None
+                if said == "declined" and c.get("calendar_answer") != "declined":
+                    c.update(state="declined", response=said, open=True)
+                continue
             if email not in required and email != request["organizer"]["email"]:
                 c["state"] = "removed"  # taken off the occurrence: no longer asked
                 continue
@@ -537,8 +554,7 @@ def settle(request: dict, state: dict, zone, at: str, by: str):
             c["open"] = response != "accepted" if first else bool(c.get("open")) or response != "accepted"
             c.update(response=response, state="declined" if response == "declined" else "awaiting" if response != "accepted" else
                      "carried over" if first or not c["open"] else "confirmed")
-        live = [c for c in consent.values() if c["state"] != "removed"]
-        state_ = "confirmed" if live and all(c["state"] == "confirmed" for c in live) else "applied"
+        state_ = "confirmed" if all(c["state"] in ("confirmed", "removed") for c in consent.values()) else "applied"
     elif where == (request["from"]["start"], request["from"]["end"]):
         state_ = "requested"
     else:
@@ -634,9 +650,13 @@ def confirm(args) -> dict:
         who = str(args.who).lower()
         if who not in request["consent"] or request["consent"][who]["state"] == "removed":
             stop(f"{args.who} is not among those whose consent {args.change} needs ({', '.join(sorted(request['consent']))})")
-        if request["consent"][who].get("evidence") != args.evidence:
+        c = request["consent"][who]
+        if c["state"] == "declined" and c.get("evidence") == args.evidence:
+            stop(f"{args.who} declined the new time on the calendar after that reply was recorded: confirm with what they said since")
+        if c.get("evidence") != args.evidence or c["state"] != "confirmed":  # the request's state stays the calendar's to say
+            said = next((p["response"] for p in (state["occurrences"].get(request["key"]) or {}).get("people", []) if p["email"] == who), None)
             append([{"v": 1, "at": now.isoformat(), "by": seat(args.by), "kind": "request", "id": args.change,
-                     "state": request["state"], "consent": {who: {"state": "confirmed", "evidence": args.evidence}}}])
+                     "consent": {who: {"state": "confirmed", "evidence": args.evidence, "calendar_answer": said}}}])
     return request_view(view(store, prefs, zone), args.change, zone)
 
 
