@@ -134,6 +134,7 @@ to get past the check. It then runs the repository's own hooks. Setup asks befor
 | `synthesis worktree create\|retire\|land` | Create a worktree under a claim, remove a merged clean one, or fast-forward the main checkout to the remote's default branch. |
 | `synthesis handoff -m "<message>"` | Commit and push only the changes inside this session's claims, running every hook. Ends `READY`, or `NOT READY` with what blocks it. |
 | `synthesis approvals` | List sends and deploys waiting for your approval. |
+| `synthesis audio status\|on\|off\|busy` | Whether a spoken alert may play now, and why: quiet in weekday working hours, heard in the evening and weekend windows only while a fresh free/busy read shows no meeting under way, quiet when the calendar cannot be read (the windows are `audio` in the chief-of-staff preferences). `on --until <time>` plays early for at most a day, `off` sets the mute flag, `busy --read <file>` keeps the busy times of a free/busy answer or a calendar read, never a title. Banners and on-screen reports are unaffected. |
 | `synthesis doctor` | Check the runtime, each harness's installed plugin, hook wiring and trust, and Codex's settings. `--latest` also asks whether a newer release exists. |
 | `synthesis install`, `synthesis uninstall` | Install the runtime from a plugin folder, or remove what install wrote while keeping config and the board. |
 | `synthesis version` | Print the runtime version. |

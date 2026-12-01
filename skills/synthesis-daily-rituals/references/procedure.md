@@ -20,7 +20,15 @@ new in v3.10.0.
 
 **Mid-day sync** ([mid-day-and-modes.md](mid-day-and-modes.md)): every declared surface, every target re-read, the same gate.
 
-**Day-end** ([day-end.md](day-end.md)): ask f, q or o; final capture under the gate; source sync; integration sweep; tomorrow's calendar review; `decay_sweep.py` and the send-or-release pass with lapses recorded; lessons keep or drop, then `stray_lessons.py`; the native-memory sweep; `python3 <synthesis-agent-guardrails>/scripts/provenance_scan.py --since <today> <files written today>`; context capture with stamped open items `(as of YYYY-MM-DD, review Nd)`; `ritual_state.py record --direction day-end`; the weekly review if owed; then `synthesis handoff` per project worked, the records doctor with `--project`, and `repo_state.py --discover ~/workspaces/<W>` for anything stranded.
+**Day Sweep** ([day-sweep.md](day-sweep.md)), on demand and as often as asked: `relied_on.py` first; `day_sweep.py plan`;
+`sync_watermark.py begin --label day-sweep` and every declared source from its last verified read, sent mail and
+recordings (`day_sweep.py recordings`) included; today's and tomorrow's calendars and reminders read live and
+`day_sweep.py calendar` against the last read, its briefs built, `decay_sweep.py --alert` and the travel check; the
+inbox cleanup, dry run first; the gate; the plan changed only where something changed; `ritual_state.py record
+--direction day-sweep`. No repository is fetched, pulled or pushed.
+
+**Day-end** ([day-end.md](day-end.md)): ask f, q or o; final capture under the gate (a close written after its day begins
+its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's calendar review; `decay_sweep.py` and the send-or-release pass with lapses recorded; lessons keep or drop, then `stray_lessons.py`; the native-memory sweep; `python3 <synthesis-agent-guardrails>/scripts/provenance_scan.py --since <today> <files written today>`; context capture with stamped open items `(as of YYYY-MM-DD, review Nd)`; `ritual_state.py record --direction day-end`; the weekly review if owed; then `synthesis handoff` per project worked, the records doctor with `--project`, and `repo_state.py --discover ~/workspaces/<W>` for anything stranded.
 
 **Desk** (only with a workers registry): `python3 -s <rituals>/scripts/ritual_workers.py coverage` prints the coverage line that opens every brief.
 

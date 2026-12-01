@@ -13,6 +13,7 @@
       "artifacts_dirs": ["~/workspaces/work/knowledge/ritual-workers"],
       "records_dirs": ["~/workspaces/work/knowledge/drafts"],
       "travel_check": true,
+      "recordings": {"provider": "the recorder the workspace uses"},
       "commitment_check": {"from": "2026-12-01"},
       "lapse_register": "~/workspaces/work/knowledge/records/lapse-register.md",
       "relied_on": [

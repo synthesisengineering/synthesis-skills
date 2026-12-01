@@ -2,6 +2,8 @@
 
 Read when the user asks for a sync during the day, says they are away or only keeping up,
 other sessions are live while a ritual runs, or the user steps away mid-task. `<rituals>` is the runtime's copy of this skill, `$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals`.
+A Day Sweep is this sync widened to the calendar and reminders of today and tomorrow, the inbox cleanup, briefs for
+meetings that changed and recordings that lack a transcript: [day-sweep.md](day-sweep.md).
 
 Contents: Mid-Day Sync Protocol · Vacation / Observer Mode Ritual · Concurrent-Seats Mode
 Ritual · Autonomous Work and Audio Alerts.
@@ -104,14 +106,26 @@ Use this variant whenever the board (`synthesis who`) shows other live seats —
 When the user signals stepping away ("going to take a shower", "heading out", "don't wait on me", "continue without me"):
 
 1. **Activate autonomous mode** — complete all planned work without prompting for confirmations. (A whole delegated task run to the end, overnight or longer, is `synthesis-autopilot`'s job.)
-2. **On completion of any significant task**, play the audio alert. **Alert-confidentiality rule (v2.14.0, matching the synthesis-repo-guard v2 alert model):** spoken text and notification banners carry ZERO identifying content — no client, repo, workspace, project, or person names. Others hear speakers on calls and see banners on screen-shares. Generic wording only, and honor the mute flag:
+2. **On completion of any significant task**, play the audio alert. **Alert-confidentiality rule (v2.14.0, matching the synthesis-repo-guard v2 alert model):** spoken text and notification banners carry ZERO identifying content — no client, repo, workspace, project, or person names. Others hear speakers on calls and see banners on screen-shares. Generic wording only, and only when the principal's quiet hours let audio play:
    ```bash
-   [ -f ~/.synthesis/quiet-audio ] || { afplay /System/Library/Sounds/Glass.aiff && \
+   synthesis audio status >/dev/null && { afplay /System/Library/Sounds/Glass.aiff && \
    afplay /System/Library/Sounds/Glass.aiff && \
    afplay /System/Library/Sounds/Glass.aiff && \
    say "The current task is complete. Details are on your screen."; }
    ```
-   `~/.synthesis/quiet-audio` (console-managed) silences all audio; on-screen detail is unaffected.
+   **Quiet hours (BACKLOG A26, the principal's request of 2026-11-20).** `synthesis audio status` exits 0 only when
+   audio may play now, and says why either way. Weekday working hours are quiet. In the evening and weekend windows audio
+   plays only on a calendar read kept within the last hour that covers now, every calendar read, with no meeting under
+   way; while one is, the alert stays quiet until it ends. A calendar that cannot be read means quiet, and so does any
+   hour outside the windows. Before an alert in those windows, read free/busy (availability only) and keep it:
+   `synthesis audio busy --read <the free/busy answer, or a saved calendar read>` keeps the busy times and never a title.
+   `~/.synthesis/quiet-audio` (console-managed) silences all audio at any time, as before; `synthesis audio off` sets
+   it. `synthesis audio on --until <HH:MM | YYYY-MM-DDTHH:MM | end-of-day>` lets audio play early, after the last
+   meeting of a Friday say, for at most a day, lifting the mute flag; the schedule decides again after it. The windows
+   and how fresh a read must be are `audio` in the principal's preferences (`~/.synthesis/chief-of-staff/preferences.json`:
+   `working_days`, `working_hours`, `evening`, `weekend`, `freebusy_max_minutes`), read in its `timezone`; the defaults
+   are Monday to Friday, 09:00 to 18:00 quiet, evenings 18:00 to 22:00 and weekends 09:00 to 22:00. On-screen detail
+   and banners are unaffected.
 3. **If a blocker requires input**, play the alert FIRST (same generic wording — never speak the blocker's subject), then display the question on screen.
 4. **This is not limited to deployments** — any significant milestone (PR review posted, integration complete, deployment done, tests passing after a fix) should alert if the user is away, always with the generic wording.
 

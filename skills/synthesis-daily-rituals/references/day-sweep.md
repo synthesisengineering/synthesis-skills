@@ -1,0 +1,118 @@
+# Day Sweep
+
+Read when the principal asks for a Day Sweep ("do a day sweep", "sweep everything", "sync and clean up the inboxes"), at
+any hour of the workday and as often as asked. `<rituals>` is the runtime's copy of this skill,
+`$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals`; `<W>` is the workspace (its folder under `~/workspaces/`).
+
+Contents: What it is · The order · The report and the record · Beside other seats · What it never does · Why.
+
+## What it is
+
+A sweep of everything that came in since the last verified read: the mid-day sync ([mid-day-and-modes.md](mid-day-and-modes.md))
+and its scripts, widened to the calendar and reminders of today and tomorrow, the inbox cleanup, a brief for each meeting
+that changed, and the recordings that still lack a transcript. It runs on demand and is repeatable the same day: every
+window opens at its source's last verified read, so a sweep at 15:00 picks up what arrived after the one at 11:00, and
+nothing twice. `day_sweep.py` holds its own parts (the plan, the calendar and the recordings); every other step is a
+script the mid-day sync already runs ([scripts.md](scripts.md)).
+
+## The order
+
+1. **What other people rely on, first.** `date`; then `python3 -s <rituals>/scripts/relied_on.py --workspace <W>`. A
+   `DOWN` line, or a run that could not check, leads the report, as at every sync. Then `synthesis who` and
+   `synthesis inbox`: with other seats live, the sweep runs as below, beside them. Then the sweep's plan:
+   `python3 -s <rituals>/scripts/day_sweep.py plan --workspace <W> [--concurrent-seats]`. It lists each source the
+   workspace declares or has read, as `READ` from its last verified read, `HELD` where an earlier sweep deferred it
+   within the day (an inbox that could not be reached: its window still opens at its last read, so nothing of it is
+   lost), or `NEW` where it is declared and never read; then today and tomorrow, whether the inbox cleanup is in scope,
+   the recordings provider, travel, and the repositories the sweep leaves alone (`SKIP`).
+2. **Every declared source, from its last verified read.** Open the run:
+   `python3 -s <rituals>/scripts/sync_watermark.py begin --workspace <W> --label day-sweep`. Read each source the plan
+   lists the way the mid-day sync reads it, each `oldest` from `sync_watermark.py window` and each saved read recorded
+   with `advance`: Slack (`/synthesis-slack-sync`), Google Chat (`gchat_preflight.py`), each due mailbox through
+   `mailboxes.py`, its inbound mail and the principal's own sent mail, every messaging platform and inbox the workspace
+   declares (LinkedIn, Messenger, local messages through `synthesis-local-messaging`), meeting notes and transcripts
+   (`synthesis-meeting-transcripts`, Step 0), document comments, and the recordings below. Each source keeps its own
+   read and custody rules. A source that fails or reads stale is deferred with its reason (`defer`; `unreachable: ...`
+   when its transport failed) and named as a gap: its watermark stays where it was, and the healthy sources go on.
+   - **Recordings, where the workspace declares a provider** (`"recordings": {"provider": "<name>"}` in its ritual
+     settings). List the provider's recordings from that source's last verified read through now, with every recording
+     the last sweep left pending, and save the listing: `{"provider", "complete": true, "recordings": [{"id", "start",
+     "title", "transcript": "ready" | "processing" | "none" | "failed"}]}`, `complete` only when the listing was read to
+     its end. Run `python3 -s <rituals>/scripts/day_sweep.py recordings --listing <it> --workspace <W> --since <the last
+     sweep's result> [--holds <file>] [--custody <file>] --json` and save what it prints for the next sweep. `START`:
+     start the provider's transcription, then read its processing state back. `KEEP`: a job already runs, so leave it
+     and read its state back. `READY`: nothing to start. `HELD` (a hold on that recording) and `OTHER` (another
+     workspace's by its custody): nothing is started or saved here. `GAP`: a failure after a sweep started it, a state
+     it cannot read, a recording pending before and gone from the listing, or a listing that is not complete; each is
+     said in the report, and nothing is started again in a loop. Saving a transcript stays with the workspace that owns
+     the recording, under its own custody rules.
+3. **The calendar and reminders, today and tomorrow.** Read every calendar the workspace owns live for both days, each
+   through its own account's connector, and the principal's reminders, and save the read as day-start Step 1a saves one,
+   its `"window"` covering both days and a `"reminders"` list of `{"id", "title", "due", "completed"}`. Run
+   `python3 -s <rituals>/scripts/day_sweep.py calendar --events <this read> --since <the last sweep's read, or the
+   day-start's> --packs <the workspace's meeting-preps folder>`. It says what is `NEW`, `CHANGED` (moved, newly
+   answered, cancelled), `GONE`, `UNCLEAR` (an answer owed: a decision, put with a recommendation and what it costs),
+   each `CONFLICT`, the reminders `DUE` and `DONE` since, and a `GAP` for a calendar not read, which is never a day
+   without meetings; a day no earlier read covers is first seen.
+   - **Reconcile.** An item a reply, a sent message or a completed reminder discharged is closed in the plan with its
+     evidence. Flag urgent requests and security notices from what was read. Sound the critical alert:
+     `decay_sweep.py --as-of <today> --workspace <W> --alert`; a deadline first seen is classified now
+     ([critical-deadlines.md](critical-deadlines.md)). A cutoff written in the plan is the one the original notice
+     gives, with its time and zone and the notice linked; a date the plan sets for itself (a working block, a day to
+     look again) says that it is the plan's, so the two are never mistaken for each other.
+   - **Briefs.** Each `BRIEF` line is a meeting the principal attends that is new since the last read, newly accepted,
+     self-scheduled, moved, or on a day no read covered. Build its private brief with talking points through
+     `synthesis-meeting-prep`, as day-start Step 1a builds one: the purpose and the decision or ask first, the
+     invitation and the agenda read live, the primary sources. `refresh <pack>` updates the pack in place; `write
+     <path>` writes a new one; a meeting never gets a second pack.
+   - **Travel**, where the workspace checks it: `travel_check.py` over today and the next six days, as the mid-day sync
+     runs it ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)).
+   - **Quiet hours.** Keep the read's busy times for the alerts of the evening: `synthesis audio busy --read <this read>`
+     (times only, never a title; [mid-day-and-modes.md](mid-day-and-modes.md), "Autonomous Work and Audio Alerts").
+4. **The inbox cleanup, dry run first,** where `~/.synthesis/inbox-cleanup/scopes.yaml` exists:
+   `resolve_scope.py --workspace <W> --json`, then the inbox-cleanup skill's sweep over exactly those accounts, dry run
+   first, under the rules each account already has. A message that still needs action stays; an uncertain case goes to
+   the plan's decisions. Exit 2 from the scope stops this step with its error said, never an improvised account list.
+5. **The gate, the plan, the record.** `sync_watermark.py status --workspace <W> --surface <s> ... --targets-from
+   <declared.json> --since run` names each source this sweep did not read, until it is read or deferred with a reason.
+   Change the day's plan only where the sweep found something: an item closed with its evidence, a new one tagged with
+   its Decays line, a decision added, a brief linked under `## 📋 Prep packs`. Nothing is rewritten to show that a sweep
+   ran. Then record it (below).
+
+## The report and the record
+
+The report to the principal leads with what needs attention first: a `DOWN` line, a critical deadline, the next brief
+due and any decision owed. Then what each source and account gave since its last read, then what the cleanup did per
+account, kept apart from the reads, then every gap with its source. A source deferred, read stale or failed is a gap,
+never a quiet one.
+
+Each sweep is its own record, as many in a day as were run, and none opens or closes a workday:
+`python3 -s <rituals>/scripts/ritual_state.py record --direction day-sweep --workspace <W> --date <today> --mode
+day-sweep [--outcome partial] --count read=<sources read> --count gaps=<n> --count cleanup=<accounts cleaned>
+--pointer <the session log>`. The record holds the counts; the per-account detail lives in the session log it points
+to. A source not read makes the outcome partial. The record is held to the critical deadlines, the travel, the day's
+choices and its commitments, as a mid-day sync's is.
+
+## Beside other seats
+
+Under Concurrent-Seats mode ([mid-day-and-modes.md](mid-day-and-modes.md)) the sweep claims only the files it writes,
+advances only the watermarks of what it read, folds a peer's artifacts as they are, refreshes a pack inside a live
+seat's claim through that seat, and repairs nothing a live seat holds. The plan's `--concurrent-seats` says so in a
+line of its own.
+
+## What it never does
+
+- **No repository is fetched, pulled or pushed, and no PR queue is scanned,** beside other seats or not. That is
+  day-start Step 3a and day-end Step 2; the plan's `SKIP` line counts the repositories it leaves alone.
+- **No day-end close, retention or weekly review.** Each keeps its own routine.
+- **No gate is lowered.** A draft waits for the principal's approval of its exact text; a calendar write and a
+  destructive action wait for theirs; the cleanup moves to Trash and never empties it.
+
+## Why
+
+The principal asked on 2026-11-20, through the personal operations seat, for a ritual to run during the day whenever he
+asks, with every configured messaging surface synced and every configured inbox cleaned and no repository synced. He
+approved the proposal the same evening and added two parts: a private brief with talking points for each newly
+accepted or self-scheduled meeting, an existing one refreshed and never doubled, and, for the recordings provider of
+the personal workspace, a transcription started only where a transcript is truly missing, a running job kept, its
+state read back, every gap said, and the workspace's custody and each recording's holds honored.
