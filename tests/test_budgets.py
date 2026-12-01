@@ -3158,8 +3158,23 @@ ROOT = Path(__file__).resolve().parents[1]
 # _way 11 with its 2 blank lines; travel 11 (its docstring 2 more; each arranged way held to the check's own shape 1;
 # the ways said and the facts kept 8); cmd_record 2 (the deadlines read first, as before, and the travel facts beside
 # the line).
-CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54800
+# Then the core 249 more and the plugin 252, for the principal's request of 2026-11-20 (BACKLOG A26): quiet hours for
+# spoken alerts, heard in the evening and weekend windows only while free/busy shows no meeting under way, quiet when the
+# calendar cannot be read, the mute flag kept and a timed override added. synthesis/audio.py 245, new: its docstring 19
+# (the rule, the four commands, where the settings live); the imports and the runtime's path 15; DEFAULTS, the clock
+# pattern and the unread reason 6; mute_flag, preferences and folder 12, 4 each with their blank lines; settings 27 (the
+# preferences read, each setting held to its form, the zone; any that cannot be read refused); _read 8; _moment 14 (a
+# time as an aware moment in the principal's zone, in the forms Python 3.9 reads); decide 36 (the mute flag, the
+# settings, the timed override, working hours, the evening or weekend window, then the free/busy read: none, a calendar
+# not read, stale, not covering now, a meeting under way, each with why); _write 7; turn_on 14 (at most a day ahead, the
+# mute flag lifted); keep_busy 33 (Google's free/busy answer or a saved calendar read, cancelled, free and declined
+# entries left out, times kept and never a title); _until 12 (HH:MM today, a date and time, or end-of-day); status 8;
+# main 32 (the four commands, their exit codes, a refusal in one line); the closing guard 2. cli.py 4: the command in the
+# parser 1; its words to its own parser 3, the tuple of such commands in its line. Beyond the core, synthesis-daily-
+# rituals' decay_sweep.py 1 (the alert's docstring: its audio keeps the quiet hours) and synthesis-autopilot's
+# autopilot_cli.py 2 (the docstring 1; the decision beside the mute flag 1).
+CORE_BUDGET = 27003
+PLUGIN_BUDGET = 55052
 
 
 def _lines(files):

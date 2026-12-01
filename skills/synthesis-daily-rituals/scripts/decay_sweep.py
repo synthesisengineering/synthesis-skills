@@ -30,7 +30,7 @@ for _root in (Path(__file__).resolve().parents[3], Path(os.environ.get("SYNTHESI
         sys.path.insert(0, str(_root))
         break
 try:
-    from synthesis import rituals  # noqa: E402
+    from synthesis import audio, rituals  # noqa: E402
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
     print(f"{__file__} needs the synthesis runtime, which cannot be imported ({exc}), so nothing ran. Run it from the "
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
@@ -429,13 +429,14 @@ def _tool(tool: str, *args: str) -> str:
 
 
 def alert(count: int) -> dict:
-    """One banner and one spoken line: a count and a pointer, never a title. The mute flag silences the audio only."""
+    """One banner and one spoken line: a count and a pointer, never a title. The banner always posts; the spoken line
+    keeps the principal's quiet hours and the mute flag (`synthesis audio`, BACKLOG A26)."""
     if not count:
         return {"count": 0}
     text = f"{count} critical deadline{'' if count == 1 else 's'} closing soon or past due. Details are in your day plan."
     banner = _tool("osascript", "-e", f'display notification "{text}" with title "Synthesis"') or "posted"
-    muted = (Path.home() / ".synthesis" / "quiet-audio").exists()
-    return {"count": count, "banner": banner, "audio": "suppressed (mute flag)" if muted else _tool("say", text) or "played"}
+    heard, why = audio.decide()
+    return {"count": count, "banner": banner, "audio": _tool("say", text) or "played" if heard else f"suppressed ({why})"}
 
 
 def passed(count: int) -> dict:
