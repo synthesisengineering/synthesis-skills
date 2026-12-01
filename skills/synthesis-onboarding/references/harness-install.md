@@ -13,6 +13,7 @@
 - [Hook trust stays with the person](#hook-trust-stays-with-the-person)
 - [An approval that lasts through releases (`--codex-user-hooks`)](#an-approval-that-lasts-through-releases---codex-user-hooks)
 - [Restart, verify, uninstall](#restart-verify-uninstall)
+- [Coming from the starter edition (Codex)](#coming-from-the-starter-edition-codex)
 - [Pick your collections (`--collections`)](#pick-your-collections---collections)
 
 ## What setup does, in order
@@ -453,6 +454,19 @@ person's that Codex would not read is a `codex hooks file` warning of its own.
   runtime), restores `core.hooksPath`, removes only files the install wrote that are
   unedited, and keeps `config.json` and `state/` (settings, board, approvals), saying
   what it kept.
+
+## Coming from the starter edition (Codex)
+
+OpenAI's plugin directory lists a starter edition, `synthesis-skills-starter`: the method skills
+that are safe without the guard, and no hooks (synthesis-skills-manager's
+references/directory-package.md). Every skill in it is also in synthesis, so after Codex's install
+setup looks for a copy in Codex's plugin cache, and only then reads Codex's whole plugin list. A
+copy whose every skill the install holds (the whole set, or the core and the collections picked) is
+removed, since each skill would otherwise load twice: `codex: removed the starter edition (<id>):
+synthesis holds all N of its skills, which beside it would load twice`. A copy with a skill in no
+collection installed stays, and the line names those skills and how to replace it: add the
+collections that hold them with `--collections`, or `codex plugin remove <id>`. `--dry-run` says
+`would remove`; a removal that fails fails the run.
 
 ## Pick your collections (`--collections`)
 

@@ -4,6 +4,18 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **OpenAI's plugin directory gets a starter edition, and setup replaces it with the full system** (ruling C11). The
+  directory package becomes `synthesis-skills-starter`: the 29 methods that are safe and useful without the guard.
+  Bitbucket, code integration and content distribution send, deploy or handle credentials, which nothing in the package
+  holds for the person's approval, so each is withheld, by name and reason, under the list's new `withheld`; a test
+  holds each to that list and to passing the claims check. The listing says it is a starter, that the full system adds
+  the guards, and that the full system replaces it. In Codex, setup removes a starter copy once synthesis holds every
+  skill in it, which beside it would load twice. A copy with a skill in no collection installed stays, and setup names
+  those skills and how to replace it. Codex's whole plugin list is read only when its cache holds a copy. Onboarding
+  3.7.0, skills manager 3.8.0.
+
 ## [5.31.1] - 2026-11-23
 
 - The local Messages reader recognizes one-to-one audio/video activity that carries only mode

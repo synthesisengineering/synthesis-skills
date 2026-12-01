@@ -1,4 +1,4 @@
-"""Build the hook-free package of method skills, for a plugin directory that lists no plugin with lifecycle hooks.
+"""Build the starter edition: the hook-free package of method skills, for a directory that lists no hooked plugin.
 
     python3 skills/synthesis-skills-manager/scripts/build_directory_package.py OUT.zip
     python3 skills/synthesis-skills-manager/scripts/build_directory_package.py --check

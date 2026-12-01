@@ -3125,8 +3125,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # 2 lines and schema detection takes 3. The row query takes 6 lines to require mode metadata and rule out message
 # content and attachments. Metadata validation takes 18 lines, including two blank lines. The read loop takes
 # 4 lines to count only verified one-to-one activity in coverage.
+# The plugin adds 64 lines in setup.py so that the full system replaces the plugin directory's starter edition in
+# Codex (C11). The starter's name and its list's path take 2 lines. held_skills takes 14, the skills an install from
+# this source holds: the whole set's, or the core's and the chosen collections'. starter_replaced takes 38: it asks
+# Codex only when its cache holds a copy, reads the whole listing, and removes a copy synthesis covers or keeps one
+# with the skills that keep it named. starter_skills takes 8, the source's list for a copy whose folder Codex does not
+# show. setup_plugins runs the step after Codex's install and counts its refusal: 3 lines in place of 1. Each count
+# includes its function's two blank lines.
 CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54636
+PLUGIN_BUDGET = 54700
 
 
 def _lines(files):
