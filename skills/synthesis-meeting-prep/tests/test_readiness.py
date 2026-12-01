@@ -182,7 +182,7 @@ def test_ready_needs_a_current_source_check_and_each_due_prerequisite_done_verif
     assert any(w.startswith("review-jordan") and "open" in w for w in item["not_ready"])
     assert any(w.startswith("legal") and "open" in w for w in item["not_ready"])
 
-    desk.json("mark", *PACK, "--id", "review-jordan", "--status", "done", "--for-version", "1",
+    desk.json("mark", *PACK, "--id", "review-jordan", "--status", "done",  # a review reads the version there is: version 1
               "--evidence", "Jordan's reply, 2026-12-14 10:40: 'the numbers check out'", "--now", "2026-12-14T10:45")
     agent = desk.ready("mark", *PACK, "--id", "legal", "--status", "waived", "--evidence", "it is fine", "--now", "2026-12-14T10:46")
     assert agent.returncode == 2 and "only the principal waives" in agent.stderr and agent.stdout == ""
@@ -215,6 +215,12 @@ def test_a_ready_determination_reopens_when_the_attendees_the_pack_or_its_versio
     desk.json("source", *PACK, "--version", "1", "--id", "finance-export", "--supports", "the Q4 discount totals",
               "--read-at", "2026-12-14T12:10", "--now", "2026-12-14T12:11")
     assert desk.item("2026-12-14T12:15", KEY)["ready"] is True
+    desk.json("reopen", *PACK, "--why", "the partner published a new price list", "--now", "2026-12-14T12:16")  # an outside fact
+    item = desk.item("2026-12-14T12:17", KEY)
+    assert item["ready"] is False and any("reopened: the partner published a new price list" in w for w in item["not_ready"])
+    desk.json("source", *PACK, "--version", "1", "--id", "finance-export", "--supports", "the Q4 discount totals",
+              "--read-at", "2026-12-14T12:18", "--now", "2026-12-14T12:18")
+    assert desk.item("2026-12-14T12:19", KEY)["ready"] is True
 
     path.write_text(path.read_text(encoding="utf-8") + "\nA line added by hand.\n", encoding="utf-8")
     item = desk.item("2026-12-14T12:20", KEY)
@@ -239,6 +245,53 @@ def test_a_decision_owed_by_a_named_person_is_the_state_until_it_is_made(tmp_pat
     assert "waiting for Dana Fox's decision: a yes or no on the pricing floor" in text
 
 
+def test_an_input_no_one_can_reach_stays_named_from_research_to_the_last_version(tmp_path):
+    """The first review's finding 7: a source found unreachable while researching dropped out of view once a version was
+    recorded, and the brief read ready."""
+    desk = Desk(tmp_path)
+    desk.reconcile(calendar_read(PRICING), "2026-12-14T07:30")
+    desk.json("discover", "--now", "2026-12-14T07:31")
+    desk.json("source", *PACK, "--id", "q3-sales", "--supports", "Q3 sales by region", "--access", "none", "--provider", "Riley Chen",
+              "--read-at", "2026-12-14T08:00", "--now", "2026-12-14T08:01")
+    item = desk.item("2026-12-14T08:05", KEY)
+    assert item["state"] == "researching" and [u["id"] for u in item["unresolved"]] == ["q3-sales"]
+    line = next(row for row in desk.ready("status", "--now", "2026-12-14T08:05").stdout.splitlines() if "Pricing decision" in row)
+    assert "unresolved: q3-sales" in line and "Riley Chen" in line
+    path = desk.pack("2026-12-15-1000-pricing-decision.md", "# Pricing decision\n\nThe ask: hold the floor.\n")
+    desk.json("version", *PACK, "--path", path, "--now", "2026-12-14T09:00")
+    desk.json("source", *PACK, "--version", "1", "--id", "finance-export", "--supports", "the Q4 discount totals",
+              "--read-at", "2026-12-14T08:50", "--now", "2026-12-14T09:01")
+    item = desk.item("2026-12-14T09:05", KEY)
+    assert item["ready"] is False and [u["id"] for u in item["unresolved"]] == ["q3-sales"]
+    assert any("q3-sales" in gap and "Riley Chen" in gap for gap in item["gaps"])
+    desk.json("source", *PACK, "--version", "1", "--id", "q3-sales", "--supports", "Q3 sales by region", "--access", "partial",
+              "--range", "the regional tab, rows 1 to 40", "--read-at", "2026-12-14T09:10", "--now", "2026-12-14T09:10")
+    item = desk.item("2026-12-14T09:15", KEY)
+    assert (item["unresolved"], item["ready"]) == ([], True)  # read now, its range named
+
+
+def test_a_promise_made_after_a_decline_goes_to_the_principal_and_a_whole_day_workshop_is_prepared_that_morning(tmp_path):
+    """The first review's findings 6 and 11: a promise on a superseded pack stayed superseded, and an all-day meeting
+    read that morning counted as over."""
+    desk = Desk(tmp_path)
+    review = event("rv-1", "Partner review", "2026-12-10", "10:00", "11:00", me(), person("Dana Fox", domain="partner.example"))
+    workshop = {**event("ws-1", "Strategy workshop", "2026-12-08", "09:00", "17:00", me(), person("Jordan Rivers")),
+                "start": {"date": "2026-12-08"}, "end": {"date": "2026-12-09"}}
+    desk.reconcile(calendar_read(review), "2026-12-07T07:30")
+    desk.json("discover", "--now", "2026-12-07T07:31")
+    declined = {**review, "attendees": [me("declined"), person("Dana Fox", domain="partner.example")]}
+    desk.reconcile(calendar_read(declined, workshop), "2026-12-08T07:30")
+    found = desk.json("discover", "--now", "2026-12-08T07:31")
+    assert [(d["occurrence"], d["artifact"]) for d in found["superseded"]] == [("pat@example.com|rv-1", "pack")]
+    assert [d["occurrence"] for d in found["discovered"]] == ["pat@example.com|ws-1"]  # all day today: still ahead this morning
+    desk.json("promise", "--key", "pat@example.com|rv-1", "--artifact", "pack", "--to", "Dana Fox",
+              "--source", "the principal's note, 08:00: 'send Dana the pack anyway'", "--now", "2026-12-08T08:00")
+    item = desk.item("2026-12-08T08:05", "pat@example.com|rv-1")
+    assert item["state"] != "superseded" and "still owed" in item["decision"]
+    again = desk.json("discover", "--now", "2026-12-08T08:06")
+    assert again["superseded"] == [] and [(d["occurrence"], d["artifact"]) for d in again["decisions"]] == [("pat@example.com|rv-1", "pack")]
+
+
 # ---- each open dependency carries its owner and its clock -------------------------------------------------------------
 
 def test_an_open_dependency_must_carry_its_owner_what_is_owed_its_source_consequence_and_what_can_be_done_meanwhile(tmp_path):
@@ -261,6 +314,10 @@ def test_an_open_dependency_must_carry_its_owner_what_is_owed_its_source_consequ
         "owner": "Avery Lee (finance)", "owes": "the November invoice totals", "source": "Avery's message, 2026-12-04 16:20",
         "status": "open", "consequence": "the spend line stays an estimate", "meanwhile": "use the October actuals, marked as such",
         "days": 3, "before": "delivery", "need_by": "2026-12-11T12:00:00-05:00"}
+    again = [word for k, v in full.items() if k not in ("--days", "--need-by") for word in (k, v)]
+    desk.json("require", *PACK, *again, "--now", "2026-12-07T08:10")          # a later call that leaves them out keeps them
+    found = prerequisite(desk.item("2026-12-07T08:15", KEY), "invoice")
+    assert (found["days"], found["need_by"], found["status"]) == (3, "2026-12-11T12:00:00-05:00", "open")
 
 
 # ---- a retry is idempotent and keeps what a person or another agent wrote --------------------------------------------
@@ -304,6 +361,18 @@ def test_a_second_run_records_nothing_and_keeps_a_hand_edited_title_and_another_
     assert (review["claimed_by"], review["meanwhile"]) == ("seat-codex", "tighten the summary page")
     released = desk.json("release", *BOARD_PACK, "--id", "review-1", "--now", "2026-12-02T08:10", by="seat-codex")
     assert released["record"]["claimed_by"] is None
+    path = desk.pack("2026-12-22-1000-quarterly-board-preview.md", "# Board preview: the pricing ask\n")
+    desk.json("version", *BOARD_PACK, "--path", path, "--now", "2026-12-02T08:11")
+    desk.json("source", *BOARD_PACK, "--version", "1", "--id", "deck", "--supports", "the quarter's figures",
+              "--read-at", "2026-12-02T08:11", "--now", "2026-12-02T08:11")
+    desk.json("mark", *BOARD_PACK, "--id", "review-1", "--status", "done", "--evidence", "Avery's reply, 08:11", "--now", "2026-12-02T08:11")
+    desk.json("claim", *BOARD_PACK, "--now", "2026-12-02T08:12", by="seat-codex")  # the whole pack, this time
+    lines = desk.lines("work")
+    recorded = desk.json("status", "--record", "--now", "2026-12-02T08:13")  # by seat-claude: the pack is ready, and it waits
+    assert recorded["held"] == [{"occurrence": "pat@example.com|qbp-1", "artifact": "pack", "held_by": "seat-codex"}]
+    assert desk.lines("work") == lines
+    assert "held" not in desk.json("status", "--record", "--now", "2026-12-02T08:14", by="seat-codex")
+    assert desk.lines("work") == lines + 1  # the seat that holds it records it
 
 
 # ---- the skill binds it ---------------------------------------------------------------------------------------------

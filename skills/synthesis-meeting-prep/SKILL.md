@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.0"
+  version: "2.1.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -37,18 +37,21 @@ Rules 1 to 5 are section 5, "What the skill refuses"; the rest come from the pre
 10. **Debrief transcript-primary.** Never derive who said or decided what from a summary; no commitment without an owner and a date.
 11. **Profiles belong to one workspace.** Pass the explicit `--context-repo` and `--workspace`; missing or ambiguous ownership blocks profile reads and writes and never triggers a search of other workspaces.
 12. **Contribute to a pack another session holds through that session:** `synthesis msg <holder>` with the path and text; it writes the text or releases that one file for you. Never write inside another session's claim; a contribution covers one artifact and nothing else.
+13. **Say ready only when it is.** `readiness.py` keeps each deliverable's records; a deliverable is `ready` only with a current check of its material sources and every due prerequisite done, verified or waived by the principal, and a usable one with an unresolved input stays available with that input named (references/readiness.md).
 
 ## Contents
 
 - [references/requirements.md](references/requirements.md): R1 to R13, the normative content contract. Read it before drafting.
 - [references/factor-inventory.md](references/factor-inventory.md): the 64 factors in six groups, marked for sizing, tone, content and risk. Read it in the Model step.
 - [references/structures.md](references/structures.md): the structure variants by meeting type, and the capture half. Read it in the Draft step.
-- [references/profiles-and-sharing.md](references/profiles-and-sharing.md): section 1, the configuration contract (`python3 scripts/prep_init.py resolve|init|add-reader --context-repo <abs repo root> --workspace <id> ...`, which prints JSON and exits 2 on any refusal), and shared prep contributions through the board. Read it before any profile operation or shared write.
+- [references/profiles-and-sharing.md](references/profiles-and-sharing.md): section 1, the configuration contract (`python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-meeting-prep/scripts/prep_init.py" resolve --context-repo <abs repo root> --workspace <id>`, and `init` or `add-reader` in place of `resolve`; it prints JSON and exits 2 on any refusal), and shared prep contributions through the board. Read it before any profile operation or shared write.
 - [references/workspace-profiles.md](references/workspace-profiles.md): who owns a profile, and what to do with a stray legacy one. Read it when a profile's owner is unclear.
 - [references/preserved.md](references/preserved.md): the retired migration and grant procedures, verbatim. Read only to review the change.
 - [references/background.md](references/background.md): the 1.0.0 release note and section 4, integration seams with daily rituals, meeting transcripts, OKF and the console. Read it when deciding which skill owns a step.
 - [references/coverage-map.md](references/coverage-map.md): where each part of the 1.3.0 text now lives.
-- 2. The prep loop, 3. The debrief loop, 5. What the skill refuses: below.
+- [references/readiness.md](references/readiness.md): the readiness records (`readiness.py`): keys and files, the six states and what ready needs, each command, and each dependency's owner and clock. Read it before preparing work that spans more than the meeting's day, before calling a pack ready, and at each ritual that runs it.
+- [references/debrief-loop.md](references/debrief-loop.md): section 3, the debrief loop, moved whole from this file. Read it after the meeting, when a transcript or notes exist.
+- 2. The prep loop, 5. What the skill refuses: below.
 
 ## 2. The prep loop
 
@@ -76,7 +79,7 @@ For every meeting, in order:
    accomplishments, strategic altitude, specific credit, grounded
    register, scannable, positive framing. Mark confidence inline —
    fact, inference, guess.
-5. **Lint.** Run `python3 scripts/prep_lint.py [--reader technical|nontechnical]
+5. **Lint.** Run `python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-meeting-prep/scripts/prep_lint.py" [--reader technical|nontechnical]
    [--room SIZE] PACK.md` on the draft (one `LINE: CODE: message` per
    finding, exit 1; exit 0 clean). It checks the
    mechanical half of the contract: footer placement, register leaks
@@ -89,25 +92,6 @@ For every meeting, in order:
    default, `<date>-<slug>-prep.md`), and the two-line drivers note
    in chat. Never deliver brackets for the principal to fill in —
    assembled packages, not assembly kits.
-
-## 3. The debrief loop
-
-After the meeting, when a transcript or notes exist:
-
-1. **Verify the record.** Transcript-primary: the verbatim record is
-   the only source for attribution-bearing claims. Never derive who
-   said or decided what from a summary.
-2. **Extract.** Decisions (verbatim where it matters), commitments
-   with owner and date — no ownerless commits — quotes worth keeping,
-   and the prep-vs-reality gap: what the prep missed or mis-weighted.
-3. **Draft the follow-ups.** Assembled, in the principal's register,
-   ready to send — not a list of "follow up on X."
-4. **Update the profiles.** Reconfirm the workspace owner, then fold the gap
-   into its reader profiles:
-   what landed, what didn't, what they were told. This is how prep
-   compounds.
-5. **Capture durable facts.** Anything that belongs in the workspace
-   knowledge base goes there now, with provenance — not "later."
 
 ## 5. What the skill refuses
 
