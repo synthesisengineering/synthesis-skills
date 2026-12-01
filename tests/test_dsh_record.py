@@ -502,3 +502,50 @@ def test_the_versions_the_adapter_is_written_for():
     assert not dsh.inside("0.2.3-alpha.3") and not dsh.inside("0.2.3") and not dsh.inside("0.3.0")
     assert not dsh.inside("v0.2.2") and not dsh.inside("not a version") and not dsh.inside("")
     assert dsh.ENGINES == ">=0.2.2-rc.5 <0.2.3-0"
+
+
+def _no_zstd_python() -> str:
+    """An interpreter here with no compression.zstd, as Apple's /usr/bin/python3 (3.9) is, by its real path: Apple's first,
+    else this one where it has none."""
+    for python in ("/usr/bin/python3", sys.executable):
+        try:
+            done = subprocess.run([python, "-c", "import sys\ntry:\n import compression.zstd\nexcept ImportError:\n print(sys.executable)"],
+                                  capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0 and done.stdout.strip():
+            return os.path.realpath(done.stdout.strip())
+    return ""
+
+
+def test_under_a_python_without_zstd_the_reader_and_the_hook_launcher_hold_the_call(dsh_home, tmp_path, monkeypatch):
+    """The hook launcher pins the newest root-owned Python it finds; where that has no compression.zstd (Apple's 3.9 has
+    none), a compressed dsh log cannot be read, and an approval typed in dsh is spent unused with that reason. Run here
+    through a launcher install writes, pinned to such an interpreter, with the runtime this checkout holds."""
+    python = _no_zstd_python()
+    if not python:
+        pytest.skip("every Python here has compression.zstd")
+    said = subprocess.run([python, "-I", "-S", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"], capture_output=True,
+                          text=True, timeout=60).stdout.strip()
+    log = Log(dsh_home, zstd=True).add(typed("hello"))
+    reads = subprocess.run([python, "-I", "-S", "-c", "import sys; sys.path.insert(0, sys.argv[1])\nfrom synthesis import approvals, dsh\n"
+                            "try:\n    dsh.prompts(sys.argv[2])\nexcept approvals.Uncounted as exc:\n    print(exc)",
+                            str(ROOT), str(log.path)], capture_output=True, text=True, timeout=60)
+    assert f"Python {said}" in reads.stdout and "compression.zstd" in reads.stdout, reads.stdout + reads.stderr
+    (paths.home() / "current").symlink_to(ROOT)
+    launcher = paths.home() / "bin" / "synthesis-hook"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_text(install.launcher(paths.home(), python, "synthesis-hook"), encoding="utf-8")
+    launcher.chmod(0o755)
+    call = payload(tool_name=SLACK, tool_input=CALL)
+    code = _code(guards.check(SLACK, CALL, {}, session=call))
+    log.add(typed(f"approve {code}"))
+    approvals.grant_from_prompt(f"approve {code}", approvals.transcript(call), SID)  # as a hook that could read it would
+    env = {**os.environ, "SYNTHESIS_HOME": str(paths.home())}
+    held = subprocess.run([str(launcher), "pre-tool-use"], input=json.dumps(call), capture_output=True, text=True, timeout=120, env=env)
+    reason = json.loads(held.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert f"Python {said}" in reason and "compression.zstd" in reason and "was not used" in reason, held.stdout + held.stderr
+    prompt = subprocess.run([str(launcher), "user-prompt-submit"], input=json.dumps(payload(messages=[
+        {"source": {"kind": "user", "rpcId": "rpc-2"}, "text": f"approve {_code(reason)}"}])), capture_output=True, text=True,
+        timeout=120, env=env)
+    assert "Not granted" in prompt.stdout and "compression.zstd" in prompt.stdout, prompt.stdout + prompt.stderr

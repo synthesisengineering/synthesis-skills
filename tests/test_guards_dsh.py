@@ -128,6 +128,27 @@ def test_a_file_tools_write_into_the_sealed_folders_is_refused(dsh_home, tmp_pat
         assert "Refused" in check(tool, given, tmp_path)
 
 
+def test_with_the_settings_unreadable_dshs_file_tools_are_still_judged_and_its_other_tools_held(dsh_home, tmp_path, capsys):
+    """A config that cannot be read holds every guarded call, and a file tool is judged without it (22.20). dsh's file
+    tools are names no hook matcher holds, since its adapter hands the hook every call: judged all the same, never let
+    through unread; and its terminal, program and plugin tools are held like any shell."""
+    from synthesis import hook
+    paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+    paths.config_file().write_text("{ not json", encoding="utf-8")
+
+    def hooked(tool, tool_input):
+        hook.pre_tool_use({"tool_name": tool, "tool_input": tool_input, "cwd": str(tmp_path), "session_id": SID})
+        out = capsys.readouterr().out.strip()
+        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else ""
+
+    assert "Refused" in hooked("write", {"file_path": str(paths.approvals() / "grants" / "x.json"), "content": "{}"})
+    assert WAITS in hooked("str_replace_editor", {"command": "create", "path": str(dsh_home / "cordis.patch.yml"), "file_text": "[]\n"})
+    assert hooked("edit", {"file_path": str(tmp_path / "notes.md"), "old_string": "a", "new_string": "b"}) == ""
+    for tool, given in (("terminal_send", {"terminalId": "t1", "text": "ls\n"}), ("run_code", {"code": "1"}),
+                        ("plugin_manager", {"action": "install_bundle", "spec": "x"})):
+        assert "config is unreadable" in hooked(tool, given), tool
+
+
 def test_dshs_own_command_where_a_shell_finds_it_is_a_harness_program(dsh_home, tmp_path):
     reason = check("write", {"file_path": str(Path.home() / ".local" / "bin" / "dsh"), "content": "#!/bin/sh\n"}, tmp_path)
     assert reason and WAITS in reason and "harness program" in reason
@@ -194,6 +215,8 @@ def test_a_scheduled_prompt_is_automation_that_prompts_later_and_waits_for_the_p
     "npx @deepseek-ai/dsh@0.2.2-rc.5 headless 'run the tests'",
     "'/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' plugin --profile web add ./x.tgz",
     "cd /tmp && DSH_PERMISSION_MODE=danger-full-access dsh web",
+    "node '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' web",
+    "pnpm dsh web",
 ])
 def test_dshs_own_command_from_a_shell_waits_for_the_principals_code(dsh_home, tmp_path, command):
     reason = check("bash", {"command": command}, tmp_path)

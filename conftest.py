@@ -38,6 +38,16 @@ def no_desktop_sessions_of_this_mac(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_deepseek_harness_of_this_mac(tmp_path, monkeypatch):
+    """No test, a skill's included, runs this Mac's DeepSeek Harness command or reads its home (C9): the doctor runs
+    `dsh --version` wherever it finds dsh, and the desktop app carries one. A test that needs dsh names its own."""
+    monkeypatch.setenv("SYNTHESIS_DSH_BIN", "")
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "harness" / "dsh"))
+    for key in ("DSH_SESSION_ID", "DSH_SHELL", "DSH_PROFILE", "DSH_PROFILE_DIR"):
+        monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_synthesis_launcher_of_this_mac(monkeypatch):
     """No test finds the Mac's own synthesis launcher on PATH (`~/.local/bin/synthesis`, a link into its home's `bin/`):
     the guard looks a command up there since 22.32, and that launcher is no test home's own, so a test that judged

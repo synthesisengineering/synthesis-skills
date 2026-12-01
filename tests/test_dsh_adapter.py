@@ -17,7 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / ".dsh-plugin"
-NODE_FLOOR = (18, 0)  # node:test and node --test
+NODE_FLOOR = (20, 0)  # node:test, stable, with its TAP reporter
 
 
 def node() -> str:
@@ -42,9 +42,11 @@ def test_the_adapter_passes_its_own_tests():
             pytest.fail(f"no Node {NODE_FLOOR[0]} or later was found, and SYNTHESIS_REQUIRE_NODE=1 requires one")
         pytest.skip(f"no Node {NODE_FLOOR[0]} or later on this machine; CI requires it")
     env = {key: value for key, value in os.environ.items() if not key.startswith("NODE_")}
-    done = subprocess.run([found, "--test", str(PLUGIN / "tests" / "adapter.test.mjs")], capture_output=True, text=True,
-                          timeout=300, env=env, cwd=str(PLUGIN))
+    done = subprocess.run([found, "--test", "--test-reporter=tap", str(PLUGIN / "tests" / "adapter.test.mjs")],
+                          capture_output=True, text=True, timeout=300, env=env, cwd=str(PLUGIN))
     assert done.returncode == 0, done.stdout[-8000:] + done.stderr[-4000:]
+    ran = re.search(r"(?m)^# pass (\d+)$", done.stdout)
+    assert ran and int(ran[1]) >= 15 and re.search(r"(?m)^# fail 0$", done.stdout), done.stdout[-3000:]  # none passed unrun
 
 
 def test_the_adapter_names_no_absolute_path_and_imports_only_node_s_own_modules():
