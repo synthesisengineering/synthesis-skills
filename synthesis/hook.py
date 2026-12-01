@@ -1,4 +1,4 @@
-"""Hook entry point for every harness: `python3 -S <plugin>/synthesis/hook.py <event>`.
+"""Hook entry point for every harness: `python3 -S <plugin>/synthesis/hook.py <event> [<the plugin's own folder>]`.
 
 session-start: register the session and re-inject the active project's brief
 (also after compaction, R1.2). user-prompt-submit: grant typed approvals, deliver
