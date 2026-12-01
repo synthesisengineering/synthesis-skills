@@ -46,6 +46,7 @@ skill derives from that single fact.
 - [references/asks-and-decisions.md](references/asks-and-decisions.md): what every ask carries, its shape in a plan, and what checks it. Read it before putting any invitation, request or choice to the principal.
 - [references/meetings-correspondence-travel.md](references/meetings-correspondence-travel.md): the prime directive's four points, the meeting quality bar, correspondence posture, the proactive job and follow-up ledger, and the travel protocol for trips. Read it before accepting a meeting, drafting a reply, or planning a trip.
 - [references/background.md](references/background.md): release notes for 1.1.0 to 2.0.0 and related skills. Read it when checking what changed or which sibling skill applies.
+- [references/configuration.md](references/configuration.md): why the config is private, the missing-config stop, creating the file. Read it at setup.
 - [references/coverage-map.md](references/coverage-map.md): where each part of the 1.3.0 text and each script change now lives.
 - [references/preserved.md](references/preserved.md): the time-block-layer text the v5 change replaced, verbatim. Read only to review the change.
 - Configuration contract, The prime directive, Scheduling protocol: below.
@@ -59,15 +60,6 @@ reads at load time:
 ```
 ~/.synthesis/chief-of-staff/preferences.json
 ```
-
-This skill is generic and publishable; the config is neither. If the config is
-missing, STOP and say so — chief-of-staff work without the principal's
-preferences is guessing, and guessing with someone's calendar is how trust is
-lost. Never hardcode a preference this skill says belongs in config.
-
-Create the file by copying `preferences.example.json` and replacing its
-synthetic defaults. The shipped
-example contains no people, organizations, or account details.
 
 ## The prime directive: triage, never obey
 
