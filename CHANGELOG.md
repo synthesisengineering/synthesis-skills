@@ -4,6 +4,23 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A revision is checked against its source, and a draft introduces what its reader has not seen.** Writing craft
+  2.1.0's binding rule 11 compares any edit, condensation, adaptation or review with the author's original or last
+  approved text, the cumulative changes and later instructions, and a first draft with the author's brief or dictation
+  before it becomes the baseline: the editor shows where each consequential noun, claim, example, causal link,
+  attribution, qualification and distinctive turn of voice survives, restores what is missing from the source, and
+  never fills a gap by guessing (references/revision-fidelity.md, with five invented cases: an edit that loses five
+  specifics, a shorter edit that keeps all five, an inherited omission, an invented detail, and faithful revisions of a
+  first draft that already lost the point). Content quality 5.2.0 (rule 12), writing pitfalls 2.1.0 (rule 8 and
+  pattern 24, specificity lost in revision), article writing 3.1.0 (rule 15 and first-draft fidelity), article refresh
+  2.1.0 (rule 9) and concise messaging 2.1.0 (rule 8) send their rewrites to that check. Reader briefing 2.1.0's
+  binding rule 6 takes the stranger read to every draft for a reader, internal email, Slack and adapted prose included
+  (references/first-use.md: read as the recipient, introduce at first use, give sourced stages, explain the one idea
+  that matters, adapt approved prose without losing its scope, close on the real next step, and four invented cases),
+  and writing craft's rule 12 sends every draft there.
+
 ## [5.31.1] - 2026-11-23
 
 - The local Messages reader recognizes one-to-one audio/video activity that carries only mode
