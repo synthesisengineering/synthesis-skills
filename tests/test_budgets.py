@@ -3136,8 +3136,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # for another harness 2, the import, the name split at its server, Codex's name for it, the one name 2, the apps
 # connector's rest and each name it may be 2); _unseen 15 (its line, docstring 2, the names and the hook's harness 1, no
 # Claude Code or Codex session 3, what the refusal says 7, the answer 1); each function with its 2 blank lines.
-CORE_BUDGET = 26805
-PLUGIN_BUDGET = 54687
+# Then each 56 more, for R10 (2026-11-27: in Codex a question that named a displayed code, "Before I approve <code>, ...",
+# granted its send): a code counts only from a line that is a plain approval. synthesis/approvals.py 54: the rule's
+# comment 6, PLAIN 3, DOUBT 3, ENDS 1, QUOTES 1 and ITEM 1, with their 2 blank lines; typed_codes 15 more (its docstring
+# 2; the lines and paragraphs found once 4, and each line judged once, at its first approve, in 11 lines in place of
+# 2); _plain 6 (its line, docstring 2, a quoted line or an open quotation 2, the sentence's lead 1) and _doubted 12 (its
+# line, docstring 3, the span 1, what a paragraph and the lines before its list say, read once, 3, a line that is no
+# list's item 2, a list's item 2), each with its 2 blank lines. synthesis/hook.py 2: the note for a pending code that
+# did not take says what a plain approval is.
+CORE_BUDGET = 26861
+PLUGIN_BUDGET = 54743
 
 
 def _lines(files):

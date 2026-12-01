@@ -203,11 +203,65 @@ def typed_text(prompt: str) -> str:
     return CUT.join(kept + [prompt[at:]])
 
 
+# R10 (2026-11-27): the principal asked for a review before approving a send, naming its displayed code in the question,
+# and the question granted it. A list now counts only on a line that is a plain approval: since the line's last sentence
+# end, nothing before its first approve but yes, ok, please and the like, a list's mark or markup; no quotation open
+# before it and no quoted line; and no question mark and no word that makes it conditional, changes it or puts it off
+# where it bears on the line: in its paragraph, or for a list's item in the item and the lines before the list, since
+# each item answers its own question. Several codes after one approve, and several approvals on one line, still count.
+PLAIN = re.compile(r"(?:[\s*_~`/\u2022\u00b7.,:;!()\[\]\u2013\u2014-]|<[^<>\n]*>|\d{1,3}[.)]|(?:yes|yeah|yep|yup|ok|okay|"
+                   r"sure|please|pls|fine|good|great|perfect|thanks|thank you|alright|all right|go ahead|looks good|"
+                   r"lgtm|confirmed|also|and|no|i|hereby)\b)*", re.IGNORECASE)
+DOUBT = re.compile(r"[?\uff1f]|\b(?:if|unless|but|except|once|when|whenever|after|before|until|till|provided|providing|"
+                   r"assuming|pending|whether|though|although|however|instead|otherwise|wait|hold|later|first|yet|maybe|"
+                   r"perhaps|should|would|could|might)\b", re.IGNORECASE)
+ENDS = re.compile(r"[.!?;:](?=\s)")  # where a sentence ends inside a line
+QUOTES = ("\u201c\u201d", "\u00ab\u00bb", "\u2018\u2019")  # an opening mark with no closing one after it: a quotation is open
+ITEM = re.compile(r"(?m)^[ \t]*(?:\d{1,3}[.)]|[-*\u2022])[ \t]")  # a line that starts a list's item
+
+
 def typed_codes(prompt: str) -> list[str]:
     """The codes the principal approved in what they typed. One "approve" may carry several (2026-11-11: nine were
-    typed after the word and eight were passed over). A negation before the word approves nothing."""
-    lists = [m[2] for m in CODE.finditer(typed_text(prompt)) if not m[1]]
-    return list(dict.fromkeys(code.lower() for codes in lists for code in re.findall(ONE, codes, re.IGNORECASE)))
+    typed after the word and eight were passed over). A negation before the word approves nothing, and neither does a
+    line that is no plain approval (R10): the line's first approve decides for the line. Each line and paragraph is
+    found once, and what a paragraph's words say is read once, so a long prompt is read in one pass."""
+    text, found, plain, seen = typed_text(prompt), [], {}, {}
+    ends = [m.start() for m in re.finditer("\n", text)] + [len(text)]
+    tops = [m.end() for m in re.finditer(r"\n[ \t\u00a0]*\n", text)] + [len(text) + 1]  # where each later paragraph starts
+    line = para = 0
+    for m in CODE.finditer(text):
+        while ends[line] < m.start():
+            line += 1
+        begin = ends[line - 1] + 1 if line else 0
+        if begin not in plain:
+            while tops[para] <= m.start():
+                para += 1
+            span = (tops[para - 1] if para else 0, min(tops[para], len(text)), begin, ends[line])
+            plain[begin] = not m[1] and _plain(text[begin:m.start()]) and not _doubted(text, span, seen)
+        found += re.findall(ONE, m[2], re.IGNORECASE) if plain[begin] and not m[1] else []
+    return list(dict.fromkeys(code.lower() for code in found))
+
+
+def _plain(lead: str) -> bool:
+    """Whether what stands before a line's first approve leaves the line a plain approval (R10): no quoted line, no
+    quotation left open, and since the line's last sentence end only yes, ok, please and the like, a list's mark or markup."""
+    if lead.lstrip().startswith(">") or lead.count('"') % 2 or any(lead.count(a) > lead.count(b) for a, b in QUOTES):
+        return False
+    return bool(PLAIN.fullmatch(lead[max((e.end() for e in ENDS.finditer(lead)), default=0):]))
+
+
+def _doubted(text: str, span: tuple, seen: dict) -> bool:
+    """Whether a question mark or a doubting word bears on the line `span` names (its paragraph's top and bottom, its own
+    start and end): anywhere in the paragraph, or for a list's item in the item and the lines before the list. What a
+    paragraph says, and what the lines before its list say, is read once (`seen`)."""
+    top, bottom, begin, end = span
+    if top not in seen:
+        first = ITEM.search(text, top, bottom)
+        seen[top] = (bool(DOUBT.search(text, top, bottom)), bool(first and DOUBT.search(text, top, first.start())))
+    if not ITEM.match(text, begin):
+        return seen[top][0]
+    after = ITEM.search(text, end + 1, bottom)
+    return seen[top][1] or bool(DOUBT.search(text, begin, after.start() if after else bottom))
 
 
 # A Codex question card's answer reaches the prompt hook, and the session's record, inside one block its client writes:

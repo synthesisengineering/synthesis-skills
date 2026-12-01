@@ -257,9 +257,11 @@ def user_prompt_submit(payload):
               "been mistyped. Run the call again for a new code." for c in typed if c not in waiting]
     # So is a pending code that is in the message and was not approved (2026-11-11: eight of nine were passed over)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
-    notes += [(f"Not granted: the pending code {c} is in the message, but not in a list right after the word approve on "
-               "its line in the principal's own words (a new line, another word, a negation or a tagged block came "
-               "between). If the principal meant it, ask them to type the word and the code together.") if c not in carded
+    notes += [(f"Not granted: the pending code {c} is in the message, but not as a plain approval in the principal's own "
+               "words: the word approve with the code right after it on its line, nothing before the word in its sentence "
+               "but yes, ok or please, and in its paragraph no question, condition or change (if, unless, once, after, "
+               "before, until, but, except), quotation, negation or tagged block (R10). If the principal meant it, ask "
+               "them to type the word and the code alone.") if c not in carded
               else (f"Not granted: the pending code {c} is in a question card's answer, but it counts there only typed by the "
                     "principal right after the word approve, in an answer to a card this session's record shows asking, none "
                     "of whose options carries the code (a picked option is the agent's words). Ask them to type the word "
