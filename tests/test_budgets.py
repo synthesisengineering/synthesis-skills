@@ -3284,8 +3284,25 @@ ROOT = Path(__file__).resolve().parents[1]
 # synthesis/review.py 1 (_repository: a branch whose commits are on its upstream as copies is landed with `synthesis
 # worktree land`, its step over 2 lines in place of 1); skills/synthesis-daily-rituals/scripts/repo_state.py 3 (check:
 # counted by content in its lines, the copies counted 1; the module docstring's BEHIND 2).
+# Then the plugin 532 more, the core as it was, for R13's requirement 10 (the principal's request of 2026-11-30, relayed by
+# the operations seat: protect execution time). skills/synthesis-chief-of-staff/scripts/execution_time.py 528, new: search
+# 97 (up to three trades for each short day after today, best first, each made before the next is sought: a meeting moved
+# beside what is there to a time that takes no block, placed or planned, and leaves that day's shortfall no larger, never
+# into a week where its meeting meets again, its new time vetted by slot_check.py, whose day-wide checks a move inside its
+# own day does not answer for; or an optional meeting skipped), judge 82 (the read's window, calendars and days checked;
+# each workday assessed; the recurring weeks and weekdays; each day's record with its blocks placed and to place, its
+# trades and why it has none), records 75 (one record for each event however many calendars carry it: copies by id, by
+# title or as busy time on another calendar; each entry's kind; the people on it, rooms left out; whose timing binds),
+# report 54 (the plan as text), settings 42 (the preferences checked: target, title, days, markers as slot_check.py holds
+# them, zone and hours), the docstring 26, assess 23 (a workday's taken time, its blocks, the blocks it still needs, the
+# longest free time first, its fragments and shortfall), main 22, causes 17 (a meeting that recurs on the recurring short
+# days and what a change to it recovers), the imports 12, minus 12, union 11, the closing guard 11 (a refusal is exit 2 and
+# one line, never a traceback), movable 7, strings 6, the constants 5, kin 5, stop 4, mins 4, total 4, matches 4, the
+# bytecode and path lines 2, the slot_check import 2 and the shebang 1, each with the blank lines after it. slot_check.py 4:
+# the deep-work check reads a placed execution block, and its copy on another calendar, as the day's deep work (the
+# comment 2, the block's title and the blocks 2; the taken time in its line).
 CORE_BUDGET = 27469
-PLUGIN_BUDGET = 55946
+PLUGIN_BUDGET = 56478
 
 
 def _lines(files):
