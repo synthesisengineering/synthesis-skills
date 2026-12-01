@@ -189,3 +189,64 @@ def test_a_rollout_whose_first_line_names_no_session_gives_none(first):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(first + "\n", encoding="utf-8")
     assert paths.codex_root(A) == ""
+
+
+# --- every other check of who owns a path asks the same owner ------------------------------------------------------------
+
+def _git(cwd, *args) -> str:
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout
+
+
+def test_who_names_the_session_a_threads_seat_works_in(threads, repo, monkeypatch, capsys):
+    assert _claim(monkeypatch, ROOT, repo / "parent.md") == 0 and _claim(monkeypatch, A, repo / "a.md") == 0
+    capsys.readouterr()
+    assert cli.main(["who"]) == 0
+    rows = {line.split()[1]: line for line in capsys.readouterr().out.splitlines() if not line.startswith(" ")}
+    assert rows[A].endswith(f"in session {ROOT}") and "in session" not in rows[ROOT]
+
+
+def test_a_thread_makes_and_retires_a_worktree_inside_its_sessions_claim_and_a_peer_cannot(threads, tmp_path, monkeypatch):
+    """`synthesis worktree` claims the tree it makes, and refuses to retire one inside another owner's claim: a thread
+    works under its session's claim, and a peer still cannot."""
+    from synthesis import worktree
+    root = os.path.realpath(str(tmp_path))
+    remote, seed, main = f"{root}/remote.git", f"{root}/seed", f"{root}/main"
+    _git(root, "init", "-q", "--bare", "-b", "main", remote)
+    _git(root, "init", "-q", "-b", "main", seed)
+    Path(seed, "README.md").write_text("hello\n", encoding="utf-8")
+    _git(seed, "add", "README.md")
+    _git(seed, "commit", "-q", "-m", "first")
+    _git(seed, "push", "-q", remote, "main")
+    _git(root, "clone", "-q", remote, main)
+    assert _claim(monkeypatch, ROOT, f"{root}/trees/**") == 0
+    monkeypatch.setenv("CODEX_THREAD_ID", A)
+    assert "Created worktree" in worktree.create(main, f"{root}/trees/a", "feature-a", session_id=A)
+    assert board.load(A).root == ROOT
+    monkeypatch.setenv("CODEX_THREAD_ID", PEER)
+    with pytest.raises(worktree.Refused, match=f"held by {ROOT}"):
+        worktree.create(main, f"{root}/trees/peer", "feature-peer", session_id=PEER)
+    Path(f"{root}/trees/a/a.txt").write_text("work\n", encoding="utf-8")
+    _git(f"{root}/trees/a", "add", "a.txt")
+    _git(f"{root}/trees/a", "commit", "-q", "-m", "work")
+    _git(f"{root}/trees/a", "push", "-q", "-u", "origin", "feature-a")
+    _git(f"{root}/trees/a", "push", "-q", "origin", "HEAD:main")
+    with pytest.raises(worktree.Refused, match=f"inside a claim held by {ROOT}"):
+        worktree.retire(f"{root}/trees/a", session_id=PEER)
+    monkeypatch.setenv("CODEX_THREAD_ID", B)
+    assert "Removed worktree" in worktree.retire(f"{root}/trees/a", session_id=B)
+
+
+def test_a_thread_sets_the_project_index_its_session_claimed_and_a_peer_cannot(threads, tmp_path, write_config):
+    from synthesis import checkout
+    knowledge = tmp_path / "knowledge"
+    (knowledge / "projects").mkdir(parents=True)
+    index = knowledge / "projects" / "index.yaml"
+    index.write_text('- id: alpha\n  name: Alpha\n  status: active\n  last_session: "2026-11-28"\n', encoding="utf-8")
+    _git(knowledge, "init", "-q", "-b", "main")
+    _git(knowledge, "add", ".")
+    _git(knowledge, "commit", "-q", "-m", "init")
+    write_config({"knowledge_roots": [str(knowledge)]})
+    board.claim(ROOT, [str(index)])
+    with pytest.raises(ValueError, match=f"claimed by {ROOT}"):
+        checkout.index_set("alpha", "last_session", "2026-11-29", PEER)
+    assert "committed" in checkout.index_set("alpha", "last_session", "2026-11-29", A)
