@@ -112,7 +112,7 @@ def test_a_day_with_no_plan_says_so_and_never_reads_as_no_choices(tmp_path, reco
     write(workers, "2026-11-24-day-end.md", "# Tuesday's close\n")
     code, out, refusal = record(state)
     assert code == 0, refusal
-    assert "choices: no plan of 2026-11-25" in out and "0 open" not in out
+    assert "choices: no plan of 2026-11-25" in out and "choices: 0 open" not in out
 
 
 def test_the_plate_reads_a_workers_plan_newer_than_the_dated_plans(tmp_path):

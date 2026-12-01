@@ -3125,8 +3125,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # 2 lines and schema detection takes 3. The row query takes 6 lines to require mode metadata and rule out message
 # content and attachments. Metadata validation takes 18 lines, including two blank lines. The read loop takes
 # 4 lines to count only verified one-to-one activity in coverage.
+# Then the plugin 24 more, all in synthesis-daily-rituals, for a board request of 2026-11-25 (R6): a seat whose workspace
+# keeps its plans as ritual-worker artifacts had its day-start recorded with 0 choices while the plan it named put one; the
+# core is as it was. decay_sweep.py 16: day_plans 16 with its 2 blank lines (its docstring 3; the cap of each run 1; a
+# day's dated plan in each plan folder 3; in each folder of artifacts the runs of that day 3 and the newest up to the run
+# named 1; the folder 1, the loop 1, the return 1); the newest day's plans of both kinds read for commitments, in the lines
+# the older rule took. ritual_state.py 8: choices' docstring 1 (which plans it reads, and why), the pointer read when its
+# name is a dated plan or a run's artifact of that day 3, the plans by where they really lead 2, and a day with no plan
+# said rather than read as none 2.
 CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54636
+PLUGIN_BUDGET = 54660
 
 
 def _lines(files):

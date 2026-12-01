@@ -118,10 +118,17 @@ def test_the_newest_plan_is_the_one_read_for_commitments(tmp_path):
     assert titles(sweep(tmp_path, as_of="2026-11-12")[1]) == ["**An old line**"]
 
 
-def test_a_seat_that_keeps_a_dated_plan_is_read_there_and_not_in_its_rituals_artifacts(tmp_path):
+def test_a_seat_reads_its_newest_plan_whether_a_dated_plan_or_a_workers_and_both_of_one_day(tmp_path):
+    """Until 2026-11-25 a seat that kept a dated plan was read there and never in its rituals' artifacts, so a worker
+    plan newer than every dated plan was passed over (R6: the plan of a seat's run is the worker's artifact, as the
+    worker contract stores it). The newest day's plans of both kinds are read; an older worker plan is not."""
     write(tmp_path / "plans", "2026-11-12.md", "# Plan\n\n## Priority Tasks\n1. **The plan's line**\n")
+    write(tmp_path / "workers", "2026-11-11-day-start.md", "# Start\n\n## Carried Items\n- An older worker's line\n")
+    assert titles(sweep(tmp_path, as_of="2026-11-12")[1]) == ["**The plan's line**"]
     write(tmp_path / "workers", f"{DAY}-day-start.md", "# Start\n\n## Carried Items\n- A worker's line\n")
-    assert titles(sweep(tmp_path)[1]) == ["**The plan's line**"]
+    assert titles(sweep(tmp_path)[1]) == ["A worker's line"]
+    write(tmp_path / "plans", f"{DAY}.md", "# Plan\n\n## Priority Tasks\n1. **Today's plan line**\n")
+    assert sorted(titles(sweep(tmp_path)[1])) == ["**Today's plan line**", "A worker's line"]
 
 
 def test_a_seat_whose_plan_is_a_rituals_artifact_is_read_at_its_newest_of_the_day(tmp_path):

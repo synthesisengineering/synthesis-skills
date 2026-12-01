@@ -422,15 +422,23 @@ def open_choices(text: str, located: bool = False):
             yield (line, title, item, options) if located else (title, item, options)
 
 
-def choices(workspace: str, day: str) -> str:
+def choices(workspace: str, day: str, direction: str = "day-start", pointer: str | None = None) -> str:
     """The line `record` prints about the choices the day's plan puts to the principal, or a refusal: an open item
     that offers options with no recommendation, or, when it would commit their time (an accept or decline, or a
     `Commits:` line), with no word on what it costs (2026-10-30: a bare accept-or-decline got a yes to an evening
-    three hours of travel away)."""
+    three hours of travel away). The plan is the day's dated plan, the worker plan of this run, and the pointer when it
+    is a plan of that day by its name, never a session log (2026-11-25: a worker plan was not read, and 0 was said)."""
     roots = decay_sweep.declared(rituals.config(), workspace) or []
+    given = Path(pointer).expanduser() if pointer else None
+    named = given and (decay_sweep.PLAN.fullmatch(given.name) or decay_sweep.ARTIFACT.fullmatch(given.name)
+                       or decay_sweep.MIDDAY_RUN.fullmatch(given.name))
+    plans = {os.path.realpath(p): p for p in [*decay_sweep.day_plans(roots, day, direction),
+                                              *([given] if named and named[1] == day and given.is_file() else [])]}
+    if not plans:
+        return f"\nchoices: no plan of {day} in the declared folders or the pointer, so none was read" if roots or given else ""
     open_items, bare = 0, []
-    for plan in (folder / f"{day}.md" for folder, kind in roots if kind == "plans"):
-        text = plan.read_text(encoding="utf-8", errors="replace") if plan.is_file() else ""
+    for plan in plans.values():
+        text = plan.read_text(encoding="utf-8", errors="replace")
         for title, item, options in open_choices(text):
             said = {"recommendation" if m[1].lower().startswith("recommend") else "consequences" if m[1].lower().startswith("consequence") else m[1].lower(): m[2]
                     for m in [*SAID.finditer(item), *TITLED.finditer(title)] if not NOTHING.fullmatch(m[2]) and not OPEN.match(m[2])}
@@ -445,7 +453,7 @@ def choices(workspace: str, day: str) -> str:
                "`**Consequences:**` (what each answer costs the principal: the time, the trip door to door, the money, when "
                "they are home, the sleep it leaves, what it collides with that day and the next morning) and "
                "`**Recommendation:**` (which you would take and why; say decline plainly when the costs outweigh the event).")
-    return f"\nchoices: {open_items} open in today's plan, each with a recommendation" if roots else ""
+    return f"\nchoices: {open_items} open in today's plan, each with a recommendation"
 
 
 def commitments(workspace: str, day: str, outcome: str, sweep=None) -> str:
@@ -513,7 +521,7 @@ def cmd_record(args) -> int:
                                                  max(today(), plan_day), args.workspace, plan_day)
         return made[plan_day]
     critical = (critical_deadlines(args.workspace, args.outcome, sweep) + travel(args.workspace, args.date, args.travel)
-                + choices(args.workspace, args.date) + commitments(args.workspace, args.date, args.outcome, sweep)
+                + choices(args.workspace, args.date, args.direction, args.pointer) + commitments(args.workspace, args.date, args.outcome, sweep)
                 + prompts(args.workspace, args.date, args.direction, args.outcome))
     record = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "date": args.date,
               "direction": args.direction, "workspace": args.workspace, "mode": args.mode,

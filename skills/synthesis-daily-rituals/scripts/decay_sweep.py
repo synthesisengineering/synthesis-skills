@@ -390,6 +390,22 @@ def declared(cfg: dict, workspace: str):
     return [(Path(p), kind) for kind in kinds for p in conf.get(f"{kind}_dirs") or []]
 
 
+def day_plans(roots: list, day: str, direction: str = "") -> list:
+    """A day's plan as the workspace keeps it: its dated plan in each plan folder, and in each folder of ritual-worker
+    artifacts the newest run of that day up to the run named (a day-start reads its own, a mid-day run the newest mid-day
+    plan, any other the newest of the day), since a worker's artifact is its workspace's plan (2026-11-25)."""
+    cap, found = {"day-start": 0, "midday": 1.999}.get(direction, 3), []
+    for root, kind in roots:
+        folder = Path(root).expanduser()
+        if kind == "plans" and (folder / f"{day}.md").is_file():
+            found.append(folder / f"{day}.md")
+        runs = [(RUN_ORDER["midday"] + int(m[2]) / 1000 if m.re is MIDDAY_RUN else RUN_ORDER[m[2]], path)
+                for path in (folder.glob(f"{day}-*.md") if kind == "artifacts" else ())
+                for m in [ARTIFACT.fullmatch(path.name) or MIDDAY_RUN.fullmatch(path.name)] if m and path.is_file()]
+        found += [max(run for run in runs if run[0] <= cap)[1]] if any(run[0] <= cap for run in runs) else []
+    return found
+
+
 def alert_today(due: date, as_of: date, working) -> bool:
     """Three days out, one day out, on the day and after; an alert day off moves to the last working day before it."""
     if due < as_of:
@@ -569,16 +585,16 @@ def collect(roots: list[tuple[Path, str]], as_of: date, workspace: str | None = 
             report["excluded"].append(str(path))
         else:
             gap(report, path, "symlink file not scanned")
-    # The seat's commitments stand in its newest plan, today's or not: every plan of that day, or, where the seat
-    # keeps no dated plan, the last run of that day in each folder that holds a rituals' artifact of that day (a
-    # worker that has not run since an earlier day is not read: its newest is not the seat's).
-    files = newest["plans"] or newest["artifacts"]
-    last = max((found[0] for found in files), default=None)
-    current = [found for found in files if found[0] == last]
+    # The seat's commitments stand in its newest plan, today's or not: every dated plan of that day, and the last run of
+    # that day in each folder that holds a rituals' artifact of that day, since a worker's artifact is its workspace's
+    # plan (2026-11-25: a worker plan newer than every dated plan was passed over). A worker that has not run since an
+    # earlier day is not read: its newest is not the seat's.
+    last = max((found[0] for kind in ("plans", "artifacts") for found in newest[kind]), default=None)
+    runs = [found for found in newest["artifacts"] if found[0] == last]
     unreadable = {entry["path"] for entry in report["gaps"] if entry["reason"].startswith("unreadable source")}
     report["plans_read"] = []
-    for path in sorted({found[3] for found in current} if newest["plans"] else {
-            max(f for f in current if f[3].parent == found[3].parent)[3] for found in current}):
+    for path in sorted({found[3] for found in newest["plans"] if found[0] == last} | {
+            max(f for f in runs if f[3].parent == found[3].parent)[3] for found in runs}):
         if str(path) in unreadable:  # already a gap: one source, said once
             continue
         try:
