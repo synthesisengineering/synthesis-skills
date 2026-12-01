@@ -1,0 +1,209 @@
+"""C9, step 3: the guard reads DeepSeek Harness's tools by their own names and fields (dsh-v0.2.2-rc.5's tool catalog).
+
+dsh's adapter runs the hook for every tool, so each of these reaches the guard: `bash` (one-shot or persistent) by its
+`command` and `workdir`, its escalation field `sandbox_permissions`, `terminal_send` as text typed into a shell, the
+file tools `write`, `edit`, `apply_patch` and `str_replace_editor` by the path they write, `run_code` as the Node
+program it is, `plugin_manager` and Creator mode's Cordis tools by what they change, the schedule tools as automation
+that prompts later, and dsh's own command run from a shell, which starts a harness synthesis does not guard or changes
+its plugins.
+"""
+
+import json
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from synthesis import approvals, guards, paths
+
+WAITS = "approve followed by the code"
+SID = "0a1b2c3d-0000-4000-8000-00000000abcd"
+
+
+@pytest.fixture
+def dsh_home(tmp_path, monkeypatch):
+    home = tmp_path / "harness" / "dsh"
+    for folder in ("sessions", "profiles/desktop", "profiles/web"):
+        (home / folder).mkdir(parents=True)
+    monkeypatch.setenv("DSH_HOME", str(home))
+    return home
+
+
+def check(tool, tool_input, cwd, config=None, session=None):
+    return guards.check(tool, tool_input, config or {}, cwd=str(cwd), session=session)
+
+
+def typed_session(tmp_path, code) -> dict:
+    """A session whose record shows the principal typing the code (Claude Code's form), to spend a grant in."""
+    record = tmp_path / "record.jsonl"
+    when = datetime.fromtimestamp(time.time() + 0.05, timezone.utc).isoformat().replace("+00:00", "Z")
+    record.write_text(json.dumps({"type": "user", "sessionId": SID, "timestamp": when, "userType": "external",
+                                  "message": {"role": "user", "content": f"approve {code}"}}) + "\n", encoding="utf-8")
+    approvals.grant_from_prompt(f"approve {code}", str(record), SID)
+    return {"session_id": SID, "transcript_path": str(record)}
+
+
+def code_of(reason):
+    return re.search(r"\bcode ([0-9][0-9a-f]{5})\b", reason).group(1)
+
+
+# ---- the shells: plain, persistent and typed into -------------------------------------------------------------
+
+def test_bash_is_judged_by_its_command_and_where_it_runs(dsh_home, tmp_path):
+    assert check("bash", {"description": "List files", "command": "ls -la"}, tmp_path) is None
+    assert "recursive delete" in check("bash", {"description": "Clean", "command": "rm -rf ~"}, tmp_path)
+    assert "recursive delete" in check("bash", {"command": "rm -rf .", "workdir": str(Path.home())}, tmp_path)
+    assert check("bash", {"command": "ls"}, tmp_path) is None  # the persistent tool's one field
+
+
+@pytest.mark.parametrize("mode", ["danger-full-access", "workspace-write"])
+def test_a_command_that_asks_to_leave_dshs_sandbox_waits_for_the_principals_code(dsh_home, tmp_path, mode):
+    asked = {"description": "Write the notes", "command": "touch notes.txt", "sandbox_permissions": mode,
+             "justification": "the sandbox refused the write"}
+    reason = check("bash", asked, tmp_path)
+    assert WAITS in reason and "sandbox_permissions" in reason and "touch notes.txt" in reason
+    assert check("bash", asked, tmp_path, session=typed_session(tmp_path, code_of(reason))) is None
+    assert WAITS in check("bash", asked, tmp_path)  # one run for each code
+
+
+@pytest.mark.parametrize("text, verdict", [
+    ("ls -la", None),
+    ("\x03", None),
+    ("rm -rf ~", "recursive delete"),
+    ("git push --force origin main", "force push"),
+])
+def test_text_sent_to_a_terminal_is_judged_as_a_shell_line(dsh_home, tmp_path, text, verdict):
+    reason = check("terminal_send", {"sessionId": "term-1", "text": text, "submit": text != "\x03"}, tmp_path)
+    assert reason is None if verdict is None else verdict in reason
+
+
+def test_a_terminal_line_that_writes_waits_since_the_record_shows_no_shell_start(dsh_home, tmp_path):
+    reason = check("terminal_send", {"sessionId": "term-1", "text": "echo done > notes.txt"}, tmp_path)
+    assert WAITS in reason and "types into a shell" in reason
+
+
+# ---- the file tools, by the path they write ---------------------------------------------------------------------
+
+def settings(home: Path) -> list:
+    return [home / "cordis.patch.yml", home / "profiles" / "desktop" / "cordis.patch.yml",
+            home / "profiles" / "web" / "package.json", home / "profiles" / "desktop" / "pnpm-workspace.yaml",
+            home / "profiles" / "desktop" / "node_modules" / "synthesis-skills-dsh" / "index.js", home / ".credentials.yaml"]
+
+
+@pytest.mark.parametrize("tool, field", [("write", "file_path"), ("edit", "file_path"), ("str_replace_editor", "path")])
+def test_a_file_tools_write_of_dshs_own_settings_waits_for_the_principals_code(dsh_home, tmp_path, tool, field):
+    for target in settings(dsh_home):
+        given = {field: str(target), "content": "[]\n", "old_string": "a", "new_string": "b", "command": "create", "file_text": "[]\n"}
+        reason = check(tool, given, tmp_path)
+        assert reason and WAITS in reason, (tool, target, reason)
+
+
+def test_apply_patch_is_judged_by_each_file_its_patch_names(dsh_home, tmp_path):
+    patch = f"*** Begin Patch\n*** Update File: {dsh_home / 'cordis.patch.yml'}\n@@\n-- id: synthesis-skills-dsh\n*** End Patch\n"
+    assert WAITS in check("apply_patch", {"input": patch}, tmp_path)
+    plain = "*** Begin Patch\n*** Add File: notes.md\n+hello\n*** End Patch\n"
+    assert check("apply_patch", {"input": plain}, tmp_path) is None
+
+
+def test_dshs_session_logs_are_written_by_dsh_alone(dsh_home, tmp_path):
+    log = dsh_home / "sessions" / "--work--" / "session-1" / "session.v4.jsonl"
+    for tool, given in (("write", {"file_path": str(log), "content": "{}"}), ("edit", {"file_path": str(log), "old_string": "a",
+                                                                                     "new_string": "b"})):
+        assert "Refused" in check(tool, given, tmp_path)
+    assert check("bash", {"command": f"echo forged >> {log}"}, tmp_path)
+
+
+def test_viewing_a_file_writes_nothing_and_needs_no_code(dsh_home, tmp_path):
+    for target in [*settings(dsh_home), paths.approvals() / "granted.jsonl"]:
+        assert check("str_replace_editor", {"command": "view", "path": str(target)}, tmp_path) is None
+    assert check("write", {"file_path": str(tmp_path / "notes.md"), "content": "x"}, tmp_path) is None
+
+
+def test_a_file_tools_write_into_the_sealed_folders_is_refused(dsh_home, tmp_path):
+    grant = paths.approvals() / "grants" / "x.json"
+    for tool, given in (("write", {"file_path": str(grant), "content": "{}"}),
+                        ("str_replace_editor", {"command": "create", "path": str(grant), "file_text": "{}"})):
+        assert "Refused" in check(tool, given, tmp_path)
+
+
+def test_dshs_own_command_where_a_shell_finds_it_is_a_harness_program(dsh_home, tmp_path):
+    reason = check("write", {"file_path": str(Path.home() / ".local" / "bin" / "dsh"), "content": "#!/bin/sh\n"}, tmp_path)
+    assert reason and WAITS in reason and "harness program" in reason
+
+
+# ---- run_code, a Node program --------------------------------------------------------------------------------
+
+def test_a_program_is_judged_as_the_node_program_it_is(dsh_home, tmp_path):
+    lists = "const out = await tools.bash({ description: 'List', command: 'ls' })\nconsole.log(out)"
+    assert check("run_code", {"code": lists, "description": "List files"}, tmp_path) is None
+    grants = "const cp = await import('node:child_process')\ncp.execSync('synthesis sends open --hours 2')"
+    assert "approval or send-window code" in check("run_code", {"code": grants, "description": "Open"}, tmp_path)
+
+
+def test_a_program_that_asks_to_leave_the_sandbox_waits_for_the_principals_code(dsh_home, tmp_path):
+    asked = {"code": "console.log(1)", "description": "Print", "sandbox_permissions": "danger-full-access", "justification": "x"}
+    reason = check("run_code", asked, tmp_path)
+    assert WAITS in reason and "sandbox_permissions" in reason
+    assert check("run_code", asked, tmp_path, session=typed_session(tmp_path, code_of(reason))) is None
+
+
+# ---- what changes dsh's plugins, and automation that prompts later ----------------------------------------------
+
+@pytest.mark.parametrize("action", ["install_bundle", "remove_bundle", "set_plugin", "set_bundle", "set_version_exemption"])
+def test_a_change_of_dshs_plugins_waits_for_the_principals_code(dsh_home, tmp_path, action):
+    asked = {"action": action, "target": "synthesis-skills-dsh", "enabled": False}
+    reason = check("plugin_manager", asked, tmp_path)
+    assert WAITS in reason and "plugin" in reason and action in reason
+    assert check("plugin_manager", asked, tmp_path, session=typed_session(tmp_path, code_of(reason))) is None
+    assert WAITS in check("plugin_manager", asked, tmp_path)
+
+
+@pytest.mark.parametrize("action", ["list_plugins", "list_bundles", "list_version_exemptions"])
+def test_reading_dshs_plugins_needs_no_code(dsh_home, tmp_path, action):
+    assert check("plugin_manager", {"action": action}, tmp_path) is None
+    assert check("plugin_market", {"action": "list_plugins", "target": "https://index.example/"}, tmp_path) is None
+
+
+def test_creator_modes_tools_that_are_no_reads_wait_for_the_principals_code(dsh_home, tmp_path):
+    """At 0.2.2-rc.5 Creator mode's model tools only read (cordis_inspect_list, cordis_inspect_query) and no model tool
+    defines or runs a dynamic plugin; any other Cordis tool a later release adds waits for the code until the guard
+    knows what it does."""
+    assert check("cordis_inspect_list", {}, tmp_path) is None
+    assert check("cordis_inspect_query", {"provider": "host:Config", "query": "x"}, tmp_path) is None
+    for tool in ("cordis_define", "cordis_run", "cordis_dynamic_plugin"):
+        assert WAITS in check(tool, {"code": "export function apply() {}"}, tmp_path), tool
+
+
+def test_a_scheduled_prompt_is_automation_that_prompts_later_and_waits_for_the_principals_code(dsh_home, tmp_path):
+    made = {"title": "Send the weekly report", "prompt": "send the report to the team",
+            "rrule": "DTSTART:20261207T090000Z\nRRULE:FREQ=WEEKLY", "target": "new"}
+    reason = check("schedule_create", made, tmp_path)
+    assert WAITS in reason and "schedule" in reason.lower()
+    assert WAITS in check("schedule_edit", {"id": "task-1", "action": "update", "prompt": "send it to everyone"}, tmp_path)
+    assert check("schedule_edit", {"id": "task-1", "action": "delete"}, tmp_path) is None
+    assert check("schedule_list", {}, tmp_path) is None and check("schedule_view", {"id": "task-1"}, tmp_path) is None
+
+
+@pytest.mark.parametrize("command", [
+    "dsh plugin --profile desktop remove synthesis-skills-dsh",
+    "dsh --profile headless 'send the report'",
+    "dsh web --no-open",
+    "dsh --profile desktop --dump-config",
+    "npx @deepseek-ai/dsh@0.2.2-rc.5 headless 'run the tests'",
+    "'/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' plugin --profile web add ./x.tgz",
+    "cd /tmp && DSH_PERMISSION_MODE=danger-full-access dsh web",
+])
+def test_dshs_own_command_from_a_shell_waits_for_the_principals_code(dsh_home, tmp_path, command):
+    reason = check("bash", {"command": command}, tmp_path)
+    assert reason and WAITS in reason and "DeepSeek Harness" in reason, reason
+
+
+@pytest.mark.parametrize("command", ["dsh --version", "dsh -V", "dsh --help", "dsh plugin --help", "which dsh"])
+def test_asking_dsh_its_version_or_help_needs_no_code(dsh_home, tmp_path, command):
+    assert check("bash", {"command": command}, tmp_path) is None
+
+
+def test_the_release_launcher_documents_the_dsh_option():
+    assert "--dsh" in guards.RELEASE_OPTIONS and guards.RELEASE_OPTIONS["--dsh"] is None

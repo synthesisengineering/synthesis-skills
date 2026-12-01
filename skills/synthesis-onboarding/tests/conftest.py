@@ -22,6 +22,8 @@ def isolated(tmp_path, monkeypatch):
     gitconfig.write_text("[user]\n\temail = test@example.com\n\tname = test\n[init]\n\tdefaultBranch = main\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    for key in ("SYNTHESIS_CLAUDE_BIN", "SYNTHESIS_CODEX_BIN", "SYNTHESIS_MUSE_BIN"):
+    for key in ("SYNTHESIS_CLAUDE_BIN", "SYNTHESIS_CODEX_BIN", "SYNTHESIS_MUSE_BIN", "SYNTHESIS_DSH_BIN"):
         monkeypatch.setenv(key, "")
+    for key in ("DSH_SESSION_ID", "DSH_SHELL", "DSH_PROFILE", "DSH_PROFILE_DIR", "DSH_HOME"):
+        monkeypatch.delenv(key, raising=False)  # dsh's home is then ~/.dsh under the temporary HOME
     return home

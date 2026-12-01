@@ -57,3 +57,14 @@ def test_every_other_glob_over_tool_names_reads_both_spellings():
     mail = {"to": "pat@example.test", "subject": "Notes", "body": "The notes are attached."}
     assert not [p for p in guards.message_problems("mcp__apple_mail__send_email", mail, plain) if "never plain text" in p]
     assert guards._reads_calendar("mcp__team_cal__agenda", ["mcp__team-cal__agenda"])
+
+
+@pytest.mark.parametrize("tool", ["mcp__workspace-mcp__send_message", "mcp__workspace_mcp__send_message"])
+def test_dshs_name_for_a_connectors_tool_reaches_its_approval_as_claude_codes_does(tool, tmp_path, monkeypatch):
+    """C9: DeepSeek Harness's MCP client registers a server's tools as mcp__<server>__<tool> (dsh-v0.2.2-rc.5), and its
+    adapter hands the hook every call by that name: the glob the config writes with the server's own name reads it."""
+    monkeypatch.setenv("DSH_SESSION_ID", "session-1")
+    monkeypatch.setenv("DSH_PROFILE", "desktop")
+    session = {"session_id": "session-1", "transcript_path": "", "cwd": str(tmp_path), "dsh": {"sandbox": None}}
+    reason = guards.check(tool, PLAIN, allowing("*workspace-mcp__send_message"), cwd=str(tmp_path), session=session)
+    assert reason and LINKED not in reason and "approve followed by the code" in reason, reason

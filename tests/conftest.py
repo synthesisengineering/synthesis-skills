@@ -15,8 +15,11 @@ def isolated_home(tmp_path, monkeypatch):
     """Every test gets its own synthesis state and no inherited harness identity."""
     home = tmp_path / "synthesis-home"
     monkeypatch.setenv("SYNTHESIS_HOME", str(home))
-    for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_THREAD_ID", "MUSE_SESSION_ID", "MUSE_PLUGIN_ROOT"):
+    for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CODEX_THREAD_ID", "MUSE_SESSION_ID", "MUSE_PLUGIN_ROOT",
+                "DSH_SESSION_ID", "DSH_SHELL", "DSH_PROFILE", "DSH_PROFILE_DIR"):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "harness" / "dsh"))  # never this Mac's own DeepSeek Harness
+    monkeypatch.setenv("SYNTHESIS_DSH_BIN", "")  # no dsh command is found unless a test names one
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text("[user]\n\temail = test@example.com\n\tname = test\n", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))  # no machine-wide hooks or identity

@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from synthesis import doctor
+from synthesis import doctor, dsh
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = sorted(ROOT.glob("skills/*/SKILL.md"))
 LICENSES = {"Apache-2.0", "CC0-1.0"}  # the repository ships LICENSE-APACHE and LICENSE-CC0
-MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json")
+MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json", ".dsh-plugin/package.json")
 
 
 def frontmatter(skill_md: Path) -> dict:
@@ -50,6 +50,20 @@ def manifest_version() -> str:
 
 def test_plugin_manifests_agree_on_one_version():
     assert re.fullmatch(r"\d+\.\d+\.\d+", manifest_version())
+
+
+def test_the_dsh_bundle_declares_its_patch_its_row_and_the_line_it_is_written_for():
+    """C9: DeepSeek Harness installs an npm package as a bundle only when it declares `dsh.bundle`, and judges it by
+    `engines.dsh`; the version is the plugin's (the manifests above agree)."""
+    manifest = json.loads((ROOT / ".dsh-plugin" / "package.json").read_text(encoding="utf-8"))
+    assert manifest["name"] == dsh.PACKAGE and manifest["type"] == "module" and manifest["main"] == "index.js"
+    assert manifest["dsh"] == {"manifestVersion": 1, "bundle": {"patch": "./cordis.patch.yml"}}
+    assert manifest["engines"] == {"dsh": dsh.ENGINES}
+    assert not manifest.get("dependencies") and not manifest.get("peerDependencies")  # nothing pnpm would fetch
+    patch = (ROOT / ".dsh-plugin" / "cordis.patch.yml").read_text(encoding="utf-8")
+    assert re.search(rf"(?m)^- insert:\n    - id: {dsh.PACKAGE}\n      name: {dsh.PACKAGE}$", patch), patch
+    assert "!!js" not in patch.split("- id: synthesis-skills-dsh-skills")[0]  # the adapter's row is literal
+    assert json.loads((ROOT / ".dsh-plugin" / "locale" / "en.json").read_text(encoding="utf-8"))["meta"]["title"]
 
 
 def test_changelog_newest_entry_is_the_manifest_version():
