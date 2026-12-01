@@ -461,10 +461,8 @@ def choices(workspace: str, day: str, direction: str = "day-start", pointer: str
     is a plan of that day by its name, never a session log (2026-11-25: a worker plan was not read, and 0 was said)."""
     roots = decay_sweep.declared(rituals.config(), workspace) or []
     given = Path(pointer).expanduser() if pointer else None
-    named = given and (decay_sweep.PLAN.fullmatch(given.name) or decay_sweep.ARTIFACT.fullmatch(given.name)
-                       or decay_sweep.MIDDAY_RUN.fullmatch(given.name))
     plans = {os.path.realpath(p): p for p in [*decay_sweep.day_plans(roots, day, direction),
-                                              *([given] if named and named[1] == day and given.is_file() else [])]}
+                                              *([given] if given and decay_sweep.named_plan(given, day) and given.is_file() else [])]}
     if not plans:
         return f"\nchoices: no plan of {day} in the declared folders or the pointer, so none was read" if roots or given else ""
     open_items, bare = 0, []

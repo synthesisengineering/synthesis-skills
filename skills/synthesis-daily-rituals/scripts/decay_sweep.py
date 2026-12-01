@@ -390,6 +390,12 @@ def declared(cfg: dict, workspace: str):
     return [(Path(p), kind) for kind in kinds for p in conf.get(f"{kind}_dirs") or []]
 
 
+def named_plan(path, day: str) -> bool:
+    """Whether a file is named as a plan of that day: a dated plan, or a run's ritual-worker artifact (a session log is not)."""
+    found = PLAN.fullmatch(Path(path).name) or ARTIFACT.fullmatch(Path(path).name) or MIDDAY_RUN.fullmatch(Path(path).name)
+    return bool(found) and found[1] == day
+
+
 def day_plans(roots: list, day: str, direction: str = "") -> list:
     """A day's plan as the workspace keeps it: its dated plan in each plan folder, and in each folder of ritual-worker
     artifacts the newest run of that day up to the run named (a day-start reads its own, a mid-day run the newest mid-day

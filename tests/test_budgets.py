@@ -3199,8 +3199,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # its return, 2 blank lines and checked's signature and docstring 4 more; every day a read must cover 1; checked's
 # return, 2 blank lines, judge's signature and its first three lines 7). ritual_state.py 3: the day-sweep direction and
 # why 1 more; the summary's last Day Sweep 2.
+# Then the plugin 10 more, for the rest of R6 (the plate honors a supplied pointer as the record does); the core is as
+# it was. decay_sweep.py 6: named_plan with its 2 blank lines (a file named as a plan of that day, a session log not).
+# plate.py 6: its docstring 1; build's signature in its line, its docstring 2 more and a pointer that is no plan of the
+# day refused 2; its plans read once each by where they lead, the pointer among them, in its line; --pointer 1; the
+# call on two lines 1. ritual_state.py 2 fewer: its pointer judged by named_plan.
 CORE_BUDGET = 27003
-PLUGIN_BUDGET = 55403
+PLUGIN_BUDGET = 55413
 
 
 def _lines(files):
