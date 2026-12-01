@@ -3125,8 +3125,19 @@ ROOT = Path(__file__).resolve().parents[1]
 # 2 lines and schema detection takes 3. The row query takes 6 lines to require mode metadata and rule out message
 # content and attachments. Metadata validation takes 18 lines, including two blank lines. The read loop takes
 # 4 lines to count only verified one-to-one activity in coverage.
-CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54636
+# Then each 51 more, all in synthesis/sends.py, for BACKLOG A25 (the principal's Codex operations seat, 2026-11-20 13:39:
+# Codex's code mode listed a Slack tool of its apps connector as mcp__codex_apps__slack_slack_send_message, the batch took
+# that spelling and the principal granted it, and Codex's hook named the call mcp__codex_apps__slack__slack_send_message,
+# so the entry went unspent): a connector entry named otherwise than the sending session's hook names the call is refused
+# before any code, with the name or names that hook gives. read_batch 1 more (the sending harness, read once when an entry
+# names a tool; the name's check before the words', in the problem's own line); the section's comment 5, APPS 1 and
+# HOOKS 1, with their 2 blank lines; sending_harness 6 (its line, docstring 2, the import, the session's record, the
+# harness that record or else the environment names); hook_names 14 (its line, docstring 4, Claude Code's names and none
+# for another harness 2, the import, the name split at its server, Codex's name for it, the one name 2, the apps
+# connector's rest and each name it may be 2); _unseen 15 (its line, docstring 2, the names and the hook's harness 1, no
+# Claude Code or Codex session 3, what the refusal says 7, the answer 1); each function with its 2 blank lines.
+CORE_BUDGET = 26805
+PLUGIN_BUDGET = 54687
 
 
 def _lines(files):

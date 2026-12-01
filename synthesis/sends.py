@@ -468,8 +468,9 @@ def read_batch(file: str) -> dict:
         if len(text) > 1_048_576:
             raise ValueError("it is larger than 1 MB")
         batch = checked(json.loads(text, object_pairs_hook=_unique, parse_constant=_no_number))
+        harness = sending_harness() if any("tool" in entry for entry in batch["entries"]) else ""
         for n, entry in enumerate(batch["entries"], 1):  # as it is put to the principal; an opened one is not judged again
-            problem = _unspendable(entry["tool"], entry["input"]) if "tool" in entry else ""
+            problem = _unseen(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"]) if "tool" in entry else ""
             if problem:
                 raise ValueError(f"entry {n} {problem}")
         return batch
@@ -591,6 +592,56 @@ def _unspendable(tool: str, given: dict) -> str:
     problems, today = guards.message_problems(tool, given, words), guards._invited_today(tool, given, config)
     return (f"can't go out as written: {'; '.join(problems[:3])}" if problems else today if isinstance(today, str) else
             "puts a meeting on today, which takes a code of its own" if today else "")
+
+
+# A25 (2026-11-20): Codex's code mode listed a tool of its apps connector as mcp__codex_apps__slack_slack_send_message, a
+# batch took that spelling and the principal granted it, and Codex's hook named the call
+# mcp__codex_apps__slack__slack_send_message: the entry went unspent and the call waited for its own code. Each harness's
+# hook names a call its own way, so a connector entry is refused as the batch is read unless its tool is named as the hook
+# of the session sending it names the call. A spend still compares the name exactly: no spelling stands for another.
+APPS = "mcp__codex_apps__"  # Codex's apps connector: each tool under its app's name, mcp__codex_apps__<app>__<tool>
+HOOKS = {"claude-code": "Claude Code", "codex": "Codex"}  # the harnesses whose hooks' names for a call are known
+
+
+def sending_harness() -> str:
+    """The harness of the session this command runs in, whose hook will see the batch's calls: by where it keeps the
+    session's record (the path its prompt hook noted), else by the environment it gave the session's shell."""
+    from synthesis import approvals
+    record = approvals.transcript({"session_id": paths.session_id()})
+    return paths.harness({"transcript_path": record} if record else None)
+
+
+def hook_names(tool: str, harness: str) -> list:
+    """The names this harness's hook gives the call an entry's tool names: [tool] when it is one, else the one it is
+    written for, each one it may be written for, or none. Claude Code hands its hooks the name it gives the model; Codex's
+    (`guards._mcp_name`) writes each mark of a name but _ as _, a tool's . as __, and puts a tool of its apps connector
+    under its app, which only the app's own name tells apart where a listing joined the two with one _."""
+    if harness != "codex":
+        return [tool] if harness == "claude-code" and not tool.startswith(APPS) else []  # Codex's connector is Codex's alone
+    from synthesis import guards
+    server, under, name = tool[len("mcp__"):].partition("__") if tool.startswith("mcp__") else ("", "", "")
+    named = guards._mcp_name(server, name) if under else ""
+    if not named.startswith(APPS) or "__" in named[len(APPS):]:
+        return [named] if named else []
+    rest = named[len(APPS):]
+    return [APPS + rest[:i] + "_" + rest[i:] for i, mark in enumerate(rest) if mark == "_" and 0 < i < len(rest) - 1]
+
+
+def _unseen(tool: str, harness: str) -> str:
+    """Why the hook of the session sending the batch would never see a call named as this entry names its tool; "" when
+    it would see exactly that name."""
+    names, who = hook_names(tool, harness), HOOKS.get(harness, "")
+    if not who:
+        return ("names a connector's tool, and this command runs in no Claude Code or Codex session, whose hook's name for the "
+                "call could be checked: run `synthesis sends batch` in the session that will send the batch")
+    said = (f"it names that call {names[0]}, the name to write" if len(names) == 1 else
+            f"it names a tool of the apps connector mcp__codex_apps__<app>__<tool>, so the name to write is one of "
+            f"{', '.join(names[:-1])} or {names[-1]}: the one whose <app> is the app's own name, as Codex lists its namespace "
+            "(mcp__codex_apps__<app>)" if names else
+            "it names a connector's tool mcp__<server>__<tool>, and a tool of the apps connector mcp__codex_apps__<app>__<tool>"
+            if harness == "codex" else "mcp__codex_apps__ is Codex's apps connector, which Claude Code has none of: write the "
+            "name this session's own tool list gives")
+    return "" if names == [tool] else f"names {tool}, a name {who}'s hook never gives a call: {said}"
 
 
 def batch_digest(batch: dict) -> str:
