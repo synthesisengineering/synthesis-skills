@@ -1350,7 +1350,7 @@ def test_a_look_that_could_not_tell_is_written_down_as_that_in_place_of_another_
     home, now = machine[0] / ".synthesis" / "v5", time.time()
     _note(machine[0], version="5.0.0", ago=30 * 86400.0, codex=[], muse=[])
     blind = [doctor.Check("warn", "codex plugin", CANNOT), doctor.Check("ok", "muse plugin", "synthesis-skills 9 installed and enabled"),
-             doctor.Check("warn", "muse hook approval", UNREAD)]
+             doctor.Check("unknown", "muse hook approval", UNREAD)]  # as check_muse_approval gives it
     doctor._note_waits(home, blind, now - 60)
     seen = paths.waits(home)
     assert {name: (entry["version"], entry["untold"], entry["waiting"]) for name, entry in seen.items()} == {
@@ -1371,7 +1371,7 @@ def test_what_this_release_saw_stands_while_a_later_look_cannot_tell(machine):
     home = machine[0] / ".synthesis" / "v5"
     _note(machine[0], ago=3600.0, codex=[], muse=["stop"])
     before = _seen(machine[0])
-    doctor._note_waits(home, [doctor.Check("warn", "codex plugin", CANNOT), doctor.Check("warn", "muse hook approval", UNREAD)], time.time())
+    doctor._note_waits(home, [doctor.Check("warn", "codex plugin", CANNOT), doctor.Check("unknown", "muse hook approval", UNREAD)], time.time())
     assert _seen(machine[0]) == before
 
 

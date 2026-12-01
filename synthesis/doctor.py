@@ -32,7 +32,7 @@ if __package__ in (None, ""):
 from synthesis import install, paths  # noqa: E402
 from synthesis.codex import (EVENTS, STABLE_HOOK, _find, _key_parts, _snake, _value, calls_stable_hook,  # noqa: E402
                              codex_covers, codex_hook_hash, codex_hooks_key, codex_hooks_problem, codex_user_declaration,
-                             read_toml)
+                             read_toml, stands_down)
 
 PLUGIN = "synthesis-skills"
 CORE, COLLECTIONS = "synthesis-skills-core", "synthesis-collections"  # a collections install's guard rides in its core (C8)
@@ -846,7 +846,10 @@ def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, roo
     user-level hooks cover only in part keeps the plugin's copy judged as the plugin's, and the advice names whose
     declaration it is (setup's record); a hook declared there more than once runs as often; setup's switch with nothing
     covering its event, and a hooks.json Codex reads none of while the option is on, are faults, not approvals; hook
-    state held as an inline table is named, not a crash."""
+    state held as an inline table is named, not a crash. A41: a copy of a covered event switched on again in Codex's
+    panel stands down while the user-level copy judges, so it is a warning where codex.stands_down proves that, as the
+    hook decides it, and the fault above where it cannot (the user-level copy unapproved or off, a config.toml the strict
+    reading refuses, a plugin whose copies name no folder)."""
     if not hooks_data:
         return Check("fail", "codex hook trust", "the installed plugin has no hooks/hooks.json")
     table = config.get("hooks", {})
@@ -859,7 +862,7 @@ def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, roo
     user, unread = codex_user_entries(codex_home) if codex_home is not None else ({}, "")
     wanted = codex_user_declaration(hooks_data)
     covered = {event for event, found in user.items() if codex_covers([g for _, g, _ in found], wanted.get(event))}
-    problems, stale, total, content, baseline, others = [], [], 0, "", "", [unread] if unread and marked else []
+    problems, stale, total, content, baseline, others, panel = [], [], 0, "", "", [unread] if unread and marked else [], []
     if root is not None and set(hooks_data.get("hooks") or {}) - covered:  # a hook that runs as the plugin's
         try:
             content = codex_plugin_hash(root)
@@ -880,7 +883,9 @@ def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, roo
                 key = f"{plugin_id}:hooks/hooks.json:{where}"
                 state = states.get(key) or {}
                 if event in covered:
-                    if state.get("enabled") is not False:
+                    if state.get("enabled") is not False and stands_down(codex_home, hooks_data, event):
+                        panel.append(where)  # switched on in Codex's panel, it stands down while the user-level copy judges
+                    elif state.get("enabled") is not False:
                         others.append(f"{where} is not switched off, so it runs beside the user-level {event} once approved")
                 elif state.get("enabled") is False and key in marked:
                     others.append(f"{where} is switched off by setup with nothing at the user level covering {event}: run "
@@ -920,6 +925,10 @@ def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, roo
                 problems.append(f"{name} modified")
     if problems or others:
         return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
+    if panel:
+        one = len(panel) == 1
+        return Check("warn", "codex hook trust", f"{', '.join(panel)} switched on in Codex's panel; {'it stands' if one else 'they stand'} "
+                     f"down while the user-level {'hook is' if one else 'hooks are'} trusted")
     declared = sum(len(found) for found in user.values())
     return Check("ok", "codex hook trust", f"all {total} synthesis hooks trusted" + (
         f", {declared} of them declared in {_short(file)} with the plugin's own copies switched off" if declared else ""))
@@ -2220,9 +2229,10 @@ def waits_on_person(check: Check) -> bool:
 def _note_waits(home: Path, checks: list, began: float) -> None:
     """Write down what this run saw of each harness's hooks, for a session's start and the evening job to show
     (`paths.waits`).
-    - Its approval line says ok or fail: the hooks that were not running, the ones the line names (Muse writes them
-      with dashes), all four where it names none or says none run, with the line itself. A hook that ran after this
-      run began is the later sight of its own event: that one stays struck, and no other.
+    - Its approval line says ok, warn (A41: the plugin's copies switched on in Codex's panel stand down while the
+      user-level copies run) or fail: the hooks that were not running, none for ok or warn; for fail the ones the line
+      names (Muse writes them with dashes), all four where it names none or says none run, with the line itself. A hook
+      that ran after this run began is the later sight of its own event: that one stays struck, and no other.
     - Its plugin line says the plugin is not installed there, in the doctor's own sentence (Codex's whole listing
       does not hold it; Muse answers with its code for an unknown plugin): no approval waits, and its entry is
       dropped. Any other fault of that line is a look that could not tell.
@@ -2241,9 +2251,9 @@ def _note_waits(home: Path, checks: list, began: float) -> None:
 
         def change(old, check=check, plugin=plugin, harness=harness):
             mine, line = old if old and old["version"] == __version__ else None, check or plugin
-            if check is not None and check.status in ("ok", "fail"):
+            if check is not None and check.status in ("ok", "warn", "fail"):
                 named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
-                waiting = [] if check.status == "ok" else named if named and "none of its hooks" not in check.detail else hooks
+                waiting = [] if check.status != "fail" else named if named and "none of its hooks" not in check.detail else hooks
                 struck, now = mine["struck"] if mine else {}, time.time()  # the clock is read under the note's lock
                 waiting = [e for e in waiting if not began < struck.get(e, 0) <= now]
                 return {"at": began, "waiting": waiting, "struck": {}, "said": check.detail[:300] if waiting else "", "untold": False}
