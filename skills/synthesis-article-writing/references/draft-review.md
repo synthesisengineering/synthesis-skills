@@ -3,7 +3,7 @@
 Phase 3 of the workflow: eleven lenses to run on a finished draft before it is published.
 
 Contents:
-- Lenses 1 to 3: credibility and positioning, substance density, stranger read (with the translation-pass re-verification sub-step)
+- Lenses 1 to 3: credibility and positioning, substance density (with the source check after cuts), stranger read (with the translation-pass re-verification sub-step)
 - Lenses 4 to 6: insight quality, engagement and shareability, title magnetism
 - Lenses 7 to 9: confidentiality and exposure, limitations and honesty, AI slop final pass
 - Lenses 10 and 11: lede protection from provenance scaffolding, semantic sibling search after any finding
@@ -28,6 +28,10 @@ After the draft is complete, review it critically through these lenses before pu
 - Watch for warm-up paragraphs that delay the insight, setup sentences that state the obvious, and summary paragraphs that repeat what was just said.
 - Common offenders: "AI agents are capable of extraordinary work" (everyone knows this), "No component exists in isolation" (textbook truism), "The user is not an abstraction" (platitude preceding a good example that doesn't need it).
 
+#### Source check after cuts (sub-step)
+
+Cutting and compressing are where a draft loses the author's specifics. After any cut, check the result against the author's source and the last approved version ([`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) binding rule 11): each named thing, decision, example and qualification the author gave survives in the revision's words, or its cut has a reason the author would accept. A paragraph that only restated the previous one can go; the example that carried the evidence stays.
+
 ### 3. Stranger Read
 
 **Could a reader with no prior context — exactly the reader described in the briefing from Phase 0 — follow this article?**
@@ -44,6 +48,8 @@ Specific patterns to flag (calibrated by genre per the briefing — strict for t
 - Internal directory or file paths used as if the reader knows the project layout
 
 For technical/teaching articles: every internal term must be either introduced inline on first use OR replaced with descriptive language. For personal-narrative articles: the emotional arc must be followable, but unexplained texture (a name, a place, a small ritual) is allowed and often desired.
+
+When a passage leans on a sequence, a framework or an outline the reader has never seen, follow the first-use method of [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) (binding rule 6): give the sourced stages in order, with who does what and where a decision changes hands, or explain directly the one idea that matters and drop the reference to the larger structure.
 
 #### Translation-pass re-verification (sub-step)
 

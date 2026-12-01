@@ -16,6 +16,16 @@ Every part of the 1.0.0 SKILL.md and where it lives now. Nothing was removed.
 | Related | SKILL.md (verbatim) |
 | Binding rules, Contents | New in 2.0.0; each binding rule restates rules already in the sections above |
 
+## 2.1.0: binding rule 8 (2026-12-01)
+
+Added, nothing removed: binding rule 8 (condense the wording, never the point: check the condensed message against the
+original by synthesis-writing-craft's binding rule 11) and a matching question under Quality Checks, Before
+Finalizing. One Contents line now names 2.1.0; its 2.0.0 text, word for word:
+
+```markdown
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.0.0 text now lives (ruling D8).
+```
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

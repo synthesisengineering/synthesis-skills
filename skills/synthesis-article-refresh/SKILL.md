@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.0"
+  version: "2.1.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -26,11 +26,12 @@ Revitalize a blog post into its optimal version — what it could have been with
 6. **Verify that every fact, example and reference is period-appropriate** before delivery.
 7. **No template.** Develop sections as unevenly as the content deserves, vary structure from post to post, and keep some natural imperfection.
 8. **Deliver the complete enhanced post as a document artifact.**
+9. **Check the refreshed post against the complete original** ([synthesis-writing-craft](../synthesis-writing-craft/SKILL.md) rule 11). Every named thing, claim, example, causal link, attribution and qualification of the original survives, or its removal has a reason the author would accept; added specifics come from period sources, never from a plausible guess.
 
 ## Contents
 
 - [references/framework.md](references/framework.md): the deep analysis framework (content architecture, voice and style profile, temporal context), enhancement strategies, temporal integrity protocols, style authenticity preservation, and natural variation. Read it during Phases 1 and 2.
-- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives, and what 2.1.0 added.
 - Quick start, initial information, implementation process, final quality assurance: below.
 
 ## Quick Start
@@ -75,6 +76,7 @@ Gather before starting (ask if not provided):
 3. Verify all facts, examples, and references are period-appropriate
 4. Check that the enhanced version fulfills the original's promise better
 5. Polish for natural flow and compelling reader experience
+6. Check the enhanced version against the complete original (binding rule 9) and hand back where each of its substantive elements survives
 
 ## Final Quality Assurance
 

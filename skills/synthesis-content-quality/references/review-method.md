@@ -100,6 +100,7 @@ It does not, on its own, catch:
 - **Voice mismatch.** The article is technically correct but does not sound like the author. Use [`synthesis-voice-profiler`](../../synthesis-voice-profiler/SKILL.md).
 - **Strategic positioning errors.** A correct article in the wrong publication on the wrong topic at the wrong moment. Use [`synthesis-content-framing`](../../synthesis-content-framing/SKILL.md).
 - **Fact-checking gaps.** Use the companion skill [`synthesis-fact-checking`](../../synthesis-fact-checking/SKILL.md) v2.0 for nested attribution, paraphrase drift, composite quotes, position-shifting, source-translation drift, URL rot vs hallucination, AI-generated synthetic sources, citation laundering chains, and tool-specific hallucination patterns.
+- **Meaning lost between a source and its revision.** Every check here reads the revised text alone, so a revision that cuts slop along with the author's named thing, decision or example passes them all. Compare the revision with the author's original or last approved text and later instructions: [`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) binding rule 11.
 - **Cross-article repetition.** Constructions repeated across a body of work are invisible to per-artifact review by construction; see Corpus-Level Review below.
 
 ## Corpus-Level Review (v4.2)

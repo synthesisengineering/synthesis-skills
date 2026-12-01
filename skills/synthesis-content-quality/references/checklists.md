@@ -20,6 +20,8 @@ When using AI to assist content creation, revise through these five passes:
 
 5. **Apply the Human Touch test.** Would a reader recognize this as distinctly yours? Does it include knowledge only you would have? Does it sound like how you actually write? Would anyone else write it exactly this way? Have you added genuine value beyond what AI provided?
 
+After the five passes, check the result against the author's source ([`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) binding rule 11). The specifics pass 1 asks for come from the source or the author, never from a plausible guess, and the paragraphs pass 2 deletes must not take the author's named thing, decision or example with them.
+
 ## Quick-Reference Checklist
 
 ### High-Risk Phrases (any context)
@@ -86,6 +88,7 @@ Threshold calibrates by genre per the reader briefing: strict for technical or t
 - [ ] Code identifier in prose without descriptive context
 - [ ] Reference to internal events without explanation
 - [ ] Internal directory or path used as if reader knows the project layout
+- [ ] A person, event, framework or privately shared outline the reader has not seen, named without an introduction where it first matters (in email and Slack too: [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) binding rule 6)
 
 See criterion `A3-FA-001` (insider context collapse) and [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md).
 
