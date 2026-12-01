@@ -316,6 +316,32 @@ def test_personal_obligations_travel_and_recovery_are_kept(tmp_path):
     assert monday["status"] == "exception" and got["recurring"] == [] and got["short_days"] == 1
 
 
+def test_entries_that_take_no_time_are_free_and_the_calendars_focus_time_is_a_block(tmp_path):
+    """An invitation the principal declined, a cancelled meeting, one shown as free, a working location, the agent's own
+    hold and a note on the day take none of it; a room booked for the principal alone is the principal's own time; one
+    invitation on two calendars counts once; and the calendar's own focus time is a block already placed."""
+    entries = [event(MON, "09:00", "10:00", "Declined sync", [{"email": ME, "responseStatus": "declined"}, "a@example.com"]),
+               event(MON, "10:00", "11:00", "Review", [ME, "b@example.com"], status="cancelled"),
+               event(MON, "11:00", "12:00", "Launch window", [ME, "c@example.com"], transparency="transparent"),
+               event(MON, "09:00", "17:00", "Office", eventType="workingLocation"),
+               event(MON, "12:00", "13:00", "Hold"),
+               {"start": {"date": MON}, "end": {"date": TUE}, "summary": "A colleague's birthday", "calendar": "work"},
+               event(MON, "13:00", "15:00", "Focus time", eventType="focusTime"),
+               event(MON, "15:00", "15:30", "Room booking", [ME, {"email": "room-4@resource.example.com", "resource": True}]),
+               event(MON, "16:00", "16:30", "Partner call", [ME, "d@example.com"], iCalUID="one-invitation"),
+               event(MON, "16:00", "16:30", "Partner call (personal)", [ME, "d@example.com"], calendar="home", iCalUID="one-invitation")]
+    code, got = plan(tmp_path, entries, days=1)
+    monday = day(got, MON)
+    assert code == 0 and got["copies"] == 1, got
+    assert monday["taken_minutes"] == 60 and monday["placed_minutes"] == 120, monday
+    assert [(p["title"], p["minutes"]) for p in monday["placed"]] == [("Focus time", 120)]
+    assert spans(monday["place"]) == [("09:00", "10:00")] and monday["protected_minutes"] == 180
+    booked = [entries[7] | {"end": f"{MON}T12:00", "start": f"{MON}T09:00"},  # a room is no one: the booking is the principal's own
+              event(MON, "12:00", "17:00", "Board meeting", [ME, "chief@example.com"])]
+    code, got = plan(tmp_path, booked, days=1)
+    assert day(got, MON)["no_trade"] == "every meeting here is with someone whose timing binds, or is the principal's own time", day(got, MON)
+
+
 def test_a_meeting_the_principal_is_optional_on_is_the_lightest_trade(tmp_path):
     optional = [event(MON, "09:00", "10:00", "Standup", [ME, "a@example.com"]),
                 event(MON, "11:00", "12:00", "Client call", [ME, "client@example.net"]),
@@ -392,6 +418,7 @@ def test_no_block_is_placed_outside_working_hours_and_no_day_is_made_longer(tmp_
     ("plain word", {"config": {**CONFIG, "calendar_guardian": {**CONFIG["calendar_guardian"], "personal_markers": ["training"]}}}),
     ("the token expired", {"calendars": [{"id": "work", "read": True}, {"id": "home", "read": False, "error": "the token expired"}]}),
     ("does not cover", {"window": ("2026-11-16", "2026-11-18")}),
+    ("today or later", {"start": "2026-11-12"}),
     ("preferences", {"config": None}),
 ])
 def test_it_refuses_to_plan_what_it_was_not_shown(tmp_path, why, kwargs):
