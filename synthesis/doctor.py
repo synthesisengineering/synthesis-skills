@@ -16,7 +16,6 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 import stat
 import struct
@@ -31,12 +30,12 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from synthesis import install, paths  # noqa: E402
+from synthesis.codex import (EVENTS, STABLE_HOOK, _find, _key_parts, _snake, _value, calls_stable_hook,  # noqa: E402
+                             codex_covers, codex_hook_hash, codex_hooks_key, codex_hooks_problem, codex_user_declaration,
+                             read_toml)
 
 PLUGIN = "synthesis-skills"
 CORE, COLLECTIONS = "synthesis-skills-core", "synthesis-collections"  # a collections install's guard rides in its core (C8)
-STABLE_HOOK = "$HOME/.synthesis/v5/bin/synthesis-hook"
-EVENTS = {"SessionStart": "session-start", "UserPromptSubmit": "user-prompt-submit",
-          "PreToolUse": "pre-tool-use", "Stop": "stop"}
 HARNESSES = ("claude", "codex", "muse")
 MARKETPLACE = "synthesis-engineering"  # the one marketplace the plugin ships from
 CODEX_WHOLE = ["plugin", "list", "--json"]
@@ -278,33 +277,6 @@ def hooks_json_entries(data: dict) -> list:
             for group in groups or [] for handler in group.get("hooks") or []]
 
 
-STABLE_SPELLINGS = tuple(f"{q}{home}/.synthesis/v5/bin/synthesis-hook{q}" for home in ("$HOME", "${HOME}") for q in ('"', "")) + (
-    "~/.synthesis/v5/bin/synthesis-hook",)  # the ways sh finds the stable hook: $HOME bare or in double quotes, ~ bare
-
-
-def stable_rest(command):
-    """The words after the stable hook when a command runs it as its program, else None: its path first, after `exec` or
-    not, spelled as sh finds it. sh expands neither ~ in quotes nor $HOME in single quotes, so those name no hook (review
-    round 2 of 5.21.0: both were taken for a call)."""
-    text = str(command or "").lstrip()
-    text = text[4:].lstrip() if text.startswith("exec") and text[4:5].isspace() else text
-    for spelled in STABLE_SPELLINGS:
-        after = text[len(spelled):len(spelled) + 1]
-        if text.startswith(spelled) and (not after or after.isspace()):
-            try:
-                return shlex.split(text[len(spelled):])
-            except ValueError:
-                return None
-    return None
-
-
-def calls_stable_hook(event: str, command) -> bool:
-    """Whether a hook's command runs the stable hook as its program, with this event's own argument (stable_rest). A
-    line that only names it is no declaration (review round 1 of 5.21.0), nor is a path sh never finds (round 2)."""
-    rest = stable_rest(command)
-    return rest is not None and rest[:1] == [EVENTS.get(event)]
-
-
 def check_hooks_wired(harness: str, commands: list) -> Check:
     """commands: (event, command text) pairs; each needed event must call the stable hook with its own event. These are
     the plugin's own files, whose session start runs it through a wrapper, so naming both is enough here."""
@@ -316,29 +288,6 @@ def check_hooks_wired(harness: str, commands: list) -> Check:
 
 
 # ---- Codex --------------------------------------------------------------------
-
-def codex_hook_hash(event: str, matcher, handler: dict) -> str:
-    """Codex's trust hash for one command handler (codex-rs hooks discovery and config fingerprint, 0.160.0):
-    sha256 of the canonical JSON of {event_name, matcher, hooks: [normalized handler]}."""
-    timeout = handler.get("timeout")
-    if event in ("SessionEnd", "Interrupt"):
-        timeout = min(max(timeout or 1, 1), 3)
-    else:
-        timeout = max(600 if timeout is None else timeout, 1)
-    normalized = {"type": "command", "command": handler.get("command", ""), "timeout": timeout,
-                  "async": bool(handler.get("async", False))}
-    if handler.get("statusMessage") is not None:
-        normalized["statusMessage"] = handler["statusMessage"]
-    limit = handler.get("additionalContextLimit")
-    if limit is not None and limit != 2500 and event in ("PreToolUse", "PostToolUse", "SessionStart",
-                                                         "UserPromptSubmit", "SubagentStart"):
-        normalized["additionalContextLimit"] = limit
-    identity = {"event_name": _snake(event), "hooks": [normalized]}
-    if matcher is not None and event not in ("UserPromptSubmit", "Stop", "Interrupt"):
-        identity["matcher"] = matcher
-    canonical = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
 
 def codex_plugin_hash(root: Path) -> str:
     """Codex's fingerprint of an installed plugin (codex-rs hooks plugin_fingerprint.rs, 0.166): sha256 over every
@@ -373,57 +322,6 @@ def codex_trust_baseline(codex_home: Path, plugin_id: str) -> Path:
     return Path(codex_home) / ".hook-trust" / hashlib.sha256(key).hexdigest()
 
 
-CODEX_HANDLERS = {"command": ("command",), "mcp_tool": ("server", "tool"), "prompt": (), "agent": ()}  # the text each needs
-
-
-def codex_hooks_problem(data) -> str:
-    """Why Codex would read none of a hooks.json, or '': codex-rs reads the whole file or nothing (HooksFile): only
-    `hooks` and a `description` at its top, each event a list of groups, a group's matcher text, each of its hooks
-    of a type Codex knows with the text that type needs and a whole number of seconds as its timeout."""
-    events = data.get("hooks", {}) if isinstance(data, dict) else None
-    if not isinstance(events, dict) or set(data) - {"hooks", "description"} or not isinstance(data.get("description") or "", str):
-        return "its top level must be an object holding `hooks` and at most a `description`"
-    for event, groups in events.items():
-        for group in groups if isinstance(groups, list) else [None]:
-            hooks, matcher = (group.get("hooks", []), group.get("matcher")) if isinstance(group, dict) else (None, None)
-            if not isinstance(hooks, list) or not (matcher is None or isinstance(matcher, str)):
-                return f"{event} must be a list of groups, each with a text matcher and a list of hooks"
-            for hook in hooks:
-                kind, timeout = (hook.get("type"), hook.get("timeout")) if isinstance(hook, dict) else (None, None)
-                need = CODEX_HANDLERS.get(kind) if isinstance(kind, str) else None
-                if need is None or not all(isinstance(hook.get(k), str) for k in need) or not (
-                        timeout is None or type(timeout) is int and timeout >= 0):
-                    return f"a {event} hook is not one Codex reads (a known type, the text it needs, a whole-number timeout)"
-    return ""
-
-
-def codex_user_declaration(plugin_hooks: dict) -> dict:
-    """{event: groups}: the plugin's hooks as `setup.py plugin --codex-user-hooks` declares them in Codex's own
-    hooks.json, every group as the plugin writes it, and each command as the plugin writes it where it runs the stable
-    hook as its program (the guard's ends so that one that cannot start or crashes is exit 2 with a reason, 5.21.0). The
-    plugin's session start also names its own folder, so a first run can install the runtime; a user-level hook has no
-    folder to name, and setup has installed the runtime by then, so that one is the stable hook alone."""
-    return {event: [{**group, "hooks": [{**hook, "command": hook.get("command") if calls_stable_hook(event, hook.get("command"))
-                                         else f'"{STABLE_HOOK}" {EVENTS[event]}'} for hook in group.get("hooks") or []]}
-                    for group in groups or []] for event, groups in (plugin_hooks.get("hooks") or {}).items() if event in EVENTS}
-
-
-def _declared(group: dict) -> dict:
-    """A group apart from its commands, which _runs_as compares on their own."""
-    return {**group, "hooks": [{**hook, "command": ""} for hook in group.get("hooks") or []]}
-
-
-def _runs_as(group: dict, wanted: dict) -> bool:
-    """Whether a user-level group is the plugin's: the same settings, and each command the plugin's own invocation of the
-    stable hook with the plugin's words after it, the guard's fail-closed tail included, however the hook's path is
-    spelled for sh. By its first words alone, a command that threw the guard's answer away, never reached it or lacked
-    the tail (exit 127, which Codex lets through) passed for the guard, and the plugin's copy went off (5.21.0 round 2)."""
-    mine, theirs = group.get("hooks") or [], wanted.get("hooks") or []
-    rests = [(stable_rest(m.get("command")), stable_rest(t.get("command"))) for m, t in zip(mine, theirs)]
-    return _declared(group) == _declared(wanted) and len(mine) == len(theirs) and all(
-        own is not None and own == plugin for own, plugin in rests)
-
-
 SETUP_MARK = "synthesis-setup: codex-user-hooks"  # the comment on each config.toml line setup's Codex option adds
 
 
@@ -443,19 +341,6 @@ def codex_switch_lines(lines: list) -> list:
                 and SETUP_MARK in text[eq + 1:]:
             found.append((i, key))
     return found
-
-
-def codex_covers(groups: list, wanted: list) -> bool:
-    """Whether user-level groups hold every group of the plugin's declaration of an event, apart from how their commands
-    name the stable hook: only then may the plugin's own copy be off (review round 1: a narrower one of the person's
-    left connector sends unguarded)."""
-    return bool(wanted) and all(any(_runs_as(g, w) for g in groups) for w in wanted)
-
-
-def codex_hooks_key(codex_home: Path) -> str:
-    """The path Codex keys a user-level hook's state by: hooks.json in its home's real path (codex-rs config resolves the
-    home unless `allow_symlinked_codex_home` keeps it as named)."""
-    return str(Path(os.path.realpath(codex_home)) / "hooks.json")
 
 
 def _text(path: Path) -> str:
@@ -573,10 +458,6 @@ def codex_user_entries(codex_home: Path) -> tuple:
                 if calls_stable_hook(event, hook.get("command")):
                     found.setdefault(event, []).append((f"{_snake(event)}:{gi}:{hi}", group, hook))
     return found, ""
-
-
-def _snake(event: str) -> str:
-    return "".join("_" + c.lower() if c.isupper() else c for c in event).lstrip("_")
 
 
 def check_codex_features(config: dict) -> Check:
@@ -1911,181 +1792,6 @@ def check_pr_gate(gated, repos: list, run=subprocess.run) -> Check:
 
 
 # ---- reading harness state ----------------------------------------------------
-
-def read_toml(text: str, strict: bool = False) -> dict:
-    """The TOML subset Codex's config needs: tables, dotted and quoted keys, strings, integers and
-    booleans. Arrays, inline tables, floats and dates are kept as raw text. Standard library only,
-    because Apple's Python 3.9 has no tomllib. `strict` raises ValueError naming the first line it cannot place (a
-    table header left open or followed by more, a line with no key, a key with no value, a value never closed, a table
-    defined twice or after dotted keys made it, a key set twice, a table or key inside a value, an inline table or
-    another header's table): Codex refuses such a file whole, and setup writes nothing into it. Lines end at line feeds
-    alone, so a U+2028 in a value or a comment stays text (review round 1 of 5.21.0)."""
-    root: dict = {}
-    table, pending, buffer, made = root, None, "", ({}, {})  # the tables headers made, and the ones dotted keys made
-    for number, line in enumerate(text.split("\n"), 1):
-        line = line.rstrip("\r")
-        if pending is not None:  # inside a multi-line array or string, kept as raw text
-            buffer += "\n" + line
-            if _closed(buffer):
-                _assign(table, pending, buffer, made if strict else None, number)
-                pending = None
-            continue
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if stripped.startswith("["):
-            double = stripped.startswith("[[")
-            body = stripped[2 if double else 1:]
-            end = _find(body, "]")
-            parts, tail = _key_parts(body[:end] if end >= 0 else body), body[end + 1:].lstrip("]" if double else "").strip()
-            table = root
-            for part in parts:
-                table = table.setdefault(part, {})
-                if not isinstance(table, dict):
-                    if strict:
-                        raise ValueError(f"line {number} makes a table inside a value")
-                    table = {}
-            if strict and (end < 0 or tail[:1] not in ("", "#") or not double and (id(table) in made[0] or id(table) in made[1])):
-                raise ValueError(f"line {number} is a table header Codex cannot read")
-            made[0][id(table)] = table
-            if double:
-                table = {}  # array-of-tables entries are not needed; keep them out of the result
-            continue
-        eq = _find(stripped, "=")
-        if strict and (eq <= 0 or stripped[eq + 1:].strip()[:1] in ("", "#")):
-            raise ValueError(f"line {number} holds no key with a value")
-        if eq > 0:
-            key, raw = _key_parts(stripped[:eq]), stripped[eq + 1:].strip()
-            if _closed(raw):
-                _assign(table, key, raw, made if strict else None, number)
-            else:
-                pending, buffer = key, raw
-    if strict and pending is not None:
-        raise ValueError("a value is never closed")
-    return root
-
-
-def _find(text: str, char: str) -> int:
-    """Index of `char` outside quoted strings and comments, or -1."""
-    quote, escape = None, False
-    for i, c in enumerate(text):
-        if quote:
-            if escape:
-                escape = False
-            elif c == "\\" and quote == '"':
-                escape = True
-            elif c == quote:
-                quote = None
-        elif c == "#":
-            return -1
-        elif c in "\"'":
-            quote = c
-        elif c == char:
-            return i
-    return -1
-
-
-def _closed(raw: str) -> bool:
-    """Whether a value is complete on the lines read so far (multi-line arrays and strings span lines)."""
-    for triple in ('"""', "'''"):
-        if raw.startswith(triple):
-            return raw.count(triple) >= 2
-    depth, quote, escape, comment = 0, None, False, False
-    for c in raw:
-        if comment:
-            comment = c != "\n"
-        elif quote:
-            if escape:
-                escape = False
-            elif c == "\\" and quote == '"':
-                escape = True
-            elif c == quote:
-                quote = None
-        elif c == "#":
-            comment = True
-        elif c in "\"'":
-            quote = c
-        elif c in "[{":
-            depth += 1
-        elif c in "]}":
-            depth -= 1
-    return depth <= 0
-
-
-def _string_end(raw: str) -> int:
-    """Index of the quote that closes the string `raw` starts with, or -1."""
-    i = 1
-    while i < len(raw):
-        if raw[0] == '"' and raw[i] == "\\":
-            i += 2
-            continue
-        if raw[i] == raw[0]:
-            return i
-        i += 1
-    return -1
-
-
-def _string(token: str) -> str:
-    if token.startswith("'"):
-        return token[1:-1]
-    try:
-        return json.loads(token)  # TOML basic-string escapes are JSON's, plus two rare ones
-    except ValueError:
-        return token[1:-1]
-
-
-def _key_parts(text: str) -> list:
-    parts, i = [], 0
-    while i < len(text):
-        if text[i] in " \t.":
-            i += 1
-        elif text[i] in "\"'":
-            end = _string_end(text[i:])
-            end = len(text) - i - 1 if end < 0 else end
-            parts.append(_string(text[i:i + end + 1]))
-            i += end + 1
-        else:
-            j = i
-            while j < len(text) and text[j] not in " \t.":
-                j += 1
-            parts.append(text[i:j])
-            i = j
-    return parts
-
-
-def _value(raw: str):
-    if raw[:3] in ('"""', "'''"):  # multi-line string: its text, minus the newline after the opener
-        body = raw[3:raw.rfind(raw[:3])] if raw.count(raw[:3]) >= 2 else raw[3:]
-        return body[1:] if body.startswith("\n") else body
-    if raw[:1] in "\"'":
-        end = _string_end(raw)
-        return _string(raw[:end + 1]) if end > 0 else raw
-    token = raw.split("#")[0].strip()  # outside a string, '#' starts a comment
-    if token in ("true", "false"):
-        return token == "true"
-    plain = token.replace("_", "")
-    if plain.lstrip("+-").isdigit():
-        return int(plain)
-    return raw
-
-
-def _assign(table: dict, key: list, raw: str, made=None, number: int = 0) -> None:
-    """Set a dotted key. With `made` (the strict reading's tables, by header and by dotted keys), a key set twice, or one
-    reaching through a value, an inline table or another header's table, is refused."""
-    for part in key[:-1]:
-        child = table.setdefault(part, {})
-        if made is not None and (not isinstance(child, dict) or id(child) in made[0]):
-            raise ValueError(f"line {number} sets a key inside a value or another header's table")
-        if not isinstance(child, dict):
-            return
-        if made is not None:
-            made[1][id(child)] = child
-        table = child
-    if key:
-        if made is not None and key[-1] in table:
-            raise ValueError(f"line {number} sets a key twice")
-        table[key[-1]] = _value(raw)
-
 
 def _start(argv: list, env: dict | None = None):
     try:
