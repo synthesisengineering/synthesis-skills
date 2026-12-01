@@ -266,6 +266,21 @@ def test_a_new_isolated_worktree_publishes_and_lands_as_claude_code_and_codex_ru
     assert f"Board message from {a.sid}" in told and b_commit[:12] in told, told
 
 
+def test_a_close_from_a_plain_shell_commits_as_the_session_it_names(world, runtime):
+    """`synthesis release --session <id>` from a shell no harness started: the commit check judges the commit as that
+    session's, so its own claim never refuses it."""
+    w = world
+    plain = {k: v for k, v in os.environ.items() if k not in IDENTITY}
+    run = lambda *args: subprocess.run([str(runtime / "bin" / "synthesis"), "--session", "S-plain", *args],  # noqa: E731
+                                       capture_output=True, text=True, env=plain, timeout=300)
+    assert run("claim", f"{w.records}/projects/alpha", "--project", "alpha").returncode == 0
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    done = run("release")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert all(blob(w.records, "HEAD", rel) == text for rel, text in A_WORK.items())
+
+
 # --- Landing: a checkout moves to its remote past work the move does not touch, and never over any it does -----------
 
 def test_a_shared_checkout_lands_past_another_projects_uncommitted_work(world):
