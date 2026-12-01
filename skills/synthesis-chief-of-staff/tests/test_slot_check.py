@@ -529,3 +529,32 @@ def test_an_all_day_hold_is_a_hold(tmp_path):
     assert code == 0 and "beside Staff meeting" in detail(report, "placement"), report          # by the title the preferences give, in any case
     code, report = check(tmp_path, "14:00", "14:30", [all_day(THURSDAY, "Hold the date", transparency="opaque"), *QUIET_DAY])
     assert levels(report)["placement"] == "REVIEW", report                                      # a title that only begins with the word is an event
+
+
+# --- execution blocks (R13, 2026-12-01) ------------------------------------------------------------------------------
+# The execution-time plan places blocks titled as the preferences say. Read as the principal's own time like any other
+# block, a placed block left the day no free block for deep work, so every meeting proposed on it was refused. The
+# block, and its copy on another calendar, is that day's deep work.
+
+def test_a_placed_execution_block_is_the_days_deep_work(tmp_path):
+    focus = {**CONFIG, "protected_hours": [], "execution_time": {"daily_minutes": 180, "title": "Focus block"}}
+    day = [meeting(THURSDAY, "09:00", "12:00", "Focus block"), meeting(THURSDAY, "09:00", "12:00", "Busy"),   # and its copy
+           meeting(THURSDAY, "13:00", "14:00", "Review", ["a@example.com"]), meeting(THURSDAY, "15:00", "16:00", "Planning", ["b@example.com"])]
+    code, got = check(tmp_path, "14:00", "14:30", day, "--attendee", "c@example.com", config=focus)
+    assert levels(got)["deep work"] == "OK" and "09:00-13:00" in detail(got, "deep work"), got
+    code, got = check(tmp_path, "14:00", "14:30", day, "--attendee", "c@example.com", config={**CONFIG, "protected_hours": []})
+    assert levels(got)["deep work"] == "REFUSE", got                                            # with no such setting, a block like any other
+    code, got = check(tmp_path, "10:30", "11:30", day, "--attendee", "c@example.com", config=focus)
+    assert code == 1 and levels(got)["deep work"] == "REFUSE" and "09:00-13:00" in detail(got, "deep work"), got   # a meeting on it breaks it
+    shared = day[:1] + [meeting(THURSDAY, "09:00", "12:00", "Busy", ["d@example.com"])] + day[2:]   # someone else on it: a meeting, no copy
+    code, got = check(tmp_path, "14:00", "14:30", shared, "--attendee", "c@example.com", config=focus)
+    assert levels(got)["deep work"] == "REFUSE", got
+
+
+def test_the_calendars_own_focus_time_is_the_days_deep_work_too(tmp_path):
+    """The execution-time plan counts the calendar's own focus time as a block already placed, so the check reads it
+    as the plan does, whatever its title and whether or not the preferences name one."""
+    day = [{**meeting(THURSDAY, "09:00", "12:00", "Heads down"), "eventType": "focusTime"},
+           meeting(THURSDAY, "13:00", "14:00", "Review", ["a@example.com"]), meeting(THURSDAY, "15:00", "16:00", "Planning", ["b@example.com"])]
+    code, got = check(tmp_path, "14:00", "14:30", day, "--attendee", "c@example.com", config={**CONFIG, "protected_hours": []})
+    assert levels(got)["deep work"] == "OK" and "09:00-13:00" in detail(got, "deep work"), got

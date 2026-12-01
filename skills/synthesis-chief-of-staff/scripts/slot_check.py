@@ -183,7 +183,7 @@ def judge(args, config: dict, read: dict) -> dict:
     if worded:  # a word would hide every meeting whose title carries it (a marker `training`, "Training with the team")
         stop(f"calendar_guardian.personal_markers holds {worded[0]!r}, a plain word a meeting's title might carry: a marker is a "
              "tag the principal puts on their own blocks, such as #reserved")
-    events, joined, marked, whole, untimed = [], set(), set(), [], []
+    events, joined, marked, whole, untimed, focused = [], set(), set(), [], [], set()
     for entry in read.get("events") or []:
         a, b = moment(entry.get("start"), zone), moment(entry.get("end"), zone)
         title = str(entry.get("summary") or "a meeting")
@@ -200,6 +200,7 @@ def judge(args, config: dict, read: dict) -> dict:
             events.append((a, b, title, who))
             joined |= {(a, b, title)} if any(not any(fnmatch.fnmatchcase(p, e) for e in own) for p in who - me) else set()
             marked |= {(a, b, title)} if any(re.search(rf"(?<!\w){re.escape(mark)}(?!\w)", title.lower()) for mark in marks) else set()
+            focused |= {(a, b)} if re.sub(r"[\s_-]", "", str(entry.get("eventType") or "")).lower() == "focustime" else set()
     # An event is taken time on each day it covers: a block from 23:00 the night before is part of this morning,
     # and a trip back past midnight meets the next day's first entry. The slot's own hour, when the read holds it,
     # is the event being checked again: one such entry, since a second at the same hours is another event.
@@ -249,7 +250,11 @@ def judge(args, config: dict, read: dict) -> dict:
 
     need, blocks = int(limits.get("maker_block_minutes", 120)), int(limits.get("min_maker_blocks_per_day", 1))
     long_enough = lambda gaps: [g for g in gaps if g[1] - g[0] >= timedelta(minutes=need)]  # noqa: E731
-    taken = [(a, b) for a, b, _ in that_day + whole]  # a day blocked whole is taken whole
+    # A placed execution block (execution_time.py), or the calendar's own focus time, is the day's deep work, not time taken
+    # from it, and so is its copy on another calendar: an entry no one else is on, at the block's hours (R13, 2026-12-01).
+    focus = " ".join(str(part(config, "execution_time").get("title") or "").split()).lower()
+    kept = {(a, b) for a, b, s in that_day if focus and " ".join(s.split()).lower() == focus} | focused
+    taken = [(a, b) for a, b, s in that_day + whole if (a, b) not in kept or (a, b, s) in joined]  # a day blocked whole is taken whole
     before = long_enough(free_blocks(taken, opens, closes))
     after = long_enough(free_blocks(taken + [(start - out, end + back)], opens, closes))
     if len(after) < blocks:

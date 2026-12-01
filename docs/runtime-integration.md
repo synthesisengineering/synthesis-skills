@@ -93,6 +93,7 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
 | `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
+| `turn_id` | UserPromptSubmit (Codex) | The turn the prompt came in, whose start in the record says what began it: a code typed in it counts only where the person began the turn (A39), and one in a question card's answer only in the turn that asked or one a card's answer began (R12). A Codex payload that names no turn grants nothing typed. |
 | `tool_name`, `tool_input` | PreToolUse | The call to check. A shell command is read from `tool_input.command` or `tool_input.cmd`, as a string or an argv list; `tool_input.workdir` is the fallback directory. A Codex code-mode script (`exec`) is passed on purpose: see [Codex code mode](#codex-code-mode). |
 | `tool_use_id` | PreToolUse | The call's own id: for a script sent under `command`, whether Codex's record shows this very call as its code-mode tool ([Codex code mode](#codex-code-mode)). |
 | `last_assistant_message` | Stop | The reply to check. |
@@ -241,7 +242,7 @@ spent.
 | Harness | Record | Counts | Never counts |
 |---|---|---|---|
 | Claude Code | `transcript_path` (JSONL) | `user` entries, and `queued_command` prompt attachments (typed while the agent worked), whose `origin`, when present, is `human` | tool results; `isMeta` entries (Stop-hook feedback, messages from other sessions); `isSidechain` entries (subagents); compaction summaries; hook attachments; the agent's own text |
-| Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items, and `user_message` events in older rollouts; a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs) |
+| Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items in a turn the person began, whose start (`task_started`) names `composer` (the Codex app), `remote_ios` (its iPhone app) or `send_user_message_async_question` (a card's answer) and neither a parent turn nor an agent (A39); a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs); a message in a turn anything else began (`queue`, which `codex queue` from a shell makes too, `exec`, an automation's heartbeat, an app's tool, a plugin's suggestion, Codex's reviewer, another agent), or whose start names no trigger or is not in the record, the `user_message` events of older rollouts among them |
 | Muse | `transcript_path`, else the session log found by its id under `$XDG_DATA_HOME/muse/sessions/` | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
@@ -894,9 +895,12 @@ stay open, and no hook running as that same user can close them:
   and the file tools ask whether a file they write shares its inode with a protected one,
   and the Python reader does not.
 - A prompt another process injects into the session through the harness's own CLI
-  (`claude -p --resume`, `codex queue`, `muse session-message`) is recorded as a typed
-  prompt. The shell guard refuses such a command when it carries a pending code; one
-  that builds the code at run time is not caught.
+  (`claude -p --resume`, `muse session-message`) is recorded as a typed prompt. The shell
+  guard refuses such a command when it carries a pending code; one that builds the code at
+  run time is not caught. In Codex, `codex queue` and `codex exec` begin turns of their own,
+  which grant nothing typed (A39), but what began a turn is the client's word: Codex's app
+  server takes the trigger from whatever asks it to start the turn, so a program that speaks
+  its protocol can name the app's composer, and there too the shell guard is the layer.
 - A grant written by one of those routes can reuse a code the person typed for the
   identical call within the last 15 minutes: a second, identical send or deploy.
 - The approved commit lines are a file the agent can change by one of those routes, or
@@ -1198,6 +1202,39 @@ as one; Codex's records show hooks refusing such nested calls inside the scripts
   `task_started` event's `turn_attribution.turn_trigger`), which Codex writes before the prompt hook runs. A block that
   opens a turn of its own (a command line's `exec`, an automation's heartbeat, an app's tool) counts for nothing, and a
   made-up answer fed to the prompt hook is refused at the spend, where the record shows none.
+- **In Codex a typed approval counts only in a turn the person began** (A39, 2026-12-01). A code typed as a plain
+  approval had counted in any turn, and neither hook looked at what began it, while Codex begins turns for more than
+  the person's typing, and an agent can set the words of several. Codex records what began each turn before the prompt
+  hook runs: the turn's `task_started` event carries `turn_attribution`, whose `turn_trigger` names it, with the parent
+  turn and the agent of a turn another agent began (Codex's own log runs the prompt hooks in
+  `run_hooks_and_record_inputs`, inside the turn's `session_task.run` and `run_turn`, so after the turn has started and
+  before the message is recorded). Read on one Mac's 3,014 rollouts (Codex 0.142 to 0.171, each turn
+  once): `composer` (the Codex app, 221 turns), `remote_ios` (its iPhone app, 40) and `send_user_message_async_question`
+  (a card's answer after its turn ended, 14) are the person's typing; `queue` (19) is the app's follow-up typed while a
+  turn ran and `codex queue` run from a shell alike: the same trigger and provenance, a client id on both, and on a busy
+  thread the same timing; `exec` (37) came only from sessions `codex exec` ran (the four interactive command-line
+  sessions there predate the trigger); `guardian_review` (4,640) opens with Codex's own review prompt, quoting the
+  conversation it reviews; an automation's heartbeat (1), an app's tool (5) and a plugin's suggestion (1) open with no
+  user message; 21 turns name the agent and the parent turn that began them under their root's trigger; and the
+  21,643 turns an older Codex recorded there, up to 2026-10-09, name no trigger. So a typed code now counts only in a turn whose start names `composer`, `remote_ios` or a card's
+  answer, and neither a parent turn nor an agent; a card's answer keeps its own rule (R12). Both hooks judge it alike,
+  by `approvals.counted`: the prompt hook reads the turn from its payload's `turn_id` and its start from the record,
+  the check at the spend the turn the record gives the message. Every other trigger, one synthesis does not know, a
+  start that names none, a turn whose start the record does not show (it is read back 64 MB) and a Codex payload that
+  names no turn fail closed. The prompt hook's note for such a code names what began the turn; the spend's reason for
+  refusing a grant names the turn the record shows the code typed in. Of the 551 messages on that Mac carrying a code
+  after the word approve, 74 typed and 31 card answers came in the person's turns; `queue` turns held 6, five with the
+  iPhone app's client id, which proves nothing: such a code is now refused, with a note asking for it again as a new
+  message. Claude Code is unchanged: its record marks an automation's prompt with its own origin or wraps it whole in a
+  tag the parser drops, and no `claude -p` run there wrote into another session. Muse grants nothing.
+- **A Codex session's own calendar read counts** (R14's follow-up, 2026-12-01). The `fresh_calendar` rule read only a
+  Claude Code transcript, and in Codex its hold said it could not see a read, so a detailed read through
+  `workspace-mcp` in the same session cleared nothing and an email stating a time checked against it waited for the
+  hold's own code. Codex records every call to an MCP tool, a script's and the model's own alike, as one
+  `item_completed` event (`McpToolCall`: server, tool, arguments, status, result) with when it completed; that is now
+  read, under the name Codex's hook gives the tool, by the time it completed, when it completed with no error, in the
+  rollout's own thread as its first line names it. In both harnesses a read holds only the times inside the range its
+  call asked for: see the message guard's config reference.
 - **A thread a Codex agent spawns owns its claims with its session** (R5 and R11, 2026-11-25 and 29). Codex gives
   each thread a rollout whose first line names the thread (`id`) and its session (`session_id`, the id of the thread
   that began it), hands its hooks the session's id, and gives the thread's shell its own (`CODEX_THREAD_ID`). So a
