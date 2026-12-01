@@ -66,8 +66,8 @@ def stopped(repo) -> str:
 
 def checkpoint(repo, files: list, message: str, session: str) -> tuple:
     """(the commit, "") or ("", why nothing was committed): `files`, paths in `repo`, committed as the working tree holds
-    them and nothing anyone else staged beside them, with every hook. The result is read from git, never from a missing
-    error line. The commit goes into the board's commits log as `session`'s, so its handoff publishes it, no other's."""
+    them and nothing anyone else staged beside them, every hook judging it as `session`'s, read back from git, never from
+    a missing error line. It goes into the board's commits log as `session`'s, so its handoff publishes it, no other's."""
     why = stopped(repo)
     if why:
         return "", why
@@ -76,7 +76,7 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
     new = [f for f in files if f not in known]
     if new:
         _git(repo, "add", "--intent-to-add", "--", *new, env=LITERAL)
-    done = _git(repo, "commit", "--only", "-m", message, "--", *files, env=LITERAL)  # every hook runs
+    done = _git(repo, "commit", "--only", "-m", message, "--", *files, env={**LITERAL, "SYNTHESIS_SESSION": session})
     after = _out(repo, "rev-parse", "--verify", "--quiet", "HEAD")
     left = [r for r in _git(repo, "status", "--porcelain", "-z", "--untracked-files=all", "--", *files, env=LITERAL).stdout.split("\0") if r]
     if after == before or left:
