@@ -3162,8 +3162,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # holders's and _claim's checks ask it, in their lines. synthesis/cli.py 1: who names a seat's session; the claim
 # records it in its lines. synthesis/guards.py 1: check_claimed's docstring. commit_check.claims, worktree's create
 # and retire and checkout.index_set read the committing or claiming thread's session in their lines.
+# Then the plugin 64 more, in setup.py, so that the full system replaces the plugin directory's starter edition in
+# Codex (C11). The starter's name and its list's path take 2 lines. held_skills takes 14, the skills an install from
+# this source holds: the whole set's, or the core's and the chosen collections'. starter_replaced takes 38: it asks
+# Codex only when its cache holds a copy, reads the whole listing, and removes a copy synthesis covers or keeps one
+# with the skills that keep it named. starter_skills takes 8, the source's list for a copy whose folder Codex does not
+# show. setup_plugins runs the step after Codex's install and counts its refusal: 3 lines in place of 1. Each count
+# includes its function's two blank lines.
 CORE_BUDGET = 26910
-PLUGIN_BUDGET = 54792
+PLUGIN_BUDGET = 54856
 
 
 def _lines(files):

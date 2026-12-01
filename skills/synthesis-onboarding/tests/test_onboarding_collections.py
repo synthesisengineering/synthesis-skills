@@ -539,3 +539,85 @@ def test_uninstall_keeps_the_runtime_when_codexs_collections_listing_cannot_be_r
     code, lines = run("uninstall", "--clients", "codex", capsys=capsys)
     assert code == 1 and (setup.install._home() / "current").exists()
     assert lines[-1].startswith("stopped: the runtime stays") and "codex" in lines[-1], lines
+
+
+# ---- the plugin directory's starter edition (C11) -------------------------------------------------------------
+
+STARTER_ID = f"{setup.STARTER}@openai-curated"  # as the plugin directory's marketplace would hold it
+
+
+def starter(harnesses, *skills) -> Path:
+    """Codex holding the starter edition from the plugin directory: its listing names it, its cache holds its skills."""
+    cache = setup.paths.codex_home() / "plugins" / "cache" / "openai-curated" / setup.STARTER / "5.32.0"
+    for name in skills:
+        (cache / "skills" / name).mkdir(parents=True)
+        (cache / "skills" / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+    harnesses["codex"][2].write_text(json.dumps({"markets": {}, "plugins": {
+        STARTER_ID: {"version": "5.32.0", "cache": str(cache), "folder": None}}}))
+    return cache
+
+
+def test_setup_removes_the_starter_edition_when_synthesis_now_holds_every_skill_in_it(harnesses, capsys):
+    starter(harnesses, "synthesis-writing-craft", "synthesis-thinking-framework")  # the writing collection's and the core's
+    code, lines = run("plugin", "--collections", "writing", capsys=capsys)
+    assert code == 0, lines
+    assert f"plugin remove {STARTER_ID}" in acts(harnesses, "codex")
+    assert STARTER_ID not in held(harnesses, "codex") and CORE in [pid.split("@")[0] for pid in held(harnesses, "codex")]
+    assert (f"codex: removed the starter edition ({STARTER_ID}): synthesis holds all 2 of its skills, which beside it "
+            "would load twice") in lines
+
+
+def test_setup_keeps_the_starter_edition_and_names_what_keeps_it_when_a_skill_of_it_is_in_no_collection_installed(
+        harnesses, capsys):
+    starter(harnesses, "synthesis-writing-craft", "synthesis-code-planning")  # code planning is the engineering collection's
+    code, lines = run("plugin", "--collections", "writing", capsys=capsys)
+    assert code == 0, lines
+    assert not [line for line in acts(harnesses, "codex") if "remove" in line]
+    assert STARTER_ID in held(harnesses, "codex")
+    assert (f"codex: the starter edition ({STARTER_ID}) stays: synthesis-code-planning is in no collection installed "
+            "here, and its other 1 skills now load twice; add the collections that hold the rest with --collections, or "
+            f"remove it: `codex plugin remove {STARTER_ID}`") in lines
+
+
+def test_a_dry_run_says_it_would_remove_the_starter_edition_and_removes_nothing(harnesses, capsys):
+    starter(harnesses, "synthesis-writing-craft")
+    code, lines = run("plugin", "--collections", "writing", "--dry-run", capsys=capsys)
+    assert code == 0, lines
+    assert f"codex: would remove the starter edition ({STARTER_ID}): synthesis holds all 1 of its skills" in lines
+    assert STARTER_ID in held(harnesses, "codex") and not [line for line in acts(harnesses, "codex") if "remove" in line]
+
+
+def test_a_failed_removal_of_the_starter_edition_is_said_and_fails_the_run(harnesses, capsys, monkeypatch):
+    starter(harnesses, "synthesis-writing-craft")
+    monkeypatch.setenv("FAKE_FAIL", "plugin remove")
+    code, lines = run("plugin", "--collections", "writing", capsys=capsys)
+    assert code != 0
+    assert any(line.startswith(f"codex: `plugin remove {STARTER_ID}` failed:") and line.endswith("1 skills load twice")
+               for line in lines), lines
+
+
+def test_where_the_whole_set_is_installed_the_starter_edition_goes_whatever_it_holds(harnesses, monkeypatch):
+    """The whole set holds every skill here, the engineering collection's among them."""
+    starter(harnesses, "synthesis-code-planning")
+    listing = {"installed": [{"pluginId": STARTER_ID, "version": "5.32.0", "enabled": True},
+                             {"pluginId": "synthesis-skills@synthesis-engineering", "version": "5.32.0", "enabled": True}]}
+    monkeypatch.setattr(setup, "_parsed", lambda binary, ask, limit: listing)
+    removed = []
+    monkeypatch.setattr(setup, "run", lambda argv, *args, **kwargs: removed.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    assert setup.starter_replaced("codex", setup.held_skills(["writing"])) == [
+        f"codex: removed the starter edition ({STARTER_ID}): synthesis holds all 1 of its skills, which beside it would "
+        "load twice"]
+    assert removed == [["codex", "plugin", "remove", STARTER_ID]]
+
+
+def test_no_starter_in_codexs_cache_asks_codex_nothing(monkeypatch):
+    monkeypatch.setattr(setup, "_parsed", lambda *args: pytest.fail("asked Codex with no starter in its cache"))
+    assert setup.starter_replaced("codex", set()) == []
+
+
+def test_the_starter_edition_name_is_the_one_its_list_gives_its_manifest():
+    spec = json.loads((setup.REPO / setup.DIRECTORY_LIST).read_text(encoding="utf-8"))
+    assert spec["manifest"]["name"] == setup.STARTER
+    assert setup.starter_skills() == spec["skills"]
+    every = {page.parent.name for page in (setup.REPO / "skills").glob("*/SKILL.md")}
+    assert setup.held_skills(None) == every and set(spec["skills"]) <= every

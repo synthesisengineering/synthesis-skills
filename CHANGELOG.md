@@ -4,6 +4,38 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **Only a plain approval grants** (R10). A code counts only from a line that approves it plainly: the word approve
+  with the code right after it, nothing before the word in its sentence but yes, ok, please and the like, and in its
+  paragraph no question, condition or change (if, unless, once, after, before, until, but, except), quotation,
+  negation or tagged block. A question that names a displayed code ("Before I approve <code>, ...") granted its send;
+  now it grants nothing. Several codes after one approve, numbered answers, the backticked form Codex copies and card
+  answers still count. Replayed against 433 recorded approvals: 14 no longer grant, 12 of them the cases meant; the
+  other two were plain approvals sharing a paragraph with a condition, and are asked again. Message guard 2.15.0.
+- **A question card's answer counts by the turn it came in, at both hooks** (R12). The prompt hook granted a code
+  typed into a Codex card's answer, and the check at the spend refused it, because it asked for a client id that
+  Codex's iPhone app leaves off a card's answer. Both hooks now apply one rule: the answer counts in the turn that
+  asked its question, or in a turn a card's answer began. An answer that opens a turn of its own (a command line, an
+  automation, an app's tool) counts for nothing at either hook.
+- **A thread a Codex agent spawns owns its claims with its session** (R5, R11). A spawned thread's shell carries its
+  own id, while Codex hands the hooks its session's, so the write check and the commit check refused the thread's own
+  claimed paths. Each thread keeps its own board seat, which now records its session from the thread's rollout; the
+  write check, the commit check, claims, worktrees and the project index treat a session's seats as one owner. A
+  peer's claim still refuses every thread, and the hook trusts only the session id its harness gives it.
+- **A send batch names its tool as the sending session's hook names the call** (A25, with R4's Codex regression). A
+  Codex connector's tool listed under one spelling and called under another left a granted entry unspent; the batch
+  now refuses such an entry before any code, naming the name the hook gives, and the exact call is spent once.
+- **The package for OpenAI's plugin directory becomes a starter edition, and setup replaces it with the full system**
+  (ruling C11). It becomes `synthesis-skills-starter`, still built here and submitted by its owner: the 29 methods
+  that are safe and useful without the guard. Bitbucket, code integration and content distribution send, deploy or
+  handle credentials, which nothing in the package holds for the person's approval, so each is withheld, by name and
+  reason, under the list's new `withheld`; a test holds each to that list and to passing the claims check. The listing
+  says it is a starter, that the full system adds the guards, and that the full system replaces it. In Codex, setup
+  removes a starter copy once synthesis holds every skill in it, which beside it would load twice. A copy with a skill
+  in no collection installed stays, and setup names those skills and how to replace it. Codex's whole plugin list is
+  read only when its cache holds a copy. Onboarding 3.7.0, skills manager 3.8.0.
+
 ## [5.31.1] - 2026-11-23
 
 - The local Messages reader recognizes one-to-one audio/video activity that carries only mode
