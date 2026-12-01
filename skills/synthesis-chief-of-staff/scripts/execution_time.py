@@ -189,14 +189,14 @@ def records(read: dict, cfg) -> tuple:
             "organizer": "" if not boss or boss.get("self") is True or matches(boss.get("email"), cfg.own)
             else str(boss.get("email") or boss.get("displayName") or ""), "series": str(entry.get("recurringEventId") or ""),
             "calendar": calendar, "calendars": {calendar}, "uids": {str(entry.get("iCalUID") or "")} - {""},
-            "copy": low in COPIES and not others})
+            "copy": low in COPIES and not others, "hold": low == cfg.hold})
     kept, copies = [], 0
     for group in found.values():
         here = []
         for r in sorted(group, key=lambda r: r["copy"]):  # named entries first, then what shows only busy time
             same = next((h for h in here if r["uids"] & h["uids"] or not r["copy"] and r["title"].casefold() == h["title"].casefold()), None)
-            twin = same or next((h for h in here if r["copy"] and h["kind"] != "free"  # a copy only of an entry that takes time
-                                 and (not r["calendar"] or r["calendar"] not in h["calendars"])), None)
+            twin = same or next((h for h in here if r["copy"] and (h["kind"] != "free" or h["hold"])  # a copy of what takes time,
+                                 and (not r["calendar"] or r["calendar"] not in h["calendars"])), None)    # or of the agent's hold
             if twin is None:
                 here.append(r)
                 continue
@@ -353,8 +353,8 @@ def causes(cfg, now, short_days, state, results) -> list:
     for d in short_days:
         for r in (r for r in state[d] if r["kind"] == "meeting" and not r["whole"]):
             groups.setdefault(kin(r), {}).setdefault(d, []).append(r)
-    found = []  # two occurrences or more: one event that runs over several days is no recurring meeting
-    for by_day in (g for g in groups.values() if len({id(r) for held in g.values() for r in held}) > 1):
+    found = []  # occurrences on two days or more: one event over several days, or two on one day, is no recurring meeting
+    for by_day in (g for g in groups.values() if len(g) > 1 and len({id(r) for held in g.values() for r in held}) > 1):
         gain = sum(results[d]["short"] - assess(d, [x for x in state[d] if all(x is not y for y in held)], cfg, now)["short"]
                    for d, held in by_day.items())
         one = next(iter(by_day.values()))[0]
