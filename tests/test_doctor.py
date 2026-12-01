@@ -479,7 +479,8 @@ def test_the_user_level_declaration_is_the_plugins_with_the_stable_hook_for_each
         assert [{k: v for k, v in g.items() if k != "hooks"} for g in groups] == [{k: v for k, v in g.items() if k != "hooks"} for g in plugin]
         for mine, theirs in zip(groups, plugin):
             assert [{**h, "command": ""} for h in mine["hooks"]] == [{**h, "command": ""} for h in theirs["hooks"]]
-            assert all(h["command"] == (t["command"] if doctor.calls_stable_hook(event, t["command"]) else
+            assert all(h["command"] == (t["command"].replace(' "${CLAUDE_PLUGIN_ROOT}"', "", 1)  # less the folder only the
+                                        if doctor.calls_stable_hook(event, t["command"]) else  # plugin's own copy names (A41)
                                         f'"{doctor.STABLE_HOOK}" {doctor.EVENTS[event]}') for h, t in zip(mine["hooks"], theirs["hooks"]))
     assert doctor.codex_hooks_problem({"hooks": declared}) == "" and doctor.codex_hooks_problem(REPO_HOOKS) == ""
 
@@ -723,7 +724,8 @@ def test_hook_state_held_as_an_inline_table_is_named_not_a_crash(tmp_path, text)
 
 # ---- review round 2 of 5.21.0: a user-level guard covers only as the plugin's own invocation (R2-1) --------------
 
-GUARD = REPO_HOOKS["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+GUARD = doctor.codex_user_declaration(REPO_HOOKS)["PreToolUse"][0]["hooks"][0]["command"]
+PLUGINS_OWN = REPO_HOOKS["hooks"]["PreToolUse"][0]["hooks"][0]["command"]  # it names the plugin's folder (A41)
 HOOK_CALL = '"$HOME/.synthesis/v5/bin/synthesis-hook" pre-tool-use'
 NOT_AS_THE_PLUGINS = {"no tail": HOOK_CALL, "output discarded": HOOK_CALL + " >/dev/null 2>&1", "failure swallowed": HOOK_CALL + " || true",
                       "in the background": HOOK_CALL + " &", "quoted tilde": '"~/.synthesis/v5/bin/synthesis-hook" pre-tool-use',
@@ -740,13 +742,14 @@ def test_calls_stable_hook_reads_the_hooks_path_as_sh_does(command, calls):
     assert doctor.calls_stable_hook("PreToolUse", command) is calls
 
 
-@pytest.mark.parametrize("command,covers", [(GUARD, True), (GUARD.replace("$HOME", "${HOME}", 1), True),
+@pytest.mark.parametrize("command,covers", [(GUARD, True), (GUARD.replace("$HOME", "${HOME}", 1), True), (PLUGINS_OWN, False),
                                             *((c, False) for c in NOT_AS_THE_PLUGINS.values())])
 def test_a_user_level_guard_covers_the_plugins_only_as_its_own_invocation(command, covers):
     # Judged by its first words, a command that threw the guard's answer away, or never reached the guard, switched the
     # plugin's fail-closed copy off and read as ok (q02). It covers only as the guard's own invocation, with the
     # fail-closed tail: without it a missing runtime exits 127 and Codex lets the call through (the coordinator's ruling
-    # on review round 2, by the owner's rule that protective automation fails closed).
+    # on review round 2, by the owner's rule that protective automation fails closed). The plugin's own command names
+    # the plugin's folder, so a copy of it would take itself for the plugin's and could stand down: it covers nothing (A41).
     wanted = doctor.codex_user_declaration(REPO_HOOKS)["PreToolUse"]
     mine = [{**wanted[0], "hooks": [{**wanted[0]["hooks"][0], "command": command}]}]
     assert doctor.codex_covers(mine, wanted) is covers

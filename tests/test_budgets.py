@@ -1,6 +1,7 @@
 """R8: budgets that make machinery regrowth a failing build, and hook latency."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -3492,6 +3493,40 @@ def test_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
     payload = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "notes.md"), "content": "x\n"}})
     hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], FILE_HOOK_NEEDS,
                 input=payload, cwd=str(tmp_path))
+
+
+def test_the_plugins_copy_naming_its_folder_costs_claude_code_nothing(compiled_runtime, tmp_path, hook_budget):
+    """A41: the plugin's own copy of each hook names its folder after its event, so that in Codex it knows itself. In
+    Claude Code, with its own record, that costs a look at the record's name: the guard loads what it loaded."""
+    claude = Path(os.environ["CLAUDE_CONFIG_DIR"])
+    record = claude / "projects" / "-work" / "S-budget.jsonl"
+    record.parent.mkdir(parents=True)
+    record.write_text('{"type": "user", "message": {"role": "user", "content": "carry on"}}\n', encoding="utf-8")
+    folder = claude / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.35.0"
+    payload = json.dumps({"session_id": "S-budget", "transcript_path": str(record), "tool_name": "Bash",
+                          "tool_input": {"command": "ls -la && git status"}})
+    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use", str(folder)], HOOK_NEEDS,
+                input=payload, cwd=str(tmp_path))
+
+
+STAND_DOWN_NEEDS = ("json", "os", "re", "sys", "time",                             # hook.py
+                    "__future__", "pathlib", "unicodedata",                         # paths.py, for Codex's home
+                    "hashlib", "shlex")                                             # codex.py
+
+
+def test_the_plugins_copy_that_stands_down_in_codex_is_fast(compiled_runtime, tmp_path, hook_budget, codex_seat):
+    """A41: in Codex, the plugin's own copy switched on in the panel reads the plugin's hooks.json, Codex's own and a
+    config.toml sized as a long-used one is, and stands down while the user-level copy judges: none of the guard loads,
+    nothing is printed, within the hook budget."""
+    codex_seat.extra = "".join(f'\n[projects."/work/project-{n:03}"]\ntrust_level = "trusted"\n' for n in range(120)) + "".join(
+        f'\n[mcp_servers.server-{n:02}]\ncommand = "/usr/local/bin/server-{n:02}"\nargs = ["--stdio", "--name", "server-{n:02}"]\n'
+        f'\n[mcp_servers.server-{n:02}.env]\nTOKEN_FILE = "/etc/server-{n:02}/token"\n' for n in range(30))
+    codex_seat.restate()
+    payload = json.dumps({"session_id": codex_seat.session, "transcript_path": str(codex_seat.record), "tool_name": "Bash",
+                          "tool_input": {"command": "ls -la && git status"}, "cwd": str(tmp_path)})
+    said = hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use", str(codex_seat.folder)],
+                       STAND_DOWN_NEEDS, input=payload, cwd=str(tmp_path))
+    assert said == ""
 
 
 def test_the_hook_budget_fails_an_unnamed_import_a_name_nothing_imports_and_a_slow_call(compiled_runtime, tmp_path, hook_budget):
