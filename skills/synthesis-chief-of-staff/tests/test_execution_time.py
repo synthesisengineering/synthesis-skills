@@ -125,6 +125,49 @@ def test_a_heavy_week_counts_unique_minutes_and_quantifies_the_shortfall_with_sp
     assert not {t["title"] for d in got["days"] for t in d["trades"]} & {"Leadership weekly", "Lunch", "Busy", "Board prep"}
 
 
+def test_a_copy_that_keeps_the_title_is_the_meeting_it_copies(tmp_path):
+    """A calendar that mirrors another may copy the title as well as the time. A copy no one else is on is that
+    invitation, not the principal's own time on the personal calendar: the meeting can still be traded."""
+    copied = HEAVY + [event(MON, "13:00", "14:00", "Design review", calendar="home")]
+    code, got = plan(tmp_path, copied)
+    monday = day(got, MON)
+    assert got["copies"] == 2 and monday["taken_minutes"] == 415, got
+    assert [t["title"] for t in monday["trades"]][:1] == ["Design review"], monday["trades"]
+
+
+def test_the_lighter_of_two_equal_trades_is_proposed(tmp_path):
+    """Two moves recover the same half hour and each gives the day its long block: the half-hour check-in is asked of
+    its two guests before a four-hour session is moved for its one."""
+    events = [event(MON, "10:00", "10:30", "Check-in", [ME, "a@example.com", "b@example.com"]),
+              event(MON, "12:00", "13:00", "Lunch", calendar="home"),
+              event(MON, "13:00", "17:00", "Strategy session", [ME, "x@example.com"])]
+    code, got = plan(tmp_path, events)
+    monday = day(got, MON)
+    assert monday["shortfall_minutes"] == 30, monday
+    assert [(t["title"], t["to"]["start"][:10], *spans([t["to"]])[0]) for t in monday["trades"]] == [("Check-in", TUE, "12:00", "12:30")]
+
+
+def test_an_occurrence_is_never_moved_into_a_week_where_its_series_meets_again(tmp_path):
+    """A daily standup's occurrence moved to another day of its week sits beside that day's own: two standups on one
+    morning. Its fix is a change to the series, which the CAUSE line names."""
+    code, got = plan(tmp_path, RECURRING_WEEK)
+    moved = [t for d in got["days"] for t in d["trades"] if t["title"] == "Standup" and t["kind"] == "move"]
+    assert all(t["to"]["start"][:10] == t["from"]["start"][:10] for t in moved), moved
+    assert [c["title"] for c in got["causes"]] == ["Standup"]
+
+
+def test_the_text_report_counts_in_words_and_says_why_a_block_counts_less(tmp_path):
+    code, said = plan(tmp_path, KEPT, text=True)
+    assert said.splitlines()[-1] == ("in all: 2 of 3 workdays met, 1 short by 90 min (after the trades 60); 4 blocks to place, "
+                                     "1 trade for approval"), said
+    code, said = plan(tmp_path, LATE, text=True)
+    assert '  PLACED  18:00-20:00 "Focus block", counts 0 of its 120 min; 120 min outside working hours' in said.splitlines(), said
+    assert '  PLACED  16:00-18:00 "Focus block", counts 60 of its 120 min; 60 min outside working hours' in said.splitlines()
+    booked = blocks_of(plan(tmp_path, ORDINARY)[1]) + [event(THU, "10:00", "11:00", "Escalation", [ME, "f@example.com"])]
+    code, said = plan(tmp_path, ORDINARY + booked, text=True)
+    assert '  PLACED  09:00-12:00 "Focus block", counts 120 of its 180 min; under "Escalation"' in said.splitlines(), said
+
+
 def test_the_text_report_leads_with_the_plan_and_a_recurring_shortfall(tmp_path):
     code, said = plan(tmp_path, HEAVY, text=True)
     lines = said.splitlines()
