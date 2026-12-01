@@ -142,4 +142,4 @@ def test_the_text_report_names_an_unmatched_arrangement(tmp_path):
                            "--arranged", str(given)], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "OK      Thu 2026-12-03 19:00 Dinner for the visiting team (leave 18:15, home 22:45)" in done.stdout
-    assert "  CROSS-REFERENCE 2026-12-03T20:00 Dinner for the visiting team: matches no event in the read" in done.stdout
+    assert "  CROSS-REFERENCE 2026-12-03T20:00 Dinner for the visiting team: matches no event in the days judged" in done.stdout

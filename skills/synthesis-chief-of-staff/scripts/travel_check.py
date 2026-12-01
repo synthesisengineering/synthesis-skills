@@ -8,10 +8,10 @@ Given a saved calendar read and the principal's travel policy, this lists each i
 the days asked for with what it lacks: an exact address, its travel line, a travel block on each
 side, a line of a block, an arrival before the start, and the cases that are the principal's to
 decide (a return that leaves early or gets home late, a car on a personal trip). It plans no trip
-and reads no timetable: an agent does that from a live source. It reads two files and writes nothing.
+and reads no timetable: an agent does that from a live source. It reads the files it is given and writes nothing.
 
     travel_check.py --events read.json [--from YYYY-MM-DD] [--days 7] [--today YYYY-MM-DD]
-        [--config ~/.synthesis/chief-of-staff/preferences.json] [--json]
+        [--config ~/.synthesis/chief-of-staff/preferences.json] [--arranged FILE] [--json]
 
 `read.json` is the calendar read `slot_check.py` takes, each event with its `location` and
 `description` as well. A travel block is an event whose title starts with the policy's
@@ -20,6 +20,14 @@ and reads no timetable: an agent does that from a live source. It reads two file
 The commitment's own description says where its travel stands on a `Travel:` line: blocks, or
 `local, N min walk`, or `none, <why>`. Exit 0 when every in-person event is whole, 1 when one is
 flagged, 2 when it was not shown enough to judge (no policy, a read that does not cover the days).
+
+`--arranged` is the principal's private cross-reference of transport an outside host arranges and the
+principal confirmed riding (2026-12-01: a dinner and its group ride were both an organizer's, and the check could be
+passed only by editing a colleague's events): {"arranged": [{"event", "start", "way": "there" or "back", "host",
+"ride", "ride_start", "confirmed"}]}, the event and the host's ride named as the calendar shows them, the
+confirmation with the date it was given, and, for a way there, `arrive_buffer_minutes` with its `buffer_reason`
+where arriving that close to the start is accepted, or for a way back the principal's `decision`. The host's
+ride, as read, is then that way: the event needs no line of the principal's, and nothing of the host's is edited.
 """
 from __future__ import annotations
 
@@ -139,6 +147,37 @@ def days(entry: dict, a, b):
     return first, max(first, last - timedelta(days=1))
 
 
+def norm(title) -> str:
+    return " ".join(str(title).lower().split())
+
+
+def arranged(path: Path, zone) -> list:
+    """The arrangements of the principal's cross-reference, each held to its words; any that cannot be stops the check."""
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        stop(f"the cross-reference {path} cannot be read ({exc})")
+    entries = found.get("arranged") if isinstance(found, dict) else None
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        stop(f'the cross-reference {path} holds no list of arrangements: {{"arranged": [{{"event": ..., "start": ...}}]}}')
+    for e in entries:
+        what = f'the cross-reference\'s arrangement for "{e.get("event") or "an event"}"'
+        if not all(isinstance(e.get(k), str) and e[k].strip() for k in ("event", "start", "way", "host", "ride", "ride_start", "confirmed")):
+            stop(f"{what} lacks one of event, start, way, host, ride, ride_start and confirmed")
+        minutes, why = e.get("arrive_buffer_minutes"), str(e.get("buffer_reason") or "").strip()
+        if e["way"] not in ("there", "back") or not re.search(r"\d{4}-\d{2}-\d{2}", e["confirmed"]) or (
+                minutes is not None and not (type(minutes) is int and minutes >= 0 and why and e["way"] == "there")):
+            stop(f"{what} is a way there or back, confirmed with the date it was given, and an arrival exception is whole "
+                 "minutes with its reason, on a way there")
+        try:
+            e["key"], e["ride_key"] = ((norm(e[name]), slot.moment(e[at], zone)) for name, at in (("event", "start"), ("ride", "ride_start")))
+        except SystemExit:
+            e["key"] = None
+        if e["key"] is None or None in (e["key"][1], e["ride_key"][1]):
+            stop(f"{what} gives a start or a ride's start that is no date and time")
+    return entries
+
+
 def judge(args, config: dict, read: dict) -> dict:
     policy = slot.part(config, "travel_policy")
     if not policy:
@@ -155,7 +194,8 @@ def judge(args, config: dict, read: dict) -> dict:
         stop(f"the calendar read does not cover {first} through {last} (it covers {covered[0]} through {covered[1]}); "
              "read the calendar for those days first")
     title = str(policy.get("block_title") or "Travel").lower()
-    blocks, commitments, others, loose, untimed = [], [], [], [], []
+    cross = arranged(args.arranged, zone) if args.arranged else []
+    blocks, commitments, others, loose, untimed, rides = [], [], [], [], [], {}
     entries = read.get("events")
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         stop('the calendar read\'s "events" is not a list of entries, so it cannot be judged: save the read again')
@@ -166,6 +206,9 @@ def judge(args, config: dict, read: dict) -> dict:
         except SystemExit as exc:
             stop(f'the start or end of "{summary}": ' + str(exc.code).split(": ", 1)[-1])
         others += [(a, summary, id(entry))] if a else []  # every timed entry, a trip included: what a night runs into the next morning
+        if a and b and any(x["ride_key"] == (norm(summary), a) for x in cross):  # the host's ride: a way, never an event to reach
+            rides[(norm(summary), a)] = {"start": a, "end": b, "entry": id(entry)}
+            continue
         if is_block(summary, said, title):  # with clock times or without: a block all day is a block, a workshop all day is an event
             names = [" ".join(name.lower().split()).strip("\"'“”‘’ .:;,!") for name in said.get("for", "").splitlines()]
             blocks += [{"start": a, "end": b, "said": said, "names": names, "entry": id(entry)}] if a and b else []
@@ -198,16 +241,19 @@ def judge(args, config: dict, read: dict) -> dict:
                             "end": c["end"].isoformat() if c["end"] else c["days"][-1].isoformat(), "location": c["location"]}
         if not exact(c["location"]):
             lacks.append(f'no exact address: the location reads "{c["location"]}"')
+        hosted = {x["way"]: x for x in cross if x["key"] == (c["title"], c["start"])}  # what the principal's cross-reference says
         travel = c["said"].get("travel", "").split("\n")[0]
         stands, bare = form(travel), re.match(r"(?i)local\b", travel)  # bare: it says local and gives no minutes
-        if not travel:
+        if hosted:
+            pass  # the host's event carries no line of the principal's: the cross-reference stands for it
+        elif not travel:
             lacks.append("no travel line in the event: `Travel: blocks before and after`, or `Travel: local, N min walk`")
         elif not stands:
             lacks.append("the travel line says local and gives no minutes" if bare else
                          f'the travel line reads "{travel[:60]}": it begins `blocks`, `local, N min` or `none, <why>`')
         elif stands[2] and int(stands[2]) > local:
             lacks.append(f"{stands[2]} minutes is over the {local} the policy calls local: it needs travel blocks")
-        if bare or (stands and not stands[1]):  # local or none: no blocks to check
+        if not hosted and (bare or (stands and not stands[1])):  # local or none: no blocks to check
             events.append({**found, "lacks": lacks})
             continue
         if not c["start"]:
@@ -217,9 +263,19 @@ def judge(args, config: dict, read: dict) -> dict:
         mine = [b for b in blocks if any(served is c for served in b["serves"])]
         before = max((b for b in mine if b["start"] < c["start"]), key=lambda b: b["start"], default=None)
         after = min((b for b in mine if b["start"] >= c["start"]), key=lambda b: b["start"], default=None)
+        sides = {{"there": "before", "back": "after"}[way] for way in hosted}  # the sides a host's ride stands for
+        for way, x in hosted.items():  # the host's ride as the calendar shows it, its times the host's own
+            x["used"] = ride = rides.get(x["ride_key"]) and {**rides[x["ride_key"]], "said": {"decision": x.get("decision", "")}, "host": x}
+            lacks += [] if ride else [f'the host\'s ride "{x["ride"]}" at {slot.hm(x["ride_key"][1])}, which the cross-reference '
+                                      "names, is not in the read: read the calendar again, since the host may have moved it"]
+            before, after = (ride, after) if way == "there" else (before, ride)
         # A side that lies outside the read is not judged from it: the way to an event already under way when the
         # read begins, the way back from one that outlasts it.
         for side, block in [("before", before)] * (c["days"][0] >= covered[0]) + [("after", after)] * (c["days"][1] <= covered[1]):
+            if not block and side in sides:
+                continue  # a host's way whose ride is not in the read: said once, above
+            if block and block.get("host"):
+                continue  # the host's ride: no fare, ticket or route of the principal's to write
             if not block:
                 beside = next((b for b in blocks if b not in mine and apart(b, c) <= NEAR and (b["start"] < c["start"]) == (side == "before")), None)
                 whose = beside and ("; ".join(beside["said"].get("for", "").splitlines()) or beside["serves"][0]["summary"])
@@ -239,34 +295,44 @@ def judge(args, config: dict, read: dict) -> dict:
                     and not block["said"].get("decision")):
                 lacks.append(f"a car on a personal trip (the block {side}): {ASK}")
         if before:
-            gap = int((c["start"] - before["end"]).total_seconds() // 60)
+            gap, host = int((c["start"] - before["end"]).total_seconds() // 60), before.get("host") or {}
+            what, need = ("the host's ride", host.get("arrive_buffer_minutes", early)) if host else ("the block before", early)
             if gap < 0:
-                lacks.append(f"the block before arrives {slot.hm(before['end'])}, after the {slot.hm(c['start'])} start")
-            elif gap < early:
-                lacks.append(f"the block before arrives {slot.hm(before['end'])}, {gap} minutes before the start; the policy asks for {early}")
-            found.update(leave=slot.hm(before["start"]), paid_by=before["said"].get("paid by", ""))
+                lacks.append(f"{what} arrives {slot.hm(before['end'])}, after the {slot.hm(c['start'])} start")
+            elif gap < need:
+                lacks.append(f"{what} arrives {slot.hm(before['end'])}, {gap} minutes before the start; the policy asks for {early}"
+                             + ", and the cross-reference gives no exception" * bool(host))
+            found.update(leave=slot.hm(before["start"]), paid_by=f"arranged by {host['host']}" if host else before["said"].get("paid by", ""))
         if after:
-            decided = bool(after["said"].get("decision"))
+            decided, word = bool(after["said"].get("decision")), "the host's ride back" if after.get("host") else "the block after"
+            ask = "the principal's decision, written as the cross-reference's `decision`" if after.get("host") else ASK
             if after["start"] < c["end"] and not decided:
-                lacks.append(f"the block after leaves {slot.hm(after['start'])}, before the {slot.hm(c['end'])} end: {ASK}")
+                lacks.append(f"{word} leaves {slot.hm(after['start'])}, before the {slot.hm(c['end'])} end: {ask}")
             late = latest and (after["end"].date() > c["start"].date() or after["end"].time() > latest)
             if late and not decided:
-                lacks.append(f"home at {slot.hm(after['end'])}, after {latest:%H:%M}: {ASK}")
+                lacks.append(f"home at {slot.hm(after['end'])}, after {latest:%H:%M}: {ask}")
             apart_from = {b["entry"] for b in (before, after) if b}  # the outing's own way there and back is no commitment of the next morning
             short = slot.morning_after(after["end"], [(a, s) for a, s, entry in others if entry not in apart_from],
                                        policy.get("sleep_hours"), slot.hour(policy, "morning_starts"), c["start"])
             morning = slot.morning_day(after["end"], slot.hour(policy, "morning_starts"), c["start"])
             blank = next((u["summary"] for u in untimed if u is not c and u["days"][0] <= morning <= u["days"][1]), None)
             if short and not decided:
-                lacks.append(f"home at {slot.hm(after['end'])} and {slot.first_thing(short, policy['sleep_hours'])}: {ASK}")
+                lacks.append(f"home at {slot.hm(after['end'])} and {slot.first_thing(short, policy['sleep_hours'])}: {ask}")
             elif blank and policy.get("sleep_hours") and not decided:  # a commitment that holds that day and gives no hour
                 lacks.append(f'home at {slot.hm(after["end"])} and "{blank}" the next morning is all day, with no hour this can read, '
-                             f"so the night cannot be judged: give it its times, or {ASK}")
+                             f"so the night cannot be judged: give it its times, or {ask}")
             found.update(home=slot.hm(after["end"]))
+        if hosted:  # each way the host arranges, with its real times and the principal's confirmation, for the record
+            found["arranged"] = [{"way": way, "host": x["host"], "ride": x["ride"], "leave": slot.hm(x["used"]["start"]),
+                                  "arrive": slot.hm(x["used"]["end"]), "confirmed": x["confirmed"],
+                                  "buffer": {"minutes": x["arrive_buffer_minutes"], "reason": x["buffer_reason"].strip()}
+                                  if x.get("arrive_buffer_minutes") is not None else None, "cross_reference": str(args.arranged)}
+                                 for way, x in hosted.items() if x.get("used")]
         events.append({**found, "lacks": lacks})
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,
-            "verdict": "REFUSE" if flagged else "OK", "events": events}
+            "verdict": "REFUSE" if flagged else "OK", "events": events,
+            **({"unmatched": [{"event": x["event"], "start": x["start"], "way": x["way"]} for x in cross if "used" not in x]} if cross else {})}
 
 
 def main(argv=None) -> int:
@@ -276,6 +342,7 @@ def main(argv=None) -> int:
     parser.add_argument("--days", type=int, default=7, help="how many days to judge, the first included")
     parser.add_argument("--today", help="YYYY-MM-DD; defaults to today in the principal's zone")
     parser.add_argument("--config", type=Path, default=Path.home() / ".synthesis" / "chief-of-staff" / "preferences.json")
+    parser.add_argument("--arranged", type=Path, help="the principal's private cross-reference of transport a host arranges")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -300,6 +367,8 @@ def main(argv=None) -> int:
               + (f" (leave {e['leave']}, home {e['home']})" if e.get("leave") and e.get("home") and not e["lacks"] else ""))
         for item in e["lacks"]:
             print(f"          - {item}")
+    for x in result.get("unmatched", []):
+        print(f"  CROSS-REFERENCE {x['start']} {x['event']}: matches no event in the days judged; the host may have moved it")
     return 1 if flagged else 0
 
 

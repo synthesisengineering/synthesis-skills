@@ -3144,8 +3144,22 @@ ROOT = Path(__file__).resolve().parents[1]
 # 1); received 5 with its 2 blank lines (a slot's last advance, or a close's read through its cutoff); _judge 2 (covered
 # through the cutoff, and read in this run); status 2 (the run's cutoff 1; the surface's row on two lines 1); the command
 # line 5 (--cutoff 2; begin's line 1 more; the gate's line 2). mailboxes.py reads each account's receipt in its 2 lines.
+# Then the plugin 94 more, for a board request of 2026-12-01 (R14): a dinner and its group ride were both an outside
+# organizer's, and a seat's day-start could pass the travel gate only by editing a colleague's events or writing times
+# that were not theirs; the core is as it was. synthesis-chief-of-staff's travel_check.py 69: the docstring 8 (`--arranged`
+# and why); norm 4 and arranged 27, each with its 2 blank lines (the cross-reference read, each arrangement held to its
+# words: its seven fields, a way there or back, a confirmation with its date, an exception only in whole minutes with its
+# reason on a way there, its event's and its ride's starts read as times); judge 27 (the cross-reference read 1; the
+# host's rides kept apart from the commitments 3; each event's arrangements 1; no line asked of a host's event 2; the
+# sides a host's ride stands for, and the ride found or said missing once, 6; a host's ride asked for no fare or ticket,
+# and a missing one not said twice, 4; its arrival held to the principal's exception 2; the way back named as the host's
+# ride, with the cross-reference's decision, 1; the arranged ways with their real times 6; the arrangements that match
+# no event 1); main 3 (--arranged 1; each unmatched one said 2). synthesis-daily-rituals' ritual_state.py 25: CLOCK 1;
+# _way 11 with its 2 blank lines; travel 11 (its docstring 2 more; each arranged way held to the check's own shape 1;
+# the ways said and the facts kept 8); cmd_record 2 (the deadlines read first, as before, and the travel facts beside
+# the line).
 CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54706
+PLUGIN_BUDGET = 54800
 
 
 def _lines(files):

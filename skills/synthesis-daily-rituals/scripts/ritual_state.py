@@ -177,13 +177,27 @@ def _day(moment) -> str:
 
 
 _is_day = rituals.is_day  # one day written YYYY-MM-DD, read where the prompt check's first day is read
+CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
 
 
-def travel(workspace: str, day: str, given) -> str:
-    """The line `record` prints about travel, or a refusal: no result, one for other days, an event without its travel."""
+def _way(a) -> bool:
+    """Whether a way an outside host arranges reads as `travel_check.py --arranged` writes one: there or back, the host,
+    the ride, the principal's confirmation, its real times, and an arrival exception only with its reason (2026-12-01)."""
+    buffer = a.get("buffer") if isinstance(a, dict) else 0
+    return (isinstance(a, dict) and a.get("way") in ("there", "back") and all(isinstance(a.get(k), str) and a[k].strip()
+                                                                            for k in ("host", "ride", "confirmed"))
+            and all(isinstance(a.get(k), str) and CLOCK.fullmatch(a[k]) for k in ("leave", "arrive"))
+            and (buffer is None or isinstance(buffer, dict) and type(buffer.get("minutes")) is int and buffer["minutes"] >= 0
+                 and isinstance(buffer.get("reason"), str) and bool(buffer["reason"].strip())))
+
+
+def travel(workspace: str, day: str, given) -> tuple:
+    """The line `record` prints about travel and the facts the record keeps (the result it rests on, its days, the
+    in-person count and each way a host arranges, by its real times and with no name), or a refusal: no result, one for
+    other days, an event without its travel."""
     wanted = rituals.settings(rituals.config(), workspace).get("travel_check")
     if not wanted:
-        return ""
+        return "", None
     days = int(wanted.get("days", 7)) if isinstance(wanted, dict) else 7
     last = (date.fromisoformat(day) + timedelta(days=days - 1)).isoformat()
     again = "travel_check.py --json (in synthesis-chief-of-staff)"
@@ -198,7 +212,8 @@ def travel(workspace: str, day: str, given) -> str:
         sound = (isinstance(events, list) and all(isinstance(e["lacks"], list) for e in events) and
                  (found["in_person"], found["flagged"], found["verdict"]) == (len(events), len(bare), "REFUSE" if bare else "OK")
                  and all(first <= _day(e["end"]) and _day(e["start"]) <= through and _when(e["start"]) <= _when(e["end"])
-                         for e in events))  # each event within its days, and ending after it starts
+                         for e in events)  # each event within its days, and ending after it starts
+                 and all(isinstance(e.get("arranged") or [], list) and all(map(_way, e.get("arranged") or [])) for e in events))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         refuse(f"the travel result {given} cannot be read ({exc!r}); run {again} again")
     if not sound:  # a result edited by hand, or cut short
@@ -212,7 +227,15 @@ def travel(workspace: str, day: str, given) -> str:
                + "\n".join(f"  {str(e.get('start'))[:16]} {e.get('summary')}: " + "; ".join(map(str, e["lacks"])) for e in bare)
                + "\nWork each trip out from a live source and add its blocks, or put the event to the principal. Never "
                "write a time that no block gives.")
-    return f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each with its travel"
+    ways = [(e, a) for e in events for a in e.get("arranged") or []]
+    said = "".join(f"; {a['way']} on {e['start'][:10]}, {a['leave']} to {a['arrive']}" + (
+        f", {a['buffer']['minutes']} minutes before the start by the principal's exception" if a["buffer"] else "") for e, a in ways)
+    facts = {"result": str(Path(given).resolve()), "through": through, "in_person": len(events), **({"arranged": [
+        {"start": e["start"], "way": a["way"], "leave": a["leave"], "arrive": a["arrive"],
+         **({"buffer": a["buffer"]["minutes"]} if a["buffer"] else {})} for e, a in ways][:6]} if ways else {})}
+    return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each with its travel" + (
+        f"; {len(ways)} way{'s' * (len(ways) != 1)} arranged by {'its host' if len(ways) == 1 else 'their hosts'} and confirmed "
+        "by the principal" + said if ways else "")), facts
 
 
 def prompts(workspace: str, day: str, direction: str, outcome: str) -> str:
@@ -520,14 +543,16 @@ def cmd_record(args) -> int:
             made[plan_day] = decay_sweep.collect(decay_sweep.declared(rituals.config(), args.workspace) or [],
                                                  max(today(), plan_day), args.workspace, plan_day)
         return made[plan_day]
-    critical = (critical_deadlines(args.workspace, args.outcome, sweep) + travel(args.workspace, args.date, args.travel)
-                + choices(args.workspace, args.date, args.direction, args.pointer) + commitments(args.workspace, args.date, args.outcome, sweep)
+    deadlines = critical_deadlines(args.workspace, args.outcome, sweep)
+    trip, facts = travel(args.workspace, args.date, args.travel)  # the facts are kept in the record, partial or clean
+    critical = (deadlines + trip + choices(args.workspace, args.date, args.direction, args.pointer)
+                + commitments(args.workspace, args.date, args.outcome, sweep)
                 + prompts(args.workspace, args.date, args.direction, args.outcome))
     record = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "date": args.date,
               "direction": args.direction, "workspace": args.workspace, "mode": args.mode,
               "outcome": args.outcome}
     record.update({k: v for k, v in (("session", args.session), ("pointer", args.pointer),
-                                     ("note", args.note)) if v})
+                                     ("note", args.note), ("travel", facts)) if v})
     counts = {}
     for pair in args.count or []:
         key, sep, value = pair.partition("=")
