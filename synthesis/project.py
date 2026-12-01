@@ -2,7 +2,9 @@
 
 Resume reads local files and local git only; it never fetches. Handoff commits
 only the paths this session changed inside its own claims, runs every hook,
-pushes only as a fast-forward, and reads its result back from git.
+publishes only this session's own commits (from a clean checkout of the upstream
+when the branch holds anyone else's or fell behind: integrate.py), pushes only
+as a fast-forward, and reads its result back from git.
 """
 
 from __future__ import annotations
@@ -159,7 +161,8 @@ def record_freshness(project_dir: Path) -> tuple[bool, str]:
     upstream = _out(project_dir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     if not upstream:
         return True, "no fetched upstream; freshness not comparable"
-    behind = _git(project_dir, "rev-list", "--count", f"HEAD..{upstream}", "--", ".")
+    # by content: a commit here whose copy a handoff published from a clean checkout (R15) is no commit behind or ahead
+    behind = _git(project_dir, "rev-list", "--count", "--cherry-pick", "--left-only", f"{upstream}...HEAD", "--", ".")
     if behind.returncode != 0:
         return False, behind.stderr.strip() or "freshness comparison failed"
     count = int(behind.stdout.strip() or "0")
@@ -233,18 +236,20 @@ def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, st
         return [] if detail.startswith("record current") else [
             "No fetched upstream to compare with, so other machines' changes are unknown here; resuming from local files."]
     upstream = _out(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
-    behind = _out(repo, "log", "--format=%h %ad %s", "--date=short", f"HEAD..{upstream}", "--", rel).splitlines()
+    behind = _out(repo, "log", "--format=%h %ad %s", "--date=short", "--cherry-pick", "--left-only", f"{upstream}...HEAD",
+                  "--", rel).splitlines()
     if not upstream or not behind:
         return [detail]
     notes = [f"This checkout is {len(behind)} commit(s) behind its fetched {upstream} for these records "
              "(as of the last fetch):"] + [f"  {line}" for line in behind[:10]]
-    ahead = _out(repo, "rev-list", "--count", f"{upstream}..HEAD", "--", rel)
+    ahead = _out(repo, "rev-list", "--count", "--cherry-pick", "--right-only", f"{upstream}...HEAD", "--", rel)
     if ahead not in ("", "0"):
         notes.append(f"CONFLICT: this checkout also has {ahead} unpushed commit(s) to these records; reconcile by hand.")
     elif dirty:
         notes.append("Uncommitted changes here; do not pull over them: " + ", ".join(p for _, p in dirty[:10]))
     else:
-        notes.append(f"Fast-forward before working: git -C {repo} pull --ff-only")
+        notes.append(f"Land it before working: synthesis worktree land {repo} (it moves the checkout only where no "
+                     "uncommitted work lies, and names what waits)")
     return notes
 
 
@@ -325,68 +330,38 @@ def _recent_conversation(pid: str, session_id: str) -> list[str]:
         f"  [{r.get('harness')} {sessions.short(str(r.get('session')), known)}] {sessions.render(r, 400)}" for r in turns]
 
 
-def _handoff_repo(repo: Path, specs: list[str], message: str, claims: list[str]) -> tuple[bool, list[str]]:
-    lock = _out(repo, "rev-parse", "--git-path", "index.lock")
-    if lock and (repo / lock if not os.path.isabs(lock) else Path(lock)).exists():
-        return False, [f"{repo}: index.lock exists (another git command is running, or one crashed). "
-                       "Left alone and nothing committed; run handoff again once it is gone."]
+def _handoff_repo(repo: Path, files: list[str], message: str, session) -> tuple[bool, list[str]]:
+    """One repository: the session's changed files in it committed (a checkpoint, every hook running), its own commits
+    published (from a clean checkout of the upstream when the branch holds anyone else's or has fallen behind: R15),
+    then the checkout landed on the upstream where nothing of anyone's would be touched; what waits is said."""
+    from synthesis import integrate
+    why = integrate.stopped(repo)
+    if why:
+        return False, [why]
+    done = ""
+    if files:
+        sha, why = integrate.checkpoint(repo, files, message, session.session)
+        if why:
+            return False, [why]
+        done = f"{repo}: committed {len(files)} file(s) at {sha[:12]}"
     branch = _out(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
-    if not branch:
-        return False, [f"{repo}: detached HEAD, so nothing was committed; check out a branch first."]
-    lines, changed = [], [c for c in _changed(repo, specs) if any(board.overlaps(cl, str(repo / c[1])) for cl in claims)]
-    if changed:
-        before = _out(repo, "log", "-1", "--format=%H")
-        files = [p for _, p in changed]
-        untracked = [p for code, p in changed if code == "??"]
-        if untracked:
-            _git(repo, "add", "--intent-to-add", "--", *untracked, env=LITERAL)
-        result = _git(repo, "commit", "--only", "-m", message, "--", *files, env=LITERAL)  # hooks always run
-        after, left = _out(repo, "log", "-1", "--format=%H"), _changed(repo, files)
-        if after == before or left:
-            if untracked and after == before:
-                _git(repo, "reset", "--quiet", "--", *untracked, env=LITERAL)
-            said = (result.stderr or result.stdout).strip().splitlines()
-            return False, [f"{repo}: NOT committed (git log still shows {before[:12] or 'no commit'}; "
-                           f"{len(left)} of {len(files)} file(s) still changed). Git said: {' / '.join(said[-3:])}"]
-        lines.append(f"{repo}: committed {len(files)} file(s) at {after[:12]}")
     remote, merge = _out(repo, "config", f"branch.{branch}.remote"), _out(repo, "config", f"branch.{branch}.merge")
     if not remote or remote == "." or not merge.startswith("refs/heads/"):
-        return False, lines + [f"{repo}: branch {branch} has no upstream, so nothing was pushed and no other machine can see it."]
+        return False, [done] * bool(done) + [f"{repo}: branch {branch} has no upstream, so nothing was pushed and no other machine can see it."]
     target = merge[len("refs/heads/"):]
-    fetched = _git(repo, "fetch", "--quiet", remote)
-    if fetched.returncode != 0:
-        return False, lines + [f"{repo}: fetch from {remote} failed ({fetched.stderr.strip()[:200]}); commits are safe locally, nothing pushed."]
-    tracking = f"refs/remotes/{remote}/{target}"
-    exists = bool(_out(repo, "rev-parse", "--verify", "--quiet", tracking))
-    counts = _out(repo, "rev-list", "--left-right", "--count", f"HEAD...{tracking}").split() if exists else ["1", "0"]
-    ahead, behind = (int(counts[0]), int(counts[1])) if len(counts) == 2 else (-1, -1)
-    if ahead < 0:
-        return False, lines + [f"{repo}: cannot compare {branch} with {remote}/{target}; nothing pushed."]
-    if ahead and behind:
-        return False, lines + [f"{repo}: {branch} and {remote}/{target} diverged ({ahead} local, {behind} remote commit(s)). "
-                               "Commits are safe locally; integrate by hand (no rebase or force here), then run handoff again."]
-    if ahead:
-        pushed = _git(repo, "push", "--quiet", remote, f"HEAD:refs/heads/{target}")  # a fast-forward or nothing
-        _git(repo, "fetch", "--quiet", remote)
-        left = _out(repo, "rev-list", "--count", f"{tracking}..HEAD")
-        if pushed.returncode != 0 or left != "0":
-            return False, lines + [f"{repo}: push to {remote}/{target} did not land ({(pushed.stderr or '').strip()[:200]}); "
-                                   f"git rev-list shows {left or 'unknown'} commit(s) not on {remote}."]
-        if lines:
-            lines[-1] += f" and pushed to {remote}/{target}"
-        else:
-            lines.append(f"{repo}: pushed {ahead} earlier commit(s) to {remote}/{target}")
-    elif not changed:
-        lines.append(f"{repo}: nothing changed in this session's claims; already on {remote}/{target}")
-    if behind:
-        lines.append(f"{repo}: this checkout is {behind} commit(s) behind {remote}/{target}; pull --ff-only before working here again")
-    # The receipt reads every file in the claims again, staged or not, never only the ones committed above
-    # (2026-10-22: READY was printed over nine staged files in two claimed folders).
-    left = [p for _, p in _changed(repo, specs) if any(board.overlaps(cl, str(repo / p)) for cl in claims)]
-    if left:
-        return False, lines + [f"{repo}: {len(left)} file(s) in this session's claims still differ from {branch}'s "
-                               "last commit: " + ", ".join(left[:10])]
-    return True, lines
+    ok, count, alone, why = integrate.publish(repo, branch, remote, target, session.session, session.claims)
+    if not ok:
+        return False, [done] * bool(done) + [why]
+    if not count:
+        line = done or f"{repo}: nothing changed in this session's claims; nothing of its waits for {remote}/{target}"
+    elif alone:
+        line = (f"{done} and pushed to {remote}/{target}" + f" with {count - 1} earlier commit(s)" * (count > 1) if done
+                else f"{repo}: pushed {count} earlier commit(s) to {remote}/{target}")
+    else:
+        line = (f"{done} and" if done else f"{repo}:") + (f" published {count} commit(s) of this session from a clean checkout "
+                                                          f"of {remote}/{target}, on top of what others pushed")
+    said = integrate.land(repo, f"refs/remotes/{remote}/{target}", f"{remote}/{target}", f"the checkout {repo}", session.session)[1]
+    return True, [line] + [said] * (not said.startswith("The checkout"))  # "already at" needs no line
 
 
 def _carry_out(session) -> tuple:
@@ -453,13 +428,15 @@ def carried_note(pid: str, project_dir: Path) -> list[str]:
 
 
 def handoff(session_id: str, message: str = "Update project records") -> list[str]:
-    """Commit and push the changes inside this session's claims (R1.4). Claims are the attribution:
-    a file outside them is never committed, whoever changed it. The last line says READY or NOT READY."""
+    """Commit and push the changes inside this session's claims (R1.4). Claims are the attribution: a file outside
+    them is never committed, whoever changed it, and no other session's commit is published (R15). The last line says
+    READY or NOT READY."""
     session = board.load(session_id) if session_id else None
     if session is None or not session.claims:
         return ["NOT READY: this session holds no claims, so no change is attributable to it. "
                 "Claim the records you changed (synthesis claim <paths>), then run handoff again."]
-    by_repo: dict[Path, list[str]] = {}
+    from synthesis import checkout
+    repos: set = set()
     (report, written), ok = _carry_out(session), True
     for claim in session.claims:
         pattern = claim[:-3] if claim.endswith("/**") else claim  # git is asked about the folder above any glob
@@ -467,15 +444,29 @@ def handoff(session_id: str, message: str = "Update project records") -> list[st
         probe = base if os.path.isdir(base) else os.path.dirname(base)
         top = _out(Path(probe), "rev-parse", "--show-toplevel") if os.path.isdir(probe) else ""
         if top:
-            by_repo.setdefault(Path(os.path.realpath(top)), []).append(os.path.relpath(base, os.path.realpath(top)))
+            repos.add(os.path.realpath(top))
         else:
             report.append(f"{claim}: not inside a git checkout (or no longer exists); skipped")
-    for repo, specs in sorted(by_repo.items()):
+    try:  # each repository's changed files under the claims, a repository inside a claimed folder among them
+        changed = {os.path.realpath(r): files for r, files in checkout.dirty_by_repo(session.claims).items()}
+    except checkout.Unreadable as exc:
+        return report + [f"{exc}, so this session's changes cannot be told and nothing was committed",
+                         "NOT READY: the problems above stop another machine from resuming these records; nothing was forced."]
+    for repo in sorted(repos | set(changed)):
         try:
-            done, lines = _handoff_repo(repo, specs, message, session.claims)
+            done, lines = _handoff_repo(Path(repo), changed.get(repo, []), message, session)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             done, lines = False, [f"{repo}: {exc}"]
         ok, report = ok and done, report + lines
+    # The receipt reads every file in the claims again, staged or not, never only the ones committed above
+    # (2026-10-22: READY was printed over nine staged files in two claimed folders).
+    try:
+        left = checkout.dirty_by_repo(session.claims)
+    except checkout.Unreadable as exc:
+        left = {str(exc): ["(unreadable)"]}
+    for repo, files in sorted(left.items()):
+        ok, report = False, report + [f"{repo}: {len(files)} file(s) in this session's claims still differ from its last "
+                                      "commit: " + ", ".join(files[:10])]
     _mark_carried_out(written)
     from synthesis import sessions  # the conversations leave the Mac with the records (R10.2)
     try:
