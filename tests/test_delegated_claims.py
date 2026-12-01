@@ -179,3 +179,13 @@ def test_an_archived_rollout_names_the_session_too(threads):
     archived.parent.mkdir(parents=True, exist_ok=True)
     os.replace(threads[A], archived)
     assert paths.codex_root(A) == ROOT
+
+
+@pytest.mark.parametrize("first", ["not json", "[1, 2]", '{"payload": [1, 2]}', '{"payload": "thread"}',
+                                   '{"payload": {"id": "%s", "session_id": "../.."}}' % A])
+def test_a_rollout_whose_first_line_names_no_session_gives_none(first):
+    """What a thread's first line holds is read, never trusted to be well formed."""
+    path = paths.codex_home() / "sessions" / "2026" / "11" / "29" / f"rollout-2026-11-29T13-20-09-{A}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(first + "\n", encoding="utf-8")
+    assert paths.codex_root(A) == ""

@@ -3153,8 +3153,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # handed on in its lines); showing's record line names its turn in place of its client, in its lines. synthesis/hook.py
 # 1: the note for a code in a card's answer that did not take names the turn rule; the payload's turn read and handed
 # on in their lines.
-CORE_BUDGET = 26878
-PLUGIN_BUDGET = 54760
+# Then each 32 more, for R5 and R11 (2026-11-25 and 29: a thread a Codex agent spawned claimed its file under its own
+# id, CODEX_THREAD_ID, while Codex hands hooks the session's, the id of the thread that began it, so the write check
+# and the commit check refused the thread's own claimed paths): a session's seats own their claims as one.
+# synthesis/paths.py 22: codex_root 20 (its line, docstring 5, its two imports 2, no thread's id 2, the two folders 1,
+# each rollout of the thread 1, its first line read in a try 5, the session it names 2, none found 1) with its 2 blank
+# lines. synthesis/board.py 8: Session.root 1; mine 5 (its line, docstring 3, the answer 1) with its 2 blank lines;
+# holders's and _claim's checks ask it, in their lines. synthesis/cli.py 1: who names a seat's session; the claim
+# records it in its lines. synthesis/guards.py 1: check_claimed's docstring. commit_check.claims, worktree's create
+# and retire and checkout.index_set read the committing or claiming thread's session in their lines.
+CORE_BUDGET = 26910
+PLUGIN_BUDGET = 54792
 
 
 def _lines(files):

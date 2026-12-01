@@ -28,8 +28,8 @@ def cmd_claim(args) -> int:
     from synthesis import checkout
     sid = _session(args)
     try:
-        session = board.claim(sid, args.paths, take_stale=args.take,
-                              project=args.project, goal=args.goal, harness=paths.harness())
+        session = board.claim(sid, args.paths, take_stale=args.take, project=args.project, goal=args.goal,
+                              harness=paths.harness(), root=paths.codex_root(sid))
     except board.ClaimConflict as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
@@ -125,7 +125,8 @@ def cmd_who(args) -> int:
             continue
         age = int((now - s.seen) / 60)
         print(f"{s.short or '-':<7} {s.session}  {s.harness:<11} {s.project or '-':<34} {age:>4} min ago{'  STALE' if s.stale else ''}"
-              + (f"  waiting until {time.strftime('%H:%M', time.localtime(until))}" if until else ""))
+              + (f"  waiting until {time.strftime('%H:%M', time.localtime(until))}" if until else "")
+              + (f"  in session {s.root}" if s.root else ""))
         for c in s.claims:
             print(f"    {c}")
     return 0

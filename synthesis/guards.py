@@ -4260,7 +4260,8 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
 
 def check_claimed(targets: list[str], cwd: str, session: dict | None) -> str | None:
     """A write into a path another live session has claimed is refused when it is written, not first at commit
-    (2026-10-20: a claimed file was emptied, and claims were checked only at commit)."""
+    (2026-10-20: a claimed file was emptied, and claims were checked only at commit). The session the harness names owns
+    with every seat recorded as working in it, a Codex thread its agent spawned (R5, R11)."""
     from synthesis import board
     me = paths.session_id(session)
     for target in targets:

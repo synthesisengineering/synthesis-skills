@@ -328,7 +328,7 @@ def index_set(project: str, field: str, value: str, session: str = "") -> str:
                   and f"- id: {project}\n" in (r / "projects" / "index.yaml").read_text(encoding="utf-8")), None)
     if index is None:
         raise ValueError(f"no index in the knowledge roots lists {project!r}")
-    held = board.holders(str(index), exclude=session)
+    held = board.holders(str(index), exclude=session, root=paths.codex_root(session))
     if held:
         raise ValueError(f"{index} is claimed by {held[0].session} (project {held[0].project or '-'}); ask them first")
     repo = repo_of(str(index))
