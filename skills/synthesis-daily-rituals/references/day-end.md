@@ -1,6 +1,9 @@
 # Day-End Checklist
 
 Read at day-end. `<rituals>` is the runtime's copy of this skill, `$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals`; `<W>` is the workspace name.
+`<cos>` is the runtime's copy of synthesis-chief-of-staff, `$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff`.
+`<meeting-prep>` is the runtime's copy of synthesis-meeting-prep, `$HOME/.synthesis/v5/current/skills/synthesis-meeting-prep`.
+`<store>` is the workspace's readiness folder ([day-start.md](day-start.md), its header).
 **Distributed mode (v2.23.0):** each worker runs its workspace's close steps and files a
 `day-end` artifact; the desk folds artifacts, runs the guardian review and the publication
 boundary, and writes the one close-out with its coverage line
@@ -68,6 +71,15 @@ Runs first inside Step 4, in **every mode including Quick Close** — the next-d
 - [ ] Conflicts and overcommitment produce **named candidates to move with drafted reschedule notes** — into the plan's drafts region, where this step's parent pass picks them up. A warning without candidates is not done.
 - [ ] Anything only the principal can decide → one line each in the plan's decisions region. Tomorrow's calendar picture → the plan's calendar section.
 - [ ] **Travel for in-person events** — when the workspace checks travel: run the travel check again on a fresh calendar read for the workday being closed and the six days after (events arrive during the day), work out each flagged event or put it to the principal, read the live source again for tomorrow's travel blocks, and keep the result for Step 7's `--travel` ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)).
+- [ ] **The forward inventory and its lead times (R13)**, in every mode including Quick Close: on a fresh read of every
+  owned calendar from today through the horizon the last lead-times plan named, run
+  `python3 -s <cos>/scripts/occurrences.py reconcile --store <store> --read <the read> --trigger day-close`,
+  `python3 -s <meeting-prep>/scripts/readiness.py discover --store <store>`,
+  `python3 -s <meeting-prep>/scripts/readiness.py status --record --store <store>` and
+  `python3 -s <rituals>/scripts/lead_times.py plan --store <store> --workspace <W> --trigger day-close`. A step due
+  tomorrow (`DUE`), a `LATE` one and a `NUDGE` group lead tomorrow's plan, each with its date and decay id; a `MOVED`
+  step re-dates its item rather than adding one; a decline or cancellation recorded tonight supersedes the work it
+  generated, and a deliverable promised for it goes to the principal as a decision ([day-start.md](day-start.md), Step 4).
 - [ ] **Lead-time prep packs (v2.26.0):** when `.agents/meeting-preps.yaml` exists, generate or refresh the prep pack for every flagged meeting whose lead window includes tomorrow — built from the declared `sources` (prior transcript, mandate sources, project contexts), per the v2.26.0 rules and the `.agents/meeting-preps.yaml` schema in [version-history-2.3-to-2.26.md](version-history-2.3-to-2.26.md); the pack states its own basis (which declared sources were read, and the newest source's date). This runs in every mode including Quick Close, because it rides the tomorrow-review that already does. On the meeting's day, the day-start refreshes this pack in place rather than writing another, and briefs every other meeting the principal plans to attend ([day-start.md](day-start.md), Step 1a).
 
 ### 4b. Deadlines, sends and lapses

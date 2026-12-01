@@ -3,6 +3,9 @@
 Read when the weekly review is owed (the session-start ritual line or
 `ritual_state.py query weekly-review --workspace <W>` says so), and when running a quarterly,
 six-month or annual review. `<rituals>` is the runtime's copy of this skill, `$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals`.
+`<cos>` is the runtime's copy of synthesis-chief-of-staff, `$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff`.
+`<meeting-prep>` is the runtime's copy of synthesis-meeting-prep, `$HOME/.synthesis/v5/current/skills/synthesis-meeting-prep`.
+`<store>` is the workspace's readiness folder ([day-start.md](day-start.md), its header).
 
 Contents: When the weekly review is owed · Scope · Sources to scan · Classify each item · Output
 requirements · Slipped through: the lapse register · Quarterly, six-month and annual reviews ·
@@ -27,6 +30,17 @@ A `synthesis-catchup-ledger` sweep on/after that Friday counts as the week's rev
 
 - [ ] **Calendar Guardian — week and month horizons (v2.20.0).** Part of the owed-weekly review, so a skipped Friday still gets caught by the same gating:
   - **Week ahead:** sweep all configured calendars for collisions, overcommitted days (config thresholds), unanswered RSVPs, and prep-less meetings — while there is still time to move things. Flag every lead-time meeting (`.agents/meeting-preps.yaml`) in the coming week so research that needs more than a day starts early (v2.26.0). Candidates-to-move come with drafted notes, same contract as the nightly review.
+  - **Lead times across the coming weeks (R13):** read every owned calendar through the horizon the last lead-times plan
+    named (six weeks, and further for the longest known dependency), then run
+    `python3 -s <cos>/scripts/occurrences.py reconcile --store <store> --read <the read> --trigger weekly-review`,
+    `python3 -s <meeting-prep>/scripts/readiness.py discover --store <store>`,
+    `python3 -s <meeting-prep>/scripts/readiness.py status --record --store <store>` and
+    `python3 -s <rituals>/scripts/lead_times.py plan --store <store> --workspace <W> --trigger weekly-review`. The
+    review surfaces the first action, its owner and a dated handoff (`FIRST`), each step that must start before the next
+    review, each live blocker grouped by its owner (`NUDGE`) and each `GAP`: a meeting three weeks out whose pack two
+    reviewers must see two working days ahead is on the list the week its draft must begin, not the week it is due.
+    Each step goes into the plan with its date and decay id; record what the meeting needs (`readiness.py promise` and
+    `require`) the day it is known, so the next plan dates it.
   - **Month ahead:** scan for anything needing lead time — travel, conferences, deadlines, visits. Any commitment that should start an absence-coordination notification clock (its `notify_on_commit` cohort, or a lead-time deadline inside the coming month) gets flagged NOW; this scan is what makes "people hear as soon as it is known" true in practice rather than in intention.
 - [ ] **The pull-request queue for this workspace's own repos (v2.35.0).** Run `python3 -s <rituals>/scripts/pr_queue_scan.py --workspace <W>`. It reads the workspace's `.agents/repos.yaml` — the same declaration the source-code sync uses — and reports, oldest first: review requests naming the principal, their own open PRs, and PRs in the declared repos that nobody else was asked to review (where dependency bots land). **Scope follows the manifest, so each workspace's review sees only its own repos** and no second list has to be maintained. The scan is deliberately NOT filtered by `ritual_sync`: that flag governs whether a working copy is fast-forwarded, which is a different question from whether a repo has a request waiting on a human — skill sources and context repos carry `ritual_sync: no` and still have PRs. It exits 0 always and names every repo it could not read, because **an unscanned queue must never read as an empty one**. Since v2.36.0 the scan dispatches by origin host: `bitbucket.org` repositories are scanned through the `pr_queue` helper the synthesis-bitbucket skill ships, and any other non-GitHub host stays NOT SCANNED with the host named as the reason. Origin: on 2026-08-28 the review reported one waiting-on item past seven days while a review request naming the principal sat 139 days old, unseen — the review had not missed it, it had not looked. The gap was written down that day and stayed open until 2026-09-05 because the day that found it never closed.
 - [ ] `daily-plans/YYYY-MM-DD.md` for the past 14 calendar days. In each plan, look for:

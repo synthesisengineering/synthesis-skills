@@ -136,6 +136,9 @@ def test_a_meeting_three_weeks_out_puts_its_first_action_owner_and_handoff_in_th
     handoff; rebooking moves the relevant deadlines without duplicating work."""
     desk = Desk(tmp_path)
     board_work(desk)
+    stale = desk.plan("weekly-review", "2026-12-04T15:50", code=2)  # planned on Tuesday's read alone
+    assert stale["gaps"] == ["pat@example.com: last read Tue 2026-12-01 08:00, before today: read it again before the plan is trusted"]
+    desk.reconcile(calendar_read(BOARD), "2026-12-04T15:55", trigger="weekly-review")  # the review reads the calendars first
     weekly = desk.plan("weekly-review", "2026-12-04T16:00", code=0)
     assert weekly["horizon"]["base_days"] == 42
     first = weekly["first"]
@@ -188,7 +191,8 @@ def test_each_latest_start_counts_back_through_reading_time_each_owners_zone_and
                "--now", "2026-12-01T08:03")
     desk.ready("require", *pack, *step("review-tokyo", "review", "Kenji Sato", "1", "review-london"), "--zone", "Asia/Tokyo",
                "--now", "2026-12-01T08:04")
-    plan = desk.plan("day-start", "2026-12-02T08:00")
+    desk.reconcile(calendar_read(review), "2026-12-02T07:30")
+    plan = desk.plan("day-start", "2026-12-02T08:00", code=0)
     assert steps(plan) == [("review-tokyo", "2026-12-06T19:00:00-05:00", "2026-12-07T04:00:00-05:00"),  # Monday 09:00 in Tokyo
                            ("review-london", "2026-12-07T04:00:00-05:00", "2026-12-08T09:00:00-05:00"),  # Monday 09:00 in London
                            ("delivery", "2026-12-08T09:00:00-05:00", "2026-12-08T09:00:00-05:00")]
@@ -220,12 +224,12 @@ def test_the_daily_scan_reaches_a_week_the_weekly_review_several_and_both_reach_
     assert short.returncode == 2 and "at least 7" in short.stderr and short.stdout == ""
 
     annual = event("ab-1", "Annual board meeting", "2027-01-27", "10:00", "12:00", me(), person("Avery Lee"))
-    desk.reconcile(calendar_read(annual, through="2027-02-28"), "2026-12-02T08:10")
+    invitation = {**calendar_read(annual), "window": {"from": "2027-01-27", "through": "2027-01-27"}}
+    desk.reconcile(invitation, "2026-12-02T08:10", trigger="invitation")  # names its own event: no calendar is read further
     pack = ("--key", "pat@example.com|ab-1", "--artifact", "pack")
     desk.ready("discover", "--now", "2026-12-02T08:11")
     desk.ready("promise", *pack, "--to", "the directors", "--read-days", "5", "--source", "the bylaws' notice rule", "--now", "2026-12-02T08:12")
     desk.ready("require", *pack, *step("legal", "legal", "Outside counsel", "15", "delivery"), "--now", "2026-12-02T08:13")
-    desk.reconcile(calendar_read(annual, through="2027-01-05"), "2026-12-02T08:20", trigger="day-start")
     daily = desk.plan("day-start", "2026-12-02T08:30", code=2)
     assert steps(daily) == [("legal", "2026-12-29T09:00:00-05:00", "2027-01-20T09:00:00-05:00"),
                             ("delivery", "2027-01-20T09:00:00-05:00", "2027-01-20T09:00:00-05:00")]
@@ -235,6 +239,9 @@ def test_the_daily_scan_reaches_a_week_the_weekly_review_several_and_both_reach_
     assert daily["gaps"] == ["pat@example.com: read through 2027-01-05; the horizon reaches 2027-01-08 (the longest known "
                              "chain, 30 days: Annual board meeting, pack): read it through 2027-01-08"]
     assert desk.plan("weekly-review", "2026-12-02T08:30")["horizon"]["through"] == "2027-02-12"
+    desk.reconcile(calendar_read(annual, through="2026-12-03"), "2026-12-02T14:00", trigger="sweep")  # a sweep's two days
+    assert desk.plan("day-start", "2026-12-02T14:05")["coverage"] == [  # never take back what the morning's read reached
+        {"account": "pat@example.com", "read": True, "through": "2027-01-05"}]
 
 
 # ---- live blockers, grouped by owner, and a nudge said once -----------------------------------------------------------
@@ -250,6 +257,7 @@ def test_live_blockers_are_grouped_by_owner_with_their_clock_and_a_nudge_is_neve
     desk.ready("require", *one, *step("approval-blake", "approval", "Blake Kim", "1", "delivery"), "--now", "2026-12-08T07:33")
     desk.ready("require", *two, *step("review-avery", "review", "Avery Lee", "1", "delivery"), "--now", "2026-12-08T07:34")
 
+    desk.reconcile(calendar_read(pricing, contract), "2026-12-09T07:30")
     plan = desk.plan("day-start", "2026-12-09T08:00", code=1)
     assert [(n["owner"], sorted((i["occurrence"], i["id"]) for i in n["items"])) for n in plan["nudges"]] == [
         ("Avery Lee", [("pat@example.com|cr-1", "review-avery"), ("pat@example.com|pd-1", "review-avery")]),
@@ -274,7 +282,8 @@ def test_live_blockers_are_grouped_by_owner_with_their_clock_and_a_nudge_is_neve
 
     later = {**contract, "start": at("2026-12-11", "15:00"), "end": at("2026-12-11", "16:00")}
     desk.reconcile(calendar_read(pricing, later), "2026-12-09T10:30", trigger="amendment")
-    plan = desk.plan("day-start", "2026-12-10T08:00")
+    desk.reconcile(calendar_read(pricing, later), "2026-12-10T07:30")
+    plan = desk.plan("day-start", "2026-12-10T08:00", code=1)
     assert [(n["owner"], [i["occurrence"] for i in n["items"]]) for n in plan["nudges"]] == [
         ("Avery Lee", ["pat@example.com|cr-1"]), ("Blake Kim", ["pat@example.com|pd-1"])]  # the moved one's date changed
 
@@ -314,6 +323,72 @@ def test_declines_and_cancellations_are_recorded_and_generate_no_work(tmp_path):
     assert [(d["occurrence"], d["artifact"]) for d in plan["decisions"]] == [("pat@example.com|vd-1", "demo-notes")]
     lines = desk.lines("work")
     assert desk.ready("discover", "--now", "2026-12-08T09:00")["superseded"] == [] and desk.lines("work") == lines
+
+
+def test_a_meeting_missing_from_a_narrow_read_keeps_its_work_and_a_decline_taken_back_restores_it(tmp_path):
+    """Absence from a read of its days proves no cancellation: a sweep reads two days, and a meeting moved past them
+    looks deleted. Its work waits until a wider read finds it; only a decline or a cancellation ends generated work."""
+    desk = Desk(tmp_path)
+    review = event("rv-9", "Partner review", "2026-12-08", "10:00", "11:00", me(), person("Dana Fox", domain="partner.example"))
+    desk.reconcile(calendar_read(review), "2026-12-07T07:30")
+    desk.ready("discover", "--now", "2026-12-07T07:31")
+    pack = ("--key", "pat@example.com|rv-9", "--artifact", "pack")
+    desk.ready("require", *pack, *step("review-avery", "review", "Avery Lee", "1", "delivery"), "--now", "2026-12-07T07:32")
+    lines = desk.lines("work")
+    swept = desk.reconcile({**calendar_read(), "window": {"from": "2026-12-07", "through": "2026-12-08"}}, "2026-12-07T14:00",
+                           trigger="sweep")
+    assert [(c["key"], c["change"]) for c in swept["changes"]] == [("pat@example.com|rv-9", "gone")]
+    found = desk.ready("discover", "--now", "2026-12-07T14:01")
+    assert found["superseded"] == [] and [m["occurrence"] for m in found["missing"]] == ["pat@example.com|rv-9"]
+    item = desk.ready("status", "--now", "2026-12-07T14:02")["items"][0]
+    assert item["state"] != "superseded" and any("look it up by its id" in gap for gap in item["gaps"])
+    plan = desk.plan("sweep", "2026-12-07T14:03")
+    assert plan["steps"] == [] and any("look it up by its id" in gap for gap in plan["gaps"])
+
+    later = {**review, "start": at("2026-12-15", "10:00"), "end": at("2026-12-15", "11:00")}
+    back = desk.reconcile(calendar_read(later), "2026-12-08T07:30")     # the day-start's wider read finds it a week on
+    assert [(c["key"], c["change"]) for c in back["changes"]] == [("pat@example.com|rv-9", "returned")]
+    assert desk.ready("discover", "--now", "2026-12-08T07:31")["discovered"] == [] and desk.lines("work") == lines
+    assert [s["id"] for s in desk.plan("day-start", "2026-12-08T07:32")["steps"]] == ["review-avery", "delivery"]
+
+    declined = {**later, "attendees": [me("declined"), person("Dana Fox", domain="partner.example")]}
+    desk.reconcile(calendar_read(declined), "2026-12-08T09:00")
+    assert [s["artifact"] for s in desk.ready("discover", "--now", "2026-12-08T09:01")["superseded"]] == ["pack"]
+    desk.reconcile(calendar_read(later), "2026-12-08T10:00")              # the principal accepts again
+    assert [r["artifact"] for r in desk.ready("discover", "--now", "2026-12-08T10:01")["restored"]] == ["pack"]
+    assert desk.ready("status", "--now", "2026-12-08T10:02")["items"][0]["state"] != "superseded"
+
+
+def test_one_meeting_on_two_calendars_is_prepared_once_and_its_live_copy_stands_for_it_when_the_first_goes(tmp_path):
+    """The first review's finding 8: a promise made through the second copy made a second pack, a title named the
+    meeting twice, and when the copy first seen went missing its work had no steps and its conflicts were lost."""
+    desk = Desk(tmp_path)
+    home_cal = {"id": "pat@example.org", "read": True, "timeZone": "America/New_York"}
+    sync = event("ps-1", "Partner sync", "2026-12-10", "10:00", "11:00", me(), person("Dana Fox", domain="partner.example"),
+                 iCalUID="ps@partner.example")
+    home = {**sync, "calendar": "pat@example.org", "attendees": [me(email="pat@example.org"), person("Dana Fox", domain="partner.example")]}
+    other = event("ot-1", "Budget review", "2026-12-10", "10:30", "11:30", me(), person("Riley Chen"))
+    desk.reconcile(calendar_read(home, calendars=[home_cal]), "2026-12-07T07:30")  # the home copy is seen first
+    desk.reconcile(calendar_read(sync, other, home, calendars=[WORK, home_cal]), "2026-12-07T07:40")
+    found = desk.ready("discover", "--now", "2026-12-07T07:41")["discovered"]
+    assert [d["occurrence"] for d in found] == ["pat@example.org|ps-1", "pat@example.com|ot-1"]
+    desk.ready("promise", "--key", "pat@example.com|ps-1", "--artifact", "pack", "--to", "Dana Fox", "--read-days", "1",
+               "--source", "Dana's ask, 2026-12-04", "--now", "2026-12-07T07:42")  # named through the other copy
+    items = [(i["occurrence"], i["artifact"]) for i in desk.ready("status", "--now", "2026-12-07T07:43")["items"]]
+    assert items == [("pat@example.com|ot-1", "pack"), ("pat@example.org|ps-1", "pack")]  # one pack for the partner sync
+
+    desk.reconcile(calendar_read(sync, other, calendars=[WORK, home_cal]), "2026-12-08T07:30")  # the home copy is gone
+    plan = desk.plan("day-start", "2026-12-08T08:00")
+    assert [(s["occurrence"], s["id"], s["start"]) for s in plan["steps"]] == [
+        ("pat@example.org|ps-1", "delivery", "2026-12-09T09:00:00-05:00"), ("pat@example.com|ot-1", "delivery", "2026-12-10T10:30:00-05:00")]
+    assert not any("look it up" in gap for gap in plan["gaps"])  # the live copy stands for the meeting
+    shown = desk.json(OCCURRENCES, "show", "--now", "2026-12-08T08:01", "--from", "2026-12-10", "--through", "2026-12-10")
+    live = next(o for o in shown["occurrences"] if o["key"] == "pat@example.com|ps-1")
+    assert (live["primary"], live["work_key"], live["conflicts"]) == ("pat@example.com|ps-1", "pat@example.org|ps-1",
+                                                                     ["pat@example.com|ot-1"])
+    request = desk.json(OCCURRENCES, "change", "--title", "Partner sync", "--day", "2026-12-10", "--start", "2026-12-11T10:00",
+                        "--end", "2026-12-11T11:00", "--now", "2026-12-08T08:02")
+    assert (request["key"], request["untouched"]) == ("pat@example.com|ps-1", [])
 
 
 # ---- the same fixture, as Claude Code and as Codex call it -----------------------------------------------------------
