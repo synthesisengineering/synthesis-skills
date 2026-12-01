@@ -71,9 +71,9 @@ def test_the_hosts_ride_the_principal_confirmed_is_the_way_there(tmp_path):
     assert report["in_person"] == 1                                       # the host's ride is a way there, not an event to reach
     trip = dinner(report)
     assert trip["lacks"] == [] and trip["leave"] == "18:15" and trip["home"] == "22:45"
-    assert trip["arranged"] == [{"way": "there", "host": "the organizer", "ride": "Group ride to dinner", "leave": "18:15",
-                                 "arrive": "19:00", "confirmed": THERE["confirmed"],
-                                 "buffer": {"minutes": 0, "reason": THERE["buffer_reason"]},
+    assert trip["arranged"] == [{"way": "there", "host": "the organizer", "ride": "Group ride to dinner",
+                                 "leave": f"{DAY}T18:15", "arrive": f"{DAY}T19:00", "confirmed": THERE["confirmed"],
+                                 "buffer": {"minutes": 0, "reason": THERE["buffer_reason"]}, "overnight": None,
                                  "cross_reference": str(tmp_path / "arranged.json")}]
 
 
@@ -127,6 +127,7 @@ def test_an_arrangement_that_matches_no_event_is_said_and_flags_nothing_by_itsel
     {"start": "tonight"},
     {"arrive_buffer_minutes": 0, "buffer_reason": ""},                    # an exception with no reason
     {"arrive_buffer_minutes": -5},
+    {"overnight": "the host's hotel"},                                   # a stay belongs to a way back
 ])
 def test_a_cross_reference_that_cannot_be_held_to_its_words_is_not_read(tmp_path, change):
     code, said = check(tmp_path, [DINNER, RIDE, HOME], {**THERE, **change})
@@ -143,3 +144,65 @@ def test_the_text_report_names_an_unmatched_arrangement(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert "OK      Thu 2026-12-03 19:00 Dinner for the visiting team (leave 18:15, home 22:45)" in done.stdout
     assert "  CROSS-REFERENCE 2026-12-03T20:00 Dinner for the visiting team: matches no event in the days judged" in done.stdout
+
+
+# --- the follow-up of 2026-12-01: overnight travel a host arranges -------------------------------------------------
+
+NEXT = "2026-12-04"
+STAY = {**{k: v for k, v in THERE.items() if k not in ("arrive_buffer_minutes", "buffer_reason")}, "way": "back",
+        "ride": "Group ride back", "ride_start": f"{NEXT}T10:00", "overnight": "the hotel the host booked near the venue"}
+RIDE_BACK = {"summary": "Group ride back", "start": f"{NEXT}T10:00", "end": f"{NEXT}T11:30", "location": "", "description": ""}
+
+
+def test_a_night_the_host_arranges_is_no_late_return_and_the_ride_home_the_next_day_is_the_way_back(tmp_path):
+    code, report = check(tmp_path, [DINNER, RIDE, RIDE_BACK], THERE, STAY)
+    assert code == 0, report
+    trip = dinner(report)
+    assert trip["home"] == "11:30"
+    back = next(a for a in trip["arranged"] if a["way"] == "back")
+    assert (back["leave"], back["arrive"], back["overnight"]) == (f"{NEXT}T10:00", f"{NEXT}T11:30", STAY["overnight"])
+    plain = {k: v for k, v in STAY.items() if k != "overnight"}               # the same ride, with no night said
+    code, report = check(tmp_path, [DINNER, RIDE, RIDE_BACK], THERE, plain)
+    assert code == 1 and any("home at 11:30, after 23:30" in item and "decision" in item for item in dinner(report)["lacks"])
+
+
+def test_a_night_said_for_a_ride_home_the_same_evening_is_not_believed(tmp_path):
+    same = dict(STAY, ride="Group ride back", ride_start=f"{DAY}T22:00")
+    evening = dict(RIDE_BACK, start=f"{DAY}T22:00", end=f"{DAY}T23:00")
+    code, report = check(tmp_path, [DINNER, RIDE, evening], THERE, same)
+    assert code == 1 and any("says the principal stays the night" in item for item in dinner(report)["lacks"])
+
+
+def test_a_ride_home_through_midnight_is_a_late_return_the_principal_decides(tmp_path):
+    late = {"summary": "Group ride back", "start": f"{DAY}T23:30", "end": f"{NEXT}T00:45", "location": "", "description": ""}
+    home = {**{k: v for k, v in STAY.items() if k != "overnight"}, "ride_start": f"{DAY}T23:30"}
+    code, report = check(tmp_path, [DINNER, RIDE, late], THERE, home)
+    assert code == 1 and any("home at 00:45, after 23:30" in item for item in dinner(report)["lacks"])
+    code, report = check(tmp_path, [DINNER, RIDE, late], THERE, dict(home, decision="\"the late van is fine\""))
+    assert code == 0, report
+    back = next(a for a in dinner(report)["arranged"] if a["way"] == "back")
+    assert (back["leave"], back["arrive"]) == (f"{DAY}T23:30", f"{NEXT}T00:45")
+
+
+def test_an_event_over_two_days_with_the_hosts_rides_both_ways(tmp_path):
+    offsite = dict(DINNER, summary="Two-day offsite", start=f"{DAY}T14:00", end=f"{NEXT}T16:00")
+    there = dict(RIDE, summary="Coach to the offsite", start=f"{DAY}T12:30", end=f"{DAY}T13:45")
+    back = dict(RIDE_BACK, summary="Coach home", start=f"{NEXT}T16:30", end=f"{NEXT}T18:00")
+    cross = [{**{k: v for k, v in THERE.items() if k not in ("arrive_buffer_minutes", "buffer_reason")}, "event": "Two-day offsite",
+              "start": f"{DAY}T14:00", "ride": "Coach to the offsite", "ride_start": f"{DAY}T12:30"},
+             {**{k: v for k, v in STAY.items() if k != "overnight"}, "event": "Two-day offsite", "start": f"{DAY}T14:00",
+              "ride": "Coach home", "ride_start": f"{NEXT}T16:30"}]
+    code, report = check(tmp_path, [offsite, there, back], *cross)
+    assert code == 0, report                                              # home at 18:00 on the day it ends is no late return
+    assert report["in_person"] == 1
+
+
+def test_the_principals_own_return_on_the_last_day_of_an_event_over_two_days_is_no_late_return(tmp_path):
+    offsite = dict(DINNER, summary="Two-day offsite", start=f"{DAY}T14:00", end=f"{NEXT}T16:00")
+    there = dict(RIDE, summary="Coach to the offsite", start=f"{DAY}T12:30", end=f"{DAY}T13:45")
+    home = dict(HOME, summary="Travel: home from the offsite", start=f"{NEXT}T16:30", end=f"{NEXT}T18:00",
+                description=HOME["description"].replace("For: Dinner for the visiting team", "For: Two-day offsite"))
+    cross = {**{k: v for k, v in THERE.items() if k not in ("arrive_buffer_minutes", "buffer_reason")}, "event": "Two-day offsite",
+             "start": f"{DAY}T14:00", "ride": "Coach to the offsite", "ride_start": f"{DAY}T12:30"}
+    code, report = check(tmp_path, [offsite, there, home], cross)
+    assert code == 0, report

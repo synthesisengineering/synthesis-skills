@@ -21,7 +21,8 @@ sys.path.insert(0, str(SCRIPTS))
 import ritual_state  # noqa: E402
 
 DAY = "2026-12-01"
-ARRANGED = {"way": "there", "host": "the organizer", "ride": "Group ride to dinner", "leave": "18:15", "arrive": "19:00",
+ARRANGED = {"way": "there", "host": "the organizer", "ride": "Group ride to dinner", "leave": "2026-12-03T18:15",
+            "arrive": "2026-12-03T19:00", "overnight": None,
             "confirmed": "2026-12-01 09:40, the principal in chat", "buffer": {"minutes": 0, "reason": "the host's ride arrives at the start"},
             "cross_reference": "/kb/travel/arranged.json"}
 DINNER = {"summary": "Dinner for the visiting team", "start": "2026-12-03T19:00:00-05:00", "end": "2026-12-03T21:30:00-05:00",
@@ -65,7 +66,8 @@ def test_a_way_the_host_arranges_is_said_and_its_facts_are_kept_in_the_record(tm
     assert "1 way arranged by its host and confirmed by the principal" in out
     assert "there on 2026-12-03, 18:15 to 19:00, 0 minutes before the start by the principal's exception" in out
     assert rows[-1]["travel"] == {"result": str(Path(saved).resolve()), "through": "2026-12-07", "in_person": 1,
-                                  "arranged": [{"start": DINNER["start"], "way": "there", "leave": "18:15", "arrive": "19:00",
+                                  "arranged": [{"start": DINNER["start"], "way": "there", "leave": "2026-12-03T18:15",
+                                                "arrive": "2026-12-03T19:00",
                                                 "buffer": 0}]}
     assert "the organizer" not in json.dumps(rows[-1])                    # the record keeps times, never the host's name
 
@@ -73,7 +75,7 @@ def test_a_way_the_host_arranges_is_said_and_its_facts_are_kept_in_the_record(tm
 def test_a_partial_morning_keeps_the_same_facts(tmp_path, record):
     code, _, refusal, rows = record("--travel", result(tmp_path, DINNER), "--outcome", "partial")
     assert code == 0, refusal
-    assert rows[-1]["outcome"] == "partial" and rows[-1]["travel"]["arranged"][0]["leave"] == "18:15"
+    assert rows[-1]["outcome"] == "partial" and rows[-1]["travel"]["arranged"][0]["leave"] == "2026-12-03T18:15"
 
 
 def test_every_record_of_a_workspace_that_checks_travel_keeps_its_count(tmp_path, record):
@@ -86,6 +88,9 @@ def test_every_record_of_a_workspace_that_checks_travel_keeps_its_count(tmp_path
     {"confirmed": ""},
     {"way": "sideways"},
     {"leave": "about six"},
+    {"leave": "18:15"},                                                   # a time with no day: an overnight way would read wrong
+    {"arrive": "2026-12-03T18:00"},                                       # arriving before it leaves
+    {"overnight": ""},
     {"buffer": {"minutes": -1, "reason": "x"}},
     {"buffer": {"minutes": 0, "reason": ""}},
     {"host": None},
@@ -93,3 +98,15 @@ def test_every_record_of_a_workspace_that_checks_travel_keeps_its_count(tmp_path
 def test_an_arranged_way_that_is_not_the_checks_own_output_is_refused(tmp_path, record, change):
     code, _, refusal, rows = record("--travel", result(tmp_path, dict(DINNER, arranged=[{**ARRANGED, **change}])))
     assert code != 0 and "does not agree with itself" in refusal and rows == []
+
+
+def test_a_night_the_host_arranges_is_said_with_the_day_the_way_back_arrives(tmp_path, record):
+    back = {**ARRANGED, "way": "back", "ride": "Group ride back", "leave": "2026-12-04T10:00", "arrive": "2026-12-04T11:30",
+            "buffer": None, "overnight": "the hotel the host booked"}
+    code, out, refusal, rows = record("--travel", result(tmp_path, dict(DINNER, home="11:30", arranged=[ARRANGED, back])))
+    assert code == 0, refusal
+    assert "2 ways arranged by their hosts and confirmed by the principal" in out
+    assert "back on 2026-12-04, 10:00 to 11:30, after a night the host arranged" in out
+    assert rows[-1]["travel"]["arranged"][1] == {"start": DINNER["start"], "way": "back", "leave": "2026-12-04T10:00",
+                                                 "arrive": "2026-12-04T11:30", "overnight": True}
+    assert "hotel" not in json.dumps(rows[-1])                            # the record keeps that there was a night, not where
