@@ -127,3 +127,19 @@ def test_the_plate_reads_a_workers_plan_newer_than_the_dated_plans(tmp_path):
     assert done.returncode == 0, done.stderr
     assert "## Choices with no decision (1)" in done.stdout and "Which vendor runs the pilot?" in done.stdout
     assert "Lunch or dinner?" not in done.stdout                                  # the older plan is not the seat's plan now
+
+
+def test_the_plate_reads_a_pointer_that_is_a_plan_of_that_day_and_refuses_one_that_is_not(tmp_path):
+    plans = tmp_path / "plans"
+    state = seat(tmp_path, plans_dirs=[str(plans)])
+    write(plans, "2026-11-24.md", "# Tuesday\n")
+    elsewhere = write(tmp_path / "seat-plans", f"{DAY}-day-start.md", CHOICE)
+    env = {**os.environ, "RITUAL_STATE_DIR": str(state)}
+    done = subprocess.run([sys.executable, str(SCRIPTS / "plate.py"), "--workspace", "desk", "--as-of", DAY, "--pointer",
+                           str(elsewhere)], capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr
+    assert "## Choices with no decision (1)" in done.stdout and "Which vendor runs the pilot?" in done.stdout
+    log = write(tmp_path / "sessions", "2026-11.md", CHOICE)
+    refused = subprocess.run([sys.executable, str(SCRIPTS / "plate.py"), "--workspace", "desk", "--as-of", DAY, "--pointer",
+                              str(log)], capture_output=True, text=True, env=env)
+    assert refused.returncode == 2 and "2026-11.md" in refused.stderr and "no plan of 2026-11-25" in refused.stderr
