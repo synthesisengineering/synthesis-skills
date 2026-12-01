@@ -3204,8 +3204,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # plate.py 6: its docstring 1; build's signature in its line, its docstring 2 more and a pointer that is no plan of the
 # day refused 2; its plans read once each by where they lead, the pointer among them, in its line; --pointer 1; the
 # call on two lines 1. ritual_state.py 2 fewer: its pointer judged by named_plan.
-CORE_BUDGET = 27003
-PLUGIN_BUDGET = 55413
+# Then the core 1 more and the plugin 1, for A26 again: guards.py's SYNTHESIS_WRITES names the audio module's four
+# writers (the override, the free/busy read, the command and the file they share), on a line of their own, since a test
+# holds that list to every function of synthesis that writes a file.
+CORE_BUDGET = 27004
+PLUGIN_BUDGET = 55414
 
 
 def _lines(files):
