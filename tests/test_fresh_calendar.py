@@ -40,12 +40,12 @@ def _session(principal):
     SESSION = {"transcript_path": str(RECORD), "session_id": "S-principal"}
 
 
-def read_calendar(minutes_ago=1.0, tool="mcp__workspace__get_events", error=False, result=True, stamp=None):
+def read_calendar(minutes_ago=1.0, tool="mcp__workspace__get_events", error=False, result=True, stamp=None, given=None):
     at = stamp or (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat().replace("+00:00", "Z")
     ident = f"toolu_{time.time_ns()}"
     with RECORD.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({"type": "assistant", "timestamp": at, "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": ident, "name": tool, "input": {"time_min": "2026-11-17"}}]}}) + "\n")
+            {"type": "tool_use", "id": ident, "name": tool, "input": {"time_min": "2026-11-17"} if given is None else given}]}}) + "\n")
         if result:
             handle.write(json.dumps({"type": "user", "timestamp": at, "message": {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": ident, "is_error": error, "content": "[]"}]}}) + "\n")
@@ -333,12 +333,15 @@ def test_many_reads_that_failed_cost_one_look_at_the_record(pace):
     assert time.perf_counter() - begun < 0.6 * pace
 
 
-def test_in_a_harness_whose_record_the_guard_does_not_read_the_hold_says_so(tmp_path):
-    """In Codex and Muse the read is never seen, so the hold asked for a read that could not clear it."""
-    rollout = tmp_path / "rollout-2026-11-13T09-00-00-0a1b2c3d.jsonl"
-    rollout.write_text(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "type": "response_item",
-                                   "payload": {"type": "function_call", "name": "get_events", "call_id": "c1", "arguments": "{}"}}) + "\n", encoding="utf-8")
-    held = guards.check(MAIL, mail(), CONFIG, cwd="/tmp", session={"transcript_path": str(rollout), "session_id": "S-principal"})
+def test_in_a_harness_whose_record_the_guard_does_not_read_the_hold_says_so(tmp_path, monkeypatch):
+    """In Muse the read is never seen, so the hold asked for a read that could not clear it. (Codex's is read since R14's
+    follow-up: see its section below.)"""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    log = tmp_path / "data" / "muse" / "sessions" / "2026" / "11" / "13" / "S-principal" / "session.jsonl"
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({"recorded_at": int(time.time() * 1e6), "payload_type": "runtime.session", "payload": {}}) + "\n",
+                   encoding="utf-8")
+    held = guards.check(MAIL, mail(), CONFIG, cwd="/tmp", session={"transcript_path": str(log), "session_id": "S-principal"})
     assert stale(held) and "cannot see" in held and "as it is" in held and "make this identical call again:" not in held
 
 
@@ -554,3 +557,123 @@ PROPOSALS = {  # a new message's words, shaped like a header or not: each propos
 def test_a_new_message_that_proposes_a_time_is_still_held(name):
     held = guards._time_without_calendar([PROPOSALS[name]], CONFIG, SESSION)
     assert stale(held) and "2:30" in held, (name, held)
+
+
+# --- R14's follow-up (2026-12-01): a Codex session's own calendar read counts ----------------------------------------
+# In a Codex session a detailed calendar read through the workspace server did not count, so an email stating a time
+# already checked against it drew the code of its own. The rule read only a Claude Code transcript, and in Codex and Muse
+# said it could not see a read. Codex records every call to an MCP tool, a script's and the model's own alike, as one
+# `item_completed` event carrying the call, its result, its status and when it completed (`McpToolCall`); on the
+# principal's Mac each of the 35 calendar reads in November's and December's rollouts was a script's `get_events` through
+# `workspace-mcp`, asking for a range (`time_min`, `time_max`). Such a read now counts as Claude Code's does: this
+# session's own, completed with no error, within the minutes, and holding the times the message names. In both harnesses
+# a read whose call asks for a range holds only the times inside it, on a day the message names (written with its
+# month's name, or as a date) where it names one, else on any day of the range; a read that asks for none holds any.
+
+THREAD, OTHER = "01a00000-0000-7000-8000-00000000ca1e", "01a00000-0000-7000-8000-00000000ca1f"
+CONFIRM = "Confirming Thursday, December 3, 2026 at 2:00 pm, as the calendar shows."
+DAY = ("2026-12-03T00:00:00-05:00", "2026-12-04T00:00:00-05:00")
+
+
+def codex_read(minutes_ago=1.0, span=DAY, status="completed", error=False, thread=THREAD, server="workspace-mcp",
+               tool="get_events"):
+    """A calendar read through the workspace server as Codex 0.171 records it, a script's call and the model's alike:
+    one `item_completed` event with the call, its result and when it completed."""
+    done = time.time() - minutes_ago * 60
+    given = {"user_google_email": "me@example.com", "calendar_id": "primary", "detailed": True, "max_results": 100,
+             **({"time_min": span[0], "time_max": span[1]} if span else {})}
+    return {"timestamp": datetime.fromtimestamp(done, timezone.utc).isoformat().replace("+00:00", "Z"), "type": "event_msg",
+            "payload": {"type": "item_completed", "thread_id": thread, "turn_id": "01a00000-0000-7000-8000-00000000ca11",
+                        "started_at_ms": int(done * 1000) - 500, "completed_at_ms": int(done * 1000), "item": {
+                            "type": "McpToolCall", "id": f"exec-{time.time_ns()}", "server": server, "tool": tool,
+                            "status": status, "readOnlyHint": True, "arguments": given,
+                            "result": {"content": [{"type": "text", "text": "[]"}], "isError": error}}}}
+
+
+def codex_session(tmp_path, *lines, thread=THREAD):
+    """A Codex session's rollout, its first line naming its own thread, as Codex writes it."""
+    path = tmp_path / f"rollout-2026-12-01T10-00-00-{thread}.jsonl"
+    meta = {"timestamp": datetime.now(timezone.utc).isoformat(), "type": "session_meta", "payload": {
+        "id": thread, "session_id": thread, "originator": "Codex Desktop", "cli_version": "0.171.0"}}
+    path.write_text("".join(json.dumps(line) + "\n" for line in (meta, *lines)), encoding="utf-8")
+    return {"transcript_path": str(path), "session_id": thread}
+
+
+def ask_codex(session, body=CONFIRM, config=CONFIG):
+    return guards.check(MAIL, mail(body), config, cwd="/tmp", session=session)
+
+
+def test_a_codex_sessions_own_calendar_read_through_the_workspace_server_clears_the_gate(tmp_path):
+    """The report's case: the read is seen, and the email stating the time it checked asks only the ordinary code."""
+    assert ordinary(ask_codex(codex_session(tmp_path, codex_read(minutes_ago=2))))
+
+
+def test_a_codex_session_with_no_read_is_told_it_has_read_none_and_that_a_read_clears_it(tmp_path):
+    held = ask_codex(codex_session(tmp_path))
+    assert stale(held) and "has not read a calendar" in held and "make this identical call again" in held
+    assert "cannot see" not in held
+
+
+@pytest.mark.parametrize("how", ["read in another session", "another thread's read in this record", "stale",
+                                 "of another day", "of other hours", "failed", "an error", "dated ahead of the clock"])
+def test_a_codex_read_that_is_not_this_sessions_fresh_read_of_the_time_still_gates(tmp_path, how):
+    reads = {"another thread's read in this record": [codex_read(thread=OTHER)], "stale": [codex_read(minutes_ago=30)],
+             "of another day": [codex_read(span=("2026-12-04T00:00:00-05:00", "2026-12-05T00:00:00-05:00"))],
+             "of other hours": [codex_read(span=("2026-12-03T09:00:00-05:00", "2026-12-03T12:00:00-05:00"))],
+             "failed": [codex_read(status="failed")], "an error": [codex_read(error=True)],
+             "dated ahead of the clock": [codex_read(minutes_ago=-120)]}.get(how, [])
+    if how == "read in another session":
+        codex_session(tmp_path, codex_read(thread=OTHER), thread=OTHER)  # another session's rollout, beside this one's
+    held = ask_codex(codex_session(tmp_path, *reads))
+    assert stale(held) and "cannot see" not in held, held
+    assert ("do not cover it" in held) is how.startswith("of "), held
+
+
+@pytest.mark.parametrize("body, span, holds", [
+    ("See you at 2:00 pm.", ("2026-12-03T13:30:00-05:00", "2026-12-03T14:30:00-05:00"), True),   # a slot's own range
+    ("See you at 2:00 pm.", ("2026-12-03T09:00:00-05:00", "2026-12-03T12:00:00-05:00"), False),  # the morning alone
+    ("Does 3:30 suit you?", ("2026-12-03T15:00:00-05:00", "2026-12-03T16:00:00-05:00"), True),   # with no am or pm, either
+    ("See you at 2:00 pm on 2026-12-03.", DAY, True),                                            # a day written as a date
+    ("See you at 2:00 pm on 2026-12-04.", DAY, False),
+    ("See you on 3 December 2026 at 2:00 pm.", DAY, True),
+    ("Either Dec 3, 2026 at 2:00 pm or Dec 4, 2026 at 9:00 am.", DAY, True),                      # on a day the words name
+    ("See you at 2:00 pm.", ("2026-11-30T00:00:00-05:00", "2026-12-07T00:00:00-05:00"), True),   # a week holds every hour
+    ("See you at 2:00 pm.", ("2026-12-03", "2026-12-03"), True),                                  # a day by its date alone
+    ("See you at 2:00 pm.", None, True),                                                         # a read that asks for no range
+])
+def test_a_read_holds_the_times_inside_the_range_it_asked_for(tmp_path, body, span, holds):
+    reason = ask_codex(codex_session(tmp_path, codex_read(span=span)), body)
+    assert ordinary(reason) if holds else stale(reason) and "do not cover it" in reason, reason
+
+
+def test_a_day_written_without_its_year_is_the_nearest_such_day(tmp_path):
+    from datetime import date, time as moment
+    day = date.today() + timedelta(days=2)
+
+    def on(when):
+        return tuple(datetime.combine(when + timedelta(days=n), moment(0)).astimezone().isoformat() for n in (0, 1))
+    body = f"See you on {day:%B} {day.day} at 2:00 pm."
+    assert ordinary(ask_codex(codex_session(tmp_path, codex_read(span=on(day))), body))
+    assert stale(ask_codex(codex_session(tmp_path, codex_read(span=on(day + timedelta(days=1)))), body))
+
+
+def test_a_claude_code_read_holds_only_the_times_in_its_range_too():
+    read_calendar(given={"timeMin": "2026-12-04T00:00:00-05:00", "timeMax": "2026-12-05T00:00:00-05:00"})
+    held = ask(given=mail(CONFIRM))
+    assert stale(held) and "do not cover it" in held
+    read_calendar(given={"timeMin": DAY[0], "timeMax": DAY[1]})
+    assert ordinary(ask(given=mail(CONFIRM)))
+
+
+def test_a_codex_read_through_a_server_named_by_an_id_counts_where_the_setting_names_it(tmp_path):
+    """Codex's hook writes the server's `-` as `_`; the setting names it as its server is named (A15)."""
+    session = codex_session(tmp_path, codex_read(server=ID_NAMED[5:-2], tool="list_events"))
+    assert stale(ask_codex(session))
+    assert ordinary(ask_codex(session, config={**CONFIG, "fresh_calendar": {"reads": [ID_NAMED + "list_events"]}}))
+
+
+def test_many_codex_reads_that_failed_cost_one_look_at_the_record(tmp_path, pace):
+    session = codex_session(tmp_path, *[codex_read(minutes_ago=60 + n / 100, status="failed") for n in range(3000)])
+    begun = time.perf_counter()
+    assert stale(ask_codex(session))
+    assert time.perf_counter() - begun < 0.6 * pace
