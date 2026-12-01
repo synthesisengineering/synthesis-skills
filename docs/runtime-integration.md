@@ -89,10 +89,10 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 
 | Field | Events | Used for |
 |---|---|---|
-| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `MUSE_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). |
+| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `MUSE_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
-| `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line. |
+| `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
 | `tool_name`, `tool_input` | PreToolUse | The call to check. A shell command is read from `tool_input.command` or `tool_input.cmd`, as a string or an argv list; `tool_input.workdir` is the fallback directory. A Codex code-mode script (`exec`) is passed on purpose: see [Codex code mode](#codex-code-mode). |
 | `tool_use_id` | PreToolUse | The call's own id: for a script sent under `command`, whether Codex's record shows this very call as its code-mode tool ([Codex code mode](#codex-code-mode)). |
 | `last_assistant_message` | Stop | The reply to check. |
@@ -241,11 +241,18 @@ spent.
 | Harness | Record | Counts | Never counts |
 |---|---|---|---|
 | Claude Code | `transcript_path` (JSONL) | `user` entries, and `queued_command` prompt attachments (typed while the agent worked), whose `origin`, when present, is `human` | tool results; `isMeta` entries (Stop-hook feedback, messages from other sessions); `isSidechain` entries (subagents); compaction summaries; hook attachments; the agent's own text |
-| Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items, and `user_message` events in older rollouts | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs) |
+| Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items, and `user_message` events in older rollouts; a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs) |
 | Muse | `transcript_path`, else the session log found by its id under `$XDG_DATA_HOME/muse/sessions/` | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
-`<task-notification>`, `<bash-stdout>`, pasted content) does not count. A script run
+`<task-notification>`, `<bash-stdout>`, pasted content) does not count. Nor does a code the
+person only names (R10, 2026-11-27: a question that named a displayed code granted its send): a
+list counts on a line that is a plain approval, with nothing before its first `approve` in that
+sentence but yes, ok, please and the like, a list's mark or markup, no quotation open around it
+and no quoted line, and no question mark or word that makes it conditional, changes it or puts it
+off (if, unless, once, when, after, before, until, but, except, wait, hold, later, first, should
+and their like) anywhere in its paragraph, or, on a list's item, in the item or the lines before
+the list. The prompt hook and the record's check read a prompt by this one rule. A script run
 from a harness's shell (the iMessage sender) has no hook payload, so it finds the
 session's transcript by the session id its shell carries, at the path the prompt hook
 recorded. That path counts only inside the folders each harness keeps its records in as
@@ -1178,9 +1185,27 @@ as one; Codex's records show hooks refusing such nested calls inside the scripts
   client wraps a card's reply in one block, a JSON list of question and answer, which the parser had dropped whole as
   harness text. Now each answer is read alone: a code in it counts when the session's record shows the card's asking
   call and none of the options that call offered carries the code, since a picked option is the agent's words. The
-  question never counts, nor does a reply inside other text or, in the record, one its client did not send: Codex also
-  records an automation's heartbeat, whose words an agent sets, as the user's message (review round 1 of 5.27.1). A replay of the 66 card answers in this Mac's 1,003 Codex rollouts found three carrying a code,
-  the three the principal typed, and all three count.
+  question never counts, nor does a reply inside other text: Codex also records an automation's heartbeat, whose words
+  an agent sets, as the user's message (review round 1 of 5.27.1). A replay of the 66 card answers in this Mac's 1,003
+  Codex rollouts found three carrying a code, the three the principal typed, and all three count.
+- **A card's answer counts by the turn it came in, at both hooks** (R12, 2026-11-29). The prompt hook announced a card
+  answer's code approved and the check at the spend refused it: the prompt hook judged the payload's words, and the check
+  also asked for a client id on the record's message, which Codex leaves off a card's answer from its iPhone app. Both
+  now judge one thing each reads the same way, the turn the answer came in: the turn that asked the question, or a turn
+  a card's answer began (`send_user_message_async_question`). The prompt hook reads it from its payload's `turn_id`,
+  the check from the record's message, and each finds in the record where the question was asked
+  (`internal_chat_message_metadata_passthrough.turn_id` on the asking call) and how that turn began (its
+  `task_started` event's `turn_attribution.turn_trigger`), which Codex writes before the prompt hook runs. A block that
+  opens a turn of its own (a command line's `exec`, an automation's heartbeat, an app's tool) counts for nothing, and a
+  made-up answer fed to the prompt hook is refused at the spend, where the record shows none.
+- **A thread a Codex agent spawns owns its claims with its session** (R5 and R11, 2026-11-25 and 29). Codex gives
+  each thread a rollout whose first line names the thread (`id`) and its session (`session_id`, the id of the thread
+  that began it), hands its hooks the session's id, and gives the thread's shell its own (`CODEX_THREAD_ID`). So a
+  child's `synthesis claim` was filed under its thread's id, and the write check and the commit hook took its own
+  claimed file for a peer's. A thread's seat now records its session (`root`), read from its rollout by
+  `paths.codex_root`, and every check of who owns a path (`board.holders`: the write guard, the commit check, claims,
+  worktrees and the project index) counts a session's seats as one owner. The hook trusts only the session id Codex
+  names: a seat's record can let its session into the seat's own claims, never itself into another's.
 - **The doctor proves that Codex still runs hooks on nested calls.** Its `codex nested hooks`
   line reads Codex's newest rollouts for a hook's refusal in a script's result, which only
   a hook run on a nested call makes, and names the Codex version and the date it proves:

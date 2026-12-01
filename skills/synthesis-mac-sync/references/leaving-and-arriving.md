@@ -9,9 +9,11 @@ Contents: Leaving a Mac · Arriving on a Mac · What never moves between Macs ·
 ## Leaving a Mac
 
 1. **Hand off every project worked on this Mac:** `synthesis handoff -m "<generic message>"` in
-   the session that holds the project's claims. It commits and pushes only the records inside
-   this session's claims and refuses, with the list, when a claimed record is dirty or unpushed;
-   it never reports "ready" over them. Read its report.
+   the session that holds the project's claims. It commits only the records inside this
+   session's claims and publishes only this session's own commits, from a clean worktree of the
+   upstream when the checkout holds other sessions' work or the upstream moved on; it refuses,
+   with the list, when a claimed record is dirty or unpushed, and never reports "ready" over
+   them. Other sessions' work stays where it is, named in the report. Read its report.
 2. **Publish source work** under each repository's policy: run its tests, commit only the paths
    inside this session's claims (another session may have staged files in the same index; commit
    by explicit path), and push. Never `--no-verify`, never force, never rebase on your own; on a

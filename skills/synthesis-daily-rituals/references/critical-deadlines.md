@@ -100,7 +100,11 @@ a Monday deadline is heard on Friday.
 `--alert` posts one banner and one spoken line when any item is due an alert, and reports what
 it did (`critical.alert`): `{"count": 2, "banner": "posted", "audio": "played"}`. The text is a
 count and a pointer, never a title: "2 critical deadlines closing soon or past due. Details are
-in your day plan." `~/.synthesis/quiet-audio` silences the audio and keeps the banner. Every
+in your day plan." The spoken line keeps the principal's quiet hours (`synthesis audio`,
+[mid-day-and-modes.md](mid-day-and-modes.md), "Autonomous Work and Audio Alerts"): quiet in weekday working hours,
+heard in the evening and weekend windows only while no meeting is under way, and quiet whenever the calendar cannot be
+read; `critical.alert.audio` then reads `suppressed (<why>)`. `~/.synthesis/quiet-audio` silences the audio at any
+time and keeps the banner, and the banner always posts. Every
 ritual runs it: day-start, each mid-day sync and day-end. The 16:55 nudge runs
 `decay_sweep.py --alert-declared` over every workspace's declared folders, so a day with no
 ritual still alerts; if that check cannot run, the nudge shows a second fixed banner saying so.

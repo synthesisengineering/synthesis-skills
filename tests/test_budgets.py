@@ -3125,8 +3125,167 @@ ROOT = Path(__file__).resolve().parents[1]
 # 2 lines and schema detection takes 3. The row query takes 6 lines to require mode metadata and rule out message
 # content and attachments. Metadata validation takes 18 lines, including two blank lines. The read loop takes
 # 4 lines to count only verified one-to-one activity in coverage.
-CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54636
+# Then each 51 more, all in synthesis/sends.py, for BACKLOG A25 (the principal's Codex operations seat, 2026-11-20 13:39:
+# Codex's code mode listed a Slack tool of its apps connector as mcp__codex_apps__slack_slack_send_message, the batch took
+# that spelling and the principal granted it, and Codex's hook named the call mcp__codex_apps__slack__slack_send_message,
+# so the entry went unspent): a connector entry named otherwise than the sending session's hook names the call is refused
+# before any code, with the name or names that hook gives. read_batch 1 more (the sending harness, read once when an entry
+# names a tool; the name's check before the words', in the problem's own line); the section's comment 5, APPS 1 and
+# HOOKS 1, with their 2 blank lines; sending_harness 6 (its line, docstring 2, the import, the session's record, the
+# harness that record or else the environment names); hook_names 14 (its line, docstring 4, Claude Code's names and none
+# for another harness 2, the import, the name split at its server, Codex's name for it, the one name 2, the apps
+# connector's rest and each name it may be 2); _unseen 15 (its line, docstring 2, the names and the hook's harness 1, no
+# Claude Code or Codex session 3, what the refusal says 7, the answer 1); each function with its 2 blank lines.
+# Then each 56 more, for R10 (2026-11-27: in Codex a question that named a displayed code, "Before I approve <code>, ...",
+# granted its send): a code counts only from a line that is a plain approval. synthesis/approvals.py 54: the rule's
+# comment 6, PLAIN 3, DOUBT 3, ENDS 1, QUOTES 1 and ITEM 1, with their 2 blank lines; typed_codes 15 more (its docstring
+# 2; the lines and paragraphs found once 4, and each line judged once, at its first approve, in 11 lines in place of
+# 2); _plain 6 (its line, docstring 2, a quoted line or an open quotation 2, the sentence's lead 1) and _doubted 12 (its
+# line, docstring 3, the span 1, what a paragraph and the lines before its list say, read once, 3, a line that is no
+# list's item 2, a list's item 2), each with its 2 blank lines. synthesis/hook.py 2: the note for a pending code that
+# did not take says what a plain approval is.
+# Then each 17 more, for R12 (2026-11-29: a code the principal typed into a Codex question card's answer was announced
+# approved by the prompt hook and refused at the spend, whose check asked for a client id that Codex's iPhone app leaves
+# off a card's answer): both hooks judge an answer by the turn it came in. synthesis/approvals.py 16: the CARD comment 4
+# more and CARD_TURN 1; _offered 8 more (its docstring 1; the turn's start read where it comes after the question 5, the
+# turn the question was asked in 1, the options kept only for the asking turn or a card's 1); card_codes 2 more (its
+# docstring; the turn in its first check and its key, in their lines); grant_from_prompt 1 more (its docstring; the turn
+# handed on in its lines); showing's record line names its turn in place of its client, in its lines. synthesis/hook.py
+# 1: the note for a code in a card's answer that did not take names the turn rule; the payload's turn read and handed
+# on in their lines.
+# Then each 32 more, for R5 and R11 (2026-11-25 and 29: a thread a Codex agent spawned claimed its file under its own
+# id, CODEX_THREAD_ID, while Codex hands hooks the session's, the id of the thread that began it, so the write check
+# and the commit check refused the thread's own claimed paths): a session's seats own their claims as one.
+# synthesis/paths.py 22: codex_root 20 (its line, docstring 5, its two imports 2, no thread's id 2, the two folders 1,
+# each rollout of the thread 1, its first line read in a try 5, the session it names 2, none found 1) with its 2 blank
+# lines. synthesis/board.py 8: Session.root 1; mine 5 (its line, docstring 3, the answer 1) with its 2 blank lines;
+# holders's and _claim's checks ask it, in their lines. synthesis/cli.py 1: who names a seat's session; the claim
+# records it in its lines. synthesis/guards.py 1: check_claimed's docstring. commit_check.claims, worktree's create
+# and retire and checkout.index_set read the committing or claiming thread's session in their lines.
+# Then the plugin 64 more, in setup.py, so that the full system replaces the plugin directory's starter edition in
+# Codex (C11). The starter's name and its list's path take 2 lines. held_skills takes 14, the skills an install from
+# this source holds: the whole set's, or the core's and the chosen collections'. starter_replaced takes 38: it asks
+# Codex only when its cache holds a copy, reads the whole listing, and removes a copy synthesis covers or keeps one
+# with the skills that keep it named. starter_skills takes 8, the source's list for a copy whose folder Codex does not
+# show. setup_plugins runs the step after Codex's install and counts its refusal: 3 lines in place of 1. Each count
+# includes its function's two blank lines.
+# Then the plugin 24 more, all in synthesis-daily-rituals, for a board request of 2026-11-25 (R6): a seat whose workspace
+# keeps its plans as ritual-worker artifacts had its day-start recorded with 0 choices while the plan it named put one; the
+# core is as it was. decay_sweep.py 16: day_plans 16 with its 2 blank lines (its docstring 3; the cap of each run 1; a
+# day's dated plan in each plan folder 3; in each folder of artifacts the runs of that day 3 and the newest up to the run
+# named 1; the folder 1, the loop 1, the return 1); the newest day's plans of both kinds read for commitments, in the lines
+# the older rule took. ritual_state.py 8: choices' docstring 1 (which plans it reads, and why), the pointer read when its
+# name is a dated plan or a run's artifact of that day 3, the plans by where they really lead 2, and a day with no plan
+# said rather than read as none 2.
+# Then the plugin 46 more, in synthesis-daily-rituals' sync_watermark.py, for a board request of 2026-11-24 (R3): a close
+# written the next morning read every target through its logical day, and the gate held each stale against the morning's
+# run start; the core is as it was. The module's docstring 4 (the cutoff and why); begin 13 (its signature on two lines
+# and its docstring 3; the cutoff read as a day's last second, with that day's own offset on this Mac's clock or in the
+# zone of a clock the caller gives, or as a moment, 7 with its comment 2; one that has not come refused 3; the run keeps
+# it in the lines it took); window 8 (the run's cutoff and the reading clock 3 in place of 1; what the window says 5, a
+# window past the cutoff said with what to record; its cutoff in the answer and its note 1 more); advance 7 (the run's
+# cutoff 1; a read through the cutoff behind a store already past it kept as this run's receipt 5; recorded beside moved
+# 1); received 5 with its 2 blank lines (a slot's last advance, or a close's read through its cutoff); _judge 2 (covered
+# through the cutoff, and read in this run); status 2 (the run's cutoff 1; the surface's row on two lines 1); the command
+# line 5 (--cutoff 2; begin's line 1 more; the gate's line 2). mailboxes.py reads each account's receipt in its 2 lines.
+# Then the plugin 94 more, for a board request of 2026-12-01 (R14): a dinner and its group ride were both an outside
+# organizer's, and a seat's day-start could pass the travel gate only by editing a colleague's events or writing times
+# that were not theirs; the core is as it was. synthesis-chief-of-staff's travel_check.py 69: the docstring 8 (`--arranged`
+# and why); norm 4 and arranged 27, each with its 2 blank lines (the cross-reference read, each arrangement held to its
+# words: its seven fields, a way there or back, a confirmation with its date, an exception only in whole minutes with its
+# reason on a way there, its event's and its ride's starts read as times); judge 27 (the cross-reference read 1; the
+# host's rides kept apart from the commitments 3; each event's arrangements 1; no line asked of a host's event 2; the
+# sides a host's ride stands for, and the ride found or said missing once, 6; a host's ride asked for no fare or ticket,
+# and a missing one not said twice, 4; its arrival held to the principal's exception 2; the way back named as the host's
+# ride, with the cross-reference's decision, 1; the arranged ways with their real times 6; the arrangements that match
+# no event 1); main 3 (--arranged 1; each unmatched one said 2). synthesis-daily-rituals' ritual_state.py 25: CLOCK 1;
+# _way 11 with its 2 blank lines; travel 11 (its docstring 2 more; each arranged way held to the check's own shape 1;
+# the ways said and the facts kept 8); cmd_record 2 (the deadlines read first, as before, and the travel facts beside
+# the line).
+# Then the core 249 more and the plugin 252, for the principal's request of 2026-11-20 (BACKLOG A26): quiet hours for
+# spoken alerts, heard in the evening and weekend windows only while free/busy shows no meeting under way, quiet when the
+# calendar cannot be read, the mute flag kept and a timed override added. synthesis/audio.py 245, new: its docstring 19
+# (the rule, the four commands, where the settings live); the imports and the runtime's path 15; DEFAULTS, the clock
+# pattern and the unread reason 6; mute_flag, preferences and folder 12, 4 each with their blank lines; settings 27 (the
+# preferences read, each setting held to its form, the zone; any that cannot be read refused); _read 8; _moment 14 (a
+# time as an aware moment in the principal's zone, in the forms Python 3.9 reads); decide 36 (the mute flag, the
+# settings, the timed override, working hours, the evening or weekend window, then the free/busy read: none, a calendar
+# not read, stale, not covering now, a meeting under way, each with why); _write 7; turn_on 14 (at most a day ahead, the
+# mute flag lifted); keep_busy 33 (Google's free/busy answer or a saved calendar read, cancelled, free and declined
+# entries left out, times kept and never a title); _until 12 (HH:MM today, a date and time, or end-of-day); status 8;
+# main 32 (the four commands, their exit codes, a refusal in one line); the closing guard 2. cli.py 4: the command in the
+# parser 1; its words to its own parser 3, the tuple of such commands in its line. Beyond the core, synthesis-daily-
+# rituals' decay_sweep.py 1 (the alert's docstring: its audio keeps the quiet hours) and synthesis-autopilot's
+# autopilot_cli.py 2 (the docstring 1; the decision beside the mute flag 1).
+# Then the plugin 16 more, for the operations seat's follow-up of 2026-12-01 to R14: the checker refused a host-owned
+# dinner while the registrar recorded the morning over it, and overnight travel a host arranges; the core is as it was.
+# travel_check.py 9: the docstring 1 (`overnight`); a night said only on a way back, in the cross-reference's check 1;
+# the way back's night 7 (why, with its comment 2; the night read 1; a night said for a ride home the same day flagged
+# 3; the trip home as the outing the morning follows 1); the late return read against the event's own last day, and
+# each way's day and time, in the lines they took. ritual_state.py 7: _way 2 (its docstring 1; a night as words 1; a
+# way's day and time, in order, in its line); travel 5 (its docstring 1; a result judged whether or not the workspace
+# turns the check on, held to its own days, 1; the day a way back arrives and a night arranged said 2; kept 1).
+# Then the plugin 335 more, all in synthesis-daily-rituals, for the principal's request of 2026-11-20 and its addendum
+# (R1, the Day Sweep); the core is as it was. day_sweep.py 318, new: the shebang and its docstring 24 (the request, the
+# three commands, what each prints and its exit codes); the imports 9, and the bytecode guard with the scripts it builds
+# on 8; the declared sources, the answers' words and the recordings' states 9; stop 4 and load 8; plan 53 (the
+# workspace's declarations, its ritual settings and the watermark store read; each source from its last verified read,
+# held while deferred within the day, never read where declared and unread; a mailbox not due left out; the recordings
+# provider held to its form; the repositories counted and left alone; the sweeps of the day); plan_text 25; calendar 53
+# (the preferences and the read as meeting_briefs.py reads them; today and tomorrow against each earlier read that
+# covers them: new, changed (moved, answered, cancelled), unclear, gone and overlapping meetings, and the briefs to write
+# or refresh by the packs meeting_briefs.py assigns); _same 6 and _covers 7; reminders 16 (due by tomorrow and open,
+# done since the read before, none in the read said); calendar_text 20; recordings 27 (ready, a running job kept, a
+# transcription started only where none is, held, another workspace's, and as a gap a failure after a sweep started it,
+# a state it cannot read or a recording pending before and gone from the listing); main 41 (the three commands and their
+# exit codes); the closing guard 8 (a refusal is one line and exit 2). meeting_briefs.py 14: judge's first lines become
+# principal and checked, which the Day Sweep reads as the day-start does (principal's signature and docstring 2 more;
+# its return, 2 blank lines and checked's signature and docstring 4 more; every day a read must cover 1; checked's
+# return, 2 blank lines, judge's signature and its first three lines 7). ritual_state.py 3: the day-sweep direction and
+# why 1 more; the summary's last Day Sweep 2.
+# Then the plugin 10 more, for the rest of R6 (the plate honors a supplied pointer as the record does); the core is as
+# it was. decay_sweep.py 6: named_plan with its 2 blank lines (a file named as a plan of that day, a session log not).
+# plate.py 6: its docstring 1; build's signature in its line, its docstring 2 more and a pointer that is no plan of the
+# day refused 2; its plans read once each by where they lead, the pointer among them, in its line; --pointer 1; the
+# call on two lines 1. ritual_state.py 2 fewer: its pointer judged by named_plan.
+# Then the core 1 more and the plugin 1, for A26 again: guards.py's SYNTHESIS_WRITES names the audio module's four
+# writers (the override, the free/busy read, the command and the file they share), on a line of their own, since a test
+# holds that list to every function of synthesis that writes a file.
+# Then the core 306 more and the plugin 306, all in synthesis/, for R15 (2026-12-01: sessions with disjoint claims shared
+# one checkout whose main and the remote's had both moved on, and one session's tracked and untracked files blocked
+# another's merge and push; the principal asked that a session integrate from a clean checkout and land only its own
+# claimed work, that completed claimed work be committed at handoff and close, and that another session's work stay
+# with its owner, who is told when it waits). synthesis/integrate.py 309, a module of its own: the module docstring 19,
+# its imports 11 with their blank lines, the constants 6 (BEGUN over 2, and the blank line before them); then, each with
+# its 2 blank lines, _git 3, _out 3, _said 2 and _is_ancestor 2; stopped 8 (the index.lock and the detached HEAD that
+# hold a commit, moved from the handoff); checkpoint 22 (exactly the files given, every hook, read back from git, and
+# recorded in the board's commits log as the session's); commits 16 (one git log read as each commit's id, merge,
+# subject and files); _recorded 3; owner 8 (the live claim over the files, else the claims log); owned 14 (the commits
+# log decides, else the claims and the branch alone, one rev-list for the commits no other branch holds); _integrate 34
+# (a temporary worktree of the fetched upstream, each change committed there with git commit -C, the push; the worktree
+# reset and removed as its own); publish 36 (pushed as it is when the branch holds only this session's commits on the
+# upstream, else from the clean checkout; fetched and tried again three times, never forced); _contained 4; _blocking 18
+# (modified, staged, untracked and ignored files where the move writes, the folders above and below them included);
+# _tell 8 (once an hour); label 4; land 27 (a merge, rebase, cherry-pick or revert someone began left alone; a
+# fast-forward or reset --keep; or what waits); _waits 25 (each piece under its owner, a commit already on the upstream
+# by content not named, each owner told). synthesis/checkout.py 11: INTEGRATION 1; dirty_by_repo 18 with its 2 blank
+# lines, and dirty_under 12 fewer (the full paths of what dirty_by_repo finds); _append 1 (the commits log pruned as the
+# journal is); index_set 1 (its commit recorded as the session's); snapshot skips an integration checkout in its line.
+# synthesis/cli.py 5: cmd_release 4 (the close's commit in place of the refusal; the hand-over only with --hand-to);
+# the parser 1 (release -m). synthesis/project.py 9 fewer: the module docstring 2; record_freshness 1 and _upstream 2
+# (read by content, landing named as the step); _handoff_repo 30 fewer (its commit, push and divergence checks are
+# integrate.py's); handoff 16 (each repository's changed files, a nested repository's included, and one receipt over them
+# all). synthesis/worktree.py 11 fewer: land 11 fewer (integrate.land in place of its own checks). synthesis/guards.py 1:
+# SYNTHESIS_WRITES names integrate's six writers in a line of their own, and project._handoff_repo and worktree.land in
+# their modules' lines, so a program that calls one waits as one that calls any synthesis writer does.
+# Then the core 3 more and the plugin 6, so the commit a shared checkout still holds once a handoff published its copy
+# from a clean checkout reads as published, never as a commit no remote holds: synthesis/doctor.py 2 (_unsaved_repo: the
+# copies the upstream holds, one rev-list over 2 lines; the log's commit ids and their parse in its lines);
+# synthesis/review.py 1 (_repository: a branch whose commits are on its upstream as copies is landed with `synthesis
+# worktree land`, its step over 2 lines in place of 1); skills/synthesis-daily-rituals/scripts/repo_state.py 3 (check:
+# counted by content in its lines, the copies counted 1; the module docstring's BEHIND 2).
+CORE_BUDGET = 27469
+PLUGIN_BUDGET = 55946
 
 
 def _lines(files):

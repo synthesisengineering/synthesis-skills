@@ -221,12 +221,12 @@ Autonomous runs fan work out to sub-agents more than supervised ones, so dispatc
 When the run completes, or halts blocked on user-only questions, notify the user through whatever alert channel their environment defines (sound, notification, message) — an autonomous run the user has stopped watching needs an interrupt, not a chat message they will find later. Two rules govern every alert surface:
 
 - **Confidentiality:** audio and notification banners can be overheard on calls and seen on shared screens. Alerts carry a generic task description and a pointer only — never client, repository, workspace, or person names. Detail belongs in screen-private channels: the completion report, the plan file.
-- **Mute flags:** honor the environment's do-not-disturb convention (in the synthesis ecosystem, the presence of `~/.synthesis/quiet-audio` mutes all audio alerts). A muted alert still gets its full written report.
+- **Mute flags and quiet hours:** honor the environment's do-not-disturb convention (in the synthesis ecosystem, the presence of `~/.synthesis/quiet-audio` mutes all audio alerts, and `synthesis audio status` says whether the principal's quiet hours let audio play now). A muted or quiet alert still gets its full written report and its banner.
 
 A blocked-state alert accompanies a report of what was completed, what remains, and the batched questions — never a bare "I'm stuck."
 
 In v5, `alert --kind blocked|done|budget --count N` posts the banner and speaks
-the generic text, honoring the mute flag, and prints one outcome per channel.
+the generic text, honoring the mute flag and the quiet hours, and prints one outcome per channel.
 Record that outcome on the blocker or close line: a queued or posted
 notification is not proof the person saw it, a muted alert is suppressed, not
 delivered, and an earlier alert does not cover a new question.

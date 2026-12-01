@@ -235,6 +235,28 @@ def session_id(payload: dict | None = None) -> str:
     return ""
 
 
+def codex_root(thread: str) -> str:
+    """The Codex session a thread an agent spawned works in (R5, R11): its rollout's first line names it (`session_id`,
+    the id of the thread that began the session, beside the thread's own `id`). "" for a thread that is its own session,
+    for one whose rollout is in neither of Codex's folders here, and for anything that is no thread's id. Codex hands
+    its hooks the session's id and a thread's shell the thread's own (CODEX_THREAD_ID), so a seat records this to own
+    its claims with its session's."""
+    import glob
+    import re
+    if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", thread or ""):
+        return ""
+    for folder in (codex_home() / "sessions" / "*" / "*" / "*", codex_home() / "archived_sessions"):
+        for found in sorted(glob.glob(str(folder / f"rollout-*-{thread}.jsonl"))):
+            try:
+                with open(found, encoding="utf-8") as handle:
+                    meta = dict(json.loads(handle.readline()).get("payload") or {})
+            except (OSError, ValueError, TypeError, AttributeError):  # a first line that names no thread names no session
+                continue
+            session = str(meta.get("session_id") or "")
+            return session if meta.get("id") == thread and session != thread and re.fullmatch(r"[0-9a-f-]{36}", session) else ""
+    return ""
+
+
 # Where a harness's own command is found besides PATH, in each vendor's stable install locations (2026-10-30): the
 # doctor and the release tool look there, and the guard holds an agent's write there for the principal's code (22.26).
 PROGRAM_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")

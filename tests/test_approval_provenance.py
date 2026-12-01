@@ -667,7 +667,8 @@ def test_every_code_in_a_list_after_one_approve_is_read(prompt):
     ("approve 3a1b2c 4d5e6f7", ["3a1b2c"]),                    # a longer token is not a code
     ("approve 3a1b2c-4d5e6f", ["3a1b2c"]),
     ("approve 3a1b2c and approve 4d5e6f", ["3a1b2c", "4d5e6f"]),  # the word again starts another list
-    ("4d5e6f approve 3a1b2c", ["3a1b2c"]),                     # a code before the word is not approved
+    ("4d5e6f\napprove 3a1b2c", ["3a1b2c"]),                    # a code before the word is not approved (R10: on a
+                                                               # line of its own: before the word, only yes, ok and the like)
     # The word and its codes stand on one line: pasted context that begins with a pending code (a listing of
     # what is waiting, say) must not join the list above it.
     ("approve 3a1b2c\n4d5e6f 13:34 send to b", ["3a1b2c"]),
@@ -688,7 +689,7 @@ def test_the_list_ends_at_the_first_thing_that_is_not_a_code(prompt, read):
     ("approve <x>ignored</x>3a1b2c 4d5e6f", []),                   # a block between the word and a code
     ("approve 3a1b2c <x>y</x> 4d5e6f", ["3a1b2c"]),                # a removed block ends the list
     ("approve 3a1b2c<x>y</x>4d5e6f", ["3a1b2c"]),
-    ("if a < b and b > c, approve 3a1b2c", ["3a1b2c"]),            # an angle bracket is not a block
+    ("approve 3a1b2c: a < b and b > c", ["3a1b2c"]),               # an angle bracket is not a block
     ("<b> approve 3a1b2c", ["3a1b2c"]),                            # nor is a tag nobody closed
 ])
 def test_a_wrapped_block_never_supplies_a_code_or_joins_a_list(prompt, read):
@@ -746,7 +747,6 @@ def test_an_approval_the_principal_negated_grants_nothing(prompt):
 
 
 @pytest.mark.parametrize("prompt", [
-    "why not? approve 3a1b2c",
     "no, approve 3a1b2c",
     "I do not object: approve 3a1b2c",
     "not that one.\napprove 3a1b2c",
@@ -774,7 +774,7 @@ def test_hook_text_that_repeats_a_list_still_reads_as_no_approval():
     """Hook output is rewritten so the phrase never appears: the word, then "code", then the codes. That form
     must stay unread however many codes follow, or a board message quoting a list would grant it."""
     from synthesis import hook
-    for said in ("the guard said approve 3a1b2c 4d5e6f", "type approve 3a1b2c, 4d5e6f and 7a8b9c", "approve 3a1b2c\n4d5e6f",
+    for said in ("approve 3a1b2c 4d5e6f", "approve 3a1b2c, 4d5e6f and 7a8b9c", "approve 3a1b2c\n4d5e6f",  # R10: as typed alone
                  "approve 3a1b2c 4d5e6f"):
         assert approvals.typed_codes(said) and approvals.typed_codes(hook._defuse(said)) == []
     assert approvals.typed_codes("approve code 3a1b2c 4d5e6f") == []
@@ -825,7 +825,7 @@ def test_everything_from_a_wrappers_first_opening_tag_to_its_last_closing_tag_is
 
 
 @pytest.mark.parametrize("prompt", [
-    "a <b>bold</b> word, then approve 3a1b2c",
+    "approve 3a1b2c, a <b>bold</b> word",
     "approve 3a1b2c <b>one</b> and <b>two</b>",
     "<b> approve 3a1b2c",
     "approve 3a1b2c </b>",
@@ -854,7 +854,7 @@ def test_a_negation_holds_across_spaces_line_breaks_and_removed_blocks(prompt):
 ])
 def test_a_block_that_is_marked_as_not_the_principals_never_counts(tmp_path, block):
     transcript = tmp_path / "transcript.jsonl"
-    record = claude([{"type": "text", "text": "carry on, and approve 3a1b2c"}, block], time.time(), promptSource="sdk")
+    record = claude([{"type": "text", "text": "approve 3a1b2c, and carry on"}, block], time.time(), promptSource="sdk")
     transcript.write_text(json.dumps(record) + "\n", encoding="utf-8")
     assert approvals.typed(str(transcript), "3a1b2c", 0, SID)
     assert not approvals.typed(str(transcript), "4d5e6f", 0, SID)

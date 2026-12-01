@@ -117,7 +117,7 @@ def test_a_checkout_behind_its_fetched_upstream_lists_the_changes_since(kb, tmp_
     _git(kb, "fetch", "-q", "origin")
     out = project.resume("alpha", "S2")
     assert "1 commit(s) behind its fetched origin/main" in out and "Move alpha to M3" in out
-    assert "pull --ff-only" in out
+    assert f"synthesis worktree land {kb}" in out  # it lands past commits already published and work it does not touch
     assert "Phase: M2 core" in out  # the local file is still what it says; the warning says it is old
 
 

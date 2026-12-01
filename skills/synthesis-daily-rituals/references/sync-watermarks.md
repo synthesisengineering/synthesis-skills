@@ -51,7 +51,15 @@ python3 -s <rituals>/scripts/sync_watermark.py status  --workspace <W> --surface
 2 on a usage error such as an empty declared set or an empty `--workspace`.
 
 - **`begin`** stamps the run. Everything the run must re-read is judged
-  against this moment.
+  against this moment. **`begin --cutoff <YYYY-MM-DD | moment>`** makes it a run for a logical day
+  that is over, as a close written the next morning is (2026-11-24): a day means its last second,
+  with that day's own offset on this Mac's clock, and a cutoff that has not come is refused. Every
+  `window` of the run then ends at the cutoff (`to` and `latest` are the cutoff; a target already
+  read past it says nothing of that day is left and what to record), and `status --since run` asks
+  of each target a read through the cutoff recorded in this run: its last advance, or, where the
+  store was already past the cutoff, this run's read through it, which `advance` keeps as the slot's
+  `read_at` without moving the watermark back (`received`, exit 0). A run begun without a cutoff is
+  judged exactly as before.
 - **`window`** prints `<surface>: <from> → <to> (<span>)` and
   `oldest=<epoch> latest=<epoch>`. The `oldest` is what the read call takes;
   copy it, never derive it. With `--target`, the window follows that target's
@@ -113,6 +121,9 @@ reading, and 27 of 632 advances vanished though each had printed `moved: true`).
   "deferrals": {"slack:D0456": {"reason": "member left", "deferred_at": "…"}}
 }
 ```
+
+A run begun with `--cutoff` carries `"cutoff"` beside `started_at`, and a slot that a close read
+through its cutoff, behind a store already past it, carries `"read_at"`, the moment of that read.
 
 An empty `--workspace` (an unset variable) is refused: every workspace's reads in one shared
 store is the single-slot shape again. Stores written before v5 sit at

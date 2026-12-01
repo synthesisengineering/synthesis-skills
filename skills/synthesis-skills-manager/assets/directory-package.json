@@ -1,16 +1,13 @@
 {
-  "about": "The hook-free package of method skills that scripts/build_directory_package.py builds. `skills` is what it holds, `left_out` is what failed its check and why, and `manifest` is its Codex manifest; the build adds the repository's version. The images the manifest names are kept in directory-package/ beside this file, and the package carries them under assets/. See references/directory-package.md.",
+  "about": "The starter edition that scripts/build_directory_package.py builds for OpenAI's plugin directory: the methods that are safe and useful without the guard. `skills` is what it holds; `left_out` is each skill that fails the package's check, with why; `withheld` is each skill that passes it but acts beyond the conversation (it sends, deploys or handles credentials), so it waits for the full system's guard, with why. `manifest` is its Codex manifest; the build adds the repository's version. The images the manifest names are kept in directory-package/ beside this file, and the package carries them under assets/. See references/directory-package.md.",
   "skills": [
     "synthesis-article-refresh",
     "synthesis-article-writing",
-    "synthesis-bitbucket",
     "synthesis-clean-text",
     "synthesis-code-audit",
-    "synthesis-code-integration",
     "synthesis-code-planning",
     "synthesis-codebase-review",
     "synthesis-concise-messaging",
-    "synthesis-content-distribution",
     "synthesis-content-framing",
     "synthesis-content-quality",
     "synthesis-creative-writer",
@@ -37,9 +34,14 @@
   "left_out": {
     "synthesis-skill-router": "Its routing table names synthesis-repo-guard, synthesis-git-hooks and synthesis-message-guard as the routes to protect a repository, install policy hooks and enforce message safety, and this package can do none of the three."
   },
+  "withheld": {
+    "synthesis-bitbucket": "It works on Bitbucket with the person's API token, opens and comments on pull requests and can run a deploying pipeline: sends, deploys and credentials, which the full system's guard holds for the person's approval.",
+    "synthesis-code-integration": "It merges contributors' work and tells its reader to fix, test and deploy before saying so: a deploy, which the full system's deploy guard holds for the person's approval.",
+    "synthesis-content-distribution": "It shares posts on social networks and manages them once live: sends, which the full system's send guard holds for the person's approval."
+  },
   "manifest": {
-    "name": "synthesis-skills-methods",
-    "description": "The writing, review, planning and thinking methods of synthesis engineering: skills for drafting and checking prose, fact-checking, planning and reviewing code, and working through a decision. They work without the synthesis runtime. This package has no guards, no board and no rituals: nothing in it checks a send, a deploy or a commit, coordinates sessions or runs a daily routine. The full system, with all of that, installs from its marketplace on GitHub: https://github.com/synthesisengineering/synthesis-skills",
+    "name": "synthesis-skills-starter",
+    "description": "A starter edition of the synthesis engineering methods: skills for drafting and checking prose, fact-checking, planning and reviewing code, and working through a decision. They work without the synthesis runtime, and none of them sends, deploys or handles credentials. It has no guards: nothing in it checks a send, a deploy or a commit. It also has no board for coordinating sessions and no daily rituals. The full system adds all of that; it installs from GitHub, where one command sets up its guarded core and the collections you pick, and replaces this edition: https://github.com/synthesisengineering/synthesis-skills",
     "author": {
       "name": "Rajiv Pant",
       "url": "https://rajiv.com"
@@ -56,9 +58,9 @@
     ],
     "skills": "./skills/",
     "interface": {
-      "displayName": "Synthesis Skills: methods",
-      "shortDescription": "Methods only, without guards",
-      "longDescription": "The writing, review, planning and thinking methods of synthesis engineering: skills for drafting and checking prose, fact-checking, planning and reviewing code, and working through a decision. They work without the synthesis runtime. This package has no guards, no board and no rituals: nothing in it checks a send, a deploy or a commit, coordinates sessions or runs a daily routine. The full system, with all of that, installs from its marketplace on GitHub: https://github.com/synthesisengineering/synthesis-skills",
+      "displayName": "Synthesis Skills: starter",
+      "shortDescription": "Starter methods, no guards",
+      "longDescription": "A starter edition of the synthesis engineering methods: skills for drafting and checking prose, fact-checking, planning and reviewing code, and working through a decision. They work without the synthesis runtime, and none of them sends, deploys or handles credentials. It has no guards: nothing in it checks a send, a deploy or a commit. It also has no board for coordinating sessions and no daily rituals. The full system adds all of that; it installs from GitHub, where one command sets up its guarded core and the collections you pick, and replaces this edition: https://github.com/synthesisengineering/synthesis-skills",
       "developerName": "Synthesis Engineering",
       "category": "Developer Tools",
       "capabilities": [

@@ -271,7 +271,9 @@ def assign(briefs: list, packs: list, folder: Path, day: date) -> list:
     return left
 
 
-def judge(args, read, prefs: dict) -> dict:
+def principal(prefs: dict, given_now=None):
+    """(the hold's title, the personal markers, the principal's addresses, the zone, now in it) from the preferences,
+    each held to its form; the Day Sweep reads them the same way (day_sweep.py)."""
     guardian = prefs.get("calendar_guardian") if isinstance(prefs.get("calendar_guardian"), dict) else {}
     holds = guardian.get("holds") if isinstance(guardian.get("holds"), dict) else {}
     found, marks = prefs.get("principal_addresses") or [], guardian.get("personal_markers") or []
@@ -285,16 +287,21 @@ def judge(args, read, prefs: dict) -> dict:
     addresses = [a.strip().lower() for a in found if a.strip()]
     try:
         zone = ZoneInfo(str(prefs["timezone"])) if prefs.get("timezone") else datetime.now().astimezone().tzinfo
-        now = datetime.fromisoformat(args.now) if args.now else datetime.now(zone)
+        now = datetime.fromisoformat(given_now) if given_now else datetime.now(zone)
     except (KeyError, ValueError) as exc:  # a zone the system does not know, or a --now that is no time
         stop(f"the time zone or --now cannot be read ({exc!r})")
-    now = now.astimezone(zone) if now.tzinfo else now.replace(tzinfo=zone)
-    day = now.date()
+    return hold, markers, addresses, zone, now.astimezone(zone) if now.tzinfo else now.replace(tzinfo=zone)
+
+
+def checked(read, days: list, addresses: list, which: str = "today"):
+    """(the calendars a read says it covers, the principal's own entries in it), once it is held to its form and covers
+    each of the days; a stop that says why otherwise."""
     if not isinstance(read, dict):
         stop("the calendar read is not one JSON object: today's meetings are unknown, which is a gap, not a day without meetings")
     try:
-        if not date.fromisoformat(str(read["window"]["from"])[:10]) <= day <= date.fromisoformat(str(read["window"]["through"])[:10]):
-            stop(f"the calendar read does not cover {day}: read the calendars for today and save the read again")
+        for day in days:
+            if not date.fromisoformat(str(read["window"]["from"])[:10]) <= day <= date.fromisoformat(str(read["window"]["through"])[:10]):
+                stop(f"the calendar read does not cover {day}: read the calendars for {which} and save the read again")
     except (TypeError, KeyError, ValueError):
         stop('the calendar read must say which days it covers: {"window": {"from": ..., "through": ...}}')
     calendars = read.get("calendars")
@@ -307,6 +314,13 @@ def judge(args, read, prefs: dict) -> dict:
     if not (addresses or selves) and any(e.get("attendees") for e in read["events"]):
         stop("no attendee in the read is marked as the principal (`self`) and the preferences give no principal_addresses, "
              "so whose attendance this is cannot be told")
+    return calendars, selves
+
+
+def judge(args, read, prefs: dict) -> dict:
+    hold, markers, addresses, zone, now = principal(prefs, args.now)
+    day = now.date()
+    calendars, selves = checked(read, [day], addresses)
     records = read_events(read, zone, day, addresses)
     names = {n.strip() for n in args.name if n.strip()} | {n for r in records for n in r["names"]}
     known = names | {a for a in addresses if not re.search(r"[*?\[]", a)} | {str(p.get("email")).lower() for p in selves if p.get("email")}

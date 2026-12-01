@@ -107,9 +107,11 @@ the context-lifecycle skill.
    materially, end the session-log entry with Attribution lines
    ([records-and-conventions.md](records-and-conventions.md#agent-attribution--full-rules)).
 4. **Hand off.** Same Mac: nothing more; another Mac: `synthesis handoff`.
-5. **Release claims.** `synthesis release` before pausing. Only the session
-   that holds a claim releases it; age, app closure or a typed reason never
-   authorizes releasing another session's.
+5. **Release claims.** `synthesis release` before pausing. It commits the
+   completed work under the claims, every hook running; `--hand-to` hands work
+   in progress over uncommitted instead. Only the session that holds a claim
+   releases it; age, app closure or a typed reason never authorizes releasing
+   another session's.
 
 ## Cross-agent handoff
 
@@ -129,11 +131,17 @@ or save state by hand:
    `synthesis resume`.
 7. **Another Mac:** run `synthesis handoff -m "<message>"`. It commits only the
    files this session changed inside its own claims (`git commit --only`, every
-   hook running), fetches, pushes only as a fast-forward, leaves an existing
-   `index.lock` alone, and reads the result back from `git log` and the
+   hook running), fetches, and publishes only this session's own commits: as
+   they are when the branch holds nothing else on top of the upstream, else
+   from a clean temporary worktree of the fetched upstream, each committed
+   there with every hook and pushed as a fast-forward
+   ([coordination.md](coordination.md#integration-from-a-clean-checkout-2026-12-01)).
+   It then lands the checkout on the upstream where no one's uncommitted work
+   lies, and names what waits and whose it is. It leaves an existing
+   `index.lock` alone and reads the result back from `git log` and the
    remote-tracking ref. Its last line is READY or NOT READY; NOT READY lists
-   what is dirty, unpushed, diverged or without an upstream, and nothing is
-   forced. Day-end performs the same step.
+   what is dirty, unpushed, in conflict with the upstream or without an
+   upstream, and nothing is forced. Day-end performs the same step.
 8. Release or transfer this session's claims.
 
 Resuming from another agent: run `synthesis resume` before reading prose, read
@@ -183,6 +191,7 @@ or shared chat history for coordination.
 | Maintaining index files for lessons | Gets stale | Use date prefixes, `ls -t` |
 | Trusting a paused project's stated remaining-scope count | Batch-dispatches the wrong amount of work — wastes agent-hours on already-done items, or silently leaves new items undone | Re-derive the count from live disk/repo state immediately before dispatch, even when the document looks current |
 | Bare `git commit` in a repo where sub-agents dispatch concurrently | Sweeps another agent's staged work into your commit | `git status --short` / `git diff --cached --name-only` before every commit; commit only your own paths |
+| Merging, rebasing, stashing or pulling by hand in a checkout that holds another session's work | Its uncommitted files block the merge and push, or are swept into your commit or stash (2026-12-01) | `synthesis handoff` publishes your own commits from a clean worktree of the upstream and lands the checkout only past work it does not touch |
 | Editing before reading or claiming the board | Two root sessions overwrite or invalidate each other's work | `synthesis who` at session start and checkpoints; claim before writes |
 | Resolving a named project over the session's own contradicting context | A full session's work lands in the wrong project's records while the intended project's ask goes unfulfilled | When the name and the session's evidence disagree, ask a one-line clarifying question before switching (Project discovery step 3) |
 | Treating a valid claim as completed project recovery | Retained obligations or handoff usability remain unverified | Check separately that every open obligation has a current record, owner and next action, and that the handoff names the remaining outcome, sources, boundaries and next step |

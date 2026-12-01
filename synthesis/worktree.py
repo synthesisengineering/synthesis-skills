@@ -162,7 +162,7 @@ def create(repo: str, path: str, branch: str, ref: str | None = None, *, session
     before = board.load(session_id)
     already_held = before is not None and claim in before.claims
     try:
-        board.claim(session_id, [claim], take_stale=take, harness=paths.harness())
+        board.claim(session_id, [claim], take_stale=take, harness=paths.harness(), root=paths.codex_root(session_id))
     except board.ClaimConflict as exc:
         raise Refused(f"{exc}; no worktree was created") from None
     add = ["worktree", "add", target, branch] if exists else ["worktree", "add", "-b", branch, target, start]
@@ -201,7 +201,7 @@ def retire(path: str, *, session_id: str = "", delete_remote: bool = False) -> s
         cwd = ""
     if cwd and paths.inside(cwd, target):
         raise Refused(f"the current directory {cwd} is inside {target}; leave it first")
-    holders = board.holders(target + "/**", exclude=session_id)
+    holders = board.holders(target + "/**", exclude=session_id, root=paths.codex_root(session_id))
     if holders:
         h = holders[0]
         raise Refused(f"{target} is inside a claim held by {h.session} ({h.project or '-'}: {h.goal or 'no goal'})")
@@ -259,7 +259,7 @@ def retire(path: str, *, session_id: str = "", delete_remote: bool = False) -> s
             lines.append(f"Released stale claims of {holder.session} under it and told that session")
     if "bare" not in main:
         try:
-            lines.append(land(main["path"], fetch=False)[1])
+            lines.append(land(main["path"], fetch=False, session_id=session_id)[1])
         except Refused as exc:
             lines.append(f"Not landed: {exc}")
     return "\n".join(lines)
@@ -283,12 +283,15 @@ def _delete_remote_branch(repo: str, remote: str, ref: str, default: str, head: 
     return f"Deleted remote branch {remote} {ref} at {head[:12]}"
 
 
-def land(path: str, *, fetch: bool = True) -> tuple[bool, str]:
-    """Fast-forward the main checkout's default branch to the remote's, when it has no
-    uncommitted changes to tracked files and is behind.
+def land(path: str, *, fetch: bool = True, session_id: str = "") -> tuple[bool, str]:
+    """Move the main checkout's default branch to the remote's when it is on it and every commit it holds is on the
+    remote already, by content, and no uncommitted file, another project's included, lies where the move writes; work
+    elsewhere in the checkout never blocks it (R15). Otherwise it is left as it is, with what waits and whose it is
+    named, and each owner told on the board (integrate.land).
 
     Returns (landed or already current, what happened and why).
     """
+    from synthesis import integrate
     entries = _worktrees(_toplevel(_absolute(path)))
     main = entries[0]
     if "bare" in main:
@@ -298,21 +301,7 @@ def land(path: str, *, fetch: bool = True) -> tuple[bool, str]:
     if main.get("branch") != f"refs/heads/{default}":
         on = main.get("branch", "")[len("refs/heads/"):] or "a detached HEAD"
         return False, f"Not landed: main checkout {where} is on {on}, not {default}; left as it is"
-    local = main["HEAD"]
-    if local == base:
-        return True, f"Main checkout {where} is already at {remote}/{default} ({base[:12]})"
-    if _git(where, "merge-base", "--is-ancestor", local, base).returncode != 0:
-        ahead = _git(where, "merge-base", "--is-ancestor", base, local).returncode == 0
-        return False, (f"Not landed: main checkout {where} is " + (f"ahead of {remote}/{default}; push it first" if ahead
-                       else f"diverged from {remote}/{default}; rebase or inspect it"))
-    # Untracked files never block: a fast-forward leaves them alone, and git refuses one that would overwrite them.
-    dirty = _git(where, "status", "--porcelain", "--untracked-files=no").stdout.rstrip().splitlines()
-    if dirty:
-        return False, f"Not landed: main checkout {where} has uncommitted changes:\n  " + "\n  ".join(dirty[:20])
-    merged = _git(where, "merge", "--ff-only", "--quiet", base)
-    if merged.returncode != 0:
-        return False, f"Not landed: fast-forward of {where} failed: {merged.stderr.strip()}"
-    return True, f"Landed: main checkout {where} fast-forwarded {local[:12]}..{base[:12]} to {remote}/{default}"
+    return integrate.land(where, base, f"{remote}/{default}", f"main checkout {where}", session_id or paths.session_id())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -328,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("retire", help="remove a merged, clean worktree and its branch")
     p.add_argument("path")
     p.add_argument("--delete-remote", action="store_true", help="also delete the remote branch, by lease")
-    p = sub.add_parser("land", help="fast-forward the main checkout's default branch to the remote's")
+    p = sub.add_parser("land", help="move the main checkout's default branch to the remote's, past no one's uncommitted work")
     p.add_argument("path", help="any checkout of the repository")
     args = parser.parse_args(argv)
     session_id = args.session or paths.session_id()
@@ -339,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "retire":
             print(retire(args.path, session_id=session_id, delete_remote=args.delete_remote))
             return 0
-        landed, note = land(args.path)
+        landed, note = land(args.path, session_id=session_id)
         print(note)
         return 0 if landed else 1
     except (Refused, subprocess.TimeoutExpired) as exc:

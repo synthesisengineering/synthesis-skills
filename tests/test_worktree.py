@@ -363,11 +363,12 @@ def test_land_fast_forwards_a_clean_main_checkout_that_is_behind(repo):
 
 def test_land_names_why_it_did_not_move_the_main_checkout(repo):
     before = git(repo.main, "rev-parse", "HEAD")
-    advance_remote_main(repo)
+    commit(repo.elsewhere, "README.md", "hello, edited elsewhere\n")
+    git(repo.elsewhere, "push", "-q", "origin", "main")
     with open(f"{repo.main}/README.md", "a") as handle:
         handle.write("edit in progress\n")
     landed, why = worktree.land(repo.main)
-    assert not landed and "uncommitted changes" in why and "README.md" in why
+    assert not landed and "uncommitted" in why and "README.md" in why
     git(repo.main, "checkout", "-q", "--", "README.md")
     commit(repo.main, "local.txt", "local only\n")
     landed, why = worktree.land(repo.main)
@@ -386,9 +387,20 @@ def test_land_reports_a_fast_forward_that_would_overwrite_an_untracked_file(repo
     with open(f"{repo.main}/news.txt", "w") as handle:
         handle.write("my own notes\n")
     landed, why = worktree.land(repo.main)
-    assert not landed and "fast-forward" in why
+    assert not landed and "fast-forward" in why and "news.txt" in why
     with open(f"{repo.main}/news.txt") as kept:
         assert kept.read() == "my own notes\n"
+
+
+def test_land_passes_uncommitted_work_the_remote_does_not_touch(repo):
+    """R15: another session's edit in a file the remote did not change never keeps the main checkout from landing."""
+    head = advance_remote_main(repo)
+    with open(f"{repo.main}/README.md", "a") as handle:
+        handle.write("edit in progress\n")
+    landed, why = worktree.land(repo.main)
+    assert landed and git(repo.main, "rev-parse", "HEAD") == head, why
+    with open(f"{repo.main}/README.md") as kept:
+        assert kept.read() == "hello\nedit in progress\n"
 
 
 def test_land_accepts_any_checkout_of_the_repository(repo):
@@ -408,8 +420,9 @@ def test_main_uses_the_harness_session_and_reports_refusals(repo, monkeypatch, c
     assert worktree.main(["retire", repo.wt]) == 0  # no commits of its own, so already on main
     assert board.load("S7").claims == []
     assert worktree.main(["land", repo.main]) == 0
-    advance_remote_main(repo)
+    commit(repo.elsewhere, "README.md", "hello, edited elsewhere\n")
+    git(repo.elsewhere, "push", "-q", "origin", "main")
     with open(f"{repo.main}/README.md", "a") as handle:
         handle.write("edit in progress\n")
     assert worktree.main(["land", repo.main]) == 1
-    assert "uncommitted changes" in capsys.readouterr().out
+    assert "uncommitted" in capsys.readouterr().out

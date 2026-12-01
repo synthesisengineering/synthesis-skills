@@ -4,6 +4,74 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.33.0] - 2026-12-01
+
+- **Concurrent sessions integrate from a clean checkout** (R15). Sessions with disjoint claims shared one checkout
+  whose main and the remote's had both moved on, and one session's uncommitted work blocked another's handoff. Now a
+  handoff commits only its own claimed files, every hook running, and publishes only its own commits: when the branch
+  holds anything else, it applies them in a temporary clean checkout of the freshly fetched remote and pushes a
+  fast-forward, retrying if the remote moves and publishing nothing on a conflict. The shared checkout moves to the
+  remote only when every commit it holds is there already and no uncommitted file lies where the move writes;
+  otherwise the report names what waits and its owner, who is told on the board at most once an hour. Nothing is
+  stashed, discarded or committed for anyone else. `synthesis release` commits the completed work under the claims it
+  releases (`--hand-to` still hands work in progress over uncommitted), and resume, the doctor, the strand scan and
+  review count commits by content. A regression test reproduces the 12-01 failure, and the scenario runs as Claude
+  Code and Codex call the hooks and the CLI. Project management 3.7.0, machine sync 2.0.2.
+- **The Day Sweep** (R1): an on-demand ritual in synthesis-daily-rituals, repeatable the same day and built on the
+  mid-day sync. It puts what others rely on first, reads every declared source from its last verified read (inbound
+  and sent mail, every messaging platform, meeting notes, recordings, document comments), and checks today's and
+  tomorrow's calendar and reminders for new or changed commitments, conflicts, briefs to write or refresh, and
+  completed items. It runs the dry-run-first inbox cleanup, changes the plan only where something changed, and never
+  syncs repositories. `day_sweep.py plan|calendar|recordings` and a `day-sweep` record; newly accepted meetings get
+  their private brief, and a recording missing its transcript starts one only when none is running. Daily rituals
+  3.21.0 (references/day-sweep.md).
+- **A backdated day-end reads through its own day** (R3): `sync_watermark.py begin --cutoff <day>` ends every window
+  at that day's last second, and the gate asks for a read through the cutoff recorded in this run, so a close written
+  the next morning no longer reads every target as stale. A run without a cutoff is unchanged.
+- **A day's plan is found in either form** (R6): recording and `plate.py --pointer` read the day's dated plan, the
+  worker plan of its own run, and a pointer named as a plan of that day, never a session log; a workspace that keeps
+  its plans as ritual-worker artifacts no longer records 0 choices.
+- **Host-arranged travel** (R14 and its follow-up): `travel_check.py --arranged <cross-reference>` accepts transport
+  an outside organizer arranged and the principal confirmed, with the confirmation's date and an explicit
+  arrival-buffer exception, and never edits the host's events or times. The registrar judges the checker's result it
+  is handed and never records over a REFUSE. A host-arranged night away makes the next day's ride home no late return;
+  a ride home through midnight is still a late return for the principal to decide. Late returns are read against each
+  event's own last day. Chief of Staff 2.4.0.
+- **Quiet hours for spoken alerts** (A26): `synthesis audio status|on --until|off|busy --read`. Audio stays quiet in
+  weekday working hours, plays in the evening and weekend windows only while a fresh free/busy read shows no meeting
+  under way, and is quiet whenever the calendar cannot be read. The mute flag is kept, and `audio on` is a timed
+  override of at most a day. The critical-deadline and autopilot alerts follow it; banners are unchanged. Settings are
+  `audio` in the Chief of Staff preferences. Autopilot 4.3.0.
+- **Only a plain approval grants** (R10). A code counts only from a line that approves it plainly: the word approve
+  with the code right after it, nothing before the word in its sentence but yes, ok, please and the like, and in its
+  paragraph no question, condition or change (if, unless, once, after, before, until, but, except), quotation,
+  negation or tagged block. A question that names a displayed code ("Before I approve <code>, ...") granted its send;
+  now it grants nothing. Several codes after one approve, numbered answers, the backticked form Codex copies and card
+  answers still count. Replayed against 433 recorded approvals: 14 no longer grant, 12 of them the cases meant; the
+  other two were plain approvals sharing a paragraph with a condition, and are asked again. Message guard 2.15.0.
+- **A question card's answer counts by the turn it came in, at both hooks** (R12). The prompt hook granted a code
+  typed into a Codex card's answer, and the check at the spend refused it, because it asked for a client id that
+  Codex's iPhone app leaves off a card's answer. Both hooks now apply one rule: the answer counts in the turn that
+  asked its question, or in a turn a card's answer began. An answer that opens a turn of its own (a command line, an
+  automation, an app's tool) counts for nothing at either hook.
+- **A thread a Codex agent spawns owns its claims with its session** (R5, R11). A spawned thread's shell carries its
+  own id, while Codex hands the hooks its session's, so the write check and the commit check refused the thread's own
+  claimed paths. Each thread keeps its own board seat, which now records its session from the thread's rollout; the
+  write check, the commit check, claims, worktrees and the project index treat a session's seats as one owner. A
+  peer's claim still refuses every thread, and the hook trusts only the session id its harness gives it.
+- **A send batch names its tool as the sending session's hook names the call** (A25, with R4's Codex regression). A
+  Codex connector's tool listed under one spelling and called under another left a granted entry unspent; the batch
+  now refuses such an entry before any code, naming the name the hook gives, and the exact call is spent once.
+- **The package for OpenAI's plugin directory becomes a starter edition, and setup replaces it with the full system**
+  (ruling C11). It becomes `synthesis-skills-starter`, still built here and submitted by its owner: the 29 methods
+  that are safe and useful without the guard. Bitbucket, code integration and content distribution send, deploy or
+  handle credentials, which nothing in the package holds for the person's approval, so each is withheld, by name and
+  reason, under the list's new `withheld`; a test holds each to that list and to passing the claims check. The listing
+  says it is a starter, that the full system adds the guards, and that the full system replaces it. In Codex, setup
+  removes a starter copy once synthesis holds every skill in it, which beside it would load twice. A copy with a skill
+  in no collection installed stays, and setup names those skills and how to replace it. Codex's whole plugin list is
+  read only when its cache holds a copy. Onboarding 3.7.0, skills manager 3.8.0.
+
 ## [5.32.0] - 2026-12-01
 
 - **A revision is checked against its source, and a draft introduces what its reader has not seen.** Writing craft

@@ -539,7 +539,8 @@ def _repository(report, scan, row: dict, found, live: list, quiet: list, fetch: 
         ahead += bool(commit)  # the commit above is one more for its upstream
         steps += [("principal", f"rebase onto {upstream} (`git -C {where} pull --rebase`) or merge it (`git -C {where} pull --no-rebase`), "
                    f"then `git -C {where} push`")] if ahead and behind else [("agent", f"git -C {where} push")] if ahead else [
-            ("agent", f"git -C {where} merge --ff-only {shlex.quote(upstream)}")] if behind else []
+            ("agent", f"synthesis worktree land {where}" if item.get("published") else  # its commits are on it as copies (R15)
+             f"git -C {where} merge --ff-only {shlex.quote(upstream)}")] if behind else []
     said += [f"live session {s.short} claims " + (f"{len(mine)} of them" if mine != [""] else "it") for s, mine in asked] + [
         f"under the claim of session {s.short}, quiet {int((time.time() - s.seen) / 3600)} h" for s, claims in quiet if _covered(claims, real, files)]
     if asked:

@@ -188,11 +188,28 @@ approves nothing. A negation before the word ("don't approve ...", "why not appr
 approves nothing either. When several calls wait, ask for them together: show each exact text and recipient,
 then the codes in one line.
 
+**Only a plain approval grants** (R10, 2026-11-27). In Codex the principal asked for a review
+before approving an email and named its displayed code in the question ("Before I approve
+<code>, ..."), and the question granted the send; only the agent's reading kept it from going.
+A list now counts only on a line that is a plain approval: in its sentence nothing before the
+first approve but yes, ok, please and the like, a list's mark (`1.`, `-`) or markup (backticks,
+bold); no quotation open around it and no quoted line (`> ...`); and nowhere in its paragraph a
+question mark or a word that makes it conditional, changes it or puts it off (if, unless, once,
+when, after, before, until, but, except, instead, wait, hold, later, first, yet, maybe, should,
+would, could, might). In a list, each item answers its own question: an item's approval is held
+only by such a word in the item itself or in the lines before the list. So `Before I approve <code> I have two questions:`, `approve <code>?`,
+`approve <code> if the date is right`, `approve <code> but drop the last line`, `Type approve
+<code>` and `"approve <code>"` grant nothing, while `approve <code>`, `yes, approve <code>`,
+`` `approve <code>` `` and several approvals on a line still grant each code. A question in
+another paragraph leaves an approval alone. The record's check at the spend reads the prompt by
+the same rule, so a grant a question carried is never backed. When the principal's words leave
+the approval open, answer the question, and ask for the code typed alone once they are ready.
+
 **Nothing typed is passed over without a word.** The next turn names every code that did not
 take: `Not granted: no pending request has the code ...` for one that had expired, been used
-or been mistyped, and `Not granted: the pending code ... is in the message, but not in a
-list right after the word` for one that is waiting and was not approved (a new line, another
-word, a negation or a tagged block came between). Tell the principal which ones did not take. Until 2.6.1
+or been mistyped, and `Not granted: the pending code ... is in the message, but not as a plain
+approval` for one that is waiting and was not approved (a new line, another word, a negation or
+a tagged block came between, or its paragraph asks, conditions, changes or quotes it). Tell the principal which ones did not take. Until 2.6.1
 only a code that directly followed the word was read; on 2026-11-11 nine codes typed after
 one "approve" granted one call and passed over eight without a word.
 

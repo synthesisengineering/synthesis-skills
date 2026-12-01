@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-agent-correspondence"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.14.0"
+  version: "2.15.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -20,7 +20,7 @@ format rules, and then the principal must approve that exact call.
 
 ## Binding rules
 
-1. **The principal approves the exact call.** A blocked send files a request with a six-character code; only the principal typing `approve <code>` in their own prompt grants it (the harness's transcript must show it), for one identical call within 15 minutes. Never grant one yourself. Any change after approval (a recipient, cc, bcc, subject, thread, any body part, an attachment) needs a new approval.
+1. **The principal approves the exact call.** A blocked send files a request with a six-character code; only the principal typing `approve <code>` plainly in their own prompt grants it (a question, condition or quotation grants nothing) (the harness's transcript must show it), for one identical call within 15 minutes. Never grant one yourself. Any change after approval (a recipient, cc, bcc, subject, thread, any body part, an attachment) needs a new approval.
 2. **Do the research approval can't check.** Read the whole thread, quoted history included; search earlier correspondence with the recipient and topic in every mailbox and local transcript; map every factual claim to a source or turn it into a question; re-read the source of any "still unanswered", "unsent" or "no reply yet" claim within 30 minutes of sending (2026-07-29, 2026-09-01).
 3. **Email is HTML,** each paragraph in its own `<p>`, with no `<br>` or line break inside a paragraph and no markdown. Plain-text email is never acceptable output: it is hard-wrapped on send (2026-09-23 ruling). Only a transport the principal lists as plain-only may send plain text, and its paragraphs stay whole.
 4. **No text a person reads breaks a paragraph,** on any channel. List items, quotes, table rows and code blocks keep their lines.
@@ -37,7 +37,7 @@ format rules, and then the principal must approve that exact call.
 15. **A calendar write that puts the principal at a place carries its travel line** (2026-11-11). With `in_person_travel` in the config, such a write is refused until the event's description says how they get there. It asks for no approval (references/config.md).
 16. **An address that can change never goes to a person** (2026-11-12). With `temporary_addresses` in the config, a send, draft, shell post or typed words holding a quick tunnel's host, or an address only this machine or its network answers, are held before the message's approval is asked: only the principal's code for those addresses releases them, and the message then still needs its own; starting a quick tunnel waits for a code of its own.
 17. **A time in a message rests on a fresh calendar read** (2026-11-12). With `fresh_calendar` in the config, a message to a person whose words name a clock time is held unless this session read a calendar, successfully, within its `minutes` (10 unless set, 1 to 60), or the principal types the hold's own code, which stands for the ordinary one. In Codex, Muse and a sub-agent the guard sees no calendar read, so only that code releases it (references/config.md).
-18. **A reviewed batch takes one code** (2026-11-14). `synthesis sends batch <file>` opens only on the principal's code for its digest, typed after they read the hold's listing; each entry then goes once, as written, within 12 hours, from that session alone, after every other check (a Messenger entry as its one send step). Anything else waits for its own code (references/config.md).
+18. **A reviewed batch takes one code** (2026-11-14). `synthesis sends batch <file>` opens only on the principal's code for its digest, typed after they read the listing it prints; each entry then goes once, as written, within 12 hours, from that session alone, after every other check (a Messenger entry as its one send step). Anything else waits for its own code (references/config.md).
 
 ## Contents
 

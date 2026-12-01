@@ -28,8 +28,8 @@ def cmd_claim(args) -> int:
     from synthesis import checkout
     sid = _session(args)
     try:
-        session = board.claim(sid, args.paths, take_stale=args.take,
-                              project=args.project, goal=args.goal, harness=paths.harness())
+        session = board.claim(sid, args.paths, take_stale=args.take, project=args.project, goal=args.goal,
+                              harness=paths.harness(), root=paths.codex_root(sid))
     except board.ClaimConflict as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
@@ -50,27 +50,31 @@ def cmd_claim(args) -> int:
 
 
 def cmd_release(args) -> int:
-    """Releasing leaves no uncommitted work behind unowned (IR-07; 2026-10-20): commit it first, or hand it to
-    a named session or project, which is told what it now holds."""
-    from synthesis import checkout
+    """Releasing leaves no uncommitted work behind unowned (IR-07; 2026-10-20). A close commits the session's
+    completed, claimed work, every hook running (a checkpoint, R15), or hands work in progress, uncommitted, to a named
+    session or project, which is told what it now holds."""
+    from synthesis import checkout, integrate
     sid = _session(args)
     me = board.load(sid)
     held = getattr(me, "claims", [])
     wanted = {board.normalize(p) for p in args.paths}
     going = [c for c in held if not args.paths or c in wanted or c.removesuffix("/**") in wanted]
     try:
-        left_dirty = checkout.dirty_under(going)
+        changed = checkout.dirty_by_repo(going)
     except checkout.Unreadable as exc:  # what nobody could read is never released as clean
         print(f"refused: {exc}, so the uncommitted work under these claims cannot be told; nothing was released",
               file=sys.stderr)
         return 1
+    left_dirty = [os.path.join(repo, rel) for repo, files in sorted(changed.items()) for rel in files]
     shots = checkout.snapshot_paths(going, "release", sid)
-    if left_dirty and not args.hand_to:
-        print("refused: these files under the claims you are releasing have uncommitted changes:\n  "
-              + "\n  ".join(left_dirty[:10]) + "\nCommit them first, or hand them on with "
-              "`synthesis release --hand-to <session|project:id> ...`; nothing was released.", file=sys.stderr)
-        return 1
-    if left_dirty:
+    for repo, files in sorted(changed.items()) if changed and not args.hand_to else ():
+        sha, why = integrate.checkpoint(repo, files, args.message, sid)
+        if why:
+            print(f"refused: {why}\nNothing was released: commit the work, or hand it on with "
+                  "`synthesis release --hand-to <session|project:id> ...`.", file=sys.stderr)
+            return 1
+        print(f"{repo}: committed {len(files)} file(s) at {sha[:12]}")
+    if left_dirty and args.hand_to:
         board.message(args.hand_to, sid, "Handing you uncommitted changes I leave in: " + ", ".join(left_dirty[:10])
                       + (f" (snapshot {shots[0][:10]}; `synthesis journal <path>` says whether each was kept, and "
                          "`--show` gives back what was)" if shots else "")
@@ -125,7 +129,8 @@ def cmd_who(args) -> int:
             continue
         age = int((now - s.seen) / 60)
         print(f"{s.short or '-':<7} {s.session}  {s.harness:<11} {s.project or '-':<34} {age:>4} min ago{'  STALE' if s.stale else ''}"
-              + (f"  waiting until {time.strftime('%H:%M', time.localtime(until))}" if until else ""))
+              + (f"  waiting until {time.strftime('%H:%M', time.localtime(until))}" if until else "")
+              + (f"  in session {s.root}" if s.root else ""))
         for c in s.claims:
             print(f"    {c}")
     return 0
@@ -544,9 +549,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--goal", default=None)
     s.add_argument("--take", action="store_true", help="take over overlapping stale claims")
     s.set_defaults(fn=cmd_claim)
-    s = sub.add_parser("release", help="release some or all claims")
+    s = sub.add_parser("release", help="release some or all claims, committing the completed work under them")
     s.add_argument("paths", nargs="*")
     s.add_argument("--hand-to", default="", help="session or project:<id> that takes over uncommitted changes left")
+    s.add_argument("-m", "--message", default="Update project records", help="the message of the commit a close makes")
     s.set_defaults(fn=cmd_release)
     s = sub.add_parser("journal", help="snapshots of uncommitted changes; --show SHA PATH prints a file from one")
     s.add_argument("path", nargs="?", default="")
@@ -576,6 +582,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--recent", type=float, default=0, metavar="HOURS", help="every message from the last HOURS, read or not")
     s.add_argument("--peek", action="store_true", help="show unread messages and mark none")
     sub.add_parser("wait", help="wait for a message, a file or a command, holding a record on the board", add_help=False)
+    sub.add_parser("audio", help="whether spoken alerts may play now; audio on --until, off, busy --read", add_help=False)
     s.set_defaults(fn=cmd_inbox)
     s = sub.add_parser("sends", help="open, close or show the send window and batches; list the day's sends")
     s.add_argument("action", choices=["open", "batch", "close", "status", "log", "composer-check", "script"])
@@ -674,12 +681,12 @@ def command_at(argv: list[str]) -> int:
 
 
 def parsed(argv: list[str]) -> argparse.Namespace | None:
-    """The words as the CLI reads them, argparse's own exit on an error or for help included; None for `wait`, `worktree`
-    and `doctor`, whose words their own parsers read. The guard reads `install` and `uninstall` with it, so what waits
+    """The words as the CLI reads them, argparse's own exit on an error or for help included; None for `wait`, `worktree`,
+    `doctor` and `audio`, whose words their own parsers read. The guard reads `install` and `uninstall` with it, so what waits
     for the principal is what would run, and `synthesis sends ...`, so the two never read one command two ways (the
     review of 5.23.0)."""
     split = command_at(argv)
-    if "".join(argv[split:split + 1]) in ("wait", "worktree", "doctor"):
+    if "".join(argv[split:split + 1]) in ("wait", "worktree", "doctor", "audio"):
         return None
     made = parser()
     args, rest = made.parse_known_args(argv)
@@ -698,6 +705,9 @@ def _main(argv: list[str] | None = None) -> int:
     if name == "wait":  # its own options, and a command after `--`
         from synthesis import wait
         return wait.main(argv[split + 1:], _session(parser().parse_args(argv[:split] + ["wait"])))
+    if name == "audio":  # quiet hours, the override and the free/busy read (BACKLOG A26)
+        from synthesis import audio
+        return audio.main(argv[split + 1:])
     if name in ("worktree", "doctor"):  # hand everything after it to that command's own parser untouched
         args = parser().parse_args(argv[:split] + [name])
         args.rest = argv[split + 1:]

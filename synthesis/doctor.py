@@ -824,14 +824,16 @@ def _unsaved_repo(repo: str, under: list, hours: float, now: float):
             where = os.path.dirname(where)
         changed[rel] = (now - os.lstat(where).st_mtime) / 3600
     if checkout._git(repo, "remote")[1].strip():  # the checkout's own branch, names as written (-z: never quoted)
-        code, out = checkout._git(repo, "log", "-z", "--format=%x00%ct", "--name-only", "HEAD", "--not", "--remotes", *spec)
-        when, fresh = 0, True
+        code, out = checkout._git(repo, "log", "-z", "--format=%x00%ct %H", "--name-only", "HEAD", "--not", "--remotes", *spec)
+        copies = {r[1:] for r in checkout._git(repo, "rev-list", "--cherry-mark", "--right-only", "--no-merges",
+                                               "@{upstream}...HEAD")[1].split() if r[:1] == "="}  # on the upstream by content (R15)
+        when, fresh, copied = 0, True, False
         for token in out.split("\0") if code == 0 else []:
             if not token:
                 fresh = True
-            elif fresh and token.isdigit():
-                when, fresh = int(token), False
-            else:
+            elif fresh and token.split(" ")[0].isdigit():
+                when, fresh, copied = int(token.split(" ")[0]), False, token.split(" ")[-1] in copies
+            elif not copied:
                 rel = token.lstrip("\n")
                 committed[rel] = max(committed.get(rel, 0.0), (now - when) / 3600)
     late = {r: a for r, a in changed.items() if a > hours and claimed(r)}

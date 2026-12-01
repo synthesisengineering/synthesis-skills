@@ -24,6 +24,8 @@ sandboxed agent's reach. Write the board only through `synthesis claim`,
 - [Different projects](#different-projects)
 - [The same project: one context owner](#the-same-project-one-context-owner)
 - [projects/index.yaml has many writers](#projectsindexyaml-has-many-writers)
+- [Uncommitted work in a shared checkout (2026-10-20)](#uncommitted-work-in-a-shared-checkout-2026-10-20)
+- [Integration from a clean checkout (2026-12-01)](#integration-from-a-clean-checkout-2026-12-01)
 - [Priority, stale claims and takeover](#priority-stale-claims-and-takeover)
 - [Addressing a peer session](#addressing-a-peer-session)
 - [Shared repositories and worktrees](#shared-repositories-and-worktrees)
@@ -48,14 +50,16 @@ The order of operations for every root session, in any harness:
    needs.
 3. **Isolate.** Same-file work in parallel needs separate worktrees:
    `synthesis worktree create <repo> <absolute path> <branch>` claims the path
-   first, then adds the worktree.
+   first, then adds the worktree; `--from <remote>/<default>` starts it from
+   the fetched upstream, which its branch then tracks.
 4. **Work.** Review claim scope at checkpoints and task or phase changes.
    Claim more before writing outside the claim; release finished areas with
-   `synthesis release <paths>`. Keep the plan current at phase boundaries; it
-   survives a crash.
+   `synthesis release <paths>`, which commits the completed work under them.
+   Keep the plan current at phase boundaries; it survives a crash.
 5. **Close.** Update the project tiers, message affected sessions, release
-   claims with `synthesis release`, and retire merged worktrees with
-   `synthesis worktree retire <path>`, never by hand.
+   claims with `synthesis release` (it commits the completed work under them),
+   and retire merged worktrees with `synthesis worktree retire <path>`, never
+   by hand.
 
 ## How claims behave
 
@@ -209,9 +213,10 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
 
 - **Claims hold when a file is written.** The guard refuses a write (file tools, shell redirects, copiers,
   `sed -i`, `apply_patch`) into a path another live session has claimed, not first at commit.
-- **Release leaves nothing unowned.** `synthesis release` refuses while the released paths hold uncommitted
-  changes, a new file no commit holds among them (since 5.19.0). Commit them, or
-  `synthesis release --hand-to <session|project:id>`, which tells the receiver.
+- **Release leaves nothing unowned.** `synthesis release` commits the uncommitted changes under the released
+  paths, a new file no commit holds among them, every hook running (the close's checkpoint, below), and refuses,
+  keeping the claims, when that commit is refused. `synthesis release --hand-to <session|project:id>` instead hands
+  work in progress over uncommitted, and tells the receiver.
 - **Claim names what is already there.** A claim over files with uncommitted changes, untracked files among them,
   lists them, with the session that last claimed them from the claims log.
 - **A journal keeps it recoverable.** At every claim, release, commit and session start, synthesis snapshots the
@@ -234,6 +239,50 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
   knowledge root and sessions repo (never merging, writing no `FETCH_HEAD`, asking for nothing), so `git status`
   says how far a checkout is behind its remote, and the doctor says when each was last fetched and why one
   could not be.
+
+## Integration from a clean checkout (2026-12-01)
+
+On 2026-12-01 several sessions with disjoint claims shared one checkout of a records repository. The checkout's main
+and the remote's main had both moved on. One session's tracked edits and untracked files, one of them at a path the
+remote now tracked with other bytes, blocked another session's merge and push, and nothing kept each session's work
+apart. Disjoint claims keep sessions off each other's files; they give no session a clean place to integrate. So no
+session merges, rebases, stashes or pulls in a checkout that holds another session's work:
+
+- **Concurrent writers keep apart.** Source work in parallel goes in worktrees of its own, made from the fetched
+  upstream (`synthesis worktree create <repo> <path> <branch> --from <remote>/<default>`), whose branch then tracks
+  it, so its handoff publishes there. Records stay in the canonical checkout (binding rule 1) under narrow claims:
+  exact files, or one project's folder.
+- **Completed, claimed work is committed.** `synthesis handoff` and a close (`synthesis release`) commit the changed
+  files under the session's claims, every hook running, and record the commit as the session's in the board's
+  commits log (`~/.synthesis/v5/board/commits.jsonl`, kept 14 days). Releasing an area as it finishes
+  (`synthesis release <paths>`) is the checkpoint during work. Work in progress stays uncommitted under its owner's
+  claim, or goes to a named owner with `--hand-to`.
+- **A handoff publishes only the session's own commits, from a clean checkout of the upstream.** It fetches. A branch
+  that holds nothing but the session's commits on top of the upstream is pushed as it is. Otherwise (the remote moved
+  on, or the branch holds another session's commits) the session's own commits are applied oldest first on the
+  fetched upstream in a temporary worktree of it, each committed there with `git commit` so every hook judges it,
+  and pushed as a fast-forward. An upstream that moves meanwhile is fetched and tried again, three times in all. A
+  conflict publishes nothing and names the files; the session's work stays committed in its checkout for it to
+  reconcile, by hand or in a worktree of its own. A commit is the session's when the commits log records it so.
+  One the log gives to another live session is never published; any other is the session's when every file it
+  changes lies inside its claims and no other local branch holds it.
+- **Landing moves a checkout to its upstream past work it does not touch.** After publishing, the handoff lands its
+  checkout on the upstream, and `synthesis worktree land` and `retire` land the main checkout, when every commit it
+  holds is there already by content (a copy published from a clean checkout counts) and no uncommitted file,
+  modified, staged, untracked or ignored, lies at a path the move writes: by a fast-forward, or by
+  `git reset --keep`, whose old tip stays in the reflog. Another project's uncommitted work elsewhere in the
+  checkout never blocks it. git would write over an ignored file at such a path without a word; landing stops
+  there instead. A checkout in the middle of a merge, rebase, cherry-pick or revert someone began is left as it
+  is, since moving it would end that for them.
+- **Waiting work is surfaced to its owner, never moved.** When a commit no remote holds, or uncommitted work where
+  the upstream changed, keeps a checkout from landing, the line names each piece and whose it is (`id (project ·
+  harness)`, from the live claims, else the claims log), and each owner hears it on the board at its next prompt,
+  once an hour at most. Nothing of it is stashed, discarded, reset over or committed by another session; its owner
+  publishes it with its own handoff, or keeps it in a worktree of its own.
+- **Every reader counts by content.** `synthesis resume`, the doctor's unsaved records, the strand scan and
+  `synthesis review` count a commit whose copy was published from a clean checkout as neither behind nor unpushed
+  (the strand scan reports it as `published`), and name `synthesis worktree land <repo>` as the step for a checkout
+  that holds such commits and is behind its upstream.
 
 ## Priority, stale claims and takeover
 
@@ -311,6 +360,19 @@ Sub-agents spawned by one orchestrator remain governed by that orchestrator.
 Independent root sessions use the board; do not mistake a shared git worktree
 or shared chat history for coordination.
 
+A session and the threads its agent spawns own their claims as one (R5, R11,
+2026-11-25 and 29). In Claude Code a sub-agent's shell and hooks carry its
+session's id, so its claims are the session's. In Codex a spawned thread's shell
+carries the thread's own id (`CODEX_THREAD_ID`) while Codex hands its hooks the
+session's, the id of the thread that began it: `synthesis claim` keeps the
+thread's own seat, and records on it the session it works in, read from its
+rollout's first line. The write guard, the commit check and new claims then count
+the session's seats as one owner, so a thread writes and commits what it, its
+parent or a sibling claimed, and the parent commits its threads' work, while
+another session's claim still refuses all of them, and theirs refuse it.
+`synthesis release` with no paths takes back only the calling thread's claims,
+and `synthesis who` names the session a thread's seat works in.
+
 ## Shared repositories and worktrees
 
 Independent implementation sessions use isolated worktrees by default. Sharing
@@ -318,7 +380,9 @@ one checkout is also supported when every claimed area is disjoint. Those
 sessions must sequence branch and index operations and commit only their own
 exact paths: disjoint file ownership does not provide a private Git index.
 `git commit -o <paths>` scopes the commit to those paths, so co-staged foreign
-files never sweep in. A typical isolated shape is:
+files never sweep in. Integration never happens in such a checkout: the handoff
+publishes from a clean one ([above](#integration-from-a-clean-checkout-2026-12-01)).
+A typical isolated shape is:
 
 ```text
 repository
@@ -333,15 +397,18 @@ index and branch collisions; resource claims prevent semantic collisions.
 from the current directory:
 
 - `create <repo> <path> <branch> [--from <ref>]` claims the path, then adds the
-  worktree; if git refuses, the claim is released.
+  worktree; if git refuses, the claim is released. A new branch from
+  `<remote>/<default>` tracks it, so the worktree's handoff publishes there.
 - `retire <path> [--delete-remote]` removes a worktree only when nothing would
   be lost: it refuses dirty trees (ignored files included, naming them), work
   not merged into the freshly fetched remote default branch (a squash merge
   counts only by identical content), the main checkout, a locked worktree, the
   current directory's tree, and a tree inside another live session's claim.
   "Merged on the remote" is the bar; a stale local ref proves nothing.
-- `land <path>` fast-forwards the main checkout to the remote default branch
-  only when it is on that branch, clean and behind, and otherwise says why.
+- `land <path>` moves the main checkout to the remote default branch when it
+  is on that branch, holds nothing the remote lacks (by content), and no
+  uncommitted file lies where the move writes; uncommitted work elsewhere never
+  blocks it. Otherwise it says what waits and whose it is, and tells each owner.
 
 ## Release trains
 
@@ -420,5 +487,7 @@ The board is per Mac: claims coordinate sessions on one machine. Git carries
 project records between Macs. Hand work over with `synthesis handoff` on the
 source Mac (it must end READY), then resume on the destination, which fetches,
 fast-forwards when clean, and never pulls over its own uncommitted changes.
-Simultaneous writes to the same records from two Macs are prohibited; divergence
-is reconciled by hand, never by which copy is newer by date.
+Simultaneous writes to the same records from two Macs are prohibited. A branch
+that only diverged is integrated by the handoff from a clean checkout; a
+conflict between two copies is reconciled by hand, never by which copy is newer
+by date.
