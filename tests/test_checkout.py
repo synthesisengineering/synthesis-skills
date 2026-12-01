@@ -39,14 +39,19 @@ def test_a_snapshot_keeps_an_uncommitted_edit_restorable_and_changes_nothing(rep
     assert checkout.snapshot(str(repo), "clean tree", "S1") == ""  # nothing uncommitted, nothing kept
 
 
-def test_release_refuses_to_leave_uncommitted_work_unowned_and_claim_names_who_left_it(repo, capsys):
+def test_release_commits_completed_work_and_a_hand_over_keeps_work_in_progress_for_its_new_owner(repo, capsys):
+    """R15: a close checkpoints the session's completed, claimed work, so nothing it leaves is unowned; work in progress
+    goes uncommitted to a named owner, and the next claim names who left it."""
     notes = str(repo / "notes.md")
     assert cli.main(["--session", "S1", "claim", notes, "--project", "alpha"]) == 0
-    (repo / "notes.md").write_text("first line\nhalf done\n", encoding="utf-8")
-    assert cli.main(["--session", "S1", "release"]) == 1
-    assert "uncommitted changes" in capsys.readouterr().err and board.load("S1").claims
+    (repo / "notes.md").write_text("first line\ndone\n", encoding="utf-8")
+    assert cli.main(["--session", "S1", "release"]) == 0
+    assert "committed 1 file(s)" in capsys.readouterr().out and board.load("S1").claims == []
+    assert _git(repo, "show", "HEAD:notes.md") == "first line\ndone\n" and _git(repo, "status", "--porcelain") == ""
+    assert cli.main(["--session", "S1", "claim", notes, "--project", "alpha"]) == 0
+    (repo / "notes.md").write_text("first line\ndone\nhalf done\n", encoding="utf-8")
     assert cli.main(["--session", "S1", "release", "--hand-to", "project:alpha"]) == 0
-    assert board.load("S1").claims == []
+    assert board.load("S1").claims == [] and "notes.md" in _git(repo, "status", "--porcelain")
     board.touch("S3", project="alpha")
     assert "Handing you uncommitted changes" in board.inbox("S3", "alpha")[0]["text"]
     assert cli.main(["--session", "S2", "claim", notes]) == 0
@@ -107,6 +112,8 @@ def test_index_set_commits_its_own_change_and_keeps_another_sessions_edit(tmp_pa
     # 2026-10-27: the message named the project and field; a commit message stays generic in every repository
     assert _git(root, "log", "-1", "--format=%s").strip() == "Update docs"
     assert _git(root, "show", "--name-only", "--format=", "HEAD").split() == ["projects/index.yaml"]
+    head = _git(root, "rev-parse", "HEAD").strip()  # R15: the commit is S1's to publish, by the commits log
+    assert {"session": "S1", "sha": head}.items() <= checkout._read("commits.jsonl")[-1].items()
     changed = [l for l in _git(root, "show", "--format=", "HEAD").splitlines() if l[:1] in "+-" and l[:3] not in ("+++", "---")]
     assert changed == ['-  last_session: "2026-10-01"', '+  last_session: "2026-10-20"']
     working = index.read_text(encoding="utf-8")
@@ -271,12 +278,12 @@ def test_release_and_claim_count_an_untracked_file_under_the_claim(repo, capsys)
     new = folder / "new.md"
     assert cli.main(["--session", "S1", "claim", str(folder), "--project", "alpha"]) == 0
     new.write_text("a new record\n", encoding="utf-8")
-    assert cli.main(["--session", "S1", "release"]) == 1
-    assert str(new) in capsys.readouterr().err and board.load("S1").claims
     assert cli.main(["--session", "S1", "release", "--hand-to", "project:alpha"]) == 0
     assert cli.main(["--session", "S2", "claim", str(folder)]) == 0
     assert f"{new} already has uncommitted changes, last claimed by S1" in capsys.readouterr().out
     assert checkout.show(checkout.journal(str(new))[0]["sha"], str(new)) == b"a new record\n"
+    assert cli.main(["--session", "S2", "release"]) == 0  # S2's close commits the new record it took over
+    assert _git(repo, "show", "HEAD:drafts/new.md") == "a new record\n" and _git(repo, "status", "--porcelain") == ""
 
 
 # 5.19.0, review round 1: each test below failed on the code the round read.
@@ -387,17 +394,20 @@ def test_a_snapshot_made_under_a_backdated_clock_is_kept_and_old_journal_lines_g
 
 
 def test_a_repository_inside_a_claim_is_counted_and_named(repo, capsys):
-    """m12: a repository nested in a claimed folder was dropped: its work neither blocked a release nor was named."""
+    """m12: a repository nested in a claimed folder was dropped: its work neither blocked a release nor was named. A
+    close commits it in that repository, never in the one around it as a link to the nested one."""
     folder = repo / "notes"
     folder.mkdir()
     nested = folder / "clone"
-    _git(repo, "init", "-q", str(nested))
+    _git(repo, "init", "-q", "-b", "main", str(nested))
     (nested / "draft.md").write_text("nested work\n", encoding="utf-8")
     assert cli.main(["--session", "S1", "claim", str(folder)]) == 0
-    assert cli.main(["--session", "S1", "release"]) == 1
-    assert str(nested / "draft.md") in capsys.readouterr().err
     checkout.snapshot(str(repo), "claim", "S1")
     assert "notes/clone/" in checkout.journal()[0]["left"]
+    assert cli.main(["--session", "S1", "release"]) == 0
+    assert str(nested) in capsys.readouterr().out
+    assert _git(nested, "show", "HEAD:draft.md") == "nested work\n"
+    assert _git(repo, "status", "--porcelain") == "?? notes/\n"  # the outer repository holds no link to it
 
 
 def test_the_session_start_snapshot_leaves_the_index_alone_even_while_it_is_locked(repo):

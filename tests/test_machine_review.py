@@ -242,6 +242,30 @@ def test_a_machine_with_one_of_each_problem_yields_its_findings_and_its_plan(mac
     assert report["counts"] == {"fail": 4, "unknown": 0, "warn": 6} and report["exit"] == 1 and report["healthy"] is False
 
 
+def test_a_checkout_whose_commit_a_handoff_published_as_a_copy_is_landed_never_rebased(machine):
+    """R15: a handoff published a session's commit from a clean checkout of the remote, and the shared checkout, which
+    could not land then, still holds the commit by its own id. By content it is only behind, so the step lands it with
+    `synthesis worktree land`, and no step rebases or merges in a checkout other sessions share."""
+    shared, copy = _published(machine.remotes, machine.ws / "shared", "shared"), machine.remotes.parent / "copy"
+    (shared / "notes.md").write_text("published\n", encoding="utf-8")
+    git(shared, "add", "-A")
+    git(shared, "commit", "-q", "-m", "Notes")
+    subprocess.run(["git", "clone", "-q", str(machine.remotes / "shared.git"), str(copy)], check=True)
+    (copy / "notes.md").write_text("published\n", encoding="utf-8")
+    git(copy, "add", "-A")
+    git(copy, "commit", "-q", "-m", "Notes, from a clean checkout")
+    (copy / "later.md").write_text("later\n", encoding="utf-8")
+    git(copy, "add", "-A")
+    git(copy, "commit", "-q", "-m", "Later")
+    git(copy, "push", "-q", "origin", "main")
+    git(shared, "fetch", "-q", "origin")
+    report = review.review(run=machine.run, platform="darwin")
+    said = {f["subject"]: f["detail"] for f in report["findings"]}
+    assert "1 commit behind origin/main" in said["~/workspaces/acme/shared"], said
+    assert ("agent", "synthesis worktree land ~/workspaces/acme/shared") in [(who, do) for who, do, _ in _steps(report)]
+    assert not any("rebase" in do or "merge" in do for _, do, _ in _steps(report))
+
+
 def test_a_branch_with_no_upstream_whose_commits_a_remote_holds_is_nothing_at_risk(machine):
     """On the principal's Mac, 86 of the 130 checkouts on a branch with no upstream held commits a remote already had (a
     worktree whose pull request merged), and each was a failure with a push in the plan. Such a checkout with nothing

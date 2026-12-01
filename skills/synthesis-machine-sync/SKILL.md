@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-mac-sync", "synthesis-daily-rituals"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.1"
+  version: "2.0.2"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -43,7 +43,7 @@ sessions and its own claims.
 
 **Leave this Mac.**
 
-1. In each session that holds a project's claims: `synthesis handoff -m "<generic message>"`. It commits and pushes only the records inside that session's claims and refuses, with the list, when any is dirty or unpushed.
+1. In each session that holds a project's claims: `synthesis handoff -m "<generic message>"`. It commits only the records inside that session's claims and publishes only that session's own commits, from a clean worktree of the upstream when the checkout holds other sessions' work or the upstream moved on; it refuses, with the list, when any of its own stays dirty or unpushed, and names the other sessions' work it leaves in place (`synthesis-project-management`, coordination.md, "Integration from a clean checkout").
 2. Publish source work by explicit path under each repository's policy; fast-forward pushes only, no `--no-verify`, no force.
 3. `python3 -s <rituals>/scripts/repo_state.py --discover ~/workspaces --fetch`. Resolve or name every DIRTY, DECISION, BLIND or UNREACHABLE repository.
 4. If config changed, `brctl monitor --wait-uploaded -t 300 "$ICLOUD_BASE"` before writing the arrive note for the other Mac.

@@ -50,27 +50,31 @@ def cmd_claim(args) -> int:
 
 
 def cmd_release(args) -> int:
-    """Releasing leaves no uncommitted work behind unowned (IR-07; 2026-10-20): commit it first, or hand it to
-    a named session or project, which is told what it now holds."""
-    from synthesis import checkout
+    """Releasing leaves no uncommitted work behind unowned (IR-07; 2026-10-20). A close commits the session's
+    completed, claimed work, every hook running (a checkpoint, R15), or hands work in progress, uncommitted, to a named
+    session or project, which is told what it now holds."""
+    from synthesis import checkout, integrate
     sid = _session(args)
     me = board.load(sid)
     held = getattr(me, "claims", [])
     wanted = {board.normalize(p) for p in args.paths}
     going = [c for c in held if not args.paths or c in wanted or c.removesuffix("/**") in wanted]
     try:
-        left_dirty = checkout.dirty_under(going)
+        changed = checkout.dirty_by_repo(going)
     except checkout.Unreadable as exc:  # what nobody could read is never released as clean
         print(f"refused: {exc}, so the uncommitted work under these claims cannot be told; nothing was released",
               file=sys.stderr)
         return 1
+    left_dirty = [os.path.join(repo, rel) for repo, files in sorted(changed.items()) for rel in files]
     shots = checkout.snapshot_paths(going, "release", sid)
-    if left_dirty and not args.hand_to:
-        print("refused: these files under the claims you are releasing have uncommitted changes:\n  "
-              + "\n  ".join(left_dirty[:10]) + "\nCommit them first, or hand them on with "
-              "`synthesis release --hand-to <session|project:id> ...`; nothing was released.", file=sys.stderr)
-        return 1
-    if left_dirty:
+    for repo, files in sorted(changed.items()) if changed and not args.hand_to else ():
+        sha, why = integrate.checkpoint(repo, files, args.message, sid)
+        if why:
+            print(f"refused: {why}\nNothing was released: commit the work, or hand it on with "
+                  "`synthesis release --hand-to <session|project:id> ...`.", file=sys.stderr)
+            return 1
+        print(f"{repo}: committed {len(files)} file(s) at {sha[:12]}")
+    if left_dirty and args.hand_to:
         board.message(args.hand_to, sid, "Handing you uncommitted changes I leave in: " + ", ".join(left_dirty[:10])
                       + (f" (snapshot {shots[0][:10]}; `synthesis journal <path>` says whether each was kept, and "
                          "`--show` gives back what was)" if shots else "")
@@ -545,9 +549,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--goal", default=None)
     s.add_argument("--take", action="store_true", help="take over overlapping stale claims")
     s.set_defaults(fn=cmd_claim)
-    s = sub.add_parser("release", help="release some or all claims")
+    s = sub.add_parser("release", help="release some or all claims, committing the completed work under them")
     s.add_argument("paths", nargs="*")
     s.add_argument("--hand-to", default="", help="session or project:<id> that takes over uncommitted changes left")
+    s.add_argument("-m", "--message", default="Update project records", help="the message of the commit a close makes")
     s.set_defaults(fn=cmd_release)
     s = sub.add_parser("journal", help="snapshots of uncommitted changes; --show SHA PATH prints a file from one")
     s.add_argument("path", nargs="?", default="")

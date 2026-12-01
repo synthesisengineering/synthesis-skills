@@ -3033,6 +3033,22 @@ def test_records_a_claim_left_unsaved_past_the_hours_are_counted_per_repository(
     assert doctor.unsaved(claims, 24)[os.path.realpath(repo)][2] == 2
 
 
+def test_unsaved_counts_no_commit_whose_change_the_upstream_holds_as_a_copy(tmp_path):
+    """R15: a handoff publishes a session's commit from a clean checkout of the upstream. While the shared checkout
+    cannot land, it holds that commit by its own id, and its change is on the upstream as a copy: saved, never counted."""
+    from synthesis import board
+    repo, copy = _records(tmp_path), tmp_path / "copy"
+    board.claim("S1", [str(repo / "notes")], project="alpha")
+    claims = [c for s in board.sessions() for c in s.claims]
+    _git(tmp_path, "clone", "-q", str(tmp_path / "remote.git"), str(copy))
+    (copy / "notes" / "b.md").write_text("b\n", encoding="utf-8")
+    _git(copy, "add", ".")
+    _git(copy, "commit", "-q", "-m", "second, published from a clean checkout")
+    _git(copy, "push", "-q", "origin", "main")
+    _git(repo, "fetch", "-q", "origin")
+    assert doctor.unsaved(claims, 24)[os.path.realpath(repo)][2:] == (2, 0)  # a.md and new.md; b.md is on the upstream
+
+
 def test_the_doctor_warns_of_unsaved_records_never_fails_and_reads_its_hours_from_the_config(tmp_path, capsys):
     from synthesis import board
     repo = _records(tmp_path)

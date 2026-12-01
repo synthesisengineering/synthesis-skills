@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.33.0] - 2026-12-01
 
+- **Concurrent sessions integrate from a clean checkout** (R15). Sessions with disjoint claims shared one checkout
+  whose main and the remote's had both moved on, and one session's uncommitted work blocked another's handoff. Now a
+  handoff commits only its own claimed files, every hook running, and publishes only its own commits: when the branch
+  holds anything else, it applies them in a temporary clean checkout of the freshly fetched remote and pushes a
+  fast-forward, retrying if the remote moves and publishing nothing on a conflict. The shared checkout moves to the
+  remote only when every commit it holds is there already and no uncommitted file lies where the move writes;
+  otherwise the report names what waits and its owner, who is told on the board at most once an hour. Nothing is
+  stashed, discarded or committed for anyone else. `synthesis release` commits the completed work under the claims it
+  releases (`--hand-to` still hands work in progress over uncommitted), and resume, the doctor, the strand scan and
+  review count commits by content. A regression test reproduces the 12-01 failure, and the scenario runs as Claude
+  Code and Codex call the hooks and the CLI. Project management 3.7.0, machine sync 2.0.2.
 - **The Day Sweep** (R1): an on-demand ritual in synthesis-daily-rituals, repeatable the same day and built on the
   mid-day sync. It puts what others rely on first, reads every declared source from its last verified read (inbound
   and sent mail, every messaging platform, meeting notes, recordings, document comments), and checks today's and

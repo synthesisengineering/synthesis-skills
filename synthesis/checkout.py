@@ -30,6 +30,7 @@ UNTRACKED_ALL = 20 * 1024 * 1024  # so is one past this many bytes in all, or pa
 UNTRACKED_FILES = 1000  # folder nobody ignored is never copied whole at every claim
 LEFT_NAMED = 50  # the journal names this many of the other files it did not keep, every one under the claim, and counts them all
 JUNK = re.compile(r"(?:^|/)(?:\.DS_Store|\._[^/]*|Icon\r)$")  # what Finder writes beside a record is not one
+INTEGRATION = "synthesis-integrate-"  # a temporary checkout a handoff publishes from (integrate.py): it holds no one's work
 
 
 class Unreadable(ValueError):
@@ -79,21 +80,29 @@ def _changes(repo: str, untracked: bool, *spec: str) -> list[str] | None:
     return None if code else [r for r in out.split("\0") if len(r) > 3 and not (r.startswith("??") and JUNK.search(r[3:]))]
 
 
-def dirty_under(claims: list[str]) -> list[str]:
-    """Files with uncommitted changes that fall under any of these claims: untracked files among them, and the work of
-    a repository inside a claimed folder. Raises Unreadable when git cannot read a checkout, so nothing passes on it."""
+def dirty_by_repo(claims: list[str]) -> dict:
+    """{repository: [its files with uncommitted changes that fall under any of these claims]}: untracked files among
+    them, and the work of a repository inside a claimed folder, under that repository. Raises Unreadable when git
+    cannot read a checkout, so nothing passes on it."""
     from synthesis import board
-    found = []
+    found: dict = {}
     for claim in claims:
         base = _literal(board.normalize(claim))
         repo = repo_of(base)
         rows = _changes(repo, True, "--", os.path.relpath(base, repo)) if repo else []
         if rows is None:
             raise Unreadable(f"git could not read the status of {repo}")
-        for full in (os.path.join(repo, r[3:]) for r in rows):
+        for rel in (r[3:] for r in rows):
+            full = os.path.join(repo, rel)
             if full.rstrip("/") == base or board.overlaps(claim, full.rstrip("/")):
-                found += dirty_under([full.rstrip("/") + "/**"]) if full.endswith("/") else [full]
-    return sorted(set(found))
+                for inner, files in (dirty_by_repo([full.rstrip("/") + "/**"]) if rel.endswith("/") else {repo: [rel]}).items():
+                    found.setdefault(inner, set()).update(files)
+    return {repo: sorted(files) for repo, files in found.items()}
+
+
+def dirty_under(claims: list[str]) -> list[str]:
+    """The files `dirty_by_repo` finds, each by its full path."""
+    return sorted(os.path.join(repo, rel) for repo, files in dirty_by_repo(claims).items() for rel in files)
 
 
 def _stamp() -> dict:
@@ -178,7 +187,7 @@ def snapshot(repo: str, reason: str, session: str = "", untracked: bool = True, 
     parent. The session start, inside the hook's budget, keeps tracked changes alone, and its journal line says so.
     The real index, the working tree and the stash list are untouched."""
     from synthesis import board
-    rows = _changes(repo, untracked) if repo else None
+    rows = _changes(repo, untracked) if repo and not os.path.basename(repo).startswith(INTEGRATION) else None
     if not rows:
         return ""
     files = list(dict.fromkeys(r[3:] for r in rows if not r.startswith("??")))
@@ -233,13 +242,14 @@ def snapshot_paths(targets: list[str], reason: str, session: str = "") -> list[s
 
 
 def _append(name: str, entry: dict) -> None:
-    """One line, under a lock; the journal drops the lines of snapshots older than KEEP_DAYS, whose refs are gone."""
+    """One line, under a lock; the journal drops the lines of snapshots older than KEEP_DAYS, whose refs are gone, and
+    the commits log (integrate.py) the lines of commits as old."""
     log = paths.board() / name
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a+", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
-        if name == "journal.jsonl" and json.loads(handle.readline() or "{}").get("at", time.time()) < time.time() - KEEP_DAYS * 86400:
+        if name in ("journal.jsonl", "commits.jsonl") and json.loads(handle.readline() or "{}").get("at", time.time()) < time.time() - KEEP_DAYS * 86400:
             handle.seek(0)
             recent = [line for line in handle.readlines() if json.loads(line).get("at", 0) >= time.time() - KEEP_DAYS * 86400]
             handle.seek(0)
@@ -354,6 +364,7 @@ def index_set(project: str, field: str, value: str, session: str = "") -> str:
             raise ValueError("the commit was refused: " + (done.stderr or done.stdout).strip()[-400:])
         if old_blob.strip() and old_blob.strip() in staged:  # the real index held HEAD's version: move it along
             _git(repo, "update-index", "--cacheinfo", f"100644,{blob.strip()},{rel}")
+        _append("commits.jsonl", {"session": session, "repo": repo, "sha": _git(repo, "rev-parse", "HEAD")[1].strip()})  # its handoff publishes it
         committed = _git(repo, "rev-parse", "--short", "HEAD")[1].strip()
     if index.read_text(encoding="utf-8") != before:
         raise ValueError(f"{index} changed while this command ran; nothing in the working tree was written")
