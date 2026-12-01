@@ -919,13 +919,20 @@ def test_23_alerts_carry_counts_only_and_a_muted_alert_is_suppressed_not_deliver
     assert outcomes == [("banner", "posted"), ("audio", "suppressed (mute flag)")]
     assert len(calls) == 1 and "2 question(s)" in calls[0][-1] and "alpha" not in calls[0][-1]
     mute.unlink()
-    assert dict(cli.alert("done", 1, mute_flag=mute, run=fake, which=which))["audio"] == "played"
+    heard = lambda: (True, "audio on until 23:00")  # noqa: E731  the quiet-hours decision, made for the test
+    assert dict(cli.alert("done", 1, mute_flag=mute, run=fake, which=which, decide=heard))["audio"] == "played"
+    quiet = lambda: (False, "working hours, 09:00-18:00")  # noqa: E731
+    assert dict(cli.alert("done", 1, mute_flag=mute, run=fake, which=which, decide=quiet))["audio"] == (
+        "suppressed (working hours, 09:00-18:00)")                       # A26: quiet hours hold an alert's audio, not its banner
+    mute.touch()
+    assert dict(cli.alert("done", 1, mute_flag=mute, run=fake, which=which, decide=heard))["audio"] == "suppressed (mute flag)"
+    mute.unlink()
 
     def broken(command, **kwargs):
         raise OSError("no display")
 
-    assert dict(cli.alert("budget", 3, mute_flag=mute, run=broken, which=which))["banner"] == "failed (OSError)"
-    assert dict(cli.alert("done", 1, mute_flag=mute, run=fake, which=lambda n: None)) == {
+    assert dict(cli.alert("budget", 3, mute_flag=mute, run=broken, which=which, decide=heard))["banner"] == "failed (OSError)"
+    assert dict(cli.alert("done", 1, mute_flag=mute, run=fake, which=lambda n: None, decide=heard)) == {
         "banner": "unavailable (no osascript)", "audio": "unavailable (no say)"}
 
 
