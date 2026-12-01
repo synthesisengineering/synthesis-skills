@@ -3150,8 +3150,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # (read by content, landing named as the step); _handoff_repo 30 fewer (its commit, push and divergence checks are
 # integrate.py's); handoff 16 (each repository's changed files, a nested repository's included, and one receipt over them
 # all). synthesis/worktree.py 11 fewer: land 11 fewer (integrate.land in place of its own checks).
-CORE_BUDGET = 27059
-PLUGIN_BUDGET = 54941
+# Then the core 3 more and the plugin 6, so the commit a shared checkout still holds once a handoff published its copy
+# from a clean checkout reads as published, never as a commit no remote holds: synthesis/doctor.py 2 (_unsaved_repo: the
+# copies the upstream holds, one rev-list over 2 lines; the log's commit ids and their parse in its lines);
+# synthesis/review.py 1 (_repository: a branch whose commits are on its upstream as copies is landed with `synthesis
+# worktree land`, its step over 2 lines in place of 1); skills/synthesis-daily-rituals/scripts/repo_state.py 3 (check:
+# counted by content in its lines, the copies counted 1; the module docstring's BEHIND 2).
+CORE_BUDGET = 27062
+PLUGIN_BUDGET = 54947
 
 
 def _lines(files):
