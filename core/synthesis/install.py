@@ -55,6 +55,7 @@ STABLE_SKILL_SCRIPTS = ("synthesis-inbox-cleanup", "synthesis-autopilot", "synth
                         "synthesis-context-lifecycle",  # the day-end's records gate (context_doctor.py)
                         "synthesis-slack-sync",  # the rituals' Slack step: its workspace map, preflight and thread checker
                         "synthesis-bitbucket",  # pr_queue.py, which the rituals' pr_queue_scan.py loads from beside its skill
+                        "synthesis-meeting-prep",  # readiness.py, whose records every ritual keeps beside the inventory
                         "synthesis-skills-manager", "synthesis-onboarding")  # the release tool and its imports, run from here
 # Every skill runs the runtime's copy, the only one the guard trusts (guards._shipped). The release tool and what it
 # imports ride along for the release launcher and are never the plugin's own: release.py, setup.py and workspace.py
@@ -81,6 +82,7 @@ KEPT = ("HOME", "USER", "LOGNAME", "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", 
         "XDG_CACHE_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "CDPATH", "OLDPWD",  # the last two: where a cd may land
         "SYNTHESIS_JUDGE_RUN",  # the judge's marker (judge.MARKER): a turn hook inside the judge's own run judges nothing
         "SYNTHESIS_WORKSPACES", "WORKSPACE_MCP_PORT",  # the send routes' workspaces root and the local MCP server's port
+        "DSH_HOME", "DSH_SESSION_ID", "DSH_SHELL", "DSH_PROFILE", "SYNTHESIS_DSH_BIN",  # DeepSeek Harness's, its adapter sets (C9)
         "HOMEBREW_PREFIX", "HOMEBREW_CELLAR", "PYENV_ROOT", "RBENV_ROOT", "NODENV_ROOT", "ASDF_DATA_DIR", "JENV_ROOT", "PLENV_ROOT",
         "GOENV_ROOT")  # where the guard finds a command its installer keeps as a script (22.32: guards.BREWS and SHIM_ROOTS)
 GIT_KEPT = ("SYNTHESIS_GIT_HOOK", "GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",

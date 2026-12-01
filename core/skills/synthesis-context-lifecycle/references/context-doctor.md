@@ -30,6 +30,16 @@ With neither flag it audits every knowledge root named by `knowledge_roots` in
 skipping those that hold no projects. A root named with `--root` must hold a
 `projects/` folder.
 
+Run the runtime's copy with `-s`, as written: the guard trusts that copy alone,
+and lets it run with no code while no repository it reaches names a program `git
+status` runs. The doctor only reads: it writes nothing in any mode and runs git
+with git's optional locks off. A copy in a harness's plugin cache, or the
+runtime's copy run without `-s`, waits for the principal's code, and the hold
+names the line to run in its place. A repository whose own git config or hooks
+name such a program (`core.fsmonitor`, a filter, a `post-index-change` hook in a
+hooks folder of its own) holds the doctor from any copy; read its records with
+`cat`, `head` or `grep`, which run no program.
+
 Exit codes follow the guard contract: `0` healthy, `1` defects found, `2` the
 doctor could not establish ground truth. The third is the important one — an
 unreadable source, a source outside git, or a scan that found nothing to audit

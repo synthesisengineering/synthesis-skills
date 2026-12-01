@@ -51,6 +51,11 @@ class Unverified(PermissionError):
     """A grant exists, but the harness's record does not show the principal typing it."""
 
 
+class Uncounted(OSError):
+    """A record that is there and carries no approval, said whole: a DeepSeek Harness log this Python cannot decode, or a
+    session whose shells could write what an approval rests on (synthesis/dsh.py)."""
+
+
 class Sealed(PermissionError):
     """This process cannot write the sealed approvals folder: a shell the harness's sandbox confines, which files
     requests and spends nothing."""
@@ -442,6 +447,9 @@ def transcript(session: dict | None) -> str:
     sid = paths.session_id(session)
     if given or not re.fullmatch(r"[\w.-]+", sid):
         return given
+    if paths.harness(session) == "dsh":  # dsh hands its hooks no log path: the log is found by the session's id (C9)
+        from synthesis import dsh
+        return dsh.record(sid)
     record = paths.read_json(_dir("records") / f"{sid}.json") or ({} if paths.moved() else paths.read_json(
         paths.state() / "transcripts" / f"{sid}.json"))  # until the move, where the release running keeps it (install)
     recorded = str(record.get("path") or "")
@@ -591,12 +599,13 @@ def _lines_back(transcript_path: str, block: int = 1 << 20, stop: int = 0):
             yield rest.decode("utf-8", "replace")
 
 
-def typed(transcript_path: str, code: str, since: float, session_id: str = "", start=None) -> bool:
+def typed(transcript_path: str, code: str, since: float, session_id: str = "", start=None, session: dict | None = None) -> bool:
     """Whether the harness's record shows the principal typing approve <code> after `since` (`showing`)."""
-    return showing(transcript_path, code, since, session_id, start) is not None
+    return showing(transcript_path, code, since, session_id, start, session=session) is not None
 
 
-def showing(transcript_path: str, code: str, since: float, session_id: str = "", start=None, why: list | None = None) -> tuple | None:
+def showing(transcript_path: str, code: str, since: float, session_id: str = "", start=None, why: list | None = None,
+            session: dict | None = None) -> tuple | None:
     """(when, the SHA-256 of its line) of the prompt in the harness's record that shows the principal typing approve
     <code> after `since`, in Codex in a turn he began (A39: what began each other turn it shows the code typed in goes
     into `why`); None for none. The record is read from its end:
@@ -606,6 +615,10 @@ def showing(transcript_path: str, code: str, since: float, session_id: str = "",
     a compaction block of older lines written after a prompt ended the window's search before it)."""
     if not code:
         return None
+    if re.fullmatch(r"session(?:\.v\d+)?\.jsonl(?:\.zstd)?", os.path.basename(transcript_path)):
+        from synthesis import dsh
+        if dsh.owns(transcript_path):  # a DeepSeek Harness log: read whole, with the session it is judged in (C9)
+            return dsh.showing(transcript_path, code, since, session)
     size = os.path.getsize(transcript_path)
     bounded = isinstance(start, int) and not isinstance(start, bool) and 0 <= start <= size
     hit, old = re.compile(re.escape(code), re.IGNORECASE), 0
@@ -673,7 +686,7 @@ def answered(kind: str, subject, session: dict | None = None) -> bool:
                 spent and key not in spent.get("left", [])):
             continue
         try:
-            if typed(record, code, float(data.get("at", 0)), paths.session_id(session)):
+            if typed(record, code, float(data.get("at", 0)), paths.session_id(session), session=session):
                 rest = [e for e in _entries(data) if e["digest"] != key]  # the code's other requests stay for their own checks
                 paths.write_json(_dir("answered") / f"{code}.json", {"left": [e["digest"] for e in rest if not spent or
                                                                               e["digest"] in spent.get("left", [])]})
@@ -823,7 +836,10 @@ def _backing(data: dict, session: dict | None) -> tuple:
     the record; why it does not, or '')."""
     record, since, turns = transcript(session), max(float(data.get("asked", 0)), time.time() - TTL_SECONDS), []
     try:
-        shown = showing(record, str(data.get("code", "")), since, paths.session_id(session), data.get("record_at"), turns) if record else None
+        shown = showing(record, str(data.get("code", "")), since, paths.session_id(session), data.get("record_at"), turns,
+                        session) if record else None
+    except Uncounted as exc:
+        return None, record, str(exc)
     except OSError as exc:
         return None, record, f"the session's transcript could not be read ({exc})"
     return shown, record, "" if shown else (f"{record} shows its code typed only in a turn begun by {begun_by(turns[0])}, and in "
@@ -860,7 +876,7 @@ def ready(session: dict | None) -> list:
             continue
         try:
             shown = showing(record, str(data.get("code", "")), max(float(data.get("asked", 0)), time.time() - TTL_SECONDS), me,
-                            data.get("record_at"))
+                            data.get("record_at"), session=session)
         except OSError:
             continue
         found += [(path, data, shown)] if shown else []

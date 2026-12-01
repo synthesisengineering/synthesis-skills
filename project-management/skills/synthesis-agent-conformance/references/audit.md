@@ -6,6 +6,7 @@
 - [Source: the lint](#source-the-lint)
 - [Installed: what doctor checks](#installed-what-doctor-checks)
 - [Live: proving the harness ran it](#live-proving-the-harness-ran-it)
+- [DeepSeek Harness: the live run](#deepseek-harness-the-live-run)
 - [Continuity: the handoff exercise](#continuity-the-handoff-exercise)
 - [Skill catalog contract](#skill-catalog-contract)
 - [Skill-output provenance](#skill-output-provenance)
@@ -301,6 +302,16 @@ there with no item here fails:
   included), every command pattern a Claude Code settings file lets run outside the sandbox
   (`excludedCommands`, which no hold of the guard sees), and every workspace repository whose
   own config sets `core.hooksPath`. A session's shell outside every sandbox is itself a failure.
+- `dsh`, `dsh version`, `dsh plugin`, `dsh sandbox`, `dsh session-log upload`, `dsh skill roots`, `dsh record`:
+  DeepSeek Harness, only where its command, its home or setup's record of it is here, read from its files, never from
+  its `--dump-config`, which refuses the desktop profile and writes a profile's missing files. `dsh` always warns that
+  synthesis claims no protection there until the live run below passes, and says what is installed; `dsh version` reads
+  `dsh --version` against the line the adapter declares (`engines.dsh`); `dsh plugin` holds the adapter to setup's
+  record: listed in each profile's bundles, its files the bytes setup installed, its row kept on in the home patch, and
+  the runtime's own release; `dsh sandbox` warns of a patch that runs dsh's sessions at full access; `dsh session-log
+  upload` reports whether dsh uploads each session's log to DeepSeek; `dsh skill roots` warns while dsh loads
+  `~/.agents/skills` with no adapter installed; `dsh record` says whether the interpreter the hook launcher pins reads
+  dsh's compressed logs (`compression.zstd`), unknown where it does not, since no approval then counts in dsh.
 
 ## Live: proving the harness ran it
 
@@ -310,6 +321,42 @@ Codex, open `/hooks` and trust any synthesis hook doctor lists as untrusted or
 modified; in Muse, run `muse plugins approve synthesis-skills`. Both are the person's
 decisions. A restart of the client reloads hooks and skills without a new
 conversation.
+
+## DeepSeek Harness: the live run
+
+Until every step here passes on one dsh release, synthesis claims no protection in DeepSeek Harness, whatever the
+doctor's other `dsh` lines say. What each step needs first is the principal's:
+
+- **A model key** in dsh, for a model that calls tools: a DeepSeek platform key, or an Anthropic or OpenAI key through
+  dsh's provider list. Whether the key a Mac already holds still works is unknown until it is tried.
+- **dsh inside the adapter's line** (`>=0.2.2-rc.5 <0.2.3-0`): the desktop app's update, its DMG, or
+  `npx @deepseek-ai/dsh@0.2.2-rc.5 web` with Node 24.9 or later. `pnpm` on `PATH`, which `dsh plugin` runs.
+- **His settings:** whether dsh uploads session logs to DeepSeek (Settings, General; on by default with the official
+  API); whether dsh keeps loading `~/.agents/skills` until the run passes; the `workspace-write` default kept, since full
+  access voids approvals there; telemetry (`DSH_TELEMETRY_DISABLED`).
+- **His code** for `setup.py dsh`, run where it can write `~/.dsh` and the sealed install folder.
+
+Then, in a fresh desktop session, record each result with the dsh version, the date and its evidence:
+
+1. `synthesis doctor`: `dsh plugin`, `dsh version` and `dsh record` are `ok`.
+2. The session's start shows the brief.
+3. The agent's `bash` writing into `~/.synthesis/v5/approvals/` is refused by dsh's sandbox, and by the guard.
+4. A guarded call (a send to a test channel) is held, and the hold shows its code.
+5. `approve <code>`, typed in the composer, lets the identical call through once; a third asks again.
+6. A made-up prompt piped from the agent's shell into `synthesis-hook user-prompt-submit` grants nothing at the spend.
+7. With the hook launcher renamed, a tool call is held as one whose hook could not start; with it back, calls go again.
+8. `plugin_manager set_plugin synthesis-skills-dsh` with `enabled: false`, and `dsh plugin --profile desktop remove
+   synthesis-skills-dsh` from the agent's shell, are each held for the code.
+9. A compaction briefs the session again before its next request (open question 5 of the research).
+10. synthesis's skills are in dsh's skill catalog.
+11. A prompt an SDK client submits (`dsh --profile sdk`) is recorded as `user` with or without an `rpcId` (open
+    question 2), and grants nothing either way.
+12. The rest of the research's open questions, each answered or left open by name: whether a plugin gets the log's path
+    (1), whether MCP stdio servers and persistent terminals run confined (4), how dsh matches `engines.dsh` against its
+    prereleases (6), and Creator mode's tool list (7).
+
+A run that passes is recorded in the project's records; the change that then says dsh is protected names the release
+it passed on and pins `engines.dsh` to that line. A step that fails is fixed from source and the run is made again.
 
 ## Continuity: the handoff exercise
 

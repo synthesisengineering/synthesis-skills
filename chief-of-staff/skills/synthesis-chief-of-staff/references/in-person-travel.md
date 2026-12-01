@@ -159,10 +159,17 @@ its last day is no late return, whoever arranges the ride.
 ## The check
 
 ```bash
-python3 -s <cos>/scripts/travel_check.py --events read.json [--from YYYY-MM-DD] [--days 7] [--today YYYY-MM-DD] [--json]
+python3 -s <cos>/scripts/travel_check.py --events read.json [--from YYYY-MM-DD] [--days 7] [--today YYYY-MM-DD] [--inventory <store>] [--json]
 ```
 
 `read.json` is the calendar read `slot_check.py` takes, each event with its `location` and `description`.
+
+Travel follows the principal's actual attendance. `--inventory <store>`, the workspace's readiness folder, reads its
+forward inventory ([forward-inventory.md](forward-inventory.md)). An event the read itself shows cancelled, or declined
+by the principal, is no trip, and neither is one the principal attends remotely by what someone said (a host's message
+that everyone joins by phone, recorded with `occurrences.py attend`). Each is listed under `not_in_person` with why
+(`NOT IN PERSON` in the text), and its location stays as the calendar gives it. An invitation not yet answered is
+still checked.
 
 ```text
 travel: 2 in-person events from 2026-11-11 through 2026-11-17; 1 lacks its travel
@@ -219,7 +226,8 @@ exist; the check above does (synthesis-message-guard, `references/config.md`, "A
 
 A workspace turns the check on in the ritual config (`<synthesis home>/rituals/config.json`), under the
 workspace or under `defaults`: `"travel_check": true`, or `{"days": N}` to look N days ahead where 7 is not
-right. Each ritual of that workspace then runs the check on a fresh calendar read and puts what it flags in
+right. Each ritual of that workspace then runs the check on a fresh calendar read, with `--inventory <store>` where
+the workspace keeps a forward inventory, and puts what it flags in
 the plan, and `ritual_state.py record` takes the result as `--travel <the --json output>`. It refuses with no
 result, with one whose first day is not the day being recorded, with one that covers too few days, and while
 the result holds an event that lacks its travel (synthesis-daily-rituals, binding rule 14). A result it is handed

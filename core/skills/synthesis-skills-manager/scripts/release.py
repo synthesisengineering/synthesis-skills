@@ -3,6 +3,7 @@ then prove the installed bytes equal the tag.
 
     ~/.synthesis/v5/bin/synthesis-release --repo-root <checkout> [--dry-run]       # a release
     ~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>          # an install, after drift
+    ... --dsh   # also synthesis's adapter into DeepSeek Harness, from the clone, on the principal's own code (C9)
 
 The launcher install writes runs this file from the installed runtime with the interpreter pinned at install,
 isolated; run so, alone on the line, it needs no code (the principal, 2026-11-15). A copy in a checkout waits for the
@@ -71,7 +72,7 @@ except ImportError as exc:  # no runtime beside this copy; one that fails otherw
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
     sys.exit(2)
 
-MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json")
+MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json", ".dsh-plugin/package.json")
 LOADABLE = ("skills/", "synthesis/", "hooks/", ".claude-plugin/", ".codex-plugin/", ".muse-plugin/")
 IGNORED = ("__pycache__", ".DS_Store")
 GITHUB = guards.GITHUB_REMOTE
@@ -112,7 +113,7 @@ def manifest_version(repo: Path) -> tuple:
     versions = set(found.values())
     if len(versions) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", str(next(iter(versions)))):
         return None, "manifest versions disagree or are missing: " + ", ".join(f"{k}={v}" for k, v in found.items())
-    return versions.pop(), "the three manifests agree"
+    return versions.pop(), "the manifests agree"
 
 
 def changelog_version(repo: Path) -> str:
@@ -626,6 +627,8 @@ def main(argv=None) -> int:
     parser.add_argument("--install-only", action="store_true", help="install and verify --tag from a fresh clone")
     parser.add_argument("--dry-run", action="store_true", help="check and print the plan; change nothing")
     parser.add_argument("--session", default="", help="this session's id (default: the harness's own)")
+    parser.add_argument("--dsh", action="store_true", help="also install synthesis's adapter into DeepSeek Harness from the "
+                        "clone, as setup.py dsh does, which waits for the principal's own code (C9)")
     args = parser.parse_args(argv)
     if args.install_only != bool(args.tag) or args.install_only == bool(args.repo_root):
         parser.error("a release names --repo-root; --install-only names --tag and no --repo-root")
@@ -645,7 +648,7 @@ def main(argv=None) -> int:
     if problems:
         print("refused before publishing anything:\n  " + "\n  ".join(problems))
         return 1
-    lines, train, formula, clone = [f"preflight: v{version} ready"], "", None, None
+    lines, train, formula, clone, unset = [f"preflight: v{version} ready"], "", None, None, False
     try:
         clone = fresh_clone(sha)
         if args.install_only and not on_main(clone, sha):
@@ -673,6 +676,11 @@ def main(argv=None) -> int:
         if not args.dry_run:  # the stable runtime from the clone, its staged copy checked against the verified commit's listing
             held_to(clone, sha, version, "a command the release ran")
             lines.append(install.install(clone, expected=listing))
+        if args.dsh:  # DeepSeek Harness only when asked: the adapter from the clone, on the principal's own code (C9)
+            try:
+                lines += setup.install_dsh(clone, args.dry_run, {"session_id": args.session or paths.session_id()})
+            except setup.SetupError as exc:
+                lines, unset = lines + [f"dsh: NOT installed: {exc}"], True
     except install.Unapproved as exc:  # the runtime waits for the principal's code: a rollback, or no grant from the hook
         print("\n".join(lines + [f"runtime: {exc}"] + ([f"the release train ({train}) stays claimed by this session"] if train else [])),
               flush=True)
@@ -695,7 +703,7 @@ def main(argv=None) -> int:
         healthy = not any(c.status == "fail" and c not in waiting for c in checks)
         for c in waiting:  # given in the harness by the person, never by a release, so none waits on it
             print(f"waiting on your approval ({c.name}): {c.detail}", flush=True)
-    complete = args.dry_run or (healthy and found and set(verified) == set(found))
+    complete = args.dry_run or (healthy and found and set(verified) == set(found) and not unset)
     if formula:  # the tap's install tests ran while the harnesses installed
         try:
             print("\n".join(retrying(homebrew_merged, formula)), flush=True)

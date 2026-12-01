@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-project-management", "synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.3.0"
+  version: "2.4.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -30,6 +30,7 @@ instructions small enough for every harness.
 7. **Respect Codex's budgets.** Instructions stay under `project_doc_max_bytes` minus 4 KiB, and the skill catalog within 2% of context, with specialists explicit-only and the router routing.
 8. **Follow a generator-backed artifact only when it is verifiably the generator's output.** A hand-made decision packet skips what the generator guarantees.
 9. **When a desktop client cannot read a protected file, find the engine responsible** and report UNKNOWN until an observed check shows otherwise.
+10. **DeepSeek Harness is audited, never claimed.** Report dsh as not protected until its live run passes ([references/audit.md](references/audit.md#deepseek-harness-the-live-run)), whatever its other lines say.
 
 ## Contents
 
@@ -53,6 +54,7 @@ instructions small enough for every harness.
 3. **Live.** Start a fresh session in each harness and confirm its SessionStart context
    names the active project. Ask the person to trust changed hooks in Codex's `/hooks`
    and to run `muse plugins approve synthesis-skills` when doctor lists pending hooks.
+   In DeepSeek Harness, run the live-run checklist in references/audit.md.
 4. **Continuity.** `synthesis use <project>` and `synthesis brief` in one harness; open
    another harness with no pasted transcript and confirm the same phase, plan and next
    action. For another Mac, `synthesis handoff` pushes the records in this session's

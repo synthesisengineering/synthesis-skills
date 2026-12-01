@@ -226,9 +226,10 @@ when this session last read a calendar. With `fresh_calendar` in the config:
   Codex rollout, where a read counts only in the rollout's own thread as its first line names it (R14's follow-up,
   2026-12-01: in Codex a detailed read through `workspace-mcp` in the same session cleared nothing, and an email
   stating a time checked against it waited for the code of its own). A sender that asks from a script, as the
-  local-messaging skill's does, passes no record, and the guard finds the session's by its id. In Muse it does not
-  see a calendar read, and the hold says so: there, reading the calendar cannot clear it, and the code of its own
-  is the release, after the agent says when it read. The same holds for a sub-agent, whose calls and results are
+  local-messaging skill's does, passes no record, and the guard finds the session's by its id. In Muse and DeepSeek
+  Harness (whose log the guard reads for approvals alone) it does not see a calendar read, and the hold says so:
+  there, reading the calendar cannot clear it, and the code of its own is the release, after the agent says when it
+  read. The same holds for a sub-agent, whose calls and results are
   kept apart from its session's: its hold says its own reads are not seen. A session whose record cannot be read
   has read no calendar. A sub-agent's read in the main record is not this session's, and neither is a read in
   another session's record.

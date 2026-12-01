@@ -229,7 +229,7 @@ def session_id(payload: dict | None = None) -> str:
     """The harness's own session id: from a hook payload, else the environment."""
     if payload and payload.get("session_id"):
         return str(payload["session_id"])
-    for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "MUSE_SESSION_ID"):
+    for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"):
         if os.environ.get(key):
             return os.environ[key]
     return ""
@@ -262,7 +262,8 @@ def codex_root(thread: str) -> str:
 PROGRAM_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 PROGRAM_PLACES = {"codex": tuple(f"/Applications/{app}.app/Contents/Resources/{p}" for p in ("codex-cli/bin/codex", "codex")
                                  for app in ("ChatGPT", "Codex")),
-                  "claude": ("~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude",)}
+                  "claude": ("~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude",),
+                  "dsh": ("/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",)}  # the desktop app's own CLI
 
 
 def codex_home() -> Path:
@@ -278,7 +279,7 @@ def codex_hooks_record() -> Path:
 
 # Each harness's own install locations: where the doctor finds its command line, and the only programs, beside its name
 # on PATH, the judge runs for it (review round 1 of 21.3: a setting never chooses what the Stop hook runs).
-INSTALLS = {h: tuple(f"{d}/{h}" for d in PROGRAM_DIRS) + PROGRAM_PLACES.get(h, ()) for h in ("claude", "codex", "muse")}
+INSTALLS = {h: tuple(f"{d}/{h}" for d in PROGRAM_DIRS) + PROGRAM_PLACES.get(h, ()) for h in ("claude", "codex", "muse", "dsh")}
 
 
 def expand_install(candidate: str) -> list:
@@ -298,7 +299,8 @@ def transcript_roots() -> dict:
     env, user = os.environ, Path.home()
     return {"claude-code": Path(env.get("CLAUDE_CONFIG_DIR") or user / ".claude") / "projects",
             "codex": codex_home() / "sessions",
-            "muse": Path(env.get("XDG_DATA_HOME") or user / ".local" / "share") / "muse" / "sessions"}
+            "muse": Path(env.get("XDG_DATA_HOME") or user / ".local" / "share") / "muse" / "sessions",
+            "dsh": Path(env.get("DSH_HOME") or user / ".dsh") / "sessions"}  # each session's log (synthesis/dsh.py)
 
 
 HOMES_KEPT = "claude-homes.json"  # in approvals(): the other Claude folders the last config the hook read in full named
@@ -397,8 +399,10 @@ def harness_settings(claude: tuple = ()) -> list:
     `claude`: the Claude Code folders whose settings these are (default: the one this process's harness names)."""
     env, user = os.environ, Path.home()
     claude, muse = [Path(c) for c in claude] or [Path(env.get("CLAUDE_CONFIG_DIR") or user / ".claude")], Path(env.get("XDG_CONFIG_HOME") or user / ".config") / "muse"
+    dsh = Path(env.get("DSH_HOME") or user / ".dsh")  # its patches, its profiles with the adapter in them, its model keys
     return [p for c in claude for p in (c / "settings.json", c / "settings.local.json")] + [
-        codex_home() / "config.toml", codex_home() / "hooks.json", muse, user / "Library" / "LaunchAgents"]
+        codex_home() / "config.toml", codex_home() / "hooks.json", muse, user / "Library" / "LaunchAgents",
+        dsh / "cordis.patch.yml", dsh / "profiles", dsh / ".credentials.yaml"]
 
 
 def desktop_dir() -> Path:
@@ -445,4 +449,6 @@ def harness(payload: dict | None = None) -> str:
         return "codex"
     if os.environ.get("MUSE_SESSION_ID") or os.environ.get("MUSE_PLUGIN_ROOT"):
         return "muse"
+    if os.environ.get("DSH_SESSION_ID") or os.environ.get("DSH_SHELL"):  # the adapter's hook, and dsh's shells
+        return "dsh"
     return "unknown"
