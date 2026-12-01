@@ -3125,7 +3125,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # 2 lines and schema detection takes 3. The row query takes 6 lines to require mode metadata and rule out message
 # content and attachments. Metadata validation takes 18 lines, including two blank lines. The read loop takes
 # 4 lines to count only verified one-to-one activity in coverage.
-# Then the core 305 more and the plugin 305, all in synthesis/, for R15 (2026-12-01: sessions with disjoint claims shared
+# Then the core 306 more and the plugin 306, all in synthesis/, for R15 (2026-12-01: sessions with disjoint claims shared
 # one checkout whose main and the remote's had both moved on, and one session's tracked and untracked files blocked
 # another's merge and push; the principal asked that a session integrate from a clean checkout and land only its own
 # claimed work, that completed claimed work be committed at handoff and close, and that another session's work stay
@@ -3149,15 +3149,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # the parser 1 (release -m). synthesis/project.py 9 fewer: the module docstring 2; record_freshness 1 and _upstream 2
 # (read by content, landing named as the step); _handoff_repo 30 fewer (its commit, push and divergence checks are
 # integrate.py's); handoff 16 (each repository's changed files, a nested repository's included, and one receipt over them
-# all). synthesis/worktree.py 11 fewer: land 11 fewer (integrate.land in place of its own checks).
+# all). synthesis/worktree.py 11 fewer: land 11 fewer (integrate.land in place of its own checks). synthesis/guards.py 1:
+# SYNTHESIS_WRITES names integrate's six writers in a line of their own, and project._handoff_repo and worktree.land in
+# their modules' lines, so a program that calls one waits as one that calls any synthesis writer does.
 # Then the core 3 more and the plugin 6, so the commit a shared checkout still holds once a handoff published its copy
 # from a clean checkout reads as published, never as a commit no remote holds: synthesis/doctor.py 2 (_unsaved_repo: the
 # copies the upstream holds, one rev-list over 2 lines; the log's commit ids and their parse in its lines);
 # synthesis/review.py 1 (_repository: a branch whose commits are on its upstream as copies is landed with `synthesis
 # worktree land`, its step over 2 lines in place of 1); skills/synthesis-daily-rituals/scripts/repo_state.py 3 (check:
 # counted by content in its lines, the copies counted 1; the module docstring's BEHIND 2).
-CORE_BUDGET = 27062
-PLUGIN_BUDGET = 54947
+CORE_BUDGET = 27063
+PLUGIN_BUDGET = 54948
 
 
 def _lines(files):
