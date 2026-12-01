@@ -4,6 +4,22 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A plugin copy of a hook switched on in Codex's panel stands down while the user-level copy judges** (A41). With
+  setup's `--codex-user-hooks`, Codex runs synthesis's hooks from its own `hooks.json` and setup switches the plugin's
+  copies off; Codex's Hooks panel shows those as something to turn on, and turned on there each hook ran twice: the
+  doctor failed `codex hook trust`, and a call both copies judged stayed held once approved. The plugin's own copy of
+  each hook now names its folder after its event, and in Codex, while the user-level copy of the same event is declared
+  as the plugin declares it, enabled and trusted under the hash Codex computes now, it exits 0 with no output. With no
+  user-level copy, one unapproved, approved for another declaration or switched off, a `config.toml` that cannot be
+  read with certainty, or anything else uncertain, it judges as before; Claude Code, Muse and DeepSeek Harness are
+  unchanged. The user-level declaration is unchanged, so Codex keeps its approval; the plugin's own copies are approved
+  again in `/hooks`, as after every release. The doctor's line for copies left on is a warning while they stand down
+  and stays a failure where that cannot be proven. Codex's hook and config readers moved, word for word, from the
+  doctor into `synthesis/codex.py`, so the hook loads them without the doctor. Onboarding 3.9.0 and agent conformance
+  2.5.0 describe it; the line budget rises by the measured 91, itemized.
+
 ## [5.35.0] - 2026-12-01
 
 - **A held run of a carried script says why, and the run that needs no code** (A40). A read-only context doctor run
