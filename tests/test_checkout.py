@@ -112,6 +112,8 @@ def test_index_set_commits_its_own_change_and_keeps_another_sessions_edit(tmp_pa
     # 2026-10-27: the message named the project and field; a commit message stays generic in every repository
     assert _git(root, "log", "-1", "--format=%s").strip() == "Update docs"
     assert _git(root, "show", "--name-only", "--format=", "HEAD").split() == ["projects/index.yaml"]
+    head = _git(root, "rev-parse", "HEAD").strip()  # R15: the commit is S1's to publish, by the commits log
+    assert {"session": "S1", "sha": head}.items() <= checkout._read("commits.jsonl")[-1].items()
     changed = [l for l in _git(root, "show", "--format=", "HEAD").splitlines() if l[:1] in "+-" and l[:3] not in ("+++", "---")]
     assert changed == ['-  last_session: "2026-10-01"', '+  last_session: "2026-10-20"']
     working = index.read_text(encoding="utf-8")

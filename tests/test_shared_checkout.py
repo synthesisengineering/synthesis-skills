@@ -390,6 +390,34 @@ def test_a_worktree_branched_from_a_main_that_holds_anothers_commit_publishes_on
     assert all(blob(w.remote, "main", rel) == text for rel, text in A_WORK.items())
 
 
+def test_a_commit_is_this_sessions_by_the_commits_log_else_by_its_claims_and_its_branch_alone(world):
+    """The commits log decides a commit it records, so another live session's checkpoint is never this session's, even
+    inside its claims, and this session's own is, wherever it lies. A commit made by hand, or a checkpoint of a session
+    no longer on the board, is this session's inside its claims while no other local branch holds it."""
+    from synthesis import integrate
+    w = world
+    board.claim("A", [f"{w.records}/projects/alpha/**"], project="alpha")
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+
+    def made(rel: str, session: str = "") -> str:
+        write(w.records / rel, rel + "\n")
+        git(w.records, "add", rel)
+        git(w.records, "commit", "-q", "-m", "Update project records", "-o", rel)
+        sha = git(w.records, "rev-parse", "HEAD")
+        if session:
+            checkout._append("commits.jsonl", {"session": session, "repo": str(w.records), "sha": sha})
+        return sha
+    by_hand, of_b, of_gone = made("projects/alpha/a.md"), made("projects/alpha/b.md", "B"), made("projects/alpha/c.md", "GONE")
+    outside, own = made("projects/beta/d.md"), made("projects/index.yaml", "A")
+    base = git(w.remote, "rev-parse", "main")
+    found = integrate.commits(w.records, f"{base}..HEAD")
+    assert [c["sha"] for c in found] == [by_hand, of_b, of_gone, outside, own]
+    claims = board.load("A").claims
+    assert [c["sha"] for c in integrate.owned(w.records, found, "A", claims, "main", base)] == [by_hand, of_gone, own]
+    git(w.records, "branch", "-q", "side")  # another local branch now holds them all
+    assert [c["sha"] for c in integrate.owned(w.records, found, "A", claims, "main", base)] == [own]
+
+
 def test_resume_reads_records_published_from_a_clean_checkout_as_published(world, capsys, write_config):
     """A's commit in the shared checkout and its published copy hold one change: resume names what the checkout
     still lacks and how to land it, and calls nothing of A's unpushed or a conflict."""
