@@ -22,9 +22,9 @@ says whether `synthesis handoff` enforces it today.
 | Read the result from `git log` and `git status`, never from the absence of an error line. | Yes: NOT committed is reported with what git log still shows. |
 | An `index.lock` is reported and left in place, never deleted. | Yes. |
 | A detached HEAD commits nothing. | Yes. |
-| Fetch, then push only as a fast-forward. On divergence keep the local commit, report both counts, and stop: never rebase, never force. | Yes. |
+| Fetch, then push only as a fast-forward, and only this session's own commits. On divergence, or when the branch holds another session's commits, apply this session's commits on the fetched upstream in a clean temporary worktree of it, every hook running, and push that; a conflict publishes nothing and keeps the local commit. Never rebase the shared branch, never force. | Yes (since the 2026-12-01 shared-checkout failure). |
 | Network down: keep the local commit, report it unpushed; a rerun pushes it. | Yes. |
-| A checkout behind its upstream is reported, so nobody works on stale records. | Yes. |
+| A checkout behind its upstream lands on it where no one's uncommitted work lies; what keeps it back is reported and its owner told, so nobody works on stale records unawares. | Yes. |
 | A record repository is touched only if every push remote is in the principal's own namespace, checked at run time whatever config or glob selected it; an empty allowed list refuses everything. | Not yet (see below). |
 | A path this session changed and another session then overwrote is skipped and reported, not committed under this session. | Not by content: claims keep other sessions out of the path; nothing compares bytes. |
 | A first commit on a new branch is pushed with an upstream, to that branch, never to main. | No: a branch with no upstream is reported NOT READY and nothing is pushed. |

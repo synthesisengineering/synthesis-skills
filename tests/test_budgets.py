@@ -3125,8 +3125,33 @@ ROOT = Path(__file__).resolve().parents[1]
 # 2 lines and schema detection takes 3. The row query takes 6 lines to require mode metadata and rule out message
 # content and attachments. Metadata validation takes 18 lines, including two blank lines. The read loop takes
 # 4 lines to count only verified one-to-one activity in coverage.
-CORE_BUDGET = 26754
-PLUGIN_BUDGET = 54636
+# Then the core 305 more and the plugin 305, all in synthesis/, for R15 (2026-12-01: sessions with disjoint claims shared
+# one checkout whose main and the remote's had both moved on, and one session's tracked and untracked files blocked
+# another's merge and push; the principal asked that a session integrate from a clean checkout and land only its own
+# claimed work, that completed claimed work be committed at handoff and close, and that another session's work stay
+# with its owner, who is told when it waits). synthesis/integrate.py 309, a module of its own: the module docstring 19,
+# its imports 11 with their blank lines, the constants 6 (BEGUN over 2, and the blank line before them); then, each with
+# its 2 blank lines, _git 3, _out 3, _said 2 and _is_ancestor 2; stopped 8 (the index.lock and the detached HEAD that
+# hold a commit, moved from the handoff); checkpoint 22 (exactly the files given, every hook, read back from git, and
+# recorded in the board's commits log as the session's); commits 16 (one git log read as each commit's id, merge,
+# subject and files); _recorded 3; owner 8 (the live claim over the files, else the claims log); owned 14 (the commits
+# log decides, else the claims and the branch alone, one rev-list for the commits no other branch holds); _integrate 34
+# (a temporary worktree of the fetched upstream, each change committed there with git commit -C, the push; the worktree
+# reset and removed as its own); publish 36 (pushed as it is when the branch holds only this session's commits on the
+# upstream, else from the clean checkout; fetched and tried again three times, never forced); _contained 4; _blocking 18
+# (modified, staged, untracked and ignored files where the move writes, the folders above and below them included);
+# _tell 8 (once an hour); label 4; land 27 (a merge, rebase, cherry-pick or revert someone began left alone; a
+# fast-forward or reset --keep; or what waits); _waits 25 (each piece under its owner, a commit already on the upstream
+# by content not named, each owner told). synthesis/checkout.py 11: INTEGRATION 1; dirty_by_repo 18 with its 2 blank
+# lines, and dirty_under 12 fewer (the full paths of what dirty_by_repo finds); _append 1 (the commits log pruned as the
+# journal is); index_set 1 (its commit recorded as the session's); snapshot skips an integration checkout in its line.
+# synthesis/cli.py 5: cmd_release 4 (the close's commit in place of the refusal; the hand-over only with --hand-to);
+# the parser 1 (release -m). synthesis/project.py 9 fewer: the module docstring 2; record_freshness 1 and _upstream 2
+# (read by content, landing named as the step); _handoff_repo 30 fewer (its commit, push and divergence checks are
+# integrate.py's); handoff 16 (each repository's changed files, a nested repository's included, and one receipt over them
+# all). synthesis/worktree.py 11 fewer: land 11 fewer (integrate.land in place of its own checks).
+CORE_BUDGET = 27059
+PLUGIN_BUDGET = 54941
 
 
 def _lines(files):
