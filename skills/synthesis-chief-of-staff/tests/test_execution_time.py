@@ -475,6 +475,29 @@ def test_a_moment_given_to_the_second_places_blocks_on_the_minute(tmp_path):
     assert [p["start"][11:19] for p in day(got, MON)["place"]] == ["10:40:00", "14:00:00"], day(got, MON)
 
 
+# --- review round 2 (2026-12-01) ---------------------------------------------------------------------------------------
+
+def test_a_copy_of_the_agents_own_hold_is_that_hold(tmp_path):
+    """The round-1 copy rule took no copy of an entry that takes no time, the agent's holds among them, so a calendar
+    that mirrors the shield's holds as `Busy` read every held window as the principal's own and left nothing to plan."""
+    shield = [event(MON, "09:00", "10:00", "Design review", [ME, "b@example.com"]), event(MON, "09:00", "10:00", "Busy", calendar="home"),
+              event(MON, "10:00", "17:00", "Hold"), event(MON, "10:00", "17:00", "Busy", calendar="home")]
+    code, got = plan(tmp_path, shield, days=1)
+    monday = day(got, MON)
+    assert monday["taken_minutes"] == 60 and spans(monday["place"]) == [("10:00", "13:00")] and got["copies"] == 2, monday
+    held = [{"start": {"date": TUE}, "end": {"date": WED}, "summary": "Hold", "transparency": "opaque", "calendar": "work"},
+            {"start": {"date": TUE}, "end": {"date": WED}, "summary": "Busy", "transparency": "opaque", "calendar": "home"}]
+    code, got = plan(tmp_path, held, days=2)
+    assert day(got, TUE)["status"] == "met", day(got, TUE)
+
+
+def test_a_meeting_twice_on_one_day_is_no_cause_of_a_recurring_shortfall(tmp_path):
+    twice = [event(MON, "09:00", "11:00", "Interview", [ME, "candidate@example.org"]), event(MON, "11:00", "14:00", "Workshop", [ME, "a@example.com"]),
+             event(MON, "14:00", "17:00", "Interview", [ME, "candidate@example.org"]), event(TUE, "09:00", "17:00", "Board", [ME, "chief@example.com"])]
+    code, got = plan(tmp_path, twice, days=2)
+    assert [r["days"] for r in got["recurring"]] == [[MON, TUE]] and got["causes"] == [], got
+
+
 # --- not shown enough ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("why, kwargs", [
