@@ -52,6 +52,8 @@ OWNED_BUNDLE_ROOTS = (Path.home() / ".cache" / "synthesis" / "muse-bundle",)
 RESTART = ("Now quit and reopen Claude Code, Codex and Muse (you can resume your conversation): "
            "a restart is what loads new skills and hooks.")
 SEEN = {}  # {harness: {plugin: entry}} of the collections the last listing of the whole set there showed beside it (C8)
+STARTER = "synthesis-skills-starter"  # the plugin directory's starter edition (C11), as its list's manifest names it
+DIRECTORY_LIST = "skills/synthesis-skills-manager/assets/directory-package.json"
 
 
 class SetupError(Exception):
@@ -239,6 +241,66 @@ def no_second_guard(client: str) -> None:
         raise SetupError(f"{client}: {doctor.CORE}, the guard of the synthesis collections, is installed here, and the whole "
                          "set beside it would run every hook twice, so nothing was installed: update the collections with "
                          f"`setup.py plugin --collections {','.join(held) or 'core'}`, or remove them first")
+
+
+def held_skills(collections) -> set:
+    """The skills an install from this source holds: every one for the whole set (None), or the core's and those of
+    the collections named."""
+    build = collections_builder()
+    spec, names = build.read_spec(REPO), set()
+    waiting, keep = spec.get("awaiting_room") or {}, None if collections is None else {spec["core"], *collections}
+    for page in (REPO / "skills").glob("*/SKILL.md"):
+        name = page.parent.name
+        homes = build.category(page.read_text("utf-8", "replace")) + ([waiting[name]] if name in waiting else [])
+        if keep is None or keep & set(homes):
+            names.add(name)
+    return names
+
+
+def starter_replaced(binary: str, held: set, dry_run: bool = False) -> list:
+    """The plugin directory's starter edition holds only skills synthesis carries, so beside them each loads twice
+    (C11). Codex is asked only when its cache holds a copy, and the whole listing decides: a copy is removed when synthesis
+    holds every skill in it, and kept otherwise, with the skills that keep it and the way to replace it."""
+    home = paths.codex_home()
+    if not any((home / "plugins" / "cache").glob(f"*/{STARTER}/*")):
+        return []
+    listing = _parsed(binary, doctor.CODEX_WHOLE, 5 * LIST_TIMEOUT)
+    if listing is None:
+        raise SetupError(f"codex: `{' '.join(doctor.CODEX_WHOLE)}` printed no plugin list, so whether the starter edition is "
+                         "installed beside synthesis is unknown")
+    items = [item for item in listing.get("installed") or [] if isinstance(item, dict)]
+    if any(str(item.get("name") or str(item.get("pluginId", "")).split("@")[0]) == PLUGIN for item in items):
+        held = held | {page.parent.name for page in (REPO / "skills").glob("*/SKILL.md")}  # the whole set holds them all
+    lines = []
+    for item in items:
+        plugin_id = str(item.get("pluginId") or "")
+        if plugin_id.split("@")[0] != STARTER:
+            continue
+        folder = home / "plugins" / "cache" / plugin_id.partition("@")[2] / STARTER / str(item.get("version") or "-")
+        skills = {page.parent.name for page in folder.glob("skills/*/SKILL.md")} or set(starter_skills())
+        rest, twice = sorted(skills - held), len(skills & held)
+        if rest:
+            lines.append(f"codex: the starter edition ({plugin_id}) stays: {_listed(rest)} {'is' if len(rest) == 1 else 'are'} "
+                         f"in no collection installed here, and its other {twice} skills now load twice; add the collections "
+                         f"that hold the rest with --collections, or remove it: `codex plugin remove {plugin_id}`")
+        elif dry_run:
+            lines.append(f"codex: would remove the starter edition ({plugin_id}): synthesis holds all {twice} of its skills")
+        else:
+            proc = run([binary, "plugin", "remove", plugin_id])
+            if proc.returncode:
+                raise SetupError(f"codex: `plugin remove {plugin_id}` failed: {_tail(proc)}; until it is removed, "
+                                 f"{twice} skills load twice")
+            lines.append(f"codex: removed the starter edition ({plugin_id}): synthesis holds all {twice} of its skills, "
+                         "which beside it would load twice")
+    return lines
+
+
+def starter_skills() -> list:
+    """The starter edition's skills as this source lists them, for a copy whose folder Codex does not show."""
+    try:
+        return list(json.loads((REPO / DIRECTORY_LIST).read_text("utf-8"))["skills"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
 
 
 def export_tree(source: Path, dest: Path, ref: str = "HEAD") -> None:
@@ -1259,7 +1321,9 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, user_hooks=None, colle
         chosen_option = not option or _step(lines, declare)
         settings = not installed or _step(lines, lambda: configure_codex(dry_run) if client == "codex" else
                                           configure_claude(dry_run) if client == "claude" else [])
-        failed = failed or not (installed and chosen_option and settings)
+        replaced = not (installed and client == "codex") or _step(
+            lines, lambda: starter_replaced(binary, held_skills(chosen if collections else None), dry_run))
+        failed = failed or not (installed and chosen_option and settings and replaced)
     return lines, failed
 
 
