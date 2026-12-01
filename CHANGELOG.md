@@ -6,6 +6,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [Unreleased]
 
+- **The Day Sweep** (R1): an on-demand ritual in synthesis-daily-rituals, repeatable the same day and built on the
+  mid-day sync. It puts what others rely on first, reads every declared source from its last verified read (inbound
+  and sent mail, every messaging platform, meeting notes, recordings, document comments), and checks today's and
+  tomorrow's calendar and reminders for new or changed commitments, conflicts, briefs to write or refresh, and
+  completed items. It runs the dry-run-first inbox cleanup, changes the plan only where something changed, and never
+  syncs repositories. `day_sweep.py plan|calendar|recordings` and a `day-sweep` record; newly accepted meetings get
+  their private brief, and a recording missing its transcript starts one only when none is running. Daily rituals
+  3.21.0 (references/day-sweep.md).
+- **A backdated day-end reads through its own day** (R3): `sync_watermark.py begin --cutoff <day>` ends every window
+  at that day's last second, and the gate asks for a read through the cutoff recorded in this run, so a close written
+  the next morning no longer reads every target as stale. A run without a cutoff is unchanged.
+- **A day's plan is found in either form** (R6): recording and `plate.py --pointer` read the day's dated plan, the
+  worker plan of its own run, and a pointer named as a plan of that day, never a session log; a workspace that keeps
+  its plans as ritual-worker artifacts no longer records 0 choices.
+- **Host-arranged travel** (R14 and its follow-up): `travel_check.py --arranged <cross-reference>` accepts transport
+  an outside organizer arranged and the principal confirmed, with the confirmation's date and an explicit
+  arrival-buffer exception, and never edits the host's events or times. The registrar judges the checker's result it
+  is handed and never records over a REFUSE. A host-arranged night away makes the next day's ride home no late return;
+  a ride home through midnight is still a late return for the principal to decide. Late returns are read against each
+  event's own last day. Chief of Staff 2.4.0.
+- **Quiet hours for spoken alerts** (A26): `synthesis audio status|on --until|off|busy --read`. Audio stays quiet in
+  weekday working hours, plays in the evening and weekend windows only while a fresh free/busy read shows no meeting
+  under way, and is quiet whenever the calendar cannot be read. The mute flag is kept, and `audio on` is a timed
+  override of at most a day. The critical-deadline and autopilot alerts follow it; banners are unchanged. Settings are
+  `audio` in the Chief of Staff preferences. Autopilot 4.3.0.
 - **Only a plain approval grants** (R10). A code counts only from a line that approves it plainly: the word approve
   with the code right after it, nothing before the word in its sentence but yes, ok, please and the like, and in its
   paragraph no question, condition or change (if, unless, once, after, before, until, but, except), quotation,

@@ -577,6 +577,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--recent", type=float, default=0, metavar="HOURS", help="every message from the last HOURS, read or not")
     s.add_argument("--peek", action="store_true", help="show unread messages and mark none")
     sub.add_parser("wait", help="wait for a message, a file or a command, holding a record on the board", add_help=False)
+    sub.add_parser("audio", help="whether spoken alerts may play now; audio on --until, off, busy --read", add_help=False)
     s.set_defaults(fn=cmd_inbox)
     s = sub.add_parser("sends", help="open, close or show the send window and batches; list the day's sends")
     s.add_argument("action", choices=["open", "batch", "close", "status", "log", "composer-check", "script"])
@@ -675,12 +676,12 @@ def command_at(argv: list[str]) -> int:
 
 
 def parsed(argv: list[str]) -> argparse.Namespace | None:
-    """The words as the CLI reads them, argparse's own exit on an error or for help included; None for `wait`, `worktree`
-    and `doctor`, whose words their own parsers read. The guard reads `install` and `uninstall` with it, so what waits
+    """The words as the CLI reads them, argparse's own exit on an error or for help included; None for `wait`, `worktree`,
+    `doctor` and `audio`, whose words their own parsers read. The guard reads `install` and `uninstall` with it, so what waits
     for the principal is what would run, and `synthesis sends ...`, so the two never read one command two ways (the
     review of 5.23.0)."""
     split = command_at(argv)
-    if "".join(argv[split:split + 1]) in ("wait", "worktree", "doctor"):
+    if "".join(argv[split:split + 1]) in ("wait", "worktree", "doctor", "audio"):
         return None
     made = parser()
     args, rest = made.parse_known_args(argv)
@@ -699,6 +700,9 @@ def _main(argv: list[str] | None = None) -> int:
     if name == "wait":  # its own options, and a command after `--`
         from synthesis import wait
         return wait.main(argv[split + 1:], _session(parser().parse_args(argv[:split] + ["wait"])))
+    if name == "audio":  # quiet hours, the override and the free/busy read (BACKLOG A26)
+        from synthesis import audio
+        return audio.main(argv[split + 1:])
     if name in ("worktree", "doctor"):  # hand everything after it to that command's own parser untouched
         args = parser().parse_args(argv[:split] + [name])
         args.rest = argv[split + 1:]

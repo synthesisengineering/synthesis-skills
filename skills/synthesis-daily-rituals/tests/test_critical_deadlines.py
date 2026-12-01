@@ -14,7 +14,7 @@ import os
 import stat
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -266,8 +266,17 @@ def stubs(tmp_path: Path) -> dict:
     return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": str(home), "LOG": str(log)}
 
 
+def audio_on() -> None:
+    """The principal's timed `synthesis audio on`, in this test's synthesis home: audio plays whatever the hour (A26)."""
+    folder = Path(os.environ["SYNTHESIS_HOME"]) / "audio"
+    folder.mkdir(parents=True, exist_ok=True)
+    until = (datetime.now().astimezone() + timedelta(hours=2)).isoformat(timespec="seconds")
+    (folder / "on.json").write_text(json.dumps({"until": until}), encoding="utf-8")
+
+
 def test_the_alert_carries_a_count_and_a_pointer_and_never_a_title(tmp_path):
     root, env = tmp_path / "plans", stubs(tmp_path)
+    audio_on()
     plan(root, "2026-10-16", critical() + critical(ident="passport", title="Renew the passport", klass="identity document"))
     _, got = report(root, DUE - timedelta(days=3), "--alert", env=env)
     assert got["critical"]["alert"] == {"count": 2, "banner": "posted", "audio": "played"}
@@ -284,6 +293,17 @@ def test_the_mute_flag_silences_the_audio_and_keeps_the_banner(tmp_path):
     assert got["critical"]["alert"] == {"count": 1, "banner": "posted", "audio": "suppressed (mute flag)"}
     said = Path(env["LOG"]).read_text(encoding="utf-8")
     assert "osascript: " in said and "say: " not in said and "1 critical deadline " in said
+
+
+def test_quiet_hours_hold_the_audio_and_keep_the_banner(tmp_path):
+    """A26: with no timed override and no calendar read, audio is quiet at every hour; the banner still posts."""
+    root, env = tmp_path / "plans", stubs(tmp_path)
+    plan(root, "2026-10-16", critical())
+    _, got = report(root, DUE - timedelta(days=1), "--alert", env=env)
+    alert = got["critical"]["alert"]
+    assert alert["banner"] == "posted" and alert["audio"].startswith("suppressed (") and alert["audio"] != "suppressed (mute flag)"
+    said = Path(env["LOG"]).read_text(encoding="utf-8")
+    assert "osascript: " in said and "say: " not in said
 
 
 def test_no_alert_fires_on_a_day_none_is_due(tmp_path):

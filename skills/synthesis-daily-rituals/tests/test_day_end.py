@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -227,6 +227,9 @@ def test_the_nudge_sounds_the_critical_alert_on_a_day_with_no_ritual(tmp_path: P
     closed = [{"date": today(), "direction": d, "workspace": "alpha", "ts": "x"} for d in ("day-start", "day-end")]
     state(home, closed, {"defaults": {"weekdays": [0, 1, 2, 3, 4, 5, 6]},
                          "workspaces": {"alpha": {"streak": "expected-days", "plans_dirs": [str(plans)]}}})
+    (home / "audio").mkdir(parents=True, exist_ok=True)  # the principal's timed `synthesis audio on` (A26)
+    (home / "audio" / "on.json").write_text(json.dumps({"until": (datetime.now().astimezone() + timedelta(hours=2)).isoformat()}),
+                                            encoding="utf-8")
     before = snapshot(home)
     assert nudge(home, tmp_path) == []  # the workspace closed, so no evening banner
     said = (tmp_path / "critical-alerts").read_text(encoding="utf-8")

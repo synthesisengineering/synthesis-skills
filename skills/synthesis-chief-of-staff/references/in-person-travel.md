@@ -99,6 +99,44 @@ commute) needs neither blocks nor a line. A named place is known by its address 
 by its label alone or with a room or a note after it (`Office, 4th floor`). An address is matched whole:
 `110 River St` is not the home at `10 River St`.
 
+## Transport an outside host arranges
+
+Sometimes the way there or back is not the principal's to plan: an outside organizer owns the dinner's invitation and
+the group ride to it, and the principal chose to ride with them (2026-12-01). The host's events are theirs. Never edit
+them, never add a `Travel:` line to them, and never write a block whose times are not the host's to make the check
+pass. The principal's private cross-reference says it instead, a JSON file kept in the workspace's private records and
+passed as `travel_check.py --arranged <file>`:
+
+```json
+{"arranged": [
+  {"event": "Dinner for the visiting team", "start": "2026-12-03T19:00", "way": "there",
+   "host": "the organizer", "ride": "Group ride to dinner", "ride_start": "2026-12-03T18:15",
+   "confirmed": "2026-12-01 09:40, the principal in chat: \"I'll ride over with them\"",
+   "arrive_buffer_minutes": 0, "buffer_reason": "the host's ride arrives at the start, and the principal chose it"},
+  {"event": "Dinner for the visiting team", "start": "2026-12-03T19:00", "way": "back",
+   "host": "the organizer", "ride": "Group ride back", "ride_start": "2026-12-04T10:00",
+   "confirmed": "2026-12-01 09:40, the principal in chat", "overnight": "the hotel the host booked"}]}
+```
+
+- `event` and `start` name the host's event as the calendar shows it; `ride` and `ride_start` name the host's own entry
+  for the transport. Its real times are the way's times; the ride is a way, never an event to reach.
+- `confirmed` is the principal's confirmation with the date it was given and where: their words, or a pointer to them.
+- `arrive_buffer_minutes` with its `buffer_reason`, on a way there only, is the principal's exception to
+  `arrive_early_minutes`; without it the policy's minutes hold. A ride that arrives after the start is never excused.
+- `decision`, on a way back, is the principal's word on a return that leaves before the end, gets home after
+  `latest_return` or leaves a short night, as a block's `Decision:` line is.
+- `overnight`, on a way back only, says the host arranges a night away: the ride home the next day is no late return,
+  and the next morning is judged from the trip home. A night said for a ride that leaves the same day is flagged. A
+  ride home that runs through midnight with no night arranged is a late return, the principal's to decide.
+
+The host's event then needs no line of the principal's. A way the cross-reference does not cover still needs the
+principal's own block (a private return block, say). A ride the host moved is not the ride the principal confirmed: the
+check says it is not in the read, once, until the calendar is read again. An arrangement that matches no event in the
+days judged is listed as `CROSS-REFERENCE ...: matches no event in the days judged`. In `--json` each event carries
+`arranged`: each way with the host, the ride, its day and time leaving and arriving, the confirmation, the exception,
+the night and the file. A return is judged against the event's own last day, so an event over two days that returns on
+its last day is no late return, whoever arranges the ride.
+
 ## The policy
 
 `travel_policy` in the principal's preferences:
@@ -184,7 +222,10 @@ workspace or under `defaults`: `"travel_check": true`, or `{"days": N}` to look 
 right. Each ritual of that workspace then runs the check on a fresh calendar read and puts what it flags in
 the plan, and `ritual_state.py record` takes the result as `--travel <the --json output>`. It refuses with no
 result, with one whose first day is not the day being recorded, with one that covers too few days, and while
-the result holds an event that lacks its travel (synthesis-daily-rituals, binding rule 14).
+the result holds an event that lacks its travel (synthesis-daily-rituals, binding rule 14). A result it is handed
+is judged even in a workspace that has not turned the check on, so the registrar never records a day over what the
+checker refused; the record keeps the travel facts (the result, its days, the in-person count and each arranged way's
+real day and times, never a name), whatever the outcome (2026-12-01).
 
 ## The day before and the morning of
 

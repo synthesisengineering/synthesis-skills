@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""The Day Sweep's own parts: what to read and from when, what changed on the calendar, and which recordings lack a transcript.
+
+The principal asked on 2026-11-20, through an operations seat, for a ritual run during the day whenever he asks, more
+than once the same day, built on the mid-day sync: what other people rely on first; every declared source from its last
+verified read, his sent mail included; the calendar and reminders of today and tomorrow; the dry-run-first inbox
+cleanup; the plan changed only where something changed; and no repository fetched, pulled or pushed. He added a private
+brief for each newly accepted or self-scheduled meeting, and a transcription started only where the recordings provider
+truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
+
+    day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
+    day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
+        [--now YYYY-MM-DDTHH:MM] [--json]
+    day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
+
+plan: each source the workspace declares (`.agents/`, its ritual settings) or the watermark store holds, as READ from its
+last verified read, HELD (deferred within the day: its window stays open from its last read) or NEW (declared, never
+read); the two days, the inbox cleanup in scope, the recordings provider and travel; the repositories it leaves alone.
+calendar: today and tomorrow against the reads before (a day none covers is first seen): NEW, CHANGED, GONE, UNCLEAR,
+CONFLICT, BRIEF (write or refresh, never a second pack), reminders DUE and DONE, a GAP for a calendar not read; exit 1
+when something waits, 2 for a gap or an input it cannot read. recordings: the provider's listing (`complete`, and each
+recording's `id`, `start` and `transcript`) as READY, KEEP (a job running), START (no transcript and no job), HELD,
+OTHER (another workspace's) or GAP; exit 1 while one is to start, running or a gap, 2 when the listing is not complete.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decay_sweep  # noqa: E402  (it finds the synthesis runtime, or says that it cannot)
+import mailboxes  # noqa: E402
+import meeting_briefs as briefs  # noqa: E402
+import repo_state  # noqa: E402
+import sync_watermark as watermarks  # noqa: E402
+
+rituals = decay_sweep.rituals
+DECLARED = (("slack-sync.yaml", "slack"), ("gchat-sync.yaml", "gchat"), ("meeting-transcripts.yaml", "meetings"),
+            ("linkedin-sync.yaml", "linkedin"), ("messenger-sync.yaml", "messenger"))
+SAID = {"accepted": "accepted", "declined": "declined", "tentative": "answered maybe", "needsaction": "invited, not answered",
+        "both": "answered both ways", None: "not among its attendees"}
+ACTIONS = {"ready": "ready", "done": "ready", "processing": "keep", "running": "keep", "queued": "keep", "pending": "keep",
+           "none": "start", "missing": "start", "failed": "start"}
+
+
+def stop(message: str):
+    raise SystemExit(f"day_sweep: {message}")
+
+
+def load(path) -> dict:
+    try:
+        found = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        stop(f"{path} cannot be read ({exc})")
+    return found if isinstance(found, dict) else stop(f"{path} is not one JSON object")
+
+
+def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
+    """Each source a sweep reads, from its last verified read, and what a sweep leaves alone."""
+    agents, store = root / ".agents", watermarks.load(workspace)
+    if not agents.is_dir():
+        stop(f"{agents} is not a folder: a sweep finds what to read in the workspace's own declarations")
+    try:
+        conf = rituals.settings(rituals.config(), workspace)
+        due = [a["address"] for a in mailboxes.due_accounts(mailboxes.load_manifest(agents / "mailboxes.yaml"), workspace, now)
+               ] if (agents / "mailboxes.yaml").is_file() else None
+    except ValueError as exc:
+        stop(f"{exc}; nothing is read on a guess")
+    recorder = conf.get("recordings")
+    if recorder is not None and not (isinstance(recorder, dict) and str(recorder.get("provider") or "").strip()):
+        stop('recordings in the ritual settings is {"provider": "<the recordings provider>"}')
+    rows = {}
+
+    def add(surface: str, target=None) -> None:
+        key, slot = watermarks._key(surface, target), watermarks._entry(store, surface, target)
+        through = watermarks._stored(slot.get("through") or (target and watermarks._entry(store, surface).get("through")))
+        deferral = store["deferrals"].get(key) or {}
+        at = watermarks._stored(deferral.get("deferred_at"))
+        held = at is not None and now - at <= watermarks.DEFERRAL_MAX_AGE
+        rows.setdefault(key, {"key": key, "surface": surface, "target": target, "from": through and watermarks.stamp(through),
+                              "state": "held" if held else "read" if through else "never read",
+                              "deferral": deferral.get("reason") if held else None, "sent_mail": surface == "email"})
+    for surface, entry in sorted(store["surfaces"].items()):
+        for target in sorted(entry.get("targets") or {}):
+            if surface != "email" or due is None or target in due:  # a mailbox not due this sweep is not read
+                add(surface, target)
+        if not entry.get("targets") and entry.get("through"):
+            add(surface)
+    for surface in sorted({s for name, s in DECLARED if (agents / name).is_file()} | ({"recordings"} if recorder else set())):
+        if not (store["surfaces"].get(surface) or {}).get("targets"):
+            add(surface)
+    for address in due or []:
+        add("email", address)
+    try:
+        repos = sum(not r["excluded"] for r in repo_state.declared(root)) if (agents / "repos.yaml").is_file() else 0
+    except ValueError:
+        repos = "unreadable"
+    today = now.date()
+    swept = [r for r in rituals.read()[0] if r.get("workspace") == workspace and r["direction"] == "day-sweep"
+             and r["date"] == today.isoformat()]
+    travel = conf.get("travel_check")
+    return {"workspace": workspace, "now": watermarks.stamp(now), "sweep": len(swept) + 1,
+            "last": max((str(r.get("ts")) for r in swept), default=None), "sources": sorted(rows.values(), key=lambda r: r["key"]),
+            "days": [today.isoformat(), (today + timedelta(days=1)).isoformat()],
+            "cleanup": (Path.home() / ".synthesis" / "inbox-cleanup" / "scopes.yaml").is_file(),
+            "recordings": recorder and recorder["provider"].strip(), "concurrent_seats": seats,
+            "travel": (int(travel.get("days", 7)) if isinstance(travel, dict) else 7) if travel else None,
+            "skipped": {"repositories": repos}}
+
+
+def plan_text(found: dict) -> list:
+    when = datetime.fromisoformat(found["now"])
+    lines = [f"day sweep {found['sweep']} today for {found['workspace']} at {when:%a %Y-%m-%d %H:%M}"
+             + (f" (the last at {found['last'][11:16]})" if found["last"] else "")]
+    for row in found["sources"]:
+        since = f"from {watermarks.human(datetime.fromisoformat(row['from']))}" if row["from"] else ""
+        lines.append(f"{dict(read='READ', held='HELD').get(row['state'], 'NEW'):<9}{row['key']:<34}" + (
+            f"{since}; inbound and sent mail" if row["sent_mail"] and row["state"] == "read" else
+            f"{since}; deferred: {row['deferral']}; its window stays open from its last read" if row["state"] == "held" else
+            since if row["from"] else "declared, never read: read to the workspace's backfill bound and say it"))
+    lines += [f"CALENDAR today and tomorrow, {' and '.join(found['days'])}: read live, then day_sweep.py calendar against the "
+              "last read", "CLEANUP  " + ("the inbox cleanup over the accounts resolve_scope.py names, dry run first"
+                                          if found["cleanup"] else "no inbox-cleanup scopes on this Mac: no inbox is cleaned")]
+    lines += [f"RECORDINGS {found['recordings']}: day_sweep.py recordings over its listing"] if found["recordings"] else []
+    lines += [f"TRAVEL   travel_check.py over today and the next {found['travel'] - 1} days"] if found["travel"] else []
+    lines += ["SEATS    other seats are live: claim each file this sweep writes, advance only what it read, and repair "
+              "nothing a live seat holds"] if found["concurrent_seats"] else []
+    repos = found["skipped"]["repositories"]
+    lines.append(f"SKIP     repositories: {repos if repos != 'unreadable' else 'a manifest that cannot be read, so some'} declared "
+                 "for sync; a day sweep fetches, pulls and pushes none")
+    states = [row["state"] for row in found["sources"]]
+    return lines + [f"sources: {len(states)} ({states.count('read')} to read, {states.count('held')} held, "
+                    f"{states.count('never read')} never read)"]
+
+
+def calendar(args) -> dict:
+    """Today and tomorrow against the reads before: what is new, changed or gone, what to brief, what overlaps."""
+    mine = Path.home() / ".synthesis" / "chief-of-staff" / "preferences.json"
+    prefs = load(args.config or mine) if args.config or mine.exists() else {}
+    hold, markers, addresses, zone, now = briefs.principal(prefs, args.now)
+    days, read = [now.date(), now.date() + timedelta(days=1)], load(args.events)
+    calendars, _ = briefs.checked(read, days, addresses, "today and tomorrow")
+    earlier = [load(path) for path in args.since]
+    found = {"date": days[0].isoformat(), "now": now.isoformat(), "days": [d.isoformat() for d in days],
+             "calendars": {"read": [str(c["id"]) for c in calendars if c.get("read") is True],
+                           "not_read": [{"id": str(c["id"]), "why": str(c.get("error") or c.get("why") or "").strip()}
+                                        for c in calendars if c.get("read") is not True]},
+             "against": len(earlier), "first_seen": [], "new": [], "changed": [], "gone": [], "unclear": [], "conflicts": [],
+             "briefs": [], "reminders": reminders(read, earlier, days)}
+    for day in days:
+        covered = [e for e in earlier if _covers(e, day)]
+        before = [rec for e in covered for rec in briefs.read_events(e, zone, day, addresses)]
+        found["first_seen"] += [] if covered else [day.isoformat()]
+        attended, to_brief, records = [], [], briefs.read_events(read, zone, day, addresses)
+        for rec in records:
+            group, why = briefs.classify(rec, now, hold, markers)
+            if group == "ended":
+                continue
+            prior = next((p for p in before if _same(p, rec)), None)
+            shown = {"title": rec["title"], "day": day.isoformat(), "at": rec["start"] and rec["start"].strftime("%H:%M"),
+                     "until": rec["end"] and rec["end"].strftime("%H:%M"), "ids": rec["ids"], "group": group}
+            answer, was = briefs.combine(rec["said"], rec["organizer"]), prior and briefs.combine(prior["said"], prior["organizer"])
+            what = [] if not prior else (  # what changed since the read before: its time, the principal's answer, a cancellation
+                [f"moved from {prior['start'].strftime('%H:%M') if prior['start'] else 'all day'}"] * (
+                    (prior["start"], prior["end"]) != (rec["start"], rec["end"])) + [
+                    f"now {SAID.get(answer, answer)} (was {SAID.get(was, was)})"] * (was != answer)
+                + ["cancelled"] * (rec["cancelled"] and not prior["cancelled"]))
+            if covered and not prior:
+                found["new"].append({**shown, "organizer": rec["organizer"]})
+            elif what:
+                found["changed"].append({**shown, "what": "; ".join(what)})
+            if group == "unclear" and not (prior and not what):  # a new or changed answer still owed: a decision
+                found["unclear"].append({**shown, "why": why})
+            if group == "brief":
+                attended.append(rec)
+                to_brief += [shown] if not prior or what else []
+        found["gone"] += [{"title": p["title"], "day": day.isoformat(), "at": p["start"] and p["start"].strftime("%H:%M")}
+                          for p in before if (p["end"] or p["start"] or now) > now and not p["cancelled"]
+                          and not any(_same(p, r) for r in records)]
+        found["conflicts"] += [{"day": day.isoformat(), "titles": [a["title"], b["title"]], "at": [a["start"].strftime("%H:%M"),
+                                                                                                   b["start"].strftime("%H:%M")]}
+                               for n, a in enumerate(attended) for b in attended[n + 1:]
+                               if a["start"] and b["start"] and a["start"] < b["end"] and b["start"] < a["end"]]
+        briefs.assign(to_brief, briefs.packs_of(Path(args.packs), day), Path(args.packs), day)
+        found["briefs"] += [b for b in to_brief if b["pack"]["action"] in ("write", "refresh")]
+    return found
+
+
+def _same(one: dict, other: dict) -> bool:
+    """One meeting in two reads: by its id, else by its title at the same start."""
+    return bool(set(one["ids"]) & set(other["ids"])) or (
+        briefs.norm(one["title"]) == briefs.norm(other["title"]) and one["start"] == other["start"])
+
+
+def _covers(read: dict, day) -> bool:
+    try:
+        return str(read["window"]["from"])[:10] <= day.isoformat() <= str(read["window"]["through"])[:10]
+    except (TypeError, KeyError):
+        return False
+
+
+def reminders(read: dict, earlier: list, days: list):
+    """The reminders due by tomorrow and still open, and those completed since the reads before; None when the read
+    holds none, which is said, never read as none due."""
+    items = read.get("reminders")
+    if items is None:
+        return None
+    if not isinstance(items, list) or not all(isinstance(r, dict) and (r.get("id") or r.get("title")) for r in items):
+        stop('the read\'s "reminders" is not a list of reminders, each with an id or a title')
+    before = {str(r.get("id") or r.get("title")): r for e in earlier for r in e.get("reminders") or [] if isinstance(r, dict)}
+    shown = lambda r: {"title": str(r.get("title") or r.get("id")), "due": str(r.get("due") or "")[:10] or None}  # noqa: E731
+    return {"due": [shown(r) for r in items if not r.get("completed") and str(r.get("due") or "")[:10]
+                    and str(r["due"])[:10] <= days[1].isoformat()],
+            "done": [shown(r) for r in items if r.get("completed") and before.get(str(r.get("id") or r.get("title")), {}).get(
+                "completed") is False]}
+
+
+def calendar_text(found: dict) -> list:
+    days = " and ".join(f"{datetime.fromisoformat(d):%a %Y-%m-%d}" for d in found["days"])
+    lines = [f"calendar: {days} against {found['against']} earlier read(s); calendars read {len(found['calendars']['read'])} of "
+             f"{len(found['calendars']['read']) + len(found['calendars']['not_read'])}"]
+    lines += [f"GAP      {g['id']}: not read" + (f" ({g['why']})" if g["why"] else "") + "; its meetings are unknown, not none"
+              for g in found["calendars"]["not_read"]]
+    lines += [f"FIRST SEEN {d}: no earlier read covers it, so each meeting on it is taken as new" for d in found["first_seen"]]
+    for word, group in (("NEW", "new"), ("CHANGED", "changed"), ("UNCLEAR", "unclear"), ("GONE", "gone")):
+        lines += [f"{word:<9}{e['day']} {e.get('at') or 'all day'} {e['title']}" + (f": {e['what']}" if e.get("what") else "")
+                  + (f": {e['why']}" if e.get("why") else "") for e in found[group]]
+    lines += [f"CONFLICT {c['day']} {c['at'][0]} {c['titles'][0]} and {c['at'][1]} {c['titles'][1]} overlap" for c in found["conflicts"]]
+    lines += [f"BRIEF    {b['day']} {b['at'] or 'all day'} {b['title']} · {b['pack']['action']} {b['pack']['path']}"
+              + (f"; moved: {b['pack']['moved']}" if b["pack"]["moved"] else "") for b in found["briefs"]]
+    due = found["reminders"]
+    lines += ["REMINDERS not in the read: read them, since none read is not none due"] if due is None else [
+        f"DUE      reminder: {r['title']} (due {r['due']})" for r in due["due"]] + [f"DONE     reminder: {r['title']}" for r in due["done"]]
+    return lines + [f"summary: new {len(found['new'])}, changed {len(found['changed'])}, gone {len(found['gone'])}, unclear "
+                    f"{len(found['unclear'])}, conflicts {len(found['conflicts'])}, briefs {len(found['briefs'])}"]
+
+
+def recordings(args) -> dict:
+    """Each recording of the listing, and each one pending at the last sweep, with what the sweep does about it."""
+    listing = load(args.listing)
+    items = listing.get("recordings")
+    if not isinstance(items, list) or not all(isinstance(r, dict) and str(r.get("id") or "").strip() for r in items):
+        stop('the listing\'s "recordings" is not a list of recordings, each with its id')
+    holds, custody = ({str(k): str(v) for k, v in load(path).items()} if path else {} for path in (args.holds, args.custody))
+    earlier = {str(r.get("id")): r for r in (load(args.since).get("recordings") or [] if args.since else []) if isinstance(r, dict)}
+    rows = []
+    for r in items:
+        rid, state, owner = str(r["id"]), str(r.get("transcript") or "none").strip().lower(), custody.get(str(r["id"]))
+        action = ("held" if rid in holds else "other" if owner and owner != args.workspace else ACTIONS.get(state, "gap"))
+        if action == "start" and state == "failed" and earlier.get(rid, {}).get("action") in ("start", "keep"):
+            action = "gap"  # it failed after a sweep started it: said, never started again in a loop
+        why = {"held": f"held ({holds.get(rid)}): nothing is started", "other": f"{owner}'s: left to its seat",
+               "ready": "its transcript is ready", "keep": "a job is running: keep it and read its state back",
+               "start": "no transcript and no job: start the provider's transcription, then read its state back"
+                        + ("; its owner is not known yet: decide it from what is said" if not owner else ""),
+               "gap": f"its transcription failed after a sweep started it ({r.get('detail') or 'no reason given'}): say it"
+                      if state == "failed" else f"its transcript reads {state!r}: read it again"}[action]
+        rows.append({"id": rid, "start": r.get("start"), "title": r.get("title"), "owner": owner, "action": action, "why": why})
+    pending = {rid for rid, r in earlier.items() if r.get("action") in ("start", "keep", "gap")} - {row["id"] for row in rows}
+    rows += [{"id": rid, "start": earlier[rid].get("start"), "title": earlier[rid].get("title"), "owner": earlier[rid].get("owner"),
+              "action": "gap", "why": "pending at the last sweep and not in this listing: read it by its id"} for rid in sorted(pending)]
+    return {"provider": listing.get("provider"), "complete": listing.get("complete") is True, "recordings": rows}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("plan", help="each source from its last verified read, and what a sweep leaves alone")
+    p.add_argument("--workspace", required=True)
+    p.add_argument("--root", type=Path, help="the workspace's folder; defaults to it under SYNTHESIS_WORKSPACES or ~/workspaces")
+    p.add_argument("--concurrent-seats", action="store_true", help="other seats are live while the sweep runs")
+    c = sub.add_parser("calendar", help="today and tomorrow against the reads before")
+    c.add_argument("--events", required=True, type=Path)
+    c.add_argument("--since", action="append", default=[], type=Path, help="an earlier read; repeat it")
+    c.add_argument("--packs", required=True, help="the workspace's folder of prep packs")
+    c.add_argument("--config", type=Path)
+    c.add_argument("--now", help="YYYY-MM-DDTHH:MM in the principal's zone; defaults to now")
+    r = sub.add_parser("recordings", help="which recordings lack a transcript, and what to do about each")
+    r.add_argument("--listing", required=True, type=Path)
+    r.add_argument("--workspace", required=True)
+    for flag in ("--since", "--holds", "--custody"):
+        r.add_argument(flag, type=Path)
+    for each in (p, c, r):
+        each.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    if args.command == "plan":
+        root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
+        found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)
+        print(json.dumps(found, indent=2) if args.json else "\n".join(plan_text(found)))
+        return 0
+    if args.command == "calendar":
+        found = calendar(args)
+        print(json.dumps(found, indent=2, default=str) if args.json else "\n".join(calendar_text(found)))
+        waits = any(found[k] for k in ("new", "changed", "gone", "unclear", "conflicts", "briefs")) or (found["reminders"] or {}).get("done")
+        return 2 if found["calendars"]["not_read"] else 1 if waits else 0
+    found = recordings(args)
+    counts = {a: sum(row["action"] == a for row in found["recordings"]) for a in ("start", "keep", "ready", "held", "other", "gap")}
+    print(json.dumps(found, indent=2) if args.json else "\n".join(
+        [f"recordings: {found['provider'] or 'the provider'}, listing {'complete' if found['complete'] else 'NOT complete: '}"
+         + ("" if found["complete"] else "recordings past it are unknown, not none") + "; "
+         + ", ".join(f"{a} {n}" for a, n in counts.items())]
+        + [f"{row['action'].upper():<6} {row['id']} {str(row['start'] or '')[:16]} {row['title'] or ''}: {row['why']}" for row in found["recordings"]]))
+    return 2 if not found["complete"] else 1 if counts["start"] or counts["keep"] or counts["gap"] else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SystemExit as exc:
+        if isinstance(exc.code, str):
+            print(exc.code, file=sys.stderr)
+            sys.exit(2)
+        raise

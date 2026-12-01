@@ -3169,8 +3169,90 @@ ROOT = Path(__file__).resolve().parents[1]
 # with the skills that keep it named. starter_skills takes 8, the source's list for a copy whose folder Codex does not
 # show. setup_plugins runs the step after Codex's install and counts its refusal: 3 lines in place of 1. Each count
 # includes its function's two blank lines.
-CORE_BUDGET = 26910
-PLUGIN_BUDGET = 54856
+# Then the plugin 24 more, all in synthesis-daily-rituals, for a board request of 2026-11-25 (R6): a seat whose workspace
+# keeps its plans as ritual-worker artifacts had its day-start recorded with 0 choices while the plan it named put one; the
+# core is as it was. decay_sweep.py 16: day_plans 16 with its 2 blank lines (its docstring 3; the cap of each run 1; a
+# day's dated plan in each plan folder 3; in each folder of artifacts the runs of that day 3 and the newest up to the run
+# named 1; the folder 1, the loop 1, the return 1); the newest day's plans of both kinds read for commitments, in the lines
+# the older rule took. ritual_state.py 8: choices' docstring 1 (which plans it reads, and why), the pointer read when its
+# name is a dated plan or a run's artifact of that day 3, the plans by where they really lead 2, and a day with no plan
+# said rather than read as none 2.
+# Then the plugin 46 more, in synthesis-daily-rituals' sync_watermark.py, for a board request of 2026-11-24 (R3): a close
+# written the next morning read every target through its logical day, and the gate held each stale against the morning's
+# run start; the core is as it was. The module's docstring 4 (the cutoff and why); begin 13 (its signature on two lines
+# and its docstring 3; the cutoff read as a day's last second, with that day's own offset on this Mac's clock or in the
+# zone of a clock the caller gives, or as a moment, 7 with its comment 2; one that has not come refused 3; the run keeps
+# it in the lines it took); window 8 (the run's cutoff and the reading clock 3 in place of 1; what the window says 5, a
+# window past the cutoff said with what to record; its cutoff in the answer and its note 1 more); advance 7 (the run's
+# cutoff 1; a read through the cutoff behind a store already past it kept as this run's receipt 5; recorded beside moved
+# 1); received 5 with its 2 blank lines (a slot's last advance, or a close's read through its cutoff); _judge 2 (covered
+# through the cutoff, and read in this run); status 2 (the run's cutoff 1; the surface's row on two lines 1); the command
+# line 5 (--cutoff 2; begin's line 1 more; the gate's line 2). mailboxes.py reads each account's receipt in its 2 lines.
+# Then the plugin 94 more, for a board request of 2026-12-01 (R14): a dinner and its group ride were both an outside
+# organizer's, and a seat's day-start could pass the travel gate only by editing a colleague's events or writing times
+# that were not theirs; the core is as it was. synthesis-chief-of-staff's travel_check.py 69: the docstring 8 (`--arranged`
+# and why); norm 4 and arranged 27, each with its 2 blank lines (the cross-reference read, each arrangement held to its
+# words: its seven fields, a way there or back, a confirmation with its date, an exception only in whole minutes with its
+# reason on a way there, its event's and its ride's starts read as times); judge 27 (the cross-reference read 1; the
+# host's rides kept apart from the commitments 3; each event's arrangements 1; no line asked of a host's event 2; the
+# sides a host's ride stands for, and the ride found or said missing once, 6; a host's ride asked for no fare or ticket,
+# and a missing one not said twice, 4; its arrival held to the principal's exception 2; the way back named as the host's
+# ride, with the cross-reference's decision, 1; the arranged ways with their real times 6; the arrangements that match
+# no event 1); main 3 (--arranged 1; each unmatched one said 2). synthesis-daily-rituals' ritual_state.py 25: CLOCK 1;
+# _way 11 with its 2 blank lines; travel 11 (its docstring 2 more; each arranged way held to the check's own shape 1;
+# the ways said and the facts kept 8); cmd_record 2 (the deadlines read first, as before, and the travel facts beside
+# the line).
+# Then the core 249 more and the plugin 252, for the principal's request of 2026-11-20 (BACKLOG A26): quiet hours for
+# spoken alerts, heard in the evening and weekend windows only while free/busy shows no meeting under way, quiet when the
+# calendar cannot be read, the mute flag kept and a timed override added. synthesis/audio.py 245, new: its docstring 19
+# (the rule, the four commands, where the settings live); the imports and the runtime's path 15; DEFAULTS, the clock
+# pattern and the unread reason 6; mute_flag, preferences and folder 12, 4 each with their blank lines; settings 27 (the
+# preferences read, each setting held to its form, the zone; any that cannot be read refused); _read 8; _moment 14 (a
+# time as an aware moment in the principal's zone, in the forms Python 3.9 reads); decide 36 (the mute flag, the
+# settings, the timed override, working hours, the evening or weekend window, then the free/busy read: none, a calendar
+# not read, stale, not covering now, a meeting under way, each with why); _write 7; turn_on 14 (at most a day ahead, the
+# mute flag lifted); keep_busy 33 (Google's free/busy answer or a saved calendar read, cancelled, free and declined
+# entries left out, times kept and never a title); _until 12 (HH:MM today, a date and time, or end-of-day); status 8;
+# main 32 (the four commands, their exit codes, a refusal in one line); the closing guard 2. cli.py 4: the command in the
+# parser 1; its words to its own parser 3, the tuple of such commands in its line. Beyond the core, synthesis-daily-
+# rituals' decay_sweep.py 1 (the alert's docstring: its audio keeps the quiet hours) and synthesis-autopilot's
+# autopilot_cli.py 2 (the docstring 1; the decision beside the mute flag 1).
+# Then the plugin 16 more, for the operations seat's follow-up of 2026-12-01 to R14: the checker refused a host-owned
+# dinner while the registrar recorded the morning over it, and overnight travel a host arranges; the core is as it was.
+# travel_check.py 9: the docstring 1 (`overnight`); a night said only on a way back, in the cross-reference's check 1;
+# the way back's night 7 (why, with its comment 2; the night read 1; a night said for a ride home the same day flagged
+# 3; the trip home as the outing the morning follows 1); the late return read against the event's own last day, and
+# each way's day and time, in the lines they took. ritual_state.py 7: _way 2 (its docstring 1; a night as words 1; a
+# way's day and time, in order, in its line); travel 5 (its docstring 1; a result judged whether or not the workspace
+# turns the check on, held to its own days, 1; the day a way back arrives and a night arranged said 2; kept 1).
+# Then the plugin 335 more, all in synthesis-daily-rituals, for the principal's request of 2026-11-20 and its addendum
+# (R1, the Day Sweep); the core is as it was. day_sweep.py 318, new: the shebang and its docstring 24 (the request, the
+# three commands, what each prints and its exit codes); the imports 9, and the bytecode guard with the scripts it builds
+# on 8; the declared sources, the answers' words and the recordings' states 9; stop 4 and load 8; plan 53 (the
+# workspace's declarations, its ritual settings and the watermark store read; each source from its last verified read,
+# held while deferred within the day, never read where declared and unread; a mailbox not due left out; the recordings
+# provider held to its form; the repositories counted and left alone; the sweeps of the day); plan_text 25; calendar 53
+# (the preferences and the read as meeting_briefs.py reads them; today and tomorrow against each earlier read that
+# covers them: new, changed (moved, answered, cancelled), unclear, gone and overlapping meetings, and the briefs to write
+# or refresh by the packs meeting_briefs.py assigns); _same 6 and _covers 7; reminders 16 (due by tomorrow and open,
+# done since the read before, none in the read said); calendar_text 20; recordings 27 (ready, a running job kept, a
+# transcription started only where none is, held, another workspace's, and as a gap a failure after a sweep started it,
+# a state it cannot read or a recording pending before and gone from the listing); main 41 (the three commands and their
+# exit codes); the closing guard 8 (a refusal is one line and exit 2). meeting_briefs.py 14: judge's first lines become
+# principal and checked, which the Day Sweep reads as the day-start does (principal's signature and docstring 2 more;
+# its return, 2 blank lines and checked's signature and docstring 4 more; every day a read must cover 1; checked's
+# return, 2 blank lines, judge's signature and its first three lines 7). ritual_state.py 3: the day-sweep direction and
+# why 1 more; the summary's last Day Sweep 2.
+# Then the plugin 10 more, for the rest of R6 (the plate honors a supplied pointer as the record does); the core is as
+# it was. decay_sweep.py 6: named_plan with its 2 blank lines (a file named as a plan of that day, a session log not).
+# plate.py 6: its docstring 1; build's signature in its line, its docstring 2 more and a pointer that is no plan of the
+# day refused 2; its plans read once each by where they lead, the pointer among them, in its line; --pointer 1; the
+# call on two lines 1. ritual_state.py 2 fewer: its pointer judged by named_plan.
+# Then the core 1 more and the plugin 1, for A26 again: guards.py's SYNTHESIS_WRITES names the audio module's four
+# writers (the override, the free/busy read, the command and the file they share), on a line of their own, since a test
+# holds that list to every function of synthesis that writes a file.
+CORE_BUDGET = 27160
+PLUGIN_BUDGET = 55634
 
 
 def _lines(files):

@@ -22,7 +22,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the plugin root or the installed runtime: holds synthesis/
 try:
-    from synthesis import board, paths  # noqa: E402
+    from synthesis import audio, board, paths  # noqa: E402
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
     print(f"{__file__} needs the synthesis runtime, which cannot be imported ({exc}), so nothing ran. Run it from the "
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
@@ -280,8 +280,9 @@ ALERTS = {
 }
 
 
-def alert(kind: str, count: int, *, mute_flag: Path, run=None, which=None) -> list[tuple[str, str]]:
-    """Banner and sound with counts and a pointer only. Returns (channel, outcome) pairs to record."""
+def alert(kind: str, count: int, *, mute_flag: Path, run=None, which=None, decide=None) -> list[tuple[str, str]]:
+    """Banner and sound with counts and a pointer only. Returns (channel, outcome) pairs to record. The sound keeps the
+    mute flag and the principal's quiet hours (`synthesis audio`, BACKLOG A26); the banner always posts."""
     import shutil
     import subprocess
 
@@ -301,8 +302,9 @@ def alert(kind: str, count: int, *, mute_flag: Path, run=None, which=None) -> li
         attempt("banner", ["osascript", "-e", f'display notification "{text}" with title "Autopilot"'])
     else:
         outcomes.append(("banner", "unavailable (no osascript)"))
-    if mute_flag.exists():
-        outcomes.append(("audio", "suppressed (mute flag)"))
+    heard = (False, "mute flag") if mute_flag.exists() else (decide or audio.decide)()
+    if not heard[0]:
+        outcomes.append(("audio", f"suppressed ({heard[1]})"))
     elif which("say"):
         attempt("audio", ["say", text])
     else:

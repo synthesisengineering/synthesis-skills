@@ -1,0 +1,366 @@
+"""The Day Sweep: on demand, as often as asked in a day, every declared source from its last verified read, no repository.
+
+The principal asked on 2026-11-20, through an operations seat, for a ritual to run during the day whenever he asks,
+more than once on the same day, built on the mid-day sync: what other people rely on first; every declared source
+read from its last verified read, his own sent mail included; the calendar and reminders of today and tomorrow; the
+dry-run-first inbox cleanup over every inbox in scope; the plan changed only where something changed; and no
+repository fetched, pulled or pushed, beside other live seats or not. He added: a private brief with talking points
+for each newly accepted or self-scheduled meeting, an existing one refreshed and never doubled; and, for the
+recordings provider the workspace declares, a transcription started only where a transcript is truly missing, a
+running job kept, its state read back, every gap said, custody and holds honored. These tests hold `day_sweep.py`
+(the plan, the calendar and the recordings) and the record of each sweep to that. Every person and meeting here is
+invented. Committed before the script.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+SWEEP = SCRIPTS / "day_sweep.py"
+WS = "desk"
+TZ = timezone(timedelta(hours=-5))
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+WATERMARKS = _load("sync_watermark")
+MAILBOXES = _load("mailboxes")
+
+
+def run(tmp_path: Path, *argv: str, env=None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(SWEEP), *argv], capture_output=True, text=True,
+                          env={**os.environ, "HOME": str(tmp_path / "home"), **(env or {})})
+
+
+# --- the plan: every declared source from its last verified read --------------------------------------------------
+
+MANIFEST = ("workspace: desk\naccounts:\n  - address: pat@example.com\n    transport: gmail\n    role: primary\n"
+            "    sweep: every-ritual\n  - address: pat@example.org\n    transport: apple-mail\n    role: personal\n"
+            "    sweep: every-ritual\n  - address: alias@example.net\n    transport: forwards-to\n    delivers_to: pat@example.org\n")
+
+
+def workspace(tmp_path: Path, monkeypatch, **settings) -> Path:
+    root = Path(os.environ["SYNTHESIS_WORKSPACES"]) / WS
+    (root / ".agents").mkdir(parents=True, exist_ok=True)
+    (root / ".agents" / "mailboxes.yaml").write_text(MANIFEST, encoding="utf-8")
+    (root / ".agents" / "slack-sync.yaml").write_text("workspace: desk\n", encoding="utf-8")
+    (root / ".agents" / "gchat-sync.yaml").write_text("workspace: desk\n", encoding="utf-8")
+    (root / ".agents" / "repos.yaml").write_text("repos:\n  - name: app\n    ritual_sync: yes\n  - name: site\n    ritual_sync: yes\n",
+                                                 encoding="utf-8")
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    (state / "config.json").write_text(json.dumps({"workspaces": {WS: {"plans_dirs": [], **settings}}}), encoding="utf-8")
+    monkeypatch.setenv("RITUAL_STATE_DIR", str(state))
+    return root
+
+
+def plan(tmp_path: Path, *extra) -> dict:
+    done = run(tmp_path, "plan", "--workspace", WS, "--json", *extra)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def rows(found: dict) -> dict:
+    return {row["key"]: row for row in found["sources"]}
+
+
+def first_sweep(now: datetime) -> None:
+    """A sweep that read slack and one mailbox, and found the other mailbox unreachable."""
+    WATERMARKS.begin(WS, "day-sweep", now=now)
+    WATERMARKS.advance(WS, "slack", now.isoformat(), ("C1",), now=now + timedelta(minutes=5))
+    WATERMARKS.advance(WS, "email", now.isoformat(), ("pat@example.com",), now=now + timedelta(minutes=6))
+    WATERMARKS.defer(WS, "email", "unreachable: the mail app's sign-in expired", "pat@example.org", now=now + timedelta(minutes=7))
+
+
+def test_every_declared_source_is_read_from_its_last_verified_read(tmp_path, monkeypatch):
+    workspace(tmp_path, monkeypatch)
+    morning = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=6)
+    WATERMARKS.advance(WS, "slack", morning.isoformat(), ("C1",), now=morning)
+    WATERMARKS.advance(WS, "email", morning.isoformat(), ("pat@example.com", "pat@example.org"), now=morning)
+    got = rows(plan(tmp_path))
+    assert got["slack:C1"]["state"] == "read" and got["slack:C1"]["from"] == morning.isoformat()
+    assert got["email:pat@example.com"]["from"] == morning.isoformat() and got["email:pat@example.com"]["sent_mail"] is True
+    assert got["gchat"]["state"] == "never read"                           # declared, and no read recorded yet
+    assert "email:alias@example.net" not in got                           # an alias is no mailbox
+
+
+def test_two_sweeps_the_same_day_each_read_only_what_came_after_the_last(tmp_path, monkeypatch):
+    workspace(tmp_path, monkeypatch)
+    earlier = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=3)
+    first_sweep(earlier)
+    got = rows(plan(tmp_path))
+    assert got["slack:C1"]["from"] == earlier.isoformat()                 # the second sweep starts where the first ended
+    assert WATERMARKS.window(WS, "slack", "C1")["from"] == earlier.isoformat()
+
+
+def test_an_unreachable_inbox_is_said_and_keeps_its_unread_window(tmp_path, monkeypatch):
+    workspace(tmp_path, monkeypatch)
+    before = datetime.now(TZ).replace(microsecond=0) - timedelta(days=1)
+    WATERMARKS.advance(WS, "email", before.isoformat(), ("pat@example.org",), now=before)
+    earlier = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=3)
+    first_sweep(earlier)
+    states, ok = MAILBOXES.report_accounts(MAILBOXES.load_manifest(Path(os.environ["SYNTHESIS_WORKSPACES"]) / WS / ".agents" /
+                                                                    "mailboxes.yaml"), WS, earlier + timedelta(minutes=8))
+    assert ok and {r["address"]: r["state"] for r in states}["pat@example.org"] == "UNREACHABLE"
+    held = rows(plan(tmp_path))["email:pat@example.org"]
+    assert held["state"] == "held" and held["from"] == before.isoformat() and "sign-in expired" in held["deferral"]
+    assert WATERMARKS.window(WS, "email", "pat@example.org")["from"] == before.isoformat()  # nothing of it was lost
+
+
+@pytest.mark.parametrize("seats", [[], ["--concurrent-seats"]])
+def test_a_sweep_syncs_no_repository_beside_other_seats_or_not(tmp_path, monkeypatch, seats):
+    workspace(tmp_path, monkeypatch)
+    found = plan(tmp_path, *seats)
+    assert found["skipped"] == {"repositories": 2}
+    assert not any("repo" in row["key"] or row["surface"] in ("repos", "git") for row in found["sources"])
+    text = run(tmp_path, "plan", "--workspace", WS, *seats).stdout
+    assert "SKIP" in text and "2 declared for sync; a day sweep fetches, pulls and pushes none" in text
+    assert "repo_state.py" not in text and "git fetch" not in text
+
+
+def test_the_plan_names_the_days_the_cleanup_the_recordings_and_counts_the_sweeps_of_the_day(tmp_path, monkeypatch):
+    workspace(tmp_path, monkeypatch, recordings={"provider": "a recorder"}, travel_check=True)
+    (tmp_path / "home" / ".synthesis" / "inbox-cleanup").mkdir(parents=True)
+    (tmp_path / "home" / ".synthesis" / "inbox-cleanup" / "scopes.yaml").write_text("version: 1\n", encoding="utf-8")
+    today = date.today().isoformat()
+    log = Path(os.environ["RITUAL_STATE_DIR"]) / "history.jsonl"
+    log.write_text("".join(json.dumps({"date": today, "direction": "day-sweep", "workspace": WS, "ts": f"{today}T{h}:00:00-05:00"})
+                           + "\n" for h in ("10", "13")), encoding="utf-8")
+    found = plan(tmp_path)
+    assert found["sweep"] == 3 and found["last"].endswith("T13:00:00-05:00")
+    assert found["days"] == [today, (date.today() + timedelta(days=1)).isoformat()]
+    assert found["cleanup"] is True and found["recordings"] == "a recorder" and found["travel"] == 7
+    assert rows(found)["recordings"]["state"] == "never read"
+
+
+def test_a_manifest_that_cannot_be_read_stops_the_plan(tmp_path, monkeypatch):
+    root = workspace(tmp_path, monkeypatch)
+    (root / ".agents" / "mailboxes.yaml").write_text("workspace: desk\naccounts: []\n", encoding="utf-8")
+    done = run(tmp_path, "plan", "--workspace", WS)
+    assert done.returncode == 2 and "mailbox manifest" in done.stderr and done.stdout == ""
+
+
+# --- the calendar and reminders of today and tomorrow ---------------------------------------------------------------
+
+DAY, NEXT = "2026-11-24", "2026-11-25"                                       # a Tuesday and a Wednesday
+NOW = f"{DAY}T13:00"
+PREFS = {"timezone": "America/New_York", "principal_addresses": ["pat@example.com"],
+         "calendar_guardian": {"holds": {"title": "Hold"}, "personal_markers": ["#reserved"]}}
+
+
+def at(day: str, hhmm: str) -> dict:
+    return {"dateTime": f"{day}T{hhmm}:00-05:00"}
+
+
+def meeting(ident: str, title: str, day: str, start: str, end: str, answer="accepted", organizer=False, **more) -> dict:
+    return {"id": ident, "summary": title, "start": at(day, start), "end": at(day, end),
+            "organizer": {"email": "pat@example.com" if organizer else "sam@example.net"},
+            "attendees": [{"email": "pat@example.com", "self": True, "responseStatus": answer},
+                          {"email": "sam@example.net", "displayName": "Sam Taylor", "responseStatus": "accepted"}], **more}
+
+
+SYNC = meeting("m1", "Weekly product sync", DAY, "15:00", "15:30")
+REVIEW = meeting("m2", "Vendor pilot review", NEXT, "09:30", "10:00", "needsAction")
+MORNING = meeting("m0", "Standup", DAY, "09:00", "09:15")
+
+
+def read(*events, first=DAY, through=NEXT, reminders=None, calendars=None) -> dict:
+    found = {"window": {"from": first, "through": through}, "events": list(events),
+             "calendars": calendars or [{"id": "pat@example.com", "read": True}]}
+    return {**found, **({"reminders": reminders} if reminders is not None else {})}
+
+
+def calendar(tmp_path: Path, now_read: dict, *earlier: dict, packs=None, now=NOW):
+    prefs, files = tmp_path / "prefs.json", []
+    prefs.write_text(json.dumps(PREFS), encoding="utf-8")
+    for n, found in enumerate((now_read, *earlier)):
+        files.append(tmp_path / f"read-{n}.json")
+        files[-1].write_text(json.dumps(found), encoding="utf-8")
+    folder = packs or tmp_path / "meeting-preps"
+    folder.mkdir(exist_ok=True)
+    done = run(tmp_path, "calendar", "--events", str(files[0]), *[w for f in files[1:] for w in ("--since", str(f))],
+               "--packs", str(folder), "--config", str(prefs), "--now", now, "--json")
+    return done.returncode, (json.loads(done.stdout) if done.stdout.startswith("{") else done.stdout + done.stderr)
+
+
+def titles(found: dict, group: str) -> list:
+    return [e["title"] for e in found[group]]
+
+
+def test_a_meeting_accepted_since_the_last_read_is_new_and_gets_its_brief(tmp_path):
+    day_start = read(MORNING, SYNC, through=DAY)                            # the day-start read today only
+    added = meeting("m3", "Budget call with finance", DAY, "16:00", "16:30")
+    code, found = calendar(tmp_path, read(MORNING, SYNC, added, REVIEW), day_start)
+    assert code == 1, found
+    assert titles(found, "new") == ["Budget call with finance"]
+    assert [(b["title"], b["pack"]["action"]) for b in found["briefs"]] == [("Budget call with finance", "write")]
+    assert found["first_seen"] == [NEXT]                                    # no earlier read covers tomorrow
+    assert titles(found, "unclear") == ["Vendor pilot review"]              # invited, not answered: not briefed
+
+
+def test_a_second_sweep_finds_nothing_new_and_writes_no_brief_twice(tmp_path):
+    now_read = read(MORNING, SYNC, REVIEW)
+    code, found = calendar(tmp_path, now_read, now_read)
+    assert code == 0, found
+    assert found["new"] == found["changed"] == found["gone"] == found["briefs"] == []
+
+
+def test_newly_accepted_and_self_scheduled_meetings_get_briefs_and_an_existing_pack_is_refreshed(tmp_path):
+    packs = tmp_path / "meeting-preps"
+    packs.mkdir()
+    (packs / f"{NEXT}-0930-vendor-pilot-review.md").write_text("# Vendor pilot review\n**When:** 2026-11-25 09:30\n", encoding="utf-8")
+    accepted = dict(REVIEW, attendees=[{"email": "pat@example.com", "self": True, "responseStatus": "accepted"},
+                                       REVIEW["attendees"][1]])
+    mine = meeting("m4", "Hiring debrief", NEXT, "11:00", "11:30", "needsAction", organizer=True)
+    code, found = calendar(tmp_path, read(MORNING, SYNC, accepted, mine), read(MORNING, SYNC, REVIEW), packs=packs)
+    assert code == 1, found
+    assert [c["title"] for c in found["changed"]] == ["Vendor pilot review"] and "now accepted" in found["changed"][0]["what"]
+    assert titles(found, "new") == ["Hiring debrief"]
+    briefs = {b["title"]: b["pack"] for b in found["briefs"]}
+    assert briefs["Vendor pilot review"]["action"] == "refresh" and briefs["Vendor pilot review"]["path"].endswith("0930-vendor-pilot-review.md")
+    assert briefs["Hiring debrief"]["action"] == "write"
+
+
+def test_a_moved_meeting_is_changed_a_removed_one_is_gone_and_overlaps_are_conflicts(tmp_path):
+    moved = dict(SYNC, start=at(DAY, "16:00"), end=at(DAY, "16:30"))
+    overlap = meeting("m5", "Partner call", DAY, "16:15", "16:45")
+    code, found = calendar(tmp_path, read(moved, overlap, REVIEW), read(MORNING, SYNC, REVIEW))
+    assert code == 1, found
+    assert "moved from 15:00" in next(c["what"] for c in found["changed"] if c["title"] == "Weekly product sync")
+    assert titles(found, "gone") == []                                      # the standup is over, not gone
+    code, found = calendar(tmp_path, read(MORNING, REVIEW), read(MORNING, SYNC, REVIEW))
+    assert titles(found, "gone") == ["Weekly product sync"]
+    code, found = calendar(tmp_path, read(MORNING, moved, overlap, REVIEW), read(MORNING, moved, overlap, REVIEW))
+    assert [sorted(c["titles"]) for c in found["conflicts"]] == [["Partner call", "Weekly product sync"]] and code == 1
+
+
+def test_reminders_due_and_reminders_done_since_the_last_read(tmp_path):
+    reminders = [{"id": "r1", "title": "Renew the parking permit", "due": DAY, "completed": False},
+                 {"id": "r2", "title": "Call the bank", "due": DAY, "completed": True},
+                 {"id": "r3", "title": "Book the dentist", "due": "2026-12-10", "completed": False}]
+    earlier = [dict(r, completed=False) for r in reminders]
+    code, found = calendar(tmp_path, read(MORNING, reminders=reminders), read(MORNING, reminders=earlier))
+    assert [r["title"] for r in found["reminders"]["due"]] == ["Renew the parking permit"]
+    assert [r["title"] for r in found["reminders"]["done"]] == ["Call the bank"]
+    code, found = calendar(tmp_path, read(MORNING), read(MORNING))
+    assert found["reminders"] is None                                       # not in the read: said, never read as none
+
+
+def test_a_calendar_not_read_is_a_gap_and_a_read_short_of_tomorrow_is_refused(tmp_path):
+    gap = [{"id": "pat@example.com", "read": True}, {"id": "pat@example.org", "read": False, "error": "sign-in expired"}]
+    code, found = calendar(tmp_path, read(MORNING, calendars=gap))
+    assert code == 2 and found["calendars"]["not_read"] == [{"id": "pat@example.org", "why": "sign-in expired"}]
+    code, said = calendar(tmp_path, read(MORNING, through=DAY))
+    assert code == 2 and "tomorrow" in said
+
+
+def test_the_text_report_leads_with_what_needs_doing(tmp_path):
+    prefs = tmp_path / "prefs.json"
+    prefs.write_text(json.dumps(PREFS), encoding="utf-8")
+    now_read, earlier = tmp_path / "now.json", tmp_path / "earlier.json"
+    now_read.write_text(json.dumps(read(MORNING, SYNC, meeting("m3", "Budget call with finance", DAY, "16:00", "16:30"))), encoding="utf-8")
+    earlier.write_text(json.dumps(read(MORNING, SYNC)), encoding="utf-8")
+    (tmp_path / "packs").mkdir()
+    done = run(tmp_path, "calendar", "--events", str(now_read), "--since", str(earlier), "--packs", str(tmp_path / "packs"),
+               "--config", str(prefs), "--now", NOW)
+    lines = done.stdout.splitlines()
+    assert done.returncode == 1 and lines[0].startswith("calendar: Tue 2026-11-24 and Wed 2026-11-25")
+    assert any(line.startswith("NEW") and "Budget call with finance" in line for line in lines)
+    assert any(line.startswith("BRIEF") and "write" in line for line in lines)
+
+
+# --- recordings: a transcription started only where one is truly missing --------------------------------------------
+
+def recordings(tmp_path: Path, items, *, since=None, holds=None, custody=None, complete=True):
+    listing = tmp_path / "listing.json"
+    listing.write_text(json.dumps({"provider": "a recorder", "complete": complete, "recordings": items}), encoding="utf-8")
+    extra = []
+    for flag, value in (("--since", since), ("--holds", holds), ("--custody", custody)):
+        if value is not None:
+            path = tmp_path / f"{flag[2:]}.json"
+            path.write_text(json.dumps(value), encoding="utf-8")
+            extra += [flag, str(path)]
+    done = run(tmp_path, "recordings", "--listing", str(listing), "--workspace", WS, "--json", *extra)
+    return done.returncode, (json.loads(done.stdout) if done.stdout.startswith("{") else done.stdout + done.stderr)
+
+
+ITEMS = [{"id": "r-ready", "start": "2026-11-24T09:00:00-05:00", "transcript": "ready"},
+         {"id": "r-running", "start": "2026-11-24T10:00:00-05:00", "transcript": "processing"},
+         {"id": "r-missing", "start": "2026-11-24T11:00:00-05:00", "transcript": "none"},
+         {"id": "r-held", "start": "2026-11-24T11:30:00-05:00", "transcript": "none"},
+         {"id": "r-theirs", "start": "2026-11-24T12:00:00-05:00", "transcript": "none"}]
+
+
+def actions(found: dict) -> dict:
+    return {r["id"]: r["action"] for r in found["recordings"]}
+
+
+def test_a_transcription_is_started_only_where_one_is_truly_missing(tmp_path):
+    code, found = recordings(tmp_path, ITEMS, holds={"r-held": "the principal holds it"}, custody={"r-theirs": "lab"})
+    assert code == 1, found
+    assert actions(found) == {"r-ready": "ready", "r-running": "keep", "r-missing": "start", "r-held": "held", "r-theirs": "other"}
+    assert next(r for r in found["recordings"] if r["id"] == "r-missing")["owner"] is None  # unassigned: decided from what is said
+
+
+def test_the_next_sweep_keeps_the_job_it_started_and_says_what_went_wrong(tmp_path):
+    _, first = recordings(tmp_path, ITEMS[:3])
+    later = [dict(ITEMS[1], transcript="ready"), dict(ITEMS[2], transcript="processing")]
+    code, found = recordings(tmp_path, later, since=first)
+    assert actions(found) == {"r-running": "ready", "r-missing": "keep"} and code == 1  # the job it started is kept
+    code, found = recordings(tmp_path, [dict(ITEMS[1], transcript="ready")], since=first)
+    assert actions(found)["r-missing"] == "gap"                          # pending at the last sweep, gone from this listing
+    failed = [dict(ITEMS[2], transcript="failed", detail="the audio could not be read")]
+    code, found = recordings(tmp_path, failed, since=first)
+    gap = next(r for r in found["recordings"] if r["id"] == "r-missing")
+    assert gap["action"] == "gap" and "started" in gap["why"] and code == 1   # never started again in a loop
+
+
+def test_a_failed_transcription_not_started_by_a_sweep_is_started_once(tmp_path):
+    code, found = recordings(tmp_path, [dict(ITEMS[2], transcript="failed")])
+    assert actions(found) == {"r-missing": "start"}
+
+
+def test_a_listing_that_is_not_complete_is_a_gap_never_a_quiet_window(tmp_path):
+    code, found = recordings(tmp_path, ITEMS[:1], complete=False)
+    assert code == 2 and found["complete"] is False
+
+
+def test_a_state_it_cannot_read_is_a_gap(tmp_path):
+    code, found = recordings(tmp_path, [dict(ITEMS[0], transcript="maybe")])
+    assert code == 1 and actions(found) == {"r-ready": "gap"}
+
+
+# --- each sweep its own record --------------------------------------------------------------------------------------
+
+def test_each_sweep_is_recorded_and_the_day_holds_as_many_as_were_run(tmp_path, monkeypatch, capsys):
+    sys.path.insert(0, str(SCRIPTS))
+    import ritual_state
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "config.json").write_text(json.dumps({"workspaces": {WS: {"plans_dirs": []}}}), encoding="utf-8")
+    monkeypatch.setenv("RITUAL_STATE_DIR", str(state))
+    monkeypatch.setattr(ritual_state, "today", lambda: date.fromisoformat(DAY), raising=False)
+    for _ in range(2):
+        assert ritual_state.main(["record", "--direction", "day-sweep", "--workspace", WS, "--date", DAY, "--mode", "day-sweep",
+                                  "--count", "email.pat@example.com=4", "--count", "cleanup.archived=12"]) == 0
+    records = [json.loads(line) for line in (state / "history.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["direction"] for r in records] == ["day-sweep", "day-sweep"]
+    assert records[0]["counts"] == {"email.pat@example.com": 4, "cleanup.archived": 12}
+    capsys.readouterr()
+    assert ritual_state.main(["query", "summary", "--workspace", WS, "--json", "--today", DAY]) == 0
+    summary = json.loads(capsys.readouterr().out)["workspaces"][WS]
+    assert summary["last_day_sweep"]["date"] == DAY and summary["last_day_end"] is None  # a sweep closes no workday

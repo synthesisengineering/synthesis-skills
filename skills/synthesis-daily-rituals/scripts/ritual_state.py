@@ -78,8 +78,9 @@ MAX_RECORD_BYTES = 2048  # structured data only; the narrative belongs in the se
 # A sync sounds the critical alert, runs the travel check and puts what it finds in the day's plan (mid-day-and-modes.md),
 # so its record is held to the deadlines, travel, choices and commitments, as a day-start's is. The prompts wait for the
 # close, which reconciles the whole day: at noon the morning's may still be work under way (2026-11-18). No view counts
-# a sync as opening or closing a workday.
-DIRECTIONS = ("day-start", "midday", "day-end", "weekly-review")
+# a sync as opening or closing a workday. A Day Sweep (`day-sweep`, references/day-sweep.md) is recorded as a sync is, each
+# sweep its own record, as many in a day as the principal asks for.
+DIRECTIONS = ("day-start", "midday", "day-sweep", "day-end", "weekly-review")
 OUTCOMES = ("clean", "complete", "completed", "success", "partial", "failed", "skipped", "blocked", "degraded")
 VIEWS = ("summary", "last", "open", "streak", "weekly-review")
 CLEAN = ("clean", "complete", "completed", "success")  # outcomes that claim nothing was left uncovered
@@ -177,13 +178,30 @@ def _day(moment) -> str:
 
 
 _is_day = rituals.is_day  # one day written YYYY-MM-DD, read where the prompt check's first day is read
+CLOCK = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01]\d|2[0-3]):[0-5]\d")  # a day and a time: a way may run overnight
 
 
-def travel(workspace: str, day: str, given) -> str:
-    """The line `record` prints about travel, or a refusal: no result, one for other days, an event without its travel."""
+def _way(a) -> bool:
+    """Whether a way an outside host arranges reads as `travel_check.py --arranged` writes one: there or back, the host,
+    the ride, the principal's confirmation, its real day and times in order, an arrival exception only with its reason,
+    and a night away only as words (2026-12-01)."""
+    buffer, night = (a.get("buffer"), a.get("overnight")) if isinstance(a, dict) else (0, 0)
+    return (isinstance(a, dict) and a.get("way") in ("there", "back") and all(isinstance(a.get(k), str) and a[k].strip()
+                                                                            for k in ("host", "ride", "confirmed"))
+            and all(isinstance(a.get(k), str) and CLOCK.fullmatch(a[k]) for k in ("leave", "arrive")) and a["leave"] <= a["arrive"]
+            and (buffer is None or isinstance(buffer, dict) and type(buffer.get("minutes")) is int and buffer["minutes"] >= 0
+                 and isinstance(buffer.get("reason"), str) and bool(buffer["reason"].strip()))
+            and (night is None or isinstance(night, str) and bool(night.strip())))
+
+
+def travel(workspace: str, day: str, given) -> tuple:
+    """The line `record` prints about travel and the facts the record keeps (the result it rests on, its days, the
+    in-person count and each way a host arranges, by its real times and with no name), or a refusal: no result, one for
+    other days, an event without its travel. A result the record is handed is judged whether or not the workspace turns
+    the check on, so the registrar never records over what the checker refused (2026-12-01)."""
     wanted = rituals.settings(rituals.config(), workspace).get("travel_check")
-    if not wanted:
-        return ""
+    if not wanted and not given:
+        return "", None
     days = int(wanted.get("days", 7)) if isinstance(wanted, dict) else 7
     last = (date.fromisoformat(day) + timedelta(days=days - 1)).isoformat()
     again = "travel_check.py --json (in synthesis-chief-of-staff)"
@@ -198,12 +216,14 @@ def travel(workspace: str, day: str, given) -> str:
         sound = (isinstance(events, list) and all(isinstance(e["lacks"], list) for e in events) and
                  (found["in_person"], found["flagged"], found["verdict"]) == (len(events), len(bare), "REFUSE" if bare else "OK")
                  and all(first <= _day(e["end"]) and _day(e["start"]) <= through and _when(e["start"]) <= _when(e["end"])
-                         for e in events))  # each event within its days, and ending after it starts
+                         for e in events)  # each event within its days, and ending after it starts
+                 and all(isinstance(e.get("arranged") or [], list) and all(map(_way, e.get("arranged") or [])) for e in events))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         refuse(f"the travel result {given} cannot be read ({exc!r}); run {again} again")
     if not sound:  # a result edited by hand, or cut short
         refuse(f"the travel result {given} does not agree with itself (its counts, its verdict and its events differ), "
                f"so it is not what {again} printed; run it again")
+    last = last if wanted else through  # a workspace that asks for no days is held to the result's own
     if first != day or through < last:
         refuse(f"the travel result covers {first} through {through}, and this record needs {day} "
                f"through {last}. Run {again} for those days")
@@ -212,7 +232,18 @@ def travel(workspace: str, day: str, given) -> str:
                + "\n".join(f"  {str(e.get('start'))[:16]} {e.get('summary')}: " + "; ".join(map(str, e["lacks"])) for e in bare)
                + "\nWork each trip out from a live source and add its blocks, or put the event to the principal. Never "
                "write a time that no block gives.")
-    return f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each with its travel"
+    ways = [(e, a) for e in events for a in e.get("arranged") or []]
+    said = "".join(f"; {a['way']} on {a['leave'][:10]}, {a['leave'][11:]} to {a['arrive'][11:]}"
+                   + f" on {a['arrive'][:10]}" * (a["arrive"][:10] != a["leave"][:10]) + ", after a night the host arranged" * bool(
+                       a.get("overnight")) + (f", {a['buffer']['minutes']} minutes before the start by the principal's exception"
+                                              if a["buffer"] else "") for e, a in ways)
+    facts = {"result": str(Path(given).resolve()), "through": through, "in_person": len(events), **({"arranged": [
+        {"start": e["start"], "way": a["way"], "leave": a["leave"], "arrive": a["arrive"],
+         **({"buffer": a["buffer"]["minutes"]} if a["buffer"] else {}), **({"overnight": True} if a.get("overnight") else {})}
+        for e, a in ways][:6]} if ways else {})}
+    return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each with its travel" + (
+        f"; {len(ways)} way{'s' * (len(ways) != 1)} arranged by {'its host' if len(ways) == 1 else 'their hosts'} and confirmed "
+        "by the principal" + said if ways else "")), facts
 
 
 def prompts(workspace: str, day: str, direction: str, outcome: str) -> str:
@@ -422,15 +453,21 @@ def open_choices(text: str, located: bool = False):
             yield (line, title, item, options) if located else (title, item, options)
 
 
-def choices(workspace: str, day: str) -> str:
+def choices(workspace: str, day: str, direction: str = "day-start", pointer: str | None = None) -> str:
     """The line `record` prints about the choices the day's plan puts to the principal, or a refusal: an open item
     that offers options with no recommendation, or, when it would commit their time (an accept or decline, or a
     `Commits:` line), with no word on what it costs (2026-10-30: a bare accept-or-decline got a yes to an evening
-    three hours of travel away)."""
+    three hours of travel away). The plan is the day's dated plan, the worker plan of this run, and the pointer when it
+    is a plan of that day by its name, never a session log (2026-11-25: a worker plan was not read, and 0 was said)."""
     roots = decay_sweep.declared(rituals.config(), workspace) or []
+    given = Path(pointer).expanduser() if pointer else None
+    plans = {os.path.realpath(p): p for p in [*decay_sweep.day_plans(roots, day, direction),
+                                              *([given] if given and decay_sweep.named_plan(given, day) and given.is_file() else [])]}
+    if not plans:
+        return f"\nchoices: no plan of {day} in the declared folders or the pointer, so none was read" if roots or given else ""
     open_items, bare = 0, []
-    for plan in (folder / f"{day}.md" for folder, kind in roots if kind == "plans"):
-        text = plan.read_text(encoding="utf-8", errors="replace") if plan.is_file() else ""
+    for plan in plans.values():
+        text = plan.read_text(encoding="utf-8", errors="replace")
         for title, item, options in open_choices(text):
             said = {"recommendation" if m[1].lower().startswith("recommend") else "consequences" if m[1].lower().startswith("consequence") else m[1].lower(): m[2]
                     for m in [*SAID.finditer(item), *TITLED.finditer(title)] if not NOTHING.fullmatch(m[2]) and not OPEN.match(m[2])}
@@ -445,7 +482,7 @@ def choices(workspace: str, day: str) -> str:
                "`**Consequences:**` (what each answer costs the principal: the time, the trip door to door, the money, when "
                "they are home, the sleep it leaves, what it collides with that day and the next morning) and "
                "`**Recommendation:**` (which you would take and why; say decline plainly when the costs outweigh the event).")
-    return f"\nchoices: {open_items} open in today's plan, each with a recommendation" if roots else ""
+    return f"\nchoices: {open_items} open in today's plan, each with a recommendation"
 
 
 def commitments(workspace: str, day: str, outcome: str, sweep=None) -> str:
@@ -512,14 +549,16 @@ def cmd_record(args) -> int:
             made[plan_day] = decay_sweep.collect(decay_sweep.declared(rituals.config(), args.workspace) or [],
                                                  max(today(), plan_day), args.workspace, plan_day)
         return made[plan_day]
-    critical = (critical_deadlines(args.workspace, args.outcome, sweep) + travel(args.workspace, args.date, args.travel)
-                + choices(args.workspace, args.date) + commitments(args.workspace, args.date, args.outcome, sweep)
+    deadlines = critical_deadlines(args.workspace, args.outcome, sweep)
+    trip, facts = travel(args.workspace, args.date, args.travel)  # the facts are kept in the record, partial or clean
+    critical = (deadlines + trip + choices(args.workspace, args.date, args.direction, args.pointer)
+                + commitments(args.workspace, args.date, args.outcome, sweep)
                 + prompts(args.workspace, args.date, args.direction, args.outcome))
     record = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "date": args.date,
               "direction": args.direction, "workspace": args.workspace, "mode": args.mode,
               "outcome": args.outcome}
     record.update({k: v for k, v in (("session", args.session), ("pointer", args.pointer),
-                                     ("note", args.note)) if v})
+                                     ("note", args.note), ("travel", facts)) if v})
     counts = {}
     for pair in args.count or []:
         key, sep, value = pair.partition("=")
@@ -536,11 +575,13 @@ def cmd_record(args) -> int:
 def row(records: list[dict], cfg: dict, workspace: str, today: date, here: str = "") -> dict:
     end, start = rituals.last(records, workspace), rituals.last(records, workspace, "day-start")
     review, sync = rituals.last(records, workspace, "weekly-review"), rituals.last(records, workspace, "midday")
+    sweep = rituals.last(records, workspace, "day-sweep")
     closes = [(r.get("host") or here, r["date"]) for r in records if r.get("workspace") == workspace and r["direction"] == "day-end"]
     return {"last_day_end": {k: end[k] for k in ("date", "mode", "outcome") if k in end} if end else None,
             "last_day_end_by_host": {host: max(d for h, d in closes if h == host) for host in sorted({h for h, _ in closes})},
             "last_day_start": {k: start[k] for k in ("date", "mode") if k in start} if start else None,
             "last_midday": {k: sync[k] for k in ("date", "ts", "mode", "outcome") if k in sync} if sync else None,
+            "last_day_sweep": {k: sweep[k] for k in ("date", "ts", "mode", "outcome") if k in sweep} if sweep else None,
             "streak": rituals.streak(records, cfg, workspace, today),
             "last_weekly_review": review["date"] if review else None,
             "weekly_review_owed": rituals.weekly_owed(records, cfg, workspace, today),
