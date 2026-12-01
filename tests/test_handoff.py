@@ -85,7 +85,9 @@ def test_an_index_lock_is_left_alone_and_nothing_is_committed(kb):
     assert _git(kb, "rev-parse", "HEAD") == before
 
 
-def test_a_diverged_branch_is_neither_pushed_nor_forced(kb, tmp_path):
+def test_a_diverged_branch_is_integrated_from_a_clean_checkout_and_never_forced(kb, tmp_path):
+    """R15: this session's commit goes on top of the fetched upstream in a clean checkout of it and is pushed as a
+    fast-forward; the checkout it was made in then lands on the upstream, its own commit replaced by the published one."""
     other = tmp_path / "other"
     subprocess.run(["git", "clone", "-q", str(tmp_path / "remote.git"), str(other)], check=True, capture_output=True)
     (other / "theirs" / "CONTEXT.md").write_text("from the other Mac\n", encoding="utf-8")
@@ -94,10 +96,12 @@ def test_a_diverged_branch_is_neither_pushed_nor_forced(kb, tmp_path):
     remote_head = _git(tmp_path / "remote.git", "rev-parse", "main")
     (kb / "mine" / "CONTEXT.md").write_text("here\n", encoding="utf-8")
     report = project.handoff("S1")
-    assert any("diverged (1 local, 1 remote" in line for line in report)
-    assert report[-1].startswith("NOT READY")
-    assert _git(tmp_path / "remote.git", "rev-parse", "main") == remote_head
-    assert _git(kb, "log", "-1", "--format=%s") == "Update project records"  # safe locally
+    assert report[-1].startswith("READY"), report
+    assert _git(tmp_path / "remote.git", "rev-parse", "main^") == remote_head  # one commit on top, never forced
+    assert _remote_files(tmp_path) == "mine/CONTEXT.md"
+    assert _git(tmp_path / "remote.git", "log", "-1", "--format=%s", "main") == "Update project records"
+    assert _git(kb, "rev-parse", "HEAD") == _git(tmp_path / "remote.git", "rev-parse", "main")  # landed
+    assert (kb / "theirs" / "CONTEXT.md").read_text(encoding="utf-8") == "from the other Mac\n"
 
 
 def test_a_detached_head_is_refused(kb):

@@ -7,6 +7,7 @@ and left the integration to be done by hand, in a checkout that held every sessi
 session's work apart. Every repository here is a synthetic one in the test's own folder.
 """
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from synthesis import board, cli
+from synthesis import board, checkout, cli, project, worktree
 
 SEED = {
     "projects/alpha/CONTEXT.md": "# alpha\nstate: started\n",
@@ -30,8 +31,8 @@ UPSTREAM = {"projects/beta/CONTEXT.md": "# beta\nstate: changed on another Mac\n
             "projects/alpha/REFERENCE.md": "# alpha reference\nadded on another Mac\n"}
 
 
-def git(path, *args) -> str:
-    done = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True)
+def git(path, *args, env=None) -> str:
+    done = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, env=env)
     assert done.returncode == 0, f"git {' '.join(args)} in {path}: {done.stderr}"
     return done.stdout.strip()
 
@@ -64,28 +65,47 @@ def world(tmp_path):
     return SimpleNamespace(root=root, remote=remote, records=records, elsewhere=elsewhere)
 
 
-def both_mains_move(w) -> str:
-    """The checkout's state on 2026-12-01: another Mac has published, session B holds a commit here that no remote has
-    and work in progress (a tracked edit where the remote changed the file, an untracked file at a path the remote now
-    tracks with other bytes, a staged new file), and session A has finished its own work. Returns B's commit."""
-    for rel, text in UPSTREAM.items():
+def publish_elsewhere(w, files: dict) -> str:
+    """Another Mac publishes these files to the remote's main; returns its commit."""
+    git(w.elsewhere, "pull", "-q", "--ff-only")
+    for rel, text in files.items():
         write(w.elsewhere / rel, text)
     git(w.elsewhere, "add", "-A")
     git(w.elsewhere, "commit", "-q", "-m", "Update project records")
     git(w.elsewhere, "push", "-q", "origin", "main")
+    return git(w.elsewhere, "rev-parse", "HEAD")
+
+
+def both_mains_move(w, b_env=None, a_root=None) -> str:
+    """The checkout's state on 2026-12-01: another Mac has published, session B holds a commit here that no remote has
+    and work in progress (a tracked edit where the remote changed the file, an untracked file at a path the remote now
+    tracks with other bytes, a staged new file), and session A has finished its own work (in `a_root`, its own
+    worktree, when it has one). B's commit is made by hand, in B's shell (`b_env`). Returns B's commit."""
+    w.upstream = publish_elsewhere(w, UPSTREAM)
     write(w.records / "projects/beta/plan.md", "beta plan\n")
-    git(w.records, "add", "projects/beta/plan.md")
-    git(w.records, "commit", "-q", "-m", "Update project records", "-o", "projects/beta/plan.md")  # by hand, never pushed
+    git(w.records, "add", "projects/beta/plan.md", env=b_env)
+    git(w.records, "commit", "-q", "-m", "Update project records", "-o", "projects/beta/plan.md", env=b_env)  # never pushed
     mine = git(w.records, "rev-parse", "HEAD")
     for rel, text in B_WIP.items():
         write(w.records / rel, text)
-    git(w.records, "add", "projects/beta/staged.md")
+    git(w.records, "add", "projects/beta/staged.md", env=b_env)
     for rel, text in A_WORK.items():
-        write(w.records / rel, text)
+        write((a_root or w.records) / rel, text)
     return mine
 
 
-def assert_b_is_intact(w, b_commit: str) -> None:
+def assert_a_published(w, before: str) -> None:
+    """The remote's main moved only forward, past what the other Mac published, by A's own work and nothing else."""
+    for ancestor in (before, w.upstream):
+        assert git(w.remote, "merge-base", "--is-ancestor", ancestor, "main") == ""  # never forced
+    assert sorted(git(w.remote, "diff", "--name-only", w.upstream, "main").splitlines()) == sorted(A_WORK)
+    for rel, text in {**A_WORK, **UPSTREAM}.items():
+        assert blob(w.remote, "main", rel) == text, rel  # A's work beside everything the other Mac published
+    for rel in ("projects/beta/plan.md", "projects/beta/staged.md"):
+        assert blob(w.remote, "main", rel) is None, rel  # B's commit and B's staged file stay B's
+
+
+def assert_b_is_intact(w, b_commit: str, sid: str = "B") -> None:
     """Session B's uncommitted bytes, its staged file, its commit no remote holds and its claim, all as B left them:
     nothing stashed, moved or committed by another session."""
     for rel, text in B_WIP.items():
@@ -93,7 +113,7 @@ def assert_b_is_intact(w, b_commit: str) -> None:
     assert git(w.records, "diff", "--cached", "--name-only") == "projects/beta/staged.md"
     assert git(w.records, "merge-base", "--is-ancestor", b_commit, "HEAD") == ""
     assert git(w.records, "stash", "list") == ""
-    assert board.load("B").claims == [f"{w.records}/projects/beta/**"]
+    assert board.load(sid).claims == [f"{w.records}/projects/beta/**"]
 
 
 def test_handoff_publishes_only_its_own_work_from_a_shared_checkout_where_both_mains_moved(world, capsys):
@@ -111,17 +131,294 @@ def test_handoff_publishes_only_its_own_work_from_a_shared_checkout_where_both_m
     report = capsys.readouterr().out.rstrip().splitlines()
     assert code == 0 and report[-1].startswith("READY"), report
 
-    assert git(w.remote, "merge-base", "--is-ancestor", before, "main") == ""  # a fast-forward of the remote, never forced
-    upstream = git(w.remote, "rev-parse", "main~1")
-    published = git(w.remote, "diff", "--name-only", f"{upstream}", "main").splitlines()
-    assert sorted(published) == sorted(A_WORK), report  # A's own work and nothing else
-    for rel, text in {**A_WORK, **UPSTREAM}.items():
-        assert blob(w.remote, "main", rel) == text, rel  # A's work beside everything the other Mac published
-    assert blob(w.remote, "main", "projects/beta/plan.md") is None  # B's commit stays B's to publish
-    assert blob(w.remote, "main", "projects/beta/staged.md") is None
+    assert_a_published(w, before)
     assert git(w.records, "status", "--porcelain", "--", "projects/alpha") == ""  # A's work is committed here too
-
     assert_b_is_intact(w, b_commit)
     told = " ".join(m["text"] for m in board.inbox("B"))
-    assert "projects/beta/notes.md" in told and b_commit[:12] in told, told  # the owner hears what waits, once
+    assert "projects/beta/notes.md" in told and b_commit[:12] in told, told  # the owner hears what waits
     assert git(w.records, "worktree", "list", "--porcelain").count("worktree ") == 1  # no integration checkout left
+
+
+# --- The same scenario as Claude Code and Codex run it: their hooks, their shells' session variables, the CLI and the
+# commit check through the launchers the installer writes ------------------------------------------------------------
+
+SEATS = {"claude-code": "5c3d0e7a-91b4-4f6e-8a2d-6b7c1e9f0a12", "codex": "01a2f3c4-5d6e-7f80-91a2-b3c4d5e6f708"}
+IDENTITY = ("SYNTHESIS_SESSION", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "MUSE_SESSION_ID", "MUSE_PLUGIN_ROOT")
+EVENTS = {"SessionStart": "session-start", "UserPromptSubmit": "user-prompt-submit", "PreToolUse": "pre-tool-use"}
+PAIRS = [("claude-code", "codex"), ("codex", "claude-code")]
+HANDOFF = "synthesis handoff -m 'Update project records'"
+
+
+class Seat:
+    """One session as its harness runs it. Claude Code names the session to a shell command in CLAUDE_CODE_SESSION_ID
+    and Codex in CODEX_THREAD_ID; both hand a hook the session in its payload, beside the transcript in the harness's
+    own folder (a Codex hook process carries no CODEX_THREAD_ID)."""
+
+    def __init__(self, harness: str, home: Path, cwd: Path):
+        self.harness, self.sid, self.home, self.cwd = harness, SEATS[harness], home, cwd
+        self.transcript = (Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-records" / f"{self.sid}.jsonl"
+                           if harness == "claude-code" else Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "12" / "01"
+                           / f"rollout-2026-12-01T10-00-00-{self.sid}.jsonl")
+        self.transcript.parent.mkdir(parents=True, exist_ok=True)
+        self.transcript.touch()
+
+    def shell(self) -> dict:
+        env = {k: v for k, v in os.environ.items() if k not in IDENTITY}
+        return {**env, **({"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": self.sid} if self.harness == "claude-code"
+                          else {"CODEX_THREAD_ID": self.sid})}
+
+    def synthesis(self, *args) -> subprocess.CompletedProcess:
+        return subprocess.run([str(self.home / "bin" / "synthesis"), *args], capture_output=True, text=True,
+                              env=self.shell(), cwd=str(self.cwd), timeout=300)
+
+    def hook(self, event: str, **fields) -> dict:
+        payload = {"session_id": self.sid, "transcript_path": str(self.transcript), "cwd": str(self.cwd),
+                   "hook_event_name": event, **fields}
+        done = subprocess.run([str(self.home / "bin" / "synthesis-hook"), EVENTS[event]], input=json.dumps(payload),
+                              capture_output=True, text=True, timeout=120,
+                              env={k: v for k, v in os.environ.items() if k not in IDENTITY})
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout) if done.stdout.strip() else {}
+
+    def allowed(self, command: str) -> bool:
+        """The guard's answer when this session's shell tool runs `command`: Bash in Claude Code, exec_command in Codex."""
+        call = ({"tool_name": "Bash", "tool_input": {"command": command}} if self.harness == "claude-code"
+                else {"tool_name": "exec_command", "tool_input": {"cmd": command, "workdir": str(self.cwd)}})
+        return "permissionDecision" not in json.dumps(self.hook("PreToolUse", **call))
+
+
+@pytest.fixture
+def runtime(compiled_runtime, isolated_home):
+    """This test's synthesis home with the runtime installed, its launchers in bin/, and git running the commit check
+    as setup wires it (core.hooksPath in the global config), so every commit here passes through it."""
+    subprocess.run(["git", "config", "--file", os.environ["GIT_CONFIG_GLOBAL"], "core.hooksPath",
+                    str(isolated_home / "git-hooks")], check=True)
+    return isolated_home
+
+
+@pytest.mark.parametrize("a_harness,b_harness", PAIRS)
+def test_the_shared_checkout_scenario_as_claude_code_and_codex_run_it_and_a_close_checkpoints(world, runtime, a_harness,
+                                                                                            b_harness):
+    """R15 in each harness: A publishes from a clean checkout of the remote and lands only its own work; B's
+    uncommitted bytes, its commit and its claim stay as they were; B hears of it at its next prompt; B's close
+    commits B's completed, claimed work in the shared checkout and publishes nothing."""
+    w = world
+    a, b = Seat(a_harness, runtime, w.records), Seat(b_harness, runtime, w.records)
+    for seat in (a, b):
+        seat.hook("SessionStart", source="startup")
+    assert a.synthesis("claim", f"{w.records}/projects/alpha", "--project", "alpha", "--goal", "finish alpha").returncode == 0
+    assert b.synthesis("claim", f"{w.records}/projects/beta", "--project", "beta", "--goal", "work on beta").returncode == 0
+    assert (board.load(a.sid).harness, board.load(b.sid).harness) == (a_harness, b_harness)
+    before = git(w.remote, "rev-parse", "main")
+    b_commit = both_mains_move(w, b.shell())
+
+    assert a.allowed(HANDOFF)
+    done = a.synthesis("handoff", "-m", "Update project records")
+    assert done.returncode == 0 and done.stdout.rstrip().splitlines()[-1].startswith("READY"), done.stdout + done.stderr
+    assert_a_published(w, before)
+    assert_b_is_intact(w, b_commit, b.sid)
+    told = b.hook("UserPromptSubmit", prompt="carry on")["hookSpecificOutput"]["additionalContext"]
+    assert f"Board message from {a.sid}" in told and "projects/beta/notes.md" in told, told
+
+    published = git(w.remote, "rev-parse", "main")
+    assert b.allowed("synthesis release")
+    done = b.synthesis("release")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert board.load(b.sid).claims == []
+    for rel, text in B_WIP.items():  # committed as B wrote it, and still there to read
+        assert (w.records / rel).read_text(encoding="utf-8") == text and blob(w.records, "HEAD", rel) == text, rel
+    assert git(w.records, "status", "--porcelain", "--", "projects/beta") == ""
+    assert git(w.records, "merge-base", "--is-ancestor", b_commit, "HEAD") == ""
+    assert git(w.remote, "rev-parse", "main") == published  # a close commits; publishing is the handoff's
+
+
+@pytest.mark.parametrize("a_harness,b_harness", PAIRS)
+def test_a_new_isolated_worktree_publishes_and_lands_as_claude_code_and_codex_run_it(world, runtime, a_harness, b_harness):
+    """A session that works in a worktree of its own, made from the remote's main, publishes from a clean checkout once
+    the remote has moved, lands its own worktree, and retires it; the shared checkout, where another session's work
+    waits, is landed only where nothing of that work would be touched, and its owner is told why it waits."""
+    w = world
+    wt = w.root / "worktrees" / "alpha"
+    a, b = Seat(a_harness, runtime, w.records), Seat(b_harness, runtime, w.records)
+    for seat in (a, b):
+        seat.hook("SessionStart", source="startup")
+    assert b.synthesis("claim", f"{w.records}/projects/beta", "--project", "beta", "--goal", "work on beta").returncode == 0
+    assert a.allowed(f"synthesis worktree create {w.records} {wt} session/alpha --from origin/main")
+    made = a.synthesis("worktree", "create", str(w.records), str(wt), "session/alpha", "--from", "origin/main")
+    assert made.returncode == 0, made.stderr
+    a.cwd = wt
+    before = git(w.remote, "rev-parse", "main")
+    b_commit = both_mains_move(w, b.shell(), a_root=wt)
+
+    assert a.allowed(HANDOFF)
+    done = a.synthesis("handoff", "-m", "Update project records")
+    assert done.returncode == 0 and done.stdout.rstrip().splitlines()[-1].startswith("READY"), done.stdout + done.stderr
+    assert_a_published(w, before)
+    assert git(wt, "rev-parse", "HEAD") == git(w.remote, "rev-parse", "main")  # its own worktree landed
+    assert_b_is_intact(w, b_commit, b.sid)
+
+    a.cwd = w.root
+    retired = a.synthesis("worktree", "retire", str(wt))
+    assert retired.returncode == 0 and not wt.exists(), retired.stdout + retired.stderr
+    assert "Not landed" in retired.stdout and b.sid in retired.stdout, retired.stdout
+    assert_b_is_intact(w, b_commit, b.sid)
+    told = b.hook("UserPromptSubmit", prompt="carry on")["hookSpecificOutput"]["additionalContext"]
+    assert f"Board message from {a.sid}" in told and b_commit[:12] in told, told
+
+
+# --- Landing: a checkout moves to its remote past work the move does not touch, and never over any it does -----------
+
+def test_a_shared_checkout_lands_past_another_projects_uncommitted_work(world):
+    """Disjoint claims: B's uncommitted work in one project never keeps the checkout from landing what the remote
+    published for another, and B's bytes are untouched."""
+    w = world
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+    write(w.records / "projects/beta/CONTEXT.md", B_WIP["projects/beta/CONTEXT.md"])
+    write(w.records / "projects/beta/notes.md", B_WIP["projects/beta/notes.md"])
+    head = publish_elsewhere(w, {"projects/alpha/REFERENCE.md": UPSTREAM["projects/alpha/REFERENCE.md"],
+                                 "projects/index.yaml": SEED["projects/index.yaml"] + "- id: gamma\n  status: active\n"})
+    landed, why = worktree.land(str(w.records))
+    assert landed and git(w.records, "rev-parse", "HEAD") == head, why
+    for rel in ("projects/beta/CONTEXT.md", "projects/beta/notes.md"):
+        assert (w.records / rel).read_text(encoding="utf-8") == B_WIP[rel]
+
+
+@pytest.mark.parametrize("kind", ["tracked edit", "staged edit", "untracked file", "ignored file"])
+def test_landing_stops_where_the_remote_would_write_over_uncommitted_work_and_tells_its_owner(world, kind):
+    """git itself would overwrite an ignored file there without a word; nothing here is written over, whoever's it is."""
+    w = world
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+    rel = "projects/beta/CONTEXT.md" if kind.endswith("edit") else "projects/beta/notes.md"
+    if kind == "ignored file":
+        write(w.records / ".git" / "info" / "exclude", "notes.md\n")
+    write(w.records / rel, B_WIP[rel])
+    if kind == "staged edit":
+        git(w.records, "add", rel)
+    before = git(w.records, "rev-parse", "HEAD")
+    publish_elsewhere(w, UPSTREAM)
+    landed, why = worktree.land(str(w.records))
+    assert not landed and rel in why and "B" in why, why
+    assert git(w.records, "rev-parse", "HEAD") == before and (w.records / rel).read_text(encoding="utf-8") == B_WIP[rel]
+    assert rel in " ".join(m["text"] for m in board.inbox("B"))
+
+
+def test_after_publishing_the_shared_checkout_lands_past_work_the_remote_does_not_touch(world, capsys):
+    """Once A's work is published, the shared checkout moves to the remote's main (A's own commit there is replaced by
+    its published copy), so it keeps no divergence for the next session, while B's work in progress stays as it is."""
+    w = world
+    board.claim("A", [f"{w.records}/projects/alpha/**"], project="alpha")
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+    publish_elsewhere(w, {"projects/alpha/REFERENCE.md": UPSTREAM["projects/alpha/REFERENCE.md"]})
+    write(w.records / "projects/beta/CONTEXT.md", B_WIP["projects/beta/CONTEXT.md"])
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    assert cli.main(["--session", "A", "handoff"]) == 0, capsys.readouterr()
+    assert git(w.records, "rev-parse", "HEAD") == git(w.remote, "rev-parse", "main")
+    assert blob(w.remote, "main", "projects/alpha/CONTEXT.md") == A_WORK["projects/alpha/CONTEXT.md"]
+    assert (w.records / "projects/beta/CONTEXT.md").read_text(encoding="utf-8") == B_WIP["projects/beta/CONTEXT.md"]
+    assert (w.records / "projects/alpha/REFERENCE.md").read_text(encoding="utf-8") == UPSTREAM["projects/alpha/REFERENCE.md"]
+
+
+# --- Publishing: whole or not at all, with every hook, and only this session's own commits ----------------------------
+
+def test_work_that_conflicts_with_the_remote_is_refused_whole_and_nothing_is_left_behind(world, capsys):
+    w = world
+    board.claim("A", [f"{w.records}/projects/alpha/**"], project="alpha")
+    remote_head = publish_elsewhere(w, {"projects/alpha/CONTEXT.md": "# alpha\nstate: changed on another Mac\n",
+                                        "projects/alpha/REFERENCE.md": UPSTREAM["projects/alpha/REFERENCE.md"]})
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    assert cli.main(["--session", "A", "handoff"]) == 1
+    report = capsys.readouterr().out
+    assert "projects/alpha/CONTEXT.md" in report and "conflict" in report and "NOT READY" in report, report
+    assert git(w.remote, "rev-parse", "main") == remote_head  # nothing of A's went out, not even decisions.md
+    for rel, text in A_WORK.items():  # A's work is committed here, as A wrote it, for A to reconcile
+        assert blob(w.records, "HEAD", rel) == text and (w.records / rel).read_text(encoding="utf-8") == text
+    assert git(w.records, "worktree", "list", "--porcelain").count("worktree ") == 1
+
+
+def test_a_remote_that_moves_while_the_work_is_published_is_read_again_and_the_work_goes_on_top(world, capsys):
+    w = world
+    board.claim("A", [f"{w.records}/projects/alpha/**"], project="alpha")
+    publish_elsewhere(w, {"projects/alpha/REFERENCE.md": UPSTREAM["projects/alpha/REFERENCE.md"]})
+    raced = w.root / "raced"
+    hook = w.records / ".git" / "hooks" / "pre-push"  # the first push meets another Mac's push, made just before it lands
+    hook.write_text("#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR\n"
+                    f"[ -e '{raced}' ] && exit 0\ntouch '{raced}'\n"
+                    f"git -C '{w.elsewhere}' pull -q --ff-only && echo late > '{w.elsewhere}/projects/index.yaml' && "
+                    f"git -C '{w.elsewhere}' commit -qam late && git -C '{w.elsewhere}' push -q origin main\n", encoding="utf-8")
+    hook.chmod(0o755)
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    assert cli.main(["--session", "A", "handoff"]) == 0, capsys.readouterr()
+    assert raced.exists() and blob(w.remote, "main", "projects/index.yaml") == "late\n"
+    for rel, text in A_WORK.items():
+        assert blob(w.remote, "main", rel) == text
+
+
+def test_every_hook_runs_for_the_commit_made_in_the_clean_checkout(world, capsys):
+    """The published commit is made with `git commit`, never a cherry-pick's own commit, so the commit hooks judge it."""
+    w = world
+    log = w.root / "hooks.log"
+    hook = w.records / ".git" / "hooks" / "pre-commit"
+    hook.write_text(f"#!/bin/sh\ngit rev-parse --show-toplevel >> '{log}'\n", encoding="utf-8")
+    hook.chmod(0o755)
+    board.claim("A", [f"{w.records}/projects/alpha/**"], project="alpha")
+    publish_elsewhere(w, {"projects/alpha/REFERENCE.md": UPSTREAM["projects/alpha/REFERENCE.md"]})
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    assert cli.main(["--session", "A", "handoff"]) == 0, capsys.readouterr()
+    ran = log.read_text(encoding="utf-8").split()
+    assert ran[0] == str(w.records) and len(ran) == 2 and ran[1] != str(w.records), ran
+
+
+def test_a_worktree_branched_from_a_main_that_holds_anothers_commit_publishes_only_its_own(world, capsys):
+    """A commit on another local branch is not this session's, though this worktree's claim covers its paths: B's
+    commit on the shared main stays B's to publish."""
+    w = world
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+    write(w.records / "projects/beta/plan.md", "beta plan\n")
+    git(w.records, "add", "projects/beta/plan.md")
+    git(w.records, "commit", "-q", "-m", "Update project records", "-o", "projects/beta/plan.md")
+    wt = w.root / "worktrees" / "alpha"
+    worktree.create(str(w.records), str(wt), "session/alpha", "main", session_id="A")
+    git(wt, "branch", "-q", "--set-upstream-to=origin/main")
+    for rel, text in A_WORK.items():
+        write(wt / rel, text)
+    assert cli.main(["--session", "A", "handoff"]) == 0, capsys.readouterr()
+    assert blob(w.remote, "main", "projects/beta/plan.md") is None
+    assert all(blob(w.remote, "main", rel) == text for rel, text in A_WORK.items())
+
+
+def test_resume_reads_records_published_from_a_clean_checkout_as_published(world, capsys, write_config):
+    """A's commit in the shared checkout and its published copy hold one change: resume names what the checkout
+    still lacks and how to land it, and calls nothing of A's unpushed or a conflict."""
+    w = world
+    write_config({"knowledge_roots": [str(w.records)]})
+    assert cli.main(["--session", "A", "claim", f"{w.records}/projects/alpha", "--project", "alpha"]) == 0
+    assert cli.main(["--session", "B", "claim", f"{w.records}/projects/beta", "--project", "beta"]) == 0
+    both_mains_move(w)
+    assert cli.main(["--session", "A", "handoff"]) == 0, capsys.readouterr()
+    git(w.records, "fetch", "-q", "origin")
+    told = project.resume("alpha", "A2")
+    assert "unpushed" not in told and "CONFLICT" not in told, told
+    assert "synthesis worktree land" in told, told
+
+
+# --- The close: completed, claimed work is committed when a claim is released -------------------------------------------
+
+def test_a_close_refused_by_a_hook_keeps_the_claim_and_the_work(world, capsys):
+    w = world
+    hook = w.records / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    assert cli.main(["--session", "A", "claim", f"{w.records}/projects/alpha", "--project", "alpha"]) == 0
+    for rel, text in A_WORK.items():
+        write(w.records / rel, text)
+    before = git(w.records, "rev-parse", "HEAD")
+    assert cli.main(["--session", "A", "release"]) == 1
+    assert "NOT committed" in capsys.readouterr().err
+    assert board.load("A").claims and git(w.records, "rev-parse", "HEAD") == before
+    assert git(w.records, "diff", "--cached", "--name-only") == ""  # the new file is not left half-added
+    assert all((w.records / rel).read_text(encoding="utf-8") == text for rel, text in A_WORK.items())
+    assert checkout.journal(str(w.records / "projects/alpha/decisions.md"))  # and the release kept a snapshot first
