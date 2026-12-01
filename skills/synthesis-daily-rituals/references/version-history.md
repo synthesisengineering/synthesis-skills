@@ -16,6 +16,21 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.22.0 — Lead times: each meeting's work planned back from when others need it
+
+The principal's request of 2026-11-30, through the operations seat (R13, requirements 1, 2, 7, 11 and 12): a brief
+opened just before a meeting should say what the room can decide and what still needs attention, while a brief could
+predate a decisive message and a promise could first appear after its deadline. Each ritual now reconciles the
+calendars into the Chief of Staff's forward inventory (`occurrences.py`, each occurrence known by its provider id),
+keeps each meeting's deliverables and what they depend on through meeting prep (`readiness.py`), and plans each step
+back from when others need it (`lead_times.py`): through the readers' reading days, each owner's own zone, holidays and
+review or approval windows, to a latest practical start, over at least a week at a day-start and six weeks at the
+weekly review, each reaching further for the longest known chain of steps. The first action, its owner and its dated
+handoff go into the plan with a stable decay id, so a rebooking re-dates its item and never adds a second; a live
+blocker is grouped by its owner for one message and nudged once for each date (day-start Step 4, day-end Step 4a, the
+Day Sweep's step 3, the weekly review's week ahead). SKILL.md had no room for a binding rule, so the step is in
+[procedure.md](procedure.md), which every ritual reads first.
+
 ## v3.21.0 — The Day Sweep, a close's logical cutoff, the worker plan, a host's travel, quiet hours
 
 **The Day Sweep** ([day-sweep.md](day-sweep.md)). The principal asked on 2026-11-20, through the personal operations

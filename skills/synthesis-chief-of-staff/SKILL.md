@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-agent-correspondence"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.5.0"
+  version: "2.6.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -42,6 +42,7 @@ skill derives from that single fact.
 - [references/scheduling-protocol.md](references/scheduling-protocol.md): the scheduling steps, placing a meeting on the principal's terms, `slot_check.py` with its output, and staged meetings. Read it before proposing, placing or re-staging any meeting.
 - [references/critical-deadlines.md](references/critical-deadlines.md): recognizing a critical deadline, its calendar entries and closing it on evidence. Read it the day such a deadline is first seen and when one closes.
 - [references/in-person-travel.md](references/in-person-travel.md): the trip at the ask and at intake, the travel block, transport an outside host arranges, the `travel_policy` keys and `travel_check.py`. Read it before bringing or recording any commitment that has a place.
+- [references/forward-inventory.md](references/forward-inventory.md): the forward inventory (`occurrences.py`): each occurrence by its provider id, people, rooms and busy mirrors, attendance, and a change complete only on consent. Read it at every reconcile and before changing an occurrence.
 - [references/asks-and-decisions.md](references/asks-and-decisions.md): what every ask carries, its shape in a plan, and what checks it. Read it before putting any invitation, request or choice to the principal.
 - [references/meetings-correspondence-travel.md](references/meetings-correspondence-travel.md): the prime directive's four points, the meeting quality bar, correspondence posture, the proactive job and follow-up ledger, and the travel protocol for trips. Read it before accepting a meeting, drafting a reply, or planning a trip.
 - [references/background.md](references/background.md): release notes for 1.1.0 to 2.0.0 and related skills. Read it when checking what changed or which sibling skill applies.

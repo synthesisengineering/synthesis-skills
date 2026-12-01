@@ -2,6 +2,8 @@
 
 Every part of the 1.3.0 SKILL.md and where it lives now. Nothing was removed. Section numbers 1 to 5 are unchanged: sections 2, 3 and 5 stay in SKILL.md under their old headings, and sections 1 and 4 keep their headings in the files named below. No script or test reads text from SKILL.md; every command, flag and path is kept exactly as written.
 
+In 2.1.0 section 3, the debrief loop, moved word for word to references/debrief-loop.md, to make room in SKILL.md for binding rule 13 and the readiness records (references/readiness.md); and the runtime came to carry this skill's scripts, so SKILL.md runs `prep_init.py` and `prep_lint.py` from the runtime's copy, with `init` and `add-reader` named beside `resolve` rather than as one word joined by bars.
+
 | 1.3.0 section | Now |
 |---|---|
 | Frontmatter description | Shortened to under 300 characters, keeping its trigger words: 1:1s, reviews, forums, external meetings, interviews, follow-through, debrief |
@@ -12,7 +14,7 @@ Every part of the 1.3.0 SKILL.md and where it lives now. Nothing was removed. Se
 | 1. Configuration contract | references/profiles-and-sharing.md (verbatim apart from one link path); binding rule 11 |
 | 2. The prep loop | SKILL.md (verbatim); binding rules 1, 3 and 6 to 9 |
 | Shared prep contributions | references/profiles-and-sharing.md (verbatim); binding rule 12 |
-| 3. The debrief loop | SKILL.md (verbatim); binding rule 10 |
+| 3. The debrief loop | references/debrief-loop.md (verbatim; in SKILL.md until 2.1.0); binding rule 10 |
 | 4. Integration seams | references/background.md (verbatim) |
 | 5. What the skill refuses | SKILL.md (verbatim); binding rules 1 to 5 |
 

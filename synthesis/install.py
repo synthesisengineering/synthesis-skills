@@ -55,6 +55,7 @@ STABLE_SKILL_SCRIPTS = ("synthesis-inbox-cleanup", "synthesis-autopilot", "synth
                         "synthesis-context-lifecycle",  # the day-end's records gate (context_doctor.py)
                         "synthesis-slack-sync",  # the rituals' Slack step: its workspace map, preflight and thread checker
                         "synthesis-bitbucket",  # pr_queue.py, which the rituals' pr_queue_scan.py loads from beside its skill
+                        "synthesis-meeting-prep",  # readiness.py, whose records every ritual keeps beside the inventory
                         "synthesis-skills-manager", "synthesis-onboarding")  # the release tool and its imports, run from here
 # Every skill runs the runtime's copy, the only one the guard trusts (guards._shipped). The release tool and what it
 # imports ride along for the release launcher and are never the plugin's own: release.py, setup.py and workspace.py
