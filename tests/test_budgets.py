@@ -3303,8 +3303,30 @@ ROOT = Path(__file__).resolve().parents[1]
 # 2 blank lines; _span 16, _minutes 6, _days 17 and _covers 13, each with its 2 blank lines; _time_without_calendar 7 more
 # (the words read once for times and days 1; a read that covers each time, and the hold for reads of other days or hours,
 # 6). Its datetime import names timedelta in its line.
+# Then the plugin 548 more, the core as it was, for R13's requirement 10 (the principal's request of 2026-11-30, relayed by
+# the operations seat: protect execution time), through two review rounds. skills/synthesis-chief-of-staff/scripts/
+# execution_time.py 543, new: search 99 (up to three trades for each short day after today, best first, each made before
+# the next is sought, on the calendar as it stands with the proposed blocks held: a meeting moved beside what is there to
+# a time that takes no block and leaves that day's shortfall no larger, the nearest day first and a later one before an
+# earlier one as near, never into a week where its meeting meets again, its new time vetted by slot_check.py on the read's
+# days, whose day-wide checks a move inside its own day does not answer for; or an optional meeting skipped), judge 91
+# (the moment on the minute; the read's window, calendars (none listed is refused) and days checked; each workday
+# assessed; the proposed blocks held for the search; the recurring weeks and weekdays; each day's record with its blocks
+# placed and to place, its trades and why it has none), records 78 (one record for each event however many calendars
+# carry it: copies by id, by title or as busy time on another calendar, only of an entry that takes time or of the
+# agent's hold; each entry's kind; the people on it, rooms left out; whose timing binds, by address or by the name the
+# calendar shows), report 54 (the plan as text), settings 43 (the preferences checked: target, title, days, markers as slot_check.py holds
+# them, the tiers' addresses and names, zone and hours), the docstring 26, assess 23 (a workday's taken time, its blocks,
+# the blocks it still needs, the longest free time first, its fragments and shortfall), main 22, causes 17 (a meeting
+# with occurrences on two or more of the recurring short days and what a change to it recovers), the imports 12, minus 12,
+# union 11, the closing guard 11 (a refusal is exit 2 and one line, never a traceback), movable 7, strings 6, the
+# constants 5, kin 5, stop 4, mins 4, total 4, matches 4, the bytecode and path lines 2, the slot_check import 2 and the
+# shebang 1, each with the blank lines after it. slot_check.py 5: the deep-work check reads a placed execution block, the
+# calendar's own focus time included, and its copy on another calendar, as the day's deep work (the comment 2, the
+# block's title and the blocks 2, the focus time gathered as the read is walked 1; the taken time, and the list the walk
+# starts, in their lines).
 CORE_BUDGET = 27627
-PLUGIN_BUDGET = 56104
+PLUGIN_BUDGET = 56652
 
 
 def _lines(files):
