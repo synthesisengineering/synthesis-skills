@@ -22,7 +22,8 @@ judges how far along each is. It reads the inventory and never writes it.
 
 Records are keyed by calendar account, occurrence id, artifact version and prerequisite: a list of five strings,
 `[account, occurrence id, artifact, version, prerequisite]`, the first two the inventory's key
-(`<account>|<occurrence id>`) split in two. A command may name any copy of a meeting on the principal's calendars; its
+(`<account>|<occurrence id>`) split in two. A command may name any copy of a meeting on the principal's calendars
+(`status --key` too); its
 work is kept under the copy the inventory saw first (`work_key`), so one meeting on two calendars has one set of
 records, and its time, people and attendance are read from the copy that stands for it now (`primary`).
 
@@ -48,9 +49,10 @@ Each deliverable is in one of six states, the first that holds:
    no cancellation: its work stays, with the gap named, until it is found by its id.
 2. `ready`: a version is recorded and its file is as recorded; every material source of that version was checked after
    the meeting last changed (its time, people, rooms, agenda, files, location or organizer), after any reopening and
-   within the freshness window (`--fresh-hours`, 24 unless the ritual says otherwise), with access to each; and every
-   prerequisite is done, verified or waived by the principal. A review or approval done for an earlier version counts
-   only once verified again for the current one, or waived.
+   within the freshness window (`--fresh-hours`, 24 unless the ritual says otherwise), with access to each; its meeting
+   is where the inventory last read it, not missing from a read of its days; and every prerequisite is done, verified
+   or waived by the principal. A review, approval, legal review or test done for an earlier version, or before any,
+   counts only once verified again for the current one, or waived.
 3. `waiting for a named decision`: a prerequisite of kind `decision` is open, and its owner is named in the state:
    `waiting for <owner>'s decision: <what they owe>`.
 4. `work in progress`: a version exists and something keeps it from ready. It is usable: a brief with one unresolved
@@ -91,29 +93,35 @@ python3 -s <meeting-prep>/scripts/readiness.py reopen --store <store> --key "<ac
 python3 -s <meeting-prep>/scripts/readiness.py status --store <store> [--key "<account>|<id>"] [--fresh-hours 24] [--record]
 ```
 
-- **discover** records a `pack` for each meeting the principal plans to attend (accepted or organized, its primary copy,
-  not yet over), supersedes the generated work of a meeting declined or cancelled (`SUPERSEDED`), restores it when the
-  meeting is planned again (`RESTORED`), and names a meeting missing from a read of its days (`MISSING`). It never creates work for
-  an unanswered invitation: that is conditional, and only what was promised for it is prepared.
+- **discover** records a `pack` for each meeting the principal plans to attend (accepted or organized, not yet over),
+  once per meeting, under its copy first seen. It supersedes the generated work of a meeting declined or cancelled
+  (`SUPERSEDED`), restores it when the meeting is planned again (`RESTORED`), and names a meeting missing from a read
+  of its days (`MISSING`). It never creates work for an unanswered invitation: that is conditional, and only what
+  was promised for it is prepared.
 - **promise** records a deliverable someone asked for (`explicit`), or with `--inferred` one the work would gain from
   that no one asked for. `--read-days` is the readers' whole working days with it before the meeting. A promise is
   kept: made for a pack already superseded, it lifts the supersession, and if the meeting is off the principal decides
-  whether it is still owed.
+  whether it is still owed. An inferred one lifts nothing: it goes with its meeting.
 - **require** records what the deliverable depends on; each field it asks for is required (below). `--kind` is
   `review`, `approval`, `input`, `decision`, `test`, `legal`, `interview`, `access` or `work` (the assistant's or the
-  principal's own drafting). `--before` is the step it must be done before: another prerequisite, `delivery`
-  (the default) or `meeting`.
+  principal's own drafting). `--before` is the step it must be done before: another prerequisite, `delivery` or
+  `meeting`. A new prerequisite starts `open`, before the `delivery`, with 1 working day; a later `require` that
+  leaves out `--days`, `--before`, `--need-by`, `--zone`, `--holidays` or `--status` keeps what is recorded.
 - **mark** moves a prerequisite to `open`, `requested`, `in-progress`, `done`, `verified` or `missed`, with its evidence;
-  `--id delivery` marks the delivery itself. A `review`, `approval`, `legal` or `test` is of the document it read: it is
-  marked for the version current when it is marked, unless `--for-version` says which. A waiver is refused here: only the principal waives, through **waive**,
-  with the principal's own words quoted with when.
+  `--id delivery` marks the delivery itself. A `review`, `approval`, `legal` or `test` is of one version: the one
+  current when its round starts, at its first status past `open` (by `mark`, or `require --status`) or the first after
+  it was settled, and version 0 when none is recorded yet, so that version 1 needs it too. A round in progress keeps
+  its version, so a pack changed while its reader reads it needs that reader again: a new request starts a round on
+  the version there is then, `--for-version` names another, and `open` unbinds it. A waiver is refused here: only the
+  principal waives, through **waive**, with the principal's own words quoted with when, and it holds for every version.
 - **version** records the file as the next version when its bytes differ from the last one recorded. A file changed
   since then and not recorded keeps the deliverable from ready: a hand edit is never written over, and is recorded
   or restored by a person's choice.
 - **source** records a source checked for a version (or, with no `--version`, research before the first): when it was
-  read, the fact it supports, and its access. A research source with no access stays among the unresolved inputs of
-  every version until a version's own check of that source reaches it. `--access none` with `--provider` names who can give it; `partial` needs
-  the `--range` read. `--context` marks a source that informs but decides nothing.
+  read, the fact it supports, and its access. `--access none` with `--provider` names who can give it; `partial`
+  needs the `--range` read. A research source with no access stays among the unresolved inputs of every version
+  until a version's own check of that source reaches it. `--context` marks a source that informs but decides
+  nothing.
 - **edit** replaces a deliverable's `title` or `note`, or a prerequisite's `owes`, `consequence`, `meanwhile` or `note`,
   as text a person or an agent chose. That text then holds against every later write but another edit.
 - **claim** and **release** hold a record for one seat (`--by`, or the harness's session).
@@ -123,7 +131,8 @@ python3 -s <meeting-prep>/scripts/readiness.py status --store <store> [--key "<a
   for each calendar not read. `--json` gives each item's `key`, `occurrence`, `artifact`, `title` and `calendar_title`,
   `start`, `attendance`, `state`, `usable`, `ready`, `not_ready`, `version`, `path`, `explicit`, `to`, `promised_by`,
   `waiting_for`, `unresolved`, `gaps`, `prerequisites`, `claimed_by`, `hand_edited`, `reopened`, `superseded` and
-  `decision`, and the global `gaps` and `counts`.
+  `decision`, and the global `gaps` and `counts` (and `held`, with `--record`, for a determination another seat's claim
+  holds back).
 
 ## Each dependency's owner and clock
 

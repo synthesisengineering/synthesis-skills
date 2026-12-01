@@ -18,7 +18,8 @@ its own journal.
     readiness.py require --store DIR --key OCC --artifact NAME --id ID --kind KIND --owner WHO --owes TEXT --source TEXT
         --consequence TEXT --meanwhile TEXT [--days N] [--before ID] [--zone ZONE] [--need-by TIME] [--holidays DATE,...]
         [--status STATUS] [common]
-    readiness.py mark|waive --store DIR --key OCC --artifact NAME --id ID [--status STATUS] --evidence TEXT [--for-version N]
+    readiness.py mark --store DIR --key OCC --artifact NAME --id ID --status STATUS --evidence TEXT [--for-version N] [common]
+    readiness.py waive --store DIR --key OCC --artifact NAME --id ID --evidence TEXT [common]
     readiness.py source --store DIR --key OCC --artifact NAME [--version N] --id ID --supports FACT --read-at TIME
         [--source-version X] [--access ok|partial|none] [--range TEXT] [--provider WHO] [--account ACCOUNT] [--context]
     readiness.py version --store DIR --key OCC --artifact NAME --path FILE [common]
@@ -214,7 +215,26 @@ def promise(ctx: dict, args) -> tuple:
         stop("--read-days is the readers' working days with the material: 0 or more")
     return write(ctx, (account, ident, slug(args.artifact, "--artifact"), "", ""), "promise", sets,
                  defaults={"promised_by": "the principal", "read_days": 0},  # set once; a later call without them keeps them
-                 clears=("superseded",))  # a promise is kept, never superseded: if its meeting is off, the principal decides
+                 clears=() if args.inferred else ("superseded",))  # a promise is kept: if its meeting is off, the principal decides
+
+
+def bound(ctx: dict, key: tuple, kind, status, given) -> tuple:
+    """(the version a check is of, the fields to clear) for a status a write sets. A review, approval, legal check or
+    test reads one version: the one current when its round starts (its first status past open, or the first after it
+    was settled), 0 when none is recorded yet, so that version 1 is read too. A round in progress keeps its version, so
+    a pack changed while its reader reads it needs that reader again; --for-version names another; open unbinds it."""
+    if given is not None:
+        return given, ()
+    recs = inv.records(ctx["store"])
+    rec = recs.get(key) or {}
+    if (kind or rec.get("kind")) not in CONTENT or status is None:
+        return None, ()
+    if status == "open":
+        return None, ("for_version",)
+    if rec.get("for_version") is not None and not (rec.get("status", "open") in SETTLED and status not in SETTLED):
+        return None, ()
+    known = sorted(int(k[3]) for k in recs if k[:3] == key[:3] and k[3] and not k[4])
+    return (known[-1] if known else 0), ()
 
 
 def require(ctx: dict, args) -> tuple:
@@ -234,8 +254,9 @@ def require(ctx: dict, args) -> tuple:
             "before": args.before if args.before in STEPS + (None,) else slug(args.before, "--before"), "zone": zone_of(args.zone, "--zone"),
             "need_by": args.need_by and inv.when(args.need_by, ctx["zone"], "--need-by").isoformat(),
             "holidays": holidays(args.holidays), "status": args.status}
-    artifact_key = (account, ident, artifact, "", "")
-    return write(ctx, (account, ident, artifact, "", pid), "require", sets, defaults={"status": "open", "days": 1, "before": "delivery"},
+    artifact_key, key = (account, ident, artifact, "", ""), (account, ident, artifact, "", pid)
+    sets["for_version"], clears = bound(ctx, key, args.kind, args.status, None)
+    return write(ctx, key, "require", sets, defaults={"status": "open", "days": 1, "before": "delivery"}, clears=clears,
                  needs=((artifact_key, f"no {artifact} is recorded for {args.key}: discover or promise it first"),))
 
 
@@ -252,14 +273,14 @@ def mark(ctx: dict, args, waive: bool = False) -> tuple:
         return write(ctx, artifact_key, "mark", {"delivery": args.status, "delivery_evidence": evidence},
                      needs=((artifact_key, f"no {artifact} is recorded for {args.key}"),))
     key = (account, ident, artifact, "", slug(pid, "--id"))
-    version = args.for_version if not waive else None
-    if not waive and version is None:  # a review is of the version it read: the current one, unless said otherwise
-        recs = inv.records(ctx["store"])
-        known = sorted(int(k[3]) for k in recs if k[:3] == key[:3] and k[3] and not k[4])
-        version = known[-1] if known and (recs.get(key) or {}).get("kind") in CONTENT else None
+    given = None if waive else args.for_version  # a waiver holds for every version
+    if given is not None and given < 1:
+        stop("--for-version names a recorded version: 1 or more")
+    version, clears = (None, ()) if waive else bound(ctx, key, None, args.status, given)
     sets = ({"status": "waived", "waived_by": "principal", "evidence": evidence} if waive else
             {"status": args.status, "evidence": evidence, "for_version": version})
-    return write(ctx, key, "waive" if waive else "mark", sets, needs=((key, f"no prerequisite {pid} is recorded for the {artifact} of {args.key}"),))
+    return write(ctx, key, "waive" if waive else "mark", sets, clears=clears,
+                 needs=((key, f"no prerequisite {pid} is recorded for the {artifact} of {args.key}"),))
 
 
 def source(ctx: dict, args) -> tuple:
@@ -379,8 +400,9 @@ def assess(ctx: dict, only, fresh: float) -> dict:
             if status not in SETTLED:
                 not_ready.append(f"{pid}: {status} ({p.get('owner')} owes {p.get('owes')})")
             elif status != "waived" and fv is not None and current and fv != current[0]:
-                not_ready.append(f"{pid}: {status} for version {fv}; the {art} is at version {current[0]}: verify it again "
-                                 "or have the principal waive it")
+                not_ready.append(f"{pid}: {status} " + (f"for version {fv}" if fv else "before any version was recorded")
+                                 + f"; the {art} is at version {current[0]}: have version {current[0]} checked (a new request "
+                                 "binds to it, or mark it with --for-version) or have the principal waive it")
             shown.append({"id": pid, **{k: p.get(k) for k in ("kind", "owner", "owes", "source", "consequence", "meanwhile", "days",
                                                              "before", "need_by", "holidays", "for_version", "evidence", "waived_by")},
                           "status": status, "zone": p.get("zone") or str(zone), "claimed_by": (p.get("_claim") or {}).get("by")})
@@ -495,7 +517,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     ctx = context(args)
     if args.command == "status":
-        result = assess(ctx, args.key, args.fresh_hours)
+        result = assess(ctx, args.key and "|".join(occurrence(ctx, args.key)), args.fresh_hours)
         if args.record:
             record(ctx, result)
         print(json.dumps(result, indent=2, sort_keys=True) if args.json else "\n".join(
