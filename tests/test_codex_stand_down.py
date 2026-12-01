@@ -240,6 +240,20 @@ def test_in_muse_each_hook_judges_as_before(codex_seat, tmp_path, event):
     assert code == 0 and (board.load(SID).ended > before if event == "Stop" else JUDGED[event] in said)
 
 
+def test_in_dsh_the_adapter_names_no_folder_and_each_hook_judges_as_before(codex_seat, tmp_path, monkeypatch):
+    """DeepSeek Harness runs synthesis's adapter, which hands the stable hook its event alone and no record (C9): no copy
+    there can take itself for the plugin's, and each hook judges, though Codex's home holds the user-level declaration,
+    approved."""
+    assert re.findall(r"launch\(hook, (\[[^\]]*\])", (ROOT / ".dsh-plugin" / "index.js").read_text(encoding="utf-8")) == ["[event]"]
+    monkeypatch.setenv("DSH_SESSION_ID", SID)
+    peer_says()
+    for event in EVENTS:
+        data = {key: value for key, value in payload(codex_seat, event, cwd=str(tmp_path)).items() if key != "turn_id"}
+        before = board.load(SID).ended
+        code, said = run(event, {**data, "transcript_path": ""})
+        assert code == 0 and (board.load(SID).ended > before if event == "Stop" else JUDGED[event] in said), event
+
+
 # ---- the commands each copy runs ---------------------------------------------------------------------------------
 
 def test_only_the_plugins_own_copy_names_its_folder_after_its_event(tmp_path):
