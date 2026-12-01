@@ -4,6 +4,15 @@ Release notes for 1.1.0 to 2.0.0 and the skill's relationship to other skills.
 
 ## Release notes
 
+**Version 2.4.0** (2026-12-01) plans execution time: the time the work takes, beside the time meetings take.
+`scripts/execution_time.py` reads every calendar the principal schedules from, counts the same busy time once,
+keeps personal obligations, travel and recovery, and plans each workday's blocks against the private target in
+`execution_time` (long blocks first, inside working hours), showing the protected minutes, the longest block,
+the fragments, the shortfall and the calendar trades that would recover it. Blocks already placed are found by
+their title, so a run after approval places nothing twice; one crowded day is an exception, and a recurring
+shortfall leads the plan. `slot_check.py` now reads a placed block as the day's deep work. Binding rule 15 and
+[calendar-guardian.md](calendar-guardian.md) ("Execution time") hold the step.
+
 **Version 2.3.0** (2026-11-11) adds travel for in-person commitments. `scripts/travel_check.py` reads a
 calendar read and the `travel_policy` in the preferences and lists each in-person event with what its
 travel lacks: an exact address, the event's travel line, a block on each side with every line a traveler
