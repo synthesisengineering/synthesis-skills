@@ -4,6 +4,22 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.34.0] - 2026-12-01
+
+- **In Codex, a typed approval counts only in a turn the principal began** (A39). Codex begins turns for more than the
+  principal's typing (`codex queue` from any shell, `codex exec`, an automation's heartbeat, an app's tool, a plugin's
+  suggestion, its reviewer, another agent), and records what began each before the prompt hook runs. A typed code now
+  grants only in a turn the Codex app or its iPhone app began, or one a question card's answer began, and both hooks
+  apply the same rule. A queued follow-up cannot be told from `codex queue`, so a code typed while a turn runs counts
+  for nothing; the note asks for it again as a new message once the turn has ended. A missing or unknown trigger
+  grants nothing. Claude Code and Muse are unchanged.
+- **A Codex session's own calendar read counts as calendar evidence** (R14's follow-up). The check that a message's
+  stated time was verified against the calendar held every Codex session as unseen, because it read only Claude Code's
+  record format; Codex records each MCP call as one completion event. Those events now count when they completed
+  without error, are recent and belong to the session's own thread. In both harnesses, a read whose call names a range
+  covers only the times inside it; another session's read, a stale read and one that does not cover the stated time
+  still hold the message. Message guard 2.16.0.
+
 ## [5.33.0] - 2026-12-01
 
 - **Concurrent sessions integrate from a clean checkout** (R15). Sessions with disjoint claims shared one checkout
