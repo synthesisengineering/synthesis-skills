@@ -3144,8 +3144,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # line, docstring 3, the span 1, what a paragraph and the lines before its list say, read once, 3, a line that is no
 # list's item 2, a list's item 2), each with its 2 blank lines. synthesis/hook.py 2: the note for a pending code that
 # did not take says what a plain approval is.
-CORE_BUDGET = 26861
-PLUGIN_BUDGET = 54743
+# Then each 17 more, for R12 (2026-11-29: a code the principal typed into a Codex question card's answer was announced
+# approved by the prompt hook and refused at the spend, whose check asked for a client id that Codex's iPhone app leaves
+# off a card's answer): both hooks judge an answer by the turn it came in. synthesis/approvals.py 16: the CARD comment 4
+# more and CARD_TURN 1; _offered 8 more (its docstring 1; the turn's start read where it comes after the question 5, the
+# turn the question was asked in 1, the options kept only for the asking turn or a card's 1); card_codes 2 more (its
+# docstring; the turn in its first check and its key, in their lines); grant_from_prompt 1 more (its docstring; the turn
+# handed on in its lines); showing's record line names its turn in place of its client, in its lines. synthesis/hook.py
+# 1: the note for a code in a card's answer that did not take names the turn rule; the payload's turn read and handed
+# on in their lines.
+CORE_BUDGET = 26878
+PLUGIN_BUDGET = 54760
 
 
 def _lines(files):
