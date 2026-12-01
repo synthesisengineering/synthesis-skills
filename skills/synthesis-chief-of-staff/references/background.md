@@ -4,7 +4,7 @@ Release notes for 1.1.0 to 2.0.0 and the skill's relationship to other skills.
 
 ## Release notes
 
-**Version 2.4.0** (2026-12-01) plans execution time: the time the work takes, beside the time meetings take.
+**Version 2.5.0** (2026-12-01) plans execution time: the time the work takes, beside the time meetings take.
 `scripts/execution_time.py` reads every calendar the principal schedules from, counts the same busy time once,
 keeps personal obligations, travel and recovery, and plans each workday's blocks against the private target in
 `execution_time` (long blocks first, inside working hours), showing the protected minutes, the longest block,

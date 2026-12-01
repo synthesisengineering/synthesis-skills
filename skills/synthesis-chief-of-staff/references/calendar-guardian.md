@@ -1,6 +1,6 @@
 # Calendar guardian
 
-The calendar guardian (v1.1.0) as written in 1.3.0: look-ahead horizons, the next-day review, the same-day shield with its holds ledger, and the config keys; and, since 2.4.0, the execution-time plan. The daily-rituals skill runs it on its cadence; this file owns what each pass checks.
+The calendar guardian (v1.1.0) as written in 1.3.0: look-ahead horizons, the next-day review, the same-day shield with its holds ledger, and the config keys; and, since 2.5.0, the execution-time plan. The daily-rituals skill runs it on its cadence; this file owns what each pass checks.
 
 Contents:
 - Calendar guardian: the three parts and who owns the cadence

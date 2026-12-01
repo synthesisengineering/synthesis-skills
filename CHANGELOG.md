@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [Unreleased]
 
-- **The chief of staff plans the time the work takes, beside the meetings** (R13, requirement 10; chief of staff 2.4.0).
+- **The chief of staff plans the time the work takes, beside the meetings** (R13, requirement 10; chief of staff 2.5.0).
   `execution_time.py` reads every calendar the principal schedules from and counts the same busy time once: a copy on
   another calendar, shown as `Busy` or with the same title, is the entry it copies, and a calendar not read stops the
   plan. It keeps personal obligations, travel and recovery, and plans each workday's blocks against the private target
