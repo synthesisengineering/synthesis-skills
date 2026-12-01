@@ -52,6 +52,7 @@ import build_directory_package as package  # noqa: E402
 SPEC = json.loads((ROOT / package.LIST).read_text(encoding="utf-8"))
 LISTED = SPEC["skills"]
 LEFT_OUT = SPEC.get("left_out", {})  # skills the list names as left out, each with the reason
+WITHHELD = SPEC.get("withheld", {})  # skills that pass the check but act beyond the conversation, each with the reason (C11)
 PLUGIN_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".muse-plugin/plugin.json")
 EVERY_KIND = {"a hook claim", "a guard claim", "an approval-code claim", "a runtime need"}
 # The package's own images are kept beside its list and carried under assets/, where a directory looks for them.
@@ -255,10 +256,31 @@ def test_the_description_says_what_the_package_lacks_and_where_the_whole_system_
     assert manifest["interface"]["longDescription"] == said
 
 
+def test_the_listing_says_it_is_a_starter_and_that_the_full_system_adds_the_guards(built):
+    """C11: a person who finds the package in the directory reads, before installing, that it is a starter and that the
+    full system, which replaces it, adds the guards."""
+    manifest = json.loads(built[package.MANIFEST])
+    interface, said = manifest["interface"], manifest["description"].lower()
+    assert "starter" in manifest["name"] and "starter" in interface["displayName"].lower()
+    assert "starter" in interface["shortDescription"].lower() and "guards" in interface["shortDescription"].lower()
+    assert "starter" in said and "full system adds" in said and "replaces this edition" in said
+
+
 def test_every_name_on_the_list_is_a_skill_here_and_none_is_both_listed_and_left_out():
     assert len(LISTED) == len(set(LISTED))
     assert [name for name in [*LISTED, *LEFT_OUT] if not (ROOT / "skills" / name / "SKILL.md").is_file()] == []
     assert set(LEFT_OUT) & set(LISTED) == set()
+
+
+def test_a_skill_that_acts_beyond_the_conversation_is_withheld_with_its_reason_and_passes_the_check():
+    """C11: the starter holds no skill that sends, deploys or handles credentials, since nothing in it holds such an act
+    for the person's approval. Each one is withheld by name with why; it passes the claims check (one that fails it
+    belongs under left_out), and it is in no list but this one."""
+    assert WITHHELD
+    for name, why in WITHHELD.items():
+        assert (ROOT / "skills" / name / "SKILL.md").is_file() and why.strip(), name
+        assert name not in LISTED and name not in LEFT_OUT, name
+        assert not claimed(name), f"{name} fails the claims check: record it under left_out instead"
 
 
 def test_no_packaged_line_claims_a_hook_a_guard_or_an_approval_code_or_needs_the_runtime(built):
