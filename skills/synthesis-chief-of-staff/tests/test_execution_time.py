@@ -410,6 +410,71 @@ def test_no_block_is_placed_outside_working_hours_and_no_day_is_made_longer(tmp_
     assert spans(day(today, MON)["place"]) == [("16:30", "17:00")] and day(today, MON)["trades"] == [], day(today, MON)
 
 
+# --- review round 1 (2026-12-01), each a defect an independent review reproduced ----------------------------------------
+
+def test_a_trade_never_lands_on_a_block_the_plan_proposes(tmp_path):
+    """A first trade moved a meeting onto Tuesday, Tuesday's blocks were planned again around it, and a second trade
+    landed inside the block the PLACE lines still proposed. The blocks to place hold while the trades are sought."""
+    tight = [event(MON, "09:00", "10:00", "Exec A", [ME, "chief@example.com"]), event(MON, "10:00", "10:30", "Sync X", [ME, "x@example.com"]),
+             event(MON, "10:30", "11:30", "Exec B", [ME, "chief@example.com"]), event(MON, "11:30", "12:30", "Review Y", [ME, "y@example.com"]),
+             event(MON, "12:30", "17:00", "Exec C", [ME, "chief@example.com"]), event(TUE, "13:00", "14:00", "Lunch", calendar="home")]
+    code, got = plan(tmp_path, tight, days=2, config={**CONFIG, "execution_time": {**CONFIG["execution_time"], "daily_minutes": 120}})
+    proposed = [(p["start"], p["end"]) for d in got["days"] for p in d["place"]]
+    moved = [(t["title"], t["to"]["start"], t["to"]["end"]) for d in got["days"] for t in d["trades"] if t["kind"] == "move"]
+    assert len(moved) == 2 and not [m for m in moved for p in proposed if m[1] < p[1] and m[2] > p[0]], (proposed, moved)
+
+
+def test_a_meeting_moves_to_the_nearest_day_a_later_one_first(tmp_path):
+    """Moves went to the earliest workday with room, a Wednesday meeting back to Monday. The nearest day is asked
+    first, and of two as near, the later: a meeting put off asks less of its people than one brought forward."""
+    wednesday = [event(WED, "09:00", "11:00", "Ops", [ME, "chief@example.com"]), event(WED, "11:00", "12:00", "Budget review", [ME, "f@example.com"]),
+                 event(WED, "12:00", "17:00", "Client day", [ME, "chief@example.com"])]
+    code, got = plan(tmp_path, wednesday, days=5)
+    assert [(t["title"], t["to"]["start"][:10]) for t in day(got, WED)["trades"]] == [("Budget review", THU)], day(got, WED)
+
+
+def test_a_busy_entry_is_never_taken_as_a_copy_of_one_that_takes_no_time(tmp_path):
+    """A personal `Busy` at the hours of a declined invitation was read as that invitation's copy and dropped with it;
+    an all-day day off went the same way beside a working location. A copy is taken only of an entry that takes time."""
+    declined = [event(MON, "14:00", "15:00", "Partner sync", [{"email": ME, "responseStatus": "declined"}, "p@example.com"]),
+                event(MON, "14:00", "15:00", "Busy", calendar="home")]
+    code, got = plan(tmp_path, declined, days=1)
+    assert day(got, MON)["taken_minutes"] == 60 and got["copies"] == 0, day(got, MON)
+    away = [{"start": {"date": MON}, "end": {"date": TUE}, "summary": "Office", "eventType": "workingLocation", "calendar": "work"},
+            {"start": {"date": MON}, "end": {"date": TUE}, "summary": "Busy", "transparency": "opaque", "calendar": "home"}]
+    code, got = plan(tmp_path, away, days=1)
+    assert day(got, MON)["status"] == "off", day(got, MON)
+
+
+def test_a_read_window_written_with_times_is_read_by_its_days(tmp_path):
+    """The plan read the window's days, but the slot check compared its first day with the time written after it, so a
+    trade onto that day stopped the whole plan."""
+    code, got = plan(tmp_path, SHIFT, days=1, window=("2026-11-16T00:00:00-05:00", "2026-11-16T23:59:59-05:00"))
+    assert code == 1 and [t["title"] for t in day(got, MON)["trades"]] == ["Sync B"], got
+
+
+def test_one_event_over_several_days_is_no_recurring_cause_and_its_day_says_why_it_cannot_move(tmp_path):
+    offsite = [{"start": f"{MON}T09:00", "end": f"{WED}T17:00", "summary": "Team offsite", "attendees": [ME, "a@example.com"],
+                "calendar": "work"}]
+    code, got = plan(tmp_path, offsite, days=5)
+    assert got["causes"] == [] and [day(got, d)["status"] for d in (MON, TUE, WED)] == ["recurring"] * 3, got
+    assert day(got, MON)["no_trade"] == "every meeting here binds, runs past the working day or lasts all day, or is the principal's own time"
+
+
+def test_a_priority_person_named_in_the_tiers_is_matched_by_the_name_the_calendar_shows(tmp_path):
+    named = {**CONFIG, "tiers": {"priority": ["chief@example.com", "Jane Smith"], "peer": [], "vendor": []}}
+    monday = [event(MON, "09:00", "12:00", "Ops", [ME, "chief@example.com"]),
+              event(MON, "12:00", "13:00", "Budget review", [ME, {"email": "jsmith@corp.example.com", "displayName": "Jane Smith"}]),
+              event(MON, "13:00", "17:00", "Client day", [ME, "chief@example.com"])]
+    code, got = plan(tmp_path, monday, days=5, config=named)
+    assert day(got, MON)["trades"] == [], day(got, MON)
+
+
+def test_a_moment_given_to_the_second_places_blocks_on_the_minute(tmp_path):
+    code, got = plan(tmp_path, ORDINARY, now=f"{MON}T10:40:30", days=1)
+    assert [p["start"][11:19] for p in day(got, MON)["place"]] == ["10:40:00", "14:00:00"], day(got, MON)
+
+
 # --- not shown enough ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("why, kwargs", [
@@ -419,6 +484,7 @@ def test_no_block_is_placed_outside_working_hours_and_no_day_is_made_longer(tmp_
     ("the token expired", {"calendars": [{"id": "work", "read": True}, {"id": "home", "read": False, "error": "the token expired"}]}),
     ("does not cover", {"window": ("2026-11-16", "2026-11-18")}),
     ("today or later", {"start": "2026-11-12"}),
+    ("lists no calendars", {"calendars": []}),
     ("preferences", {"config": None}),
 ])
 def test_it_refuses_to_plan_what_it_was_not_shown(tmp_path, why, kwargs):
