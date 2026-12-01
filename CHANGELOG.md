@@ -19,7 +19,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   the meeting behind it. Blocks already placed are found by their title, or as the calendar's own focus time, so a run
   after approval places nothing twice. `slot_check.py` reads a placed block, the calendar's own focus time included,
   and its copy on another calendar, as the day's deep work, so a protected day still takes meetings beside its blocks.
-  The example preferences show neutral values; the line budget rises by the measured 533, itemized.
+  The example preferences show neutral values; the line budget rises by the measured 548, itemized. One independent
+  review round; every finding fixed tests first.
 
 ## [5.33.0] - 2026-12-01
 

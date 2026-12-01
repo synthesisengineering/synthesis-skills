@@ -169,8 +169,9 @@ Each workday gets the principal's daily target (`execution_time.daily_minutes`) 
 `execution_time.title`, the longest free time first, and the principal sees what the week cannot give, with the
 calendar trades that would recover it.
 
-Run it at the weekly review for the week ahead, at each day-start for today through the rest of the week, and
-again after the principal approves:
+Run it at the weekly review for the next two weeks (`--days 14`): the coming week's blocks to place, and a
+second week that shows whether a weekday falls short every week, which a plan of seven days cannot. Run it at
+each day-start for today through the rest of the week, and again after the principal approves:
 
 ```bash
 python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff/scripts/execution_time.py" --events read.json --from 2026-11-16 --days 7
@@ -179,8 +180,9 @@ python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff/scripts/
 `read.json` is the read `slot_check.py` takes ([scheduling-protocol.md](scheduling-protocol.md)), from every
 calendar the principal schedules from, each event with the `calendar` it came from, and the calendars listed at
 the top: `"calendars": [{"id": "work", "read": true}, {"id": "home", "read": false, "error": "..."}]`. Give the
-events as the connector does: `attendees` (`email`, `self`, `optional`, `resource`, `responseStatus`),
-`organizer`, `status`, `transparency`, `eventType`, `iCalUID` and `recurringEventId`. `--from` defaults to today
+events as the connector does: `attendees` (`email`, `displayName`, `self`, `optional`, `resource`,
+`responseStatus`), `organizer`, `status`, `transparency`, `eventType`, `iCalUID` and `recurringEventId`; an
+all-day entry with its `transparency` as the calendar shows it, `opaque` when it shows the principal as busy. `--from` defaults to today
 and `--days` to 7 (at most 31); `--now` names the moment when it is not this machine's; `--config` another
 preferences file; `--json` prints the same plan as JSON. Its output, as an illustration of the fixed shape (the
 week is the synthetic one its tests use):
@@ -216,13 +218,18 @@ What it counts:
   time on two calendars counts once. An entry is a copy of another when it has the same id or title at the same
   hours, or shows only busy time there (`Busy`, `Private`, no title) on another calendar with no one else on it.
   A copy takes the original's part: a block's copy is the block, and a bare copy of an invitation is that
-  invitation. A calendar listed as not read stops the plan: its busy time is unknown, not free.
+  invitation. Only an entry that takes time has copies: a busy entry beside a declined invitation stands as the
+  principal's own. A calendar listed as not read, or a read that lists no calendars, stops the plan: its busy
+  time is unknown, not free.
 - **What takes no time:** an invitation the principal declined, a cancelled meeting, an entry shown as free, a
   working location, the agent's own hold (`calendar_guardian.holds.title`) and an all-day note.
 - **Kept time.** The principal's own entries are taken time that no block covers and no trade touches: an entry
-  no one else is on (a room is no one), one with a personal marker, out of office, and every entry on a calendar
-  listed in `execution_time.personal_calendars`. Personal obligations, travel blocks and recovery stay where they
-  are. A workday the principal's own entries cover whole is off: no target and no shortfall.
+  no one else is on (a room is no one), one with a personal marker, out of office, and every timed entry on a
+  calendar listed in `execution_time.personal_calendars`. Personal obligations, travel blocks and recovery stay
+  where they are. A workday the principal's own entries cover whole is off: no target and no shortfall. An
+  all-day entry takes its day, on any calendar, only when it shows the principal as busy, is out of office or
+  carries a personal marker, as `slot_check.py` reads it: a birthday or a holiday with no busy mark takes none of
+  it, so a day away is marked out of office or busy.
 - **Blocks already placed.** An entry titled exactly `execution_time.title`, or the calendar's own focus time, is a
   block. It counts for its part inside working hours that no meeting was booked over, and it is never placed
   again, so a run after approval proposes only what the target still lacks. The title is the whole test, as for
@@ -233,20 +240,24 @@ What it counts:
 - **Never a longer day.** Blocks and trades stay inside `working_hours`, on the days in `execution_time.days`, and
   on today only after now. A day that cannot reach the target inside its hours is short and says so.
 - **Trades.** For each short day after today, up to three changes, best first, each counting the ones above it:
-  a meeting moved beside what is already there, to a time on that day or a later workday where it takes no block,
-  placed or planned, and leaves that day's shortfall no larger, its new time passed by `slot_check.py`; or a
-  meeting the principal is optional on, skipped. A trade counts when it recovers a block's worth of the
-  shortfall, or all that is left of it, or gives the day its first block of
+  a meeting moved beside what is already there, to a time on that day or another workday after today where it
+  takes no block, placed or proposed, and leaves that day's shortfall no larger, its new time passed by
+  `slot_check.py`; or a meeting the principal is optional on, skipped. A trade counts when it recovers a block's
+  worth of the shortfall, or all that is left of it, or gives the day its first block of
   `calendar_guardian.thresholds.maker_block_minutes`. Best is the most recovered, then a first long block, then
   the lightest (a skip, a move on the same day, the fewest minutes asked of the fewest people), then the longest
-  block, then the earliest.
-  Never a meeting with someone whose timing binds (`tiers.priority`), never the principal's own time, never on
-  today, and never an occurrence moved into a week where its meeting meets again. Moved within its own day, a
+  block, then the nearest day, a later one before an earlier one as near (a meeting put off asks less of its
+  people than one brought forward), then the earliest time.
+  Never a meeting with someone whose timing binds (`tiers.priority`, by address, or by a name as the calendar
+  shows it), never the principal's own time, never on today, and never an occurrence moved into a week where its
+  meeting meets again. Moved within its own day, a
   meeting adds nothing to it, so the slot check's deep-work and meeting-load checks bind only when the move makes
   them fail. A short day with no trade says why on a `TRADE   none:` line.
 - **An exception, or a recurring shortfall.** Up to `execution_time.exceptions_per_week` short workdays in a week
   are exceptions: the plan shows them with their trades. More, or one weekday short in two weeks of the plan, is
-  a recurring shortfall: a `RECURRING` line leads the plan. A day already under way is not counted.
+  a recurring shortfall: a `RECURRING` line leads the plan, with a `CAUSE` line for a meeting that meets on two or
+  more of those days (one event over several days is no such meeting). The plan keeps no history, so the weekday
+  rule needs a plan of two weeks, as the weekly review runs it. A day already under way is not counted.
 
 Bringing it to the principal, and after approval:
 
@@ -319,4 +330,4 @@ differs from the holds' title. `min_block_minutes` is the shortest block worth
 placing (default 30); `exceptions_per_week` the short workdays a week may have
 before its shortfall is recurring (default 1); `days` the workdays the target
 applies to, Monday 0 (default Monday to Friday); `personal_calendars` the ids of
-calendars whose every entry is the principal's own (default none).
+calendars whose every timed entry is the principal's own (default none).
