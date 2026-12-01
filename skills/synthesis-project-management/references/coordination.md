@@ -311,6 +311,19 @@ Sub-agents spawned by one orchestrator remain governed by that orchestrator.
 Independent root sessions use the board; do not mistake a shared git worktree
 or shared chat history for coordination.
 
+A session and the threads its agent spawns own their claims as one (R5, R11,
+2026-11-25 and 29). In Claude Code a sub-agent's shell and hooks carry its
+session's id, so its claims are the session's. In Codex a spawned thread's shell
+carries the thread's own id (`CODEX_THREAD_ID`) while Codex hands its hooks the
+session's, the id of the thread that began it: `synthesis claim` keeps the
+thread's own seat, and records on it the session it works in, read from its
+rollout's first line. The write guard, the commit check and new claims then count
+the session's seats as one owner, so a thread writes and commits what it, its
+parent or a sibling claimed, and the parent commits its threads' work, while
+another session's claim still refuses all of them, and theirs refuse it.
+`synthesis release` with no paths takes back only the calling thread's claims,
+and `synthesis who` names the session a thread's seat works in.
+
 ## Shared repositories and worktrees
 
 Independent implementation sessions use isolated worktrees by default. Sharing

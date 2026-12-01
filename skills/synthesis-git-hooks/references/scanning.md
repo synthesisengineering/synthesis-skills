@@ -381,7 +381,9 @@ Every staged path, both sides of a rename and deletions included, is checked aga
 coordination board: a path inside another live session's claim is refused, naming the
 holder, its project and goal. The committer is the harness session the shell belongs to
 (`SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID`),
-never an id copied from text. With no session identity, unclaimed paths pass and a
+never an id copied from text. A thread a Codex agent spawned commits with the session it
+works in, which its rollout's first line names: a claim held by that session or by any
+of its threads is the committer's own (R5, R11). With no session identity, unclaimed paths pass and a
 claimed path is refused with how to identify. No board on the machine: the commit passes
 with a note. A board entry that can't be read: the commit blocks
 (`tests/test_commit_check.py`).

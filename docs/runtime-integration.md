@@ -89,7 +89,7 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 
 | Field | Events | Used for |
 |---|---|---|
-| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `MUSE_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). |
+| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `MUSE_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
 | `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
@@ -1198,6 +1198,14 @@ as one; Codex's records show hooks refusing such nested calls inside the scripts
   `task_started` event's `turn_attribution.turn_trigger`), which Codex writes before the prompt hook runs. A block that
   opens a turn of its own (a command line's `exec`, an automation's heartbeat, an app's tool) counts for nothing, and a
   made-up answer fed to the prompt hook is refused at the spend, where the record shows none.
+- **A thread a Codex agent spawns owns its claims with its session** (R5 and R11, 2026-11-25 and 29). Codex gives
+  each thread a rollout whose first line names the thread (`id`) and its session (`session_id`, the id of the thread
+  that began it), hands its hooks the session's id, and gives the thread's shell its own (`CODEX_THREAD_ID`). So a
+  child's `synthesis claim` was filed under its thread's id, and the write check and the commit hook took its own
+  claimed file for a peer's. A thread's seat now records its session (`root`), read from its rollout by
+  `paths.codex_root`, and every check of who owns a path (`board.holders`: the write guard, the commit check, claims,
+  worktrees and the project index) counts a session's seats as one owner. The hook trusts only the session id Codex
+  names: a seat's record can let its session into the seat's own claims, never itself into another's.
 - **The doctor proves that Codex still runs hooks on nested calls.** Its `codex nested hooks`
   line reads Codex's newest rollouts for a hook's refusal in a script's result, which only
   a hook run on a nested call makes, and names the Codex version and the date it proves:
