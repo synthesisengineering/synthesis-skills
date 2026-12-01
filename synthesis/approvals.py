@@ -8,7 +8,7 @@ OS user and can write that grant itself, or feed the hook a made-up prompt (M5,
 2026-10-05), so a grant alone never lets a call through: the harness's own record of the
 session must also hold that prompt, typed by the principal after the request was filed.
 Tool output, hook text, compaction summaries and other sessions' messages never count; in a Codex question card's
-reply only the principal's typed answer does (CARD).
+reply only the principal's typed answer does (CARD), and in Codex a typed code only in a turn he began (TYPED_TURNS).
 A verified grant lets exactly one matching call through and expires.
 
 Every record here is sealed (the guard's sandbox, the principal's rulings of 2026-11-15): only the hook writes the
@@ -277,8 +277,21 @@ def _doubted(text: str, span: tuple, seen: dict) -> bool:
 # command line's prompt and an app's tool each open a turn of their own, which counts for nothing.
 CARD = "send_user_message_question_reply"
 CARD_TURN = "send_user_message_async_question"  # what Codex records as beginning a turn that a card's answer began
-CARD_REACH = 64 << 20  # how far back the record is read for the asking call; an answer to one asked before counts for nothing
+CARD_REACH = 64 << 20  # how far back the record is read for an asking call or a turn's start: one before counts for nothing
 CARDS: dict = {}  # the last answer read, by prompt and record as it stood: the hook asks for it twice
+# A39 (2026-12-01): in Codex a typed code counts only in a turn the principal began. Codex begins turns for more than his
+# typing (`codex queue` from any shell, `codex exec`, an automation's heartbeat, an app's tool, a plugin's suggestion, its
+# reviewer, another agent), and records what began each before the prompt hook runs: the `task_started` event's
+# `turn_attribution` names the trigger, and the parent turn and agent of one an agent began. Read on the principal's Mac,
+# these three alone are his typing; `queue` is his queued follow-up and `codex queue` alike, and a client id proves
+# nothing. Any other trigger, one synthesis does not know, and a start that names none (Codex before 0.158) grant nothing.
+TYPED_TURNS = ("composer", "remote_ios", CARD_TURN)  # typed in the Codex app or its iPhone app, or a card's answer
+AGENT = "agent"  # what `began` says of a turn another agent began, under whatever trigger its root turn carries
+BEGUN_BY = {"queue": "a queued message, which `codex queue` run from any shell makes too", "exec": "`codex exec`, a command line "
+            "any script can run", "automation_heartbeat_scheduled": "an automation's heartbeat", "app_tool_send_message":
+            "an app's tool", "plugin_suggestion_connected": "a plugin's suggestion", "guardian_review": "Codex's reviewer",
+            AGENT: "another agent"}
+BEGUN: dict = {}  # the last turn's start read, by record as it stood: each hook asks for it more than once
 
 
 def card_answers(prompt: str) -> list:
@@ -349,23 +362,63 @@ def card_codes(prompt: str, transcript_path: str, turn: str) -> list[str]:
     return CARDS[key]
 
 
+def began(transcript_path: str, turn: str) -> str:
+    """What began `turn`, as its start in the record says (A39): the trigger Codex names; AGENT for one another agent
+    began (its start names an agent, or a parent turn under the principal's trigger); "" where the record, read back
+    CARD_REACH from its end, shows no start of the turn that names a trigger."""
+    try:
+        state = os.stat(transcript_path) if turn and transcript_path else None
+    except OSError:
+        state = None
+    key = (transcript_path, turn, state.st_size, state.st_mtime_ns) if state else None
+    if key and key not in BEGUN:
+        found = ""
+        try:
+            for line in _lines_back(transcript_path, stop=max(0, state.st_size - CARD_REACH)):
+                body = json.loads(line).get("payload") or {} if turn in line and "task_started" in line else {}
+                if body.get("type") == "task_started" and body.get("turn_id") == turn:
+                    said = body.get("turn_attribution") if isinstance(body.get("turn_attribution"), dict) else {}
+                    found = str(said.get("turn_trigger") or "")
+                    found = AGENT if found and (said.get("initiating_agent_path") or said.get("parent_turn_id") and found in TYPED_TURNS) else found
+                    break
+        except (OSError, ValueError, TypeError, AttributeError):
+            found = ""
+        BEGUN.clear()
+        BEGUN[key] = found
+    return BEGUN[key] if key else ""
+
+
+def begun_by(trigger: str) -> str:
+    """What began a turn, in words, for the note on a code typed in a turn the principal did not begin (A39)."""
+    return (BEGUN_BY.get(trigger) or f"`{trigger}`, which synthesis does not know as the principal's typing" if trigger
+            else "nothing the record shows: it holds no start of the turn that names its trigger")
+
+
+def counted(prompt: str, transcript_path: str, turn: str, codex: bool) -> list[str]:
+    """The codes a prompt grants: typed as a plain approval (`typed_codes`), in Codex only in a turn the principal began
+    (`began`, A39), and typed into a question card's answer by that answer's own rule (`card_codes`, R12)."""
+    typed = typed_codes(prompt)
+    typed = typed if not (codex and typed) or began(transcript_path, turn) in TYPED_TURNS else []
+    return list(dict.fromkeys(typed + card_codes(prompt, transcript_path, turn)))
+
+
 def mentioned(prompt: str) -> list[str]:
     """Every word shaped like a code anywhere in the message, tags and wrapped blocks included: it grants nothing,
     and it lets the hook name a pending code that was in the message and did not take."""
     return list(dict.fromkeys(code.lower() for code in re.findall(rf"\b{ONE}", prompt or "", re.IGNORECASE)))
 
 
-def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "") -> list[str]:
+def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "", codex: bool = False) -> list[str]:
     """Grant every pending request whose code the prompt carries, each with where the session's record ended when the
-    principal typed, so that finding his prompt reads only from there, and the session it was typed in; a card's answer
-    by the turn the harness says it came in (`turn`, R12). A request of a kind in EFFECTS waits in effects/ for the hook
-    to apply it. Returns the summaries granted, a shell's named as one."""
+    principal typed, so that finding his prompt reads only from there, and the session it was typed in; a card's answer,
+    and in Codex a typed code, by the turn the harness says it came in (`turn`, R12 and A39: `counted`). A request of a
+    kind in EFFECTS waits in effects/ for the hook to apply it. Returns the summaries granted, a shell's named as one."""
     said, me = [], session_id or paths.session_id()
     try:
         ended = {"record_at": os.path.getsize(transcript_path)} if transcript_path and os.path.isfile(transcript_path) else {}
     except OSError:
         ended = {}
-    for code in dict.fromkeys(typed_codes(prompt) + card_codes(prompt, transcript_path, turn)):
+    for code in counted(prompt, transcript_path, turn, codex):
         pending_file = _request_file(code)
         data, shell = paths.read_json(pending_file), pending_file.parent == paths.requests()
         for entry in _entries(data) if data.get("digest") else []:  # every request the code carries (A5)
@@ -543,9 +596,10 @@ def typed(transcript_path: str, code: str, since: float, session_id: str = "", s
     return showing(transcript_path, code, since, session_id, start) is not None
 
 
-def showing(transcript_path: str, code: str, since: float, session_id: str = "", start=None) -> tuple | None:
+def showing(transcript_path: str, code: str, since: float, session_id: str = "", start=None, why: list | None = None) -> tuple | None:
     """(when, the SHA-256 of its line) of the prompt in the harness's record that shows the principal typing approve
-    <code> after `since`; None for none. The record is read from its end:
+    <code> after `since`, in Codex in a turn he began (A39: what began each other turn it shows the code typed in goes
+    into `why`); None for none. The record is read from its end:
     back to MARGIN before `start`, where the record ended when the prompt hook granted, and the whole line there (a
     forged position can only hide a prompt, never add one), and with no position, only as far as the approval window, a run of lines all older than it
     ending the search (2026-11-15: a Codex record of 1.9 GB took 4.6 s to read from its start, past the hook's 4 s; then
@@ -562,10 +616,14 @@ def showing(transcript_path: str, code: str, since: float, session_id: str = "",
                 when, texts = _prompt(record, session_id)
                 body = record.get("payload") if isinstance(record.get("payload"), dict) else {}
                 turn = str(body.get("turn_id") or "") if isinstance(body.get("item"), dict) else ""  # the turn it came in (R12)
+                codex = record.get("type") == "event_msg"  # a Codex message, which counts by its turn (A39)
             except (ValueError, TypeError, AttributeError):
-                when, texts, turn = 0.0, [], ""
-            if when > since and any(code in typed_codes(text) or code in card_codes(text, transcript_path, turn) for text in texts):
-                return when, hashlib.sha256(line.encode("utf-8", "replace")).hexdigest()
+                when, texts, turn, codex = 0.0, [], "", False
+            for text in texts if when > since else []:
+                if code in counted(text, transcript_path, turn, codex):
+                    return when, hashlib.sha256(line.encode("utf-8", "replace")).hexdigest()
+                if why is not None and codex and code in typed_codes(text):
+                    why.append(began(transcript_path, turn))
         stamps = [] if bounded else _stamps(line)
         if stamps:
             old = old + 1 if max(stamps) < since - SLACK_SECONDS else 0
@@ -763,12 +821,14 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
 def _backing(data: dict, session: dict | None) -> tuple:
     """(where the session's own record shows the principal typing this grant's code since it was asked for, or None;
     the record; why it does not, or '')."""
-    record, since = transcript(session), max(float(data.get("asked", 0)), time.time() - TTL_SECONDS)
+    record, since, turns = transcript(session), max(float(data.get("asked", 0)), time.time() - TTL_SECONDS), []
     try:
-        shown = showing(record, str(data.get("code", "")), since, paths.session_id(session), data.get("record_at")) if record else None
+        shown = showing(record, str(data.get("code", "")), since, paths.session_id(session), data.get("record_at"), turns) if record else None
     except OSError as exc:
         return None, record, f"the session's transcript could not be read ({exc})"
-    return shown, record, "" if shown else (f"{record} shows no prompt from the principal with its code since it was asked for"
+    return shown, record, "" if shown else (f"{record} shows its code typed only in a turn begun by {begun_by(turns[0])}, and in "
+                                            "Codex a typed approval counts only in a turn the principal began (A39)" if turns
+                                            else f"{record} shows no prompt from the principal with its code since it was asked for"
                                             if record else "the harness gave no transcript for this session, and only that "
                                             "record can show who typed it")
 

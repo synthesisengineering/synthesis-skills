@@ -3284,8 +3284,18 @@ ROOT = Path(__file__).resolve().parents[1]
 # synthesis/review.py 1 (_repository: a branch whose commits are on its upstream as copies is landed with `synthesis
 # worktree land`, its step over 2 lines in place of 1); skills/synthesis-daily-rituals/scripts/repo_state.py 3 (check:
 # counted by content in its lines, the copies counted 1; the module docstring's BEHIND 2).
-CORE_BUDGET = 27469
-PLUGIN_BUDGET = 55946
+# Then the core 66 more and the plugin 66, for A39 (2026-12-01: in Codex a code typed as a plain approval counted in any
+# turn, so a turn that `codex queue` run from a shell, `codex exec`, an automation's heartbeat or an app's tool began
+# could carry one): in Codex a typed code counts only in a turn the principal began, judged alike at both hooks.
+# synthesis/approvals.py 60: the rule's comment 6; TYPED_TURNS, AGENT, BEGUN_BY over 4 and BEGUN 7; began 26 (its line,
+# docstring 3, the record's state read in a try 4, its key 1, the read back to the turn's start 10, a read that fails 2,
+# the start kept 3) with its 2 blank lines; begun_by 6 and counted 8, each with its 2 blank lines; showing 5 (its
+# docstring 1; a Codex message told 1; each text counted, and what began the turn of a code typed in another turn kept for
+# the reason, 3 more); _backing 2 (the reason that names that turn). synthesis/hook.py 6: the harness read once and Codex
+# told by it or by a turn its payload names 1; the codes typed in a turn the principal did not begin 1; the note that says
+# so 4; grant_from_prompt and the hook's own count ask `counted`, in their lines.
+CORE_BUDGET = 27535
+PLUGIN_BUDGET = 56012
 
 
 def _lines(files):

@@ -62,12 +62,17 @@ def codex_user(text, when):
         "type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": text}]}}}
 
 
-def codex_turn(text, when, trigger="composer", turn="01a00000-0000-7000-8000-00000000a39a"):
-    """A message in a Codex turn, after the start Codex records for the turn, which names what began it (A39)."""
-    begun = {"timestamp": _iso(when), "type": "event_msg", "payload": {"type": "task_started", "turn_id": turn, "turn_attribution": {
-        "turn_id": turn, "turn_trigger": trigger, "parent_turn_id": None, "initiating_agent_path": None, "root_turn_id": turn}}}
+CODEX_TURN = "01a00000-0000-7000-8000-00000000a39a"
+
+
+def codex_turn(text, when, trigger="composer", blocks=None):
+    """A message in a Codex turn, after the start Codex 0.171 records for the turn, which names what began it (A39)."""
+    begun = {"timestamp": _iso(when), "type": "event_msg", "payload": {"type": "task_started", "turn_id": CODEX_TURN,
+             "turn_attribution": {"turn_id": CODEX_TURN, "turn_trigger": trigger, "parent_turn_id": None,
+                                  "initiating_agent_path": None, "root_turn_id": CODEX_TURN}}}
     said = codex_user(text, when)
-    said["payload"]["turn_id"] = turn
+    said["payload"]["turn_id"] = CODEX_TURN
+    said["payload"]["item"]["content"] = blocks or said["payload"]["item"]["content"]
     return [begun, said]
 
 
@@ -729,8 +734,7 @@ def test_a_long_prompt_full_of_tags_is_read_within_the_hooks_time(prompt, pace):
 @pytest.mark.parametrize("record", [
     lambda a, b, w: claude([{"type": "text", "text": f"approve {a}"}, {"type": "text", "text": f"{b} is waiting too"}], w,
                            promptSource="sdk"),
-    lambda a, b, w: {"timestamp": _iso(w), "type": "event_msg", "payload": {"type": "item_completed", "item": {
-        "type": "UserMessage", "content": [{"type": "text", "text": f"approve {a}"}, {"type": "text", "text": b}]}}},
+    lambda a, b, w: codex_turn("", w, blocks=[{"type": "text", "text": f"approve {a}"}, {"type": "text", "text": b}]),
     lambda a, b, w: {"id": "e0", "recorded_at": int(w * 1e6), "record_type": "event",
                      "payload_type": "runtime.user_intent.accepted",
                      "payload": {"source_session_id": SID, "surface": "main", "semantic_kind": {"kind": "chat"},
@@ -739,8 +743,8 @@ def test_a_long_prompt_full_of_tags_is_read_within_the_hooks_time(prompt, pace):
 def test_a_list_does_not_run_on_into_the_next_block_of_a_record(tmp_path, record):
     """A prompt's record can hold several blocks, and only some are the principal's words. A code that opens the
     next block is not part of the list the block before it ends with."""
-    transcript = tmp_path / "transcript.jsonl"
-    transcript.write_text(json.dumps(record("3a1b2c", "4d5e6f", time.time())) + "\n", encoding="utf-8")
+    transcript, lines = tmp_path / "transcript.jsonl", record("3a1b2c", "4d5e6f", time.time())
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in (lines if isinstance(lines, list) else [lines])), encoding="utf-8")
     assert approvals.typed(str(transcript), "3a1b2c", 0, SID)
     assert not approvals.typed(str(transcript), "4d5e6f", 0, SID)
 

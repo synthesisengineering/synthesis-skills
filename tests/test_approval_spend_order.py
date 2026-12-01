@@ -106,13 +106,14 @@ def test_a_prompt_older_than_the_window_still_does_not_count_in_a_long_record(tm
     assert not approvals.typed(str(transcript), "1abc23", now - 900, SID)
 
 
-@pytest.mark.parametrize("name", ["codex user message", "codex user message, older format", "muse chat intent"])
+@pytest.mark.parametrize("name", ["codex user message in a turn the principal began", "muse chat intent"])
 def test_each_harness_s_prompt_is_found_at_the_end_of_a_long_record(tmp_path, name):
     now = time.time()
     transcript = tmp_path / "t.jsonl"
     old = [{"timestamp": _iso(now - 86400 + i), "type": "response_item", "payload": {
         "type": "function_call_output", "call_id": "c", "output": "y" * 900}} for i in range(5000)]
-    _write(transcript, old + [TYPED[name]("approve 1abc23", now)])
+    said = TYPED[name]("approve 1abc23", now)  # a Codex message with the start of its turn (A39)
+    _write(transcript, old + (said if isinstance(said, list) else [said]))
     assert approvals.typed(str(transcript), "1abc23", now - 60, SID)
 
 
