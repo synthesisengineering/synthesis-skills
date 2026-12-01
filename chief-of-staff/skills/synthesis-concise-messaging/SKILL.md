@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.0"
+  version: "2.1.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -25,10 +25,11 @@ Condense messages to 5 sentences or less using the High-Five Habit framework. Mo
 5. **Keep the writer's voice.** Apply voice preferences from `CLAUDE.md` or `AGENTS.md` when present, match the recipient's tone, and be direct without being rude.
 6. **Break the limit when it should break:** legal or compliance messages, emotional support, first impressions, complex technical material, and personal notes where brevity reads as cold.
 7. **Deliver ready-to-use text** with no placeholders.
+8. **Condense the wording, never the point.** Check the condensed message against the original ([synthesis-writing-craft](https://github.com/synthesisengineering/synthesis-skills/blob/v5.32.0/skills/synthesis-writing-craft/SKILL.md) rule 11): the ask, the named deliverable, the decision, its owner, the deadline and any qualification survive, or the writer chose to cut them. Five sentences that drop the deliverable cost the reader more than a sixth sentence would.
 
 ## Contents
 
-- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.0.0 text now lives (ruling D8).
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.0.0 text now lives (ruling D8), and what 2.1.0 added.
 - Core Principles: below. The five-sentence constraint and the reasons for it.
 - Message Structure Templates, Platform-Specific Guidelines: below. Read when drafting a business email, meeting request, project update or outreach, or for a specific channel.
 - Condensation Process, Exception Framework, Quality Checks: below. Read on every condensation, and before finalizing.
@@ -170,6 +171,7 @@ Condense messages to 5 sentences or less using the High-Five Habit framework. Mo
 - Would I understand the next steps if I received this?
 - Does this reflect a professional voice?
 - Is there any ambiguity that could cause confusion?
+- Does every consequential element of the original (the ask, deliverable, decision, owner, deadline, qualification) survive?
 
 ### Red Flags for Further Condensation
 

@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-reader-briefing", "synthesis-content-quality"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.0.0"
+  version: "3.1.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -32,14 +32,15 @@ A five-phase workflow for creating high-quality thought leadership articles: rea
 12. **State each article's reader value in one sentence.** "No slop markers" is negative evidence and does not establish value.
 13. **A new final title on an unpublished article reopens its slug and metadata** until every surface closes together; a clean build does not prove the routes are right.
 14. **Measure replacement titles on the same axes as the diagnosis**, so a cure cannot push a different formula over budget.
+15. **Check the first draft against the author's brief, dictation or notes before it becomes the baseline, and every later revision against the author's source** ([synthesis-writing-craft](../synthesis-writing-craft/SKILL.md) rule 11). A draft that has already lost the author's named thing passes every later edit that is faithful to it.
 
 ## Contents
 
-- [references/research-and-drafting.md](references/research-and-drafting.md): Phase 1 (research principles, confidence levels, deliverables, output format) and Phase 2 (writing principles, content architecture, voice, hyperlinks, alt text, ethical storytelling and anonymization, output deliverables, author bios, success criteria). Read it before researching or drafting.
+- [references/research-and-drafting.md](references/research-and-drafting.md): Phase 1 (research principles, confidence levels, deliverables, output format) and Phase 2 (writing principles, content architecture, voice, hyperlinks, alt text, ethical storytelling and anonymization, first-draft fidelity, output deliverables, author bios, success criteria). Read it before researching or drafting.
 - [references/draft-review.md](references/draft-review.md): Phase 3, the eleven critical-review lenses. Read it when reviewing a finished draft.
 - [references/package-review.md](references/package-review.md): Phase 4, sections 4.1 to 4.6 (title-only test, newcomer lens, truth contract, batch budget, reader-value row, slug closure). Read it for headline, metadata, batch or publication-readiness review.
 - [references/publication-review-fixtures.md](references/publication-review-fixtures.md): seventeen worked fixtures and the disposition a correct review must reach. Read it when testing a review process or changing these gates.
-- [references/coverage-map.md](references/coverage-map.md): where each part of the 2.3.0 text now lives.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 2.3.0 text now lives, and what 3.1.0 added.
 - Load-with contract, Phase 0: below.
 
 ## Load-with contract

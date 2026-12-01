@@ -5,7 +5,7 @@ license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: "2.0.0"
+  version: "2.1.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -18,7 +18,7 @@ Positive principles from the centuries-old writing-craft tradition, as an operat
 
 ## Binding rules
 
-For any agent working on someone's prose. Rules 1 to 7 and 9 are principles from references/principles.md, named as there; rule 8 condenses its section on voice across registers, and rule 10 the writing outcome review.
+For any agent working on someone's prose. Rules 1 to 7 and 9 are principles from references/principles.md, named as there; rule 8 condenses its section on voice across registers, rule 10 the writing outcome review, rule 11 the source check in references/revision-fidelity.md, and rule 12 points to synthesis-reader-briefing's first-use read.
 
 1. **Make every edit earn its place.** Name the problem a change solves; if it does not improve truth, clarity, structure, register or rhythm, keep the original.
 2. **Preserve the source's causal mechanism.** Keep who acted, what changed and why; a smoother generalization is less accurate even when it sounds polished.
@@ -30,14 +30,17 @@ For any agent working on someone's prose. Rules 1 to 7 and 9 are principles from
 8. **Write in the register of where the piece will appear** (article, social post, email, speech) and test it by reading aloud. Article voice in a social post reads as AI-generated even when a human wrote it.
 9. **Trust the reader.** Most writing problems improve when the writer trusts the reader more.
 10. **In autonomous review, reject only for a stated requirement violation or concrete reader harm,** with exact evidence, and label taste separately. A reviewer who polishes away sound prose has failed.
+11. **Check a revision against its source, not only against the version before it.** For any edit, condensation, adaptation or review of someone's prose, and for a first draft against the author's brief, dictation or notes before it becomes the baseline: compare with the original or last approved text, the cumulative changes and every later instruction; show where each consequential noun, claim, example, causal link, attribution, qualification and distinctive turn of voice survives, and restore what is missing from the source. A loss in one revision is invisible in the next one's diff. Never fill a gap by guessing: where the source leaves a fact open, keep it open.
+12. **Introduce what this reader has not seen, where it first matters.** Before handing over any draft for a reader (an article, an internal email, a Slack message, approved prose adapted for a new audience), read it as that recipient and give each unfamiliar person, event, acronym, framework or proposal the smallest introduction the next sentence needs: [synthesis-reader-briefing](../synthesis-reader-briefing/SKILL.md) rule 6. The writer has seen the notes; the reader has only the page.
 
 ## Contents
 
 - [references/principles.md](references/principles.md): the craft tradition and the full principles by craft level (sentences, paragraphs and pacing, voice and honesty, voice across registers, structure, process, revision), each with its reasoning and examples. Read it when drafting or revising, or when a binding rule needs its full reasoning.
+- [references/revision-fidelity.md](references/revision-fidelity.md): binding rule 11 in full: what the source is, what to keep, the survival map, restoring without guessing, first-draft fidelity, and five worked cases. Read it before revising, condensing, adapting or reviewing someone's prose, and before a first draft becomes the baseline.
 - [references/autopilot-writing-quality.md](references/autopilot-writing-quality.md): writing outcome review: how to judge, reject, calibrate and repair in an autonomous review. Read it before reviewing prose without the writer present.
 - [references/recommended-reading.md](references/recommended-reading.md): the ten recommended books and where to start with each. Read it when someone asks where to learn the craft.
 - [references/background.md](references/background.md): what this skill is, the recommended-reading list, related skills. Read it once, or when choosing between this skill and a sibling.
-- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.1 text now lives.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.1 text now lives, and what 2.1.0 added.
 - When to Use, What This Skill Is NOT, Quick-Reference Principles, Working with the Sibling Skills: below.
 
 ## When to Use This Skill

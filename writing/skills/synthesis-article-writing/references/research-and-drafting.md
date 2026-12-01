@@ -4,7 +4,7 @@ Phases 1 and 2 of the workflow. Phase 0, the reader briefing, comes first and li
 
 Contents:
 - Phase 1, Research & Validation: mission, critical research principles, research deliverables A to E, research output format
-- Phase 2, Writing the Article: mission, critical writing principles, content architecture, voice and tone, hyperlink strategy, images and alt text, ethical storytelling and anonymization, output deliverables, author bios, success criteria
+- Phase 2, Writing the Article: mission, critical writing principles, content architecture, voice and tone, hyperlink strategy, images and alt text, ethical storytelling and anonymization, first-draft fidelity, output deliverables, author bios, success criteria
 
 ## Phase 1: Research & Validation
 
@@ -226,6 +226,10 @@ If ANY test fails, the example cannot be used regardless of whether names are re
 - Attributing quotes to real individuals without verification
 - Inventing technical achievements
 - Creating scenarios inconsistent with the author's public record
+
+### First-Draft Fidelity
+
+Before the first draft becomes the baseline for any revision, check it against the author's brief, dictation or notes ([`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) binding rule 11 and its references/revision-fidelity.md). Find the author's own name for the piece or the project, the claim, the distinction they care about, and the evidence or experience that gives it weight. Restore what is missing now: a first draft that has lost the author's point passes every later edit that is faithful to it, and one example standing in for the whole argument reads as complete.
 
 ### Output Deliverables
 

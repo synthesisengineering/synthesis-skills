@@ -1,14 +1,26 @@
 # Coverage maps: content quality
 
-Read when checking where a rule of an earlier text lives now (ruling D8). Newest first: 5.0.0 to 5.1.0, the
+Read when checking where a rule of an earlier text lives now (ruling D8). Newest first: 5.1.0 to 5.2.0, an addition; 5.0.0 to 5.1.0, the
 rewrite to the repository's standard (`docs/skill-writing.md`), then the 4.2.0 to 5.0.0 map, kept word for word
 one heading level down.
 
 Contents:
+- 5.1.0 to 5.2.0: binding rule 12 and two reference additions
 - 5.0.0 to 5.1.0: SKILL.md; after the first gate; files unchanged
 - 4.2.0 to 5.0.0 (v5): SKILL.md sections, reference files, lines the coverage check reported, tests and the
   slop-detection manifest, the 4.2.0 frontmatter, the 4.2.0 lines with old link paths
 - The full description, word for word
+
+## 5.1.0 to 5.2.0: binding rule 12 (2026-12-01)
+
+Added, nothing removed or reworded. Binding rule 12 sends every rewrite to the source check of synthesis-writing-craft's
+binding rule 11, because the checks here read only the revised text. review-method.md gains a "Meaning lost between a
+source and its revision" entry under What This Framework Does NOT Catch On Its Own; checklists.md gains a paragraph
+after the five revision passes (specifics come from the source, and deletions keep the author's named thing, decision
+and example) and one stranger-read item for a reference the reader has not seen, pointing to
+synthesis-reader-briefing's binding rule 6. The 4.2.0 lines those files carry are unchanged and in their order.
+`version: 5.1.0` became `5.2.0`, a minor version: rules 1 to 11 keep their numbers and meaning, and no script
+interface changes.
 
 ## 5.0.0 to 5.1.0: the rewrite to the D8 standard
 
