@@ -1006,7 +1006,7 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     named = f"This message names a time ({', '.join(f'`{t}`' for t in times[:3])})"
     release = "show the principal the exact text and ask them to type {code} to send it as it is."
     unseen = ("a sub-agent's own record" if (session or {}).get("agent_id") else "this harness's record"
-              if paths.harness(session) == "muse" else "")  # a sub-agent's reads are kept apart from its session's
+              if paths.harness(session) in ("muse", "dsh") else "")  # a sub-agent's reads are kept apart from its session's
     if unseen:
         return (f"{named}, and the guard cannot see a calendar read in {unseen}, so reading one does not clear this. "
                 f"Read the calendar for the day it names and check each time against what is there; then say to the principal when "
@@ -4023,6 +4023,12 @@ def _changes(run: list[str]) -> bool:
 
 PATCH_PATHS = _Pattern(r"(?m)^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$")
 FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "write_file", "edit_file", "apply_patch"}
+DSH_FILE_TOOLS = {"write", "edit", "str_replace_editor"}  # DeepSeek Harness's (C9), whose adapter hands the hook every call
+
+
+def file_tool(tool: str) -> bool:
+    """A tool that writes files: one the hooks' matcher names (FILE_TOOLS), or one of dsh's, which no matcher filters."""
+    return tool in FILE_TOOLS or tool in DSH_FILE_TOOLS
 
 
 def _reaches(target: str, root: str, whole: bool = False, hidden: bool = False) -> bool:
@@ -4089,7 +4095,7 @@ SETTINGS_SAID = {  # what each kind is, what it holds or does, and what a change
                 "full access", "changes what every approval means"),
 }
 STARTUP_FILES = (".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bash_profile", ".bash_login", ".profile", ".bashrc")
-HARNESS = ("claude", "codex", "muse", "gh")
+HARNESS = ("claude", "codex", "muse", "gh", "dsh")
 KEPT = _Pattern(r"^.*?/(?:(?:Cellar|Caskroom)/[^/]+|node_modules/(?:@[^/]+/)?[^/]+)(?=/|$)")  # the folder its installer keeps a file in
 ZDOTDIR_SET = _Pattern(r"(?m)^[ \t]*(?:export[ \t]+)?ZDOTDIR=([\"']?)([^\"'\s;#]+)\1")
 SETTINGS_MAPS: dict = {}  # the environment it is read from: each path the settings hold covers, with its kind
@@ -4110,7 +4116,8 @@ def _env_key() -> tuple:
         ROOTS_MEMO.clear()
         OWN_MEMO.clear()
     return tuple(os.environ.get(k, "") for k in ("HOME", "PATH", "ZDOTDIR", "BASH_ENV", "ENV", "SYNTHESIS_HOME", "CLAUDE_CONFIG_DIR",
-                                                 "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "SYNTHESIS_CLAUDE_DESKTOP_DIR")) + _homes()
+                                                 "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "SYNTHESIS_CLAUDE_DESKTOP_DIR",
+                                                 "DSH_HOME")) + _homes()
 
 
 def _homes() -> tuple:
@@ -4196,7 +4203,8 @@ def _runs_at_start(name: str, where: str) -> bool:
     return bool(_kinds_at(_real(os.path.join(where, os.path.expanduser(name)))) & {"startup", "snapshots"})
 
 
-PACKAGES = {"gh": "gh", "codex": "codex", "claude-code": "claude", "claude": "claude", "@anthropic-ai/claude-code": "claude", "@openai/codex": "codex"}
+PACKAGES = {"gh": "gh", "codex": "codex", "claude-code": "claude", "claude": "claude", "@anthropic-ai/claude-code": "claude", "@openai/codex": "codex",
+            "@deepseek-ai/dsh": "dsh"}
 CHANGES = {"brew": frozenset("install reinstall upgrade uninstall remove rm link ln unlink switch".split()),
            "node": frozenset("install i add update up upgrade uninstall un remove rm r link ln".split())}
 
@@ -6139,6 +6147,7 @@ RELEASE_REPOSITORY = "synthesisengineering/synthesis-skills"
 RELEASE_KIT = ("skills/synthesis-skills-manager/scripts/", "skills/synthesis-onboarding/scripts/")  # its imports with it
 GITHUB_REMOTE = _Pattern(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 RELEASE_OPTIONS = {"--repo-root": r"/.+", "--tag": r"v\d+\.\d+\.\d+", "--clients": r"(?:claude|codex|muse)(?:,(?:claude|codex|muse))*",
+                   "--dsh": None,  # setup's dsh install from the release's clone, which waits for the principal's own code (C9)
                    "--session": r"[\w.:-]{1,128}", "--install-only": None, "--dry-run": None}
 RELEASE_CONFIG = _Pattern(  # a checkout's own config keys that run no program and send git nowhere
     r"core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)|user\.(?:name|email)"
@@ -9658,9 +9667,91 @@ def check_runtime(command: str, cwd: str, session: dict | None = None) -> str | 
             "again, with each folder it installs from left as it is now. The install itself spends the code.")
 
 
+# --- DeepSeek Harness's own tools (C9) ---------------------------------------------------------------------------
+# dsh's adapter hands the hook every call (.dsh-plugin/index.js). Its `terminal_send` types into a terminal its
+# `terminal_open` started, read as Codex's write_stdin is; its `run_code` is a program Node runs with Node's own APIs under
+# the session's sandbox, unlike Codex's isolate, so it is read as the shell line that runs it. Its plugin manager installs,
+# removes, or turns on or off a bundle or a plugin, synthesis's adapter among them, or grants a version exemption; past the
+# two Creator-mode Cordis tools that read, dsh-v0.2.2-rc.5 has none, so any other is one the guard does not know; and a
+# scheduled task is a prompt dsh delivers later as the person's, with no one asking. Each of those waits for the
+# principal's code of exactly that call. dsh's own command, run from a shell, starts a session where only the desktop and
+# web profiles carry the adapter, or changes dsh's plugins and profiles: it waits too, its version and help aside.
+DSH_CHANGES = {"plugin_manager": ("list_plugins", "list_bundles", "list_version_exemptions"), "schedule_create": (),
+               "schedule_edit": ("delete",)}  # each tool, with the actions of it that change nothing
+DSH_READS = ("cordis_inspect_list", "cordis_inspect_query", "schedule_list", "schedule_view")  # dsh's own, which only read
+DSH_PACKAGE = _Pattern(r"@deepseek-ai/dsh(?:@[^/\s]*)?")
+DSH_ASKS = frozenset({"-V", "--version", "-h", "--help"})  # what dsh answers with its version or its help, starting nothing
+
+
+def _dsh_call(tool: str, tool_input):
+    """dsh's `terminal_send` as the text write_stdin types (Enter after it unless `submit` is false) and its `run_code` as
+    `node -e` of its program, the escalation it asks for kept; any other call as it is."""
+    if tool == "terminal_send" and isinstance(tool_input, dict):
+        return "write_stdin", {"session_id": str(tool_input.get("sessionId") or ""),
+                               "chars": str(tool_input.get("text") or "") + "\n" * (tool_input.get("submit") is not False)}
+    if tool == "run_code" and isinstance(tool_input, dict):
+        line = shlex.join(["node", "--input-type=module", "-e", str(tool_input.get("code") or "")])
+        return "bash", {"command": line, **{key: tool_input[key] for key in ("sandbox_permissions",) if key in tool_input}}
+    return tool, tool_input
+
+
+def check_dsh_change(tool: str, tool_input, session: dict | None) -> str | None:
+    """A dsh tool that changes what runs in dsh, or will prompt it later, waits for the principal's code of that call."""
+    given = tool_input if isinstance(tool_input, dict) else {}
+    action = str(given.get("action") or "")
+    if tool in DSH_READS or (tool in DSH_CHANGES and action in DSH_CHANGES[tool]):
+        return None
+    said = {"plugin_manager": f"changes DeepSeek Harness's plugins (plugin_manager {action} {str(given.get('target') or '')[:120]}), "
+                              "where synthesis's adapter is one, so a change there can turn its guard off",
+            "schedule_create": "schedules a prompt DeepSeek Harness delivers later as the person's, with no one asking",
+            "schedule_edit": "changes a schedule's prompt or timing, which DeepSeek Harness delivers later as the person's"}.get(
+        tool, f"is a tool of DeepSeek Harness's Creator mode ({tool}) that the guard does not know to only read: it may define "
+              "or run plugin code in dsh's own process")
+    subject = {"tool": tool, "input": given}
+    if approvals.consume("dsh-change", subject, session):
+        return None
+    code = approvals.request("dsh-change", subject, f"DeepSeek Harness: {tool} {action}".strip()[:150])
+    return (f"This call {said}. Show the principal this exact call and ask them to type {approvals.how(code)}; then make the "
+            "identical call again.")
+
+
+def _dsh_args(words: list):
+    """The words a command hands dsh's own command, None where it runs none: `dsh` by any path (the desktop app's own CLI
+    among them) or run by node, @deepseek-ai/dsh as npx, pnpx or bunx runs it, and either as pnpm, npm or yarn runs it."""
+    if os.path.basename(words[0]) == "dsh" or DSH_PACKAGE.fullmatch(words[0]):
+        return words[1:]
+    if INTERPRETER.match(os.path.basename(words[0])) and words[1:2] and os.path.basename(words[1]) == "dsh":  # node <its CLI>
+        return words[2:]
+    rest = words[2:] if words[1:2] in (["dlx"], ["exec"], ["x"]) else words[1:]
+    if os.path.basename(words[0]) in ("pnpm", "npm", "yarn") and rest and (rest[0] == "dsh" or DSH_PACKAGE.fullmatch(rest[0])):
+        return [word for word in rest[1:] if word != "--"]
+    return None
+
+
+def check_dsh_command(command: str, cwd: str, session: dict | None = None) -> str | None:
+    """dsh's own command, by any of its names, waits for the principal's code of that line where it runs; asked only for
+    its version or its help, it needs none."""
+    for text in _resolved(command) if "dsh" in command else ():
+        for words, _ in _parse(text, cwd)[0]:
+            args = _dsh_args(words) if words else None
+            asks = args[1:] if args and args[0] == "plugin" else args
+            if args is None or (asks and all(word in DSH_ASKS for word in asks)):
+                continue
+            subject = {"command": command, "runs_in": os.path.realpath(cwd)}
+            if approvals.consume("dsh-command", subject, session):
+                return None
+            code = approvals.request("dsh-command", subject, f"DeepSeek Harness's own command: {command[:140]}")
+            return (f"This runs DeepSeek Harness's own command (`{shlex.join(words)[:200]}`), which starts a dsh session, where only "
+                    "the desktop and web profiles carry synthesis's adapter and synthesis claims no protection until its live run "
+                    "passes, or changes dsh's plugins and profiles, the adapter among them. Show the principal this exact command "
+                    f"and ask them to type {approvals.how(code)}; then run the identical command again from {cwd}. Its version "
+                    "and help need no code.")
+    return None
+
+
 # --- dispatch -----------------------------------------------------------------------------------
 
-SHELL_TOOLS ={"Bash", "bash", "exec_command", "exec", "shell", "shell_command", "local_shell", "run_shell_command"}  # "bash": Muse
+SHELL_TOOLS ={"Bash", "bash", "exec_command", "exec", "shell", "shell_command", "local_shell", "run_shell_command"}  # "bash": Muse, dsh
 
 
 def shell_tool(tool: str) -> bool:
@@ -11298,7 +11389,8 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
 # runs outside it (Claude Code's `dangerouslyDisableSandbox`, Codex's escalated run, the desktop app's terminal panel, which
 # no sandbox confines) can write them, so it waits for the principal's code of exactly that command, where it runs. The
 # release launcher's line leaves it with no code: releases install from the protected release tool (ruling 3).
-UNSANDBOXED = (("dangerouslyDisableSandbox", True), ("sandbox_permissions", "require_escalated"), ("with_escalated_permissions", True))
+UNSANDBOXED = (("dangerouslyDisableSandbox", True), ("sandbox_permissions", "require_escalated"), ("with_escalated_permissions", True),
+               ("sandbox_permissions", "danger-full-access"), ("sandbox_permissions", "workspace-write"))  # the last two dsh's
 
 
 def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | None = None) -> str | None:
@@ -11362,7 +11454,8 @@ def check_mcp_write(tool: str, tool_input, cwd: str, config: dict) -> str | None
 def guarded(tool: str, tool_input: dict | None = None) -> bool:
     """Calls whose guard must fail closed when the config can't be read (R3.5)."""
     return (shell_tool(tool) or tool in STDIN_TOOLS or tool.startswith(BROWSER) or bool(desktop_tool(tool)) or bool(driven_tool(tool))
-            or _sends(tool, tool_input or {}, {}) or routed(tool, tool_input or {}))
+            or _sends(tool, tool_input or {}, {}) or routed(tool, tool_input or {}) or tool in ("terminal_send", "run_code")
+            or tool in DSH_CHANGES or tool.startswith("cordis_"))  # DeepSeek Harness's (C9)
 
 
 @_entry
@@ -11379,6 +11472,11 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                  deep=[], unmatched="", homes=tuple(map(str, paths.claude_dirs(config))))  # and every script it runs
     if code_mode_script(tool, tool_input, session):
         return None  # it acts only through its nested calls, each judged here as a call of its own
+    tool, tool_input = _dsh_call(tool, tool_input)  # DeepSeek Harness's terminal input and Node program (C9)
+    if tool in DSH_CHANGES or tool in DSH_READS or tool.startswith("cordis_"):
+        return check_dsh_change(tool, tool_input, session)
+    if tool == "str_replace_editor" and isinstance(tool_input, dict) and tool_input.get("command") == "view":
+        return None  # it shows a file or a folder and writes nothing
     if isinstance(tool_input, str) and shell_tool(tool):  # an `exec` call that is no script: the string is its command
         tool_input = {"command": tool_input}
     if not cwd:
@@ -11399,6 +11497,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                              lambda: check_self_grant(command, cwd, config, session),  # recursive delete is named as one
                              lambda: check_pr_gate(command, config, cwd, session),
                              lambda: check_deploy(command, config, cwd, session), lambda: check_tunnel(command, config, cwd, session),
+                             lambda: check_dsh_command(command, cwd, session),  # DeepSeek Harness's own command (C9)
                              lambda: check_outgoing(command, config, cwd, session),
                              lambda: check_claimed(_shell_writes(command, cwd), cwd, session),
                              lambda: check_hook_writes(tool, tool_input, cwd, session),
@@ -11415,7 +11514,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
             for run in senders:
                 sends.sender_ticket(paths.session_id(session), run)
         return verdict
-    if tool in FILE_TOOLS:
+    if file_tool(tool):
         return _one_code((lambda: check_file_write(tool, tool_input, cwd, config, session),
                           lambda: check_claimed(_file_targets(tool, tool_input), cwd, session),
                           lambda: check_hook_writes(tool, tool_input, cwd, session), lambda: check_settings_write(tool, tool_input, cwd, session)))
