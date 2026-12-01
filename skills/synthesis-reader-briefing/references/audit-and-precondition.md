@@ -10,6 +10,8 @@ The briefing is the audit anchor for the rest of the writing process. Two checks
 
 **Stranger-read pass before commit.** Read the draft as if you have never used the tools, never read the source material, never been in the conversation. Every term that lights up associated context only because YOU have that context flags as a translation gap. The threshold calibrates by genre: for technical articles, every internal abstraction needs introduction; for personal narratives, the emotional arc must be followable, but unexplained texture is allowed.
 
+**The same read for email, Slack and adapted prose.** A draft with no briefing file still gets this read, as its actual recipient would read it: [first-use.md](first-use.md) (binding rule 6).
+
 **Why procedural, not vibes-based.** The writer is the insider. Every internal term, project version, code identifier, and family-vocabulary reference activates context in the writer's head and reads naturally in the draft. Re-reading the draft and trusting your judgment will not catch this. The audit has to compare each paragraph against the briefing, paragraph by paragraph, with the briefing as the external anchor.
 
 ---

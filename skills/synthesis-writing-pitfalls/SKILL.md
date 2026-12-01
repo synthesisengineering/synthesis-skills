@@ -5,7 +5,7 @@ license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: 2.0.0
+  version: 2.1.0
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -25,13 +25,14 @@ Universal bad-writing patterns that human authors and editors fall into, indepen
 5. **Keep the two root causes apart.** Human-source patterns are fixed here; AI-generation patterns go to `synthesis-content-quality`. Merging them obscures both fixes.
 6. **One high-confidence indicator means a craft failure** whoever wrote it; three or more medium ones warrant revision, five or more substantial revision.
 7. **Read the families, not just the hits**: a cluster names the underlying problem more clearly than any single indicator.
+8. **An edit that names its defect can still lose the point** (pattern 24). Compare a revision with the author's original or last approved text, not only the version before it, and restore what it dropped from the source: [synthesis-writing-craft](../synthesis-writing-craft/SKILL.md) rule 11.
 
 ## Contents
 
-- [references/catalog.md](references/catalog.md): the full text of patterns 1 to 23 with their fixes, and the quick-reference checklist (phrases to grep for, cringe patterns beyond phrases, structural checks). Read it when scanning or editing.
-- [references/detailed-pitfalls.md](references/detailed-pitfalls.md): examples, why each pattern fails, fixes and edge cases for all 23. Read it when a case is unclear or when teaching.
+- [references/catalog.md](references/catalog.md): the full text of patterns 1 to 24 with their fixes, and the quick-reference checklist (phrases to grep for, cringe patterns beyond phrases, structural checks). Read it when scanning or editing.
+- [references/detailed-pitfalls.md](references/detailed-pitfalls.md): examples, why each pattern fails, fixes and edge cases for all 24. Read it when a case is unclear or when teaching.
 - [references/background.md](references/background.md): why this is a separate skill, the core philosophy, how it differs from AI-pattern detection, related skills. Read it when choosing between this skill and its siblings.
-- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives, and what 2.1.0 added.
 - When to use, Pattern index, Detection process: below.
 
 ## When to Use This Skill
@@ -91,6 +92,10 @@ Stilted formality:
 22. **Register mismatch** [MED]
 23. **Unnecessary editorial intervention** [HIGH]
 
+Editing that loses the source:
+
+24. **Specificity lost in revision** [HIGH]
+
 ## Detection Process
 
 ### Step 1: Scan for High-Confidence Indicators
@@ -98,6 +103,8 @@ Stilted formality:
 Check for: pre-emptive originality defenses, third-person self-reference in personal writing, "Before I begin," "As we all know," reader-flattering or reader-condescending postures, buried ledes.
 
 If any are present, the prose almost certainly has a craft failure regardless of who wrote it.
+
+When the prose is a revision, also compare it with its source for pattern 24: a loss made in an earlier revision does not show in the latest one's diff.
 
 ### Step 2: Count Medium-Confidence Indicators
 

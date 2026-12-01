@@ -1,0 +1,53 @@
+# First use: introduce what this reader has not seen
+
+Binding rule 6 in full. The stranger-read pass in [audit-and-precondition.md](audit-and-precondition.md) applies this check to a public article; this file applies it to every draft written for a reader: articles, internal email, Slack messages and approved prose adapted for a new audience, with or without a briefing file. The cases at the end are invented illustrations.
+
+Contents:
+- Why the writer cannot see the gap
+- Read as the recipient
+- A term the reader already knows
+- When the sequence carries the argument
+- When only one idea matters
+- Adapting approved prose for a new audience
+- Close on the real next step, and ask only a real question
+- Worked cases: an archive's three checks, a term readers already know, a targeted question, a privately shared outline
+
+## Why the writer cannot see the gap
+
+Access to a source gives the writer knowledge the reader was never given. A colleague may know every product mentioned and still have no way to know a numbered outline someone sent the writer privately, a meeting they missed, or a decision recorded in a thread they never joined. A precise reference can still be unintelligible: the exact name of a step means nothing to a reader who never saw the list. Rereading the draft does not show the writer this, because the writer's own notes fill every gap.
+
+## Read as the recipient
+
+Read the draft with the source notes, the conversation and earlier installments closed, as the person who will receive it. At the first reference to a person, event, framework, acronym or proposal, ask what this reader can reasonably recognize and what they need to understand the next sentence. Introduce the unfamiliar thing there, where it first matters, with the smallest explanation that does the work: a role for a person, what happened and when for an event, the words behind an acronym, what a framework or proposal does. A link is useful for depth once the necessary context is on the page; it does not replace that context.
+
+## A term the reader already knows
+
+Leave it alone. The test is what this reader has seen, not what a stranger would need. Glossing a term the audience uses every day pads the message and talks down to its readers ([`synthesis-writing-pitfalls`](../../synthesis-writing-pitfalls/SKILL.md) pattern 15). The same term may need an introduction for one audience and none for another.
+
+## When the sequence carries the argument
+
+If the argument depends on a sequence (a process, a set of checks, a numbered plan), recover its stages from the source. Give them in order, and say who does what, what each stage produces and where a decision changes hands. Where the source does not establish a stage, say that it is unknown; never fill it in.
+
+## When only one idea matters
+
+Explain that idea directly and drop the unexplained reference to the larger framework. A reader asked to keep "step three of the framework" in mind is holding a structure they never saw; the one idea, stated plainly, is what they can use.
+
+## Adapting approved prose for a new audience
+
+Start from the version whose substance the author approved. Keep its central purpose, scope, cases, qualifications, and the distinctions between proposed, agreed and completed work. Change what the new reader needs to know and what they can use: a specialist audience may need more detail about the work or the decisions it owns. An example can illustrate the main purpose without displacing it. Name everyone's relationship to the work accurately: if the author leads several disciplines, wording that identifies the author with just one can place the others outside the group. Then check the adaptation against the approved version, as [`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) binding rule 11 says.
+
+## Close on the real next step, and ask only a real question
+
+End an update with the actual next step, its owner, or the decision it waits on. Ask readers a question only when the writer needs a specific answer and these readers can give it. A generic invitation to comment turns a straightforward update into a request nobody was meant to answer.
+
+## Worked cases
+
+Invented for illustration.
+
+**1. The archive's three checks.** A public article says: "Only after the archive's three checks could the photograph go on the wall." A first-time visitor cannot tell what held up the exhibition. If the records establish the checks, write: "Before displaying the photograph, the volunteer identified the donor, checked the date against the accession log and confirmed the family had granted display permission." The wait and its reason are now intelligible. If the records establish only two of the checks, name those two and say the third is not recorded; never supply it.
+
+**2. A term readers already know.** An update to the engineering team says the change "ships behind a feature flag on Tuesday". Every reader uses the term daily, so it stays as written; a gloss would talk down to them. The same news for the library's volunteer board becomes "the new screen is built and stays switched off until Tuesday", because that audience never needed the term.
+
+**3. A targeted question with a real decision.** An update ends: "Thoughts? Would love everyone's input!" Nothing is pending, so the line invites replies nobody needs. Where a decision really is open, ask for it: "Before Thursday's vote I need one answer from the branch managers: can each branch staff Saturdays from 10 to 2 on the current schedule? If any can't, I'll propose two branches instead of three." The question has a specific answer, the people asked can give it, and the writer says what they will do with it.
+
+**4. A privately shared outline.** A team update says: "We'll follow Maya's five steps for the migration." Maya sent the outline to the writer alone; nobody else on the team has seen it. If the plan depends on the order, give the stages from the outline: who does what, what each produces, and where the decision passes from one person to the next. If only the third step matters to this team ("edits pause for an hour while the data copies"), say that directly and drop the reference to five steps.

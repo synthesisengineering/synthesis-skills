@@ -28,6 +28,17 @@ Every part of the 1.1.0 SKILL.md and where it lives now. Nothing was removed.
 
 > Refresh and revitalize older articles with improved clarity, presentation, and completeness while preserving the author's voice, argument, and period-appropriate context. Standard editorial practice for keeping a published archive polished and accessible. Use when asked to: refresh article, revitalize article, update older article, polish published post, enhance older content.
 
+## 2.1.0: binding rule 9 (2026-12-01)
+
+Added, nothing removed: binding rule 9 (check the refreshed post against the complete original, by
+synthesis-writing-craft's binding rule 11; added specifics come from period sources, never from a guess) and Phase 3
+step 6, which runs that check and hands back where each substantive element of the original survives. One Contents
+line now names 2.1.0; its 2.0.0 text, word for word:
+
+```markdown
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives.
+```
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

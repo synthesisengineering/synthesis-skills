@@ -72,6 +72,27 @@ For positive principles (what to DO instead of what to avoid), use [`synthesis-w
 - [`synthesis-article-refresh`](../synthesis-article-refresh/SKILL.md) — Refresh and revitalize older articles
 ```
 
+## 2.1.0: pattern 24 and binding rule 8 (2026-12-01)
+
+Added, nothing removed: pattern 24, specificity lost in revision [HIGH], in a new family, editing that loses the source.
+Its text is in references/catalog.md (with one structural check), its detail in references/detailed-pitfalls.md, and
+its number, name and tier in SKILL.md's Pattern index. Binding rule 8 says an edit that names its defect can still
+lose the point and sends the check to synthesis-writing-craft's binding rule 11. Detection step 1 gains a sentence on
+comparing a revision with its source. Every 1.1.0 line those files carry is unchanged and in its order.
+
+Five lines changed only so their counts stay true (23 patterns became 24) or to name 2.1.0; their 2.0.0 text, word
+for word:
+
+```markdown
+- [references/catalog.md](references/catalog.md): the full text of patterns 1 to 23 with their fixes, and the quick-reference checklist (phrases to grep for, cringe patterns beyond phrases, structural checks). Read it when scanning or editing.
+- [references/detailed-pitfalls.md](references/detailed-pitfalls.md): examples, why each pattern fails, fixes and edge cases for all 23. Read it when a case is unclear or when teaching.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives.
+The full text of the 23 patterns, then the quick-reference checklist used when scanning.
+- The Pattern Catalog: cringe family (1 to 6), throat-clearing (7 to 10), caveat overload (11 to 13), reader-relationship missteps (14 to 16), sentence-level weakness (17 to 20), cliché reliance (21), stilted formality (22 and 23)
+```
+
+The first three are SKILL.md's Contents lines; the last two open references/catalog.md.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

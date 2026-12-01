@@ -1,9 +1,9 @@
 # Writing pitfalls: the pattern catalog
 
-The full text of the 23 patterns, then the quick-reference checklist used when scanning.
+The full text of the 24 patterns, then the quick-reference checklist used when scanning.
 
 Contents:
-- The Pattern Catalog: cringe family (1 to 6), throat-clearing (7 to 10), caveat overload (11 to 13), reader-relationship missteps (14 to 16), sentence-level weakness (17 to 20), cliché reliance (21), stilted formality (22 and 23)
+- The Pattern Catalog: cringe family (1 to 6), throat-clearing (7 to 10), caveat overload (11 to 13), reader-relationship missteps (14 to 16), sentence-level weakness (17 to 20), cliché reliance (21), stilted formality (22 and 23), editing that loses the source (24)
 - Quick-Reference Checklist: high-risk phrases to grep for, cringe patterns beyond phrases, structural checks
 
 ## The Pattern Catalog
@@ -76,6 +76,10 @@ The current canonical social-register locators are A3-SR-001 through A3-SR-005. 
 
 23. **Unnecessary editorial intervention** [HIGH] — Editing that makes accurate, purposeful prose longer, more generic, more symmetrical, or less recognizably the writer's own without correcting a concrete problem. Fix: require every edit to name the defect it repairs. Preserve a strong sentence when the proposed change has no demonstrable gain.
 
+### Editing that loses the source
+
+24. **Specificity lost in revision** [HIGH] — A revision that removes filler and also drops the author's named thing, actor, decision, example, cause or qualification. The result reads fluently and still mentions the topic, so someone could do everything it promises and deliver a fraction of what the author meant; the loss often arrives in an earlier revision and survives every later one. Fix: compare the revision with the author's original or last approved text and every later instruction, point to where each consequential element survives, and restore the missing ones from the source. Never replace a lost specific with a plausible invented one ([`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) binding rule 11).
+
 For deeper examples and fix guidance on each pattern, see [`references/detailed-pitfalls.md`](detailed-pitfalls.md).
 
 ## Quick-Reference Checklist
@@ -109,3 +113,4 @@ For deeper examples and fix guidance on each pattern, see [`references/detailed-
 - [ ] Reader is treated as an adult (neither flattered nor talked down to)
 - [ ] Register matches the venue
 - [ ] No clichés substituting for original phrasing
+- [ ] A revision keeps its source's named things, actors, decisions, examples and qualifications (pattern 24)

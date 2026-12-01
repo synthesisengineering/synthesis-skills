@@ -71,6 +71,22 @@ For pattern-detection of register failures, see [`synthesis-writing-pitfalls`](.
 This skill draws on the writing-craft tradition. For the working bibliography and recommended reading, see [`references/recommended-reading.md`](references/recommended-reading.md). The skill is intended for AI agents assisting writers; humans should read the original works.
 ```
 
+## 2.1.0: binding rules 11 and 12 (2026-12-01)
+
+Added, nothing removed: binding rule 11 (check a revision against its source, the original or last approved text, the
+cumulative changes and later instructions, with a first draft checked against the author's brief before it becomes the
+baseline) and its method and five worked cases in the new references/revision-fidelity.md; and binding rule 12
+(introduce what this reader has not seen, where it first matters), which points to synthesis-reader-briefing's binding
+rule 6 for the method. Contents lists the new file. No script prints the skill's version and the skill keeps no
+release notes, so this section is the record of the change.
+
+Two lines changed so they stay true; their 2.0.0 text, word for word:
+
+```markdown
+For any agent working on someone's prose. Rules 1 to 7 and 9 are principles from references/principles.md, named as there; rule 8 condenses its section on voice across registers, and rule 10 the writing outcome review.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.1 text now lives.
+```
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

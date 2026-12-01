@@ -12,6 +12,7 @@ Contents:
 - Sentence-level weakness: 17 to 20
 - Cliché reliance and dead metaphors: 21
 - Stilted formality: 22 and 23
+- Editing that loses the source: 24
 
 ## Cringe Family
 
@@ -366,3 +367,22 @@ Contents:
 - Keep the original when the revision offers no demonstrable gain.
 
 **Edge case:** A copy desk may impose a documented house style. Apply the required style change narrowly and preserve everything the rule does not require changing.
+
+## Editing that loses the source
+
+### 24. Specificity lost in revision
+
+**What it is:** A revision, often a condensation, that cuts filler and takes the author's specifics with it: the term they named for the whole undertaking, who decides, what was compared, the example that carries the evidence, the condition a choice turned on. The revised text still mentions the topic and reads more smoothly than the original.
+
+**Why it fails:** The reader can no longer tell what the author meant. Someone could follow the revised sentence to the letter and deliver a fraction of the work, or make the opposite of the choice the author made. The loss is hard to see because each revision is usually compared only with the one before it: a specific lost early is already missing from every later baseline, and a first draft that dropped the author's point passes every faithful edit after it.
+
+**Fix:**
+
+- Compare the revision with the author's original or last approved text, the cumulative changes and every later instruction, not only with the previous version.
+- For each substantive deletion or replacement, point to the words in the revision that still do its job, and restore from the source whatever has no such words.
+- Check a first draft against the author's brief or dictation before it becomes the baseline.
+- When the source leaves a fact open, keep it open. A plausible invented number, name or date hides the loss and adds a claim the author never made.
+
+The method and five worked cases: [`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) binding rule 11 and its references/revision-fidelity.md.
+
+**Edge case:** A cut the author asked for, or made themselves, is part of the source; putting it back is not a repair. A deliberate disclosure choice, such as a name the author left out, stays out.

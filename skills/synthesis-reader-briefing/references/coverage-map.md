@@ -26,6 +26,15 @@ Every part of the 1.1.0 SKILL.md and where it lives now. Nothing was removed.
 
 One output path that named the author's own private repository became the placeholder `<your knowledge repo>/projects/<project>/drafts/`: the public plugin must not carry personal paths.
 
+## 2.1.0: binding rule 6 (2026-12-01)
+
+Added, nothing removed or reworded: binding rule 6 (introduce what this reader has not seen, where it first matters,
+in any draft for a reader: a public article, an internal email or Slack message, or approved prose adapted for a new
+audience) and its method and four worked cases in the new references/first-use.md; a Contents line for that file; a
+sentence after "When NOT to apply" saying rule 6 still applies there without a briefing file; and a paragraph in
+references/audit-and-precondition.md pointing the stranger read at messages and adapted prose. The skill keeps no
+release notes, so this section is the record of the change.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.
