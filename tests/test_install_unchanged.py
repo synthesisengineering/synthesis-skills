@@ -10,8 +10,10 @@ copy's, none missing, extra or different; and every launcher, day-end copy and r
 what it would write. Anything else asks, as before.
 """
 
+import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -197,14 +199,162 @@ def _board_left_behind(world):
     (world["v5"] / "state" / "messages").mkdir(parents=True)
 
 
-@pytest.mark.parametrize("change", [_changed_file, _extra_file, _missing_file, _another_hash_recorded, _current_elsewhere,
-                                    _launcher_changed, _git_hook_missing, _day_end_changed, _config_missing,
-                                    _board_left_behind], ids=lambda change: change.__name__.strip("_").replace("_", " "))
+def _finder_file(world):
+    """The metadata Finder leaves in a folder it shows: no file of the release."""
+    (world["release"] / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+
+
+def _folder_linked_in_release(world):
+    """A link to a folder elsewhere, inside the release's package: none of its files, and anything may be put behind it."""
+    elsewhere = world["tmp"] / "elsewhere-package"
+    elsewhere.mkdir()
+    (elsewhere / "guards.py").write_text(STUB)
+    (world["release"] / "synthesis" / "linked").symlink_to(elsewhere, target_is_directory=True)
+
+
+def _release_replaced_by_link(world):
+    """The release's folder moved elsewhere, a link left in its name: what it holds is no longer the sealed folder's."""
+    moved = world["tmp"] / "moved-release"
+    os.replace(world["release"], moved)
+    world["release"].symlink_to(moved, target_is_directory=True)
+
+
+def _unreadable_file(world):
+    if os.geteuid() == 0:
+        pytest.skip("root reads a file whatever its mode")
+    (world["release"] / "synthesis" / "paths.py").chmod(0)
+
+
+def _launcher_not_executable(world):
+    """The hook launcher, its text as install writes it, its exec bit gone: every tool call it guards is held."""
+    hook = world["v5"] / "bin" / "synthesis-hook"
+    hook.chmod(0o644)
+    return hook
+
+
+def _launcher_linked(world):
+    """A launcher replaced by a link to a file of the same text elsewhere, which whoever may write there can change."""
+    launcher, elsewhere = world["v5"] / "bin" / "synthesis", world["tmp"] / "elsewhere-launcher"
+    elsewhere.write_bytes(launcher.read_bytes())
+    elsewhere.chmod(0o755)
+    launcher.unlink()
+    launcher.symlink_to(elsewhere)
+    return launcher
+
+
+def _day_end_not_executable(world):
+    copy = world["v5"] / "bin" / "day-end"
+    copy.chmod(0o644)
+    return copy
+
+
+def _day_end_record_differs(world):
+    """The installer's record of the day-end copies, by which uninstall tells them from the person's edits."""
+    record = world["v5"] / "install" / "registrations.json"
+    data = json.loads(record.read_text(encoding="utf-8"))
+    data["copies"] = {name: "0" * 64 for name in data["copies"]}
+    record.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _records_not_moved(world):
+    """The sealed records not yet moved into approvals/, as a release before the sandbox left them: an install moves them."""
+    (world["v5"] / "approvals" / "line-allowances.json").unlink()
+
+
+IN_FOLDER = [_changed_file, _extra_file, _missing_file, _finder_file, _another_hash_recorded, _folder_linked_in_release,
+             _release_replaced_by_link, _unreadable_file]  # each a difference inside the installed release's own folder
+LAUNCHERS = [_launcher_not_executable, _launcher_linked, _day_end_not_executable]
+
+
+def _named(change) -> str:
+    return change.__name__.strip("_").replace("_", " ")
+
+
+@pytest.mark.parametrize("change", IN_FOLDER + LAUNCHERS + [
+    _current_elsewhere, _launcher_changed, _git_hook_missing, _day_end_changed, _config_missing, _board_left_behind,
+    _day_end_record_differs, _records_not_moved], ids=_named)
 def test_an_install_that_would_change_anything_still_asks(world, change):
     """The installed release's files against the copy the install stages, its name and its HASH, then everything else the
-    install writes: each that differs is a change, which waits for the principal's code as before."""
+    install writes: each that differs is a change, which waits for the principal's code as before. A launcher or day-end
+    copy is what install writes only as a regular file of its own, no link, executable (review round 1, finding 3)."""
     change(world)
     _asks(world, ROOT)
+
+
+def _watched(monkeypatch) -> list:
+    """os.replace, with whether `current` leads to a whole runtime noted after each call."""
+    seen, real = [], os.replace
+
+    def replacing(source, target):
+        real(source, target)
+        seen.append((install._home() / "current" / "synthesis" / "hook.py").is_file() and (install._home() / "current" / "HASH").is_file())
+    monkeypatch.setattr(os, "replace", replacing)
+    return seen
+
+
+@pytest.mark.parametrize("change", IN_FOLDER + [_current_elsewhere], ids=_named)
+def test_the_code_buys_the_change_a_differing_release_folder_is_rebuilt_and_current_never_leads_nowhere(world, monkeypatch, change):
+    """Review round 1, finding 2: where the difference was inside the installed release's own folder, the approved install
+    reused the folder as it was, so the code bought nothing and the next install asked again. Now the folder goes to the
+    archive and the staged copy takes its name, under the lock, `current` leading to a whole runtime at every step."""
+    asked, name = [], world["release"].name
+    monkeypatch.setattr(install, "_approve", lambda wanted, said, session: asked.append(wanted["action"]))
+    change(world)
+    seen = _watched(monkeypatch)
+    assert install.install(ROOT) == f"synthesis runtime {name} at {world['v5'] / 'current'}"
+    release = world["v5"] / "releases" / name
+    assert asked == ["install"] and seen and all(seen), seen
+    assert os.readlink(world["v5"] / "current") == str(release) and release.is_dir() and not release.is_symlink()
+    assert "unchanged" in install.install(ROOT) and asked == ["install"]  # nothing left to change: no second code
+    archived = list((world["v5"] / "archive").glob(f"release-{name}-*"))
+    assert len(archived) == (change is not _current_elsewhere)  # the differing folder kept, never deleted
+    assert not [p for p in (world["v5"] / "releases").iterdir() if p.name.startswith(".") and p.name != ".install.lock"]
+
+
+def test_a_switch_to_a_release_whose_folder_changed_since_it_ran_rebuilds_that_folder_first(world, monkeypatch):
+    """An earlier release's folder, changed while another release runs: switching back on the code links `current` to the
+    staged copy, never to the changed folder."""
+    asked, name = [], world["release"].name
+    monkeypatch.setattr(install, "_approve", lambda wanted, said, session: asked.append(wanted["action"]))
+    other = _copy(world, "other-release")
+    with open(other / "synthesis" / "paths.py", "a", encoding="utf-8") as handle:
+        handle.write("\n# a release of its own\n")
+    install.install(other)
+    _changed_file(world)
+    seen = _watched(monkeypatch)
+    install.install(ROOT)
+    assert asked == ["install", "install"] and seen and all(seen)
+    assert os.readlink(world["v5"] / "current") == str(world["v5"] / "releases" / name)
+    assert "# changed since install" not in (world["v5"] / "current" / "synthesis" / "paths.py").read_text()
+    assert "unchanged" in install.install(ROOT) and len(asked) == 2
+
+
+@pytest.mark.parametrize("change", LAUNCHERS, ids=_named)
+def test_the_code_makes_each_launcher_a_regular_executable_file_of_its_own_again(world, monkeypatch, change):
+    asked = []
+    monkeypatch.setattr(install, "_approve", lambda wanted, said, session: asked.append(wanted["action"]))
+    path = change(world)
+    install.install(ROOT)
+    found = os.lstat(path)
+    assert asked == ["install"] and stat.S_ISREG(found.st_mode) and stat.S_IMODE(found.st_mode) == 0o755
+    assert "unchanged" in install.install(ROOT) and asked == ["install"]
+
+
+def test_a_session_start_puts_back_a_launcher_that_lost_its_mode_or_was_linked(world):
+    """The session start rewrites any launcher that is not what the runtime writes (round 2, N4), by the same test."""
+    hook, linked = _launcher_not_executable(world), _launcher_linked(world)
+    assert {"synthesis-hook", "synthesis"} <= set(install.refresh_launchers(world["v5"]))
+    for path in (hook, linked):
+        found = os.lstat(path)
+        assert stat.S_ISREG(found.st_mode) and stat.S_IMODE(found.st_mode) == 0o755, path
+
+
+@pytest.mark.parametrize("change", [_launcher_not_executable, _launcher_linked], ids=_named)
+def test_the_doctor_fails_a_launcher_that_is_not_a_regular_executable_file_of_its_own(world, change):
+    from synthesis import doctor
+    assert doctor.check_hook_script(world["v5"]).status == "ok"
+    change(world)
+    assert doctor.check_hook_script(world["v5"]).status == "fail"
 
 
 def test_git_hooks_asked_for_and_not_yet_pointed_at_the_commit_check_still_ask(world):
