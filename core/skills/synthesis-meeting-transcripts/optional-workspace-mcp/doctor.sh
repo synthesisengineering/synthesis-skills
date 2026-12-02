@@ -13,8 +13,14 @@
 # rename a directory, or restructure the repo, and the unit still points at
 # the old path. The supervisor reports a configuration error, retries
 # forever, and the only visible symptom is that the MCP tools are absent.
-# install-autostart.sh derives the path correctly from its own location, so
-# the fix is always "re-run the installer" — never "hand-edit the unit."
+# install-autostart.sh names the runtime's copy of start.sh whenever it is
+# installed, a path each release keeps (else its own copy, and never one a
+# sandboxed shell may write), so the fix is always "re-run the installer" —
+# never "hand-edit the unit." A unit that runs another copy while the
+# runtime's is installed runs, with full access, a file the guard's sandbox
+# does not seal: that is a defect too. With no runtime copy, a unit on a copy
+# a sandboxed shell may write is a defect as well, judged as the installer
+# judges one (synthesis/sandbox.py beside this kit).
 #
 # Exit codes follow the synthesis guard contract:
 #   0 — healthy
@@ -33,6 +39,12 @@ QUIET=0
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT="${WORKSPACE_MCP_PORT:-8765}"
+# The start script the installer names: the runtime's copy when it is installed, else this copy.
+RUNTIME_HOME="${SYNTHESIS_HOME:-$HOME/.synthesis/v5}"
+RUNTIME_START="${RUNTIME_HOME%/}/current/skills/synthesis-meeting-transcripts/optional-workspace-mcp/start.sh"
+WANT_START="$SCRIPT_DIR/start.sh"
+[ -x "$RUNTIME_START" ] && WANT_START="$RUNTIME_START"
+KIT="${WANT_START%/*}"  # whose installer the steps below name
 
 DEFECTS=0
 UNKNOWNS=0
@@ -57,7 +69,7 @@ esac
 UNIT_PATH_TARGET=""
 if [ -n "$UNIT" ]; then
   if [ ! -f "$UNIT" ]; then
-    fail "auto-start unit not installed ($UNIT)" "run $SCRIPT_DIR/install-autostart.sh"
+    fail "auto-start unit not installed ($UNIT)" "run $KIT/install-autostart.sh"
   else
     ok "auto-start unit installed"
 
@@ -76,20 +88,44 @@ if [ -n "$UNIT" ]; then
     elif [ ! -f "$UNIT_PATH_TARGET" ]; then
       # The headline check. A missing target is why the service silently dies.
       fail "unit points at a start script that does not exist:" \
-           "re-run $SCRIPT_DIR/install-autostart.sh to regenerate the unit with the current path"
+           "re-run $KIT/install-autostart.sh to regenerate the unit with the current path"
       say "        missing: $UNIT_PATH_TARGET"
-      say "        current: $SCRIPT_DIR/start.sh"
+      say "        current: $WANT_START"
     elif [ ! -x "$UNIT_PATH_TARGET" ]; then
       fail "unit's start script is not executable: $UNIT_PATH_TARGET" "chmod +x '$UNIT_PATH_TARGET'"
-    elif [ "$UNIT_PATH_TARGET" != "$SCRIPT_DIR/start.sh" ]; then
-      # Exists and runs, but is a different checkout than this one. Not a
-      # defect (a second checkout is legitimate), but worth surfacing —
-      # editing this copy would have no effect on what actually runs.
-      say "  note  unit runs a different checkout than this one:"
-      say "        unit: $UNIT_PATH_TARGET"
-      say "        here: $SCRIPT_DIR/start.sh"
+    elif [ "$WANT_START" = "$RUNTIME_START" ]; then
+      case "$UNIT_PATH_TARGET" in
+        "$RUNTIME_START") ok "unit points at the runtime's start.sh" ;;
+        "${RUNTIME_HOME%/}/releases/"*)  # sealed too, but the next release removes it
+          fail "unit runs a release's own copy ($UNIT_PATH_TARGET), which the next release removes" \
+               "run $KIT/install-autostart.sh: it names the runtime's copy by way of current" ;;
+        *)
+          fail "unit runs $UNIT_PATH_TARGET, not the runtime's copy ($RUNTIME_START), which no sandboxed shell can change" \
+               "run $KIT/install-autostart.sh: it names the runtime's copy and replaces the unit that is loaded" ;;
+      esac
     else
-      ok "unit points at this checkout's start.sh"
+      # No runtime copy is installed: the unit's copy is judged as the installer
+      # judges one, by synthesis's own seal read beside this kit, and one that
+      # read cannot judge is not called healthy.
+      judged=0
+      python3 -I -S -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from synthesis import sandbox; sys.exit(0 if sandbox.writable(sys.argv[2]) else 3)' \
+        "${SCRIPT_DIR%/*/*/*}" "$UNIT_PATH_TARGET" >/dev/null 2>&1 || judged=$?
+      if [ "$judged" -eq 0 ]; then
+        fail "unit runs $UNIT_PATH_TARGET, which a sandboxed shell may write, with full access" \
+             "install the runtime (python3 ${SCRIPT_DIR%/*/*}/synthesis-onboarding/scripts/setup.py plugin), then run its copy of the installer, ${RUNTIME_START%/*}/install-autostart.sh"
+      elif [ "$judged" -ne 3 ]; then
+        unknown "whether a sandboxed shell may write $UNIT_PATH_TARGET cannot be told: synthesis's own seal read beside this doctor did not answer" \
+                "run the doctor where python3 runs"
+      elif [ "$UNIT_PATH_TARGET" = "$WANT_START" ]; then
+        ok "unit points at this checkout's start.sh"
+      else
+        # Another checkout than this one, which no sandboxed shell may write.
+        # Not a defect (a second checkout is legitimate), but worth surfacing:
+        # editing this copy would have no effect on what actually runs.
+        say "  note  unit runs a different checkout than this one:"
+        say "        unit: $UNIT_PATH_TARGET"
+        say "        here: $SCRIPT_DIR/start.sh"
+      fi
     fi
   fi
 fi
@@ -106,7 +142,7 @@ if [ "$OS" = "Darwin" ] && [ -f "$UNIT" ]; then
       ok "LaunchAgent loaded (state: ${STATE:-unknown}; last exit: ${LAST_EXIT:-not reported})"
     else
       HINT="check $HOME/Library/Logs/workspace-mcp/launchd-stderr.log"
-      [ "$LAST_EXIT" = "78" ] && HINT="EX_CONFIG — usually a stale unit path; re-run $SCRIPT_DIR/install-autostart.sh"
+      [ "$LAST_EXIT" = "78" ] && HINT="EX_CONFIG — usually a stale unit path; re-run $KIT/install-autostart.sh"
       fail "LaunchAgent last exit status $LAST_EXIT" "$HINT"
     fi
   elif printf '%s' "$LAUNCH_OUTPUT" | grep -Eqi \
@@ -137,9 +173,9 @@ if [ -z "$SECRET" ] && [ -n "$UNIT" ] && [ -f "$UNIT" ] && [ "$OS" = "Darwin" ];
 fi
 if [ -z "$SECRET" ]; then
   unknown "GOOGLE_CLIENT_SECRET_PATH not set and not readable from the unit" \
-          "export it, or re-run $SCRIPT_DIR/install-autostart.sh"
+          "export it, or re-run $KIT/install-autostart.sh"
 elif [ ! -f "$SECRET" ]; then
-  fail "client secret file missing: $SECRET" "restore it, then re-run $SCRIPT_DIR/install-autostart.sh"
+  fail "client secret file missing: $SECRET" "restore it, then re-run $KIT/install-autostart.sh"
 else
   ok "client secret present"
 fi
@@ -162,7 +198,7 @@ elif [ "$LISTENING" = "0" ]; then
     unknown "port $PORT visibility is inconclusive in this execution environment" \
             "run the doctor in an unrestricted local shell"
   else
-    fail "nothing listening on port $PORT" "$SCRIPT_DIR/start.sh, or fix the unit above"
+    fail "nothing listening on port $PORT" "$WANT_START, or fix the unit above"
   fi
 fi
 
@@ -224,7 +260,7 @@ UNIT_HOME="${UNIT_HOME%/}"
 OUTBOX="$UNIT_HOME/outbox"
 if [ "$UNIT_HOME" != "$HERE_HOME" ]; then
   fail "the unit starts the server to read the outbox $OUTBOX, and this shell's synthesis home puts it at $HERE_HOME/outbox" \
-       "run $SCRIPT_DIR/install-autostart.sh from this shell: it writes the unit for this shell's synthesis home and replaces the one that is loaded (a restart alone keeps the unit that is loaded)"
+       "run $KIT/install-autostart.sh from this shell: it writes the unit for this shell's synthesis home and replaces the one that is loaded (a restart alone keeps the unit that is loaded)"
 elif [ -e "$OUTBOX" ] && [ ! -d "$OUTBOX" ]; then
   fail "the outbox $OUTBOX is not a folder" "move it away, then restart the service: start.sh makes the folder"
 elif [ ! -d "$OUTBOX" ]; then
