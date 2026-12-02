@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **The context doctor's tests pass across midnight** (A52). Two helpers in its test file took a date as a default
+  argument, fixed when the module loaded, so a suite collected before midnight and run past it failed 11 tests. They
+  now read the clock at each call, as the file's `today()` already did; a test moves the clock a day on and checks
+  both. Tests only.
+
 ## [5.39.0] - 2026-12-02
 
 - **A Muse session's own calendar read counts as calendar evidence** (A45). The check that a message's stated time was
