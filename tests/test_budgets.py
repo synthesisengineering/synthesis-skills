@@ -3834,8 +3834,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # holds the ledger still holds, named by their id or one day's, every event the call names among them; its docstring 2);
 # _judged_send 5 (the delete's words; its code, kept from a window and a batch, in its lines). sends.py: _unspendable 1
 # (a batch refuses a delete).
-CORE_BUDGET = 29988
-PLUGIN_BUDGET = 62766
+# A59's review round 2 (a script osascript ran that wrote to the Calendar app went with no code; a create in the same
+# second as a place was dropped), each 22 more, all in guards.py: the Calendar app's writes 16 (their comment 3,
+# CALENDAR_APPS 1, OSA_CALENDAR 2 and OSA_DELETES 1, each script language's verbs, and OSA_CALENDAR_SAYS 9, the rulings'
+# words); _osa_judge 4 (a readable script that names Calendar or iCal and writes, on a channel of its own); _own_hold 1
+# (a create up to a second past the place's date, its comment; placed + 1 in its line); check_outgoing 1 (its hold leads
+# with the script's words; no send window for them, in its line).
+CORE_BUDGET = 30010
+PLUGIN_BUDGET = 62788
 
 
 def _lines(files):
