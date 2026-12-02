@@ -29,6 +29,15 @@ def isolated_home(tmp_path, monkeypatch):
     return home
 
 
+@pytest.fixture(autouse=True)
+def no_tag_check_reaches_github(monkeypatch):
+    """The PR gate's tag check asks GitHub's https URL of a gated repository (H1-F8), and no test reaches the network: the
+    URL is a closed port on this machine, so the call fails at once, as a call to a repository that cannot be asked
+    fails. A test that needs GitHub's answer mocks it (test_guard_git_runs_nothing.py)."""
+    from synthesis import guards
+    monkeypatch.setattr(guards, "TAGS_ASKED", "https://127.0.0.1:1/{}.git", raising=False)
+
+
 PACE_WORK_MS = 7.0  # what `_work` takes on the principal's Mac under Python 3.12 (9.3 under Apple's 3.9), 2026-11-12
 
 
