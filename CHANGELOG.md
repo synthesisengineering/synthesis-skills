@@ -114,6 +114,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   are unchanged. A launch agent installed earlier keeps its copy until it is reinstalled from the runtime. Meeting
   transcripts 1.4.0, with its release note.
 
+- **CI runs the suite in nine jobs**: the core's tests in six parts and the skills' in three, after a hosted macOS
+  job was cancelled at the ten-minute limit, twice, on this release's main run; each part took at most 245 seconds
+  timed side by side on a Mac. The lint that every test file runs in exactly one job holds it.
+
 ## [5.38.0] - 2026-12-01
 
 - **synthesis-slack-sync 4.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule keeps its
