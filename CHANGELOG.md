@@ -4,6 +4,40 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.43.0] - 2026-12-02
+
+- **No program a git configuration names runs while the guard judges a call** (H1-F8). The guard runs git as it judges:
+  the PR gate asks which version tags a gated repository holds and reads the branch a switch leaves current and the
+  tags a push carries, the deploy date check reads dates at the published commit, and a session's start snapshots the
+  checkout's uncommitted work. Those reads used the checkout's and the user's git configuration, which an agent can write
+  and which names programs git starts (a file-system monitor, hooks, filters, a transport, a credential helper, a
+  promisor remote's fetch), so such a program could run inside the guard's own call. Now every git the judging path
+  starts goes through one runner: the monitor and hooks off on git's own line, git's inherited variables left out but
+  the two naming the agent's configuration files, no lazy fetch, transport or prompt, and only reads that start no
+  program; any other is held. The tag check asks the gated repository's https URL on GitHub with no configuration,
+  credential helper or askpass, so a private gated repository, which GitHub does not answer anonymously, cannot be
+  asked, and its version-tag pushes wait for the principal's code. The snapshot, at a session start and at a claim,
+  release and commit, reads the checkout through a git directory of synthesis's own and keeps its commit and ref in a
+  store of its own that borrows the checkout's objects, at least 14 days; a file whose attributes name a filter is kept
+  as its bytes, a submodule's own changes are no longer listed, and `synthesis journal --show <sha>^2 <path>` shows what
+  the index held. Unchanged: every other verdict (30 days of recorded commands judged alike), the checkout's own index,
+  refs and stash, which the snapshot no longer writes, and the journal's commands; snapshot refs earlier releases kept in
+  a checkout go once 14 days old.
+- **Codex's managed guard holds a call when the guard fails, and the doctor reads an older copy's managed hooks as
+  running** (H1-F6). The guard's hooks in Codex's requirements file, which `setup.py sandbox` writes for the principal
+  to install in `/etc/codex`, said nothing of failure, and from Codex 0.173 a PreToolUse hook that times out or cannot
+  start lets its call through unless its handler says `onFailure = "block"`. The managed PreToolUse guard now says so,
+  as setup's declaration does, and no other managed hook does: from 0.173 Codex refuses block on the other events.
+  Codex 0.171 ignores the key. While a copy of the requirements other than this release's is installed (a release that
+  changes the file, or a second Claude home named), Codex still runs only the managed hooks that copy holds, so the
+  doctor's Codex trust line stays Codex's policy, names the copy, and asks no approval that would change nothing, where
+  before it judged the plugin's hooks Codex does not run; a copy that no longer makes the guard's hooks the only ones
+  Codex runs, or that is not the administrator's, or that a profile outranks, is judged as before. Nothing installed
+  changes: no requirements file is installed until the principal runs the sandbox's setup.
+- **Agent guardrails 2.12.0, onboarding 3.12.0, project management 3.8.0, agent conformance 2.7.2, message guard 2.19.1
+  and daily rituals 3.23.1:** their references say what the guard's git now runs with, how the snapshot is kept, and
+  that Codex's managed guard says `onFailure = "block"`.
+
 ## [5.42.0] - 2026-12-02
 
 - **Upgrading: deleting a calendar event waits for the principal's code, notifications on or off, but for a hold the
