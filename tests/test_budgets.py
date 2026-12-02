@@ -3931,8 +3931,26 @@ ROOT = Path(__file__).resolve().parents[1]
 # conflicts_of 5 with its 2 blank lines, 7 (the ledger read once a run); assemble 1 (the meeting's own conflicts, in the
 # principal's brief only); lines_of 2 (the Conflict row, first). ROWS and assemble's view and prep lines in their lines.
 # Measured: core 30,010, plugin 63,056 + 706 = 63,762.
+# Then the plugin 47 more for A62's review round 1 (2026-12-02), item by item; the core is as it was (30,010).
+# conflicts.py 43. Blocker 1, checked 6: an entry at exactly the slot's hours refused, which the slot check takes for the
+# slot itself (its search 2, its refusal 3), and its docstring 1. Blocker 2, consent_of 2 (a reply counted only while the
+# meeting stands at its proposal's time 1, its docstring 1) and judge 1 (the settled line names where the moved meeting
+# stands now). Should-fix E, disposition 2 (a replacement whose time passed off the calendar is late, said with what
+# settles it) and judge 1 (the conflict late with it). Should-fix F, step 6 (the side named binds a step to that meeting's
+# latest proposal; without one a step is refused while a replacement stands for each side). Blocker 4, inventory 2 (the
+# latest whole read tried, failed or not, beside the latest read, 1; its docstring 1) and report 1 (`attempted`
+# reported). Should-fix D, through 10 with its 2 blank lines, 12 (the end of a past day in the principal's zone, or none
+# for today), report 4 (a past day judged by the conflicts and reads known by its end, as of then, 3, and the clock it is
+# judged by 1) and main 2 (show's --through, and the report it asks for). Should-fix S and M, said 4 (a stale conflict's
+# line says to read the day again 2; whom each missed side owes 1; the owner closing the applied and missed lines 1).
+# occurrences.py 1: entries' docstring (`upto`, the entries made before it; the filter, and fold's bound, in their lines).
+# ritual_state.py 3: should-fix D, --through asked for a day before the registrar's own 1; blocker 3, a side still owed
+# holding back a clean record alone, named in its refusal and in the line (4), less the 3 it took among what refuses
+# outright, 1; should-fix E, a late missed conflict's refusal naming its wait 1. Should-fix G (a given read's read_at, or
+# none, in scan and read_after) and blocker 4's record (the read tried) take no line of their own; C is the reference's.
+# Measured: core 30,010, plugin 63,762 + 47 = 63,809.
 CORE_BUDGET = 30010
-PLUGIN_BUDGET = 63762
+PLUGIN_BUDGET = 63809
 
 
 def _lines(files):
