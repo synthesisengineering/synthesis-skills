@@ -171,7 +171,9 @@ def test_a_release_whose_code_cannot_write_its_launchers_gets_the_installers_own
     assert said.startswith(f"synthesis runtime {Path(os.path.realpath(home / 'current')).name} at {home / 'current'}; "), said
     assert "its launchers are this installer's, not the release's own" in said and WHY[cannot] in said, said
     assert "a session start writes the release's own with no code" in said, said
-    assert f"`{home / 'bin' / 'synthesis-release'} --install-only --tag v{tag}`" in said and tag, said
+    # Not the release launcher's --install-only: the guard grants that line only where the launcher is the installed
+    # runtime's own, so in this state it waits for a code (review round 2 of A55, open-list A)
+    assert "--install-only" not in said and tag, said
     assert _holds(home, marked=False) == []
     for path, _ in _launchers(home):
         found = os.lstat(path)
