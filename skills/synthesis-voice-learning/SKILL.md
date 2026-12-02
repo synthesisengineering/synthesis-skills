@@ -74,5 +74,6 @@ old or the new, and the same command writes the rest.
 
 Counts only: the archive's export time and the sessions read; the codes of versions shown; the send records by how
 and by the unit of the sending session; daily-plan drafts, sent markers and pairs; drafts-folder files; decision
-points by source, response, unit, channel, harness and how each was routed; and each reason a version or a send was
-not harvested. [references/harvester.md](references/harvester.md) says what each count means.
+points by source, response, unit, channel, harness and how each was routed; each reason a version or a send was
+not harvested; and with `--gmail`, the threads read and why each draft was not paired.
+[references/harvester.md](references/harvester.md) says what each count means.

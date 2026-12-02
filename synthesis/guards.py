@@ -6786,7 +6786,8 @@ def _runtime_copy(path: str) -> str:
 NO_HELP = frozenset(f"skills/{name}.py" for name in (
     *(f"synthesis-inbox-cleanup/scripts/{n}" for n in ("_lib", "icloud_apply", "icloud_archive_senders", "icloud_catchall_google_purge",
                                                          "icloud_census", "icloud_inspect_senders", "icloud_plan", "icloud_tail", "sanitize")),
-    "synthesis-local-messaging/scripts/os_sandbox", "synthesis-bitbucket/scripts/pr_queue"))
+    "synthesis-local-messaging/scripts/os_sandbox", "synthesis-bitbucket/scripts/pr_queue",
+    *(f"synthesis-voice-learning/scripts/{n}" for n in ("voice_codex", "voice_gmail"))))  # the harvester's modules
 
 
 def _answers_help(path: str) -> bool:

@@ -3845,8 +3845,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # and _shown_at 7 fewer with it; in_sent 10, a message of his found in his sent mail by its Message-ID, new; pair 5,
 # exactly one such message after the draft, from his addresses or the draft's own account; complete 6, a sent-mail
 # search that fails counted. Measured: plugin 64,161 + 156 = 64,317.
-CORE_BUDGET = 29775
-PLUGIN_BUDGET = 64317
+# Then core and plugin each 2 more: install.STABLE_SKILL_SCRIPTS 1, the runtime carries synthesis-voice-learning, so
+# the harvester, which reads the sealed send records, runs from the runtime's copy as its Procedure names it, the one
+# copy the guard lets run with no code; guards.NO_HELP 1, its two modules, voice_codex.py and voice_gmail.py, which the
+# harvester imports and which are no script, answer no help request. Measured: core 29,775 + 2 = 29,777, plugin
+# 64,317 + 2 = 64,319.
+CORE_BUDGET = 29777
+PLUGIN_BUDGET = 64319
 
 
 def _lines(files):

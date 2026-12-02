@@ -28,7 +28,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   channel or its sent message's transcript names, else of its session or file); a thread on an always-preserve list
   goes to the principal's own root, and a point no single root takes is counted and never written. A rule-origins
   file marks the pairs his written rules came from. The dry run prints counts only, and runs from the runtime's own
-  copy with no code. `--write` needs the config's `knowledge_roots`, checks every unit's files before it writes any,
+  copy with no code: the runtime carries the skill (`install.STABLE_SKILL_SCRIPTS`), and the guard names its two
+  modules, which are no script, among those that answer no help request (`guards.NO_HELP`). `--write` needs the config's `knowledge_roots`, checks every unit's files before it writes any,
   replaces a point only by its id, so a record pruned since loses nothing written, and moves a point this harvest
   routes elsewhere out of the unit it left. Every failure exits 2 with a line that quotes no record.
   `scripts/voice_codex.py` reads a held call's argument from a code-mode script's literals as JavaScript reads them
