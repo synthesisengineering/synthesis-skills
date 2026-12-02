@@ -741,7 +741,7 @@ def _copies_out(home: Path, dry_run: bool = False) -> list:
             f"plugin's old copies, which nothing reads; the declaration in {home / 'hooks.json'} stands"] if why else notes
 
 
-def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
+def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: bool = True) -> list:
     """Declare the guard's four hooks in Codex's own hooks.json as the plugin at `plugin_root` declares them, or keep a
     declaration made earlier in step with it; then take out of config.toml what synthesis keeps there for the plugin's
     own copies, which Codex no longer loads (A47), and move aside the fingerprint Codex pinned for them (_copies_out).
@@ -751,8 +751,9 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
     would not read, a plugin whose Codex manifest still loads its copies (review round 1 of A47, S2: a marketplace pinned
     to an earlier release keeps one; declaring beside them would run each twice) and the runtime missing (its stable hook
     is what each declaration runs) each stop it before anything is written, and a write of the declaration that fails
-    puts it back. What the cleanup cannot do leaves the declaration standing, and a note says so (S3). `version` is the
-    Codex's own, by which it hashes a declaration (A54); '' where it is not known."""
+    puts it back. What the cleanup cannot do leaves the declaration standing, and a note says so (S3); `cleanup` False
+    leaves it to a later run. `version` is the Codex's own, by which it hashes a declaration (A54); '' where it is not
+    known."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
     raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
@@ -831,7 +832,7 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
         data) != before else []
     if not dry_run:  # the declaration on its own, then the cleanup, which never takes it back (S3)
         _write_all(writes, (lambda: paths.write_json(paths.codex_hooks_record(), after)) if after != records else None)
-    return (notes + _copies_out(home, dry_run)) or [f"codex hooks: already declared in {file}"]
+    return (notes + (_copies_out(home, dry_run) if cleanup else [])) or [f"codex hooks: already declared in {file}"]
 
 
 def remove_codex_hooks(dry_run: bool = False) -> list:
@@ -1428,6 +1429,20 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, collections=None) -> t
     return lines, failed
 
 
+def declare_meanwhile(clients: list, collections: bool) -> list:
+    """While the runtime's move waits for the principal's code over a runtime that runs: the guard declared in Codex's own
+    hooks.json from the plugin Codex holds, which runs that runtime meanwhile, and nothing else (review round 2 of A47,
+    as ruled): no plugin installed in any harness, which would leave it newer than the runtime and have Muse ask for its
+    approval again before the code, and no other setting; the run after the code does those. A plugin that still loads
+    its own hooks is refused as ever (S2), its copies the guard."""
+    binary = doctor.find_client("codex") if "codex" in clients else None
+    try:
+        folder = guard_folder(binary, collections) if binary else None
+        return codex_hooks(folder, version=doctor.codex_version(binary), cleanup=False) if folder else []
+    except (SetupError, OSError) as exc:  # said, and the wait after it all the same
+        return [f"codex hooks: {exc}" if isinstance(exc, OSError) else str(exc)]
+
+
 def guard_folder(binary: str, collections: bool):
     """The folder Codex holds the guard's hooks in: the whole set's, or, where the collections are installed in its
     place, their core's; None where it holds neither."""
@@ -1664,21 +1679,18 @@ def main(argv=None) -> int:
                 except SetupError as exc:
                     say([str(exc)])
                     return 1
-            waits = None
             if not args.dry_run:  # the runtime first: the hooks setup declares in Codex run it (R2-2 of 5.21.0, A47)
                 git_hooks = args.git_hooks or (interactive and args.command == "all" and confirm(
                     "Run the synthesis commit check (secrets, disclosures, other sessions' claims) in every repository?",
                     "--git-hooks", default=True))
                 try:
                     say(install_runtime(git_hooks, session))
-                except install.Unapproved as exc:  # the move waits for the code: the guard is declared meanwhile on the
-                    if not runtime_runs():           # runtime that runs (review round 2 of A47), and with none, not at all
-                        raise
-                    waits = exc
+                except install.Unapproved:  # the move waits for the code: Codex's guard alone is declared, on the runtime
+                    if runtime_runs():        # that runs meanwhile (review round 2 of A47), then the wait said as before
+                        say(declare_meanwhile(clients, bool(collections)))
+                    raise
             plugin_lines, failed = setup_plugins(clients, args.ref, args.dry_run, collections)
             say(plugin_lines)
-            if waits:  # said as before, once the declaration is made
-                raise waits
             say(stage_sandbox([c for c in clients if c != "muse" and doctor.find_client(c)], args.dry_run))
             if args.dry_run:
                 say([f"runtime: would install it from {REPO} into {install._home()}" + (", with the commit check in every "
