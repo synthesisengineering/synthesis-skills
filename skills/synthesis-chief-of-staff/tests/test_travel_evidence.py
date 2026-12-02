@@ -103,7 +103,6 @@ def test_an_arrive_line_that_states_its_cushion_gives_the_planned_arrival(tmp_pa
     ("Arrive: 08:45ish at Bell House; 15 minutes before the meeting", "no one time"),
     ("Arrive: 08:45 or 08:50 at Bell House; 15 minutes before the meeting", "no one time"),
     ("Arrive: 08:45-08:50 at Bell House; a 15-minute cushion", "no one time"),
-    ("Arrive: at Bell House, 15 minutes before the meeting", "no one time"),
 ])
 def test_an_arrive_line_that_contradicts_its_block_or_gives_no_one_time_satisfies_nothing(tmp_path, line, why):
     code, report = check(tmp_path, [arrive(line), REVIEW, WALK_BACK])
@@ -125,7 +124,37 @@ def test_a_moved_block_whose_arrive_line_was_left_behind_is_not_believed(tmp_pat
 def test_a_planned_arrival_after_the_start_is_flagged_whatever_cushion_it_states(tmp_path):
     late = dict(arrive("Arrive: 09:05 at Bell House, 58 Orchard Rd; a 15-minute cushion"), start=at(DAY, "08:50"), end=at(DAY, "09:20"))
     code, report = check(tmp_path, [late, REVIEW, WALK_BACK])
-    assert code == 1 and "the block before arrives 09:05, after the 09:00 start" in found(report, REVIEW)["lacks"]
+    trip = found(report, REVIEW)
+    assert code == 1 and "arrive" not in trip and any("Arrive line" in item and "disagree" in item for item in trip["lacks"]), trip
+
+
+# Review round 1, item 2: the line's time is the arrival only where it is the block's end, or where it and its cushion
+# come to the block's end and that end is no later than the start; a block moved later keeps no stale arrival, and a
+# line that only mentions minutes in another sense, or gives no time, leaves the block's end as its arrival, as before.
+
+def test_a_block_moved_later_keeps_no_stale_arrival(tmp_path):
+    moved = dict(WALK_IN, start=at(DAY, "08:30"), end=at(DAY, "08:55"))  # its line still says 08:45, 15 minutes before
+    code, report = check(tmp_path, [moved, REVIEW, WALK_BACK])
+    trip = found(report, REVIEW)
+    assert code == 1 and trip.get("arrive") != "08:45", trip
+
+
+@pytest.mark.parametrize("line", [
+    "Arrive: 08:40 at Bell House, 58 Orchard Rd, 15 minutes before",
+    "Arrive: 08:40 at Bell House, 58 Orchard Rd; the bus is often 10 min early",
+])
+def test_a_line_whose_time_is_the_blocks_end_is_its_arrival_whatever_minutes_it_mentions(tmp_path, line):
+    early = dict(arrive(line), end=at(DAY, "08:40"))
+    code, report = check(tmp_path, [early, REVIEW, WALK_BACK])
+    assert code == 0 and found(report, REVIEW)["arrive"] == "08:40", report
+
+
+def test_a_cushion_with_no_time_leaves_the_blocks_end_as_its_arrival(tmp_path):
+    vague = arrive("Arrive: at Bell House, 15 minutes before the meeting")
+    code, report = check(tmp_path, [dict(vague, end=at(DAY, "08:45")), REVIEW, WALK_BACK])
+    assert code == 0 and found(report, REVIEW)["arrive"] == "08:45", report
+    code, report = check(tmp_path, [vague, REVIEW, WALK_BACK])         # ending at the start, it satisfies nothing
+    assert code == 1 and "the block before arrives 09:00, 0 minutes before the start; the policy asks for 15" in found(report, REVIEW)["lacks"]
 
 
 # --- 2. a walk the principal keeps privately for a host's lunch inside a day already reserved -----------------------
