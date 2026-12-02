@@ -3875,8 +3875,56 @@ ROOT = Path(__file__).resolve().parents[1]
 # H1-F6's review round 1, F2, each 1 more: check_claude_fail_closed's docstring names the managed hooks in Codex's
 # requirements beside setup's declaration. With H1-F6's two paragraphs above 5.40.0's (2, then 23): core
 # 29,775 + 2 + 23 + 1 + 1 = 29,802, plugin 62,553 + 2 + 23 + 1 + 1 = 62,580.
+# Then the plugin 217 more, for the operations seat's request of 2026-12-02 (A60): its real close and day-start could not be
+# registered, since the travel check took a walk block's end for the arrival its Arrive line put 15 minutes before it, had
+# no way to record the principal's own walk to a host's lunch, read only a host's venue-only location while the street
+# stood in the principal's own return block, and could pass an elapsed day only by writing past events again; the core is
+# as it was (29,775). synthesis-chief-of-staff's travel_check.py 179: the docstring 10 (the Arrive line's cushion, the
+# venue's address, the `local` walks, `--now` and the elapsed registration); the fnmatch import 1; CUSHION 2 and ROUGHLY 1;
+# plain 3, out of place, whose own count is the same; clock 6 and arrives 28 (the Arrive line read as the planned arrival
+# only where it states its cushion, held to its block: one exact time, inside the block, the cushion coming to the start
+# or the block's end, a block whose line arrives before the start ending by it, or none read and why), with the three
+# functions' 6 blank lines; arranged 16 (the `local` list beside
+# `arranged` 4; each walk held to its words, its start read as a time, 12); judge 100: the clock 9 (`--now`, read as a
+# date and time, its day against `--today`, and the start of `--today` or the clock without it); principal 1, me 3 and
+# busy 4 (the principal by the read's flag or an address or pattern, as slot_check reads them, and the entries that hold
+# the principal's time); spans 1; a block's title and organizer 1; addressed 24 (a venue's street from the principal's own
+# block for the event, the venue's name followed by its street, two streets settling nothing, each block not taken said);
+# leg 7 and close 13 (each planned fact with its evidence, and an event whose travel is over registered as planned, its
+# gaps not established, no arrival or attendance claimed); the 5 blank lines between the five; the address said first,
+# the day's end and the event's walk 1; the travel said twice 3; the walk 16 (each way's local minutes and its fit beside
+# every entry that holds the principal's time, each said, and its registration); the other paths' close 1; the venue's
+# address 4; the arrival from the block's Arrive line, and `arrive`, 5; the blocks' close 1; the unmatched walks 1. main 6
+# (`--now` 1; the elapsed events, their gaps and `ahead` in the summary 5; the ELAPSED label and each `not established`
+# line in their lines). synthesis-daily-rituals' ritual_state.py 38: the docstring 3; now 2 and _past 9 (an elapsed event
+# read as the check writes one: no lacks, its moment, each planned fact with its evidence, each gap in words), with their
+# 4 blank lines; travel 20 (its docstring 2; _past asked of each event 1; a claimed arrival or attendance and a trip still
+# ahead of the registrar's clock each refused, by name, 9; a clean outcome over facts not established refused 6; `ahead`
+# and the elapsed count said 2; the counts kept, and the outcome handed in, in their lines). Measured: core 29,775, plugin
+# 62,553 + 217 = 62,770.
+# Then the plugin 42 more, all in travel_check.py, for A60's review round 1 (2026-12-02), item by item; the core is as it
+# was. Item 1, 5: SPAN 2 (a cushion, a duration or a distance, never part of a street); addressed 3 (its docstring 1; the
+# venue's name read as words 1; the street read only after that name and its comma, in place of any number after it, 1).
+# Item 2, 2: TIMED 1 (a clock time with a word after it, which CLOCK, the guard's, does not read); arrives 1 (its
+# docstring 1; the end kept where no cushion is stated, no time is given or the time is the end, a line fewer; the rule
+# said in its refusal 1). Item 3, 1: RANGE (a span of times); ROUGHLY's new words and the whole line searched in their
+# lines. Item 4, 5: a walk measured to a place the event has left, covering nothing and said, 4; its place in `local` 1.
+# Item 5, 3: close's docstring 1 (the morning a finding is about) and the two mornings kept as `pending` 2; close's
+# `until` in its lines. Item 6, 6: two walks for one event and start, and two rides for one way, each refused 3.
+# Item 7, 19: confirmation 9 with its 2 blank lines (a real day written YYYY-MM-DD, no later than the day the check
+# runs, and words of where); the day the check runs 1; a ride's confirmed line held to it 1; a walk's `confirmed` and
+# `measured` held 1, and its refusal's words 1; the walk's evidence naming them 2; the docstring's two record forms 2.
+# Item 8, 1: the docstring's exit codes. Measured: core 29,775, plugin 62,770 + 42 = 62,812.
+# Then the plugin 9 more, all in travel_check.py, for A60's review round 2 (2026-12-02), item by item; the core is as it
+# was. Item 1, 1: the line's times read with any that is the meeting's start left out, on a line of their own. Item 2,
+# 1: clock's docstring (a time with no am or pm read as the morning's and the evening's); the readings that fall inside
+# the block found in 2 lines, in place of the 3 that found one hour's. Item 3, 1: OR_SO (an approximate word right after
+# the time); ROUGHLY read only before it, and RANGE with nothing but the dash, in their lines. Item 4, 5: TYPES 3 (a
+# street's type words); ROAD 2 (a house number, its name and its type); SPAN's street-type lookahead and the street
+# held to ROAD, in their lines. A ride's refused confirmation named in its refusal 1. Measured: core 29,775, plugin
+# 62,812 + 9 = 62,821.
 CORE_BUDGET = 30316
-PLUGIN_BUDGET = 63094
+PLUGIN_BUDGET = 63362
 
 
 def _lines(files):

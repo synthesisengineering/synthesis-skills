@@ -34,9 +34,53 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   before it judged the plugin's hooks Codex does not run; a copy that no longer makes the guard's hooks the only ones
   Codex runs, or that is not the administrator's, or that a profile outranks, is judged as before. Nothing installed
   changes: no requirements file is installed until the principal runs the sandbox's setup.
-- **Agent guardrails 2.12.0, onboarding 3.12.0, project management 3.8.0, agent conformance 2.7.2, message guard 2.19.1
-  and daily rituals 3.23.1:** their references say what the guard's git now runs with, how the snapshot is kept, and
+- **Agent guardrails 2.12.0, onboarding 3.12.0, project management 3.8.0, agent conformance 2.7.2 and message guard
+  2.19.1:** their references say what the guard's git now runs with, how the snapshot is kept, and
   that Codex's managed guard says `onFailure = "block"`.
+- **The travel check takes the evidence the principal's own records hold, and an elapsed day is registered as what it
+  was** (A60). An operations seat could not register a real close or day-start on 5.40.0: the check took a walk block's
+  end for the arrival though its Arrive line put the arrival 15 minutes before it; a host's lunch a short walk from a
+  meeting day already reserved could be passed only by editing the host's invitation; a host's dinner that named only its
+  restaurant was refused though its street stood in the principal's own return block; and an elapsed day could be passed
+  only by writing past events again. Now:
+  - A block's Arrive line that states the cushion its end holds (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the
+    meeting`, or `a 15-minute cushion`) gives the planned arrival, which `arrive_early_minutes` is held against and
+    `--json` gives as `arrive`. The line is held to its block: its one exact time is the arrival only where it and its
+    cushion come to the block's end, no later than the start; a time that is the meeting's start is never the arrival,
+    and a time with no am or pm is the hour inside the block. A line with an approximate word that qualifies the time
+    (`approximately 08:45`, `08:45, give or take`, `08:45ish`), a second time or a range with nothing but the dash
+    between (`08:45-50`), a time outside the block, or a cushion that does not fill the block to its end (a block moved
+    later or past the start) is flagged, and no arrival is read from it. A line whose time is the block's end, or that
+    gives no other time than the start or none, leaves the end as the arrival, whatever minutes it mentions, and without
+    a stated cushion the block's end is the arrival, as before.
+  - The principal's private cross-reference (`--arranged`) takes a `local` list: a walk there and back for an event whose
+    invitation is another's, measured to the event's `place`, each way's whole minutes and other end, where the minutes
+    come from (`measured`), and the principal's confirmation (`confirmed`: `on`, a real day no later than the day the
+    check runs, and `source`, where it was given), all printed in `--json`. The event then needs no line of its own; each
+    way must be within `local_minutes` and clear of every entry that holds the principal's time (a cancelled, free or
+    declined one holds none), and a location the host has since changed leaves the walk covering nothing. A record with no
+    minutes, start, place, source or confirmation is not read, nor are two for one event and start; a walk beside the
+    event's own line or a host's ride is flagged as said twice. A host's ride's confirmation is held the same way: a real
+    day no later than the check's, words of where beside it, and one ride for an event, start and way; its refusal says
+    when the confirmation is what fails.
+  - A location that names only a venue takes its street address from the principal's own block for the event (its
+    `organizer` the principal, a `For:` line naming it, every line written, within half a day), whose Arrive or Leave line
+    gives the venue's name, a comma, and its house number and street, ending in a street-type word (`19 Wharf Rd`, `19
+    Mile Rd`). The host's location is kept as given and the event carries `address`. Another's block, an unnamed or
+    incomplete one, one for another day, a time, cushion, duration, distance or count after the venue's name (`3 doors
+    down`), a street with no type word, a street beside the venue's name, or two blocks that disagree leave it
+    unresolved, and the event's line says why.
+  - An event whose travel is over by `--now` (the clock, or the start of `--today` where that is given) is registered as
+    planned under `elapsed`: each fact with its evidence, the check's findings as `not_established`, and `actual` always
+    `null`, since a calendar read holds the plan and never the arrival or the attendance. It is never flagged and shows as
+    `ELAPSED`; every event still ahead is judged as before, in the same run, and so is one whose short night before a
+    commitment not yet begun can still be settled. Exit 0 means no event lacks travel that can still be worked out.
+    `ritual_state.py record` refuses a clean outcome over facts not established and records a partial one with their
+    counts, and refuses a result that claims an actual arrival or attendance, calls a trip still ahead of its own clock
+    elapsed, or gives a planned fact no evidence.
+
+  Chief of staff 2.8.0, daily rituals 3.24.0. The guard's in-person travel check reads the same four functions of the
+  check, unchanged in what they decide. The plugin's line budget rises by the 268 lines, itemized; the core's is as it was.
 
 ## [5.42.0] - 2026-12-02
 

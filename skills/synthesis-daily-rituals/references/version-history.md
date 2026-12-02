@@ -16,6 +16,17 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.24.0 — An elapsed day's travel, registered as what it was
+
+On 2026-12-02 an operations seat could not register a real close or day-start (A60): events whose travel was already
+over still had to pass the travel check as plans, and a past invitation or block could be changed only by writing it
+again, which the seat would not do for validation. The Chief of Staff's travel check (2.7.0) now registers an event
+whose travel is over as planned, each fact with its evidence, what it cannot establish named, and no actual arrival
+or attendance claimed. `ritual_state.py record` takes that registration: it refuses a clean outcome over facts not
+established and records a partial one with their counts, and refuses a result that claims what happened, calls a trip
+still ahead of its own clock elapsed, or gives a planned fact no evidence. A past day's registration resolves no trip
+still ahead; binding rule 14 holds as written, since an elapsed event no longer lacks anything that can be done.
+
 ## v3.22.0 — Lead times: each meeting's work planned back from when others need it
 
 The principal's request of 2026-11-30, through the operations seat (R13, requirements 1, 2, 7, 11 and 12): a brief
