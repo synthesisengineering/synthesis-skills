@@ -711,9 +711,13 @@ def test_a_release_declares_codexs_hooks_once_the_runtime_they_run_is_installed(
     monkeypatch.setattr(setup, "install_plugin", lambda client, binary, **k: order.append("plugin") or f"{client}: updated")
     monkeypatch.setattr(release, "installed_root", lambda client, binary: (good, "5.1.0"))
     monkeypatch.setattr(release.install, "install", lambda source, **k: order.append("runtime") or "runtime")
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])
+    launcher = release.paths.home() / "bin" / "synthesis"  # the installed runtime's doctor, healthy (A55)
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"healthy": True, "ms": 9, "checks": [
+        {"status": "ok", "name": "runtime", "detail": "current"}]}) + "\nEOF\nexit 0\n")
+    launcher.chmod(0o755)
 
-    def codex_hooks(root, dry_run=False, version=""):
+    def codex_hooks(root, dry_run=False, version="", cleanup=True):
         order.append(("codex hooks", root, version))
         if not declared:
             raise setup.SetupError("codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed")
