@@ -128,60 +128,76 @@ def in_sent(message: dict, thread: str, account: str, call) -> bool:
     return thread in LISTED_THREAD.findall(str(listing or ""))
 
 
-def pair(point: dict, thread: dict, principal: set, sent) -> tuple:
-    """(the draft's point with what he sent, "") where exactly one message from one of his addresses (and the account the
-    draft was made in), dated at or after the draft was made, is one `sent(message)` finds in his sent mail; else (the
-    point as it was, why). Every other message of the thread becomes a pointer in its context."""
-    given = point["shown"]["input"]
-    mine = {a.lower() for a in principal} | {str(given.get("user_google_email") or "").strip().lower()} - {""}
-    since = _when(point["draft"]["at"])
-    his = [m for m in thread["messages"] if parseaddr(m["from"])[1].lower() in mine and _when(m["date"]) >= since]
+def pairs(drafts: list, thread: dict, principal: set, sent) -> list:
+    """For the drafts released into one thread, each (its point with what he sent, "") or (the point as it was, why). A
+    message of his is one from one of his addresses (and the account the drafts were made in), dated at or after the
+    first draft was made, that `sent(message)` finds in his sent mail. Each such message pairs with at most one draft,
+    the last released before it, and a draft only with exactly one."""
+    mine = {a.lower() for a in principal} | {str(d["shown"]["input"].get("user_google_email") or "").strip().lower() for d in drafts} - {""}
+    times = [_when(d["draft"]["at"]) for d in drafts]
+    order = sorted(range(len(drafts)), key=lambda i: (times[i], i))
+    his = [m for m in thread["messages"] if parseaddr(m["from"])[1].lower() in mine and drafts and _when(m["date"]) >= min(times)]
     went = [m for m in his if sent(m)]
-    if len(went) != 1:
-        return point, ("no message of his after the draft" if not his else "no message of his after the draft is in his sent mail"
-                       if not went else "more than one message of his after the draft")
-    message, draft = went[0], given.get("body") or point["shown"]["text"]
+    owner = {id(m): [i for i in order if times[i] <= _when(m["date"])][-1] for m in went}  # the last draft released before it
+    found = []
+    for i, point in enumerate(drafts):
+        own = [m for m in went if owner[id(m)] == i]
+        if len(own) == 1:
+            found.append((_paired(point, own[0], thread), ""))
+            continue
+        after = [m for m in his if _when(m["date"]) >= times[i]]
+        found.append((point, "more than one message of his after the draft" if own else "no message of his after the draft"
+                      if not after else "no message of his after the draft is in his sent mail" if not set(map(id, after)) & owner.keys()
+                      else "his message after it pairs with a later draft"))
+    return found
+
+
+def pair(point: dict, thread: dict, principal: set, sent) -> tuple:
+    """`pairs` for one draft: (its point with what he sent, "") or (the point as it was, why)."""
+    return pairs([point], thread, principal, sent)[0]
+
+
+def _paired(point: dict, message: dict, thread: dict) -> dict:
+    """A draft's point with the message he sent from it; every other message of the thread a pointer in its context."""
+    given = point["shown"]["input"]
+    draft = given.get("body") or point["shown"]["text"]
     words = own_words(message["body"])
     others = [{"thread": thread["thread"], "message": m["index"], "message_id": m["message_id"]} for m in thread["messages"] if m is not message]
     sent = {"text": words, "input": None, "how": "by-hand", "ledger": None,
             "at": datetime.fromtimestamp(_when(message["date"]), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "pointer": {"thread": thread["thread"], "message": message["index"], "message_id": message["message_id"]}}
-    return ({**point, "sent": sent, "lane": "principal", "context": [*point.get("context", []), *others],
-             "response": "approved-unchanged" if _text(words) == _text(draft) else "edited-himself"}, "")
+    return {**point, "sent": sent, "lane": "principal", "context": [*point.get("context", []), *others],
+            "response": "approved-unchanged" if _text(words) == _text(draft) else "edited-himself"}
 
 
 def complete(points: list, call, principal: set) -> tuple:
     """(the points, each released Gmail draft paired with what he sent where that is proven, counts: threads read and
-    not read, drafts paired, and why each other draft was not, a sent-mail search that failed among them)."""
-    out, counts = [], {}
+    not read, drafts paired, and why each other draft was not, a sent-mail search that failed among them). Each thread
+    is read once, for every draft released into it from one account."""
+    out, counts, threads = list(points), {}, {}
 
-    def count(key: str) -> None:
-        counts[key] = counts.get(key, 0) + 1
-    for point in points:
-        if not is_draft(point):
-            out.append(point)
-            continue
-        thread = thread_of(point)
-        if not thread:
+    def count(key: str, n: int = 1) -> None:
+        counts[key] = counts.get(key, 0) + n
+    for i, point in enumerate(points):
+        if is_draft(point) and thread_of(point):
+            threads.setdefault((point["shown"]["input"].get("user_google_email"), thread_of(point)), []).append(i)
+        elif is_draft(point):
             count("drafts with no thread of their own")
-            out.append(point)
-            continue
+    for (account, thread), members in threads.items():
         try:
-            text = fetch(thread, point["shown"]["input"].get("user_google_email"), call)
-        except Exception:  # noqa: BLE001  the connector's own failure, whatever it is: this draft stays as it was
+            text = fetch(thread, account, call)
+        except Exception:  # noqa: BLE001  the connector's own failure, whatever it is: these drafts stay as they were
             count("threads not read")
-            out.append(point)
             continue
         count("threads read")
-        account = point["shown"]["input"].get("user_google_email")
         try:
-            paired, why = pair(point, parse(text), principal, lambda message: in_sent(message, thread, account, call))
-        except Exception:  # noqa: BLE001  the connector's own failure, whatever it is: this draft stays as it was
-            count("sent mail not read")
-            out.append(point)
+            found = pairs([points[i] for i in members], parse(text), principal, lambda message: in_sent(message, thread, account, call))
+        except Exception:  # noqa: BLE001  the connector's own failure, whatever it is: these drafts stay as they were
+            count("sent mail not read", len(members))
             continue
-        count(why or "paired")
-        out.append(paired)
+        for i, (point, why) in zip(members, found):
+            out[i] = point
+            count(why or "paired")
     return out, counts
 
 
