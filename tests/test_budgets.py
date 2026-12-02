@@ -3572,8 +3572,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # DRAWN_RULE 1 (<hr>, or a div or p whose style draws a solid top border, its value read for 40 characters at most). The
 # quoted-header section's comment 3 (H3 and H4). _quoted_headers_out asks DRAWN_RULE for a rule, and _sent_by_now for a
 # dated header and for a reply's attribution, in its lines.
-CORE_BUDGET = 28725
-PLUGIN_BUDGET = 61232
+# H3 and H4's review round 1 (2026-12-02: a real header whose date is in numbers waited for a calendar read all year, an
+# attribution dated ahead was joined to the next line, and an invite block shared a run with a real header after it),
+# each 2 more, all in guards.py. _sent_by_now 2: its docstring 1 (the latest day, a numeric date read both ways), and a
+# numeric date's two readings, written as dates _days reads, 1. _quoted_headers_out judges each Date and Sent line of a
+# run, and lets the first whole attribution decide, in its lines.
+CORE_BUDGET = 28727
+PLUGIN_BUDGET = 61234
 
 
 def _lines(files):
