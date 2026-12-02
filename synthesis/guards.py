@@ -836,16 +836,21 @@ def _reads_calendar(name: str, reads: list) -> bool:
         or any(sends.matches(name, [known]) or known == short for known in reads))
 
 
-def _calendar_reads(transcript: str, reads: list) -> list:
+def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = "") -> list | None:
     """(when, what its call asked for) for each read of a calendar this session made that came back and was no error, in
     its record's last 8 MB, newest first: in a Claude Code transcript a call and the time on its result; in a Codex
     rollout a call to an MCP tool, which Codex records, a script's and the model's own alike, as one `item_completed`
     event (`McpToolCall`) with its status and when it completed, of the rollout's own thread as its first line names it
-    (R14's follow-up). [] where there is none or the record cannot be read. Each line is looked at once: the calls first,
-    then the results that name one of them."""
+    (R14's follow-up); in the record of the Muse session `muse`, its call and its tool's end, and None where that record
+    holds no call `call` the session committed (`_muse_reads`, A45). [] where there is none or the record cannot be read.
+    Each line is looked at once: the calls first, then the results that name one of them."""
     lines, calls, found = _tail(transcript), {}, []
     fixed = [max(re.split(r"[*?\[\]]", known), key=len) for known in reads]  # the longest stretch of an entry that is no pattern
     hints = ("event", "freebusy", "suggest_time", *fixed, *(f.rsplit("__", 1)[-1] for f in fixed)) if all(fixed) else ("",)  # an entry with none can name any tool
+    if muse:  # a Muse record holds no line of the kinds read below
+        lines, found = [], _muse_reads(lines, muse, reads, hints, call)
+        if found is None:
+            return None
     try:
         with open(transcript, encoding="utf-8") as handle:
             head = json.loads(handle.readline() or "{}")
@@ -880,6 +885,87 @@ def _calendar_reads(transcript: str, reads: list) -> list:
         at = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()  # a time with no zone is universal, as the harness writes it
         found += [(at, calls[r["tool_use_id"]]) for r in came] if not entry.get("isSidechain") else []
     return sorted((f for f in found if f[0] <= time.time() + 60), key=lambda f: -f[0])  # one dated ahead of the clock has not happened
+
+
+MUSE_SESSION = _Pattern(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")  # a Muse session's id, which names its record's folder
+MUSE_CALL = _Pattern(r'"call_id"\s*:\s*"([^"\\]+)"')  # the call the end of a Muse tool names
+
+
+def _muse_record(sid: str) -> tuple:
+    """(the Muse session `sid`'s own record, whether `sid` is a sub-agent's) (A45). Muse hands its hooks the session's id
+    and no transcript (`transcript_path` is null), and keeps each session's record, however often it is resumed, at <its
+    sessions folder>/<year>/<month>/<day it began>/<its id>/session.jsonl: the one such file, found by the id, where that
+    path is its real one, in the sessions folder the hook's environment names (Muse's own) or, from a shell, the account's
+    own home's, never one a command's environment names (A9). A sub-agent's record lies under its parent's folder, at
+    <day>/<the parent's id>/subagent/<its id>/session.jsonl: an id found only there is a sub-agent's, whose record is not
+    read. No record for an id of another shape, none or two such files, and a record reached through a link below the
+    sessions folder (out of it, or into another session's folder)."""
+    import glob
+    if not MUSE_SESSION.fullmatch(sid):
+        return "", False
+    try:
+        root = os.path.realpath(paths.transcript_roots()["muse"] if approvals.IN_HOOK else
+                                paths.account_home() / ".local" / "share" / "muse" / "sessions")
+    except KeyError:  # an account the user database does not know
+        return "", False
+    day = os.path.join(glob.escape(root), "[0-9]" * 4, "[0-9]" * 2, "[0-9]" * 2)
+    found = glob.glob(os.path.join(day, sid, "session.jsonl"))
+    record = found[0] if len(found) == 1 and os.path.realpath(found[0]) == found[0] and os.path.isfile(found[0]) else ""
+    return record, not found and bool(glob.glob(os.path.join(day, "*", "subagent", sid, "session.jsonl")))
+
+
+def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> list | None:
+    """(when, what its call asked for) for each calendar read in the lines of the record of the Muse session `own` (A45),
+    and None where they hold no committed call `call` of the session `own`: the call the guard judges, which Muse commits
+    before its hook runs and the hook names (`tool_use_id`), so a read is this session's only for a call it made itself
+    (a sub-agent's call is in its own record; review round 1). Muse 1.4.25 writes each line as an event naming its
+    session as its stream (`{"kind": "session", "id": ...}`) and when it was recorded, in microseconds. A read is the
+    model's call (`assistant_tool_calls_committed`: the call's id, the tool's name and its arguments as a JSON text) to a
+    tool that reads a calendar (`_reads_calendar`), then the end of the tool Muse ran for it (`tool_batch.effect.terminal`,
+    naming the call), both the session `own`'s, timed by when that end was recorded. It counts only where the tool ended
+    `completed` with its task complete (`complete`, or a terminal `completed`): one that failed (Muse's `failed`, with its
+    reason), timed out, was cancelled, whose task ended in an error, or that has not ended is none, and so is a call
+    whose arguments are no object. A call's id is spent at its first end, and a later call that reuses it, of any tool,
+    takes it over (review round 1: a failed read's id, reused by a shell call that ended later, counted as a read). Each
+    line is looked at once."""
+    asked, found, bound = {}, [], False
+
+    def mine(line: str) -> tuple:  # (its kind, when, its payload) for a line of the session's own; ("", 0, {}) for any other
+        try:
+            entry = json.loads(line)
+            stream, at, payload = entry["stream"], entry["recorded_at"], entry["payload"]
+            ours = stream.get("kind") == "session" and stream.get("id") == own and type(at) is int and isinstance(payload, dict)
+            when = at / 1e6 if ours else 0.0  # a time too large to read is a malformed line, as any other
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            return "", 0, {}
+        return (entry.get("payload_type"), when, payload) if ours else ("", 0, {})
+    for line in lines:
+        if '"assistant_tool_calls_committed"' in line and (call and call in line or any(hint in line for hint in hints)
+                                                            or asked and not asked.keys().isdisjoint(MUSE_CALL.findall(line))):
+            kind, _, payload = mine(line)
+            said = payload.get("event") if kind == "runtime.session" and payload.get("kind") == "run" else None
+            for each in said["tool_calls"] if isinstance(said, dict) and said.get("kind") == "assistant_tool_calls_committed" and isinstance(
+                    said.get("tool_calls"), list) else []:
+                bound = bound or isinstance(each, dict) and bool(call) and call in (each.get("call_id"), each.get("id"))  # by either id
+                if isinstance(each, dict) and isinstance(each.get("call_id"), str):
+                    asked.pop(each["call_id"], None)  # a later call that reuses an id takes it over
+                try:
+                    given = json.loads(each["args"]) if isinstance(each["args"], str) else each["args"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if isinstance(given, dict) and isinstance(each.get("call_id"), str) and _reads_calendar(str(each.get("name") or ""), reads):
+                    asked[each["call_id"]] = given
+        named = MUSE_CALL.search(line) if asked and '"tool_batch.effect.terminal"' in line else None
+        if named and named.group(1) in asked:
+            kind, at, payload = mine(line)
+            end = payload.get("record") if kind == "tool_batch.effect.terminal" and payload.get("kind") == "tool_batch_effect" else None
+            outcome = end.get("outcome") if isinstance(end, dict) and end.get("kind") == "terminal" else None
+            done = outcome.get("task_completion") if isinstance(outcome, dict) and outcome.get("kind") == "completed" else None
+            last = done.get("terminal") if isinstance(done, dict) and done.get("kind") == "terminal" else None
+            given = asked.pop(end["call_id"], None) if isinstance(end, dict) and isinstance(end.get("call_id"), str) else None  # spent at its first end
+            if given is not None and isinstance(done, dict) and (done.get("kind") == "complete" or isinstance(last, dict) and last.get("kind") == "completed"):
+                found.append((at, given))
+    return found if bound else None
 
 
 # A read covers the times its range holds (R14's follow-up): the keys a calendar's read names its range by, and the days
@@ -991,7 +1077,11 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     message to a person: None where the rule is off or they name no clock time; "" where this session read a
     calendar in those minutes, holding each time they name (`_covers`); else the hold's words, with `{code}` where the
     code of its own goes. A setting of another shape is its own refusal, which begins with the key. Where the record is
-    one this does not read for a calendar read (Muse's, a sub-agent's), the hold says so: reading one cannot clear it."""
+    one this does not read for a calendar read (DeepSeek Harness's, a sub-agent's), the hold says so: reading one cannot
+    clear it. A Muse session's record, which Muse names its hooks by no path, is found by the session's id (A45), and a
+    read there counts only for a call the session committed itself (`_muse_reads`): a sub-agent's call (its id found only
+    under its parent's folder, or the payload naming an agent type) and any other call the record does not hold, a
+    shell's among them, are held so too."""
     rule = config.get("fresh_calendar", False)
     if rule is False:
         return None
@@ -1004,14 +1094,20 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     if not times:
         return None
     named = f"This message names a time ({', '.join(f'`{t}`' for t in times[:3])})"
-    release = "show the principal the exact text and ask them to type {code} to send it as it is."
-    unseen = ("a sub-agent's own record" if (session or {}).get("agent_id") else "this harness's record"
-              if paths.harness(session) in ("muse", "dsh") else "")  # a sub-agent's reads are kept apart from its session's
+    release, harness, payload = "show the principal the exact text and ask them to type {code} to send it as it is.", paths.harness(session), session or {}
+    unseen = ("a sub-agent's own record" if payload.get("agent_id") else "this harness's record"
+              if harness == "dsh" else "")  # a sub-agent's reads are kept apart from its session's
+    if not unseen and harness == "muse":  # Muse names its hooks no record: its session's id finds it, and the call binds a read to it
+        sid = paths.session_id(session)
+        record, child = _muse_record(sid)
+        seen = _calendar_reads(record, reads, sid, str(payload.get("tool_use_id") or "")) if record else None
+        unseen = "" if seen is not None else "a sub-agent's own record" if child or payload.get("agent_type") else "a record that holds this call"
+    elif not unseen:
+        seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
     if unseen:
         return (f"{named}, and the guard cannot see a calendar read in {unseen}, so reading one does not clear this. "
                 f"Read the calendar for the day it names and check each time against what is there; then say to the principal when "
                 f"you read it, {release}")
-    seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
     fresh, wanted, days = [given for at, given in seen if time.time() - at < minutes * 60], [_minutes(t) for t in times], _days(said)
     if any(_covers(given, wanted, days) for given in fresh):
         return ""
