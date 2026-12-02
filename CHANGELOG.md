@@ -18,8 +18,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   waits for the principal's code for that exact call or command, which no send window covers, and a batch that holds a
   Zapier calendar write is refused as it is read. Once let through, each, and an approved AppleScript write to the
   Calendar app, is recorded as giving guests to an event the guard cannot name, so no hold placed before it stays the
-  agent's own: its move to today or its delete waits for the code. A web write to a path step named `events` on a
-  service that is no calendar waits for its own code too. Message guard 2.20.0.
+  agent's own: its move to today or its delete waits for the code. Review round 1 found two older holes in how the
+  guard reads a shell's web call, each letting any post go with no code at all, calendar or not: an address a variable
+  of the same line holds (`G=…; curl -X DELETE "$G/me/events/…"`) and curl's short options run together (`-sX DELETE`,
+  `-sd '{…}'`). Each client's options are now read as it reads them, the line's own variables put where its command uses
+  them, curl's `-K` file read, the scheme and the method in any case, and `xhs` known; a write to an address the guard
+  cannot read (a variable the line does not set) may be a calendar's and waits as one, and a line held for a time in a
+  message names its calendar write and records it when its code lets it through. The same names cost a window elsewhere:
+  a repository or path named for a calendar, an `events` or `meetings` step of a service that is no calendar, a Zapier
+  action naming an event in any app and a read sent as a POST each wait for their own code. Message guard 2.20.0.
 
 ## [5.42.0] - 2026-12-02
 

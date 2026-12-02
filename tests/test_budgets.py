@@ -3849,8 +3849,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # recorded). sends.py: CALENDAR_PATH 5 with its comment, and _calendar_url 4, new with their 2 blank lines each, 13 (a
 # web call that names a calendar's API, made the calendar channel in command_send's own line); _unspendable 1 (a batch
 # refuses a Zapier calendar write).
-CORE_BUDGET = 30060
-PLUGIN_BUDGET = 62838
+# A61's review round 1 (a post to an address a variable of the line holds, and curl's short options run together, were
+# read as no send at all; a write to an address the guard cannot read; a line held for a time let its calendar write
+# through unrecorded), each 54 more: sends.py 49, guards.py 5. sends.py: the client tables 13 (their comment 3, TAKES 1,
+# LONG_TAKES 8, HTTPIE 1: each client's options that take an argument); _web_parts 35 and _web_call 15, new with their 2
+# blank lines each, 54 (each option's argument set aside as its client reads it, the addresses it names, and the call's
+# kind: none, web or calendar); _web_write 10 and _calendar_url 4 gone with their 2 blank lines each, 18 fewer.
+# guards.py: check_outgoing 5 (the line's own variables 1; each reading, curl's -K file read with it, judged and the
+# worst kept 1 more; on the send-time path the calendar write recorded 2 and named 1); _zapier_calendar's label from its
+# tool name, in its line.
+CORE_BUDGET = 30114
+PLUGIN_BUDGET = 62892
 
 
 def _lines(files):
