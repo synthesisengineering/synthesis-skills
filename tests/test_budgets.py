@@ -3845,8 +3845,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # runs, and words of where); the day the check runs 1; a ride's confirmed line held to it 1; a walk's `confirmed` and
 # `measured` held 1, and its refusal's words 1; the walk's evidence naming them 2; the docstring's two record forms 2.
 # Item 8, 1: the docstring's exit codes. Measured: core 29,775, plugin 62,770 + 42 = 62,812.
+# Then the plugin 9 more, all in travel_check.py, for A60's review round 2 (2026-12-02), item by item; the core is as it
+# was. Item 1, 1: the line's times read with any that is the meeting's start left out, on a line of their own. Item 2,
+# 1: clock's docstring (a time with no am or pm read as the morning's and the evening's); the readings that fall inside
+# the block found in 2 lines, in place of the 3 that found one hour's. Item 3, 1: OR_SO (an approximate word right after
+# the time); ROUGHLY read only before it, and RANGE with nothing but the dash, in their lines. Item 4, 5: TYPES 3 (a
+# street's type words); ROAD 2 (a house number, its name and its type); SPAN's street-type lookahead and the street
+# held to ROAD, in their lines. A ride's refused confirmation named in its refusal 1. Measured: core 29,775, plugin
+# 62,812 + 9 = 62,821.
 CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62812
+PLUGIN_BUDGET = 62821
 
 
 def _lines(files):

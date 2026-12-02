@@ -49,7 +49,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
     elapsed, or gives a planned fact no evidence.
 
   Chief of staff 2.7.0, daily rituals 3.24.0. The guard's in-person travel check reads the same four functions of the
-  check, unchanged in what they decide. The plugin's line budget rises by the 259 lines, itemized; the core's is as it was.
+  check, unchanged in what they decide. The plugin's line budget rises by the 268 lines, itemized; the core's is as it was.
 
 ## [5.41.0] - 2026-12-02
 
