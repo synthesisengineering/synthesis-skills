@@ -7,21 +7,21 @@ between the message body and the `<details>` Grounding block.
 
 ## Schema
 
-```markdown
+````markdown
 ### ~~Draft N: <title>~~
 
 **Send to:** #channel · <routing>
 
-` ` `
+```
 [Message text]
-` ` `
+```
 
 **Sent:** <human-readable date+time> — by <Name> in #channel · (TS=<unix-ts>) <permalink>
 
 <details><summary>Grounding (N facts verified)</summary>
 ...
 </details>
-```
+````
 
 Two structural moves vs an active draft:
 
