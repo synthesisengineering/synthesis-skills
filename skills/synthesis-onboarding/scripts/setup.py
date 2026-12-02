@@ -695,36 +695,50 @@ def _plugin_state_out(text: str, config_file: Path) -> tuple:
     return new, keys
 
 
+def runtime_runs() -> bool:
+    """Whether the stable hook every declaration runs is in place, a file this user can run: an installed runtime's."""
+    hook = Path(doctor.STABLE_HOOK.replace("$HOME", str(Path.home())))
+    return hook.is_file() and os.access(hook, os.X_OK)
+
+
 def _copies_out(home: Path, dry_run: bool = False) -> list:
     """Take out of config.toml what synthesis keeps there for the plugin's own copies of the hooks, and move the
     fingerprint Codex pinned for them to the backups: what nothing reads once Codex loads none of the plugin's hooks
     (A47). It comes after the declaration, which stands whatever happens here (review round 1 of A47, S3): a config.toml
     setup cannot read, or cannot edit without changing anything else, is left as it is, a write that fails puts back what
-    it wrote, and a note says which."""
-    config_file, would = home / "config.toml", "would " if dry_run else ""
-    stands = (f"; {config_file} keeps what synthesis kept there for the plugin's old copies of its hooks, which nothing "
-              f"reads, and the declaration in {home / 'hooks.json'} stands")
+    it wrote, and a note says which; its reason stays in setup's record for the doctor to name until a cleanup goes
+    through (review round 2 of A47)."""
+    config_file, would, why, notes = home / "config.toml", "would " if dry_run else "", "", []
     try:
         text = config_file.read_bytes().decode("utf-8") if config_file.exists() else None
         _codex_state(text or "", config_file)
         config, taken = _plugin_state_out(text or "", config_file)
     except (OSError, ValueError) as exc:  # a file setup cannot read as text
-        return [f"codex hooks: setup cannot read {config_file} ({exc}), so it left it as it is{stands}"]
+        why = f"setup cannot read {config_file} ({exc})"
     except SetupError as exc:
-        return [f"{exc}, so setup left it as it is{stands}"]
-    pinned = [(path, pin) for path, pin in ((path, _text_of(path)) for path in dict.fromkeys(
-        codex.codex_trust_baseline(place, plugin) for place in (home, Path(os.path.realpath(home)))
-        for plugin in doctor.PLUGIN_IDS)) if pin is not None]
-    notes = [f"codex hooks: {would}take {len(taken)} of synthesis's entries for the plugin's own copies of its hooks out of "
-             f"{config_file}: Codex loads none of the plugin's hooks, so nothing reads them"] if taken else []
-    notes += [f"codex hooks: {would}move the fingerprint Codex pinned for the plugin's copies ({path}) to the backups"
-              for path, _ in pinned]
-    try:
-        _write_all([] if dry_run else ([(config_file, config, "codex-config.toml", text)] if taken else []) + [
-            (path, None, f"codex-hook-trust-{path.name[:12]}", content) for path, content in pinned])
-    except SetupError as exc:
-        return [f"{exc}{stands}"]
-    return notes
+        why = str(exc)[len("codex hooks: "):]
+    if not why:
+        pinned = [(path, pin) for path, pin in ((path, _text_of(path)) for path in dict.fromkeys(
+            codex.codex_trust_baseline(place, plugin) for place in (home, Path(os.path.realpath(home)))
+            for plugin in doctor.PLUGIN_IDS)) if pin is not None]
+        notes = [f"codex hooks: {would}take {len(taken)} of synthesis's entries for the plugin's own copies of its "
+                 f"hooks out of {config_file}: Codex loads none of the plugin's hooks, so nothing reads them"] if taken else []
+        notes += [f"codex hooks: {would}move the fingerprint Codex pinned for the plugin's copies ({path}) to the "
+                  "backups" for path, _ in pinned]
+        try:
+            _write_all([] if dry_run else ([(config_file, config, "codex-config.toml", text)] if taken else []) + [
+                (path, None, f"codex-hook-trust-{path.name[:12]}", content) for path, content in pinned])
+        except SetupError as exc:
+            why = str(exc)[len("codex hooks: "):]
+    records, key = paths.read_json(paths.codex_hooks_record()), doctor.codex_hooks_key(home)
+    if not dry_run and key in records and records[key].get("cleanup", "") != why:
+        records[key] = {k: v for k, v in {**records[key], "cleanup": why}.items() if k != "cleanup" or why}
+        try:
+            paths.write_json(paths.codex_hooks_record(), records)
+        except OSError:
+            pass  # the note below says it all the same; the doctor then names the next run as what clears them
+    return [f"codex hooks: {why}, so setup left {config_file} as it is, with what synthesis kept there for the "
+            f"plugin's old copies, which nothing reads; the declaration in {home / 'hooks.json'} stands"] if why else notes
 
 
 def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
@@ -754,16 +768,20 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
         raise SetupError(f"codex hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
     manifest = paths.read_json(Path(plugin_root) / ".codex-plugin" / "plugin.json")
     if manifest.get("hooks") != {} and not dry_run:  # a dry run installs nothing, so the plugin it would declare from is not this one
-        ref = configured_ref("codex") if manifest.get("name") == PLUGIN else None
-        raise SetupError(f"codex hooks: the plugin Codex holds ({manifest.get('name') or '?'} "
-                         f"{manifest.get('version') or 'of no version'}, in {plugin_root}) still has Codex load its own copies "
-                         "of the guard's hooks (its .codex-plugin/plugin.json does not declare `\"hooks\": {}`), and "
-                         "declaring them in hooks.json too would run each twice, so nothing was changed and config.toml keeps "
-                         "what synthesis kept there for those copies. " + (
-                             f"Codex's synthesis marketplace is pinned to {ref}: run this again with --ref stable to move it to a "
-                             "release whose plugin declares none" if ref else "Run this again to update it"))
+        name = manifest.get("name") or PLUGIN
+        ref, market = (configured_ref("codex"), MARKETPLACE) if name == PLUGIN else (None, doctor.COLLECTIONS)
+        raise SetupError(f"codex hooks: the plugin Codex holds ({name} {manifest.get('version') or 'of no version'}, "
+                         f"in {plugin_root}) still has Codex load its own copies of the guard's hooks (its "
+                         ".codex-plugin/plugin.json does not declare `\"hooks\": {}`), and declaring them in hooks.json "
+                         "too would run each twice, so nothing was changed and config.toml keeps what synthesis kept "
+                         "there for those copies. " + (
+                             f"Codex's synthesis marketplace is pinned to {ref}: run this again with --ref stable to "
+                             "move it to a release whose plugin declares none" if ref not in (None, "stable", "main")
+                             else "That plugin predates this release: once its marketplace serves this release, "
+                             f"`codex plugin marketplace upgrade {market}` and `codex plugin add {name}@{market}` bring "
+                             "it current; then run this again"))
     hook = Path(doctor.STABLE_HOOK.replace("$HOME", str(Path.home())))  # the path the declaration runs, as sh finds it
-    if not dry_run and not (hook.is_file() and os.access(hook, os.X_OK)):  # R2-2 of 5.21.0: it would hold every call
+    if not dry_run and not runtime_runs():  # R2-2 of 5.21.0: it would hold every call
         raise SetupError(f"codex hooks: the synthesis runtime is not installed yet ({hook} is missing), and a declaration "
                          "that runs it would hold every guarded call in Codex; install it first: nothing was changed")
     records = paths.read_json(paths.codex_hooks_record())
@@ -1646,13 +1664,21 @@ def main(argv=None) -> int:
                 except SetupError as exc:
                     say([str(exc)])
                     return 1
+            waits = None
             if not args.dry_run:  # the runtime first: the hooks setup declares in Codex run it (R2-2 of 5.21.0, A47)
                 git_hooks = args.git_hooks or (interactive and args.command == "all" and confirm(
                     "Run the synthesis commit check (secrets, disclosures, other sessions' claims) in every repository?",
                     "--git-hooks", default=True))
-                say(install_runtime(git_hooks, session))
+                try:
+                    say(install_runtime(git_hooks, session))
+                except install.Unapproved as exc:  # the move waits for the code: the guard is declared meanwhile on the
+                    if not runtime_runs():           # runtime that runs (review round 2 of A47), and with none, not at all
+                        raise
+                    waits = exc
             plugin_lines, failed = setup_plugins(clients, args.ref, args.dry_run, collections)
             say(plugin_lines)
+            if waits:  # said as before, once the declaration is made
+                raise waits
             say(stage_sandbox([c for c in clients if c != "muse" and doctor.find_client(c)], args.dry_run))
             if args.dry_run:
                 say([f"runtime: would install it from {REPO} into {install._home()}" + (", with the commit check in every "

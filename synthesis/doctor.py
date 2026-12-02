@@ -815,7 +815,8 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     `step` (codex_step); only an approval the person gives in Codex is a wait. What needs no version is judged first
     (review round 1, S1); where a Codex names none, each approval is judged by both hashes, a problem both find is a
     fault, and the line is unknown only where the two disagree. What config.toml still keeps for the plugin's old copies,
-    which nothing reads, an ok line names with what clears it."""
+    which nothing reads, an ok line names with what clears it: setup's next run, or, where setup's record keeps why its
+    last cleanup was refused (review round 2 of A47), that reason, and the hand that takes them out."""
     if not plugin_hooks:
         return Check("fail", "codex hook trust", "the installed plugin has no hooks/hooks.json, so what Codex's own hooks.json "
                      f"must declare cannot be told: update the plugin: {step}")
@@ -838,7 +839,8 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
                      f"plugin step once: {step}")
     wanted, problems, undecided, declared = codex_user_declaration(plugin_hooks), [], [], []
     keys = [codex_hooks_key(codex_home), str(Path(os.path.abspath(codex_home)) / "hooks.json")]
-    mine = (paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}).get("groups") or {}
+    record = paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}
+    mine = record.get("groups") or {}
     missing = [event for event in EVENTS if not user.get(event)]
     either = " or ".join(filter(None, [", ".join(missing[:-1]), missing[-1]])) if missing else ""
     none = {1: "none runs in Codex", 2: "Codex runs neither"}.get(len(missing), "Codex runs none of them")
@@ -878,10 +880,11 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
                      f"Codex hashes a hook's onFailure from {ON_FAILURE_FROM}, and the approval of {', '.join(undecided)} "
                      "holds under one of the two hashes only")
     left = [key for key in states if key.startswith(PLUGIN_COPIES)]
+    clears = (f"setup's last run left them ({record['cleanup']}): take them out by hand, or run setup.py plugin again once "
+              "that no longer holds" if record.get("cleanup") else "the next setup.py plugin takes them out")
     return Check("ok", "codex hook trust", f"all {sum(map(len, user.values()))} synthesis hooks declared in {_short(file)} and "
                  "trusted" + (f"; config.toml still holds {len(left)} of synthesis's entries for the plugin's own copies of "
-                              "them, which Codex no longer loads, so nothing reads them: the next setup.py plugin takes them "
-                              "out" if left else ""))
+                              f"them, which Codex no longer loads, so nothing reads them: {clears}" if left else ""))
 
 
 # ---- Muse ---------------------------------------------------------------------
