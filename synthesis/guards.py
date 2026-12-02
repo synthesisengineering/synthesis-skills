@@ -1303,8 +1303,9 @@ def _workspace_of(workspaces: dict, cwd: str) -> tuple[str, dict] | None:
 # --- browser profiles ---------------------------------------------------------------------------
 # One Chrome extension serves every session on the Mac and acts in whichever browser was selected last
 # (2026-10-21: a session worked 15 minutes in another workspace's profile, a public post included, after
-# another session's selection). A browser call passes only when this session made the latest selection,
-# to its workspace's browser, and its transcript shows that selection succeeded.
+# another session's selection). A browser call passes only when the agent making it, the session or a
+# sub-agent of it, made the latest selection, to its workspace's browser, and its own record shows that very call
+# succeeded (A42, 2026-11-19: a sub-agent's selection was read in its session's record and its next call refused).
 BROWSER = "mcp__claude-in-chrome__"
 TRANSCRIPT_TAIL = 8 << 20
 
@@ -1342,17 +1343,21 @@ def _tail(transcript: str) -> list:
     return _TAILS[key]
 
 
-def _last_selection(transcript: str) -> tuple[str, bool] | None:
-    """(device, succeeded) for the newest select_browser call in a Claude Code transcript's last 8 MB; a call
-    with no result yet has not succeeded. None when there is none there or the file cannot be read."""
-    lines = _tail(transcript)
+def _last_selection(transcript: str, ident: str) -> tuple[str, bool] | None:
+    """(device, succeeded) for the select_browser call `ident`, the latest selection the guard let through, in a Claude
+    Code record's last 8 MB: that call's own result alone (review round 1 of A42: the newest call the record held was
+    read, so an older success confirmed a newest call whose line was not yet written in full). A call with no result yet
+    has not succeeded. None when the record holds no such call, no id is given, or the file cannot be read. Only lines that
+    name select_browser are searched for the id, from the end, so a record without the call costs what the newest-call
+    read did (a long id is slower to find in a line than that name)."""
+    lines = _tail(transcript) if ident else []
     for i in range(len(lines) - 1, -1, -1):
-        if "select_browser" not in lines[i]:
+        if "select_browser" not in lines[i] or ident not in lines[i]:
             continue
-        call = next((b for b in _blocks(lines[i]) if b.get("type") == "tool_use" and b.get("name") == BROWSER + "select_browser"), None)
-        if call is None:
+        call = next((b for b in _blocks(lines[i]) if b.get("type") == "tool_use" and b.get("id") == ident), None)
+        if call is None or call.get("name") != BROWSER + "select_browser":
             continue
-        device, ident = str((call.get("input") or {}).get("deviceId") or ""), str(call.get("id") or "-")
+        device = str((call.get("input") or {}).get("deviceId") or "")
         for later in lines[i + 1:]:
             for result in (_blocks(later) if ident in later else []):
                 if result.get("type") == "tool_result" and result.get("tool_use_id") == ident:
@@ -1361,10 +1366,50 @@ def _last_selection(transcript: str) -> tuple[str, bool] | None:
     return None
 
 
+def _own_record(session: dict | None, home: str) -> tuple:
+    """(the record of the agent that makes a browser call, else ""; why it cannot be read, else ""): the payload's transcript
+    for a session's main thread, as before; for a sub-agent, its own. Claude Code hands a sub-agent's hook its session's id
+    and transcript with the sub-agent's id as `agent_id` (an `--agent` session's main thread names a type and no id), and
+    keeps its calls beside that transcript, in <session>/subagents/agent-<id>.jsonl, a workflow's agents in a run folder
+    of subagents/workflows/ (`_agent_file`). Read past any link, the record counts only there, and the session's
+    transcript only in Claude Code's own folder of records: the Claude home `_seat` found, else the one the hook's
+    environment names, where the harness writes. Anything else is held, never read as no selection."""
+    given, agent = str((session or {}).get("transcript_path") or ""), str((session or {}).get("agent_id") or "")
+    if not agent:
+        return given, ""
+    main = os.path.realpath(given) if os.path.isabs(given) else ""
+    folder = os.path.realpath(os.path.join(home, "projects") if home else paths.transcript_roots()["claude-code"])
+    below, kept = os.path.join(os.path.splitext(main)[0], "subagents"), bool(main) and main != folder and paths.inside(main, folder)
+    own = _agent_file(below, f"agent-{agent}.jsonl") if kept and re.fullmatch(r"[\w-]+", agent) else ""  # an id names one file
+    if own:
+        return own, ""
+    why = f"no record of it lies in {below}, read past any link" if kept else (
+        f"its session's transcript ({given or 'none named'}) is not in Claude Code's own folder of records, {folder}")
+    return "", (f"This call comes from sub-agent {agent}, whose selection the guard reads in its own record, and {why}. Its "
+                "browser calls other than list_connected_browsers are held: hand the browser step back to the session that "
+                "started it, which selects and runs it.")
+
+
+def _agent_file(below: str, name: str) -> str:
+    """A sub-agent's record `name` in a session's subagents/ folder `below`, else in a run folder of its workflows/, where
+    Claude Code keeps them; "" unless it really lies just there, read past any link. One listing of the runs at most, no
+    walk and no file's age (review round 1 of A42: `_record`'s walk read the age of every agent's record, 72 ms at 30,000,
+    and took a record at any depth)."""
+    def there(place: str) -> str:
+        path = os.path.join(place, name)
+        return path if paths.spelled(os.path.realpath(path)) == paths.spelled(path) and os.path.isfile(path) else ""
+    try:
+        return there(below) or next(filter(None, (there(os.path.join(below, "workflows", run)) for run in
+                                                  sorted(os.listdir(os.path.join(below, "workflows"))))), "")
+    except OSError:  # no workflows/ folder, or one that cannot be listed: no record there
+        return ""
+
+
 def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: dict | None) -> str | None:
     """Config: {"browser_routing": {"workspaces": {"<root>": {"device": "<deviceId>", "label": "<name>"}}}}. The
     workspace is the one the session started in, so changing directory never changes its browser; one whose entry
-    names a `claude_home` is that Claude home's sessions' alone (`_seat`)."""
+    names a `claude_home` is that Claude home's sessions' alone (`_seat`). A sub-agent selects for itself, and its
+    selection is read in its own record (`_own_record`)."""
     routing = config.get("browser_routing")
     if routing is None:
         return None
@@ -1386,23 +1431,29 @@ def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: 
         return None
     if name == "switch_browser":
         return f"switch_browser lets any browser connect; this session's browser is {label}: select_browser with deviceId {device}."
+    (own, held), agent = _own_record(session, home), str((session or {}).get("agent_id") or "")
+    if held:
+        return held
     if name == "select_browser":
         wanted = str(tool_input.get("deviceId") or "")
         if wanted != device:
             return (f"This session's browser is {label} ({device}), set for the workspace it started in; selecting "
                     f"{wanted or 'nothing'} would act as another profile. Select {device} instead.")
-        paths.write_json(record, {"device": device, "session": me, "at": time.time(), "confirmed": False, **({"home": home} if home else {})})
+        paths.write_json(record, {"device": device, "session": me, **({"agent": agent} if agent else {}), "at": time.time(),
+                                  "call": str((session or {}).get("tool_use_id") or ""), "confirmed": False, **({"home": home} if home else {})})
         return None
-    current = paths.read_json(record)
-    if current.get("session") != me or current.get("device") != device or not me or current.get("home", "") != home:
-        since = (f"The latest browser selection was made by session {current.get('session')}, at "
-                 f"{time.strftime('%H:%M', time.localtime(float(current.get('at') or 0)))}, not by this one"
-                 if current.get("session") and current.get("session") != me else "No browser is selected for this session")
+    current, this = paths.read_json(record), "sub-agent" if agent else "session"
+    mine = current.get("session") == me and current.get("agent", "") == agent  # each sub-agent selects for itself (A42)
+    if not mine or current.get("device") != device or not me or current.get("home", "") != home:
+        whose = f"sub-agent {current['agent']} of session" if current.get("agent") else "session"
+        since = (f"The latest browser selection was made by {whose} {current['session']}, at "
+                 f"{time.strftime('%H:%M', time.localtime(float(current.get('at') or 0)))}, not by this {'sub-agent' if agent else 'one'}"
+                 if current.get("session") and not mine else f"No browser is selected for this {this}")
         return (f"{since}; the extension is shared, so its browser or tab group may have changed. Call "
                 f"list_connected_browsers, then select_browser with deviceId {device} ({label}), before any other browser call.")
     if not current.get("confirmed"):
-        if _last_selection(str((session or {}).get("transcript_path") or "")) != (device, True):
-            return (f"This session's last select_browser for {device} has not reported success ('Selected browser ...'), "
+        if _last_selection(own, str(current.get("call") or "")) != (device, True):  # that call's own result alone
+            return (f"This {this}'s last select_browser for {device} has not reported success ('Selected browser ...'), "
                     "so actions could reach another profile. Call select_browser again and wait for its result.")
         paths.write_json(record, {**current, "confirmed": True})
     return _account_hold(name, tool_input, named, config, device, label, session) if named else None
