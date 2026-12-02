@@ -3564,8 +3564,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # says it only reads); _file_targets 2 (an MCP tool's paths, read in the session's folder); _check 2 fewer (the file
 # tools' branch through _file_checks); check_file_write, check_settings_write and check_hook_writes pass the folder in
 # their lines, and _check's MCP line the session. synthesis/hook.py 1: the unreadable-config branch's comment.
-CORE_BUDGET = 28711
-PLUGIN_BUDGET = 61218
+# Guard hardening H1-F6 (a finding of synthesis-ecosystem-engineering's A54 work: from Codex 0.173.0-alpha.3 a hook
+# that times out lets its call through unless it says onFailure block), each 2 more: synthesis/sandbox.py's
+# managed_hooks docstring 2 (the guard's onFailure block, which Codex 0.171 ignores, and why); the key itself in its line.
+CORE_BUDGET = 28713
+PLUGIN_BUDGET = 61220
 
 
 def _lines(files):
