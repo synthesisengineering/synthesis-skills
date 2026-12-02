@@ -552,3 +552,16 @@ def test_a_guest_field_that_holds_no_list_sets_no_guest_list(isolated_home, monk
     for event_id in ("hold-1", "meeting-1"):
         reason = guards.check(MANAGE, {**MOVE, "event_id": event_id, "attendees": field}, CONFIG, cwd="/tmp")
         assert same_day(reason) and "moves" in reason, event_id
+
+
+def test_the_record_begins_at_the_first_calendar_write_so_a_hold_placed_after_it_is_the_agents_own(isolated_home, monkeypatch):
+    """Finding 3: the record began at its first look-up or recorded write, so a hold placed after the upgrade but before
+    then waited for the code, as the day-start refresh of the night's holds would. The first calendar write the guard
+    sees begins it, the hold's own making among them, so only a hold placed before the upgrade waits."""
+    _ledger(isolated_home, monkeypatch, b"", began=None)  # no record yet, and no holds
+    hold = {"summary": "Hold", "start_time": f"{TOMORROW}T15:00:00", "end_time": f"{TOMORROW}T16:00:00", "send_updates": "none",
+            "user_google_email": "me@example.com"}
+    assert guards.check(CREATE, hold, CONFIG, cwd="/tmp") is None  # the hold made, quietly: the record begins here
+    assert isolated_home.joinpath(*RECORD).exists()
+    _ledger(isolated_home, monkeypatch, _places("hold-1", ts=_now()), began=None)  # then placed in the ledger
+    assert _moves("hold-1") is None
