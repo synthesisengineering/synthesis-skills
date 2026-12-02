@@ -200,12 +200,13 @@ def arrives(block: dict, start: datetime) -> tuple:
     its block gives no arrival at all (A60, 2026-12-02: a walk block's end was read as the arrival its Arrive line put 15
     minutes before it)."""
     line, end = block["said"].get("arrive", ""), block["end"]
-    stated, times = CUSHION.search(line), list(TIMED.finditer(line))
+    stated = CUSHION.search(line)
+    times = [t for t in TIMED.finditer(line) if clock(t[0]) != start.time()]  # a time that is the start names the start
     if not (stated and times) or clock(times[0][0]) == end.time():  # the end is the arrival, as it always was
         return end, ""
     minutes, first, said = int(stated[1] or stated[2]), times[0], line.replace("\n", " / ")
     if ROUGHLY.search(line) or RANGE.search(line) or any(
-            clock(t[0]) not in (start.time(), end.time()) for t in times[1:]):  # a second time may name only the start
+            clock(t[0]) != end.time() for t in times[1:]):  # a second time may be only the block's end
         return None, (f'the block before states a {minutes}-minute cushion and its Arrive line gives no one time of arrival ("{said}"): '
                       f"write it as `Arrive: HH:MM at <address>; {minutes} minutes before the start`")
     hour = clock(first[0])
