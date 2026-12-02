@@ -3432,8 +3432,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # more (its docstring 3, a copy switched on that stands down 2, the warning 4); _note_waits' docstring 1 (a warning waits
 # on no hook), its test in its line. synthesis/hook.py 32: _stands_down 30 with its 2 blank lines (Codex's hooks.json
 # read for the stable hook before the proof is asked), and its call in main 2; the docstring names the folder in its line.
-CORE_BUDGET = 28249
-PLUGIN_BUDGET = 59210
+# Guard hardening H6 (P1 of C2's second review, 2026-11-20, and F1 and F2 of H6's own first review: a file tool's write or
+# a shell redirect to /System/Volumes/Data, /.nofollow or /.resolve/<flags> followed by a protected path, or through
+# /.vol by inode, passed every protection, and a link made on the line to / let a redirect through), each 37 more.
+# synthesis/paths.py 30: spelled 1 (its docstring; it compares what firmlinked names, in its line); firmlinked 23 with its
+# 2 blank lines (its docstring 7, its body 13: every second spelling the kernel resolves taken off the front, as many as
+# lead); real 5 with its 2 blank lines; _named_homes' docstring 1 (each value as its firmlink names it, in its line).
+# synthesis/guards.py 7: BY_INODE 3 with its 2 blank lines; _cli_owned 3 (its docstring 1, the refusal of a path by inode
+# 2); _real's docstring 1; _protected_roots names BY_INODE in its lines; _real, _checkout, check_deploy, check_pr_gate,
+# _unread, _spells, _osa_source, _acts_outside, _http_body, _mcp_calls, _posted_bodies, check_outgoing and _hook_folder
+# take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
+# target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
+# and identity take paths.real, in their lines.
+CORE_BUDGET = 28286
+PLUGIN_BUDGET = 59247
 
 
 def _lines(files):
