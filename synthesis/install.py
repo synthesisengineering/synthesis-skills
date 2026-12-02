@@ -695,7 +695,7 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
         except OSError as exc:
             unlike = [f"{release} cannot be read ({exc})"]
         if unlike:  # reused as it was, the code bought nothing: the folder is kept in the archive, and the copy takes its name
-            if os.path.realpath(home / "current") == os.path.realpath(release):  # first `current` leads to a whole copy
+            if paths.inside(os.path.realpath(home / "current"), os.path.realpath(release)):  # into it: first a whole copy
                 bridge = home / "releases" / f".bridge.{os.getpid()}.{os.urandom(4).hex()}"
                 shutil.copytree(staging, bridge)
                 if _differences(bridge, listing):
