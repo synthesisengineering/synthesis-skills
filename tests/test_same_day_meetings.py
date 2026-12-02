@@ -41,6 +41,11 @@ def same_day(reason) -> bool:
     return bool(reason) and "same-day" in reason
 
 
+def takes_off(reason) -> bool:
+    """The hold of a calendar write that may take people off a meeting (the principal's ruling of 2026-12-02)."""
+    return bool(reason) and "take people off" in reason and "approve followed by the code" in reason
+
+
 def test_an_invitation_for_today_waits_for_an_approval_that_says_it_is_today():
     reason = guards.check(CREATE, event(), CONFIG, cwd="/tmp")
     assert same_day(reason) and "today" in reason and "1 other" in reason and "another day" in reason
@@ -228,10 +233,13 @@ def test_a_time_zone_this_machine_cannot_read_is_sent_back_rather_than_guessed(m
         time.tzset()
 
 
-def test_an_update_that_sets_an_empty_guest_list_names_no_guests():
+def test_an_update_that_sets_an_empty_guest_list_names_no_guests_and_takes_everyone_off():
+    """It names no guests, so it puts no meeting on today; it may take everyone off the event, so it waits for the
+    principal's code as a removal does (his ruling of 2026-12-02), with notifications on or off."""
     hold = {"action": "update", "event_id": "e1", "start_time": f"{TODAY}T16:00:00", "attendees": [], "user_google_email": "me@example.com"}
-    reason = guards.check(MANAGE, hold, CONFIG, cwd="/tmp")
-    assert "approval" in reason and not same_day(reason)
+    for call in (hold, {**hold, "send_updates": "none"}):
+        reason = guards.check(MANAGE, call, CONFIG, cwd="/tmp")
+        assert takes_off(reason) and not same_day(reason), call
 
 
 @pytest.mark.parametrize("start", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00", "2026-13-45T99:99", "", "today"])
@@ -610,3 +618,57 @@ def test_a_hold_whose_window_a_create_with_guests_named_is_not_the_agents_own(is
         assert same_day(_moves(event_id)), event_id
     for event_id in ("other", "earlier"):
         assert _moves(event_id) is None, event_id
+
+
+# --- the principal's ruling of 2026-12-02: a change that removes guests from a meeting waits for his code, notifications
+# on or off. Before it a quiet calendar write needed no code but to move a meeting to today, so a quiet update that set
+# `attendees: []`, or named people to remove, took them off and no one was told.
+
+QUIET = {"action": "update", "event_id": "e1", "send_updates": "none", "user_google_email": "me@example.com"}
+
+
+@pytest.mark.parametrize("attendees", [[], ["a@example.com"], [{"email": "a@example.com"}, {"email": "b@example.com"}]])
+def test_an_update_that_sets_the_guest_list_waits_for_the_code_notifications_off(attendees):
+    """An update's list replaces the event's, and the guard cannot read who is on the event now: any list may take
+    someone off, the empty one everyone."""
+    call = {**QUIET, "attendees": attendees}
+    reason = guards.check(MANAGE, call, CONFIG, cwd="/tmp")
+    assert takes_off(reason) and "replaces" in reason and not same_day(reason)
+    _approve(reason)
+    assert guards.check(MANAGE, call, CONFIG, cwd="/tmp") is None
+    assert takes_off(guards.check(MANAGE, call, CONFIG, cwd="/tmp"))  # one code, one call
+
+
+@pytest.mark.parametrize("tool, call, named", [
+    ("mcp__gcal__update_event", {"eventId": "e1", "removedAttendeeEmails": ["a@example.com"]}, "a@example.com"),  # Google's form
+    (MANAGE, {**QUIET, "removed_attendees": [{"email": "B@example.com"}]}, "b@example.com"),  # notifications off
+    ("mcp__planner__planner-calendar-update-events",  # Notion's form: an update's attendees replace the event's
+     {"updates": [{"updateType": "UPDATE", "event": {"eventId": "e1"}, "update": {"attendees": [{"email": "c@example.com"}]}}]}, "replaces"),
+    (MANAGE, {**QUIET, "attendees": {"remove": ["d@example.com"]}}, "d@example.com"),  # a removal inside a guest field
+])
+def test_a_write_that_names_people_to_remove_or_replaces_the_list_waits_and_names_them(tool, call, named):
+    reason = guards.check(tool, {**call, "user_google_email": "me@example.com"}, CONFIG, cwd="/tmp")
+    assert takes_off(reason) and named in reason, tool
+
+
+def test_a_send_window_never_covers_a_removal():
+    config = {**CONFIG, "send_window_signatures": ["Helperbot"]}
+    sends.open_window(1, ["calendar"], count=5)
+    signed = {"description": "Agenda attached. Helperbot, sent under standing direction"}
+    added = {"eventId": "e1", "addedAttendees": [{"email": "a@example.com"}], "user_google_email": "me@example.com", **signed}
+    assert guards.check("mcp__gcal__update_event", added, config, cwd="/tmp") is None  # the window covers adding a guest
+    removed = {"eventId": "e1", "removedAttendeeEmails": ["a@example.com"], "user_google_email": "me@example.com", **signed}
+    assert takes_off(guards.check("mcp__gcal__update_event", removed, config, cwd="/tmp"))
+
+
+def test_adding_guests_making_an_event_and_a_null_field_take_no_one_off():
+    added = {"eventId": "e1", "addedAttendees": [{"email": "a@example.com"}], "user_google_email": "me@example.com"}
+    reason = guards.check("mcp__gcal__update_event", added, CONFIG, cwd="/tmp")
+    assert "approval" in reason and not takes_off(reason)  # the ordinary invitation's code
+    made = guards.check(CREATE, event(TOMORROW), CONFIG, cwd="/tmp")
+    assert "approval" in made and not takes_off(made)
+    hold = {"summary": "Hold", "start_time": f"{TOMORROW}T15:00:00", "end_time": f"{TOMORROW}T16:00:00", "attendees": [],
+            "send_updates": "none", "user_google_email": "me@example.com"}
+    assert guards.check(CREATE, hold, CONFIG, cwd="/tmp") is None  # a hold made with an empty list, quietly
+    assert guards.check(MANAGE, {**QUIET, "summary": "Renamed", "attendees": None}, CONFIG, cwd="/tmp") is None  # finding 1
+    assert guards.check(MANAGE, {**QUIET, "summary": "Renamed"}, CONFIG, cwd="/tmp") is None  # the quiet rule otherwise
