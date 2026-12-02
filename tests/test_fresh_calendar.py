@@ -715,13 +715,13 @@ def muse_line(kind, payload, at, session=MUSE):
             "payload_type": kind, "payload_schema_version": 1, "payload": payload}
 
 
-def muse_read(minutes_ago=1.0, span=DAY, end="completed", tool=FREEBUSY, session=MUSE, given=None):
+def muse_read(minutes_ago=1.0, span=DAY, end="completed", tool=FREEBUSY, session=MUSE, given=None, ident=None):
     """A calendar read as Muse 1.4.25 records it in its session's record, shaped as a free/busy read through the workspace
-    server: the model's call, its arguments a JSON text; the task Muse runs for it and the hook's run, by the call's id;
-    the tool's effect; and, as `end` says (a key of MUSE_ENDS, or None for none yet), the effect's end, the task's output
-    and end, and the result handed back. The read's time is its effect's end."""
+    server: the model's call (`ident` names its id), its arguments a JSON text; the task Muse runs for it and the hook's
+    run, by the call's id; the tool's effect; and, as `end` says (a key of MUSE_ENDS, or None for none yet), the effect's
+    end, the task's output and end, and the result handed back. The read's time is its effect's end."""
     done, n = int((time.time() - minutes_ago * 60) * 1e6), next(_NUMBERS)
-    call, task = f"call_01a00000{n:024x}", f"01a00000-0000-7000-9000-{n:012x}"
+    call, task = ident or f"call_01a00000{n:024x}", f"01a00000-0000-7000-9000-{n:012x}"
     asked = {"calendar_ids": ["primary"], "user_google_email": "me@example.com",
              **({"time_min": span[0], "time_max": span[1]} if span else {})} if given is None else given
 
@@ -964,6 +964,25 @@ def test_from_a_shell_the_record_is_looked_for_in_the_accounts_own_home_never_on
     muse_session(muse_read(), folder=tmp_path / "account" / ".local" / "share" / "muse" / "sessions")
     found = os.path.realpath(tmp_path / "account" / ".local" / "share" / "muse" / "sessions" / "2026" / "12" / "01" / MUSE / "session.jsonl")
     assert guards._muse_record(MUSE) == (found, False)
+
+
+# Review round 1, item 3: a call's id can come back. An id stayed asked for good, and any later end naming it counted: a
+# free/busy read that failed half an hour earlier, then a shell call that reused its id and ended a minute ago, cleared
+# the message. An id is now dropped when a later call reuses it, and spent at its first end.
+REUSED = "call_01a00000000000000000000000000001"
+
+
+@pytest.mark.parametrize("how", ["a failed read's id reused by a shell call", "a stale read's id reused by a shell call",
+                                 "a read's end recorded again"])
+def test_a_reused_call_id_brings_no_read_back(in_muse, how):
+    old = muse_read(minutes_ago=30, end="failed" if how.startswith("a failed") else "completed", ident=REUSED)
+    later = ([line for line in muse_read(minutes_ago=1, ident=REUSED) if line["payload_type"] == "tool_batch.effect.terminal"]
+             if how == "a read's end recorded again" else muse_read(minutes_ago=1, span=None, tool="bash", given={"command": "ls"}, ident=REUSED))
+    assert stale(ask_muse(muse_session(old, later)))
+
+
+def test_a_later_calendar_read_that_reuses_an_id_is_a_read_of_its_own(in_muse):
+    assert ordinary(ask_muse(muse_session(muse_read(minutes_ago=30, end="failed", ident=REUSED), muse_read(minutes_ago=1, ident=REUSED))))
 
 
 def test_many_muse_reads_that_failed_cost_one_look_at_the_record(in_muse, pace):
