@@ -350,6 +350,7 @@ UNGUARDED = {
     "Muse with a permission profile": ('muse exec --permission-profile open "x"', "--permission-profile"),
     "Muse with a setting of its own": ("muse exec -c 'runtime_capabilities={}' \"x\"", "runtime_capabilities"),
     "Muse with agents of its own": ("muse --agents '{}' \"x\"", "--agents"),
+    "Muse as a built-in preset": ('muse exec --preset miniswe "x"', "--preset"),
     "Muse from another folder": ('XDG_CONFIG_HOME=/tmp/elsewhere muse exec "x"', "XDG_CONFIG_HOME"),
 }
 
