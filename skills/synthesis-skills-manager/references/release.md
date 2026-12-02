@@ -209,17 +209,21 @@ Claude Code commands for each folder the doctor checks beside its own process's,
 `CLAUDE_CONFIG_DIR` naming the folder (unset for `~/.claude`, which a release run from
 another account's seat counts among them), and verifies the files there against the tag
 as it does the default folder's, each folder on a line of its own (`claude ~/.claude-team:
-verified, …`). It asks `claude auth status --json` there first. A folder that is not there
-(it is never made), whose Claude Code is not signed in or does not say, or whose install
-or verification fails is named with the step that finishes it, and the release is not
-complete; so is every such folder when Claude Code is not on the Mac, and a config whose
-Claude folders cannot be read. Before this (A49), the release installed only into the
-folder its own process names, each other folder fell a release behind, and the release
-stayed not complete until setup ran there by hand, `CLAUDE_CONFIG_DIR` naming it, on the
-principal's code. A release runs the installed runtime's release tool, so this takes
-effect from the release after the one that ships it: once that one has installed the new
-runtime, `--install-only --tag vX.Y.Z`, run then by the new tool, installs into the other
-folders.
+verified, …`). It asks `claude auth status --json` there first: a folder whose Claude Code
+is not signed in, or does not say, is installed and verified all the same, with a `note:`
+line, since the config and the doctor say to install before a seat signs in (a folder
+listed before its first sign-in, or whose sign-in lapsed, would otherwise stay behind). A
+folder that is not there (it is never made), or whose install or verification fails, is
+named with the step that finishes it, and the release is not complete; so is every such
+folder when Claude Code is not on the Mac, and a config whose Claude folders cannot be
+read. The step is an install of the release for Claude Code alone, `--install-only --tag
+vX.Y.Z --clients claude`, which leaves Codex and Muse as they are. Before this (A49), the
+release installed only into the folder its own process names, each other folder fell a
+release behind, and the release stayed not complete until setup ran there by hand,
+`CLAUDE_CONFIG_DIR` naming it, on the principal's code. A release runs the installed
+runtime's release tool, so this takes effect from the release after the one that ships
+it: once that one has installed the new runtime, `--install-only --tag vX.Y.Z --clients
+claude`, run then by the new tool, installs into the other folders.
 
 A harness that is not on the Mac is skipped, not failed. Codex hook trust and Muse hook
 approval stay the person's decisions: when a hook definition changed, doctor names
@@ -295,16 +299,22 @@ v5 has two stable paths, both outside the harnesses' caches:
   (the first install), and rewrites any launcher that differs from what the runtime writes.
   Since 5.24.0 a session start never replaces an installed runtime from a harness's folder,
   which the guard does not protect (the release launcher installs from a clone of GitHub it
-  verified, on the grant the hook writes for its line; the CLI's `synthesis install
-  <folder>`, in any spelling, waits for the principal's code wherever a runtime is
-  installed, and only a first install into a home no runtime has been in needs none): a
+  verified, on the grant the hook writes for its line; in a session the guard holds the
+  CLI's `synthesis install <folder>`, in any spelling, for the principal's code wherever a
+  runtime is installed, whatever the install would change, and only a first install into a
+  home no runtime has been in needs none): a
   session start on a newer plugin says so once and names
   `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>`, and the
   doctor warns while the two differ. Nothing older than the running runtime installs, and
-  `synthesis doctor` fails when `current` is missing or its files changed. An install
-  that would change nothing, `current` already the release it takes to the byte (by the
-  hash computed from its staged copy, never one the source names) with every launcher
-  and day-end copy as it writes them, says so and spends neither a code nor a grant (A48).
+  `synthesis doctor` fails when `current` is missing or its files changed. The install
+  itself, run where no guard holds it, says so and spends neither a code nor a grant where
+  it would change nothing (A48): `current` the link to the release it takes, that folder
+  the staged copy to the byte (by the hash computed from the copy, never one the source
+  names), every launcher and day-end copy a regular executable file of its own holding
+  what it writes. On the code, a folder of the release's name that differs (a file
+  changed, missing or extra, a wrong HASH, a link in its place) goes to the archive and
+  the staged copy takes its name, `current` leading to a whole copy at every step, so the
+  doctor's "run install" for changed files is the repair.
 
 Instruction files and scripts call `synthesis` (or `~/.synthesis/v5/bin/synthesis`),
 never a versioned folder.

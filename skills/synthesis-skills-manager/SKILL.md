@@ -59,7 +59,8 @@ to its source, resolving drift by synthesis merge in source rather than by overw
 
    It prints a line per stage: preflight, the push read back from the remote (with the five
    collections, built from a fresh clone of GitHub's commit and checked, as the `collections`
-   branch), then per harness, and per other Claude folder the config names, `verified, the
+   branch), then per harness, and per other Claude folder the doctor checks (each the config
+   names, and `~/.claude` when the release runs from another account's seat), `verified, the
    installed files at <folder> equal vX.Y.Z` or `NOT verified:` with each missing, differing
    or extra file, then `synthesis doctor`, and finally `release complete: vX.Y.Z` (exit 0)
    or `release NOT complete` (exit 1).

@@ -146,8 +146,10 @@ can rewrite it. So, with any login that can act on this repository:
   from the clone), and into each other Claude folder the doctor checks (each the config names in `claude_homes` or as a
   workspace's `claude_home`, and `~/.claude` from another account's seat) with Claude Code's own commands run with
   `CLAUDE_CONFIG_DIR` naming it, verifies each harness's and each folder's installed files equal the clone's tag at the
-  folder it reports loading (a folder that is not there, not signed in or whose install fails is named, and the release
-  is not complete; from the release after the one that ships this, since a release runs the installed runtime's tool),
+  folder it reports loading (a folder not signed in is installed all the same, with a note; one that is not there or
+  whose install fails is named with the step that finishes it, and the release is not complete; from the release after
+  the one that ships this, since a release runs the installed runtime's tool, and `--install-only --tag v<version>
+  --clients claude` catches up the release that ships it),
   installs the stable runtime from the clone (its staged copy must hold the tag's listing before `current` moves; an
   install that would change nothing asks nothing) and runs `synthesis doctor`, then waits for the tap's pull request to
   merge and reads the formula back from the tap's `main`. A GitHub server error runs its stage again, up to three
