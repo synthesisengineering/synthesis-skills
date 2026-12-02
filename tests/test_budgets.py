@@ -3853,8 +3853,18 @@ ROOT = Path(__file__).resolve().parents[1]
 # whose open, read, readline and send end the run with one line on a timeout; _answered 9, new with its 2 blank lines.
 # icloud_plan.py, icloud_apply.py and icloud_tail.py 1 each, the manifest read before they connect; icloud_census.py
 # moves its read there in its lines.
-CORE_BUDGET = 30017
-PLUGIN_BUDGET = 62851
+# H1-F4's fix round 1 (its review round 1: R1, a sealed file's folder could be moved under this repository's own Seatbelt
+# model and no probe tried it, taken with H1-F7's F7-4; R2, a connect macOS gives up on at 75 s ended in a traceback on
+# Python 3.9; R4, a named pipe as the fallback password held the run; R7, the password file a probe made stayed until the
+# probes ended), core 7 more and plugin 16 more: core 30,017 + 7 = 30,024, plugin 62,851 + 16 = 62,867.
+# synthesis/sandbox.py 7: probes 6 (its docstring 1, naming the folder moves; each sealed file's folder moved aside and
+# back where approvals hold, never the home folder, one not there skipped, 3; what the password-file probes made removed
+# at once 2); writable() 1, its docstring naming the probe that checks its premise. The inbox engine's scripts/_lib.py 9:
+# get_password 6 (the file opened without waiting 2, the open on a line of its own in a try; one that cannot be opened 2;
+# one that is no regular file 2); IMAP_TIMEOUT's comment 1 (a whole TLS record must arrive within it); _answered 2 (its
+# docstring 1, and the system's give-up told apart from IMAP_TIMEOUT 1); errno and stat imported in their line.
+CORE_BUDGET = 30024
+PLUGIN_BUDGET = 62867
 
 
 def _lines(files):
