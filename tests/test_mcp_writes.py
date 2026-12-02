@@ -254,6 +254,6 @@ def test_while_the_config_cannot_be_read_an_mcp_read_and_a_file_tool_pass_as_bef
     ("mcp__slack__slack_add_reaction", True), ("mcp__ccd_session_mgmt__send_message", True),
     ("mcp__serena__find_symbol", False), ("mcp__serena__get_symbols_overview", False), ("mcp__filesystem__read_file", False),
     ("mcp__filesystem__list_directory", False), ("mcp__slack__slack_read_channel", False), ("mcp__gcal__list_events", False),
-    ("mcp__memory__read_graph", False)])
+    ("mcp__memory__read_graph", False), ("mcp__computer-use__app_screenshot", False)])
 def test_with_the_config_unreadable_an_mcp_tool_fails_closed_unless_its_name_says_it_only_reads(tool, held):
     assert guards.guarded(tool, {}) is held

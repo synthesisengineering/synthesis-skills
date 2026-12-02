@@ -4263,7 +4263,7 @@ def check_settings_write(tool: str, tool_input: dict, cwd: str, session: dict | 
     writes (22.20, 22.26). Judged where the path really leads, in any case, so a link made beforehand, `..` or capitals
     change nothing."""
     import hashlib
-    targets = _file_targets(tool, tool_input)
+    targets = _file_targets(tool, tool_input, cwd)
     real = {t: _real(os.path.join(cwd, os.path.expanduser(t))) for t in targets}
     reached = [s for s in _settings() if any(paths.inside(real[t], _real(s)) for t in targets)]
     if not reached:
@@ -4329,7 +4329,9 @@ def _material(real: str) -> bool:
     return _claude_parts(real)[2:3] == ["tool-results"]
 
 
-def _file_targets(tool: str, tool_input: dict) -> list[str]:
+def _file_targets(tool: str, tool_input: dict, cwd: str = "") -> list[str]:
+    if tool.startswith("mcp__"):  # an MCP server's tool, by its path arguments (H7)
+        return _mcp_targets(tool, tool_input, cwd)
     # a patch arrives under `input` or `patch`, and from Codex's own hook under `command` (its apply_patch.rs)
     text = str(tool_input.get("input") or tool_input.get("patch") or tool_input.get("command") or "") if tool == "apply_patch" else ""
     return [a or b for a, b in PATCH_PATHS.findall(text)] or [str(tool_input.get(k)) for k in (
@@ -4377,7 +4379,7 @@ def check_file_write(tool: str, tool_input: dict, cwd: str, config: dict, sessio
     """An agent's own file tools (Write, Edit, apply_patch) may not write where approvals and send windows live
     (2026-10-14: those tools never reached the guard, so a window could be written by hand), nor, without the
     principal's code, a file that is also one in such a folder (a hard link: review round 2 of 5.23.1, R2-4)."""
-    targets = _file_targets(tool, tool_input)
+    targets = _file_targets(tool, tool_input, cwd)
     roots = [os.path.realpath(r) for r in _protected_roots(config)]
     real = {t: os.path.realpath(os.path.join(cwd, os.path.expanduser(t))) for t in targets}
     hits = [t for t in targets if any(paths.inside(real[t], r) for r in roots) and not _own(real[t])]
@@ -11383,7 +11385,7 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
                     if words and os.path.basename(words[0]) == "git" for v in [_hooks_pointed(words, where)] if v]
         subject = {"command": command, "runs_in": os.path.realpath(cwd)}
     else:
-        planted = [t for t in _file_targets(tool, tool_input) if _hook_folder(os.path.join(cwd, os.path.expanduser(t)))]
+        planted = [t for t in _file_targets(tool, tool_input, cwd) if _hook_folder(os.path.join(cwd, os.path.expanduser(t)))]
         subject = {"tool": tool, "input": tool_input}
     if not planted:
         return None
@@ -11437,36 +11439,85 @@ def _config_apply(command: str, cwd: str, session: dict | None) -> bool:
     return bool(change["said"]) and approvals.granted("config", change["subject"], session)
 
 
-# --- an MCP tool that writes a file (design 4.5) --------------------------------------------------------------------------
+# --- an MCP tool that writes a file (design 4.5; H7) ----------------------------------------------------------------------
 # An MCP server runs outside every sandbox, as the harness's own process, so a tool of one that writes a file reaches the
-# sealed folders where no shell can: such a tool is judged by its path arguments against the protected folders, as the
-# file tools are (`check_file_write`), the agent's memory notes beside its transcripts excepted.
+# sealed folders where no shell can, and the guard is the only layer there. Its path arguments are judged exactly as a file
+# tool's (`_file_checks`): the sealed and protected folders refused, the guard's and the harnesses' settings, a git hook and
+# a shell's startup files waiting for the principal's code, another session's claim refused, the agent's memory notes beside
+# its transcripts excepted. H7 (review round 2 of the C2 seat change, P2, 2026-11-20): only the protected folders were
+# judged, so Serena's replace_content rewrote config.json with no code; a writer was known by a verb on a list, so
+# `overwrite_file` was none, and `move_file`'s `source`, a list of paths and a file URI were no path. Any tool but one whose
+# name says it only reads (`mcp_reads`) is now taken to write; MCP_WRITES are the words that make a name a writer beside a
+# verb that reads (`find_and_replace`).
 MCP_WRITES = frozenset("write create edit replace insert delete remove move rename save append update put patch copy mkdir touch "
-                       "download export extract unzip".split())
-MCP_PATH_KEYS = frozenset({"file", "filename", "dest", "dst", "destination", "target", "output", "out", "save_to", "directory",
-                           "dir", "folder"})
+                       "download export extract unzip overwrite rewrite modify apply prepend truncate unlink rmdir trash purge "
+                       "restore chmod symlink".split())
+MCP_PATH_KEYS = frozenset({"file", "filename", "files", "dest", "dst", "destination", "target", "targets", "output", "out", "outfile",
+                           "outputfile", "saveto", "saveas", "directory", "dir", "folder", "source", "sources", "src", "uri"})  # no _ or -
+MCP_URL = _Pattern(r"(?i)file:|[a-z][a-z0-9+.-]*://")  # a file URI, read as its path; a URL of any other scheme names no file here
 
 
-def check_mcp_write(tool: str, tool_input, cwd: str, config: dict) -> str | None:
-    name = re.sub(r"([a-z])([A-Z])", r"\1 \2", tool.rpartition("__")[2]).lower()
-    if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or not set(re.findall(r"[a-z]+", name)) & MCP_WRITES:
-        return None
-    roots = [os.path.realpath(r) for r in _protected_roots(config)]
-    for key, value in tool_input.items():
-        if isinstance(value, str) and value and "\0" not in value and ("path" in key.lower() or key.lower() in MCP_PATH_KEYS):
-            real = os.path.realpath(os.path.join(cwd, os.path.expanduser(value)))
-            if any(paths.inside(real, r) for r in roots) and not _own(real):
-                return (f"Refused: {tool} would write {value}, inside a folder only the hook, the installer or a harness writes "
-                        "(the sealed approvals, the runtime, the board, the archive or a harness's records). An MCP server runs "
-                        "outside every sandbox, so the guard judges where its tools write; approvals come only from the principal.")
-    return None
+def mcp_reads(tool: str) -> bool:
+    """Whether an MCP tool's name says it only reads: a verb that reads (`sends.READS`: get, list, read, search, find...,
+    and a screenshot, which only looks, as the computer-use guard holds) and no word that writes, says or hands a file
+    over. Any other MCP tool may write (H7)."""
+    from synthesis import sends
+    words = set(sends._words(tool.rpartition("__")[2]))
+    return bool(words & (sends.READS | {"screenshot"})) and not words & (MCP_WRITES | sends.WRITES | sends.SAYS | UPLOAD_WORDS)
+
+
+def _mcp_targets(tool: str, tool_input, cwd: str = "") -> list:
+    """The paths an MCP tool's call may write: each string under a key that names a path (MCP_PATH_KEYS, or one with
+    `path` in it, read without `_` or `-`), in a list or a mapping at any depth, a file URI as its path; none for a tool
+    that only reads, and a copy's source is only read. A folder named is judged with each protected place inside it (the
+    protected folders, the settings `_settings` names), which a move, a removal or a rewrite of the folder reaches."""
+    if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or mcp_reads(tool):
+        return []
+    from urllib.parse import unquote, urlsplit
+    from synthesis import sends
+    words = set(sends._words(tool.rpartition("__")[2]))
+    copies, found, todo = "copy" in words and not words & {"move", "rename", "delete", "remove"}, [], list(tool_input.items())
+    for key, value in todo:  # the list grows as it is read: what a mapping or a list holds, each under its key
+        bare = str(key).lower().replace("_", "").replace("-", "")
+        if isinstance(value, dict):
+            todo += value.items()
+        elif isinstance(value, list):
+            todo += [(key, item) for item in value]
+        elif (isinstance(value, str) and value.strip() and "\0" not in value and ("path" in bare or bare in MCP_PATH_KEYS)
+              and not (copies and bare.startswith(("source", "src", "from")))):
+            try:
+                url = urlsplit(value) if MCP_URL.match(value) else None
+            except ValueError:  # what no parser reads as a URL is judged as the path it is written as
+                url = None
+            if url is None or url.scheme.lower() == "file":  # a file URI's host aside: a server may write its path all the same
+                found.append(unquote(url.path) if url else value)
+    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()] if found else []
+    for target in list(found):
+        real = _real(os.path.join(cwd, os.path.expanduser(target)))
+        found += [place for place, at in places if at != real and paths.inside(at, real) and place not in found]
+    return found
+
+
+def _file_checks(tool: str, tool_input: dict, cwd: str, config: dict, session: dict | None) -> str | None:
+    """A file tool's write, and an MCP tool's (H7): the protected folders, another session's claim, a git hook and the
+    guard's and harnesses' settings, the waits said together under one code."""
+    return _one_code((lambda: check_file_write(tool, tool_input, cwd, config, session),
+                      lambda: check_claimed(_file_targets(tool, tool_input, cwd), cwd, session),
+                      lambda: check_hook_writes(tool, tool_input, cwd, session), lambda: check_settings_write(tool, tool_input, cwd, session)))
+
+
+def check_mcp_write(tool: str, tool_input, cwd: str, config: dict, session: dict | None = None) -> str | None:
+    """An MCP tool that may write, judged by its path arguments as a file tool is by its own, with the same words."""
+    return _file_checks(tool, tool_input, cwd, config, session) if _mcp_targets(tool, tool_input, cwd) else None
 
 
 def guarded(tool: str, tool_input: dict | None = None) -> bool:
-    """Calls whose guard must fail closed when the config can't be read (R3.5)."""
+    """Calls whose guard must fail closed when the config can't be read (R3.5): every MCP tool but one whose name says it
+    only reads among them, since its server writes past every sandbox and nothing else judges it then (H7)."""
     return (shell_tool(tool) or tool in STDIN_TOOLS or tool.startswith(BROWSER) or bool(desktop_tool(tool)) or bool(driven_tool(tool))
             or _sends(tool, tool_input or {}, {}) or routed(tool, tool_input or {}) or tool in ("terminal_send", "run_code")
-            or tool in DSH_CHANGES or tool.startswith("cordis_"))  # DeepSeek Harness's (C9)
+            or tool in DSH_CHANGES or tool.startswith("cordis_")  # DeepSeek Harness's (C9)
+            or (tool.startswith("mcp__") and not mcp_reads(tool)))
 
 
 @_entry
@@ -11526,16 +11577,14 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                 sends.sender_ticket(paths.session_id(session), run)
         return verdict
     if file_tool(tool):
-        return _one_code((lambda: check_file_write(tool, tool_input, cwd, config, session),
-                          lambda: check_claimed(_file_targets(tool, tool_input), cwd, session),
-                          lambda: check_hook_writes(tool, tool_input, cwd, session), lambda: check_settings_write(tool, tool_input, cwd, session)))
+        return _file_checks(tool, tool_input, cwd, config, session)
     if tool.startswith(BROWSER):
         return check_browser(tool, tool_input, config, cwd, session) or (
             check_desktop(desktop_tool(tool), tool, tool_input, config, session) if desktop_tool(tool) else None)
     if desktop_tool(tool):
         return check_desktop(desktop_tool(tool), tool, tool_input, config, session)
     kind = driven_tool(tool)  # a browser tool from any other server, by the steps it performs (round 3, finding 8)
-    reason = check_mcp_write(tool, tool_input, cwd, config) or (check_driven(kind, tool, tool_input, config, session) if kind else None)
+    reason = check_mcp_write(tool, tool_input, cwd, config, session) or (check_driven(kind, tool, tool_input, config, session) if kind else None)
     return reason or _connector(tool, tool_input, config, cwd, session)
 
 
