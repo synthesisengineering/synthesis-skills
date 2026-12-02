@@ -583,3 +583,12 @@ def test_every_record_begins_with_a_start_line_which_alone_with_unnamed_writes_s
                   [{"at": now - 60, "id": "meeting-1"}]):  # and with no start line nothing is shown
         record.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
         assert same_day(_moves("hold-1")), lines
+
+
+def test_a_hold_kept_under_one_days_id_counts_guests_given_to_its_series(isolated_home, monkeypatch):
+    """Finding 6: guests given to a recurring series reach each of its days, so a hold the ledger keeps under one day's
+    id (`<series>_<start>`, Google's form) is no longer the agent's own once its series has guests."""
+    _ledger(isolated_home, monkeypatch, _places("weekly_20261109T160000Z", "daily_20261109T160000Z"))
+    _given(MANAGE, {**INVITE, "event_id": "weekly"})
+    assert same_day(_moves("weekly_20261109T160000Z"))
+    assert _moves("daily_20261109T160000Z") is None
