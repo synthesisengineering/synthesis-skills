@@ -3591,8 +3591,35 @@ ROOT = Path(__file__).resolve().parents[1]
 # counts only under a name git runs no command of its own under), its own `env` 1, its call of _git_line 1 and the alias
 # test on two lines 1; its subcommand and whether git runs a command of its own under it share a line. GIT_VALUE_OPTIONS
 # takes --attr-source in its line.
-CORE_BUDGET = 28903
-PLUGIN_BUDGET = 61410
+# H13's review round 1 (2026-12-02: a GIT_CONFIG_COUNT git reads as `+1` or ` 1` that the guard read as none, in both
+# checks; the flag, the subcommand or a -c key through a variable the line sets, a substitution or words xargs hands; an
+# alias named lfs where git-lfs is not installed, which 5.38.0's program check had judged; git's dashed git-commit and
+# zsh's noglob, nocorrect and builtin before git; an include past the guard's read; and a hold that named a command
+# other than the same line without its skip), each 84 more, all in guards.py. WRAPPERS 1 (noglob, nocorrect and builtin,
+# for every check). _git_config 1 (its docstring; a file longer than its read ends in an include of no value, in its
+# return's line). _git_line 2: GIT_CONFIG_COUNT read as git's strtoul reads it, and only as far as the first key the
+# line does not give, 3 lines for its 2, and a count it cannot read 1; the includes it cannot read counted once they are
+# followed, moved. _git_programs the same 53 (whether git runs a command of its own asks _own_command with the line's
+# variables, and an include it cannot read is named so, in their lines). The section's comment 4 (git's dashed command,
+# each reading of the line's variables, a word it cannot read, a command the line builds and the line the hold names: 7
+# lines for 3). SPELLED 2, new (what spells a skip in the text that feeds a word the guard cannot read). _own_command 9,
+# new with its 2 blank lines (its line and docstring 4; the PATH git gets, the line's if it gives one, 1; a command of
+# git's own, git-lfs only where it is on that PATH, 2). _git_options 3 (its docstring 1; a word, a long option's name or
+# a bundle's letter it cannot read 2, the letter in its lines). _skip_flag the same 18 (its docstring 4 for 3; the words
+# it cannot read 1, and in its first line; the cuts that take the options out of the line 4 in place of the 6 that built
+# the words without them). _without 14, new with its 2 blank lines (its line and docstring 4; each cut made where its
+# words stand once as words of their own, with the blank beside a word taken out whole, 7; its return 1). _fed 10, new
+# with its 2 blank lines (its line and docstring 4; the whole line for what xargs hands and a function's own words 2;
+# the word and each assignment or loop of a variable it names 2). _hook_skips 32 (its docstring 2; each reading of the
+# line's variables 3; a command the line builds as it runs 5; git's dashed command and its subcommand 2; git's own
+# command judged once the line's variables are read, on the PATH git gets, 2; the command's own words in front 1; the
+# alias's name 1; whether the line's words are its own 1; a shell alias's findings with no cuts 1; a word it cannot read
+# where git reads its subcommand, or an option fed by text that spells a skip, 5; the flag's cuts 1; the setters 1; a
+# key or a count it cannot read 1; the folder named as one it cannot read where it holds for that 1; the cuts of a hooks
+# folder's setting 1; the include route 1; the cuts of the line as written 3). check_hook_skip 6 (its docstring 1; the
+# line rebuilt, shown only whole, 2; what to do 4 and the message 5, in place of its 6).
+CORE_BUDGET = 28987
+PLUGIN_BUDGET = 61494
 
 
 def _lines(files):
