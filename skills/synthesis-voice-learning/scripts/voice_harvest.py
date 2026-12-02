@@ -346,18 +346,23 @@ class Records:
         found = self.roots.get(workspace, [])
         return found[0].name if len(found) == 1 else ""
 
-    def route(self, workspace: str, given: dict | None, conversation: dict, extra=()) -> tuple:
-        """(unit, how it was decided) for a point of this session's workspace and this call."""
+    def route(self, workspace: str, given: dict | None, conversation: dict, channel: str = "", extra=()) -> tuple:
+        """(unit, how it was decided) for a point of this session's workspace and this call. An account that names a
+        workspace decides: that workspace's unit, else none. A Slack conversation goes to the one root whose synced
+        transcripts hold its channel, else to none until one does. Neither falls back to the session's unit, which
+        would keep a client's conversation in another unit once the client's own is gone."""
         given = given or {}
         named = {str(v) for v in [*conversation.values(), *(given.get(k) for k in THREAD_KEYS), *extra] if isinstance(v, str)}
         if self.preserve & named:
             return (self.personal, "preserve") if self.personal else ("", "unrouted")
         account = next((str(given[k]).strip().lower() for k in guards.ACCOUNT_KEYS if isinstance(given.get(k), str)), "")
-        if account in self.accounts and self.unit(self.accounts[account]):
-            return self.unit(self.accounts[account]), "account"
+        if account in self.accounts:
+            return (self.unit(self.accounts[account]), "account") if self.unit(self.accounts[account]) else ("", "unrouted")
         holders = {r for key in PLACE_KEYS if isinstance(conversation.get(key), str) for r in self.channels.get(conversation[key], ())}
         if len(holders) == 1:
             return holders.pop(), "slack-channel"
+        if holders or channel == "slack":  # a channel no root holds, or several: counted, not written, until one does
+            return "", "unrouted"
         return (self.unit(workspace), "session") if self.unit(workspace) else ("", "unrouted")
 
     def ledger_unit(self, row: dict, spaces: dict) -> str:
@@ -487,7 +492,7 @@ def _placed(records: Records, space: str, event: dict) -> tuple:
     given = event["input"]
     if not isinstance(given, dict):
         return ("unknown", id(event)), ("unknown", id(event))
-    return _key(event["tool"], given), records.route(space, given, _conversation(given))[0]
+    return _key(event["tool"], given), records.route(space, given, _conversation(given), sends.channel(event["tool"], given))[0]
 
 
 def _once(points: list, records: Records) -> list:
@@ -602,7 +607,7 @@ def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, a
             continue  # another message to the same people, shown or sent while this one waited: this one went as shown
         after = (kind, event)
         break
-    unit, routed = records.route(space, given, conversation)
+    unit, routed = records.route(space, given, conversation, channel)
     upto = min(after[1]["t"] if after else float("inf"), at + WORDS_SECONDS)
     his, asked = [], False
     for p in [p for p in prompts if at < p["t"] < upto][:WORDS_MOST]:
@@ -665,7 +670,7 @@ def _batch_points(records: Records, spaces: dict) -> list:
             pointer = {"batch": digest, "entry": i}
             conversation = _conversation(given)
             space = spaces.get(str(data.get("session") or ""), "")
-            unit, routed = records.route(space, given, conversation)
+            unit, routed = records.route(space, given, conversation, sends.channel(tool, given))
             went = {"text": words(given), "input": given, "how": row["how"], "at": _iso(float(row["at"])),
                     "ledger": f"{row['day']}/{row.get('id', '')}", "pointer": pointer} if row else None
             drafted = _draft_tool(tool)  # a draft spent from a batch is his to send: what he sent is in his mail
