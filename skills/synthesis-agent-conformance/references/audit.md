@@ -47,9 +47,10 @@ config a skill documents as fail-closed ships an example.
 ## Installed: what doctor checks
 
 `synthesis doctor` prints one line per check after a first line that says healthy or not;
-`--json` prints the same as JSON; `--latest [REF]` also asks GitHub whether a newer
-release exists (its only network call, so it runs only on request). Doctor never writes
-harness state. It finds each CLI on PATH or in the vendor's install folders (the Codex
+`--json` prints the same as JSON, each check with `waits_on_person`: by the doctor's own rule,
+whether it waits on an approval only the person gives in a harness (the release counts what
+waits by it, A55); `--latest [REF]` also asks GitHub whether a newer release exists (its
+only network call, so it runs only on request). Doctor never writes harness state. It finds each CLI on PATH or in the vendor's install folders (the Codex
 CLI ships inside the ChatGPT desktop app), rejecting a stale Codex launcher with a
 bounded `--version` probe.
 

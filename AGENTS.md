@@ -151,8 +151,14 @@ can rewrite it. So, with any login that can act on this repository:
   the one that ships this, since a release runs the installed runtime's tool, and `--install-only --tag v<version>
   --clients claude` catches up the release that ships it),
   installs the stable runtime from the clone (its staged copy must hold the tag's listing before `current` moves; an
-  install that would change nothing asks nothing) and runs `synthesis doctor`, then waits for the tap's pull request to
-  merge and reads the formula back from the tap's `main`. A GitHub server error runs its stage again, up to three
+  install that would change nothing asks nothing; the launchers are then the installed runtime's own, written by its
+  `refresh_launchers` in a process of its own, or by the running installer where that code cannot) and runs the
+  installed runtime's doctor, never its own older one: `~/.synthesis/v5/bin/synthesis doctor --json` in a process of
+  its own, what waits on the person being what that doctor says waits, and a doctor that cannot run, does not finish or
+  prints no report the release can read leaving the release not complete (from the release after the one that ships
+  this, since a release runs the installed runtime's tool; after the one that ships it, `synthesis doctor` gives the
+  installed runtime's verdict), then waits for the tap's pull request to merge and reads the formula back from the
+  tap's `main`. A GitHub server error runs its stage again, up to three
   times, since each stage reads what is already published first, and a tap job GitHub never gave a runner is run
   again. A release is not complete until the script
   exits 0; a hook approval only the person can give in a harness (Codex asks again after every release) is named as
