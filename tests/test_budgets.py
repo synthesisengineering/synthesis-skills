@@ -3840,8 +3840,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # words); _osa_judge 4 (a readable script that names Calendar or iCal and writes, on a channel of its own); _own_hold 1
 # (a create up to a second past the place's date, its comment; placed + 1 in its line); check_outgoing 1 (its hold leads
 # with the script's words; no send window for them, in its line).
+# A56 (a release declared Codex's hooks with its own copy's setup, the release before's, so a change to the declaration
+# landed one release late), the plugin's 25 more, none in the core: release.py 14, setup.py 11. release.py:
+# installed_codex_hooks 15, new with its 2 blank lines, 17 (the installed runtime's setup run in a process of its own, and
+# what it declares or why it could not); main 3 fewer (the declaration asked of it, in place of the old try). setup.py:
+# main 11 (the codex-hooks command and its --plugin-root, 2, and its dispatch before anything else is asked, 9).
 CORE_BUDGET = 30010
-PLUGIN_BUDGET = 62788
+PLUGIN_BUDGET = 62813
 
 
 def _lines(files):

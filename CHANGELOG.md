@@ -4,6 +4,17 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A release declares Codex's hooks with the setup of the runtime it installed** (A56). The release tool runs from the
+  installed runtime, the release before's, and declared the guard's hooks in Codex's own `hooks.json` with that copy's
+  setup, so a change to the declaration landed one release late: 5.36.0's install copied the new plugin commands' folder
+  argument into the file, and Codex dropped its approval of three hooks. Now, once it has installed the runtime, the
+  release runs that runtime's own `setup.py codex-hooks --plugin-root <the Codex folder it verified>` in a process of its
+  own; a setup that cannot start, does not finish or refuses leaves the release not complete, its reason named. From the
+  release after the one that ships this, since a release runs the installed runtime's tool. Skills manager 3.11.0 and
+  onboarding 3.12.0.
+
 ## [5.42.0] - 2026-12-02
 
 - **Upgrading: deleting a calendar event waits for the principal's code, notifications on or off, but for a hold the
