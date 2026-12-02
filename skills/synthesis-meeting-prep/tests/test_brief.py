@@ -493,7 +493,7 @@ def test_closing_the_loop_writes_decisions_and_commitments_once_to_the_project_a
 
     closed = desk.brief("close", *first, "--project", project, "--present", "Pat Example,Dana Fox,Jordan Rivers", "--now", "2026-12-15T12:05")
     record = Path(closed["path"])
-    assert record == project / "resources" / "meetings" / "2026-12-15-pricing-decision.md"
+    assert record == project / "resources" / "meetings" / "2026-12-15-1000-pricing-decision.md"
     assert (closed["next"], sorted(closed["carried"])) == (f"{ACCOUNT}|pd-2", ["pilot", "send-terms"])
     text = record.read_text(encoding="utf-8")
     rows = text.splitlines()
