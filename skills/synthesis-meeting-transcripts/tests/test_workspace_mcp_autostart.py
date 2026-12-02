@@ -11,6 +11,7 @@ was started with. Off macOS, `plutil` is a stand-in that reads the plist the ins
 """
 from __future__ import annotations
 
+import json
 import plistlib
 import re
 import shutil
@@ -22,6 +23,7 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "optional-workspace-mcp"
 INSTALL, START, DOCTOR = (SCRIPTS / name for name in ("install-autostart.sh", "start.sh", "doctor.sh"))
+REPO, KIT_PATH = SCRIPTS.parents[2], Path("skills") / "synthesis-meeting-transcripts" / "optional-workspace-mcp"
 KIT = '"$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/optional-workspace-mcp'  # the runtime's copy, which the documents run
 PLATFORMS = ["Darwin", "Linux"]
 AWKWARD = 'plans & drafts <2026>/100% "final" \\ v5'  # what XML and a systemd unit each need escaped
@@ -43,6 +45,22 @@ def executable(path: Path, body: str, shebang: str = "#!/bin/sh\n") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(shebang + body, encoding="utf-8")
     path.chmod(0o755)
+
+
+def runtime(home: Path) -> Path:
+    """The runtime's copy of the kit under a synthesis home, `current` naming a release as an install leaves it: its
+    start.sh, by way of `current`."""
+    release = home / "releases" / "r1"
+    shutil.copytree(SCRIPTS, release / KIT_PATH)
+    (home / "current").symlink_to(release)
+    return home / "current" / KIT_PATH / "start.sh"
+
+
+def checkout_copy(root: Path) -> Path:
+    """A checkout of this repository at `root`, the kit and the core beside it as in every checkout: its installer."""
+    kit = Path(shutil.copytree(SCRIPTS, root / KIT_PATH))
+    (root / "synthesis").symlink_to(REPO / "synthesis")
+    return kit / "install-autostart.sh"
 
 
 def unit_file(home: Path, platform: str) -> Path:
@@ -183,17 +201,18 @@ def test_a_home_whose_name_needs_escaping_reaches_the_server_as_it_is(platform: 
 
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_every_path_the_unit_carries_is_written_so_the_supervisor_reads_it_back(platform: str, tmp_path: Path) -> None:
-    """The client secret, the credentials folder and the checkout are paths the person chose, written beside the
-    synthesis home. A client secret under a folder named with an ampersand gave a plist that did not parse."""
+    """The client secret, the credentials folder and the synthesis home, which holds the runtime's start script, are
+    paths the person chose. A client secret under a folder named with an ampersand gave a plist that did not parse."""
     chosen = tmp_path / 'R&D <keys> 100% "live"'
     chosen.mkdir()
-    scripts = Path(shutil.copytree(SCRIPTS, tmp_path / "R&D" / "optional-workspace-mcp"))
-    unit = written(tmp_path, platform, scripts / "install-autostart.sh",
-                   GOOGLE_CLIENT_SECRET_PATH=str(chosen / "client_secret.json"), GOOGLE_MCP_CREDENTIALS_DIR=str(chosen / "tokens"))
-    served = carried(platform, unit, scripts / "start.sh")
+    home = tmp_path / "R&D" / "v5"
+    started = runtime(home)
+    unit = written(tmp_path, platform, GOOGLE_CLIENT_SECRET_PATH=str(chosen / "client_secret.json"),
+                   GOOGLE_MCP_CREDENTIALS_DIR=str(chosen / "tokens"), SYNTHESIS_HOME=str(home))
+    served = carried(platform, unit, started)
     assert served["GOOGLE_CLIENT_SECRET_PATH"] == str(chosen / "client_secret.json")
     assert served["GOOGLE_MCP_CREDENTIALS_DIR"] == str(chosen / "tokens")
-    assert "SYNTHESIS_HOME" not in served and served["WORKSPACE_MCP_PORT"] == "8765"
+    assert served["SYNTHESIS_HOME"] == str(home) and served["WORKSPACE_MCP_PORT"] == "8765"
 
 
 # A plist parser reads a carriage return back as a line feed and takes most other control characters for no XML at
@@ -305,22 +324,92 @@ def test_the_readme_says_what_each_script_does_about_the_outbox() -> None:
     assert "synthesis home" in rows["`install-autostart.sh`"] and "outbox" in rows["`doctor.sh`"]
 
 
-def test_a_checkout_under_a_folder_systemd_or_a_plist_would_misread_is_still_the_one_started(tmp_path: Path) -> None:
+def test_a_runtime_under_a_folder_systemd_or_a_plist_would_misread_is_still_the_one_started(tmp_path: Path) -> None:
     """ExecStart= is a command line: a space splits it, and systemd reads a quote, a backslash, a percent sign and a
-    dollar sign as its own. A checkout under such a folder gave a unit that started nothing. It is written in double
-    quotes with systemd's escapes, and an ordinary path is written as it was."""
-    import shutil
-    awkward = tmp_path / "my checkouts & more" / '50% "done" $HOME \\ v2' / "optional-workspace-mcp"
-    shutil.copytree(SCRIPTS, awkward)
-    start = awkward / "start.sh"
-    unit = written(tmp_path, "Linux", installer=awkward / "install-autostart.sh")
+    dollar sign as its own. A start script under such a folder gave a unit that started nothing. It is written in
+    double quotes with systemd's escapes, and an ordinary path is written as it was."""
+    awkward = tmp_path / "my checkouts & more" / '50% "done" $HOME \\ v2'
+    start = runtime(awkward)
+    installer = start.parent / "install-autostart.sh"  # the runtime's own, as the documents run it
+    unit = written(tmp_path, "Linux", installer=installer, SYNTHESIS_HOME=str(awkward))
     word = next(line for line in unit.splitlines() if line.startswith("ExecStart="))[len("ExecStart="):]
     assert word.startswith('"') and word.endswith('"'), word
     inside = word[1:-1]
     assert "$" not in inside.replace("$$", ""), "a lone dollar sign is a variable to systemd"
     assert unquoted(inside.replace("$$", "$")) == str(start)
-    assert plistlib.loads(written(tmp_path, "Darwin", installer=awkward / "install-autostart.sh").encode("utf-8"))["ProgramArguments"] == [str(start)]
+    darwin = written(tmp_path, "Darwin", installer=installer, SYNTHESIS_HOME=str(awkward))
+    assert plistlib.loads(darwin.encode("utf-8"))["ProgramArguments"] == [str(start)]
     assert f"\nExecStart={START}\n" in written(tmp_path, "Linux")
+
+
+# ---- the unit runs the runtime's sealed copy (H1-F3) --------------------------------------------------------------
+# Run from a checkout under ~/workspaces, the installer wrote a unit whose program was that checkout's start.sh, a file
+# every sandboxed shell may write, which launchd then ran with full access. Now the unit names the runtime's copy,
+# which the guard's sandbox seals, whichever copy of the installer runs; with no runtime copy installed, a copy a
+# sandboxed shell may write is refused, with the line that works.
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_the_unit_runs_the_runtimes_copy_whichever_copy_of_the_installer_runs(platform: str, tmp_path: Path) -> None:
+    started = runtime(tmp_path / "home" / ".synthesis" / "v5")
+    carried(platform, written(tmp_path, platform), started)  # run from this checkout
+    copy = checkout_copy(tmp_path / "home" / "workspaces" / "checkout")  # run from one a sandboxed shell may write
+    carried(platform, written(tmp_path, platform, copy), started)
+    elsewhere = tmp_path / "elsewhere" / "v5"  # the runtime of the synthesis home the installer runs with
+    moved = runtime(elsewhere)
+    assert carried(platform, written(tmp_path, platform, copy, SYNTHESIS_HOME=str(elsewhere)), moved)["SYNTHESIS_HOME"] == str(elsewhere)
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_with_no_runtime_copy_one_a_sandboxed_shell_may_write_is_refused_with_the_line_that_works(platform, tmp_path):
+    root = tmp_path / "home" / "workspaces" / "checkout"
+    copy = checkout_copy(root)
+    result, home, loaded = installed(tmp_path, platform, copy)
+    kit = home / ".synthesis" / "v5" / "current" / KIT_PATH
+    assert result.returncode == 1 and "Will install" not in result.stdout, result.stdout + result.stderr
+    assert f"{copy.parent}/start.sh" in result.stderr and "a sandboxed shell may write it" in result.stderr, result.stderr
+    assert f"python3 {root}/skills/synthesis-onboarding/scripts/setup.py plugin && bash {kit}/install-autostart.sh" in result.stderr
+    assert not unit_file(home, platform).exists() and not loaded.exists()
+
+
+def test_the_write_area_is_the_guards_own_and_a_copy_it_cannot_judge_counts_as_writable(tmp_path: Path) -> None:
+    """The installer asks synthesis's own judgment beside it, the one the doctor's seal read makes: a folder Claude Code
+    adds to the write area counts, not only ~/workspaces; where no judgment can be had, the copy counts as writable;
+    with one, a copy outside the write area is named as before."""
+    settings = tmp_path / "home" / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"permissions": {"additionalDirectories": [str(REPO)]}}), encoding="utf-8")
+    result, home, loaded = installed(tmp_path, "Linux")
+    assert result.returncode == 1 and "a sandboxed shell may write it" in result.stderr, result.stdout + result.stderr
+    settings.unlink()
+    executable(tmp_path / "bin" / "python3", "exit 1\n")  # no answer
+    result, home, loaded = installed(tmp_path, "Linux")
+    assert result.returncode == 1 and "did not answer" in result.stderr, result.stdout + result.stderr
+    assert not unit_file(home, "Linux").exists() and not loaded.exists()
+    (tmp_path / "bin" / "python3").unlink()
+    assert f"\nExecStart={START}\n" in written(tmp_path, "Linux")
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_the_doctor_holds_a_unit_that_runs_another_copy_while_the_runtimes_is_installed(platform: str, tmp_path: Path) -> None:
+    started = runtime(tmp_path / "home" / ".synthesis" / "v5")
+    unit = written(tmp_path, platform)
+    started_with(tmp_path, carried(platform, unit, started))  # the server has started once: its outbox is there
+    healthy = doctor(tmp_path, platform, unit, quiet=False)
+    assert healthy.returncode == 0 and "HEALTHY" in healthy.stdout, healthy.stdout + healthy.stderr
+    earlier = unit.replace(str(started), str(START))  # what an installer run from this checkout wrote before
+    report = doctor(tmp_path, platform, earlier, quiet=False)
+    assert report.returncode == 1 and "DEFECTS: 1 defect(s), 0 unverifiable." in report.stdout, report.stdout
+    assert f"unit runs {START}, not the runtime's copy ({started})" in report.stdout, report.stdout
+    assert f"run {started.parent}/install-autostart.sh" in report.stdout, report.stdout
+
+
+@pytest.mark.parametrize("document", ["references/setup.md", "optional-workspace-mcp/README.md"])
+def test_the_setup_documents_say_the_unit_runs_the_runtimes_sealed_copy(document: str) -> None:
+    text = " ".join((SCRIPTS.parent / document).read_text(encoding="utf-8").split())
+    for said in ("runs the runtime's copy of `start.sh`", "no sandboxed shell can change",
+                 "refuses when a sandboxed shell may write that copy", "setup.py plugin"):
+        assert said in text, said
+    assert "derives the path from its own location" not in text
 
 
 # ---- run over an installation that is already there -------------------------------------------------------------
