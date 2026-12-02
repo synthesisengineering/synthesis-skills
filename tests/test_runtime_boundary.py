@@ -238,11 +238,16 @@ def _setup():
 
 def test_setup_takes_session_and_passes_it_to_the_install(world, monkeypatch):
     """From the principal's own terminal no session is in the environment, so a setup run over an installed runtime
-    could not name the session his code is typed in; `--session` names it, and the stop message says so."""
+    could not name the session his code is typed in; `--session` names it, and the stop message says so. The runtime
+    installed is another release, so setup's install changes it: one that is already this release asks nothing (A48)."""
     setup = _setup()
     done = subprocess.run([sys.executable, str(ROOT / "skills" / "synthesis-onboarding" / "scripts" / "setup.py"), "--help"],
                           capture_output=True, text=True, timeout=120)
     assert re.search(r"--session(?![\w-])", done.stdout), "setup.py names no --session"
+    with pytest.raises(install.Unapproved):
+        install.install(world["benign"])
+    world["typed"](approvals.pending()[0])
+    install.install(world["benign"])  # on the principal's code
     for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "MUSE_SESSION_ID"):
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(install.Unapproved, match="--session"):
