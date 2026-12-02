@@ -794,3 +794,15 @@ def test_a_send_window_never_covers_an_applescript_calendar_write():
     script = 'tell application "Calendar" to delete (every event of calendar "Work" whose summary is "Helperbot, sent under standing direction")'
     reason = guards.check("Bash", osa(script), {**CONFIG, "send_window_signatures": ["Helperbot"]}, cwd="/tmp")
     assert reason and "deleting a meeting that has guests" in reason.lower()
+
+
+def test_a_create_in_the_same_second_as_a_hold_was_placed_still_counts(isolated_home, monkeypatch):
+    """Round 2, item (c): holds_state.py dates a place to the second, so a create the guard recorded in that same second
+    read as after the place and was dropped; a create up to a second past the place's date now counts."""
+    _ledger(isolated_home, monkeypatch, b"")
+    _given(CREATE, event(TOMORROW))  # a meeting made with a guest, 15:00 to 15:30 tomorrow, in this machine's zone
+    at = json.loads(isolated_home.joinpath(*RECORD).read_text(encoding="utf-8").splitlines()[-1])["at"]
+    window = {"start": datetime(2026, 11, 10, 15, 0).astimezone().isoformat(), "end": datetime(2026, 11, 10, 15, 30).astimezone().isoformat()}
+    second = datetime.fromtimestamp(int(at)).astimezone().isoformat(timespec="seconds")  # as holds_state.py dates a place
+    _ledger(isolated_home, monkeypatch, _places("made", ts=second, **window), began=None)
+    assert same_day(_moves("made"))
