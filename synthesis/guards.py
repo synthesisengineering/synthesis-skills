@@ -1184,12 +1184,16 @@ def _invitees(value, inside: bool = False):
         yield from (a for a in ADDRESS.findall(value.lower()) if not a.endswith("@resource.calendar.google.com"))
 
 
-def _keys(value):
+GUEST_LIST = _Pattern(r"attendees|guests|invitees|participants", re.I)  # a field that holds an event's whole guest list
+
+
+def _fields(value):
+    """(key, value) for every field in a call, nested parts included."""
     for key, item in value.items() if isinstance(value, dict) else ():
-        yield key
-        yield from _keys(item)
+        yield key, item
+        yield from _fields(item)
     for item in value if isinstance(value, list) else ():
-        yield from _keys(item)
+        yield from _fields(item)
 
 
 def _events(value):
@@ -1388,7 +1392,7 @@ def _invited_today(tool: str, tool_input: dict, config: dict) -> int | str:
                     unread.append(text)
         when = {_falls(start, zones, bool(unread)) for start in _starts(event)}
         invited = {a for a in set(_invitees(event)) - own if not any(fnmatch.fnmatchcase(a, m.lower()) for m in mine)}
-        listed = any(re.fullmatch(r"attendees|guests|invitees|participants", key, re.I) for key in _keys(event))
+        listed = any(isinstance(item, list) for key, item in _fields(event) if GUEST_LIST.fullmatch(key))  # null leaves them
         soon = when & {"today", "unknown"}  # the ledger and the guard's record are asked only of a move that may land today
         others = len(invited) or (-1 if moves and not listed and soon and not _own_hold(event) else 0)
         if not others or not soon or any(fnmatch.fnmatchcase(a, e.lower()) for a in invited for e in exempt):
