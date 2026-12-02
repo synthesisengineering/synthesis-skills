@@ -222,8 +222,9 @@ def _ssl_context():
 
 
 # The longest the engine waits on the IMAP server in one socket operation: the connect, the TLS handshake, and each read
-# and write (H1-F4). It bounds each operation, never a whole command, so a large fetch on a slow link meets it only if no
-# byte comes for that long; references/pitfalls.md says how the figure was chosen.
+# and write (H1-F4). It bounds each operation, never a whole command: a read returns once a whole TLS record (at most
+# 16 KiB) has arrived, so a large fetch on a slow link meets it only if one record takes that long to arrive.
+# references/pitfalls.md says how the figure was chosen.
 IMAP_TIMEOUT = 120  # seconds
 
 

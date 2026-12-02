@@ -34,7 +34,7 @@ The engine reads its rules from `~/.synthesis/inbox-cleanup/rules.yaml`. The con
 
 A run opens only what it needs in that folder. Every script that reaches a mailbox reads `config.yaml`. Only the sweeps that resolve dispositions (plan, apply, tail and the census) read `rules.yaml`, on first use and before they connect, so a missing or broken manifest stops them before any mail is read, and a run that needs only the config, such as a scheduled purge, never opens it. `imap.secret` is read only when the Keychain gives no password, and only beside the config the engine loaded: the one `SYNTHESIS_INBOX_CONFIG` names, else `config.yaml` here.
 
-`config.yaml` and `imap.secret` are sealed, since a scheduled purge reads them with full access: once the guard's sandbox is installed, no agent session's file tools or shell can write either, so change them from your own terminal.
+`config.yaml` and `imap.secret` are sealed, since a scheduled purge reads them with full access: once the guard's sandbox is installed, no Claude Code session can write either, nor a Codex session while the synthesis home is the default `~/.synthesis/v5`. Muse has no sandbox, so there the guard's hold is the only layer, and today it holds no write to these two files. Change them from your own terminal.
 
 ## Workspace scoping — inbox cleanup as a chief-of-staff duty (v1.5.0)
 
