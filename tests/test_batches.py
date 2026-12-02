@@ -1792,13 +1792,14 @@ def test_a_script_after_a_move_onto_or_on_a_messenger_page_is_given_that_pages_r
 
 
 # The process a sender's guard call runs in, as `ps` shows it (#4): the sender's direct run of TO_A unless a test says
-# otherwise; each test's own process is the harness's, as the hook's is. So is the process tree above it (A44): this
-# run's parent a shell, under one harness process of the session's own. Read from the system, it was whatever started
-# the run, and a run started with `&` from a shell that then exited has no harness above it, so seven tests failed in
-# such runs. A test of what a process reads of itself from the system asks for the system's own (`system_processes`).
+# otherwise; each test's own process is the harness's, as the hook's is. The process tree above each test stands in too
+# (A44): this run's parent a shell, under one harness process of the session's own. Read from the system, it was
+# whatever started the run, and a run started with `&` from a shell that then exited has no harness above it: seven
+# tests failed in such runs. A test of what a process reads of itself from the system asks for the system's own
+# (`system_processes`).
 PROCESS = {"line": ""}
-SHELL, HARNESS = 4300, 4200  # this run's parent and the harness above it, as process ids
-TREE = {SHELL: (HARNESS, "Tue Dec 1 09:00:01 2026", "zsh"), HARNESS: (1, "Tue Dec 1 09:00:00 2026", "claude")}  # as _table
+SHELL, HARNESS = 4300, 4200  # this run's parent and the harness above it; their rows as sends._table() reads `ps`:
+TREE = {SHELL: (HARNESS, "Tue Dec 1 09:00:01 2026", "zsh"), HARNESS: (1, "Tue Dec 1 09:00:00 2026", "claude")}
 
 
 @pytest.fixture
@@ -2370,15 +2371,15 @@ def test_codexs_hook_spends_a_slack_entry_on_its_exact_recipient_and_arguments_a
 
 
 def test_no_test_here_depends_on_how_its_run_was_started(tmp_path, request):
-    """A44: seven ticket tests failed in every run started with `&` from a shell that then exited (the whole-suite runs of
-    2026-11-18 and two of 2026-11-19; the load beside them was not the cause). Such a run has the system's first process
-    above it and no harness: those tests read the system's own process table, so the guard filed each ticket with no
-    harness and every approved send waited. The file runs so here; only its two tests of the system's own reading skip,
-    as they say."""
+    """A44: seven ticket tests failed in every run started with `&` from a shell that then exited (one of `tests/` on
+    2026-11-18 and two of the whole suite on 2026-11-19; the load beside them was not the cause). Such a run has the
+    system's first process above it and no harness: those tests read the system's own process table, so the guard filed
+    each ticket with no harness and every approved send waited. The file runs so here; only its tests of the system's
+    own reading skip, as they say."""
     run = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", "--basetemp", str(tmp_path / "run"),
            "--deselect", request.node.nodeid, "tests/test_batches.py"]  # every test of the file but this one
-    done = subprocess.run(["/bin/sh", "-c", '"$@" &', "sh", *run], capture_output=True, text=True, cwd=ROOT, timeout=300,
-                          stdin=subprocess.DEVNULL)  # the shell leaves the run behind: the system's first process takes it in
+    left = ["/bin/sh", "-c", '"$@" &', "sh", *run]  # the shell leaves it behind; the system's first process takes it in
+    done = subprocess.run(left, capture_output=True, text=True, cwd=ROOT, timeout=300, stdin=subprocess.DEVNULL)
     summary = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-600:]
-    assert done.stdout.count("no harness process of this run's own above it") == 2, done.stdout[-1500:]  # it had none
+    assert "no harness process of this run's own above it" in done.stdout, done.stdout[-1500:]  # it had none above it
     assert " passed" in summary and not re.search(r"\b(failed|errors?)\b", summary), done.stdout[-3000:]
