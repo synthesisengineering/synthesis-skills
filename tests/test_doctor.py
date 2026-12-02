@@ -1788,7 +1788,7 @@ def test_doctor_json_output(machine, capsys):
     assert doctor.main(["--json"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["healthy"] is True and isinstance(report["ms"], int)
-    assert {"status", "name", "detail"} == set(report["checks"][0])
+    assert {"status", "name", "detail", "waits_on_person"} == set(report["checks"][0])  # A55: test_installed_runtime_finishes.py
 
 
 def test_a_codex_config_that_grants_the_board_alone_is_a_problem_and_the_doctor_names_the_outbox(machine, capsys):
