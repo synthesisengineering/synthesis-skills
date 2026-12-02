@@ -592,3 +592,21 @@ def test_a_hold_kept_under_one_days_id_counts_guests_given_to_its_series(isolate
     _given(MANAGE, {**INVITE, "event_id": "weekly"})
     assert same_day(_moves("weekly_20261109T160000Z"))
     assert _moves("daily_20261109T160000Z") is None
+
+
+def test_a_hold_whose_window_a_create_with_guests_named_is_not_the_agents_own(isolated_home, monkeypatch):
+    """Finding 4: a create names no event id, so an event made with guests and then placed in the ledger as a hold moved
+    to today with no code. The guard records the window of each create that names guests, and refuses a hold placed
+    after it whose ledger window is that window, or which carries none it can read; a hold placed before it cannot be
+    the event it made."""
+    _ledger(isolated_home, monkeypatch, b"")
+    window = {"start": datetime(2026, 11, 10, 15, 0).astimezone().isoformat(), "end": datetime(2026, 11, 10, 15, 30).astimezone().isoformat()}
+    other = {"start": datetime(2026, 11, 10, 16, 0).astimezone().isoformat(), "end": datetime(2026, 11, 10, 17, 0).astimezone().isoformat()}
+    _ledger(isolated_home, monkeypatch, _places("earlier", **window), began=None)  # placed before the create, at PLACED
+    _given(CREATE, event(TOMORROW))  # a meeting made with a guest, 15:00 to 15:30 tomorrow, in this machine's zone
+    _ledger(isolated_home, monkeypatch, _places("made", ts=_now(), **window) + _places("other", ts=_now(), **other)
+            + _places("unwindowed", ts=_now()), began=None)
+    for event_id in ("made", "unwindowed"):
+        assert same_day(_moves(event_id)), event_id
+    for event_id in ("other", "earlier"):
+        assert _moves(event_id) is None, event_id
