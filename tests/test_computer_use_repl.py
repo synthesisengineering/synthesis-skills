@@ -54,9 +54,10 @@ def today() -> list:
                                        ("mcp__cua_repl__js_reset", ""), ("mcp__notes__js", ""), ("mcp__cuatro__js", "")])
 def test_the_computer_use_repl_is_computer_use(tool, name):
     """Codex names the tool `mcp__cua_repl__js`; a hyphen in its server's name, or a server named for computer use,
-    is the same tool. Resetting the REPL does nothing to anyone."""
+    is the same tool. Resetting the REPL does nothing to anyone. Each fails closed with the config unreadable: computer
+    use, or (H7) an MCP tool whose name does not say it only reads."""
     assert guards.desktop_tool(tool) == name
-    assert guards.guarded(tool, {}) is bool(name)
+    assert guards.guarded(tool, {})
 
 
 def test_the_incidents_send_waits_for_a_code_that_names_it_and_is_logged_once_approved(principal):
