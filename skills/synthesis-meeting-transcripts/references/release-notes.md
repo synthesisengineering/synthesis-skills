@@ -1,10 +1,11 @@
-# Release notes: 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes: 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.4.0: the connector's autostart runs the runtime's sealed copy
 - 1.3.0: the rewrite to the D8 standard; rule 9 covers the scanner's output only
 - 1.2.1: every script runs from the runtime's copy
 - 1.2.0: the mail connector reads the outbox, and runs one release
@@ -20,6 +21,18 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.4.0 — the connector's autostart runs the runtime's sealed copy
+
+launchd ran, with full access, the `start.sh` of whichever copy `install-autostart.sh` was run from, and run from a
+checkout under `~/workspaces` that is a file every sandboxed shell may write (the guard's sandbox pilot, 2026-12-01).
+The unit now names the runtime's own copy, through `current`, whenever it is installed; with none, the installer asks
+the guard's own seal read whether the copy it was run from is writable, refuses one that is or cannot be judged,
+writes no compiled file while judging, and names both ways out. `doctor.sh` fails a unit that runs another copy, a
+release's own folder included, and with no runtime copy fails a unit on a writable copy and says unknown where that
+cannot be judged. The control-character checks, the plist parse and what the unit carries are unchanged. A launch
+agent installed earlier keeps its copy until it is reinstalled from the runtime. The fetch and verify scripts are
+unchanged but for their version.
 
 ## 1.3.0 — the rewrite to the D8 standard; rule 9 covers the scanner's output only
 
