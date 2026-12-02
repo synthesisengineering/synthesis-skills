@@ -1532,7 +1532,15 @@ does the same after it installs the runtime. Codex trusts a hook declared there 
 its declaration alone, so one approval in its Settings > Hooks lasts until a release
 changes a declaration or an upgrade changes how Codex hashes one. Setup also takes
 out of `config.toml` what synthesis kept there for the plugin's old copies, and the
-fingerprint Codex pinned for them, and nothing of the person's.
+fingerprint Codex pinned for them, and nothing of the person's; that cleanup comes
+after the declaration and never takes it back, so a `config.toml` it cannot read or
+edit leaves only the cleanup undone, with a note. Setup declares nothing from a
+plugin whose Codex manifest still loads its copies, which a marketplace pinned to an
+earlier release keeps, and names the ref. Codex reinstalls its git marketplaces'
+plugins at its start, so a Codex whose only guard was the plugin's copies, the default
+before this change, runs no synthesis hook once the release is on stable, until the
+plugin step runs once (`curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex`, with `--collections` for a collections
+install); this release's doctor fails and names that command.
 
 Codex's trust hash is sha256 over a normalized identity of the hook: its event,
 matcher and handler. From 0.173.0-alpha.3 (codex-rs PR 62831; 0.173.0-alpha.2 and
@@ -1545,6 +1553,10 @@ the doctor asks each Codex on the Mac its version (what `codex --version` prints
 else the `codex-package.json` the desktop app ships it in), names an approval given
 before such an upgrade as needing one new approval, and fails where Codexes on both
 sides of that release would need two approvals of one hook, which Codex cannot hold.
+It judges first what needs no version (the manifest, the declaration, the state's
+form); a Codex that names no version within 10 seconds, or a build from source,
+which says 0.0.0, has each approval judged by both hashes: a problem both find
+fails the line, which is unknown only where the two disagree.
 
 ## Adding another harness
 

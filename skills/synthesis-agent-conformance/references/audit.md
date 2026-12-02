@@ -151,11 +151,16 @@ there with no item here fails:
   covers a hook's `onFailure`, which the guard carries, so an approval given before the upgrade
   is named as approved before it, with its one new approval in Codex's Settings > Hooks, and
   Codexes on both sides of that release are a fault, since no one approval of the guard holds
-  in both; a Codex that names no version leaves the line `unknown`. A manifest that would load
-  the plugin's copies, a `hooks.json` Codex reads none of, an event declared nowhere, twice or
-  unlike the plugin's (the advice says whose declaration it is, by setup's record: setup's is
-  mended by running setup again, the person's by editing or removing it) and hook state held as
-  an inline table are faults, not approvals. While the line is ok it names what `config.toml`
+  in both. A manifest that would load the plugin's copies, a `hooks.json` Codex reads none of
+  or that is not there, an event declared nowhere, twice or unlike the plugin's (the advice
+  says whose declaration it is, by setup's record: setup's is mended by running setup again,
+  the person's by editing or removing it) and hook state held as an inline table are faults,
+  not approvals, judged before any version; a missing declaration names the plugin step for
+  Codex exactly (`curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex`,
+  with `--collections` and the collections held where the core carries the guard). A Codex
+  that names no version within 10 seconds, or a build from source (0.0.0), has each approval
+  judged by both hashes: a problem both find fails, and the line is `unknown` only where the
+  two disagree. While the line is ok it names what `config.toml`
   still keeps for the plugin's old copies, which nothing reads, and that setup's next run takes
   it out. With Codex's requirements installed and holding the keys, the guard's hooks are
   managed hooks, trusted by policy, and no other Codex hook runs, so the line is ok with

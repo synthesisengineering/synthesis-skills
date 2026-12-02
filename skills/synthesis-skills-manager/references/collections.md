@@ -51,7 +51,8 @@ What the core carries for the guard, every byte the whole set's, links and all:
 
 So the core's runtime hashes as the whole set's (`install.package_hash`): the doctor holds
 a collections install's core to the installed runtime as it holds the whole set, and a
-first session start installs the runtime from the core's own folder where none is there.
+first session start installs the runtime from the core's own folder where none is there (in
+Claude Code and Muse; in Codex, which runs no hook of the core's, setup installs it).
 The other four hold no hook. Each description says the core carries the guard, and names
 the whole set. Setup's `--collections` builds these folders from its checkout and installs
 the ones a person picks (onboarding's `references/harness-install.md`).

@@ -234,7 +234,9 @@ Codex ties its approval of a plugin's own hooks to a fingerprint of the plugin's
 Codex manifest says `"hooks": {}`, A47): after it installs the runtime, the release keeps
 the four hooks declared in Codex's own `hooks.json` in step with the Codex folder it
 verified (setup's `codex_hooks`), the only copy Codex runs, which Codex trusts by its
-declaration alone. A declaration it cannot write leaves the release not complete. Codex
+declaration alone. A declaration it cannot write leaves the release not complete; what it
+cannot take out of `config.toml` for the plugin's old copies, which nothing reads, setup
+leaves as it is with a note, and the declaration stands. Codex
 asks for an approval again only when a release changes a declaration or an upgrade changes
 how Codex hashes one (from 0.173.0-alpha.3 the hash covers the guard's `onFailure`, A54);
 the release then completes and prints the approval as waiting on the person, since no
