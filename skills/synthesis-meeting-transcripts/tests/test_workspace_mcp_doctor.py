@@ -51,6 +51,7 @@ def fixture(
         f'*) printf "%s\\n" "{secret}" ;; esac\n',
     )
     executable(binaries / "launchctl", launch)
+    executable(binaries / "python3", "exit 3\n")  # synthesis's seal read: no sandboxed shell may write the unit's copy
     executable(binaries / "systemctl", f"exit {systemd_exit}\n")
     executable(binaries / "lsof", f"exit {lsof_exit}\n")
     executable(binaries / "curl", curl)

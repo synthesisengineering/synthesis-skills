@@ -27,6 +27,9 @@ REPO, KIT_PATH = SCRIPTS.parents[2], Path("skills") / "synthesis-meeting-transcr
 KIT = '"$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/optional-workspace-mcp'  # the runtime's copy, which the documents run
 PLATFORMS = ["Darwin", "Linux"]
 AWKWARD = 'plans & drafts <2026>/100% "final" \\ v5'  # what XML and a systemd unit each need escaped
+# What synthesis's seal read answers for a copy no sandboxed shell may write: the stand-in python3 a test that is not
+# about that judgment runs with, so it passes wherever the checkout lies (a temporary folder is in the write area).
+NOT_WRITABLE = "exit 3\n"
 PLUTIL = f"""#!{sys.executable}
 import plistlib, sys
 keypath, file = sys.argv[2], sys.argv[4]  # plutil -extract <keypath> raw <file>
@@ -68,11 +71,11 @@ def unit_file(home: Path, platform: str) -> Path:
             else home / ".config" / "systemd" / "user" / "workspace-mcp.service")
 
 
-def written(tmp_path: Path, platform: str, installer: Path = INSTALL, **extra: str) -> str:
+def written(tmp_path: Path, platform: str, installer: Path = INSTALL, judgment=NOT_WRITABLE, **extra: str) -> str:
     """The unit install-autostart.sh writes as `platform`, from a shell with `extra` set. It is answered "n"."""
     unit = unit_file(tmp_path / "home", platform)
     before = unit.read_bytes() if unit.exists() else None  # a test may have put a unit there for the doctor to read
-    result, home, loaded = installed(tmp_path, platform, installer, **extra)
+    result, home, loaded = installed(tmp_path, platform, installer, judgment, **extra)
     assert result.returncode == 0 and result.stdout.endswith("\nCancelled.\n"), result.stdout + result.stderr
     assert not loaded.exists(), loaded.read_text(encoding="utf-8")  # nothing was loaded
     assert (unit.read_bytes() if unit.exists() else None) == before  # a "no" leaves what was installed as it was
@@ -80,13 +83,16 @@ def written(tmp_path: Path, platform: str, installer: Path = INSTALL, **extra: s
     return result.stdout.split("\n\n", 1)[1].rsplit("\n\nCancelled.\n", 1)[0] + "\n"
 
 
-def installed(tmp_path: Path, platform: str, installer: Path = INSTALL, **extra: str):
-    """(install-autostart.sh's run as `platform`, answered "n", the home it ran in, the record a loader writes)."""
+def installed(tmp_path: Path, platform: str, installer: Path = INSTALL, judgment=NOT_WRITABLE, **extra: str):
+    """(install-autostart.sh's run as `platform`, answered "n", the home it ran in, the record a loader writes). With
+    `judgment` None, python3 is whatever the test put first on PATH, else the system's: the seal read itself."""
     home, binaries, loaded = tmp_path / "home", tmp_path / "bin", tmp_path / "loaded"
     unit_file(home, "Darwin").parent.mkdir(parents=True, exist_ok=True)  # macOS makes launchd's folder; the installer does not
     executable(binaries / "uname", f'printf "%s\\n" "{platform}"\n')
     for loader in ("launchctl", "systemctl"):
         executable(binaries / loader, f'printf "%s %s\\n" "{loader}" "$*" >> "{loaded}"\n')
+    if judgment is not None:
+        executable(binaries / "python3", judgment)
     secret = tmp_path / "client-secret.json"
     secret.write_text("{}\n", encoding="utf-8")
     environment = {"HOME": str(home), "PATH": f"{binaries}:/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
@@ -133,12 +139,16 @@ def started_with(tmp_path: Path, unit_environment: dict) -> dict:
     return dict(line.split("=", 1) for line in record.read_text(encoding="utf-8").splitlines() if "=" in line)
 
 
-def doctor(tmp_path: Path, platform: str, unit: str, quiet: bool = True, plutil: str = PLUTIL, **extra: str):
+def doctor(tmp_path: Path, platform: str, unit: str, quiet: bool = True, plutil: str = PLUTIL, judgment=NOT_WRITABLE, **extra: str):
     """doctor.sh as `platform` against this unit, with a service that is loaded and answering: its other checks pass."""
     home, binaries = tmp_path / "home", tmp_path / "doctor-bin"
     target = unit_file(home, platform)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(unit, encoding="utf-8")
+    if judgment is not None:
+        executable(binaries / "python3", judgment)
+    elif (binaries / "python3").exists():  # the seal read itself is asked: no stand-in left before it on PATH
+        (binaries / "python3").unlink()
     executable(binaries / "uname", f'printf "%s\\n" "{platform}"\n')
     executable(binaries / "launchctl", 'printf "state = running\\nlast exit code = 0\\n"\n')
     executable(binaries / "systemctl", "exit 0\n")
@@ -363,7 +373,7 @@ def test_the_unit_runs_the_runtimes_copy_whichever_copy_of_the_installer_runs(pl
 def test_with_no_runtime_copy_one_a_sandboxed_shell_may_write_is_refused_with_the_line_that_works(platform, tmp_path):
     root = tmp_path / "home" / "workspaces" / "checkout"
     copy = checkout_copy(root)
-    result, home, loaded = installed(tmp_path, platform, copy)
+    result, home, loaded = installed(tmp_path, platform, copy, judgment=None)
     kit = home / ".synthesis" / "v5" / "current" / KIT_PATH
     assert result.returncode == 1 and "Will install" not in result.stdout, result.stdout + result.stderr
     assert f"{copy.parent}/start.sh" in result.stderr and "a sandboxed shell may write it" in result.stderr, result.stderr
@@ -379,28 +389,82 @@ def test_the_installer_writes_no_bytecode_beside_the_copy_it_judges(tmp_path: Pa
     copy = Path(shutil.copytree(SCRIPTS, root / KIT_PATH)) / "install-autostart.sh"
     shutil.copytree(REPO / "synthesis", root / "synthesis", ignore=shutil.ignore_patterns("__pycache__"))
     executable(tmp_path / "bin" / "python3", f'exec "{sys.executable}" "$@"\n')
-    result, home, loaded = installed(tmp_path, "Linux", copy)
+    result, home, loaded = installed(tmp_path, "Linux", copy, judgment=None)
     assert result.returncode == 1 and "a sandboxed shell may write it" in result.stderr, result.stdout + result.stderr
     assert "did not answer" not in result.stderr, result.stderr  # the judgment answered
     assert not list(root.rglob("__pycache__")), sorted(str(p) for p in root.rglob("*.pyc"))
 
 
-def test_the_write_area_is_the_guards_own_and_a_copy_it_cannot_judge_counts_as_writable(tmp_path: Path) -> None:
-    """The installer asks synthesis's own judgment beside it, the one the doctor's seal read makes: a folder Claude Code
-    adds to the write area counts, not only ~/workspaces; where no judgment can be had, the copy counts as writable;
-    with one, a copy outside the write area is named as before."""
+def checkout_in_write_area(tmp_path: Path) -> bool:
+    """Whether this checkout's own start.sh lies in the write area, as the installer judges it in the tests' environment
+    (a checkout in a temporary folder does)."""
+    done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from synthesis import "
+                           "sandbox; sys.exit(0 if sandbox.writable(sys.argv[2]) else 3)", str(REPO), str(START)],
+                          env={"HOME": str(tmp_path / "home"), "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C"}, timeout=60)
+    return done.returncode != 3
+
+
+def test_a_copy_the_judgment_cannot_answer_for_counts_as_writable(tmp_path: Path) -> None:
+    executable(tmp_path / "bin" / "python3", "exit 1\n")  # no answer
+    result, home, loaded = installed(tmp_path, "Linux", judgment=None)
+    assert result.returncode == 1 and "did not answer" in result.stderr, result.stdout + result.stderr
+    assert not unit_file(home, "Linux").exists() and not loaded.exists()
+
+
+def test_from_a_checkout_outside_the_write_area_the_guards_own_write_area_decides(tmp_path: Path) -> None:
+    """The installer asks synthesis's own judgment beside it, the one the doctor's seal read makes. Shown only from a
+    checkout outside the write area: with no runtime copy, its own copy is named as before; and once Claude Code adds
+    the checkout's folder to the write area, not only ~/workspaces counts, it is refused."""
+    if checkout_in_write_area(tmp_path):
+        pytest.skip("this checkout lies in the write area (a temporary folder is in it), so no copy outside it is at hand")
+    assert f"\nExecStart={START}\n" in written(tmp_path, "Linux", judgment=None)
     settings = tmp_path / "home" / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True)
     settings.write_text(json.dumps({"permissions": {"additionalDirectories": [str(REPO)]}}), encoding="utf-8")
-    result, home, loaded = installed(tmp_path, "Linux")
+    result, home, loaded = installed(tmp_path, "Linux", judgment=None)
     assert result.returncode == 1 and "a sandboxed shell may write it" in result.stderr, result.stdout + result.stderr
-    settings.unlink()
-    executable(tmp_path / "bin" / "python3", "exit 1\n")  # no answer
-    result, home, loaded = installed(tmp_path, "Linux")
-    assert result.returncode == 1 and "did not answer" in result.stderr, result.stdout + result.stderr
-    assert not unit_file(home, "Linux").exists() and not loaded.exists()
-    (tmp_path / "bin" / "python3").unlink()
-    assert f"\nExecStart={START}\n" in written(tmp_path, "Linux")
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_with_no_runtime_copy_the_doctor_fails_a_unit_on_a_copy_a_sandboxed_shell_may_write(platform: str, tmp_path: Path) -> None:
+    """Review round 1, F11: with no runtime copy installed, the doctor called a unit on a writable checkout healthy, where
+    the installer refuses that copy. It asks the same judgment; where none can be had, the line is unknown."""
+    copy = checkout_copy(tmp_path / "home" / "workspaces" / "checkout")
+    start = copy.parent / "start.sh"
+    unit = written(tmp_path, platform)
+    started_with(tmp_path, carried(platform, unit))  # the server has started once: its outbox is there
+    on_copy = unit.replace(str(START), str(start))
+    report = doctor(tmp_path, platform, on_copy, quiet=False, judgment=None)
+    assert report.returncode == 1 and f"unit runs {start}, which a sandboxed shell may write" in report.stdout, report.stdout
+    unsure = doctor(tmp_path, platform, on_copy, quiet=False, judgment="exit 1\n")
+    assert unsure.returncode == 2 and "cannot be told" in unsure.stdout, unsure.stdout
+
+
+def test_the_refusal_says_what_is_there_and_names_both_ways_out(tmp_path: Path) -> None:
+    """Review round 1, F12: a runtime copy whose start.sh cannot run was called not installed, and the refusal offered
+    only installing the runtime, not running the installer from a copy outside the write area."""
+    home = tmp_path / "home"
+    started = runtime(home / ".synthesis" / "v5")
+    started.chmod(0o644)
+    copy = checkout_copy(home / "workspaces" / "checkout")
+    result, _, loaded = installed(tmp_path, "Linux", copy, judgment=None)
+    assert result.returncode == 1 and f"({started}) is there but cannot run" in result.stderr, result.stderr
+    assert "or run this script from a copy outside the sandbox's write area" in result.stderr, result.stderr
+    assert not loaded.exists()
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_the_doctor_names_a_unit_on_a_releases_own_copy_as_one_the_next_release_removes(platform: str, tmp_path: Path) -> None:
+    """Review round 1, F12: a unit on a release's own folder was failed as running a copy a sandboxed shell can change;
+    that copy is sealed too, and the defect is that the next release removes it."""
+    started = runtime(tmp_path / "home" / ".synthesis" / "v5")
+    unit = written(tmp_path, platform)
+    started_with(tmp_path, carried(platform, unit, started))
+    release = tmp_path / "home" / ".synthesis" / "v5" / "releases" / "r1" / KIT_PATH / "start.sh"
+    report = doctor(tmp_path, platform, unit.replace(str(started), str(release)), quiet=False)
+    assert report.returncode == 1 and f"unit runs a release's own copy ({release}), which the next release removes" in report.stdout, \
+        report.stdout
+    assert f"run {started.parent}/install-autostart.sh" in report.stdout and "no sandboxed shell can change" not in report.stdout
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)
@@ -452,6 +516,7 @@ def answered(tmp_path: Path, platform: str, answer: str, before=None, running: b
                f'  print) [ -f "$STATE" ] ;;\n  bootout) rm -f "$STATE" ;;\n  bootstrap) {bootstrap} ;;\nesac\n')
     executable(binaries / "systemctl", f'STATE="{state}"\nprintf "systemctl %s\\n" "$*" >> "{calls}"\ncase "$*" in\n'
                f'  *is-active*) [ -f "$STATE" ] ;;\nesac\n')
+    executable(binaries / "python3", NOT_WRITABLE)
     secret = tmp_path / "client-secret.json"
     secret.write_text("{}\n", encoding="utf-8")
     environment = {"HOME": str(home), "PATH": f"{binaries}:/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
