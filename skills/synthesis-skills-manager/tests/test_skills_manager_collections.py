@@ -141,8 +141,17 @@ def test_the_core_carries_the_whole_sets_guard_byte_for_byte(built):
     assert {"synthesis/hook.py", "synthesis/install.py", "CHANGELOG.md"} <= set(runtime)
     whole = json.loads((ROOT / ".muse-plugin" / "plugin.json").read_text(encoding="utf-8"))["capabilities"]["hooks"]
     assert manifest(built, "core", ".muse-plugin/plugin.json")["capabilities"]["hooks"] == whole and len(whole) == 4
-    for path in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):  # both read hooks/hooks.json by its place
-        assert not collections.hooked(manifest(built, "core", path))
+    for path in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):  # Claude Code reads hooks/hooks.json by its
+        assert not collections.hooked(manifest(built, "core", path))           # place; Codex's manifest declares none (A47)
+
+
+def test_codex_loads_no_copy_of_the_hooks_the_core_carries(built):
+    """A47: the core carries hooks/hooks.json for Claude Code, which Codex too would read there by its place, as it read
+    the whole set's. Its Codex manifest declares no hooks, as the whole set's does, an object with no events, so Codex
+    loads none from the core and the declaration setup writes in Codex's own hooks.json is the only copy there."""
+    whole = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert manifest(built, "core", ".codex-plugin/plugin.json")["hooks"] == whole["hooks"] == {}
+    assert "hooks" not in manifest(built, "core", ".claude-plugin/plugin.json")
 
 
 def test_the_core_s_runtime_is_the_whole_set_s_so_the_doctor_s_package_check_holds(written):
@@ -487,6 +496,7 @@ def test_a_whole_set_with_hooks_has_its_guard_built_into_the_core_and_into_no_ot
                          "skills/base/agents/openai.yaml", *CARRIED}  # gear's script, never its SKILL.md or references
     assert all(core[path] == (repo / path).read_bytes() for path in CARRIED)  # byte for byte, the CHANGELOG's link too
     assert json.loads(core[".muse-plugin/plugin.json"])["capabilities"]["hooks"] == [MUSE_STOP]
+    assert json.loads(core[".codex-plugin/plugin.json"])["hooks"] == {}  # Codex reads none of its hooks/hooks.json (A47)
     for name in ("writing", "engineering"):
         assert not [path for path in files if path.startswith(name + "/") and "hooks" in path.split("/")]
         assert json.loads(files[f"{name}/.muse-plugin/plugin.json"])["capabilities"]["hooks"] == []
@@ -510,6 +520,10 @@ def test_a_whole_set_with_hooks_has_its_guard_built_into_the_core_and_into_no_ot
     (lambda f: {"core/.claude-plugin/plugin.json": edited(f, "core/.claude-plugin/plugin.json",
                                                          lambda m: m.update(hooks="./hooks/hooks.json"))},
      "core/.claude-plugin/plugin.json: registers a hook"),
+    (lambda f: {"core/.codex-plugin/plugin.json": edited(f, "core/.codex-plugin/plugin.json", lambda m: m.pop("hooks"))},
+     "core/.codex-plugin/plugin.json: lets Codex load the core's own copy of the guard's hooks"),
+    (lambda f: {"core/.codex-plugin/plugin.json": edited(f, "core/.codex-plugin/plugin.json", lambda m: m.update(hooks=[]))},
+     "core/.codex-plugin/plugin.json: lets Codex load the core's own copy of the guard's hooks"),
     (lambda f: {"writing/hooks/hooks.json": f["core/hooks/hooks.json"]}, "writing/hooks/hooks.json: holds a hook"),
     (lambda f: {"writing/.muse-plugin/plugin.json": edited(f, "writing/.muse-plugin/plugin.json",
                                                           lambda m: m["capabilities"]["hooks"].append(MUSE_STOP))},

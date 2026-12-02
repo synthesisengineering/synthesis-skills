@@ -39,7 +39,7 @@ DORMANT = {"dormant", "archived", "retired"}  # a declared repository the onboar
 COMMIT = "Commit work left uncommitted"
 NAMED = 100  # the most paths one commit in the plan names; past it, what is work there is the principal's to decide
 LIVE = "Your claim covers {}, which holds uncommitted or unpushed work: commit and push it, or reply with what it is."
-APPROVE = {"codex": "approve the synthesis hooks inside Codex: run `/hooks` there and trust each one",
+APPROVE = {"codex": "approve the synthesis hooks inside Codex: in its Settings > Hooks (`/hooks` in its terminal), trust each one",
            "muse": f"run `muse plugins approve {doctor.PLUGIN}` (`{doctor.CORE}` where collections are installed), then "
                    "approve each hook Muse names"}
 AGENT_FIXES = {"instruction adapters": "give each folder one set of instructions, `AGENTS.md` with a `CLAUDE.md` of the one "
@@ -308,7 +308,7 @@ def installed(report, config, home: Path, fetch: bool) -> None:
         except (OSError, ValueError):
             toml = {}
         return [doctor.check_codex_features(toml), doctor.check_codex_doc_bytes(toml), doctor.check_codex_board(toml, home / "board",
-                home / "approvals", home / "outbox"), doctor.check_codex_hooks_file(paths.codex_home()), doctor.check_codex_nested_hooks(paths.codex_home())]
+                home / "approvals", home / "outbox"), doctor.check_codex_nested_hooks(paths.codex_home())]
     checks = [("runtime", lambda: doctor.check_runtime(home)), ("config", lambda: doctor.check_config(home)),
               ("board", lambda: doctor.check_board(home)), ("approvals", lambda: doctor.check_approvals_layout(home))]
     if (home / "bin" / "synthesis-hook").is_file():  # when it is missing, the runtime's line says so

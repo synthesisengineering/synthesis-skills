@@ -141,29 +141,37 @@ there with no item here fails:
   `[features] hooks = true`, `project_doc_max_bytes` at least 98,304, the board and the
   outbox writable from the sandbox (by the permissions profile in use, or the older
   writable roots while `sandbox_mode` is set) and nothing over the sealed approvals folder, the
-  instruction chain for the current folder under the limit minus 4 KiB, every hook
-  trusted (with `setup.py plugin --codex-user-hooks`, the user-level hooks in Codex's own
-  `hooks.json`, keyed by that file's path under the home's real path, trusted and holding
-  the installed plugin's declaration, and the plugin's own copies switched off, as
-  intended. An event declared there only in part keeps the plugin's copy judged as the
-  plugin's, and the advice says whose declaration it is, by setup's record: setup's is
-  mended by running setup again, the person's by editing or removing it. A copy
-  switched on in Codex's panel beside a covering declaration is a warning while it stands
-  down (A41: the user-level copy enabled and trusted, as the hook proves it) and a fault
-  where that cannot be proven; that fault, an event declared twice, setup's switch with
-  nothing covering its event, a `hooks.json` Codex reads none of while the option is on,
-  and hook state held as an inline table are faults, not approvals; with Codex's requirements
-  installed and holding the keys, the guard's hooks are managed hooks, trusted by policy, and
-  no other Codex hook runs, so the line is ok with nothing to approve), and the skill catalog
+  instruction chain for the current folder under the limit minus 4 KiB, the synthesis hooks
+  trusted where Codex runs them: from its own `hooks.json` alone (A47), so the installed
+  plugin's Codex manifest says `"hooks": {}` and loads no copy of the plugin's, and each of
+  the four events is declared in that file as the plugin declares it (its group, and the
+  stable hook's own invocation with the guard's fail-closed tail), once, enabled, and trusted
+  under the hash the installed Codex computes, keyed by that file's path under the home's real
+  path. The doctor asks each Codex on the Mac its version (what `codex --version` prints, else
+  the `codex-package.json` the desktop app ships it in): from 0.173.0-alpha.3 Codex's hash
+  covers a hook's `onFailure`, which the guard carries, so an approval given before the upgrade
+  is named as approved before it, with its one new approval in Codex's Settings > Hooks, and
+  Codexes on both sides of that release are a fault, since no one approval of the guard holds
+  in both. A manifest that would load the plugin's copies, a `hooks.json` Codex reads none of
+  or that is not there, an event declared nowhere, twice or unlike the plugin's (the advice
+  says whose declaration it is, by setup's record: setup's is mended by running setup again,
+  the person's by editing or removing it) and hook state held as an inline table are faults,
+  not approvals, judged before any version; a missing declaration names the plugin step for
+  Codex exactly (`curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex`,
+  with `--collections` and the collections held where the core carries the guard). A Codex
+  that names no version within 10 seconds, or a build from source (0.0.0), has each approval
+  judged by both hashes: a problem both find fails, and the line is `unknown` only where the
+  two disagree. While the line is ok it names what `config.toml`
+  still keeps for the plugin's old copies, which nothing reads, and that setup's next run takes
+  it out, or, where setup's record keeps why its last cleanup was refused, that reason and that
+  taking them out by hand clears them. With Codex's requirements installed and holding the keys, the guard's hooks are
+  managed hooks, trusted by policy, and no other Codex hook runs, so the line is ok with
+  nothing to approve), and the skill catalog
   (asked of `codex app-server`) within budget with every shipped skill discoverable. The
   budget follows the configured model's context window, from Codex's own cache of its
   models, read by its first whole value (its clients share that file, and one copy
   written over another can leave a tail after it); a cache with nothing to read is
   `unknown`: the budget cannot be told, never a failure;
-- `codex hooks file`: Codex's own `hooks.json` when Codex would read none of it (not JSON,
-  a top-level key it does not know, a hook of a type it does not know) and setup's option
-  is off: a warning, since the person's own hooks there do not run and no synthesis hook
-  depends on the file;
 - `codex nested hooks`: that Codex still runs PreToolUse hooks on the calls a code-mode
   script (its `exec` tool) makes, the only way the guard sees them, proven from Codex's own
   rollouts by a hook's refusal in such a script's result, which only a hook run on a nested
@@ -334,8 +342,9 @@ there with no item here fails:
 
 Start a fresh session in each harness. The SessionStart context names the active
 project and its current state; after a compaction it comes back without asking. In
-Codex, open `/hooks` and trust any synthesis hook doctor lists as untrusted or
-modified; in Muse, run `muse plugins approve synthesis-skills`. Both are the person's
+Codex, open its Settings > Hooks (`/hooks` in its terminal) and trust any synthesis hook
+doctor lists as untrusted, modified or approved before an upgrade; in Muse, run `muse plugins
+approve synthesis-skills`. Both are the person's
 decisions. A restart of the client reloads hooks and skills without a new
 conversation.
 

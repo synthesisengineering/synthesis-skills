@@ -16,7 +16,9 @@ Codex and Muse while remaining compatible with the Agent Skills standard.
   protection in dsh until its live run passes). Their versions must match.
 - `.agents/plugins/marketplace.json` and
   `.claude-plugin/marketplace.json` own marketplace discovery.
-- `hooks/hooks.json` owns shared lifecycle-hook registration.
+- `hooks/hooks.json` owns lifecycle-hook registration: Claude Code reads it, and setup declares it in Codex's own
+  `hooks.json`, the only copy Codex runs, since the Codex manifest says `"hooks": {}` (A47). Muse registers its own
+  in its manifest.
 - `skills/synthesis-onboarding/scripts/setup.py` installs the native plugin in
   each harness; native plugins are the only installation path.
 - `skills/synthesis-skills-manager/assets/collections.json` lists the five
@@ -153,7 +155,8 @@ can rewrite it. So, with any login that can act on this repository:
   installs the stable runtime from the clone (its staged copy must hold the tag's listing before `current` moves; an
   install that would change nothing asks nothing; the launchers are then the installed runtime's own, written by its
   `refresh_launchers` in a process of its own, or by the running installer where that code cannot, its line then
-  saying so and that a session start writes the release's own with no code) and runs the
+  saying so and that a session start writes the release's own with no code), declares the guard's hooks in Codex's own
+  `hooks.json` from the Codex folder it verified, which run that runtime, and runs the
   installed runtime's doctor, never its own older one: `~/.synthesis/v5/bin/synthesis doctor --json` in a process of
   its own, what waits on the person being what that doctor says waits, and a doctor that cannot run, does not finish,
   prints no report the release can read or exits otherwise than that report says leaving the release not complete
@@ -163,8 +166,8 @@ can rewrite it. So, with any login that can act on this repository:
   tap's `main`. A GitHub server error runs its stage again, up to three
   times, since each stage reads what is already published first, and a tap job GitHub never gave a runner is run
   again. A release is not complete until the script
-  exits 0; a hook approval only the person can give in a harness (Codex asks again after every release) is named as
-  waiting, not counted.
+  exits 0; a hook approval only the person can give in a harness (Codex asks again only when a release changes a
+  declaration in its own `hooks.json`, or an upgrade changes how it hashes one) is named as waiting, not counted.
 - `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>` installs a released tag from a fresh clone of
   it, after drift: GitHub must serve the tag on its `main` with CI passed, and nothing older than the running runtime or
   GitHub's highest version tag installs. On a new Mac, where no runtime is installed yet, the checkout's copy runs it

@@ -203,7 +203,8 @@ synthesis-project-resume's; R2 cases belong to the board in `synthesis/`.
 
 - `scripts/codex_dispatch.py` carried its own copy of Codex discovery (`WELL_KNOWN`,
   `_launcher_works`, `find_binary`), duplicating `synthesis/doctor.py`'s `find_client` and
-  `_version_ok`. `find_binary` now calls the doctor's finder, with the plugin root on
+  `_version_ok` (since A54 `_version_probe`, which also keeps what the command prints).
+  `find_binary` now calls the doctor's finder, with the plugin root on
   `sys.path` as other skill scripts do. Behavior is unchanged: the same override rules, the
   same PATH-then-vendor order and locations, the same bounded `--version` probe; a probe
   whose process group cannot be signalled still yields "not found" rather than a fallback.

@@ -546,8 +546,8 @@ def test_the_release_is_complete_only_once_homebrew_serves_the_tag(tmp_path, mon
     ("muse hook approval", "run `muse plugins approve synthesis-skills`: synthesis-pre-tool-use", True),
     ("runtime", "needs approval", False),
     # 5.21.0: the same line can name a fault of setup, which is no approval the person can give
-    ("codex hook trust", "hooks.json:pre_tool_use:0:0 is not switched off, so it runs beside the user-level PreToolUse",
-     False),
+    ("codex hook trust", "~/.codex/hooks.json declares no Stop hook that runs the stable hook, so none runs in Codex: run "
+                         f"the plugin step once: {release.doctor.STEP}", False),
     ("codex hook trust", "the installed plugin has no hooks/hooks.json", False),
     ("muse hook approval", "the installed plugin registers no hooks", False),
 ])
@@ -567,6 +567,7 @@ def test_an_approval_only_the_person_can_give_does_not_hold_the_release(tmp_path
     monkeypatch.setattr(release, "install_and_verify", lambda *a: (["installed"], {"codex": tmp_path}, ["codex"]))
     monkeypatch.setattr(release, "clone_problems", lambda *a: [])  # every stage is stood in for; the clone is held elsewhere
     monkeypatch.setattr(release.install, "install", lambda source, **k: "runtime")
+    monkeypatch.setattr(setup, "codex_hooks", lambda root, dry_run=False, version="", cleanup=True: ["codex hooks: already declared"])
     launcher = release.paths.home() / "bin" / "synthesis"  # the launcher the install wrote, which runs the installed doctor
     launcher.parent.mkdir(parents=True)
     launcher.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"healthy": False, "ms": 9, "checks": [
@@ -692,22 +693,40 @@ def test_verification_reads_the_folder_the_harness_reports(tmp_path, monkeypatch
 
 
 
-def test_a_release_keeps_codexs_user_level_declaration_in_step_with_the_plugin_it_verified(tmp_path, monkeypatch):
-    """Review round 1 of 5.21.0, R1-19: the option's step moved out of install_plugin, so a refusal there no longer hides
-    the install's line; the release runs it itself against the folder it verified."""
+@pytest.mark.parametrize("declared", [True, False], ids=["declared", "refused"])
+def test_a_release_declares_codexs_hooks_once_the_runtime_they_run_is_installed(tmp_path, monkeypatch, capsys, declared):
+    """A47: Codex runs the guard only from its own hooks.json, so every release keeps that declaration in step with the
+    plugin folder it verified, for every Codex install, and only after it has installed the runtime the declaration
+    runs, which a new Mac does not have before. It asks no Codex its version for that: the doctor it runs next judges the
+    approvals by each Codex's own (A54). A declaration setup refuses leaves the release not complete, the reason named."""
     repo = source_repo(tmp_path)
     git(repo, "tag", "v5.1.0")
     good = tmp_path / "good"
     setup.export_tree(repo, good, "v5.1.0")
+    sha, order = git(repo, "rev-parse", "HEAD"), []
+    monkeypatch.setattr(release, "install_preflight", lambda tag, **k: ("5.1.0", sha, []))
+    monkeypatch.setattr(release, "fresh_clone", lambda wanted: repo)
+    monkeypatch.setattr(release, "on_main", lambda clone, wanted: True)
     monkeypatch.setattr(release.doctor, "find_client", lambda name: name if name == "codex" else None)
-    monkeypatch.setattr(setup, "install_plugin", lambda client, binary, **k: f"{client}: updated")
+    monkeypatch.setattr(setup, "install_plugin", lambda client, binary, **k: order.append("plugin") or f"{client}: updated")
     monkeypatch.setattr(release, "installed_root", lambda client, binary: (good, "5.1.0"))
-    monkeypatch.setattr(setup, "codex_user_hooks_on", lambda: True)
-    asked = []
-    monkeypatch.setattr(setup, "codex_user_hooks", lambda want, root=None, dry_run=False: asked.append((want, root))
-                        or ["codex user hooks: already declared"])
-    lines, verified, _ = release.install_and_verify(repo, "5.1.0", ["codex"])
-    assert asked == [(None, good)] and "codex user hooks: already declared" in lines and set(verified) == {"codex"}
+    monkeypatch.setattr(release.install, "install", lambda source, **k: order.append("runtime") or "runtime")
+    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])
+
+    def codex_hooks(root, dry_run=False, version=""):
+        order.append(("codex hooks", root, version))
+        if not declared:
+            raise setup.SetupError("codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed")
+        return ["codex hooks: already declared in ~/.codex/hooks.json"]
+    monkeypatch.setattr(setup, "codex_hooks", codex_hooks)
+    assert release.main(["--install-only", "--tag", "v5.1.0", "--clients", "codex"]) == (0 if declared else 1)
+    out = capsys.readouterr().out
+    assert order == ["plugin", "runtime", ("codex hooks", good, "")]
+    if declared:
+        assert "codex hooks: already declared in ~/.codex/hooks.json" in out and "release complete: v5.1.0" in out
+    else:
+        assert "codex hooks: NOT declared: Codex would not read ~/.codex/hooks.json" in out and "release NOT complete: v5.1.0" in out
+
 
 def test_a_wrong_reported_version_fails_even_with_matching_bytes(tmp_path, monkeypatch):
     repo = source_repo(tmp_path)

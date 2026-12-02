@@ -301,8 +301,8 @@ def codex_home() -> Path:
 
 
 def codex_hooks_record() -> Path:
-    """What `setup.py plugin --codex-user-hooks` declared in each Codex home's hooks.json, by the path Codex keys it by:
-    setup takes out only its own, and the doctor knows whose a declaration is (review round 1 of 5.21.0)."""
+    """What setup declared in each Codex home's hooks.json, by the path Codex keys it by: setup keeps only its own in step
+    and takes only its own out, and the doctor knows whose a declaration is (review round 1 of 5.21.0)."""
     return install_dir() / "codex-user-hooks.json"
 
 

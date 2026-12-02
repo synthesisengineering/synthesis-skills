@@ -40,12 +40,15 @@ Stages, each gating the next:
      doctor checks too (every folder the config names, and ~/.claude from another seat), its commands run with
      CLAUDE_CONFIG_DIR naming that folder (A49).
   6. Install the stable runtime from the clone, its staged copy checked against the tag's listing before `current`
-     moves and its launchers written by its own code, then run its doctor through the launcher the install wrote, in a
-     process of its own: the installed runtime's rules judge it, never this copy's, the release before (A55).
+     moves and its launchers written by its own code; then, where Codex verified, declare the guard's hooks in Codex's
+     own hooks.json from the verified folder, the only copy Codex runs (A47), which runs that runtime; then run its
+     doctor through the launcher the install wrote, in a process of its own: the installed runtime's rules judge it,
+     never this copy's, the release before (A55).
   7. Wait for the tap's pull request to merge and read the formula back from the tap's main.
-Exit 0 only when every found harness and Claude folder verified, the installed doctor is healthy and Homebrew serves the
-tag; a hook approval only the person can give in a harness (Codex asks again after every release) is named as waiting,
-as the installed doctor says, not counted. A doctor that gives no verdict leaves the release not complete.
+Exit 0 only when every found harness and Claude folder verified, Codex's hooks are declared, the installed doctor is
+healthy and Homebrew serves the tag; a hook approval only the person can give in a harness (Codex asks again only when
+a release changes a declaration or an upgrade changes how it hashes one) is named as waiting, as the installed doctor
+says, not counted. A doctor that gives no verdict leaves the release not complete.
 A GitHub server error runs its stage again, up to three times: each stage reads what is published before acting.
 """
 
@@ -625,8 +628,6 @@ def install_harness(label: str, client: str, binary: str, repo: Path, version: s
         root, reported = installed_root(client, binary)
         problems = [f"reports {reported or 'nothing'}, not {version}"] if reported != version else []
         problems += tree_differences(repo, f"v{version}", root) if root else ["reports no installed folder"]
-        if client == "codex" and not problems and setup.codex_user_hooks_on():  # its user-level option, in step with
-            lines += setup.codex_user_hooks(None, root)                         # the folder just verified (5.21.0)
     except setup.SetupError as exc:
         problems = [str(exc)]
     if check:
@@ -789,7 +790,7 @@ def main(argv=None) -> int:
     if problems:
         print("refused before publishing anything:\n  " + "\n  ".join(problems))
         return 1
-    lines, train, formula, clone, unset = [f"preflight: v{version} ready"], "", None, None, False
+    lines, train, formula, clone, unfinished = [f"preflight: v{version} ready"], "", None, None, False
     try:
         clone = fresh_clone(sha)
         if args.install_only and not on_main(clone, sha):
@@ -817,11 +818,17 @@ def main(argv=None) -> int:
         if not args.dry_run:  # the stable runtime from the clone, its staged copy checked against the verified commit's listing
             held_to(clone, sha, version, "a command the release ran")
             lines.append(install.install(clone, expected=listing))
+            if "codex" in verified:  # Codex runs the guard from its own hooks.json alone, which runs that runtime (A47);
+                try:                     # the doctor below judges its approvals by each Codex's own version (A54)
+                    lines += setup.codex_hooks(verified["codex"])
+                except setup.SetupError as exc:
+                    said = str(exc)[len("codex hooks: "):] if str(exc).startswith("codex hooks: ") else str(exc)
+                    lines, unfinished = lines + [f"codex hooks: NOT declared: {said}"], True
         if args.dsh:  # DeepSeek Harness only when asked: the adapter from the clone, on the principal's own code (C9)
             try:
                 lines += setup.install_dsh(clone, args.dry_run, {"session_id": args.session or paths.session_id()})
             except setup.SetupError as exc:
-                lines, unset = lines + [f"dsh: NOT installed: {exc}"], True
+                lines, unfinished = lines + [f"dsh: NOT installed: {exc}"], True
     except install.Unapproved as exc:  # the runtime waits for the principal's code: a rollback, or no grant from the hook
         print("\n".join(lines + [f"runtime: {exc}"] + ([f"the release train ({train}) stays claimed by this session"] if train else [])),
               flush=True)
@@ -839,7 +846,7 @@ def main(argv=None) -> int:
     if not args.dry_run:  # the installed runtime's own doctor, in a process of its own (A55)
         healthy, said = installed_doctor(paths.home())
         print("\n".join(said), flush=True)
-    complete = args.dry_run or (healthy and found and set(verified) == set(found) and not unset)
+    complete = args.dry_run or (healthy and found and set(verified) == set(found) and not unfinished)
     if formula:  # the tap's install tests ran while the harnesses installed
         try:
             print("\n".join(retrying(homebrew_merged, formula)), flush=True)

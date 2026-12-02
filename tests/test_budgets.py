@@ -1,7 +1,6 @@
 """R8: budgets that make machinery regrowth a failing build, and hook latency."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -3620,8 +3619,67 @@ ROOT = Path(__file__).resolve().parents[1]
 # the contract a frozen copy holds); _install_locked 2 (its docstring 1; the release's run's reason kept and returned 1);
 # _compiled reads the reason in its line. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 5:
 # installed_doctor 5 (its docstring 1; a report whose exit disagrees with it, no verdict on one line, 4).
-CORE_BUDGET = 28827
-PLUGIN_BUDGET = 61471
+# BACKLOG A54 and A47 (2026-12-02: Codex 0.173.0 hashes a hook's onFailure, so the doctor called the guard trusted while
+# Codex skipped it; and Codex's Hooks panel listed the plugin's copies of the hooks, whose approval every release broke),
+# the core 59 fewer and the plugin 5 fewer, no guard decision changed. synthesis/hook.py 32 fewer: _stands_down 28 and
+# its 2 blank lines gone; main 2 fewer (its call and comment). synthesis/doctor.py 25 fewer: _version_probe 25 in place of
+# _version_ok 21 (what the command prints kept, in a file); installs 12 in place of claude_installs 11 (the harness named);
+# codex_version 15, codex_versions 11 and codex_trust_version 17, new (each Codex on the Mac asked its version, by what it
+# prints or its package; one version all share, a fault where two straddle 0.173.0-alpha.3, unknown where one names
+# none); _trust_problem 15, new (disabled, untrusted, modified, or approved before the upgrade); PLUGIN_IDS and
+# PLUGIN_COPIES 2; check_codex_trust 39 fewer (58: the manifest's empty hooks, the four declared once, enabled and
+# trusted, the old copies' state named on the ok line; the plugin's copies, switches, fingerprint and baseline gone);
+# harness_checks 4 more (the versions and the manifest); _note_waits' docstring 1 fewer; gone: codex_plugin_hash 23,
+# codex_trust_baseline 6 (to codex.py), codex_switch_lines 16, check_codex_hooks_file 7, SETUP_MARK 1 and the struct
+# import 1; the spacing the same. synthesis/codex.py 2 fewer: version_key 8, hashes_on_failure 5 and VERSION,
+# ON_FAILURE_FROM and BEFORE_ON_FAILURE 3, new; codex_hook_hash 4 more (the version, onFailure in its hash);
+# codex_hooks_problem 4 more (an onFailure Codex refuses); codex_trust_baseline 7, moved from the doctor; the re and
+# struct imports 2; spacing 4 more; codex_user_declaration 2 fewer (no folder to strip); PLUGIN_FOLDER 1 and stands_down
+# 36 gone. synthesis/paths.py and review.py: docstrings and a check's call in their lines. Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 45: codex_hooks 88 and remove_codex_hooks 34 in place of codex_user_hooks
+# 96 and codex_user_hooks_on 6 (20 more); _without_plugin_state 44, _plugin_state_out 16, _pruned 5 and _text_of 6, new
+# (synthesis's state for the plugin's copies taken out of config.toml however spelled, the edit read back, the
+# fingerprint Codex pinned moved aside); _hashes 4 more (by the Codex's version, or both sides of 0.173.0-alpha.3);
+# guard_folder 5 in place of guard_plugin 7; _switches 34, _state_tables 10, SWITCH and USER_HOOKS 2 gone; setup_plugins
+# 4 fewer and main 3 fewer (no option); spacing 5 more. skills/synthesis-skills-manager/scripts/build_collections.py 3:
+# manifests 1 (the core's Codex manifest declares no hooks) and verify 2 (a core's that does not is refused).
+# skills/synthesis-skills-manager/scripts/release.py 6: main 6 more (the declaration after the runtime's install, a
+# refusal leaving the release not complete), install_harness 2 fewer (the step moved out), the docstring 2 more.
+# A47 and A54's review round 1 (2026-12-02: a Codex whose only guard was the plugin's copies runs none once Codex
+# reinstalls the plugin, and the doctor named no exact step; a Codex that named no version hid every other fault; setup
+# declared from a plugin a pinned marketplace still held, and a config.toml it could not edit left Codex with no guard),
+# the core 21 more and the plugin 52, no guard decision changed. synthesis/doctor.py 21: check_codex_trust 25 more (its
+# signature 1 and docstring 4; hooks.json not there naming the step 1; the events declared nowhere in one line naming
+# the plugin step exactly, 2 more; each approval judged by the hash of each Codex here, or by both where one names no
+# version, with the fault of Codexes on both sides, from codex_trust_version, 12 more; unknown only where the two hashes
+# disagree 5); codex_trust_version 17 gone (its work in check_codex_trust); codex_step 6, STEP 2 and VERSION_TIMEOUT 1,
+# new (codex_trust_version's 2 blank lines are codex_step's); codex_version 2 more (its docstring 1; a build from source,
+# 0.0.0, names none 1); codex_versions 1 more (its docstring; each Codex asked at once in the lines it had);
+# harness_checks 1 more (the plugins the whole listing holds, for the step). Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 31: _copies_out 30, new, and its 2 blank lines (config.toml's reading and
+# edit, the fingerprint and their notes, moved from codex_hooks, 12; each failure a note that the declaration stands, a
+# file it cannot read as text among them, 12; its def and docstring 6); codex_hooks 1 fewer (the plugin's Codex manifest checked, a refusal naming the pinned
+# ref, 10; its docstring 1; 12 fewer for what moved out, the default note in its return and its writes in one line less).
+# A47 and A54's review round 2 (2026-12-02: three open items fixed before the release: the upgrade step stopped before
+# the Codex declaration wherever the runtime's move waited for the principal's code; the refusal of an older plugin
+# told a person on stable to pass --ref stable; the ok line named the next run as what clears entries setup's cleanup
+# keeps refusing), the core 3 more and the plugin 41, no guard decision changed. synthesis/doctor.py 3: check_codex_trust
+# 3 more (its docstring 1; setup's record read once for its groups and its cleanup 1; what clears the entries, the next
+# run or the reason setup kept with the hand that takes them out, 2, the ok line a line shorter). Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 38: runtime_runs 4, new, and its 2 blank lines (the stable hook in place
+# and runnable, which codex_hooks and main ask); declare_meanwhile 12, new, and its 2 blank lines (as ruled, Codex's
+# guard alone declared from the plugin Codex holds while the runtime's move waits, no plugin installed and no other
+# setting, a refusal said before the wait); main 5 more (that wait kept over a runtime that runs, the declaration said,
+# then the wait raised as before); _copies_out 8 more (its docstring 1; the reason kept and the note composed once in the
+# lines it had; setup's record given the reason, or rid of it, 7, with a record that cannot be written changing
+# nothing); codex_hooks 5 more (the plugin's name and marketplace 1; the refusal on stable, main or no ref naming the
+# plugin as older than this release and the two Codex commands that bring it current 3; its docstring 1, the cleanup
+# left to a later run in its return's line).
+# 5.41.0 joins A55 and A47/A54 on 5.40.0 (core 28,802, plugin 61,399): the core 28,792 (A55 25 more, A47/A54 35 fewer),
+# the plugin 61,560 (A55 72 more, A47/A54 88 more, and 1 more where the merge joined the two rewrites of release.py's
+# docstring: stage 6 names both the declaration in Codex's hooks.json and the installed runtime's doctor).
+CORE_BUDGET = 28792
+PLUGIN_BUDGET = 61560
 
 
 def _lines(files):
@@ -3703,40 +3761,6 @@ def test_mcp_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budg
                           "tool_input": {"relative_path": "notes.md", "needle": "a", "repl": "b", "mode": "literal"}})
     hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], HOOK_NEEDS,
                 input=payload, cwd=str(tmp_path))
-
-
-def test_the_plugins_copy_naming_its_folder_costs_claude_code_nothing(compiled_runtime, tmp_path, hook_budget):
-    """A41: the plugin's own copy of each hook names its folder after its event, so that in Codex it knows itself. In
-    Claude Code, with its own record, that costs a look at the record's name: the guard loads what it loaded."""
-    claude = Path(os.environ["CLAUDE_CONFIG_DIR"])
-    record = claude / "projects" / "-work" / "S-budget.jsonl"
-    record.parent.mkdir(parents=True)
-    record.write_text('{"type": "user", "message": {"role": "user", "content": "carry on"}}\n', encoding="utf-8")
-    folder = claude / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.35.0"
-    payload = json.dumps({"session_id": "S-budget", "transcript_path": str(record), "tool_name": "Bash",
-                          "tool_input": {"command": "ls -la && git status"}})
-    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use", str(folder)], HOOK_NEEDS,
-                input=payload, cwd=str(tmp_path))
-
-
-STAND_DOWN_NEEDS = ("json", "os", "re", "sys", "time",                             # hook.py
-                    "__future__", "pathlib", "unicodedata",                         # paths.py, for Codex's home
-                    "hashlib", "shlex")                                             # codex.py
-
-
-def test_the_plugins_copy_that_stands_down_in_codex_is_fast(compiled_runtime, tmp_path, hook_budget, codex_seat):
-    """A41: in Codex, the plugin's own copy switched on in the panel reads the plugin's hooks.json, Codex's own and a
-    config.toml sized as a long-used one is, and stands down while the user-level copy judges: none of the guard loads,
-    nothing is printed, within the hook budget."""
-    codex_seat.extra = "".join(f'\n[projects."/work/project-{n:03}"]\ntrust_level = "trusted"\n' for n in range(120)) + "".join(
-        f'\n[mcp_servers.server-{n:02}]\ncommand = "/usr/local/bin/server-{n:02}"\nargs = ["--stdio", "--name", "server-{n:02}"]\n'
-        f'\n[mcp_servers.server-{n:02}.env]\nTOKEN_FILE = "/etc/server-{n:02}/token"\n' for n in range(30))
-    codex_seat.restate()
-    payload = json.dumps({"session_id": codex_seat.session, "transcript_path": str(codex_seat.record), "tool_name": "Bash",
-                          "tool_input": {"command": "ls -la && git status"}, "cwd": str(tmp_path)})
-    said = hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use", str(codex_seat.folder)],
-                       STAND_DOWN_NEEDS, input=payload, cwd=str(tmp_path))
-    assert said == ""
 
 
 def test_the_hook_budget_fails_an_unnamed_import_a_name_nothing_imports_and_a_slow_call(compiled_runtime, tmp_path, hook_budget):

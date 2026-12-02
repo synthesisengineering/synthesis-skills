@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-project-management", "synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.6.1"
+  version: "2.7.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -52,7 +52,7 @@ instructions small enough for every harness.
    `ok`, `warn`, `unknown` (it could not tell, never fine), `fail` or `info`, a check name,
    and what it found. Fix every `fail` from source, then rerun.
 3. **Live.** Start a fresh session in each harness and confirm its SessionStart context
-   names the active project. Ask the person to trust changed hooks in Codex's `/hooks`
+   names the active project. Ask the person to trust changed hooks in Codex's Settings > Hooks
    and to run `muse plugins approve synthesis-skills` when doctor lists pending hooks.
    In DeepSeek Harness, run the live-run checklist in references/audit.md.
 4. **Continuity.** `synthesis use <project>` and `synthesis brief` in one harness; open

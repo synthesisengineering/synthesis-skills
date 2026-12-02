@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,14 +69,87 @@ def test_no_other_event_blocks_on_a_hook_failure():
             for group in groups for handler in group["hooks"] if "onFailure" in handler] == []
 
 
-def test_codex_reads_every_hook_of_the_shared_file_and_hashes_the_guard_as_before():
-    """Codex reads all of a hooks.json or none of it. With the field it read all four and listed the guard's hash as
-    without it (its handler has no deny_unknown_fields), so an approval given before 5.21.0 still holds."""
+def test_codex_reads_every_hook_of_the_shared_file_and_hashes_the_guards_setting_from_0_173():
+    """Codex reads all of a hooks.json or none of it, and reads all four with the field. Before 0.173.0-alpha.3 its
+    handler had no such field and ignored it (no deny_unknown_fields), so it hashed the guard as without it; from then
+    it keeps the field in the handler it hashes (codex-rs PR 62831, A54), so the guard's hash changes with an upgrade
+    across it, and the hooks without the field hash alike on both sides."""
     group = HOOKS["PreToolUse"][0]
     guard = group["hooks"][0]
     assert guard.get("onFailure") == "block" and doctor.codex_hooks_problem({"hooks": HOOKS}) == ""
     without = {key: value for key, value in guard.items() if key != "onFailure"}
-    assert doctor.codex_hook_hash("PreToolUse", group["matcher"], guard) == doctor.codex_hook_hash("PreToolUse", group["matcher"], without)
+    for before in ("0.171.0-alpha.13.2", "0.172.0", "0.173.0-alpha.2"):
+        assert doctor.codex_hook_hash("PreToolUse", group["matcher"], guard, before) == \
+            doctor.codex_hook_hash("PreToolUse", group["matcher"], without, before)
+    for since in ("0.173.0-alpha.3", "0.173.0", "0.174.0-alpha.17"):
+        assert doctor.codex_hook_hash("PreToolUse", group["matcher"], guard, since) != \
+            doctor.codex_hook_hash("PreToolUse", group["matcher"], without, since)
+    for event in ("SessionStart", "UserPromptSubmit", "Stop"):
+        hook, matcher = HOOKS[event][0]["hooks"][0], HOOKS[event][0].get("matcher")
+        assert doctor.codex_hook_hash(event, matcher, hook, "0.171.0") == doctor.codex_hook_hash(event, matcher, hook, "0.173.0")
+
+
+def test_codex_loads_no_hook_of_the_plugins_own_while_claude_code_and_muse_read_theirs():
+    """A47 (2026-12-02): Codex's Hooks panel listed the plugin's four copies, needing review and switched off, beside the
+    user-level declaration that ran; a default install had only those copies, and every release broke their trust (Codex
+    fingerprints the whole plugin folder), so the guard was off in Codex after each release until it was approved again.
+    Codex reads one manifest, and a `hooks` there replaces its default reading of hooks/hooks.json: an inline object with
+    no events gives no plugin hook at all, while null, [] and "" fall back to the file (codex-rs core-plugins
+    manifest.rs, loader.rs, 0.150.0 to 0.173.0). So the Codex manifest says exactly `{}`, and the declaration setup
+    writes in Codex's own hooks.json is the only copy there. Claude Code reads hooks/hooks.json by its place, and Muse
+    its own manifest: neither reads the Codex one."""
+    codex = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text())
+    assert "hooks" in codex and type(codex["hooks"]) is dict and codex["hooks"] == {}
+    assert "hooks" not in json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
+    assert len(MUSE_HOOKS) == 4 and set(HOOKS) == set(doctor.EVENTS)
+
+
+def test_only_the_session_start_hands_the_stable_hook_the_plugins_folder(tmp_path):
+    """Each command as a harness runs it, with a stand-in stable hook that prints the words it is given. The plugin's
+    session start hands it the plugin's folder, from which a first run installs the runtime; its other three hand their
+    event alone, as the four of the user-level declaration do. (Each of the plugin's copies had named the folder so that
+    a copy in Codex knew itself, A41; the copies are gone from Codex, A47, and the folder with them.)"""
+    home = tmp_path / "home"
+    stand_in = home / ".synthesis" / "v5" / "bin" / "synthesis-hook"
+    stand_in.parent.mkdir(parents=True)
+    stand_in.write_text('#!/bin/sh\ncat >/dev/null\nfor word in "$@"; do echo "$word"; done\n')
+    stand_in.chmod(0o755)
+    folder = tmp_path / "the plugin's folder"  # a space and a quote, as a home's name may hold them
+    env = {**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(folder)}
+
+    def words(command):
+        done = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True, env=env, timeout=20)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.splitlines()
+    declared = doctor.codex_user_declaration({"hooks": HOOKS})
+    for event, arg in doctor.EVENTS.items():
+        assert words(HOOKS[event][0]["hooks"][0]["command"]) == [arg] + [str(folder)] * (event == "SessionStart"), event
+        assert words(declared[event][0]["hooks"][0]["command"]) == [arg], event
+
+
+def test_a_hook_given_a_folder_in_codexs_plugin_cache_judges_the_call(isolated_home, tmp_path, monkeypatch):
+    """With no copy of the plugin's hooks in Codex (A47), nothing is left for a copy to stand down from (A41): a hook
+    handed a folder in Codex's plugin cache, with a session recorded in Codex's own sessions folder and a user-level
+    synthesis hook declared, judges the call as every hook does, whatever a proof of the user-level copy would say."""
+    import contextlib
+    import io
+    from unittest import mock
+    from synthesis import codex, hook
+    home = Path(os.environ["CODEX_HOME"])
+    folder = home / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.41.0"
+    (folder / "hooks").mkdir(parents=True)
+    (folder / "hooks" / "hooks.json").write_text(json.dumps({"hooks": HOOKS}))
+    (home / "hooks.json").write_text(json.dumps({"hooks": doctor.codex_user_declaration({"hooks": HOOKS})}))
+    record = home / "sessions" / "2026" / "12" / "02" / "rollout-2026-12-02T09-00-00-0a1b2c3d.jsonl"
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"type": "session_meta", "payload": {"id": "0a1b2c3d", "cli_version": "0.171.0"}}) + "\n")
+    monkeypatch.setattr(codex, "stands_down", lambda *given: True, raising=False)  # were there a proof, it would pass
+    payload = {"session_id": "0a1b2c3d", "transcript_path": str(record), "hook_event_name": "PreToolUse", "cwd": str(tmp_path),
+               "tool_name": "Bash", "tool_input": {"command": "rm -rf ~"}, "tool_use_id": "call_a47"}
+    out = io.StringIO()
+    with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))), contextlib.redirect_stdout(out):
+        assert hook.main(["hook.py", "pre-tool-use", str(folder)]) == 0
+    assert json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_muse_reads_its_own_manifest_whose_hooks_carry_only_fields_it_accepts():

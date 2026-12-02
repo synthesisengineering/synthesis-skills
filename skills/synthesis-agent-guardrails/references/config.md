@@ -33,16 +33,19 @@ each runs with no code. How the guard reads each route: the plugin's
 write, a send, an account-routed or browser call) is held when the guard times out (5
 seconds), crashes, prints output Claude Code cannot read, or cannot start because the stable
 hook is missing. Before 2.1.295 the setting is ignored and the call goes through; `synthesis
-doctor` warns then, and fails a plugin whose hook lacks the setting. Codex (0.167) and Muse
-(1.4.20) have no such setting and let a call through when the hook exits with an error, but
-block on exit 2 with a reason, so the guard's own command (in `hooks/hooks.json`, Muse's
+doctor` warns then, and fails a plugin whose hook lacks the setting. Codex honors the same
+setting from 0.173.0-alpha.3, and setup's declaration in its own hooks.json says `block`, so a
+timed-out guard is held there too; Codex before that version and Muse (1.4.20) have no such
+setting and let a call through when the hook exits with an error, but block on exit 2 with a
+reason, so the guard's own command (in `hooks/hooks.json`, Muse's
 `pre-tool-use.sh` and the user-level declaration) turns a stable hook that cannot start or
 crashes into exit 2 with one line of reason, and a deny keeps its own (Muse's hook test and
 Codex's reading of all four, run on 2026-11-14). The guard also keeps a deadline of its own, 4
 seconds from when the hook starts judging the call (5.21.1): past it the call is held with the
 reason, and git or any other process the guard started is stopped, so a slow repository read or a
 lock answers closed in every harness inside its 5-second limit. What still lets a call through in
-Codex and Muse is a hook that uses up their 5 seconds before its deadline is set: Python itself
+Muse, and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its
+deadline is set: Python itself
 slow to start by more than about a second, under heavy load or on a stalled disk. In every harness
 an unreadable config and an error inside a guard still block, since the guard catches those itself.
 
