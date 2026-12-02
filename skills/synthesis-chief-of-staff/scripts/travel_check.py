@@ -260,6 +260,12 @@ def arranged(path: Path, zone) -> tuple:
             w["key"] = (None, None)
         if w["key"][1] is None:
             stop(f"{what} gives a start that is no date and time")
+    twice = next((e for i, e in enumerate(entries) if any((x["key"], x["way"]) == (e["key"], e["way"]) for x in entries[:i])), None)
+    if twice:  # which of two would count would be the file's order, not the principal's word
+        stop(f'the cross-reference holds two ways {twice["way"]} for "{twice["event"]}" at {twice["start"]}: keep the one confirmed')
+    twice = next((w for i, w in enumerate(walks) if any(x["key"] == w["key"] for x in walks[:i])), None)
+    if twice:
+        stop(f'the cross-reference holds two walks for "{twice["event"]}" at {twice["start"]}: keep the one measured')
     return entries, walks
 
 
