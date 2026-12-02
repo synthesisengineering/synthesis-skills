@@ -358,6 +358,7 @@ def test_a_hosts_ride_confirmed_on_a_day_not_yet_come_or_from_nowhere_is_not_rea
     assert dinner(tmp_path, VAN, DINNER, TAXI)[0] == 0                    # the ride confirmed on a past day: the control
     code, said = check(tmp_path, [VAN, DINNER, TAXI], cross={"arranged": [dict(RIDE, confirmed=confirmed)]}, first=NEXT, today=DAY)
     assert code == 2 and said.startswith("travel_check: the cross-reference's arrangement") and "Traceback" not in said, said
+    assert f'the confirmation "{confirmed}" is what fails' in said, said   # review round 2: the rule that broke is named
 
 
 def test_two_blocks_of_the_principals_that_disagree_on_the_street_leave_the_venue_unresolved(tmp_path):
