@@ -1,19 +1,19 @@
-"""What synthesis reads of Codex's own files, light enough for a hook to load: how a hook's command runs the stable
-hook, Codex's trust hash for a hook and the hooks.json it reads, the user-level declaration setup's `--codex-user-hooks`
-writes there, and the TOML subset Codex's config needs. The doctor and setup read Codex's files with it, and the hook
-decides with it whether the plugin's own copy of a hook stands down in Codex (A41)."""
+"""What synthesis reads of Codex's own files, for the doctor and setup: how a hook's command runs the stable hook, Codex's
+trust hash for a hook as each Codex version computes it and the hooks.json it reads, the user-level declaration setup
+writes there, which is the only copy of synthesis's hooks Codex runs (A47: the plugin's Codex manifest declares none),
+the fingerprint Codex pinned for a plugin's copies, and the TOML subset Codex's config needs."""
 
 import hashlib
 import json
 import os
 import re
 import shlex
+import struct
 from pathlib import Path
 
 STABLE_HOOK = "$HOME/.synthesis/v5/bin/synthesis-hook"
 EVENTS = {"SessionStart": "session-start", "UserPromptSubmit": "user-prompt-submit",
           "PreToolUse": "pre-tool-use", "Stop": "stop"}
-PLUGIN_FOLDER = '"${CLAUDE_PLUGIN_ROOT}"'  # what only the plugin's own copy of a hook names after its event (A41)
 VERSION = r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"  # a Codex version, as `codex --version` prints it
 ON_FAILURE_FROM = "0.173.0-alpha.3"  # the first Codex whose trust hash covers a hook's onFailure (codex-rs PR 62831, A54)
 BEFORE_ON_FAILURE = "0.173.0-alpha.2"  # the last Codex whose trust hash leaves it out, as every Codex before it does
@@ -119,14 +119,12 @@ def codex_hooks_problem(data) -> str:
 
 
 def codex_user_declaration(plugin_hooks: dict) -> dict:
-    """{event: groups}: the plugin's hooks as `setup.py plugin --codex-user-hooks` declares them in Codex's own
-    hooks.json, every group as the plugin writes it, and each command as the plugin writes it where it runs the stable
-    hook as its program (the guard's ends so that one that cannot start or crashes is exit 2 with a reason, 5.21.0), less
-    the folder the plugin's own copy names after its event (A41), so the declaration, and Codex's approval of it, stay as
-    they were. The plugin's session start runs a wrapper, so that a first run can install the runtime; a user-level hook
-    has no folder to name, and setup has installed the runtime by then, so that one is the stable hook alone."""
-    return {event: [{**group, "hooks": [{**hook, "command": hook["command"].replace(
-        f"{EVENTS[event]} {PLUGIN_FOLDER}", EVENTS[event], 1) if calls_stable_hook(event, hook.get("command"))
+    """{event: groups}: the plugin's hooks as setup declares them in Codex's own hooks.json, the only copy Codex runs
+    (A47): every group as the plugin writes it, and each command as the plugin writes it where it runs the stable hook as
+    its program (the guard's ends so that one that cannot start or crashes is exit 2 with a reason, 5.21.0). The plugin's
+    session start runs a wrapper, so that a first run can install the runtime; a user-level hook has no folder to name,
+    and setup has installed the runtime by then, so that one is the stable hook alone."""
+    return {event: [{**group, "hooks": [{**hook, "command": hook["command"] if calls_stable_hook(event, hook.get("command"))
         else f'"{STABLE_HOOK}" {EVENTS[event]}'} for hook in group.get("hooks") or []]}
         for group in groups or []] for event, groups in (plugin_hooks.get("hooks") or {}).items() if event in EVENTS}
 
@@ -140,7 +138,7 @@ def _runs_as(group: dict, wanted: dict) -> bool:
     """Whether a user-level group is the plugin's: the same settings, and each command the plugin's own invocation of the
     stable hook with the plugin's words after it, the guard's fail-closed tail included, however the hook's path is
     spelled for sh. By its first words alone, a command that threw the guard's answer away, never reached it or lacked
-    the tail (exit 127, which Codex lets through) passed for the guard, and the plugin's copy went off (5.21.0 round 2)."""
+    the tail (exit 127, which Codex lets through) passed for the guard (5.21.0 round 2)."""
     mine, theirs = group.get("hooks") or [], wanted.get("hooks") or []
     rests = [(stable_rest(m.get("command")), stable_rest(t.get("command"))) for m, t in zip(mine, theirs)]
     return _declared(group) == _declared(wanted) and len(mine) == len(theirs) and all(
@@ -149,8 +147,8 @@ def _runs_as(group: dict, wanted: dict) -> bool:
 
 def codex_covers(groups: list, wanted: list) -> bool:
     """Whether user-level groups hold every group of the plugin's declaration of an event, apart from how their commands
-    name the stable hook: only then may the plugin's own copy be off (review round 1: a narrower one of the person's
-    left connector sends unguarded)."""
+    name the stable hook: only then does the event run as the plugin declares it (review round 1: a narrower one of the
+    person's left connector sends unguarded)."""
     return bool(wanted) and all(any(_runs_as(g, w) for g in groups) for w in wanted)
 
 
@@ -160,43 +158,13 @@ def codex_hooks_key(codex_home: Path) -> str:
     return str(Path(os.path.realpath(codex_home)) / "hooks.json")
 
 
-def stands_down(codex_home, plugin_hooks: dict, event: str, version: str) -> bool:
-    """Whether the plugin's own copy of `event`'s hook stands down in Codex, judging nothing (A41). Setup's
-    `--codex-user-hooks` switches the plugin's copies off, Codex's Hooks panel shows them as something to turn on, and a
-    copy turned on there judged each call the user-level copy judged too, so one spent an approval the other asked for
-    again. True while each of the plugin's own hooks for the event names its folder, as only its copy does (so a copy
-    knows itself), and the declaration it is held to names none, so the copy that covers it never stands down itself;
-    Codex reads `<home>/hooks.json`; and for each group of that declaration a group there runs as it (codex_covers),
-    each of its hooks enabled and trusted in config.toml's [hooks.state], under every key Codex may keep it by, with the
-    trusted_hash the Codex of `version` computes for it now (A54: the session's own, by its rollout). The hook decides by
-    this, and the doctor proves the stand-down by it.
-    config.toml is read only once a group there runs as the plugin's, and strictly; what cannot be read, or not with
-    certainty, is False: the plugin's copy judges. Two judgments are a nuisance; none is a hole."""
-    try:
-        own = [hook for group in (plugin_hooks.get("hooks") or {}).get(event) or [] for hook in group.get("hooks") or []]
-        wanted = codex_user_declaration(plugin_hooks).get(event) or []
-        if not own or not wanted or any(PLUGIN_FOLDER not in str(hook.get("command")) for hook in own) or any(
-                PLUGIN_FOLDER in str(hook.get("command")) for group in wanted for hook in group.get("hooks") or []):
-            return False
-        data = json.loads((Path(codex_home) / "hooks.json").read_text(encoding="utf-8"))
-        groups = [] if codex_hooks_problem(data) else list(enumerate(data["hooks"].get(event) or []))
-        if not all(any(_runs_as(group, w) for _, group in groups) for w in wanted):
-            return False  # nothing there runs as the plugin's, which no approval could change
-        config = read_toml((Path(codex_home) / "config.toml").read_text(encoding="utf-8"), strict=True)
-        table = config.get("hooks", {})
-        states = table.get("state", {}) if isinstance(table, dict) else None
-        if not isinstance(states, dict):
-            return False
-        named = str(Path(os.path.abspath(codex_home)) / "hooks.json")  # the home as named, where the setting may keep it so
-        keys = {codex_hooks_key(codex_home)} | ({named} if config.get("allow_symlinked_codex_home", False) is not False else set())
-
-        def approved(gi: int, group: dict) -> bool:
-            return all(isinstance(state, dict) and state.get("enabled", True) is True and state.get("trusted_hash") ==
-                       codex_hook_hash(event, group.get("matcher"), hook, version) for hi, hook in enumerate(group.get("hooks") or [])
-                       for state in (states.get(f"{key}:{_snake(event)}:{gi}:{hi}") for key in keys))
-        return all(any(_runs_as(group, w) and approved(gi, group) for gi, group in groups) for w in wanted)
-    except Exception:  # what cannot be read, or not with certainty, proves nothing
-        return False
+def codex_trust_baseline(codex_home, plugin_id: str) -> Path:
+    """Where Codex keeps the fingerprint it pinned for a plugin's hook approvals made before it stored one with each
+    (codex-rs plugin_trust.rs: .hook-trust/ beside config.toml, named by a hash of that file's path and the plugin id).
+    Setup moves synthesis's own aside: Codex loads none of the plugin's hooks (A47)."""
+    key = b"".join(struct.pack("<Q", len(part)) + part
+                   for part in (os.fsencode(str(Path(codex_home) / "config.toml")), plugin_id.encode()))
+    return Path(codex_home) / ".hook-trust" / hashlib.sha256(key).hexdigest()
 
 
 def _snake(event: str) -> str:

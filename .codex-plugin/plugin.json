@@ -17,6 +17,7 @@
     "cross-agent"
   ],
   "skills": "./skills/",
+  "hooks": {},
   "interface": {
     "displayName": "Synthesis Skills",
     "shortDescription": "Durable workflows for human-agent collaboration",

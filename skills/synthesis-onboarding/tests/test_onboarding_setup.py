@@ -328,7 +328,8 @@ def test_a_plugin_run_leaves_codexs_profile_unsealed_and_only_the_sandbox_comman
     monkeypatch.setattr(setup, "install_plugin", lambda *a, **k: "codex: plugin installed")  # the harness's own commands
     monkeypatch.setattr(setup, "install_runtime", lambda *a, **k: ["synthesis runtime: installed"])
     monkeypatch.setattr(setup, "first_config", lambda *a, **k: [])
-    monkeypatch.setattr(setup, "codex_hooks", lambda *a, **k: ["codex hooks: declared"])  # tested where it lives
+    monkeypatch.setattr(setup, "codex_hooks", lambda *a, **k: ["codex hooks: declared"])  # tested where it lives, with
+    monkeypatch.setattr(setup, "guard_folder", lambda *a, **k: None)                       # the listing it reads
     sealed, config = json.dumps(str(setup.paths.approvals())), setup.paths.codex_home() / "config.toml"
     for command in (["plugin"], ["all"]):
         assert setup.main(command + ["--clients", "codex", "--no-input"]) == 0
