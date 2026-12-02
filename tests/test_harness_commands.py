@@ -764,6 +764,24 @@ def test_a_kept_value_that_is_neither_a_program_file_nor_a_path_adds_no_zsh_read
     app = world["home"] / "Library" / "Application Support" / "Claude"
     (app / "local-agent-mode-sessions" / "a" / "o" / "local_s" / ".claude" / "projects").mkdir(parents=True)
     assert _shell(world, f"D='{app}'; rm -rf $D")  # zsh removes the whole folder, the transcripts in it among them
+    listed = 'roots="/tmp/a /tmp/b"; for w in x y; do roots="$roots /tmp/$w"; done; find $roots -name z'  # a list of paths in one value
+    assert guards._resolved(listed) == guards._resolved(listed, False)
+
+
+def test_a_programs_harness_starting_module_is_read_once_a_call(world, monkeypatch):
+    """R2-3: the eval runner imports a judge module that starts `codex exec`; each run read the runner and all its modules
+    for the commands they start. Only a file that starts a harness by name is read for them, and, where no argument of
+    the run reaches its text, once a call however many runs the line holds."""
+    work = world["work"]
+    (work / "judge.py").write_text("import subprocess\n\n\ndef grade(prompt):\n    argv = ['codex', 'exec', '--ignore-user-config', "
+                                   "'--ephemeral', '-s', 'read-only', prompt]\n    return subprocess.run(argv, capture_output=True)\n", encoding="utf-8")
+    (work / "runner.py").write_text("import argparse\nimport judge\n\np = argparse.ArgumentParser()\np.add_argument('--model')\n"
+                                    "print(judge.grade(p.parse_args().model))\n", encoding="utf-8")
+    read = []
+    real = guards._python_writes
+    monkeypatch.setattr(guards, "_python_writes", lambda *a, **k: read.append("argparse" in a[0]) or real(*a, **k))
+    assert _shell(world, "for m in opus sonnet haiku; do python3 runner.py --model $m; done") is None
+    assert read == [False]  # the judge module, once; never the runner
 
 
 @pytest.mark.parametrize("line", [f"cd ~ && HOME=$PWD claude plugin disable {PLUGIN}", f"cd $HOME && HOME=$PWD claude plugin disable {PLUGIN}",
