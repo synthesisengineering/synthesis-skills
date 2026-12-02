@@ -34,9 +34,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   before it judged the plugin's hooks Codex does not run; a copy that no longer makes the guard's hooks the only ones
   Codex runs, or that is not the administrator's, or that a profile outranks, is judged as before. Nothing installed
   changes: no requirements file is installed until the principal runs the sandbox's setup.
-- **Agent guardrails 2.12.0, onboarding 3.12.0, project management 3.8.0, agent conformance 2.7.2 and message guard
-  2.19.1:** their references say what the guard's git now runs with, how the snapshot is kept, and
-  that Codex's managed guard says `onFailure = "block"`.
+- **The inbox engine never waits for ever on a dead mail connection, and a run reads only what it needs** (H1-F4). A
+  catch-all purge that launchd runs every ten minutes waited three days on one IMAP connection that had gone silent:
+  `_lib.connect` opened imaplib's TLS connection with no timeout, so a read on a connection that died without a reset
+  never returned, and launchd starts no run of a job while one still runs. Each run also opened rules.yaml as the engine
+  loaded, though a purge uses none of it, and took its fallback password from a fixed path under HOME. Now the
+  connection's socket carries `IMAP_TIMEOUT`, 120 s, which its connect, TLS handshake and every read and write keep. An
+  operation the server leaves unanswered that long, or a connect the system gives up on first (macOS does at 75 s), ends
+  the run with one line that says which, on Apple's Python 3.9 as on later ones. rules.yaml is read on first use, and
+  plan, apply, tail and the census read it before they connect, so a missing, unreadable, malformed or non-mapping
+  manifest still stops them before any mail is read, in one line. The fallback `imap.secret` is read beside the config
+  the engine loaded, and only if it is a regular file. The guard's sandbox seals `~/.synthesis/inbox-cleanup/config.yaml`
+  and `imap.secret` where they lie: Claude Code's managed settings deny both to the file tools and the shell, the seal
+  read stops counting them writable, and `synthesis doctor --seal` tries to open each to write and moves each sealed
+  file's folder aside and straight back (`~/.claude`, `~/.codex` and the inbox folder, never the home folder), which both
+  harnesses' own profiles refuse. The staged managed settings change, so the sandbox's rollout installs this release's
+  file. Unchanged: every disposition and its resolver, TLS verification, the Keychain first with the fallback refused
+  when group- or other-readable, and Codex's profile, which already kept `~/.synthesis` read-only. In Muse, which has no
+  sandbox, nothing holds a write to the two files yet.
+- **Agent guardrails 2.12.0, inbox cleanup 2.1.0, onboarding 3.12.0, project management 3.8.0, agent conformance 2.7.2
+  and message guard 2.19.1:** their references say what the guard's git now runs with, how the snapshot is kept, that
+  Codex's managed guard says `onFailure = "block"`, how the inbox engine bounds a mail connection, and which files the
+  seal keeps where they lie.
 - **The travel check takes the evidence the principal's own records hold, and an elapsed day is registered as what it
   was** (A60). An operations seat could not register a real close or day-start on 5.40.0: the check took a walk block's
   end for the arrival though its Arrive line put the arrival 15 minutes before it; a host's lunch a short walk from a
