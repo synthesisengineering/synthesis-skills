@@ -3564,8 +3564,65 @@ ROOT = Path(__file__).resolve().parents[1]
 # says it only reads); _file_targets 2 (an MCP tool's paths, read in the session's folder); _check 2 fewer (the file
 # tools' branch through _file_checks); check_file_write, check_settings_write and check_hook_writes pass the folder in
 # their lines, and _check's MCP line the session. synthesis/hook.py 1: the unreadable-config branch's comment.
-CORE_BUDGET = 28711
-PLUGIN_BUDGET = 61218
+# Guard hardening H13 (A43, from the parked-list packet's research of 2026-12-01: `git commit --no-verify` ran with no
+# code on real checkouts on 2026-10-06 and 2026-10-21, and no other way to skip the commit check for one command was held
+# either), each 192 more, all in guards.py. The section's comment 12 (the rule, the incidents, what waits and what does
+# not) and its tables 16 with their 2 blank lines: COMMIT_HOOKS 2; GIT_TAKES 6, the options of commit, merge and pull
+# whose value git's parser takes; SKIPS 2, commit's as git abbreviates them; MERGES and NO_COMMIT 4, merge's pairs
+# named once (its --abort and --quit among what makes no commit) and pull's with its rebase; CONFIG_VARS 2. _git_options 22, new with its 2 blank lines (its line and docstring 5; the
+# words read up to `--` 4; a long option and the word it takes 4; a short one alone or in a bundle, and the rest of the
+# bundle or the next word its value takes 6; its return 1). _skip_flag 18 (its line and docstring 4; each option read as
+# git reads it, the last of a pair winning, and whether the options make no commit 6; the words as they are when none
+# turns the hooks off 2; the words without those that do 3, and how they are written 1). _applied 22 (its line and
+# docstring 5; every assignment the line holds, where it cannot be read so far, 2; the line's bare assignments and
+# exports, then the command's own words in front of its program, env's -i and -u among them, 13). _hook_skips 63 (its
+# line and docstring 3; the line read, and each git command that may make a commit 5; the line's bare assignments and
+# exports, read once 6; each git command's variables, configuration and repository 4; an alias as git expands it, a shell
+# alias and one the guard cannot read 16; the subcommand 1; a shell alias's commands judged where git runs them 2; the
+# options that turn the hooks off 3; the hooks folder the line gives git against the one git would use without it, an
+# include not there yet among what it cannot read, 7; what the hold says of it and the command without it 12; the entry
+# and the return 2). check_hook_skip 19 (its line and docstring 3; nothing found 3; the code of exactly that command 4;
+# the hold, naming the rule and the command without what turned the hooks off, 7). _check's dispatch 1. _git_line 36,
+# new with its 2 blank lines (its line and docstring 5; _git_programs' reading of the line's own configuration, moved,
+# 27, with `look` reading NO_FILE and a variable the line unsets read as unset, in their lines; the -c and --config-env
+# entries read after GIT_CONFIG_COUNT's and GIT_CONFIG_PARAMETERS', as git reads them, 1; its return 1), and NO_FILE 4
+# with its 2: HOME, GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM set empty or unset, read as git reads them. _git_programs 23
+# fewer (the 27 lines moved), then 4 more: its docstring 1 (an alias
+# counts only under a name git runs no command of its own under), its own `env` 1, its call of _git_line 1 and the alias
+# test on two lines 1; its subcommand and whether git runs a command of its own under it share a line. GIT_VALUE_OPTIONS
+# takes --attr-source in its line.
+# H13's review round 1 (2026-12-02: a GIT_CONFIG_COUNT git reads as `+1` or ` 1` that the guard read as none, in both
+# checks; the flag, the subcommand or a -c key through a variable the line sets, a substitution or words xargs hands; an
+# alias named lfs where git-lfs is not installed, which 5.38.0's program check had judged; git's dashed git-commit and
+# zsh's noglob, nocorrect and builtin before git; an include past the guard's read; and a hold that named a command
+# other than the same line without its skip), each 84 more, all in guards.py. WRAPPERS 1 (noglob, nocorrect and builtin,
+# for every check). _git_config 1 (its docstring; a file longer than its read ends in an include of no value, in its
+# return's line). _git_line 2: GIT_CONFIG_COUNT read as git's strtoul reads it, and only as far as the first key the
+# line does not give, 3 lines for its 2, and a count it cannot read 1; the includes it cannot read counted once they are
+# followed, moved. _git_programs the same 53 (whether git runs a command of its own asks _own_command with the line's
+# variables, and an include it cannot read is named so, in their lines). The section's comment 4 (git's dashed command,
+# each reading of the line's variables, a word it cannot read, a command the line builds and the line the hold names: 7
+# lines for 3). SPELLED 2, new (what spells a skip in the text that feeds a word the guard cannot read). _own_command 9,
+# new with its 2 blank lines (its line and docstring 4; the PATH git gets, the line's if it gives one, 1; a command of
+# git's own, git-lfs only where it is on that PATH, 2). _git_options 3 (its docstring 1; a word, a long option's name or
+# a bundle's letter it cannot read 2, the letter in its lines). _skip_flag the same 18 (its docstring 4 for 3; the words
+# it cannot read 1, and in its first line; the cuts that take the options out of the line 4 in place of the 6 that built
+# the words without them). _without 14, new with its 2 blank lines (its line and docstring 4; each cut made where its
+# words stand once as words of their own, with the blank beside a word taken out whole, 7; its return 1). _fed 10, new
+# with its 2 blank lines (its line and docstring 4; the whole line for what xargs hands and a function's own words 2;
+# the word and each assignment or loop of a variable it names 2). _hook_skips 32 (its docstring 2; each reading of the
+# line's variables 3; a command the line builds as it runs 5; git's dashed command and its subcommand 2; git's own
+# command judged once the line's variables are read, on the PATH git gets, 2; the command's own words in front 1; the
+# alias's name 1; whether the line's words are its own 1; a shell alias's findings with no cuts 1; a word it cannot read
+# where git reads its subcommand, or an option fed by text that spells a skip, 5; the flag's cuts 1; the setters 1; a
+# key or a count it cannot read 1; the folder named as one it cannot read where it holds for that 1; the cuts of a hooks
+# folder's setting 1; the include route 1; the cuts of the line as written 3). check_hook_skip 6 (its docstring 1; the
+# line rebuilt, shown only whole, 2; what to do 4 and the message 5, in place of its 6).
+# Its review round 2 (R2-1, a recorded read-only line: awk's -v r="$r $ref" read as a shell assignment left `$ref` where
+# git reads its subcommand), each 1 more: _hook_skips keeps a reading's unreadable subcommand only where the line as
+# written has one too.
+CORE_BUDGET = 28988
+PLUGIN_BUDGET = 61495
 
 
 def _lines(files):

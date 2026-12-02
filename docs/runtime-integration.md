@@ -781,6 +781,38 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    every protected file, since they can link as well as copy. The installer's own route
    (`synthesis install`, `synthesis update`, the release script's install stage) writes the
    hooks from the runtime it installs, which the guard trusts as it trusts itself.
+   A commit made with those hooks turned off waits for the person's code of exactly that
+   command, where it runs (H13): commit's `-n` or `--no-verify`, alone, in a bundle (`-anm`),
+   anywhere among its words and as git abbreviates it, and merge's and pull's `--no-verify`,
+   each read as git's own option parser reads it (the last of a pair wins, an option's value
+   is no option), through git's options before the subcommand, a wrapper (zsh's `noglob`,
+   `nocorrect` and `builtin` among them), a shell, an alias as git expands it, a shell alias
+   with the words after it, or git's dashed command from its exec path (`git-commit`); and,
+   for a commit, merge, pull or rebase, a hooks folder the line itself gives git that is
+   neither the one git would use without it nor the runtime's own (`-c` or `--config-env` of
+   `core.hooksPath`, `GIT_CONFIG_COUNT` read as git reads it, `GIT_CONFIG_PARAMETERS`, an
+   include, or the files `GIT_CONFIG_GLOBAL`, `HOME` and `env -i` or `-u` select; an
+   assignment in front of another program on the line is that program's alone). The line's
+   variables are put in as the force-push refusal reads them. What the guard still cannot
+   read waits: a word where git reads its subcommand or a `-c` key (a substitution, the
+   words `xargs` hands), a value, an include it cannot read whole, a command the line
+   builds as it runs that names git and a commit, and a word where git reads an option when
+   the text on the line that feeds it (the word, its variable's assignments and loops, or
+   the whole line for what `xargs` hands and a function's `"$@"`) spells an option that
+   turns the hooks off. A list of files from a substitution, an array or zsh's split spells
+   none and runs; a skip that reaches git only through what a file holds or another command
+   prints as the line runs is not seen (below). The hold names the rule and the same line
+   without what turned the hooks off where it can rebuild it faithfully (its folder changes
+   and its own words as written, never cut), else what to take out; for files of the line's
+   own choosing it names a configuration that includes the user's own, which keeps the
+   check on with no code. None waits that turns off no hook of the commit check or makes no
+   commit: rebase's and am's `--no-verify`, cherry-pick's and revert's `-n`, merge's and
+   pull's `-n` (no diffstat), push's `--no-verify` (a pre-push hook, which the commit check
+   does not install), a dry run, a squash, a merge stopped before its commit, a pull whose
+   own options make it only fast-forward or rebase (one that `pull.rebase` makes rebase
+   still waits), and `-n` on `git clean`, `git add` or `git log`. A rebase given a hooks
+   folder by its line waits, though one that is not interactive runs none of the check's
+   hooks.
 4. **A shell's startup files, Claude Code's shell snapshots and the harness programs take
    the person's code the same way.** Claude Code runs every command through zsh, which
    reads `~/.zshenv` and sources a snapshot of the shell from `shell-snapshots` in Claude
@@ -974,9 +1006,21 @@ stay open, and no hook running as that same user can close them:
 - The routes above that the guard cannot read reach the runtime under `~/.synthesis/v5`,
   its config and its git hooks as they reach the protected folders, and so does a write
   through a hard link to one of them made by such a route. Git can also be told to skip
-  the commit check without touching its entry points (`git commit --no-verify`, `git -c
-  core.hooksPath=…`, or the global `core.hooksPath` changed with `git config --global`);
-  the guard holds none of these.
+  the commit check for every later command rather than one, and the guard holds none of
+  these: `core.hooksPath` unset, or set to `/dev/null` or nothing, with `git config` (one
+  that points it at another folder of hooks waits as a hook it plants), a commit in a
+  repository whose own config already sets it (`synthesis doctor --seal` reports such a
+  workspace repository), or a git config file edited directly. A program that runs git
+  itself is judged for none of the commits it makes, with or without the check: an
+  interpreter's program (`subprocess`, `os.system`, `execSync`, perl's `system`), `make`, a
+  script file written earlier, `git rebase -x`, `git submodule foreach`, `git bisect run`,
+  an installed `git-<name>` program, a git under another name made earlier, and a file
+  written earlier that a line sources to set `GIT_CONFIG_GLOBAL`. Nor does the guard see a
+  skip that reaches git only through what a file holds or another command prints when the
+  line runs (`git commit $(cat <file>)`, the file holding `-n`). Git's configuration-based
+  hooks (`hook.<name>.command` with `hook.<name>.event`) run a program beside the hooks
+  folder's, and the guard does not judge it as a program the configuration names. Layer 3
+  says which ways to skip the check for one command the guard holds.
 - A compiled look-alike: a compiled program under the name of a command the guard judges by
   name (`bash`, `python3`, `ls`, `cat` and their like), one the agent built, copied or linked
   to, is judged by that name, since the guard reads only that it is compiled (crafted; 22.32
