@@ -4,6 +4,32 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A release finishes with the installed runtime's own code** (A55). A release runs the installed runtime's release
+  tool, the release before the one it installs, and two of its last steps ran that older code against the new install.
+  Its install moved `current` to the new release, then wrote every launcher with its own `launcher_text`, so a release
+  that changed that text (5.35.0 added five DeepSeek variables) kept the older launchers until a session start ran the
+  new hook's `refresh_launchers`, and meanwhile the new doctor failed `hook script` (on 2026-12-01 the principal spent a
+  code on `synthesis install` to put it right). And its closing check was its own doctor, in its own process, judging
+  the new install by the older rules, the older rule for what waits on the person among them. Now, once `current` leads
+  to the new release, the install writes the launchers with its own text for the interpreter it pins, then runs the new
+  release's own `refresh_launchers` for the home in a process of its own (the interpreter the launchers pin, `-I -S`, no
+  environment, no compiled code written, the home passed as an argument), which keeps that interpreter and writes the
+  release's own text; where that code cannot (a release before 5.24.0 has no `refresh_launchers`; the run fails or does
+  not end), the install writes its own text over whatever the run wrote, as before. Launchers still come before the
+  compile, and an install that would change nothing still asks nothing (A48). `synthesis doctor --json` gives each check
+  `waits_on_person`, the doctor's own rule. The release's closing check runs
+  `~/.synthesis/v5/bin/synthesis doctor --json`, the launcher the install just wrote, in a process of its own for up to
+  ten minutes, prints that doctor's checks with its own report, and counts as waiting on the person what that doctor
+  says waits (for an older tag's doctor, which names none, its own rule). A doctor that cannot start, does not finish or prints no report the release
+  can read (no JSON object, no checks, a field that is not text, a status it does not know, a `waits_on_person` that is
+  neither true nor false) leaves the release not complete, on one line saying why. The installed doctor also writes down
+  what waits under the installed release's version, so the next session start reads it as this release's, where the
+  older doctor's note read as not yet checked. A release runs the installed runtime's tool, so this takes effect from
+  the release after the one that ships it; after that one, `synthesis doctor` gives the installed runtime's verdict.
+  Tests first. Skills manager 3.9.2, agent conformance 2.6.1; the line budget rises by the measured growth, itemized.
+
 ## [5.40.0] - 2026-12-02
 
 - **CI runs the suite in nine jobs** (guard-hardening's, carried here): the core's tests in six parts and the skills'
