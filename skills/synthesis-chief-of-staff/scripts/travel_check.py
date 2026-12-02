@@ -84,8 +84,13 @@ ROUGHLY = re.compile(r"(?i)(?:\b(?:about|around|approx(?:imately|\.)?|roughly|ci
 OR_SO = re.compile(r"(?i)-?ish\b|\s*,?\s*(?:give or take|or so|or thereabouts)\b")  # or said right after it
 RANGE = re.compile(r"\b\d{1,2}:\d{2}[-–—](?:\d{1,2}:)?\d{2}(?!\d)")  # a span of times, nothing but the dash between: 08:45-50
 TIMED = re.compile(r"(?i)\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?|\b\d{1,2}:\d{2}(?!\d)")  # a clock time with a word after it too (08:45ish)
+TYPES = (r"street|st|road|rd|avenue|ave|av|boulevard|blvd|lane|ln|drive|dr|way|place|pl|court|ct|square|sq|terrace|ter|"
+         r"parkway|pkwy|highway|hwy|circle|cir|crescent|cres|close|row|alley|plaza|mews|quay|wharf|expressway|expy|"
+         r"freeway|fwy|turnpike|tpke|trail|trl|loop|broadway")  # the word that makes a name a street, as an address writes it
 SPAN = re.compile(r"(?i)\b\d+(?:\.\d+)?\s*-?\s*(?:min(?:ute)?s?|hrs?|hours?|blocks?|miles?|km|kilomet(?:er|re)s?|met(?:er|re)s?|"
-                  r"f(?:ee)?t|yards?|steps?)\b[^,;()]*")  # a cushion, a duration or a distance: never part of a street
+                  r"f(?:ee)?t|yards?|steps?)\b(?!\s+(?:" + TYPES + r")\b)[^,;()]*")  # a cushion, a duration or a distance, no street
+ROAD = re.compile(r"\d+[^\W\d_]?(?:[-–/]\d+[^\W\d_]?)*\s+(?:(?:\d+(?:st|nd|rd|th)|[^\W\d_][\w'’.-]*)\s+){0,3}(?=[A-Z])(?i:"
+                  + TYPES + r")\b")  # a house number, the street's name and its type: 19 Wharf Rd, 405 5th Ave, 19 Mile Rd
 
 
 def stop(message: str):
@@ -418,7 +423,7 @@ def judge(args, config: dict, read: dict) -> dict:
             said = block["said"].get("arrive" if side == "before" else "leave", "") if block and not block.get("host") else ""
             rest = SPAN.sub("", CLOCK.sub("", said))  # the line without its times, cushions, durations and distances
             road = (re.search(rf"(?i)(?<!\w){name}\W*?,\s*([^,;()]+)", rest) or [None, ""])[1].strip() if name else ""
-            if not (road[:1].isdigit() and street(road) and all(re.search(rf"(?<!\w){re.escape(plain(v))}(?!\w)", plain(rest))
+            if not (ROAD.match(road) and all(re.search(rf"(?<!\w){re.escape(plain(v))}(?!\w)", plain(rest))
                                                                 for v in parts[1:])):
                 continue
             fault = ("its organizer is not the principal in the read" if not block["own"] else
