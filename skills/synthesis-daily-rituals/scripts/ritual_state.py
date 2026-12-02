@@ -558,12 +558,12 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
                            now().isoformat(timespec="minutes")], capture_output=True, text=True)
     try:
         found = json.loads(done.stdout)
-        unsettled, latest = found["conflicts"], found["inventory"]["read_at"]
+        unsettled, latest = found["conflicts"], found["inventory"]["attempted"]  # a read that failed is the day's read too
     except (ValueError, KeyError, TypeError):
         refuse(f"the conflict records in {store} cannot be read ({(done.stderr.strip().splitlines() or ['no answer'])[-1]}), so this "
                "ritual is not recorded")
     if not found["fresh"] or not latest or latest[:10] < day:
-        refuse(f"the conflicts in {store} were last scanned {found['scanned'] or 'never'} and the inventory was last read {latest or 'never'}, "
+        refuse(f"the conflicts in {store} were last scanned {found['scanned'] or 'never'} and the calendar last read {latest or 'never'}, "
                f"so the conflicts are not known as of {day} and this ritual is not recorded: reconcile today's calendar read "
                f"(occurrences.py), then run {again}")
     plans, _ = _plans(workspace, day, direction, pointer)

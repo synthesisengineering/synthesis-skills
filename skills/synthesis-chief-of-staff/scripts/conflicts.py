@@ -356,11 +356,13 @@ def said(c: dict, zone) -> tuple:
 
 
 def inventory(store: Path, state: dict, zone) -> tuple:
-    """(what marks the inventory as it stands, its latest whole read): a scan covers the inventory while it holds the
-    same mark, and any entry since, on any Mac, is a read or a change it has not seen."""
-    reads = [e["read_at"] for rows in state["reads"].values() for e in rows if e.get("whole", True) and e["read"]]
-    latest = max(reads, default=None, key=lambda t: inv.moment(t, zone))
-    return f"{len(inv.entries(store, 'occurrences'))}:{latest or ''}", latest
+    """(what marks the inventory as it stands, its latest whole read, its latest whole read tried, failed or not): a scan
+    covers the inventory while it holds the same mark, and any entry since, on any Mac, is a read or a change it has not
+    seen."""
+    tried = [(e["read_at"], e["read"]) for rows in state["reads"].values() for e in rows if e.get("whole", True)]
+    latest = max((t for t, ok in tried if ok), default=None, key=lambda t: inv.moment(t, zone))
+    attempted = max((t for t, _ in tried), default=None, key=lambda t: inv.moment(t, zone))
+    return f"{len(inv.entries(store, 'occurrences'))}:{latest or ''}", latest, attempted
 
 
 def report(ctx: dict, everything: bool = False, only=None) -> dict:
@@ -380,9 +382,10 @@ def report(ctx: dict, everything: bool = False, only=None) -> dict:
             gaps.append(f"{acct}: not read ({e['why'] or 'no reason given'}): its conflicts are unknown, not none")
         elif inv.moment(e["read_at"], zone).astimezone(zone).date() < now.date():
             gaps.append(f"{acct}: last read {inv.shown(e['read_at'], zone)}, before today: read it again before its conflicts are trusted")
-    marker, latest = inventory(store, state, zone)
+    marker, latest, attempted = inventory(store, state, zone)
     shown = [c for c in found if everything or only or c["state"] != "settled"]
-    return {"now": ctx["at"], "inventory": {"marker": marker, "read_at": latest}, "scanned": scans[-1]["at"] if scans else None,
+    return {"now": ctx["at"], "inventory": {"marker": marker, "read_at": latest, "attempted": attempted},
+            "scanned": scans[-1]["at"] if scans else None,
             "fresh": bool(scans) and scans[-1]["inventory"] == marker, "gaps": gaps,
             "conflicts": sorted(shown, key=lambda c: (inv.moment(c["overlap"]["start"], zone), c["id"])),
             "counts": {s: sum(c["state"] == s for c in found) for s in ("open", "applied", "missed")}}
