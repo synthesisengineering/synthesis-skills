@@ -5,6 +5,9 @@
 #
 # Run interactively — it prints the unit it's about to install and asks for confirmation.
 #
+# The unit runs the runtime's copy of start.sh whenever that copy is installed, whichever copy of this script runs;
+# with none, this copy's, and only where no sandboxed shell may write it (see below).
+#
 # Env vars passed through to the service:
 #   GOOGLE_CLIENT_SECRET_PATH — required
 #   WORKSPACE_MCP_PORT        — default 8765
@@ -59,6 +62,31 @@ for chosen in "HOME=$HOME" "GOOGLE_CLIENT_SECRET_PATH=$GOOGLE_CLIENT_SECRET_PATH
       ;;
   esac
 done
+
+# launchd and systemd run the unit's start.sh with full access, outside every sandbox. Run from a checkout under
+# ~/workspaces, this script named that checkout's copy, a file every sandboxed shell may write. So the unit names the
+# runtime's copy whenever it is installed: the guard's sandbox seals it, and each release keeps it at this path. With
+# no runtime copy, this copy's start.sh is named only where no sandboxed shell may write it, as synthesis's own seal
+# read beside this kit judges (synthesis/sandbox.py, the one `synthesis doctor --seal` runs); a copy that read cannot
+# judge counts as one a shell may write. Either refusal names the line that installs the runtime and runs its copy.
+RUNTIME_HOME="${SYN_HOME:-$HOME/.synthesis/v5}"
+RUNTIME_KIT="${RUNTIME_HOME%/}/current/skills/synthesis-meeting-transcripts/optional-workspace-mcp"
+if [ -x "$RUNTIME_KIT/start.sh" ]; then
+  START_SCRIPT="$RUNTIME_KIT/start.sh"
+else
+  judged=0
+  python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); from synthesis import sandbox; sys.exit(0 if sandbox.writable(sys.argv[2]) else 3)' \
+    "${SCRIPT_DIR%/*/*/*}" "$START_SCRIPT" >/dev/null 2>&1 || judged=$?
+  if [ "$judged" -ne 3 ]; then
+    why="a sandboxed shell may write it"
+    [ "$judged" -eq 0 ] || why="synthesis's own seal read beside it did not answer, so $why"
+    printf 'ERROR: launchd or systemd would run %q with full access, and %s.\n' "$START_SCRIPT" "$why" >&2
+    printf "       The runtime's sealed copy (%q) is not installed. Install the runtime, then run its copy of this script:\n" "$RUNTIME_KIT/start.sh" >&2
+    printf '       python3 %q plugin && bash %q\n' "${SCRIPT_DIR%/*/*}/synthesis-onboarding/scripts/setup.py" "$RUNTIME_KIT/install-autostart.sh" >&2
+    exit 1
+  fi
+fi
+KIT_DIR="${START_SCRIPT%/*}"
 
 # A value written as the text of a plist string, and inside the double quotes of a
 # systemd Environment= line: an ampersand or an angle bracket ends a plist, and
@@ -171,7 +199,7 @@ PLIST
 
   echo "workspace-mcp will now start on login."
   echo "Logs: $log_dir/"
-  echo "To uninstall: $SCRIPT_DIR/uninstall-autostart.sh"
+  echo "To uninstall: $KIT_DIR/uninstall-autostart.sh"
 }
 
 install_linux() {
@@ -235,7 +263,7 @@ UNIT
   echo "workspace-mcp enabled and running."
   echo "Status: systemctl --user status workspace-mcp.service"
   echo "Logs:   journalctl --user -u workspace-mcp.service -f"
-  echo "To uninstall: $SCRIPT_DIR/uninstall-autostart.sh"
+  echo "To uninstall: $KIT_DIR/uninstall-autostart.sh"
 }
 
 install_windows() {
@@ -247,11 +275,11 @@ Manual setup using Task Scheduler:
   2. Trigger: At log on
   3. Action: Start a program
      Program/script: bash.exe (from WSL or Git Bash)
-     Arguments: -c "$SCRIPT_DIR/start.sh"
+     Arguments: -c "$START_SCRIPT"
   4. Or use the Startup folder: place a shortcut to start.sh there
 
 Alternative using PowerShell and a scheduled task:
-  schtasks /Create /SC ONLOGON /TN "WorkspaceMCP" /TR "bash $SCRIPT_DIR/start.sh"
+  schtasks /Create /SC ONLOGON /TN "WorkspaceMCP" /TR "bash $START_SCRIPT"
 
 Set GOOGLE_CLIENT_SECRET_PATH and other env vars in System Properties → Environment Variables before registering the task.
 EOF
