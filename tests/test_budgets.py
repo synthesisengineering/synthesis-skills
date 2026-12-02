@@ -3610,8 +3610,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # installed_doctor 21, new, and its 2 blank lines (signature and docstring 7; the command, the clock and the run 3; no
 # end or no start on one line 3; the report read, one it cannot read on one line, 5; the report's lines, what waits and
 # the verdict 3); main 5 fewer (the closing check's 8 lines, the doctor run in its own process, become 3).
-CORE_BUDGET = 28810
-PLUGIN_BUDGET = 61449
+# A55's review round 1 (2026-12-02: launchers that fell back to the installer's own said nothing of it, no test held the
+# call the installer before makes, and the closing check took a report whatever exit came with it), the core 17 more and
+# the plugin 22, no guard decision changed. synthesis/install.py 17: _pinned_run 6 (its docstring 1; an interpreter not
+# pinned, said, 2; the run on one line, 1 fewer; its limit reached, said, 2; its last line on stderr, or its exit, 2);
+# install 6 (its line built, and on a fallback the launchers named as this installer's, why, and the steps that write
+# the release's own with no code); refresh_launchers 3 (its docstring: the installer before's call, under its lock, and
+# the contract a frozen copy holds); _install_locked 2 (its docstring 1; the release's run's reason kept and returned 1);
+# _compiled reads the reason in its line. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 5:
+# installed_doctor 5 (its docstring 1; a report whose exit disagrees with it, no verdict on one line, 4).
+CORE_BUDGET = 28827
+PLUGIN_BUDGET = 61471
 
 
 def _lines(files):

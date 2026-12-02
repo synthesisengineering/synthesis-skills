@@ -275,16 +275,21 @@ Since A55 the release finishes with the installed runtime's own code:
   That keeps the interpreter and writes the release's own text, and where it rewrote a launcher
   it compiles the release, as the install does after it. Where the release's code cannot (before
   5.24.0 it has no `refresh_launchers`; the run fails or does not end), the install writes its
-  own text over whatever the run wrote, as every install did before.
+  own text over whatever the run wrote, as every install did before, and its line says so: why
+  (the run's last line on stderr, or the limit), and that a session start, or
+  `~/.synthesis/v5/bin/synthesis-release --install-only --tag vX.Y.Z` on the launcher's grant,
+  writes the release's own with no code. The installed doctor then fails `hook script` and says
+  to run install, and `synthesis install` would ask a code for the same thing.
 - **The doctor.** The closing check runs `~/.synthesis/v5/bin/synthesis doctor --json`, the
   launcher the install just wrote, in a process of its own, for up to ten minutes (the doctor
   bounds each question it asks). The release prints that doctor's checks with its own report and
   calls them healthy when no check fails but those that wait on the person, as each check's
   `waits_on_person` says: the installed doctor's own rule, where an older tag's doctor, which
   names none, leaves the tool's own rule to decide. It fails closed: a doctor that cannot start,
-  does not finish, or prints no report the release can read (no JSON object, no checks, a field
+  does not finish, prints no report the release can read (no JSON object, no checks, a field
   that is not text, a status the tool does not know, a `waits_on_person` that is neither true nor
-  false) gives no verdict, and the release is not complete, on one line that says why. The
+  false), or exits otherwise than its report says (the doctor exits 1 where a check fails and 0
+  where none does) gives no verdict, and the release is not complete, on one line that says why. The
   installed doctor also writes down what waits under the installed release's version, so the next
   session start reads it as this release's own; the older doctor's note was another release's to
   it, read as not yet checked.

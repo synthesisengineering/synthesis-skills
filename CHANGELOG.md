@@ -18,18 +18,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   environment, the home passed as an argument, its imports writing no compiled code), which keeps that interpreter,
   writes the release's own text and, where it rewrote a launcher, compiles the release as the install does after it;
   where that code cannot (a release before 5.24.0 has no `refresh_launchers`; the run fails or does not end), the
-  install writes its own text over whatever the run wrote, as before. Launchers still come before the compile, and an
-  install that would change nothing still asks nothing (A48). `synthesis doctor --json` gives each check
+  install writes its own text over whatever the run wrote, as before, and its line says so, why (the run's last line on
+  stderr, or the limit), and that a session start, or the release launcher's `--install-only --tag v<version>` on its
+  grant, writes the release's own with no code, where `synthesis install` would ask one. Launchers still come before the
+  compile, and an install that would change nothing still asks nothing (A48). `synthesis doctor --json` gives each check
   `waits_on_person`, the doctor's own rule. The release's closing check runs
   `~/.synthesis/v5/bin/synthesis doctor --json`, the launcher the install just wrote, in a process of its own for up to
   ten minutes, prints that doctor's checks with its own report, and counts as waiting on the person what that doctor
-  says waits (for an older tag's doctor, which names none, its own rule). A doctor that cannot start, does not finish or prints no report the release
-  can read (no JSON object, no checks, a field that is not text, a status it does not know, a `waits_on_person` that is
-  neither true nor false) leaves the release not complete, on one line saying why. The installed doctor also writes down
+  says waits (for an older tag's doctor, which names none, its own rule). A doctor that cannot start, does not finish,
+  prints no report the release can read (no JSON object, no checks, a field that is not text, a status it does not
+  know, a `waits_on_person` that is neither true nor false) or exits otherwise than its report says (1 where a check
+  fails, 0 where none does) leaves the release not complete, on one line saying why. The installed doctor also writes down
   what waits under the installed release's version, so the next session start reads it as this release's, where the
   older doctor's note read as not yet checked. A release runs the installed runtime's tool, so this takes effect from
   the release after the one that ships it; after that one, `synthesis doctor` gives the installed runtime's verdict.
-  Tests first. Skills manager 3.9.2, agent conformance 2.6.1; the line budget rises by the measured growth, itemized.
+  The call the installer before makes, `refresh_launchers(Path(home))`, is a contract: a frozen copy of it runs against
+  each later release's package in its tests. Tests first, and review round 1's four findings fixed, tests first. Skills
+  manager 3.9.2, agent conformance 2.6.1; the line budget rises by the measured growth, itemized.
 
 ## [5.40.0] - 2026-12-02
 
