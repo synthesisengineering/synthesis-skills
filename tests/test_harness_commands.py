@@ -200,6 +200,15 @@ def test_a_settings_change_waits_however_the_harness_command_is_spelled(world, l
     assert _held(_shell(world, _filled(world, line))), line
 
 
+def test_a_program_word_a_substitution_builds_is_a_harness_only_when_it_asks_which(world, tmp_path):
+    """`$(which claude)` names Claude Code; `$(echo $E)` names no program, though its value holds a folder called claude
+    (the replay of H14: 30 days of test runs with their homes moved were held as Claude Code sessions)."""
+    homes = f"SYNTHESIS_HOME={tmp_path}/claude-501/home CLAUDE_CONFIG_DIR={tmp_path}/claude-501/env/claude"
+    assert _shell(world, f'E="{homes}"; env $(echo $E) python3 -m pytest -q tests/') is None
+    assert _held(_shell(world, f"$(which claude) plugin disable {PLUGIN}"), "plugin")
+    assert _held(_shell(world, "`command -v codex` features disable hooks"), "hooks")
+
+
 def test_a_settings_change_inside_a_script_or_started_by_a_program_waits_and_names_the_file(world):
     (world["work"] / "setup.sh").write_text(f"#!/bin/sh\nclaude plugin disable {PLUGIN}\n", encoding="utf-8")
     assert _held(_shell(world, "bash setup.sh"), _filled(world, CLAUDE))
