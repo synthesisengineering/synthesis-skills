@@ -123,8 +123,8 @@ def read_after(state: dict, given: list, sides: list, moment, zone):
     both, or else the latest of each account's first whole read since that the inventory recorded; None while there is
     none. The inventory records an unchanged read once a day, so a scan is given the read it follows."""
     day, found = moment.astimezone(zone).date(), []
-    for r in given:
-        if r["at"] >= moment and r["window"][0] <= day <= r["window"][1] and all(
+    for r in given:  # one with no read_at may be an earlier read passed again: it proves nothing after a start
+        if r["at"] and r["at"] >= moment and r["window"][0] <= day <= r["window"][1] and all(
                 s["account"] in r["read"] and set(s["keys"]) & r["keys"] for s in sides):
             return r["at"]
     for acct in {s["account"] for s in sides}:
@@ -336,8 +336,8 @@ def said(c: dict, zone) -> tuple:
         waits = (f"{', '.join(titles[w] for w in c['gone'])} is missing from a read of its days: look it up by its id before "
                  "anything is decided")
     elif c["stale"]:
-        waits = (f"a read of {c['overlap']['start'][:10]} made after {c['overlap']['start'][11:16]}, reconciled and given to the scan "
-                 "(--read), so what stood at the start is known")
+        waits = (f"a read of {c['overlap']['start'][:10]} made after {c['overlap']['start'][11:16]}, saved with its read_at, "
+                 "reconciled and given to the scan (--read), so what stood at the start is known")
     else:
         waits = ("a recommended disposition (conflicts.py propose)" if not p else "the principal's approval of the proposal"
                  if c["stage"] in ("proposed", "offered") and not any(s["step"] == "approved" and s.get("proposal") == p["pid"]
@@ -388,9 +388,9 @@ def report(ctx: dict, everything: bool = False, only=None) -> dict:
 def scan(args) -> dict:
     ctx = context(args)
     owner = str(args.owner or "").strip() or ctx["by"]
-    for path in args.read:  # what each read the scan follows holds, and when it was made: its read_at, or now
+    for path in args.read:  # what each read the scan follows holds, and when it was made: its read_at, or unknown
         read = inv.load_read(path, ctx)
-        ctx["given"].append({"at": inv.when(read["read_at"] or ctx["at"], ctx["zone"], "the read's read_at"), "window": read["window"],
+        ctx["given"].append({"at": read["read_at"] and inv.when(read["read_at"], ctx["zone"], "the read's read_at"), "window": read["window"],
                              "read": {str(c["id"]) for c in read["calendars"] if c.get("read") is True},
                              "keys": {e["key"] for e in read["events"]}})
     with inv.held(ctx["store"], "conflicts") as append:
