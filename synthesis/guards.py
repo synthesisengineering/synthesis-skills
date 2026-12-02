@@ -2823,7 +2823,7 @@ def _git(words: list[str], cwd: str) -> tuple[str | None, str]:
 def _checkout(path: str) -> tuple[str | None, str | None]:
     """(worktree root, main checkout root) of the git checkout holding path. A linked worktree
     shares its main checkout's identity, so it is gated and rate-limited like the main one."""
-    here = os.path.realpath(path)
+    here = paths.real(path)
     while True:
         dotgit = os.path.join(here, ".git")
         if os.path.isdir(dotgit):
@@ -2833,7 +2833,7 @@ def _checkout(path: str) -> tuple[str | None, str | None]:
                 with open(dotgit, encoding="utf-8") as f:
                     gitdir = os.path.join(here, f.read().split("gitdir:", 1)[1].strip())
                 with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as f:
-                    common = os.path.realpath(os.path.join(gitdir, f.read().strip()))
+                    common = paths.real(os.path.join(gitdir, f.read().strip()))
                 return here, os.path.dirname(common) if os.path.basename(common) == ".git" else common
             except (OSError, IndexError):
                 return here, here  # a submodule or an unusual layout: its own identity
@@ -3261,13 +3261,13 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
             for e in v) for v in renders.values()):
         return ("deploy_also_renders in the synthesis config must map each site to a list of repository paths or "
                 '{"variable", "default"} entries; deploy blocked until it is fixed')
-    renders = {os.path.realpath(os.path.expanduser(k)): v for k, v in renders.items()}
+    renders = {paths.real(os.path.expanduser(k)): v for k, v in renders.items()}
     for directory, rev in targets:
         root, main = (None, None) if re.search(r"[$`]", directory) or directory.startswith("github:") else _checkout(directory)
         identities.append(main or directory)
         if root:
             reason = check_dates(root, rev, config, None if rev else _published_head(main or root))
-            extras, reason = ([], reason) if reason else _rendered_checkouts(renders.get(os.path.realpath(main or root), []), command)
+            extras, reason = ([], reason) if reason else _rendered_checkouts(renders.get(paths.real(main or root), []), command)
             for extra in extras:
                 reason = reason or check_dates(extra, None, config, _published_head(_checkout(extra)[1] or extra))
             if reason:
@@ -3653,21 +3653,21 @@ def check_pr_gate(command: str, config: dict, cwd: str, session: dict | None = N
             # What earlier commands may have left current. A switch settles it only when this push stands in its
             # `&&` chain and so runs only if the switch did; any other leaves the branch before the line in play.
             level = None
-            for link, firm, there in moved.get(where, []):
+            for link, firm, there in moved.get(paths.real(where), []):
                 level = {there} if there and firm and link is chain else (level or {None}) | {there}
-            pushes.append((found[0], where, readable and found[1] and where not in rerouted, level))
+            pushes.append((found[0], where, readable and found[1] and paths.real(where) not in rerouted, level))
         elif ((sub == "config" and not said & {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "get", "list"})
               or (sub == "remote" and said & {"add", "set-url", "rename", "remove", "rm", "set-branches"})):
-            rerouted.add(where)  # written earlier on the line, these change where a later push goes
+            rerouted.add(paths.real(where))  # written earlier on the line, these change where a later push goes
         elif sub in ("checkout", "switch"):
             there = _switched_to(words, where)
             if there is not None:
-                moved.setdefault(where, []).append((chain, needed, there))
+                moved.setdefault(paths.real(where), []).append((chain, needed, there))
         elif sub == "rebase":  # `git rebase <upstream> <branch>` checks <branch> out first; with --root every name is one
-            moved.setdefault(where, []).extend((chain, False, name) for name in (named if "--root" in said else named[1:]))
+            moved.setdefault(paths.real(where), []).extend((chain, False, name) for name in (named if "--root" in said else named[1:]))
         elif (sub == "bisect" or (sub == "symbolic-ref" and (len(named) > 1 or said & {"-d", "--delete"}))
               or (sub == "branch" and said & {"-m", "-M", "--move"}) or (sub == "stash" and named[:1] == ["branch"])):
-            moved.setdefault(where, []).append((chain, False, ""))
+            moved.setdefault(paths.real(where), []).append((chain, False, ""))
     if not pushes:
         return None
     if not isinstance(gated, dict) or not all(isinstance(k, str) and "/" in k for k in gated):
@@ -5846,11 +5846,12 @@ CALL_SECONDS, PROOFS_A_CALL = 3.0, 8  # under the hook's own 4 s; past either, a
 
 
 def _real(path) -> str:
-    """Where a path really leads, asked once a call. The guard writes nothing while it judges a command, so the
-    answer holds for the whole call (2026-11-15: one heredoc asked 11,746 times, over 102 paths)."""
+    """Where a path really leads (`paths.real`: a Data-volume spelling as its firmlink names it), asked once a call. The
+    guard writes nothing while it judges a command, so the answer holds for the whole call (2026-11-15: one heredoc asked
+    11,746 times, over 102 paths)."""
     memo = _CALL["real"]
     if path not in memo:
-        memo[path] = os.path.realpath(path)
+        memo[path] = paths.real(path)
     return memo[path]
 
 READER_WRITES = {"less": r"-[A-Za-z]*[oO].*|--(?:log-file|LOG-FILE)(?:=.*)?", "rg": r"--pre(?:-glob)?(?:=.*)?", "sort": r"-o.*|--output(?:=.*)?",
@@ -6576,7 +6577,7 @@ def _unread(words: list, where: str, written: set, line: str, bodies: dict | Non
     head = os.path.basename(words[0])
 
     def code(name: str) -> str:
-        path = os.path.realpath(os.path.join(where, os.path.expanduser(name)))
+        path = _real(os.path.join(where, os.path.expanduser(name)))
         return "" if not name else (bodies or {}).get(path) or (line if path in written else _code_of(path))
 
     def files() -> str:  # the program files awk and sed are given with -f
@@ -7286,7 +7287,7 @@ def _spells(texts: list, words: list, where: str, env: dict, raw: list, linked: 
         pick = re.sub(r"\$\{(\w+)\}|\$(\w+)", lambda m: env[m[1] or m[2]] if isinstance(env.get(m[1] or m[2]), str) else m[0], pick)  # as the shell expands it
         if "/" in pick or pick[:1] == "~" or (handed and os.path.lexists(os.path.join(where, pick))):  # a bare name: a file that is there
             for full in _globbed(os.path.join(where, os.path.expanduser(pick))) if handed else [os.path.join(where, os.path.expanduser(pick))]:
-                forms = {os.path.normpath(full), os.path.realpath(full)}
+                forms = {paths.firmlinked(os.path.normpath(full)), _real(full)}
                 for form in forms | {aim + f[len(link):] for f in forms for link, aim in linked if paths.inside(f, link)}:
                     low = paths.spelled(form)
                     if not (_own(form) or _own(form, True) or _material(form)) and ((handed and low in gates) or any(low == r or low.startswith(r + os.sep) for r in spelled)):
@@ -9057,7 +9058,7 @@ def _osa_source(words: list, where: str, feed: str, written: set, bodies: str) -
             i += 1
     if lines:
         return "\n".join(lines), lang.lower() == "javascript", True
-    path = os.path.realpath(os.path.join(where, _home(name))) if name != "-" else ""
+    path = paths.real(os.path.join(where, _home(name))) if name != "-" else ""
     text = feed if name == "-" else "" if "$" in _home(name) or name == HANDED else bodies if path in written else _code_of(path)
     jxa = lang.lower() == "javascript" or (text.startswith("#!") and "javascript" in text.split("\n", 1)[0].lower())
     return text, jxa, bool(text.strip()) and UNREAD_INPUT not in text
@@ -9283,7 +9284,7 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
     if SCRIPT.match(head) or UNREAD.match(head) or head in OPAQUE or head in ("deno", "php"):
         kind, _, given = _program(words)
         cat = re.fullmatch(r"\$\(\s*(?:cat\s+|<\s*)([\w./~-]+)\s*\)", given) if kind == "inline" else None
-        path = os.path.realpath(os.path.join(where, _home(cat[1] if cat else given))) if (kind == "file" or cat) and given else ""
+        path = paths.real(os.path.join(where, _home(cat[1] if cat else given))) if (kind == "file" or cat) and given else ""
         module = _module_file(given, "" if _isolated(words) else os.path.realpath(where)) if words[_program(words)[1]:][:1] == ["-m"] and head.startswith("python") else ""
         text = (bodies or "\0") if path in written else given if kind == "inline" and not cat else feed if kind == "stdin" else _code_of(module or path) if path or module else ""
         if text == "\0":
@@ -9303,8 +9304,8 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
                                  os.path.realpath(os.path.join(where, os.path.expanduser(words[0]))), words[1:])
             return ("desktop", acts, "") if acts else None
     runs_file = head in SHELLS or head in (".", "source") or "/" in words[0]
-    target = os.path.realpath(os.path.join(where, os.path.expanduser(words[0] if "/" in words[0] and head not in SHELLS
-                                                                     else next((w for w in words[1:] if not w.startswith(("-", "+"))), ""))))
+    target = paths.real(os.path.join(where, os.path.expanduser(words[0] if "/" in words[0] and head not in SHELLS
+                                                               else next((w for w in words[1:] if not w.startswith(("-", "+"))), ""))))
     if runs_file and target in written:  # a shell file the same line writes is read as the line's own heredocs
         if not bodies:
             return "desktop", UNREAD_OSA + " (a script the line writes before it runs it)", ""
@@ -10121,7 +10122,7 @@ def _http_body(words: list, where: str, feed: str, written: set, bare: str | Non
         elif name == "-":
             readable, parts = readable and bool(feed.strip()) and UNREAD_INPUT not in feed, parts + [feed]
         else:
-            path = os.path.realpath(os.path.join(where, _home(name)))
+            path = paths.real(os.path.join(where, _home(name)))
             text = "" if "$" in name or "`" in name or path in written else _code_of(path)
             readable, parts = readable and bool(text or (os.path.isfile(path) and path not in written and "$" not in name)), parts + [text]
     if httpie:
@@ -10333,12 +10334,12 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
                 calls.append((None, None, f"`{head}` to a local MCP server, with a body the guard cannot read", where, ""))
         elif SCRIPT.match(head) or UNREAD.match(head) or head in ("deno", "php"):
             kind, at, given = _program(words)
-            module = _module_file(given, "" if _isolated(words) else os.path.realpath(where)) if words[at:at + 1] == ["-m"] else ""
-            path = module or (os.path.realpath(os.path.join(where, _home(given))) if kind == "file" and given else "")
+            module = _module_file(given, "" if _isolated(words) else paths.real(where)) if words[at:at + 1] == ["-m"] else ""
+            path = module or (paths.real(os.path.join(where, _home(given))) if kind == "file" and given else "")
             text = given if kind == "inline" else feed if kind == "stdin" else bodies if path in written else _code_of(path) if path else ""
             if UNREAD_INPUT in text or (not text and path in written):  # input another program writes, or a file the line
                 text = "'tools/call'" if MCP_LINE.search(line) else ""  # writes with no heredoc: unknown where the line names a server
-            files = (_python_files(path or os.path.join(where, "-"), text, "" if _isolated(words) else os.path.realpath(
+            files = (_python_files(path or os.path.join(where, "-"), text, "" if _isolated(words) else paths.real(
                 where if not path else os.path.dirname(path)), given if module else "")[0] if head.startswith("python") and text else [(path, text)])
             args = words[at + 1:] if kind == "file" else words[at + (words[at:at + 1] == ["-"]):] if kind == "stdin" else words[at:]
             aimed = bool(re.search(r":8765\b|/mcp\b", line)) or any(_mcp_endpoint(w) == "mcp" for w in args)  # handed the endpoint
@@ -10903,7 +10904,7 @@ def _posted_bodies(files: list, head: str, where: str, path: str, args, feed: st
             body, tuple) and body[0] in ("call", "file") else [None]
         for name in body[1] if isinstance(body, tuple) and body[0] == "file" else ():
             spots = [w for w in args if not w.startswith("-")] if name == ARGV else [name] if isinstance(name, str) else []
-            found = [p for w in spots if "$" not in w and "`" not in w for p in (os.path.realpath(os.path.join(f, _home(w))) for f in (
+            found = [p for w in spots if "$" not in w and "`" not in w for p in (paths.real(os.path.join(f, _home(w))) for f in (
                 [os.path.dirname(path)] if path else []) + [where]) if os.path.isfile(p) and p not in written]
             texts += [feed if readable else None] if name in (0, "/dev/stdin") else [_code_of(p) or (None if os.path.getsize(p) else "") for p in dict.fromkeys(found)][:32] or [None]
         calls += [(body[1], None, how, where, path)] if isinstance(body, tuple) and body[0] == "call" else []
@@ -10996,8 +10997,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         pass
     feeds: list = []
     commands, readable = _parse(command, cwd, feeds=feeds)
-    written = {os.path.realpath(os.path.join(w, os.path.expanduser(t))) for t, w in writes} | {
-        os.path.realpath(os.path.join(where, t)) for words, where in commands if os.path.basename(words[0]) in COPIERS | {"tee"}
+    written = {paths.real(os.path.join(w, os.path.expanduser(t))) for t, w in writes} | {
+        paths.real(os.path.join(where, t)) for words, where in commands if os.path.basename(words[0]) in COPIERS | {"tee"}
         for t in (words[-1:] if os.path.basename(words[0]) in COPIERS else words[1:])}
     found = _acts_in_line(command, cwd, written, "\n".join(f for f in feeds if f.strip()), (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
@@ -11344,7 +11345,7 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
 
 def _hook_folder(path: str) -> str:
     """The hooks folder a path lies in, or ''."""
-    real = os.path.realpath(path)
+    real = paths.real(path)
     found = re.match(r"(.*?/(?:\.git/hooks|\.githooks))(?:/|$)", real)
     if found:
         return found[1]
@@ -11353,8 +11354,8 @@ def _hook_folder(path: str) -> str:
             return real[:mark.end()]
     user, local, _, gitdir, top, common = _git_scopes(os.path.dirname(real), lambda name: os.environ.get(name, ""))
     value = next((v for k, v in reversed(user + local) if k == "core.hookspath"), None)
-    folder = os.path.realpath(os.path.join(top, _home(value))) if value else ""
-    return folder if folder and paths.inside(real, folder) and folder != os.path.realpath(str(paths.home() / "git-hooks")) else ""
+    folder = paths.real(os.path.join(top, _home(value))) if value else ""
+    return folder if folder and paths.inside(real, folder) and folder != paths.real(str(paths.home() / "git-hooks")) else ""
 
 
 def _hooks_pointed(words: list, where: str) -> str:

@@ -206,18 +206,36 @@ def note_wait(name: str, change, home_: Path | None = None, wait: bool = True) -
 
 
 SPELLED: dict = {}  # each path as compared, kept: the guard compares the same few protected paths many times a call (22.26)
+DATA_VOLUME = "/system/volumes/data"  # macOS's Data volume as `spelled` writes it: what lies below it is firmlinked to / (H6)
 
 
 def spelled(path: str) -> str:
     """A path as a Mac's file system compares it: neither the case of a letter nor the form an accent is written in
-    makes it another file (2026-11-11: a protected file named in capitals was written)."""
+    makes it another file (2026-11-11: a protected file named in capitals was written), nor its second spelling through
+    macOS's Data volume (`firmlinked`)."""
     key = str(path)
     found = SPELLED.get(key)
     if found is None:
         if len(SPELLED) > 1 << 16:
             SPELLED.clear()
-        found = SPELLED[key] = unicodedata.normalize("NFD", key).casefold()
+        found = unicodedata.normalize("NFD", key).casefold()
+        found = SPELLED[key] = (found[len(DATA_VOLUME):] or os.sep) if found[:len(DATA_VOLUME) + 1] in (DATA_VOLUME, DATA_VOLUME + os.sep) else found
     return found
+
+
+def firmlinked(path: str) -> str:
+    """A path spelled through macOS's Data volume, as its firmlink names it, the rest as written: /System/Volumes/Data/Users
+    is /Users (H6, 2026-12-01: a protected file written through that spelling passed every protection). Its words decide,
+    in any case and on any system, never this Mac's /usr/share/firmlinks: each folder a person can write in there is
+    firmlinked to / (/Users, /private, /Library, /Applications, /opt, /usr/local) and nothing the guard protects lies on
+    the system volume, so a path this names wrongly is one only root can make, held as the path it names, never let through."""
+    parts = str(path).split(os.sep, 4)
+    return os.sep + "".join(parts[4:]) if len(parts) > 3 and not parts[0] and spelled(os.sep.join(parts[:4])) == os.sep else str(path)
+
+
+def real(path) -> str:
+    """Where a path really leads (os.path.realpath), `firmlinked`: the one spelling the guard keeps, compares and cuts."""
+    return firmlinked(os.path.realpath(path))
 
 
 def inside(path: str, root: str) -> bool:
@@ -315,7 +333,8 @@ def resolved(path) -> str:
 def _named_homes(config: dict, base: Path | None = None) -> tuple:
     """(the folders, why each other value names none, whether the config names any) of what the config gives as other
     Claude accounts' folders: each value of `claude_homes` and each `browser_routing` workspace's `claude_home`, each read
-    on its own, `~/` read as `base` (default: this home), once each as `resolved` compares them."""
+    on its own, `~/` read as `base` (default: this home) and a Data-volume spelling as its firmlink names it (H6), once
+    each as `resolved` compares them."""
     listed, routing = config.get("claude_homes", []), config.get("browser_routing")
     spaces = routing.get("workspaces") if isinstance(routing, dict) else None
     values = (listed if isinstance(listed, list) else [listed]) + [
@@ -323,7 +342,7 @@ def _named_homes(config: dict, base: Path | None = None) -> tuple:
     found, problems, home = {}, [] if isinstance(listed, list) else ["claude_homes must be a list of folders"], str(base or Path.home())
     for value in values:
         text = value.strip() if isinstance(value, str) else ""
-        folder = Path(os.path.normpath(home + text[1:] if text[:2] == "~/" else text)) if text.startswith(("/", "~/")) else None
+        folder = Path(firmlinked(os.path.normpath(home + text[1:] if text[:2] == "~/" else text))) if text.startswith(("/", "~/")) else None
         if folder is None:
             problems.append(f"it names {value!r}, which is no absolute or ~/ path")
         elif resolved(folder) == resolved(Path(home) / ".claude"):

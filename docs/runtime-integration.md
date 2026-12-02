@@ -327,7 +327,12 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      that writes. `NAME=value` inside a program handed to another interpreter (a keyword
      argument, a statement of that program) is that program's text, not a variable the
      command sets.
-     A path is compared the way a Mac's file system finds it, whatever its case.
+     A path is compared the way a Mac's file system finds it, whatever its case, and a path
+     spelled through macOS's Data volume as the one its firmlink names: `/System/Volumes/Data`
+     followed by a protected path is that path, for every check that judges a path, the file
+     tools' and the connectors' too (H6). The words decide, in any case: every folder a person
+     can write in on that volume is firmlinked to `/`, so a path the rule names wrongly is one
+     only root can make, held as the path it names.
      A target outside a protected folder may still change one, and is judged so: a folder
      changed throughout that holds it (`rm -r`, a move, a recursive copy or sync onto it,
      `chmod -R`, a `find` that deletes or runs a changing command), and a pattern that may
@@ -732,12 +737,12 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    waits. A command that also reaches one of the protected folders above is refused, as
    before. The copy that installs the person's settings from a private repository waits like
    any other write. A path is judged where it really leads and in any case, so a link made
-   beforehand, `..`, `~`, `$HOME` or capitals change nothing. Reading needs no code (`cat`,
-   `head`, `grep`, `jq`, `diff`, git's reads, Python the guard proves only reads, and a
-   redirect of `cat` for a copy); `cp` and `ln` of them wait, as for every protected file,
-   since they can link as well as copy. The installer's own route (`synthesis install`,
-   `synthesis update`, the release script's install stage) writes the hooks from the runtime
-   it installs, which the guard trusts as it trusts itself.
+   beforehand, `..`, `~`, `$HOME`, capitals or the Data volume's spelling change nothing.
+   Reading needs no code (`cat`, `head`, `grep`, `jq`, `diff`, git's reads, Python the guard
+   proves only reads, and a redirect of `cat` for a copy); `cp` and `ln` of them wait, as for
+   every protected file, since they can link as well as copy. The installer's own route
+   (`synthesis install`, `synthesis update`, the release script's install stage) writes the
+   hooks from the runtime it installs, which the guard trusts as it trusts itself.
 4. **A shell's startup files, Claude Code's shell snapshots and the harness programs take
    the person's code the same way.** Claude Code runs every command through zsh, which
    reads `~/.zshenv` and sources a snapshot of the shell from `shell-snapshots` in Claude

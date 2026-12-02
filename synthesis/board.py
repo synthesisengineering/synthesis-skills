@@ -125,12 +125,12 @@ def touch(session_id: str, **updates) -> Session:
 
 
 def normalize(claim: str) -> str:
-    """One spelling per path: `~` expanded and the literal prefix resolved through symlinks.
-    The part from the first glob segment on is kept as written (a pattern cannot be resolved)."""
+    """One spelling per path: `~` expanded and the literal prefix resolved through symlinks and the Data volume's
+    firmlinks (`paths.real`, H6). The part from the first glob segment on is kept as written (a pattern cannot be resolved)."""
     subtree = claim.endswith("/**")
     parts = Path(os.path.expanduser(claim[:-3] if subtree else claim)).parts
     i = next((k for k, part in enumerate(parts) if GLOB & set(part)), len(parts))
-    prefix = os.path.realpath(os.path.join(*parts[:i]) if i else ".")
+    prefix = paths.real(os.path.join(*parts[:i]) if i else ".")
     return os.path.join(prefix, *parts[i:]) + ("/**" if subtree else "")
 
 
