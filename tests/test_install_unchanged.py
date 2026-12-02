@@ -219,6 +219,17 @@ def _release_replaced_by_link(world):
     world["release"].symlink_to(moved, target_is_directory=True)
 
 
+def _current_into_release(world):
+    """`current` leading into the installed release's folder rather than to it (review round 2 of A48, finding 1): a
+    whole runtime nested there, which the archive move would carry off unless `current` first leads to the bridge."""
+    nested = world["tmp"] / "nested-runtime"
+    shutil.copytree(world["release"], nested, symlinks=True)
+    os.replace(nested, world["release"] / "nested")
+    link = world["v5"] / "current"
+    link.unlink()
+    link.symlink_to(world["release"] / "nested")
+
+
 def _unreadable_file(world):
     if os.geteuid() == 0:
         pytest.skip("root reads a file whatever its mode")
@@ -262,7 +273,7 @@ def _records_not_moved(world):
 
 
 IN_FOLDER = [_changed_file, _extra_file, _missing_file, _finder_file, _another_hash_recorded, _folder_linked_in_release,
-             _release_replaced_by_link, _unreadable_file]  # each a difference inside the installed release's own folder
+             _release_replaced_by_link, _unreadable_file, _current_into_release]  # each a difference inside the installed release's own folder
 LAUNCHERS = [_launcher_not_executable, _launcher_linked, _day_end_not_executable]
 
 
