@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.37.0] - 2026-12-01
 
 - **Meeting briefs: built from what was read, scoped to their readers, and each meeting's loop closed** (R13,
   requirements 3 to 9; the principal's request of 2026-11-30). Meeting prep's `brief.py` builds each brief on the
