@@ -103,6 +103,10 @@ def test_an_arrive_line_that_states_its_cushion_gives_the_planned_arrival(tmp_pa
     ("Arrive: 08:45ish at Bell House; 15 minutes before the meeting", "no one time"),
     ("Arrive: 08:45 or 08:50 at Bell House; 15 minutes before the meeting", "no one time"),
     ("Arrive: 08:45-08:50 at Bell House; a 15-minute cushion", "no one time"),
+    # review round 1, item 3: an approximate word anywhere in the line, and a range written HH:MM-MM
+    ("Arrive: approximately 08:45 at Bell House; 15 minutes before the meeting", "no one time"),
+    ("Arrive: 08:45-50 at Bell House; 15 minutes before the meeting", "no one time"),
+    ("Arrive: 08:45 at Bell House, give or take; 15 minutes before the meeting", "no one time"),
 ])
 def test_an_arrive_line_that_contradicts_its_block_or_gives_no_one_time_satisfies_nothing(tmp_path, line, why):
     code, report = check(tmp_path, [arrive(line), REVIEW, WALK_BACK])
