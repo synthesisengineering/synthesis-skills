@@ -195,6 +195,10 @@ when granted, and never granted under a code the hook filed), the close mark of
   `sandbox_permissions: "require_escalated"` or `with_escalated_permissions`, the desktop
   app's terminal panel) waits for the principal's code of exactly that command, where it
   runs; the release launcher's own line leaves the sandbox with no code.
+- **A harness's own settings** change only on the principal's code (H14), by a file tool, a
+  shell or the harness's own command: the file that holds Claude Code's MCP servers
+  (`~/.claude.json`) is among them, and a `claude`, `codex` or `muse` command that changes a
+  harness's settings or starts a session without the guard waits (Approvals, item 5).
 - **The guard's own settings** change through `synthesis config apply <file>`, run outside the
   sandbox: it shows the change key by key and waits for the principal's code of exactly that
   file's content, and the runtime's own launcher running that line outside the sandbox needs
@@ -777,7 +781,8 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    writes where the guard does not see: Homebrew or a Node package manager installing,
    upgrading, removing or linking `gh`, `codex`, `claude-code` or its npm package, a bare
    `brew upgrade` or `npm update -g` while one of them is installed that way, and
-   `claude update` or `claude install`. Reading them needs no code, nor does sourcing a
+   `claude update`, `claude upgrade`, `claude install` or `codex update` (H14), each but for
+   its help. Reading them needs no code, nor does sourcing a
    startup file or a snapshot (`source ~/.zshrc` runs what a shell's start runs anyway),
    running a harness program, by name or by its path (a launcher's text may name where its
    program is kept), or installing other tools (`brew install`, `pip install --user`,
@@ -785,12 +790,68 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    (Claude Code's `CLAUDE_CODE_EXECPATH`, `BASH_ENV`) do not count as a protected path the
    environment hands a program, so a program that reads its environment is not held for
    them.
-5. **No hook text holds the phrase** (see What the hook returns).
-6. **Random codes** mean a code cannot be planted before its request exists, and a
+5. **A harness's own command that changes its settings takes the person's code the same
+   way (H14).** Through 5.38.0 the guard read every `claude`, `codex`, `muse`, `gh` and `say`
+   command as a prompt or a message, so `claude plugin disable
+   synthesis-skills@synthesis-engineering` or `muse plugins reject synthesis-skills` turned
+   the guard off in that harness with no code. Each subcommand that changes a harness's
+   settings, plugins, hooks, MCP servers, skills, marketplaces, trust or sign-in now waits,
+   as each CLI's own help lists them (Claude Code 2.1.334, Codex 0.171, Muse 1.4.25):
+   Claude Code's `plugin` changes (install, uninstall, enable, disable, update, configure
+   with values, init, prune, restore-set-aside, marketplace add, remove and update), `mcp`
+   changes (add, add-json, add-from-claude-desktop, remove, reset-project-choices, login,
+   logout, serve), `auth login` and `logout`, `setup-token`, `auto-mode reset`, `import`, a
+   plugin's eval run that grants its sessions tools or real servers (`--allow-tools`,
+   `--allow-real-servers`, `--trust-plugin`) and a review that trusts the folder
+   (`ultrareview --trust-workspace`);
+   Codex's `plugin` and `plugin marketplace` changes, `mcp` changes, `features enable` and
+   `disable`, `login`, `logout`, the app server's bootstrap, update and remote control,
+   `remote-control pair` and `exec-server`; Muse's `plugins` changes (approve, reject,
+   enable, disable, install, update, remove, hook test, marketplace add, update and
+   remove), `skills` changes, `mcp` changes, `auth set`, `login`, `logout`, `init` and `mxp
+   serve`. The hold names what the command changes and the file that holds it (Claude Code's
+   settings, its plugin or skills folder, or `~/.claude.json`, which holds its MCP servers;
+   Codex's `config.toml` or `auth.json`; Muse's `settings.json`, plugin records or
+   `auth.json`), bound as for the settings above. A session such a command starts waits
+   too when it would run without the guard: Claude Code without the user settings
+   (`--setting-sources` leaving out `user`, `--bare`, `--safe-mode`, `--restricted`), with
+   `--settings` that turn its hooks or sandbox off or set anything past `sandbox` and
+   `permissions` (a file the line writes, or one the guard cannot read, waits), or with a
+   plugin, MCP servers or agents of its own (`--plugin-dir`, `--plugin-url`, `--mcp-config`,
+   `--agents`); Codex with its hooks off (`-c features.hooks=false`, `--disable hooks`),
+   without its user config, with a feature turned on, a profile layered, its permission
+   profile changed, no sandbox (`-s danger-full-access`,
+   `--dangerously-bypass-approvals-and-sandbox`), untrusted hooks run, trust saved, a `-c`
+   key past the model and reasoning settings, or a writable folder that holds the sealed
+   ones (`--add-dir`); Muse with `--yolo`, `--disable-sandbox`, a permission profile, a
+   preset, `--agents` or a `-c` past the model, provider and effort; and any of them with
+   the folder it takes its settings from moved (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+   `XDG_CONFIG_HOME`, `HOME`) to one no session of the person's uses. A session with no tool
+   to act with needs no code however it is started, since no guard has anything to judge
+   there: Claude Code with `--tools ""` and `--strict-mcp-config`, Codex read-only without
+   its user config (the turn-end judge's own runs). gh's shell aliases (`gh alias set
+   --shell`, an expansion that starts with `!`, `gh alias import`), extensions (`gh extension
+   install` and `upgrade`) and the editor, pager and browser its config (`gh config set`) or
+   environment names run later where no guard reads them, so each waits. `codex sandbox`'s
+   command is judged as a command. `claude purge`, `codex delete` and `codex
+   migrate-rollouts --apply` are refused, as a write of a harness's session records is. The
+   Claude desktop app's own settings tools (`set_session_permission_mode`, `set_setting`,
+   `set_session_model`, `set_session_effort`, `set_session_fast_mode`,
+   `set_session_output_style`, `set_remote_control`, `set_session_connector_enabled`) wait for
+   the code of that call, what the app fills in left out. Help, a version, a read, a dry run
+   and a prompt run that keeps the guard (`claude -p`, `codex exec`, `muse exec`, `--settings`
+   that only turns the sandbox on, as the sandbox pilot does) need no code. A subcommand a
+   later version adds is read as a prompt until it is named in the guard.
+6. **No hook text holds the phrase** (see What the hook returns).
+7. **Random codes** mean a code cannot be planted before its request exists, and a
    later identical call never reuses the code an earlier approval answered.
 
 ### What remains open
 
+- **A harness's own command the guard does not know by its name** (H14). A harness program run through a link is known
+  where the link leads; a copy of one under another name, or a subcommand a later release adds, is read as a prompt
+  until it is named in the guard. A project's own Claude Code settings (`.claude/settings.json`, `.mcp.json`), whose
+  hooks and MCP servers a `claude -p` run there loads, are held by the sandbox's managed settings, not by the guard.
 - **A page script's call whose name says nothing of what it does** (5.24.0). On a messaging site's page the guard
   reads a script's code: a call by a name built as it runs is refused and one that acts waits, but a library's own
   event call (jQuery's `.trigger('click')`) or an app's own function under a name that does not say it sends passes as

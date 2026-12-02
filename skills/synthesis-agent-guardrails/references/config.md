@@ -21,8 +21,12 @@ code binds the file it copies as it stood. Reading needs no code (`cat`, `head`,
 the guard protects. The installer's own route (`synthesis install`, `synthesis update`) is
 unchanged. A write to a shell's startup files, Claude Code's shell snapshots or the harness
 programs (`claude`, `codex`, `muse`, `gh` wherever each resolves) waits the same way, since
-each runs with no code. How the guard reads each route: the plugin's
-`docs/runtime-integration.md` (Approvals).
+each runs with no code. So does a harness's own command that changes its settings, plugins,
+hooks, MCP servers, skills, marketplaces, trust or sign-in (`claude plugin disable`, `codex mcp
+add`, `muse plugins reject`), one that starts a session without the guard (`claude
+--setting-sources project`, `codex exec -c features.hooks=false`, `muse exec --yolo`), a gh
+alias, extension or editor that runs later unread, and the desktop app's own settings tools
+(H14). How the guard reads each route: the plugin's `docs/runtime-integration.md` (Approvals).
 
 **When a guard cannot answer** (5.21.0). In Claude Code the plugin's PreToolUse hook sets
 `"onFailure": "block"`, so from Claude Code 2.1.295 a guarded call (a shell command, a file
