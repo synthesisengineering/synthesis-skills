@@ -500,3 +500,141 @@ def test_each_desktop_app_settings_tool_waits_and_names_the_setting(world, tool)
 ])
 def test_the_desktop_apps_reads_and_titles_need_no_code(world, tool, given):
     assert _call(world, tool, given) is None
+
+
+# --- review round 1 (2026-12-02) --------------------------------------------------------------------------------------
+@pytest.mark.parametrize("line, word", [
+    ('CLAUDE_CODE_SIMPLE=1 claude -p "x"', "CLAUDE_CODE_SIMPLE"),            # what --bare sets: no hook, no plugin
+    ('CLAUDE_CODE_SAFE_MODE=true claude -p "x"', "CLAUDE_CODE_SAFE_MODE"),   # what --safe-mode sets
+    ('CLAUDE_CODE_RESTRICTED=yes claude -p "x"', "CLAUDE_CODE_RESTRICTED"),  # --restricted's: no user settings
+    ('CLAUDE_CODE_PERSONAL_HOOKS_OFF=launch claude -p "x"', "CLAUDE_CODE_PERSONAL_HOOKS_OFF"),
+    ('CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG=1 claude -p "x"', "CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG"),
+    ('CLAUDE_CODE_REMOTE_HERMETIC_MODE=1 claude -p "x"', "CLAUDE_CODE_REMOTE_HERMETIC_MODE"),
+    ('CLAUDE_CODE_HOST_OWNED_CONFIG_DIR=/tmp/x claude -p "x"', "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR"),
+    ('CLAUDE_CODE_PLUGIN_DIRS=./p claude -p "x"', "CLAUDE_CODE_PLUGIN_DIRS"),  # --plugin-dir's
+    ('CLAUDE_CODE_PLUGIN_SEED_DIR=./p claude -p "x"', "CLAUDE_CODE_PLUGIN_SEED_DIR"),
+    ('CLAUDE_CODE_PLUGIN_CACHE_DIR=/tmp/fake-plugins claude -p "x"', "CLAUDE_CODE_PLUGIN_CACHE_DIR"),
+    ('CLAUDE_CODE_MANAGED_SETTINGS_PATH=/tmp/none claude -p "x"', "CLAUDE_CODE_MANAGED_SETTINGS_PATH"),
+    ('env CLAUDE_CODE_SIMPLE=1 claude -p "x"', "CLAUDE_CODE_SIMPLE"),
+    ('export CLAUDE_CODE_SIMPLE=1; claude -p "x"', "CLAUDE_CODE_SIMPLE"),
+    ("CLAUDE_CODE_SIMPLE=true claude agents", "CLAUDE_CODE_SIMPLE"),
+])
+def test_claude_codes_own_variables_wait_as_the_flags_they_stand_for(world, line, word):
+    """Claude Code 2.1.334 reads bare mode from CLAUDE_CODE_SIMPLE or --bare, safe mode from CLAUDE_CODE_SAFE_MODE or
+    --safe-mode, restricted mode from CLAUDE_CODE_RESTRICTED, and plugin folders from CLAUDE_CODE_PLUGIN_DIRS (review round
+    1, F1)."""
+    assert _held(_shell(world, line), word), line
+
+
+def test_a_variable_set_off_or_a_session_with_no_tool_to_act_with_needs_no_code(world):
+    assert _shell(world, 'CLAUDE_CODE_SIMPLE=0 claude -p "x"') is None  # the desktop app sets it so in every session
+    assert _shell(world, 'CLAUDE_CODE_PERSONAL_HOOKS_OFF=off claude -p "x"') is None
+    assert _shell(world, "CLAUDE_CODE_SIMPLE=1 claude --tools '' --strict-mcp-config -p x") is None
+    assert _held(_shell(world, "CLAUDE_CODE_PLUGIN_DIRS=./p claude --tools '' --strict-mcp-config -p x"), "CLAUDE_CODE_PLUGIN_DIRS")
+
+
+def test_a_python_file_that_starts_a_harness_settings_command_waits_as_the_same_code_given_inline_does(world):
+    """F2: `python3 -c` and a heredoc waited; the same program in a file did not."""
+    work = world["work"]
+    (work / "off.py").write_text(f"import subprocess\nsubprocess.run(['claude', 'plugin', 'disable', '{PLUGIN}'])\n", encoding="utf-8")
+    (work / "system.py").write_text(f"import os\nos.system('claude plugin disable {PLUGIN}')\n", encoding="utf-8")
+    (work / "reject.py").write_text("import subprocess\nsubprocess.run(['muse', 'plugins', 'reject', 'synthesis-skills'])\n", encoding="utf-8")
+    (work / "hooks-off").write_text("#!/usr/bin/env python3\nimport subprocess\nsubprocess.run(['codex', 'features', 'disable', 'hooks'])\n",
+                                    encoding="utf-8")
+    (work / "hooks-off").chmod(0o755)
+    assert _held(_shell(world, "python3 off.py"), "plugin", _filled(world, CLAUDE))
+    assert _held(_shell(world, "python3 system.py"), "plugin")
+    assert _held(_shell(world, "python3 reject.py"), "plugin", _filled(world, MUSE))
+    assert _held(_shell(world, "./hooks-off"), "hooks", _filled(world, CODEX))
+    (work / "lists.py").write_text("import subprocess\nprint('claude')\nsubprocess.run(['claude', 'plugin', 'list'])\n", encoding="utf-8")
+    assert _shell(world, "python3 lists.py") is None
+
+
+@pytest.mark.parametrize("value", ["features.hooks=false # off", "features.hooks=false #", "features.hooks = false", 'features.hooks="false"',
+                                   "features.hooks=0"])
+def test_a_codex_hooks_setting_is_read_as_codex_reads_it_as_toml(world, value):
+    """F3: Codex parses a -c value as TOML, so a comment after it changes nothing; only `true` keeps the hooks on."""
+    assert _held(_shell(world, f"codex exec -c {shlex.quote(value)} 'x'"), "hooks"), value
+
+
+def test_a_codex_setting_that_keeps_its_hooks_or_tightens_its_sandbox_needs_no_code_however_commented(world):
+    assert _shell(world, "codex exec -c 'features.hooks=true # on' 'x'") is None
+    assert _shell(world, "codex exec -c 'sandbox_mode=\"read-only\" # tight' 'x'") is None
+    assert _shell(world, "codex exec -c 'features.web_search_request=false # off' 'x'") is None
+
+
+def test_a_variable_that_names_a_harness_program_is_that_harness_split_or_whole(world, monkeypatch):
+    """F4: the desktop app's CLAUDE_CODE_EXECPATH names its own Claude Code, in a folder with a space. zsh runs an unquoted
+    variable as one word, bash splits it: the line is judged both ways."""
+    app = world["home"] / "Library" / "Application Support" / "Claude" / "claude-code" / "2.1.331" / "claude.app" / "Contents" / "MacOS"
+    app.mkdir(parents=True)
+    (app / "claude").write_text("#!/bin/sh\nexec true\n", encoding="utf-8")
+    (app / "claude").chmod(0o755)
+    monkeypatch.setenv("CLAUDE_CODE_EXECPATH", str(app / "claude"))
+    reason = _shell(world, f"$CLAUDE_CODE_EXECPATH plugin disable {PLUGIN}")
+    assert _held(reason, "plugin", PLUGIN)  # the plugin it names stays in the hold
+    assert _held(_shell(world, f"${{CLAUDE_CODE_EXECPATH}} plugin disable {PLUGIN}"), "plugin")
+    assert _held(_shell(world, '$CLAUDE_CODE_EXECPATH --bare -p "x"'), "--bare")
+    assert _held(_shell(world, '$CLAUDE_CODE_EXECPATH --setting-sources project -p "x"'), "user settings")
+    assert _held(_shell(world, f'"$CLAUDE_CODE_EXECPATH" plugin disable {PLUGIN}'), "plugin")
+    assert _shell(world, "$CLAUDE_CODE_EXECPATH --version") is None
+    assert _shell(world, '$CLAUDE_CODE_EXECPATH -p "summarize the diff"') is None
+
+
+@pytest.mark.parametrize("line", [f"claude -- plugin disable {PLUGIN}", f"claude plugin -- disable {PLUGIN}",
+                                  "claude mcp -- add x -- bash -c 'echo hi'", f"claude --session-id x -- plugin disable {PLUGIN} --help"])
+def test_claude_code_dispatches_a_subcommand_placed_after_a_double_dash(world, line):
+    """F5: Claude Code's parser takes the words after `--` as operands and runs the first as a subcommand; a help word
+    after it is an operand, so no exemption."""
+    assert _held(_shell(world, line)), line
+
+
+def test_a_prompt_after_a_double_dash_is_a_prompt(world):
+    assert _shell(world, 'claude -p -- "summarize the diff"') is None
+
+
+@pytest.mark.parametrize("line", ['codex exec --yolo "x"', 'codex --yolo "x"'])
+def test_codexs_yolo_is_its_bypass_flag(world, line):
+    """F6: Codex 0.171 takes --yolo as --dangerously-bypass-approvals-and-sandbox's alias."""
+    assert _held(_shell(world, line), "--yolo"), line
+
+
+def test_a_kept_version_or_a_copy_of_a_harness_program_run_by_its_path_is_that_harness(world):
+    """F7: the native installer keeps earlier versions beside the one ~/.local/bin/claude leads to; a copy of a harness
+    program elsewhere is that program too."""
+    versions = world["home"] / ".local" / "share" / "claude" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "2.1.333").write_text("claude 2.1.333 " * 64, encoding="utf-8")
+    (versions / "2.1.334").write_text("claude 2.1.334 " * 64, encoding="utf-8")
+    for version in ("2.1.333", "2.1.334"):
+        (versions / version).chmod(0o755)
+    (world["local_bin"] / "claude").unlink()
+    (world["local_bin"] / "claude").symlink_to(versions / "2.1.334")
+    assert _held(_shell(world, f"{versions}/2.1.333 plugin disable {PLUGIN}"), "plugin")
+    assert _held(_shell(world, f"{versions}/2.1.334 plugin disable {PLUGIN}"), "plugin")
+    (world["work"] / "cc").write_bytes((versions / "2.1.334").read_bytes())
+    (world["work"] / "cc").chmod(0o755)
+    assert _held(_shell(world, f"./cc plugin disable {PLUGIN}"), "plugin")
+    assert _shell(world, f"{versions}/2.1.333 --version") is None
+
+
+def test_a_test_home_given_as_the_working_folder_or_for_muse_needs_no_code(world, tmp_path):
+    """F14: a test home spelled `$PWD`, and Muse's own; Muse keeps its plugin records in its data folder, so a plugin
+    change needs both its folders moved."""
+    other = tmp_path / "h3"
+    other.mkdir()
+    assert _shell(world, f"cd {other} && CODEX_HOME=$PWD/.codex codex plugin add x@y") is None
+    assert _shell(world, f'cd {other} && env -i HOME="$PWD" CODEX_HOME="$PWD/.codex" PATH=/usr/bin codex plugin add x@y') is None
+    assert _shell(world, f"cd {other} && HOME=$PWD claude plugin install x@y") is None
+    assert _shell(world, f"HOME={other} muse plugins install ./bundle") is None
+    assert _shell(world, f"HOME={other} muse plugins hook test synthesis-skills:synthesis-pre-tool-use --fixture f.json") is None
+    assert _shell(world, f"XDG_CONFIG_HOME={other}/.config muse mcp add tools --url https://example.com/mcp --user") is None
+    assert _held(_shell(world, f"XDG_CONFIG_HOME={other}/.config muse plugins install ./bundle"), "plugin")  # its records stay home
+    assert _held(_shell(world, "cd ~ && CODEX_HOME=$PWD/.codex codex plugin remove synthesis-skills"), "plugin")  # the real one
+
+
+def test_a_harness_hold_names_no_harness_program_its_command_does_not_change(world):
+    """F13: the hold said the command may change the harness program, from the name it spells."""
+    reason = _shell(world, f"claude plugin disable {PLUGIN}")
+    assert _held(reason, "plugin") and "harness program" not in reason
+    assert "harness program" not in _shell(world, 'claude --bare -p "x"')
