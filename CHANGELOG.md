@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.36.0] - 2026-12-01
 
 - **A plugin copy of a hook switched on in Codex's panel stands down while the user-level copy judges** (A41). With
   setup's `--codex-user-hooks`, Codex runs synthesis's hooks from its own `hooks.json` and setup switches the plugin's
