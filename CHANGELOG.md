@@ -4,6 +4,24 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A sub-agent's browser selection is honoured** (A42). On 2026-11-19 a sub-agent selected its workspace's browser,
+  was told `Selected browser`, and the guard refused its next browser call three times. Claude Code hands a sub-agent's
+  hook its session's id and transcript, with the sub-agent's own id as `agent_id`, and keeps the sub-agent's calls in a
+  record of its own beside the session's (`<session>/subagents/agent-<id>.jsonl`, a workflow's agents a folder deeper);
+  the guard read the session's transcript, where that selection is not, so a sub-agent that never selected could also
+  pass on its session's selection. The latest selection now names the sub-agent that made it beside its session, each
+  sub-agent selects for itself, and its selection is read in its own record. That record counts only where it really
+  lies, read past any link: in its session's `subagents/` folder, with the session's transcript in Claude Code's own
+  folder of records (the Claude home the session runs from, else the one the harness's environment names). A payload
+  that names a sub-agent and no transcript, a transcript outside that folder, or a record not found there holds the
+  sub-agent's browser calls, before it selects and after, its listing apart, and tells it to hand the browser step
+  back to its session. A sub-agent's selection re-arms its session, as another session's does; the session's own
+  selection is judged as before. Codex is unchanged: a thread it spawns keeps its own rollout, and Claude in Chrome's
+  tools are Claude Code's. Agent guardrails 2.9.4 and the README describe it; the line budget rises by the measured
+  32, itemized.
+
 ## [5.36.0] - 2026-12-01
 
 - **A plugin copy of a hook switched on in Codex's panel stands down while the user-level copy judges** (A41). With

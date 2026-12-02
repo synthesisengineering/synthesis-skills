@@ -3432,8 +3432,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # more (its docstring 3, a copy switched on that stands down 2, the warning 4); _note_waits' docstring 1 (a warning waits
 # on no hook), its test in its line. synthesis/hook.py 32: _stands_down 30 with its 2 blank lines (Codex's hooks.json
 # read for the stable hook before the proof is asked), and its call in main 2; the docstring names the folder in its line.
-CORE_BUDGET = 28249
-PLUGIN_BUDGET = 59210
+# BACKLOG A42 (2026-11-19: a sub-agent's select_browser succeeded and the guard refused its next browser call three
+# times, reading its session's transcript), each 32 more, all in guards.py. _own_record 24 with its 2 blank lines: its
+# docstring 7; the session's main thread as before 3; the session's transcript past links 1; Claude Code's folder of
+# records, the Claude home `_seat` found or the environment's, 1; the sub-agent's record by `_record`, past links, for an
+# id that names one file 1; its folder and whether the transcript lies in Claude Code's 1; the record kept 2; the hold
+# 5. check_browser 7: its docstring 1; the record of the agent making the call and its hold 3; the selection's record
+# names the sub-agent, over 2 lines 1; the record is the calling agent's, and whose it names in the refusal 2; the
+# confirmation reads that record in its line. The section's comment 1 (the agent making the call, the incident).
+CORE_BUDGET = 28281
+PLUGIN_BUDGET = 59242
 
 
 def _lines(files):

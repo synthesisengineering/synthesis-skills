@@ -95,8 +95,9 @@ What PreToolUse holds:
   wrong account cannot be unsent. Nothing is routed until you set `account_routing`.
 - **Browser profiles.** With Claude in Chrome, one extension serves every session and acts in
   whichever browser was selected last. Map each workspace to its browser in `browser_routing`,
-  and a session's browser calls wait until it has selected that browser itself and the
-  selection succeeded, again after any other session selects. Nothing is checked until you set it.
+  and a session's browser calls, or a sub-agent's, wait until it has selected that browser itself
+  and the selection succeeded, again after any other session or agent selects. Nothing is
+  checked until you set it.
   A profile paired with another Claude account is driven by a seat in a Claude Code folder of its
   own, signed in to that account: name the folder in the workspace's `claude_home`, and only that
   folder's sessions drive it, other sessions told to hand the task over.
