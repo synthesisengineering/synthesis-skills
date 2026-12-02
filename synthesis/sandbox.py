@@ -249,9 +249,31 @@ def judge(name: str) -> tuple:
     return "staged", [f"{label} is staged, not installed: {ROLLOUT}"]
 
 
+GUARD_HANDLER = re.compile(r'^\[\[hooks\.PreToolUse\.hooks\]\]\n(?:[^\[\n].*\n|\n)*?command = ("(?:[^"\\\n]|\\.)*")[ \t]*$', re.M)
+
+
 def managed_hooks_hold() -> bool:
-    """Whether Codex runs the guard as managed hooks, and only those: its requirements installed and holding the keys."""
-    return judge("codex") == ("installed", [])
+    """Whether Codex runs the guard as managed hooks, and only those: its requirements installed, owned as the
+    administrator's, outranked by no profile, and holding the keys, this release's copy or an older one (review round 1
+    of H1-F6: until the principal installs the new copy, Codex still runs only the hooks the older one holds)."""
+    there = target("codex")
+    try:
+        text = there.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    return not admin_problems(there) and not _outranked("codex", there) and _runs_guard_only(text)
+
+
+def _runs_guard_only(text: str) -> bool:
+    """Whether a requirements text makes the guard's hooks the only hooks Codex runs: a file Codex reads whole, hooks on,
+    managed hooks only, and the stable hook called before a tool call from a PreToolUse handler of its own."""
+    from synthesis.codex import calls_stable_hook, read_toml
+    try:
+        held, commands = read_toml(text, strict=True), [json.loads(m.group(1)) for m in GUARD_HANDLER.finditer(text)]
+    except ValueError:
+        return False
+    return (held.get("allow_managed_hooks_only") is True and isinstance(held.get("features"), dict)
+            and held["features"].get("hooks") is True and any(calls_stable_hook("PreToolUse", c) for c in commands))
 
 
 def profile_rules(config: dict) -> tuple:

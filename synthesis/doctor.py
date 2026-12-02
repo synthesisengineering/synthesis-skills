@@ -1677,10 +1677,11 @@ def check_sandbox(found=HARNESSES) -> Check:
 def check_codex_managed_hooks() -> Check:
     """With Codex's requirements installed and holding the keys, the guard's hooks are Codex managed hooks, the only hooks
     Codex runs (allow_managed_hooks_only): trusted by policy, so the plugin's own copies, which run nowhere, wait on no
-    approval after a release."""
+    approval after a release. So too while an older release's copy is installed: Codex runs only the hooks it holds."""
     from synthesis import sandbox
-    return Check("ok", "codex hook trust", f"the synthesis hooks are managed hooks in {sandbox.CODEX_REQUIREMENTS}, trusted by "
-                 "policy; no other Codex hook runs")
+    older = ", an older release's copy until the sandbox line's step installs this one" if sandbox.judge("codex")[1] else ""
+    return Check("ok", "codex hook trust", f"the synthesis hooks are managed hooks in {sandbox.CODEX_REQUIREMENTS}{older}, "
+                 "trusted by policy; no other Codex hook runs")
 
 
 _TELL = object()  # check_seal's `sandboxed` when the system is to be asked
