@@ -36,12 +36,14 @@ Stages, each gating the next:
      and a pull request on the Homebrew tap pointing the synthesis formula at the tag's
      archive, set to merge itself when the tap's install tests pass.
   5. Install with each harness's own commands (onboarding's setup.py; Muse from the clone), then verify each
-     harness's bytes against the clone's tag.
+     harness's bytes against the clone's tag. Claude Code is installed and verified in each other Claude folder the
+     doctor checks too (every folder the config names, and ~/.claude from another seat), its commands run with
+     CLAUDE_CONFIG_DIR naming that folder (A49).
   6. Install the stable runtime from the clone, its staged copy checked against the tag's listing before `current`
      moves, and run `synthesis doctor`.
   7. Wait for the tap's pull request to merge and read the formula back from the tap's main.
-Exit 0 only when every found harness verified, doctor is healthy and Homebrew serves the tag; a hook approval only
-the person can give in a harness (Codex asks again after every release) is named as waiting, not counted.
+Exit 0 only when every found harness and Claude folder verified, doctor is healthy and Homebrew serves the tag; a hook
+approval only the person can give in a harness (Codex asks again after every release) is named as waiting, not counted.
 A GitHub server error runs its stage again, up to three times: each stage reads what is published before acting.
 """
 
@@ -49,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -589,34 +592,116 @@ def held_to(clone: Path, sha: str, version: str, after: str) -> None:
 
 def install_and_verify(repo: Path, version: str, clients: list, dry_run: bool = False, check=None) -> tuple:
     """(lines, verified roots, harnesses found). A harness not on this Mac is skipped, not failed. `check(client)` runs
-    after each harness's own commands (`held_to`)."""
+    after each harness's own commands (`held_to`). Claude Code is also installed and verified in each other Claude folder
+    it serves here, each found as a harness of its own (`install_seats`, A49)."""
     lines, verified, found = [], {}, []
     for client in clients:
         binary = doctor.find_client(client)
-        if not binary:
-            lines.append(f"{client}: not on this Mac; skipped")
-            continue
-        found.append(client)
-        try:
-            lines.append(setup.install_muse(binary, repo, ref=f"v{version}", dry_run=dry_run) if client == "muse"
-                         else setup.install_plugin(client, binary, dry_run=dry_run))
-            if dry_run:
-                continue
-            root, reported = installed_root(client, binary)
-            problems = [f"reports {reported or 'nothing'}, not {version}"] if reported != version else []
-            problems += tree_differences(repo, f"v{version}", root) if root else ["reports no installed folder"]
-            if client == "codex" and not problems and setup.codex_user_hooks_on():  # its user-level option, in step with
-                lines += setup.codex_user_hooks(None, root)                         # the folder just verified (5.21.0)
-        except setup.SetupError as exc:
-            problems = [str(exc)]
-        if check:
-            check(client)
-        if problems:
-            lines.append(f"{client}: NOT verified: " + "; ".join(problems[:6]))
+        if binary:
+            found.append(client)
+            lines += install_harness(client, client, binary, repo, version, dry_run, check, verified)
         else:
-            verified[client] = root
-            lines.append(f"{client}: verified, the installed files at {root} equal v{version}")
+            lines.append(f"{client}: not on this Mac; skipped")
+        if client == "claude":
+            seat_lines, seats = install_seats(binary, repo, version, dry_run, check, verified)
+            lines, found = lines + seat_lines, found + seats
     return lines, verified, found
+
+
+def install_harness(label: str, client: str, binary: str, repo: Path, version: str, dry_run: bool, check, verified: dict) -> list:
+    """The lines of installing the plugin with `client`'s own commands, then verifying the folder it reports loading
+    against the tag, `label` naming it; a verified folder goes into `verified` under `label`."""
+    lines = []
+    try:
+        said = (setup.install_muse(binary, repo, ref=f"v{version}", dry_run=dry_run) if client == "muse"
+                else setup.install_plugin(client, binary, dry_run=dry_run))
+        lines.append(label + said[len(client):] if label != client and said.startswith(f"{client}:") else said)
+        if dry_run:
+            return lines
+        root, reported = installed_root(client, binary)
+        problems = [f"reports {reported or 'nothing'}, not {version}"] if reported != version else []
+        problems += tree_differences(repo, f"v{version}", root) if root else ["reports no installed folder"]
+        if client == "codex" and not problems and setup.codex_user_hooks_on():  # its user-level option, in step with
+            lines += setup.codex_user_hooks(None, root)                         # the folder just verified (5.21.0)
+    except setup.SetupError as exc:
+        problems = [str(exc)]
+    if check:
+        check(label)
+    if problems:
+        lines.append(f"{label}: NOT verified: " + "; ".join(problems[:6]))
+    else:
+        verified[label] = root
+        lines.append(f"{label}: verified, the installed files at {root} equal v{version}")
+    return lines
+
+
+def claude_seats() -> list:
+    """Each Claude Code folder synthesis serves here beside the one this process's own Claude Code uses (CLAUDE_CONFIG_DIR,
+    else ~/.claude): every folder the config names (`claude_homes`, and each `browser_routing` workspace's `claude_home`),
+    and ~/.claude where this process names another, the folders the doctor checks (`paths.claude_dirs`, strictly read).
+    OSError or ValueError, saying why, for a config that cannot be read or that names a folder wrongly."""
+    own = paths.resolved(paths.transcript_roots()["claude-code"].parent)
+    return [folder for folder in paths.claude_dirs(paths.config(), strict=True) if paths.resolved(folder) != own]
+
+
+def _config_dir(value) -> None:
+    if value is None:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        os.environ["CLAUDE_CONFIG_DIR"] = value
+
+
+@contextlib.contextmanager
+def seat(folder: Path):
+    """Within it, Claude Code's own commands, and setup's reads of Claude Code's folder, are those of `folder`'s own
+    sessions: CLAUDE_CONFIG_DIR naming it, or unset for ~/.claude (`doctor._seat_env`); the variable is put back after."""
+    before = os.environ.get("CLAUDE_CONFIG_DIR")
+    _config_dir(doctor._seat_env(folder).get("CLAUDE_CONFIG_DIR"))
+    try:
+        yield
+    finally:
+        _config_dir(before)
+
+
+def signed_in(binary: str) -> tuple:
+    """(True or False, as `claude auth status --json` says Claude Code is signed in for the folder this process names, or
+    None where it says neither; the last line it printed)."""
+    proc = setup.run([binary, "auth", "status", "--json"], 60)
+    said = setup._json(proc.stdout)
+    return (said["loggedIn"] if isinstance(said, dict) and isinstance(said.get("loggedIn"), bool) else None), setup._tail(proc)
+
+
+def install_seats(binary, repo: Path, version: str, dry_run: bool, check, verified: dict) -> tuple:
+    """(lines, labels found) for installing the plugin into each other Claude folder Claude Code serves here
+    (`claude_seats`), labelled as the doctor labels it, with Claude Code's own commands run as that folder's sessions run
+    them (`seat`), its installed files then verified against the tag (`install_harness`). A folder that is not there (it
+    is never made), whose Claude Code is not signed in or does not say, or whose install or verification fails is named
+    and never verified, so the release is not complete; so is each of them where Claude Code is not on this Mac, and a
+    config whose Claude folders cannot be read (A49: a release left each such folder behind, and the doctor failed it)."""
+    try:
+        folders = claude_seats()
+    except (OSError, ValueError) as exc:
+        return [f"claude homes: NOT installed: the config's Claude folders cannot be read ({exc}), so no Claude folder but "
+                "this process's own was installed"], ["claude homes"]
+    lines, found, held = [], [], "would not install" if dry_run else "NOT installed"
+    then = f"then install this release with `{doctor._short(paths.home() / 'bin' / 'synthesis-release')} --install-only --tag v{version}`"
+    for folder in folders:
+        label = f"claude {doctor._short(folder)}"
+        found.append(label)
+        if not binary or not folder.is_dir():
+            lines.append(f"{label}: {held}: " + ("claude is not on this Mac" if not binary else "the folder is not there: install "
+                         "the plugin into it (setup.py plugin, with CLAUDE_CONFIG_DIR naming it) before its seat signs in"))
+            continue
+        with seat(folder):
+            state, said = signed_in(binary)
+            if state is not True:  # a harness command ran: the clone is held to its commit after it, as after any other
+                if check and not dry_run:
+                    check(label)
+                lines.append(f"{label}: {held}: " + (f"its Claude Code is not signed in: sign in to it, {then}" if state is False else
+                             f"`claude auth status --json` did not say whether its Claude Code is signed in ({said}): check it, {then}"))
+                continue
+            lines += install_harness(label, "claude", binary, repo, version, dry_run, check, verified)
+    return lines, found
 
 
 def main(argv=None) -> int:
