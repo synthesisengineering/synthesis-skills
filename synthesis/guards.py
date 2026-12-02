@@ -925,7 +925,9 @@ def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> 
     naming the call), both the session `own`'s, timed by when that end was recorded. It counts only where the tool ended
     `completed` with its task complete (`complete`, or a terminal `completed`): one that failed (Muse's `failed`, with its
     reason), timed out, was cancelled, whose task ended in an error, or that has not ended is none, and so is a call
-    whose arguments are no object. Each line is looked at once."""
+    whose arguments are no object. A call's id is spent at its first end, and a later call that reuses it, of any tool,
+    takes it over (review round 1: a failed read's id, reused by a shell call that ended later, counted as a read). Each
+    line is looked at once."""
     asked, found, bound = {}, [], False
 
     def mine(line: str) -> tuple:  # (its kind, when, its payload) for a line of the session's own; ("", 0, {}) for any other
@@ -937,12 +939,15 @@ def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> 
             return "", 0, {}
         return (entry.get("payload_type"), at / 1e6, payload) if ours else ("", 0, {})
     for line in lines:
-        if '"assistant_tool_calls_committed"' in line and (call and call in line or any(hint in line for hint in hints)):
+        if '"assistant_tool_calls_committed"' in line and (call and call in line or any(hint in line for hint in hints)
+                                                            or asked and not asked.keys().isdisjoint(MUSE_CALL.findall(line))):
             kind, _, payload = mine(line)
             said = payload.get("event") if kind == "runtime.session" and payload.get("kind") == "run" else None
             for each in said["tool_calls"] if isinstance(said, dict) and said.get("kind") == "assistant_tool_calls_committed" and isinstance(
                     said.get("tool_calls"), list) else []:
                 bound = bound or isinstance(each, dict) and bool(call) and call in (each.get("call_id"), each.get("id"))  # by either id
+                if isinstance(each, dict) and isinstance(each.get("call_id"), str):
+                    asked.pop(each["call_id"], None)  # a later call that reuses an id takes it over
                 try:
                     given = json.loads(each["args"]) if isinstance(each["args"], str) else each["args"]
                 except (ValueError, KeyError, TypeError):
@@ -956,9 +961,9 @@ def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> 
             outcome = end.get("outcome") if isinstance(end, dict) and end.get("kind") == "terminal" else None
             done = outcome.get("task_completion") if isinstance(outcome, dict) and outcome.get("kind") == "completed" else None
             last = done.get("terminal") if isinstance(done, dict) and done.get("kind") == "terminal" else None
-            if (isinstance(done, dict) and (done.get("kind") == "complete" or isinstance(last, dict) and last.get("kind") == "completed")
-                    and isinstance(end.get("call_id"), str) and end["call_id"] in asked):
-                found.append((at, asked[end["call_id"]]))
+            given = asked.pop(end["call_id"], None) if isinstance(end, dict) and isinstance(end.get("call_id"), str) else None  # spent at its first end
+            if given is not None and isinstance(done, dict) and (done.get("kind") == "complete" or isinstance(last, dict) and last.get("kind") == "completed"):
+                found.append((at, given))
     return found if bound else None
 
 
