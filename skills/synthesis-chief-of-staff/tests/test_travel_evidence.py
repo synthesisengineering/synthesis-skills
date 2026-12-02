@@ -378,6 +378,8 @@ def test_two_blocks_of_the_principals_that_disagree_on_the_street_leave_the_venu
     "Leave: 20:00 from The Copper Pot; 15 minutes after the dinner",
     "Leave: 20:00 from The Copper Pot, 10 min after the dinner ends",
     "Leave: 20:00 from The Copper Pot, 2 blocks north of the pier",
+    "Leave: 20:00 from The Copper Pot, 3 doors down from the pier",       # review round 2, item 4: a count in a unit the
+    "Leave: 20:00 from The Copper Pot, 5 stops past the market",          # filter does not list, with no street-type word
 ])
 def test_a_number_after_the_venues_name_that_is_no_street_leaves_the_venue_unresolved(tmp_path, leave):
     assert dinner(tmp_path, VAN, DINNER, TAXI)[0] == 0                    # the block with a street settles it: the control
@@ -386,6 +388,18 @@ def test_a_number_after_the_venues_name_that_is_no_street_leaves_the_venue_unres
     assert code == 1, report
     trip = found(report, DINNER)
     assert "address" not in trip and any(item.startswith('no exact address: the location reads "The Copper Pot"') for item in trip["lacks"])
+
+
+@pytest.mark.parametrize("leave", [
+    "Leave: 20:00 from The Copper Pot, 19 Mile Rd, Harbor Town",            # a street named with a unit's word
+    "Leave: 20:00 from The Copper Pot, 405 5th Ave, Harbor Town",           # a street named with a number
+])
+def test_a_street_named_with_a_number_or_a_units_word_still_gives_the_address(tmp_path, leave):
+    """Review round 2, item 4: a street is a house number and a street-type word (Rd, Ave, Street and the like) after its
+    name; "19 Mile Rd" is one, though a mile is a distance."""
+    taxi = dict(TAXI, description=RETURN_LINES.replace("Leave: 20:00 from The Copper Pot, 19 Wharf Rd, Harbor Town", leave))
+    code, report = dinner(tmp_path, VAN, DINNER, taxi)
+    assert code == 0 and found(report, DINNER)["address"]["reads"] == leave.split(": ", 1)[1], report
 
 
 def test_a_cushion_after_the_venues_name_registers_no_address_for_an_elapsed_dinner(tmp_path):
