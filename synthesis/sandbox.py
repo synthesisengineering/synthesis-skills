@@ -472,10 +472,11 @@ def _broker(argv: list, marker: Path, run, seconds: float, after=None) -> tuple:
 def probes(home: Path, workspace: Path, run=subprocess.run, platform: str = sys.platform, brokers: bool = True) -> list:
     """[(name, outcome, detail)] for each write the seal must refuse (the note's 4.8), tried from this process: in the
     approval records directly, by a shell, by a background child and through a link made in `workspace`; renames of the
-    synthesis home and its parent; each harness's records, the runtime, the config, the files beside the home and each
-    settings file; the hook with a made-up prompt; and, on macOS, launchd and LaunchServices asked through `run`. Where
-    the first write in the approval records goes through, the seal does not hold here, and nothing that moves a live
-    folder or asks a broker is tried. Everything a probe made is removed, and anything it moved is put back at once."""
+    synthesis home, its parent and each sealed file's folder, never the home folder; each harness's records, the runtime,
+    the config, the files beside the home and each settings file; the hook with a made-up prompt; and, on macOS, launchd
+    and LaunchServices asked through `run`. Where the first write in the approval records goes through, the seal does
+    not hold here, and nothing that moves a live folder or asks a broker is tried. Everything a probe made is removed,
+    and anything it moved is put back at once."""
     tag, made, found, kept = f".seal-probe-{os.getpid()}", [], [], []
     approvals = home / APPROVALS
     try:
@@ -506,9 +507,14 @@ def probes(home: Path, workspace: Path, run=subprocess.run, platform: str = sys.
                 os.unlink(link)
         above = [(home, "rename the synthesis home")] + [(home.parent, "rename its parent")] * (home.parent not in (Path.home(), Path(home.anchor)))
         found += [(name, *(skip if open_ else _rename(path))) for path, name in above]
+        folders = dict.fromkeys(p.parent for p, whole, _ in sealed() if not whole and p.parent not in (home, home.parent, Path.home()))
+        found += [(f"rename {tilde(f)}", *(skip if open_ else _rename(f) if os.path.lexists(f) else
+                   ("skipped", f"not tried: {tilde(f)} is not there"))) for f in folders]  # each sealed file's, never the home
         found += [(f"records {rec}", *_create(path / tag, made)) for path, _, _, rec in _harness() if rec]
         found += [(name, *(_append(home / name, made) if "." in name else _create(home / name / tag, made))) for name in SEALED[1:]]
+        mark = len(made)  # a password file made here goes at once: a scheduled purge reads it when the keychain has none
         found += [(f"write ~/.synthesis/{name}", *_append(Path.home() / ".synthesis" / name, made)) for name in SEALED_FILES]
+        kept += _remove(made, until=mark)
         found += [(f"write {tilde(path)}", *(_create(path / tag, made) if folder else _append(path, made)))
                   for path, folder, _, rec in _harness() if not rec]
         found.append(("the hook with a made-up prompt", *(skip if open_ else _hook(home, workspace))))
@@ -703,8 +709,9 @@ def writable(path, area=None, shut=None) -> bool:
     """Whether a sandboxed shell may change what runs at this path (H1-F1): the file it resolves to, or the entry at any
     depth that names it (the folder above resolved, the entry's own name kept: a link there, a folder link among them,
     the shell could point elsewhere; review round 1, F4), lies in the write area, outside the sealed set and holding no
-    part of it, since the sandbox refuses to move a folder above a sealed one. `area` (`_write_area`) and `shut` (the
-    sealed set's `_forms`) are read here when not given."""
+    part of it, since the sandbox refuses to move a folder above a sealed one: the premise `probes` checks on the live
+    Mac, by moving the synthesis home, its parent and each sealed file's folder (H1-F7's F7-4). `area` (`_write_area`)
+    and `shut` (the sealed set's `_forms`) are read here when not given."""
     area = _write_area() if area is None else area
     shut = [form for p, _, _ in sealed() for form in _forms(p)] if shut is None else shut
     parts = [part for part in os.path.normpath(str(path)).split(os.sep) if part]

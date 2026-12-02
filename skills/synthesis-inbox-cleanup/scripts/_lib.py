@@ -15,7 +15,7 @@ Credentials:
   or the fallback file imap.secret beside config.yaml
   Never printed or logged.
 """
-import imaplib, email, subprocess, sys, os, socket, ssl
+import imaplib, email, errno, subprocess, sys, os, socket, ssl, stat
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from pathlib import Path
@@ -84,12 +84,18 @@ def get_password():
         return p.stdout.strip()
     f = SECRET_PATH
     if os.path.exists(f):
-        # Fail closed if the at-rest credential is readable by group/other.
-        mode = os.stat(f).st_mode
-        if mode & 0o077:
-            sys.exit(f"ERROR: {f} is accessible to group/other "
-                     f"(mode {oct(mode & 0o777)}). Run: chmod 600 {f}")
-        with open(f, encoding="utf-8") as fh:
+        try:  # opened without waiting, so a named pipe there is refused below rather than waited on for ever
+            fh = open(os.open(f, os.O_RDONLY | os.O_NONBLOCK), encoding="utf-8")
+        except OSError as exc:
+            sys.exit(f"ERROR: {f} cannot be read: {exc.strerror or exc}")
+        with fh:
+            mode = os.fstat(fh.fileno()).st_mode
+            if not stat.S_ISREG(mode):
+                sys.exit(f"ERROR: {f} is not a regular file, so no password is read from it")
+            # Fail closed if the at-rest credential is readable by group/other.
+            if mode & 0o077:
+                sys.exit(f"ERROR: {f} is accessible to group/other "
+                         f"(mode {oct(mode & 0o777)}). Run: chmod 600 {f}")
             return fh.read().strip()
     sys.exit(f"ERROR: no IMAP password (Keychain '{KEYCHAIN_SERVICE}' "
              f"or {f})")
@@ -241,12 +247,14 @@ class _Bounded(imaplib.IMAP4_SSL):
 
 
 def _answered(call, *args, **kwargs):
-    """What `call` returns; where the server leaves it unanswered for IMAP_TIMEOUT, the one line the run ends with."""
+    """What `call` returns; where the server leaves it unanswered, for IMAP_TIMEOUT or until the system gives up a
+    connect (macOS does at 75 s), the one line the run ends with."""
     try:
         return call(*args, **kwargs)
-    except socket.timeout:  # TimeoutError from Python 3.10 on
-        sys.exit(f"ERROR: no answer from {HOST} in {IMAP_TIMEOUT:g} s, so the connection is taken as dead and this run "
-                 "stops here; the next run starts afresh")
+    except (socket.timeout, TimeoutError) as exc:  # one class from Python 3.10; 3.9 raises the system's give-up as the second
+        waited = "before the system gave up on it" if exc.errno == errno.ETIMEDOUT else f"in {IMAP_TIMEOUT:g} s"
+        sys.exit(f"ERROR: no answer from {HOST} {waited}, so the connection is taken as dead and this run stops here; "
+                 "the next run starts afresh")
 
 
 def connect(readonly=True):
