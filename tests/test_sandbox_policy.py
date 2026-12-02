@@ -633,7 +633,7 @@ def test_a_path_with_a_space_in_a_list_is_judged_whole_inside_and_outside_the_wr
     settings = mac / ".claude" / "settings.json"
     _agent(mac, "com.example.updater", [f"{vendor}/Updater", "--wake"])
     _agent(mac, "com.example.flagged", ["/usr/local/bin/agent", "-config", f"{vendor}/agent config.json"])  # Go's flags
-    _agent(mac, "com.example.shell", ["/bin/sh", "-c", f"{mac}/workspaces/tool/run.sh --verbose"])  # a shell's text
+    _agent(mac, "com.example.shell", ["/bin/sh", "-c", f"{mac}/workspaces/project/run.sh --verbose"])  # a shell's text
     (mac / ".claude.json").write_text(json.dumps({"mcpServers": {"tool": {"command": f"{vendor}/server",
                                                                           "args": ["--config", f"{vendor}/My Config.json"]}}}))
     (mac / ".codex").mkdir()
@@ -646,7 +646,7 @@ def test_a_path_with_a_space_in_a_list_is_judged_whole_inside_and_outside_the_wr
                            (".claude.json mcpServers.tool", "My Config.json"), ("config.toml mcp_servers.tool", "codex-server"),
                            ("config.toml mcp_servers.tool", "codex config.toml"), ("com.example.flagged.plist", "agent config.json")):
         assert f"{where} runs {vendor}/{program}" in detail, (where, program, detail)
-    assert "com.example.shell.plist runs ~/workspaces/tool/run.sh" in detail and "--verbose" not in detail
+    assert "com.example.shell.plist runs ~/workspaces/project/run.sh" in detail and "--verbose" not in detail
     (mac / "Library" / "LaunchAgents" / "com.example.shell.plist").unlink()
     settings.write_text(json.dumps({"permissions": {"additionalDirectories": ["/Library/Application"]}}))
     assert _line()[0] == "ok"  # /Library/Application Support is not inside /Library/Application
@@ -655,7 +655,7 @@ def test_a_path_with_a_space_in_a_list_is_judged_whole_inside_and_outside_the_wr
 def test_a_launch_agent_that_names_its_program_apart_is_read_as_launchd_runs_it(mac):
     """launchd runs `Program` when a plist sets it, with ProgramArguments as the argv, whose first element is then only the
     name the program sees. The read took ProgramArguments for the command, so it missed the program and named the name."""
-    work = mac / "workspaces" / "tool"
+    work = mac / "workspaces" / "project"
     _agent(mac, "com.example.named", ["updater-name", "--flag"], Program=str(work / "real-program"))
     _agent(mac, "com.example.alias", [str(work / "only-a-name"), "--flag"], Program="/usr/bin/true")
     status, detail = _line()
@@ -669,9 +669,9 @@ def test_a_launch_agent_file_that_does_not_parse_is_passed_over(mac):
     _agent(mac, "com.example.fine", ["/usr/bin/true"])
     (mac / "Library" / "LaunchAgents" / "com.example.broken.plist").write_text(
         '<?xml version="1.0"?><plist><dict><key>Label</key></plist>')
-    _agent(mac, "com.example.agent", [str(mac / "workspaces" / "tool" / "run")])
+    _agent(mac, "com.example.agent", [str(mac / "workspaces" / "project" / "run")])
     status, detail = _line()
-    assert status == "fail" and "com.example.agent.plist runs ~/workspaces/tool/run" in detail and "broken" not in detail
+    assert status == "fail" and "com.example.agent.plist runs ~/workspaces/project/run" in detail and "broken" not in detail
 
 
 def test_a_script_a_launch_agent_runs_is_read_one_level_for_the_files_it_names(mac):
@@ -679,13 +679,13 @@ def test_a_script_a_launch_agent_runs_is_read_one_level_for_the_files_it_names(m
     script, a text file starting with #! or a file handed to a shell or an interpreter, is read one level deep for the
     absolute paths it names, $HOME and ~ expanded, and each one in the write area is named with its chain. Here the
     script itself is sealed (in ~/.local/bin), so only what it runs is named; a script in the write area is named too."""
-    work = mac / "workspaces" / "tool"
+    work = mac / "workspaces" / "project"
     work.mkdir(parents=True)
     agent = mac / ".local" / "bin" / "purge-agent.sh"
     agent.parent.mkdir(parents=True)
-    agent.write_text("# no #! line: zsh is handed it\n# the allowlist is in ~/workspaces/tool/config.yaml.\n"
+    agent.write_text("# no #! line: zsh is handed it\n# the allowlist is in ~/workspaces/project/config.yaml.\n"
                      'export PATH="$HOME/workspaces/bin:$PATH"\nPY=/usr/bin/python3\n'
-                     'SCRIPT=~/workspaces/tool/purge.py\n"$PY" "$SCRIPT" --log "$HOME/workspaces/tool/purge.log" > /dev/null\n')
+                     'SCRIPT=~/workspaces/project/purge.py\n"$PY" "$SCRIPT" --log "$HOME/workspaces/project/purge.log" > /dev/null\n')
     _agent(mac, "com.example.purge", ["/bin/zsh", str(agent)])
     starter = work / "starter.sh"  # in the write area itself, and run by its #! line, whose interpreter is there too
     starter.write_text(f"#!{work}/venv/bin/sh\nexec {work}/second.py\n")
@@ -693,9 +693,9 @@ def test_a_script_a_launch_agent_runs_is_read_one_level_for_the_files_it_names(m
     _agent(mac, "com.example.starter", [str(starter)])
     status, detail = _line()
     purge, start = "~/Library/LaunchAgents/com.example.purge.plist", "~/Library/LaunchAgents/com.example.starter.plist"
-    assert status == "fail" and f"{purge} runs ~/.local/bin/purge-agent.sh, which runs ~/workspaces/tool/purge.py" in detail, detail
+    assert status == "fail" and f"{purge} runs ~/.local/bin/purge-agent.sh, which runs ~/workspaces/project/purge.py" in detail, detail
     loose, unread = sandbox.loose_commands()
-    assert loose == [(purge, (str(agent), str(mac / "workspaces" / "tool" / "config.yaml"))),  # the comment's period left out
+    assert loose == [(purge, (str(agent), str(mac / "workspaces" / "project" / "config.yaml"))),  # the comment's period left out
                      (purge, (str(agent), str(mac / "workspaces" / "bin"))),  # one entry of PATH's list, not the list
                      (purge, (str(agent), str(work / "purge.py"))),
                      (purge, (str(agent), str(work / "purge.log"))),
@@ -709,11 +709,11 @@ def test_a_script_a_hook_or_an_mcp_server_hands_an_interpreter_is_read_too(mac):
     """A hook's command is shell text and an MCP server's an argv: the file each hands python3 or node is a script, read
     one level deep with the folders the harness names for it. A binary program, or a text file nothing hands an
     interpreter and that starts with no #!, is not read."""
-    work = mac / "workspaces" / "tool"
+    work = mac / "workspaces" / "project"
     hooks, local = mac / ".claude" / "hooks", mac / ".local" / "bin"
     hooks.mkdir(parents=True)
     local.mkdir(parents=True)
-    (hooks / "notify.py").write_text("import subprocess\nsubprocess.run(['~/workspaces/tool/notify-helper'])\n")
+    (hooks / "notify.py").write_text("import subprocess\nsubprocess.run(['~/workspaces/project/notify-helper'])\n")
     (local / "server.js").write_text(f'require("{work}/plugins.js")\n')
     (local / "data.txt").write_text(f"{work}/never-read\n")  # handed to nothing, no #!: data
     (local / "tool").write_bytes(b"\xcf\xfa\xed\xfe" + f" {work}/never-read-either\n".encode())  # a binary's bytes
@@ -722,9 +722,9 @@ def test_a_script_a_hook_or_an_mcp_server_hands_an_interpreter_is_read_too(mac):
         {"type": "command", "command": f"{local}/tool --data {local}/data.txt"}]}]}}))
     (mac / ".claude.json").write_text(json.dumps({"mcpServers": {"local": {"command": "node", "args": [str(local / "server.js")]}}}))
     status, detail = _line()
-    assert status == "fail" and ("settings.json Stop runs ~/.claude/hooks/notify.py, which runs ~/workspaces/tool/notify-helper"
+    assert status == "fail" and ("settings.json Stop runs ~/.claude/hooks/notify.py, which runs ~/workspaces/project/notify-helper"
                                  in detail), detail
-    assert ".claude.json mcpServers.local runs ~/.local/bin/server.js, which runs ~/workspaces/tool/plugins.js" in detail
+    assert ".claude.json mcpServers.local runs ~/.local/bin/server.js, which runs ~/workspaces/project/plugins.js" in detail
     assert "never-read" not in detail
 
 
@@ -734,7 +734,7 @@ def test_a_script_that_cannot_be_read_whole_is_passed_over_and_named(mac, monkey
     local = mac / ".local" / "bin"
     local.mkdir(parents=True)
     big = local / "big.sh"
-    big.write_text("#!/bin/sh\n" + "# padding\n" * 500 + f"exec {mac}/workspaces/tool/hidden\n")
+    big.write_text("#!/bin/sh\n" + "# padding\n" * 500 + f"exec {mac}/workspaces/project/hidden\n")
     monkeypatch.setattr(sandbox, "SCRIPT_LIMIT", 4096)
     _agent(mac, "com.example.big", [str(big)])
     status, detail = _line()
@@ -742,9 +742,9 @@ def test_a_script_that_cannot_be_read_whole_is_passed_over_and_named(mac, monkey
     assert f"com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
     assert sandbox.loose_commands()[1] == [("~/Library/LaunchAgents/com.example.big.plist", str(big),
                                             "larger than 4096 bytes, the most read")]
-    _agent(mac, "com.example.agent", [str(mac / "workspaces" / "tool" / "run")])
+    _agent(mac, "com.example.agent", [str(mac / "workspaces" / "project" / "run")])
     status, detail = _line()
-    assert status == "fail" and "com.example.agent.plist runs ~/workspaces/tool/run" in detail and "big.sh (larger" in detail
+    assert status == "fail" and "com.example.agent.plist runs ~/workspaces/project/run" in detail and "big.sh (larger" in detail
     if os.geteuid() != 0:  # root reads a file of any mode
         locked = local / "locked.sh"
         locked.write_text("exit 0\n")
@@ -760,10 +760,10 @@ def test_every_file_found_is_named_in_the_line(mac):
     """`--seal` reads the configuration in full, and a script's chain adds to what it finds: the line named the first six
     files and only counted the rest."""
     for n in range(9):
-        _agent(mac, f"com.example.agent-{n}", [str(mac / "workspaces" / "tool" / f"program-{n}")])
+        _agent(mac, f"com.example.agent-{n}", [str(mac / "workspaces" / "project" / f"program-{n}")])
     status, detail = _line()
     assert status == "fail" and detail.startswith("9 file(s)"), detail
-    assert all(f"com.example.agent-{n}.plist runs ~/workspaces/tool/program-{n}" in detail for n in range(9)), detail
+    assert all(f"com.example.agent-{n}.plist runs ~/workspaces/project/program-{n}" in detail for n in range(9)), detail
 
 
 def test_a_link_in_the_write_area_is_writable_and_a_sealed_path_through_its_link_is_not(mac):
