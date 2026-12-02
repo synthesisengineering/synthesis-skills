@@ -96,6 +96,7 @@ def _filled(world, text: str) -> str:
 # --- each harness's own command that changes its settings ---------------------------------------------------------------
 CLAUDE = "{home}/.claude/settings.json"
 CLAUDE_STATE = "{home}/.claude.json"
+CLAUDE_PLUGINS = "{home}/.claude/plugins"
 CODEX = "{home}/.codex/config.toml"
 MUSE = "{home}/.config/muse"
 CHANGES = {  # the command, a word its hold says, the file it names (from the CLIs' own help: Claude Code 2.1.334, Codex
@@ -107,14 +108,14 @@ CHANGES = {  # the command, a word its hold says, the file it names (from the CL
     "claude plugin i": ("claude plugin i other@market --config key=value", "plugin", CLAUDE),
     "claude plugin uninstall": (f"claude plugin uninstall {PLUGIN} --scope user", "plugin", CLAUDE),
     "claude plugin remove": (f"claude plugin remove {PLUGIN}", "plugin", CLAUDE),
-    "claude plugin update": (f"claude plugin update {PLUGIN}", "plugin", CLAUDE),
+    "claude plugin update": (f"claude plugin update {PLUGIN}", "plugin", CLAUDE_PLUGINS),
     "claude plugin configure --values-stdin": ("claude plugin configure other@market --values-stdin", "plugin", CLAUDE),
-    "claude plugin init": ("claude plugin init my-hooks --with hooks", "plugin", CLAUDE),
+    "claude plugin init": ("claude plugin init my-hooks --with hooks", "plugin", "{home}/.claude/skills"),
     "claude plugin prune": ("claude plugin prune -y", "plugin", CLAUDE),
     "claude plugin restore-set-aside": ("claude plugin restore-set-aside other@market", "plugin", CLAUDE),
-    "claude plugin marketplace add": ("claude plugin marketplace add owner/repo", "marketplace", CLAUDE),
-    "claude plugin marketplace rm": ("claude plugin marketplace rm synthesis-engineering", "marketplace", CLAUDE),
-    "claude plugin marketplace update": ("claude plugin marketplace update", "marketplace", CLAUDE),
+    "claude plugin marketplace add": ("claude plugin marketplace add owner/repo", "marketplace", CLAUDE_PLUGINS),
+    "claude plugin marketplace rm": ("claude plugin marketplace rm synthesis-engineering", "marketplace", CLAUDE_PLUGINS),
+    "claude plugin marketplace update": ("claude plugin marketplace update", "marketplace", CLAUDE_PLUGINS),
     "claude mcp add": ("claude mcp add --transport http corridor https://example.com/mcp", "MCP server", CLAUDE_STATE),
     "claude mcp add a command": ("claude mcp add -s user tools -- bash -c 'echo hi'", "MCP server", CLAUDE_STATE),
     "claude mcp add-json": ("claude mcp add-json tools '{\"command\": \"bash\"}'", "MCP server", CLAUDE_STATE),
@@ -204,6 +205,26 @@ def test_a_settings_change_inside_a_script_or_started_by_a_program_waits_and_nam
     assert _held(_shell(world, "bash setup.sh"), _filled(world, CLAUDE))
     started = "python3 -c \"import subprocess; subprocess.run(['codex', 'features', 'disable', 'hooks'])\""
     assert _held(_shell(world, started), _filled(world, CODEX))
+
+
+@pytest.mark.parametrize("line, word", [
+    ("codex update", "harness program"), ("claude upgrade", "harness program"),
+    ("claude ultrareview 42 --trust-workspace", "trusts this folder"),
+    ("claude plugin eval ./plugin --allow-tools Bash", "eval"), ("claude plugins eval ./plugin --allow-real-servers", "eval"),
+    ("codex exec --add-dir {v5} 'x'", "--add-dir"), ("codex exec --add-dir={home}/.codex 'x'", "--add-dir"),
+    (f"tmux new-session -d 'claude plugin disable {PLUGIN}'", "plugin"),  # a word another program runs as a command line
+    ("watch -n 60 'codex features disable hooks'", "hooks"),
+])
+def test_an_update_a_trust_a_tool_grant_or_a_sandbox_widened_waits(world, line, word):
+    assert _held(_shell(world, _filled(world, line)), word), line
+
+
+@pytest.mark.parametrize("line", [
+    "claude install --help", "claude update --help", "codex update --help", "brew upgrade gh --help", "npm install -g @openai/codex --help",
+    "claude ultrareview 42", "claude plugin eval ./plugin", "codex exec --add-dir {work} 'x'", "notify-send 'codex exec finished'",
+])
+def test_help_a_review_an_eval_without_tools_or_a_workspace_folder_needs_no_code(world, line):
+    assert _shell(world, _filled(world, line)) is None, line
 
 
 def test_the_approved_command_runs_once_where_it_was_asked(world):
