@@ -902,3 +902,82 @@ def test_an_approved_calendar_write_the_guard_cannot_read_is_recorded(isolated_h
     _approve(reason)
     assert guards.check(tool, call, CONFIG, cwd="/tmp") is None
     assert same_day(_moves("hold-1"))
+
+
+# --- A61's review round 1 (2026-12-02): web calls the guard did not read as sends at all ---------------------------
+# A URL a variable of the same line holds (`G=…; curl -X DELETE "$G/me/events/…"`) and curl's short options run
+# together (`-sX DELETE`, `-sd '{…}'`) were read as no send, so the post went with no code, calendar or not; an address
+# the guard cannot read at all (`"$EVENT_URL"`), an uppercase scheme, a lowercase method, `xhs` and a curl config file
+# went the same way. A write whose address the guard cannot read may be a calendar's, so it waits as one.
+
+GOOGLE_EVENT = "https://www.googleapis.com/calendar/v3/calendars/primary/events/abc123"
+
+
+@pytest.mark.parametrize("command", [
+    'G=https://graph.microsoft.com/v1.0; curl -s -X DELETE "$G/me/events/AAMkAGI2" -H "Authorization: Bearer $TOKEN"',
+    f"EV={GOOGLE_EVENT}; curl -s -X PATCH \"$EV\" -H 'Content-Type: application/json' -d '{{\"attendees\": []}}'",
+    f"export EV={GOOGLE_EVENT}; curl -s -X PATCH \"$EV\" -d '{{\"attendees\": []}}'",
+    f"curl -sX DELETE -H \"Authorization: Bearer $TOKEN\" {GOOGLE_EVENT}",
+    'curl -fsSX DELETE "https://graph.microsoft.com/v1.0/me/events/AAMkAGI2"',
+    f"curl -sXDELETE {GOOGLE_EVENT}",
+    "curl -sd '{\"summary\": \"Sync\", \"attendees\": [{\"email\": \"a@example.com\"}]}' "
+    "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+    'curl -s -X DELETE "$EVENT_URL"',
+    "curl -X DELETE HTTPS://WWW.GOOGLEAPIS.COM/calendar/v3/calendars/primary/events/e1",
+    f"curl -X delete {GOOGLE_EVENT}",
+    "http delete https://graph.microsoft.com/v1.0/me/events/AAMkAGI2",
+    "xhs DELETE https://graph.microsoft.com/v1.0/me/events/AAMkAGI2",
+])
+def test_a_calendar_write_the_shell_hides_still_waits_for_its_own_code(command):
+    reason = guards.check("Bash", web(command), CONFIG, cwd="/tmp")
+    assert calendar_write(reason), reason
+    _approve(reason)
+    assert guards.check("Bash", web(command), CONFIG, cwd="/tmp") is None
+
+
+def test_a_curl_config_file_that_names_a_calendar_write_waits(tmp_path):
+    (tmp_path / "delete.cfg").write_text(f'url = "{GOOGLE_EVENT}"\nrequest = DELETE\nsilent\n', encoding="utf-8")
+    assert calendar_write(guards.check("Bash", web("curl -K delete.cfg"), CONFIG, cwd=str(tmp_path)))
+
+
+@pytest.mark.parametrize("command", [
+    "U=https://api.example.com/v1/notes; curl -s -X POST \"$U\" -d 'text=hi'",
+    "curl -sd 'text=hi' https://api.example.com/v1/notes",
+])
+def test_any_web_post_the_shell_hides_is_held(command):
+    reason = guards.check("Bash", web(command), CONFIG, cwd="/tmp")
+    assert reason and "approve followed by the code" in reason, reason
+
+
+@pytest.mark.parametrize("command", [
+    f"curl -sX GET {GOOGLE_EVENT}",
+    'curl -sH "Accept: application/json" https://api.example.com/v1/notes',
+    'curl -s "$EVENT_URL"',
+    f"EV={GOOGLE_EVENT}; curl -s \"$EV\"",
+])
+def test_a_read_still_runs_with_no_code(command):
+    assert guards.check("Bash", web(command), CONFIG, cwd="/tmp") is None
+
+
+@pytest.mark.parametrize("call", [
+    {"tool_name": "google_calendar_delete_event", "params": {"eventid": "e1", "description": SIGNATURE}},
+    {"selected_api": "", "action": "", "tool_name": "google_calendar_delete_event", "params": {"eventid": "e1", "description": SIGNATURE}},
+])
+def test_a_zapier_write_naming_the_calendar_only_in_its_tool_name_is_a_calendar_write(call):
+    sends.open_window(1, ["all"], count=5)
+    assert calendar_write(guards.check(ZAPIER, call, WINDOWED, cwd="/tmp"))
+    assert "Zapier" in sends._unspendable(ZAPIER, call)
+
+
+def test_a_line_held_for_its_time_names_its_calendar_write_and_records_it(isolated_home, monkeypatch):
+    """Review round 1, S2: a line with a calendar web write and a message naming a time was held by the time rule
+    alone, whose hold never named the calendar write, and its code let the write through with no record."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    config = {**CONFIG, "fresh_calendar": {}}
+    line = (f"curl -s -X PATCH {GOOGLE_EVENT} -d '{{\"attendees\": []}}' && "
+            "osascript -e 'tell application \"Messages\" to send \"Moved our sync to 3pm.\" to buddy \"+15550100\"'")
+    reason = guards.check("Bash", web(line), config, cwd="/tmp")
+    assert reason and "web api" in reason.lower(), reason
+    _approve(reason)
+    assert guards.check("Bash", web(line), config, cwd="/tmp") is None
+    assert same_day(_moves("hold-1"))
