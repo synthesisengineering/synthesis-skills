@@ -3816,8 +3816,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # calendar write that names a guest, recorded once it is let through. _connector 2 (its docstring 1, the call 1);
 # _check_mcp 2 (an approved command whose calendar call it cannot read); _invited_today 1 (the ledger and the record
 # asked only of a move that may land today).
-CORE_BUDGET = 29847
-PLUGIN_BUDGET = 62625
+# A59's review round 1 (a null guest field read as a guest list, the record begun late and its start set by any line, a
+# hold made with guests, one kept under one day's id of a series given guests) and the principal's ruling of 2026-12-02
+# (a change that removes guests from a meeting waits for his code), each 118 more: guards.py 116, sends.py 2. guards.py:
+# _fields 7 in place of _keys 6, 1, and GUEST_LIST 1 with its 2 blank lines, 3 (a guest field is a guest list only when
+# it holds a list, finding 1); _gives_guests 11 (the record begun at the first calendar write, finding 3; a create's
+# windows, finding 4); _guests_given 7 (start lines and unnamed writes alone set the start, and a record with none raises,
+# finding 5; a create's window lines) and _note_guests 1 (a start line first where the record holds nothing); _own_hold 7
+# (each hold's windows, and the series of a hold kept under one day's id, finding 6); new with their 2 blank lines,
+# _made_with_guests 8, _makes 6, _window 9, _zones 14 (from _invited_today, 7 fewer) and _instant 13, and END_KEYS 1 with
+# _starts 1 (the ends); for the ruling, REMOVES 1, _taken 13 and _removes 17, new with their 2 blank lines, _sends 2 and
+# _judged_send 8 (a code of its own, which no window or batch covers, and its words). sends.py: _unspendable 2 (a batch
+# refuses a write that takes people off a meeting).
+CORE_BUDGET = 29965
+PLUGIN_BUDGET = 62743
 
 
 def _lines(files):
