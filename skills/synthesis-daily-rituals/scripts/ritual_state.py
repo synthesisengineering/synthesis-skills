@@ -29,6 +29,11 @@ refused (A60, 2026-12-02: an elapsed day could pass only by writing past events 
 It also reads the day's plan in each declared plan folder: an open item that offers options with no
 recommendation, or with no word on what it costs where it would commit the principal's time, and the
 ritual is not recorded (the invitation to that evening had been put as a bare accept or decline).
+A workspace that turns the conflict check on (`"conflict_check": {"store": "<its readiness folder>"}`) has every
+ritual but the weekly review read the calendar conflicts the Chief of Staff's `conflicts.py` keeps: none is recorded
+while the last scan predates the inventory's latest read, or an unsettled conflict is missing from the day's plan,
+lacks its recommended disposition, is past its start with its day read only before it, or was missed with a side left
+without its disposition (A62, 2026-12-02: an overlap a Monday plan named in prose was missed on Wednesday).
 For a workspace that turns prompt reconciliation on (`"prompt_reconcile": {"records": ["<folder>"]}`,
 with `"from": "YYYY-MM-DD"` for the first day it applies) a day-end record runs
 `synthesis sessions prompts` itself over that day and those folders: a clean outcome is refused while
@@ -76,6 +81,7 @@ except ImportError as exc:  # no runtime beside this copy; one that fails otherw
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decay_sweep  # noqa: E402
 
+COS = Path(__file__).resolve().parents[2] / "synthesis-chief-of-staff" / "scripts" / "conflicts.py"  # the conflict ledger
 MAX_RECORD_BYTES = 2048  # structured data only; the narrative belongs in the session log
 # `midday` is a mid-day sync, every run its own record (a later run's artifact is `midday-N`; its record is `midday`).
 # A sync sounds the critical alert, runs the travel check and puts what it finds in the day's plan (mid-day-and-modes.md),
@@ -491,20 +497,27 @@ def open_choices(text: str, located: bool = False):
             yield (line, title, item, options) if located else (title, item, options)
 
 
-def choices(workspace: str, day: str, direction: str = "day-start", pointer: str | None = None) -> str:
-    """The line `record` prints about the choices the day's plan puts to the principal, or a refusal: an open item
-    that offers options with no recommendation, or, when it would commit their time (an accept or decline, or a
-    `Commits:` line), with no word on what it costs (2026-10-30: a bare accept-or-decline got a yes to an evening
-    three hours of travel away). The plan is the day's dated plan, the worker plan of this run, and the pointer when it
-    is a plan of that day by its name, never a session log (2026-11-25: a worker plan was not read, and 0 was said)."""
+def _plans(workspace: str, day: str, direction: str, pointer) -> tuple:
+    """(the day's plans, whether a folder or a pointer was there to read): the day's dated plan, the worker plan of this
+    run, and the pointer when it is a plan of that day by its name, never a session log (2026-11-25: a worker plan was
+    not read, and 0 was said)."""
     roots = decay_sweep.declared(rituals.config(), workspace) or []
     given = Path(pointer).expanduser() if pointer else None
     plans = {os.path.realpath(p): p for p in [*decay_sweep.day_plans(roots, day, direction),
                                               *([given] if given and decay_sweep.named_plan(given, day) and given.is_file() else [])]}
+    return list(plans.values()), bool(roots or given)
+
+
+def choices(workspace: str, day: str, direction: str = "day-start", pointer: str | None = None) -> str:
+    """The line `record` prints about the choices the day's plan puts to the principal, or a refusal: an open item
+    that offers options with no recommendation, or, when it would commit their time (an accept or decline, or a
+    `Commits:` line), with no word on what it costs (2026-10-30: a bare accept-or-decline got a yes to an evening
+    three hours of travel away)."""
+    plans, looked = _plans(workspace, day, direction, pointer)
     if not plans:
-        return f"\nchoices: no plan of {day} in the declared folders or the pointer, so none was read" if roots or given else ""
+        return f"\nchoices: no plan of {day} in the declared folders or the pointer, so none was read" if looked else ""
     open_items, bare = 0, []
-    for plan in plans.values():
+    for plan in plans:
         text = plan.read_text(encoding="utf-8", errors="replace")
         for title, item, options in open_choices(text):
             said = {"recommendation" if m[1].lower().startswith("recommend") else "consequences" if m[1].lower().startswith("consequence") else m[1].lower(): m[2]
@@ -521,6 +534,60 @@ def choices(workspace: str, day: str, direction: str = "day-start", pointer: str
                "they are home, the sleep it leaves, what it collides with that day and the next morning) and "
                "`**Recommendation:**` (which you would take and why; say decline plainly when the costs outweigh the event).")
     return f"\nchoices: {open_items} open in today's plan, each with a recommendation"
+
+
+def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=None) -> str:
+    """The line `record` prints about calendar conflicts, or a refusal, for a workspace that turns the check on
+    (`"conflict_check": {"store": "<its readiness folder>"}`): the ledger's last scan covers the inventory's latest read,
+    made on the record's day; each unsettled conflict is named in the day's plan, has a recommended disposition, is read
+    again once its start has passed, and, missed, has each side's disposition under way; a clean outcome is refused past a
+    decision deadline nobody met, or over a calendar not read (A62, 2026-12-02: an overlap a Monday plan named in prose
+    was missed on Wednesday, and that day's brief showed nothing open). Only a missing key or `false` turns it off, and a
+    weekly review, which writes no day's plan, is not held to it."""
+    wanted = rituals.settings(rituals.config(), workspace).get("conflict_check", False)
+    if wanted is False or direction == "weekly-review":
+        return ""
+    store = wanted.get("store") if isinstance(wanted, dict) else None
+    if not (isinstance(store, str) and store.strip() and os.path.isabs(os.path.expanduser(store))):
+        refuse(f"{workspace} sets conflict_check to {json.dumps(wanted)[:80]}, which names no readiness folder from a fixed place, so "
+               f"its conflicts can neither be checked nor count as off and this ritual is not recorded. In {rituals.state_dir() / 'config.json'}, "
+               f'under workspaces.{workspace}, write "conflict_check": {{"store": "<the folder occurrences.py reconciles into>"}}, from the '
+               "root (`/`) or the home folder (`~`); only false, or no key at all, turns it off")
+    again = f"conflicts.py scan --store {store} --read <that read> (synthesis-chief-of-staff)"
+    done = subprocess.run([sys.executable, "-s", str(COS), "show", "--store", os.path.expanduser(store), "--json", "--now",
+                           now().isoformat(timespec="minutes")], capture_output=True, text=True)
+    try:
+        found = json.loads(done.stdout)
+        unsettled, latest = found["conflicts"], found["inventory"]["read_at"]
+    except (ValueError, KeyError, TypeError):
+        refuse(f"the conflict records in {store} cannot be read ({(done.stderr.strip().splitlines() or ['no answer'])[-1]}), so this "
+               "ritual is not recorded")
+    if not found["fresh"] or not latest or latest[:10] < day:
+        refuse(f"the conflicts in {store} were last scanned {found['scanned'] or 'never'} and the inventory was last read {latest or 'never'}, "
+               f"so the conflicts are not known as of {day} and this ritual is not recorded: reconcile today's calendar read "
+               f"(occurrences.py), then run {again}")
+    plans, _ = _plans(workspace, day, direction, pointer)
+    carried, lacks = "\n".join(_shown(p.read_text(encoding="utf-8", errors="replace")) for p in plans), []
+    for c in unsettled:
+        lacks += [f"  {c['id']}: not carried in the day's plan; put it under `## Calendar conflicts: needs your attention`, by its id"
+                  ] if c["id"] not in carried else []
+        lacks += [f"  {c['id']}: no recommended disposition; conflicts.py propose"] if c["state"] == "open" and not c["proposal"] else []
+        lacks += [f"  {c['id']}: past its start, its day read only before it; read {c['overlap']['start'][:10]} again, reconcile it and "
+                  f"run {again}"] if c["stale"] else []
+        lacks += [f"  {c['id']}: missed, and {s['title']} has no disposition; propose its replacement (conflicts.py propose), or record "
+                  "it attended or let go in the principal's words (conflicts.py step)" for s in c["sides"]
+                  if c["state"] == "missed" and s["disposition"]["state"] == "owed"]
+    if lacks:
+        refuse(f"{len(unsettled)} unsettled conflict(s), and what carries them is not whole, so this ritual is not recorded:\n"
+               + "\n".join(lacks) + "\nA conflict stays in each brief until it is settled: on the calendar, read back, with the consent "
+               "of each person a move asks, or in the principal's own words (synthesis-chief-of-staff, references/forward-inventory.md)")
+    late = [c for c in unsettled if c["late"]]
+    if (late or found["gaps"]) and outcome in CLEAN:
+        refuse(f"outcome {outcome!r} would claim the conflicts are all in hand:\n" + "\n".join(
+            [f"  {c['id']}: past its decision deadline, {c['deadline'][:16]}, with no decision from the principal" for c in late]
+            + [f"  {g}" for g in found["gaps"]]) + "\nAsk the principal now, and record --outcome partial, which names them")
+    return (f"\nconflicts: {len(unsettled)} unsettled, each carried in today's plan" if unsettled else "\nconflicts: none unsettled") + (
+        f"; {len(late)} past its decision deadline with no decision from the principal" if late else "")
 
 
 def commitments(workspace: str, day: str, outcome: str, sweep=None) -> str:
@@ -590,6 +657,7 @@ def cmd_record(args) -> int:
     deadlines = critical_deadlines(args.workspace, args.outcome, sweep)
     trip, facts = travel(args.workspace, args.date, args.travel, args.outcome)  # the facts are kept in the record, partial or clean
     critical = (deadlines + trip + choices(args.workspace, args.date, args.direction, args.pointer)
+                + conflicts(args.workspace, args.date, args.direction, args.outcome, args.pointer)
                 + commitments(args.workspace, args.date, args.outcome, sweep)
                 + prompts(args.workspace, args.date, args.direction, args.outcome))
     record = {"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "date": args.date,
