@@ -488,3 +488,13 @@ def test_a_replacement_whose_time_passed_before_it_reached_the_calendar_is_past_
     desk.reconcile(calendar_read(NEXT_WEEKLY, window=("2026-12-18", "2026-12-24")), "2026-12-18T07:30")  # Thursday came and went
     conflict = only(desk.scan("2026-12-18T07:31"))
     assert conflict["state"] == "missed" and conflict["late"] is True and "has passed" in conflict["waits"]
+
+
+def test_the_brief_line_of_a_conflict_past_its_start_read_only_before_it_says_to_read_that_day_again(tmp_path):
+    """Should-fix S: a conflict past its start whose day was read only before it read in a brief as "open past its
+    decision deadline"; what to do (read the day again) was only in its wait, which no brief carries."""
+    desk = Desk(tmp_path)
+    desk.reconcile(week(window=(WED, THU)), f"{WED}T07:30")
+    desk.scan(f"{WED}T07:31")
+    conflict = desk.json("show", "--now", f"{WED}T11:00", codes=(2,))["conflicts"][0]
+    assert conflict["stale"] and f"read {WED} again" in conflict["summary"]
