@@ -3470,8 +3470,18 @@ ROOT = Path(__file__).resolve().parents[1]
 # (three options, and the call on two lines). synthesis-daily-rituals' meeting_briefs.py 39: the docstring 5 (--store);
 # subprocess 1; packs_of 2 (a room's pack passed over); evidence 25 with its 2 blank lines (brief.py status: a changed
 # brief refreshed, an early one named, a meeting moved to another day matched by its id); judge 2; report 3; main 1.
-CORE_BUDGET = 28249
-PLUGIN_BUDGET = 60756
+# BACKLOG A45 (the principal's ruling of 2026-12-01 20:15: in Muse every message naming a time waited for the code of its
+# own, since the calendar rule read no Muse record), each 70 more, all in guards.py. _muse_record 15, new: its signature 1,
+# its docstring 6, the glob import 1, the sessions folder (the hook's environment's, or from a shell the account's own
+# home's) 5, the search by the session's id 1 and the answer (the one such file whose path is its real one) 1.
+# _muse_reads 42, new: its signature, its start, its loop and its return 4; its docstring 8; mine 8 (a line read only where
+# it names the session) and the blank line before it 1; the calls to a tool that reads a calendar 11; the tool's ends that
+# name one of them 10. MUSE_SESSION and MUSE_CALL 2, and 6 blank lines, 2 before each new function and the comment after
+# them. _calendar_reads 3 more (its docstring 1, a Muse record handed to _muse_reads 2; its signature in its line);
+# _time_without_calendar 2 more (its docstring 1, the Muse session's id 1; the harness read once in the line with the
+# release, and the hold that says no read is seen kept for DeepSeek Harness and a sub-agent in its line).
+CORE_BUDGET = 28319
+PLUGIN_BUDGET = 60826
 
 
 def _lines(files):
