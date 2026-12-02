@@ -471,3 +471,20 @@ def test_with_a_replacement_proposed_for_each_side_a_step_names_the_side_it_is_f
                                                                                    "Pricing workshop": "proposed"}
     sent = desk.step(cid, "sent", f"{WED}T12:10", "Request to Morgan, Wed 12:10", "--side", WORKSHOP_KEY)
     assert side(sent, "Pricing workshop")["disposition"]["state"] == "sent"
+
+
+def test_a_replacement_whose_time_passed_before_it_reached_the_calendar_is_past_its_deadline(tmp_path):
+    """Should-fix E (probe E): a missed side's replacement proposed for a time now past, never approved and never on the
+    calendar, let a clean record stand every day after. It is past its deadline, as an open conflict nobody decided is."""
+    desk = Desk(tmp_path)
+    desk.reconcile(week(), f"{MON}T09:05")
+    cid = only(desk.scan(f"{MON}T09:06"))["id"]
+    sweep = desk.reconcile(week(window=(WED, THU)), f"{WED}T11:05", trigger="sweep")
+    desk.scan(f"{WED}T11:06")
+    desk.step(cid, "attended", f"{WED}T12:40", "Pat, Wed 12:40: 'I was in the workshop.'", "--side", WORKSHOP_KEY)
+    desk.propose(cid, WEEKLY_KEY, "move", f"{WED}T12:45", "--start", f"{THU}T10:00", "--end", f"{THU}T10:30", "--read", sweep,
+                 why="the replacement Casey is owed")
+    assert only(desk.show(f"{WED}T13:00"))["late"] is False
+    desk.reconcile(calendar_read(NEXT_WEEKLY, window=("2026-12-18", "2026-12-24")), "2026-12-18T07:30")  # Thursday came and went
+    conflict = only(desk.scan("2026-12-18T07:31"))
+    assert conflict["state"] == "missed" and conflict["late"] is True and "has passed" in conflict["waits"]

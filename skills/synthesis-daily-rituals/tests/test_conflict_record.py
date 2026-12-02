@@ -32,7 +32,7 @@ PREFS = {"timezone": "America/New_York", "principal_addresses": ["pat@example.co
          "working_hours": {"start": "09:00", "end": "17:00"}, "meeting_defaults": {"minimum_notice_hours": 24},
          "calendar_guardian": {"holds": {"title": "Hold"}, "personal_markers": ["#reserved"]}}
 WORK = {"id": "pat@example.com", "read": True, "timeZone": "America/New_York"}
-MON, TUE, WED, THU = "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"
+MON, TUE, WED, THU, FRI = "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"
 WEEKLY_KEY, WORKSHOP_KEY = "pat@example.com|pc-weekly_20261216", "pat@example.com|ws-1216"
 
 
@@ -241,6 +241,25 @@ def test_a_missed_overlap_keeps_a_clean_record_waiting_on_each_sides_disposition
                    "--evidence", "Pat, Wed 18:20: 'I was in the workshop the whole time.'")
     code, refusal = seat.record(WED, f"{WED}T18:21", direction="day-end")
     assert code == 0, refusal  # the replacement is under way and still carried: it is open until Casey confirms it
+
+
+def test_a_missed_sides_replacement_whose_time_passed_unapproved_keeps_a_clean_record_from_standing(seat):
+    """Review round 1, should-fix E (probe E): the weekly's replacement, proposed for Thursday 10:00 and never approved,
+    let Friday's day-start record clean. Its time passed with it not on the calendar: past its deadline."""
+    cid = seat.monday()
+    sweep = seat.reconcile(week(WED, THU), f"{WED}T11:05", trigger="sweep")
+    seat.scan(f"{WED}T11:06", sweep)
+    seat.conflicts("step", "--conflict", cid, "--step", "attended", "--side", WORKSHOP_KEY, "--now", f"{WED}T12:40",
+                   "--evidence", "Pat, Wed 12:40: 'I was in the workshop.'")
+    seat.conflicts("propose", "--conflict", cid, "--side", WEEKLY_KEY, "--action", "move", "--start", f"{THU}T10:00",
+                   "--end", f"{THU}T10:30", "--read", sweep, "--why", "the replacement Pat promised Casey", "--now", f"{WED}T12:45")
+    friday = seat.reconcile({"window": {"from": FRI, "through": "2026-12-24"}, "calendars": [WORK], "events": []}, f"{FRI}T07:30")
+    seat.scan(f"{FRI}T07:31", friday)
+    seat.plan(FRI, cid)
+    code, refusal = seat.record(FRI, f"{FRI}T07:40")
+    assert code != 0 and cid in refusal and "has passed" in refusal and "--outcome partial" in refusal
+    code, refusal = seat.record(FRI, f"{FRI}T07:40", "--outcome", "partial")
+    assert code == 0, refusal
 
 
 def test_the_wednesday_brief_carries_the_conflict_before_the_start_and_the_owed_replacement_after_it(seat):
