@@ -8,15 +8,17 @@ know that its words name a clock time and when this session last read a calendar
 calendar in the ten minutes before for 54 of them; of the 37 with words of offering beside the time, for 20.
 """
 
+import itertools
 import json
 import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
-from synthesis import guards, sends
+from synthesis import guards, paths, sends
 
 MAIL, SLACK, DRAFT, EVENT = ("mcp__workspace__send_gmail_message", "mcp__slack__slack_send_message",
                              "mcp__workspace__draft_gmail_message", "mcp__workspace__manage_event")
@@ -331,18 +333,6 @@ def test_many_reads_that_failed_cost_one_look_at_the_record(pace):
     begun = time.perf_counter()
     assert stale(ask())
     assert time.perf_counter() - begun < 0.6 * pace
-
-
-def test_in_a_harness_whose_record_the_guard_does_not_read_the_hold_says_so(tmp_path, monkeypatch):
-    """In Muse the read is never seen, so the hold asked for a read that could not clear it. (Codex's is read since R14's
-    follow-up: see its section below.)"""
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    log = tmp_path / "data" / "muse" / "sessions" / "2026" / "11" / "13" / "S-principal" / "session.jsonl"
-    log.parent.mkdir(parents=True)
-    log.write_text(json.dumps({"recorded_at": int(time.time() * 1e6), "payload_type": "runtime.session", "payload": {}}) + "\n",
-                   encoding="utf-8")
-    held = guards.check(MAIL, mail(), CONFIG, cwd="/tmp", session={"transcript_path": str(log), "session_id": "S-principal"})
-    assert stale(held) and "cannot see" in held and "as it is" in held and "make this identical call again:" not in held
 
 
 def test_a_text_sent_from_the_shell_that_names_a_time_is_held():
@@ -676,4 +666,215 @@ def test_many_codex_reads_that_failed_cost_one_look_at_the_record(tmp_path, pace
     session = codex_session(tmp_path, *[codex_read(minutes_ago=60 + n / 100, status="failed") for n in range(3000)])
     begun = time.perf_counter()
     assert stale(ask_codex(session))
+    assert time.perf_counter() - begun < 0.6 * pace
+
+
+# --- A45 (2026-12-01): a Muse session's own calendar read counts ------------------------------------------------------
+# In Muse every message naming a time waited for the code of its own: the rule read a Claude Code transcript and a Codex
+# rollout, and in Muse its hold said it could not see a read (the test that said so is replaced by this section; DeepSeek
+# Harness's hold, which still says so, is in test_guards_dsh.py). Muse hands its hooks the session's id and no transcript
+# (`transcript_path` is null), and keeps each session's record at <its sessions folder>/<year>/<month>/<day>/<the
+# id>/session.jsonl, every line an event naming the session as its stream and when it was recorded, in microseconds. A
+# tool call is the model's `assistant_tool_calls_committed` event (the call's id, the tool's name, its arguments as a JSON
+# text); the task Muse runs for it (`proposed`, its kind `tool.<name>`, then `scheduled` by the call's id, `started` and
+# its end); and the tool's effect, whose `tool_batch.effect.terminal` names the call and how it ended. On the principal's
+# Mac (Muse 1.4.25) a headless session read free/busy through the workspace server (`mcp__workspace_mcp__query_freebusy`,
+# asking for an hour) and its effect ended `completed`, its task `complete`; across that Mac's other Muse records a tool
+# that failed ended `failed` with Muse's reason, and a shell that exited in an error ended `completed` with its task's
+# terminal `failed`. Such a read now counts as the other harnesses' do: the session's own, found by its id in Muse's own
+# sessions folder, ended completed, within the minutes, and holding the times the message names. The fixtures take the
+# real record's shape; every value in them is invented.
+
+MUSE, MUSE_OTHER = "01a00000-0000-7000-8000-00000000a045", "01a00000-0000-7000-8000-00000000a046"
+FREEBUSY, MUSE_MAIL, MUSE_RUN = "mcp__workspace_mcp__query_freebusy", "mcp__workspace_mcp__send_gmail_message", "01a00000-0000-7000-8000-0000000000aa"
+MUSE_ENDS = {  # how a tool's effect and then its task end, as Muse records each
+    "completed": ({"kind": "completed", "task_completion": {"kind": "complete"}, "output_ref_count": 0}, {"kind": "completed"}),
+    "completed by its task's terminal": ({"kind": "completed", "task_completion": {"kind": "terminal", "terminal": {"kind": "completed"}},
+                                          "output_ref_count": 0}, {"kind": "completed"}),
+    "failed": ({"kind": "failed", "reason": "the tool returned an error"}, {"kind": "failed", "reason": "the tool returned an error"}),
+    "ended in an error": ({"kind": "completed", "task_completion": {"kind": "terminal", "terminal": {"kind": "failed", "reason": "the tool returned an error"}},
+                           "output_ref_count": 0}, {"kind": "failed", "reason": "the tool returned an error"}),
+    "timed out": ({"kind": "timed_out"}, {"kind": "timed_out"}),
+    "cancelled": ({"kind": "cancelled", "reason": "main run completed"}, {"kind": "cancelled", "reason": "main run completed"}),
+}
+_NUMBERS = itertools.count(1)
+
+
+@pytest.fixture
+def in_muse(monkeypatch):
+    """What Muse gives its plugin's hooks: a payload with the session's id and no transcript, and the plugin's root named
+    in the environment, by which the guard knows the harness."""
+    monkeypatch.setenv("MUSE_PLUGIN_ROOT", "/nowhere/muse/plugins/synthesis-skills")
+
+
+def muse_line(kind, payload, at, session=MUSE):
+    """One line of a Muse session's record, as Muse 1.4.25 writes it."""
+    n = next(_NUMBERS)
+    return {"schema_version": 1, "id": f"01a00000-0000-7000-8000-{n:012x}", "stream": {"kind": "session", "id": session},
+            "sequence": n, "recorded_at": at, "record_type": "event", "durability": "durable", "causation_id": None,
+            "payload_type": kind, "payload_schema_version": 1, "payload": payload}
+
+
+def muse_read(minutes_ago=1.0, span=DAY, end="completed", tool=FREEBUSY, session=MUSE, given=None):
+    """A calendar read as Muse 1.4.25 records it in its session's record, shaped as a free/busy read through the workspace
+    server: the model's call, its arguments a JSON text; the task Muse runs for it and the hook's run, by the call's id;
+    the tool's effect; and, as `end` says (a key of MUSE_ENDS, or None for none yet), the effect's end, the task's output
+    and end, and the result handed back. The read's time is its effect's end."""
+    done, n = int((time.time() - minutes_ago * 60) * 1e6), next(_NUMBERS)
+    call, task = f"call_01a00000{n:024x}", f"01a00000-0000-7000-9000-{n:012x}"
+    asked = {"calendar_ids": ["primary"], "user_google_email": "me@example.com",
+             **({"time_min": span[0], "time_max": span[1]} if span else {})} if given is None else given
+
+    def run(event, at):
+        return muse_line("runtime.session", {"kind": "run", "run_id": MUSE_RUN, "event": event}, at, session)
+
+    def step(event, at):
+        return muse_line("runtime.session", {"kind": "task", "run_id": MUSE_RUN, "task_id": task, "event": {"task_id": task, **event}}, at, session)
+
+    def effect(record, at):
+        return muse_line(f"tool_batch.effect.{record['kind']}", {"kind": "tool_batch_effect", "run_id": MUSE_RUN, "record": {
+            "effect_id": task, "model_call_index": 0, "task_id": task, "task_stream": {"kind": "task", "id": task}, "call_id": call, **record}},
+            at, session)
+    hook = {"run_id": "plugin:synthesis-skills:synthesis-pre-tool-use:1", "hook_key": "plugin:synthesis-skills:synthesis-pre-tool-use",
+            "event": "PreToolUse"}
+    lines = [run({"kind": "assistant_tool_calls_committed", "message_id": f"m-{n}", "tool_calls": [
+                 {"id": f"fc_{n}", "call_id": call, "name": tool, "args": json.dumps(asked) if isinstance(asked, dict) else asked}]}, done - 480_000),
+             run({"kind": "task_stream_linked", "task_id": task, "task_stream": {"kind": "task", "id": task}, "execution_mode": "foreground"},
+                 done - 470_000),
+             step({"kind": "proposed", "task_kind": f"tool.{tool}"}, done - 460_000),
+             run({"kind": "hook_run_started", **hook, "held_call": {"task_id": task, "tool_call_id": call}}, done - 450_000),
+             run({"kind": "hook_run_terminal", **hook, "status": "completed", "exit_code": 0, "stdout": "", "stderr": "", "error": None}, done - 340_000),
+             step({"kind": "accepted"}, done - 330_000),
+             step({"kind": "scheduled", "idempotency_key": f"tool:{call}"}, done - 320_000),
+             step({"kind": "side_effect_intent", "operation": f"tool:{tool}", "idempotency_key": f"tool:{call}",
+                   "policy_decision": "allow:mcp_read_only_hint", "cancellation_handle": None, "parent_task_id": None}, done - 310_000),
+             step({"kind": "started"}, done - 300_000),
+             effect({"kind": "started", "tool_name": tool, "parallel_profile": {"kind": "remote_read_only"}}, done - 290_000)]
+    if end is None:
+        return lines
+    outcome, finished = MUSE_ENDS[end]
+    return lines + [effect({"kind": "terminal", "outcome": outcome}, done),
+                    *([step({"kind": "output", "chunk": "Busy periods: 0", "final_result": True}, done + 6_000)] if finished["kind"] == "completed" else []),
+                    step(finished, done + 10_000),
+                    run({"kind": "tool_result_batch_committed", "batch_id": f"m-{n}", "results": [
+                        {"tool_call_index": 0, "tool_call_id": call, "text": "Busy periods: 0"}]}, done + 19_000)]
+
+
+def muse_session(*reads, session=MUSE, folder=None, day=("2026", "12", "01")):
+    """A Muse session's record in Muse's own sessions folder (`folder` names another), its opening lines as Muse writes
+    them and then each read's; and the payload its hooks get."""
+    record = Path(folder or paths.transcript_roots()["muse"]).joinpath(*day, session, "session.jsonl")
+    at, opened = int((time.time() - 3600) * 1e6), record.exists()
+    record.parent.mkdir(parents=True, exist_ok=True)
+    head = [] if opened else [
+        {"retained_frame": "session_permission_transaction", "frame_schema_version": 1, "outer_log_ordinal": 1, "children": []},
+        muse_line("runtime.session.metadata", {"kind": "metadata", "record": {"provider_id": "example", "build": {"semver": "1.4.25"}}}, at, session),
+        muse_line("session.opened.observed", {"kind": "session_opened", "record": {"schema_version": 1, "session_id": session, "resume": False}},
+                  at + 5_000, session)]
+    with record.open("a", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps(line) + "\n" for line in [*head, *(line for read in reads for line in read)]))
+    return {"session_id": session, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp"}
+
+
+def ask_muse(session, body=CONFIRM, config=CONFIG):
+    return guards.check(MUSE_MAIL, mail(body), config, cwd="/tmp", session=session)
+
+
+@pytest.mark.parametrize("end", ["completed", "completed by its task's terminal"])
+def test_a_muse_sessions_own_calendar_read_clears_the_gate(in_muse, end):
+    """The principal's case: a free/busy read of the hour the message names, through the workspace server, in the
+    session's own record, found by its id; the message asks only the ordinary code."""
+    span = ("2026-12-03T13:30:00-05:00", "2026-12-03T14:30:00-05:00")
+    assert ordinary(ask_muse(muse_session(muse_read(minutes_ago=2, span=span, end=end))))
+
+
+def test_a_detailed_muse_read_of_the_day_clears_it_too(in_muse):
+    given = {"user_google_email": "me@example.com", "calendar_id": "primary", "detailed": True, "time_min": DAY[0], "time_max": DAY[1]}
+    assert ordinary(ask_muse(muse_session(muse_read(tool="mcp__workspace_mcp__get_events", given=given))))
+
+
+def test_a_muse_session_with_no_read_is_told_that_a_read_clears_it(in_muse):
+    held = ask_muse(muse_session())
+    assert stale(held) and "has not read a calendar" in held and "make this identical call again" in held
+    assert "cannot see" not in held
+
+
+@pytest.mark.parametrize("how", ["read in another session", "another session's lines in this record", "failed", "ended in an error",
+                                 "timed out", "cancelled", "not ended", "stale", "of another day", "of other hours",
+                                 "dated ahead of the clock", "arguments that are no object"])
+def test_a_muse_read_that_is_not_this_sessions_fresh_completed_read_of_the_time_still_gates(in_muse, how):
+    reads = {"another session's lines in this record": [muse_read(session=MUSE_OTHER)], "failed": [muse_read(end="failed")],
+             "ended in an error": [muse_read(end="ended in an error")], "timed out": [muse_read(end="timed out")],
+             "cancelled": [muse_read(end="cancelled")], "not ended": [muse_read(end=None)], "stale": [muse_read(minutes_ago=30)],
+             "of another day": [muse_read(span=("2026-12-04T00:00:00-05:00", "2026-12-05T00:00:00-05:00"))],
+             "of other hours": [muse_read(span=("2026-12-03T09:00:00-05:00", "2026-12-03T12:00:00-05:00"))],
+             "dated ahead of the clock": [muse_read(minutes_ago=-120)],
+             "arguments that are no object": [muse_read(given="time_min=2026-12-03")]}.get(how, [])
+    if how == "read in another session":
+        muse_session(muse_read(session=MUSE_OTHER), session=MUSE_OTHER)  # another session's record, in its own folder
+    held = ask_muse(muse_session(*reads))
+    assert stale(held) and "cannot see" not in held, held
+    assert ("do not cover it" in held) is how.startswith("of "), held
+
+
+@pytest.mark.parametrize("tool", ["mcp__sentry__search_events", "mcp__github__list_events", "mcp__workspace_mcp__manage_event", "tool_search"])
+def test_a_muse_tool_that_is_no_calendar_read_still_gates(in_muse, tool):
+    """Read by `_reads_calendar`, as in the other harnesses: an error tracker's events, a repository's, a calendar write,
+    and Muse's own search for tools, whose query named free/busy before the principal's session read it, are none."""
+    given = {"limit": 10, "query": "workspace-mcp query_freebusy calendar freebusy"} if tool == "tool_search" else None
+    assert stale(ask_muse(muse_session(muse_read(tool=tool, given=given))))
+
+
+@pytest.mark.parametrize("how", ["an id that finds no record", "a payload that names a record elsewhere", "its folder a link out",
+                                 "its record a link out", "its day a link out", "its folder a link to another session's",
+                                 "two folders that hold its id", "an id that is a pattern"])
+def test_only_the_record_in_its_own_folder_of_muses_sessions_folder_is_read(in_muse, tmp_path, how):
+    """Muse's record is found by the session's id alone, the one file at <the sessions folder>/<year>/<month>/<day>/<the
+    id>/session.jsonl, and read only where that is where it really is: a record anywhere else holds no read of this
+    session's, however the payload or a link points at it."""
+    root, outside = Path(paths.transcript_roots()["muse"]), tmp_path / "elsewhere"
+    day, session = root / "2026" / "12" / "01", {"session_id": MUSE, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp"}
+    if how == "a payload that names a record elsewhere":
+        muse_session(muse_read(), folder=outside)
+        session["transcript_path"] = str(outside / "2026" / "12" / "01" / MUSE / "session.jsonl")
+    elif how == "its folder a link out":
+        muse_session(muse_read(), folder=outside)
+        day.mkdir(parents=True)
+        (day / MUSE).symlink_to(outside / "2026" / "12" / "01" / MUSE, target_is_directory=True)
+    elif how == "its record a link out":
+        muse_session(muse_read(), folder=outside)
+        (day / MUSE).mkdir(parents=True)
+        (day / MUSE / "session.jsonl").symlink_to(outside / "2026" / "12" / "01" / MUSE / "session.jsonl")
+    elif how == "its day a link out":
+        muse_session(muse_read(), folder=outside)
+        day.parent.mkdir(parents=True)
+        day.symlink_to(outside / "2026" / "12" / "01", target_is_directory=True)
+    elif how == "its folder a link to another session's":
+        muse_session(muse_read(), session=MUSE_OTHER)  # this session's lines, in another session's folder
+        (day / MUSE).symlink_to(day / MUSE_OTHER, target_is_directory=True)
+    elif how == "two folders that hold its id":
+        muse_session(muse_read())
+        muse_session(muse_read(), day=("2026", "11", "30"))
+    elif how == "an id that is a pattern":
+        muse_session(muse_read())
+        session["session_id"] = MUSE[:-1] + "?"
+    assert stale(ask_muse(session))
+
+
+def test_from_a_shell_the_record_is_read_in_the_accounts_own_home_never_one_a_command_names(in_muse, tmp_path, monkeypatch):
+    """A sender that asks from a script runs inside the agent's command, whose environment can name any folder as Muse's
+    data: there the record is looked for only in the account's own home, as the user database names it (A9)."""
+    from synthesis import approvals
+    monkeypatch.setattr(approvals, "IN_HOOK", False)
+    monkeypatch.setattr(paths, "account_home", lambda: tmp_path / "account")
+    session = muse_session(muse_read())  # in the folder the environment's XDG_DATA_HOME names
+    assert stale(guards.check_send(MUSE_MAIL, mail(CONFIRM), CONFIG, session=session))
+    muse_session(muse_read(), folder=tmp_path / "account" / ".local" / "share" / "muse" / "sessions")
+    assert ordinary(guards.check_send(MUSE_MAIL, mail(CONFIRM), CONFIG, session=session))
+
+
+def test_many_muse_reads_that_failed_cost_one_look_at_the_record(in_muse, pace):
+    session = muse_session(*[muse_read(minutes_ago=60 + n / 100, end="failed") for n in range(3000)])
+    begun = time.perf_counter()
+    assert stale(ask_muse(session))
     assert time.perf_counter() - begun < 0.6 * pace
