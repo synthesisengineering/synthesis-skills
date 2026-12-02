@@ -221,15 +221,14 @@ def _conversation(given: dict) -> dict:
 
 
 def _key(tool: str, given) -> tuple:
-    """What makes two versions one message's: its channel and conversation, and for a message that starts a thread of
-    its own (an email with no thread id), its subject too, so two notes to one person are two messages. None for a
-    call whose input is not known, which is no conversation's."""
-    if not isinstance(given, dict):
-        return None
-    conversation = _conversation(given)
-    subject = "" if any(k in conversation for k in (*PLACE_KEYS, *THREAD_KEYS)) else " ".join(
-        re.sub(r"^(?:\s*(?:re|fwd?|aw)\s*:\s*)+", "", str(given.get("subject") or ""), flags=re.I).lower().split())
-    return (sends.channel(tool, given), json.dumps(conversation, sort_keys=True), subject)
+    """What makes two versions one message's: its channel and its conversation (its place and thread, else its
+    recipients), whatever its subject, so a subject he asks to change keeps the chain. None for a call whose input is
+    not known, which is no conversation's."""
+    return (sends.channel(tool, given), json.dumps(_conversation(given), sort_keys=True)) if isinstance(given, dict) else None
+
+
+def _digest(event: dict) -> str:
+    return approvals.digest("send", {"tool": event["tool"], "input": event["input"]})
 
 
 def _ident(source: str, pointer: dict) -> str:
@@ -583,12 +582,15 @@ def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, a
     tool, given, at = v["tool"], v["input"], v["t"]
     conversation, channel, key = _conversation(given), sends.channel(tool, given), _key(tool, given)
     digest = approvals.digest("send", {"tool": tool, "input": given})
+    went = any(kind == "ran" and when >= at and e["input"] is not None and _digest(e) == digest for kind, when, _, e in events)
     after = None  # the next version of this message, or the send that took its place
     for kind, when, _, event in events:
         if when < at or event is v or event["input"] is None or _key(event["tool"], event["input"]) != key:
             continue
         if kind == "hold" and event["code"] == v["code"]:
             continue  # the same version shown again under its own code: a retry
+        if went and _digest(event) != digest:
+            continue  # another message to the same people, shown or sent while this one waited: this one went as shown
         after = (kind, event)
         break
     upto = min(after[1]["t"] if after else float("inf"), at + WORDS_SECONDS)
