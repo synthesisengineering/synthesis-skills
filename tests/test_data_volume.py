@@ -191,6 +191,18 @@ def test_a_link_the_line_makes_leads_where_it_points_through_either_spelling(wor
         assert kind(check(world, "Bash", {"command": line})) == "refused", line
 
 
+def test_a_link_made_beforehand_that_names_the_data_volume_leads_where_its_firmlink_does(world):
+    """A link is read where os.path.realpath leads, and a link whose target is written through the Data volume led to the
+    second spelling of a sealed folder or of the guard's settings: it is read as the path the firmlink names."""
+    work, v5 = world["work"], world["v5"]
+    (work / "sealed").symlink_to(data(v5 / "approvals"), target_is_directory=True)
+    (work / "settings.json").symlink_to(data(v5 / "config.json"))
+    assert kind(check(world, "Write", {"file_path": str(work / "sealed" / "grants" / "x.json"), "content": "{}"})) == "refused"
+    assert kind(check(world, "Bash", {"command": f"echo x > {work}/sealed/grants/x.json"})) == "refused"
+    assert kind(check(world, "Write", {"file_path": str(work / "settings.json"), "content": "{}"})) == "waits"
+    assert kind(check(world, "Bash", {"command": f"echo '{{}}' > {work}/settings.json"})) == "waits"
+
+
 def test_an_mcp_write_through_the_data_volume_is_refused_and_a_memory_note_is_not(world):
     home, v5 = world["home"], world["v5"]
     assert kind(check(world, "mcp__serena__replace_content", {"relative_path": data(v5 / "approvals" / "grants" / "x.json"),
