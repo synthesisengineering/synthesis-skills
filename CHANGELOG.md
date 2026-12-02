@@ -75,6 +75,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   session-start row no longer says a session start moves the runtime forward, which none has done since 5.24.0.
   Onboarding 3.11.0, agent conformance 2.7.0, skills manager 3.10.0, project management 3.7.1; the line budgets,
   itemized.
+- **Agent guardrails 2.10.1 and message guard 2.17.1:** their references said Codex has no `onFailure` setting, as of 0.167;
+  they now say Codex honors it from 0.173.0-alpha.3, where setup's declaration says `block` and a timed-out guard
+  holds the call, and that Muse and older Codex still let a call through on a timeout.
 
 ## [5.40.0] - 2026-12-02
 
