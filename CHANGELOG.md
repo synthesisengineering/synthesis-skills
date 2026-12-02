@@ -10,7 +10,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   write that moves an event to today with notifications off went with no code when the chief of staff's holds ledger
   had the event as the agent's own hold in force today, and the ledger records a hold as guest-less for good: a hold
   that an update the principal approved later gave a guest, then moved to today naming no guests and sending no update,
-  went with no code, people on it (found by the guard-hardening project's design read, 2026-12-02). The guard now keeps
+  would go with no code, people on it (found by the guard-hardening project's design read). The guard now keeps
   its own record, `calendar-guests.jsonl` in the sealed approvals folder, which only the hook writes: each event id a
   calendar write it lets through names along with a guest, whichever rule lets it through and whether or not the rule
   is set, written as the call is let through or the call is held; and the moment of each such write that names no

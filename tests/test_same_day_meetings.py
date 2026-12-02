@@ -375,12 +375,12 @@ def test_a_setting_that_cannot_be_read_blocks_calendar_writes_and_nothing_else(b
     assert "same_day_meetings" not in (guards.check("mcp__slack__slack_send_message", {"channel_id": "C1", "message": "Hello."}, config) or "")
 
 
-# --- A59 (2026-12-02): a hold that a write gave guests is a meeting -------------------------------------------------
+# --- A59 (a design read's finding): a hold that a write gave guests is a meeting ------------------------------------
 # The ledger records a hold as the agent's own, with no guests, for good. A hold the agent placed, which an update the
-# principal approved then gave a guest, moved to today with notifications off and no code, people on it. The guard now
-# keeps its own sealed record of each event a calendar write it let through gave guests, and a hold is the agent's own
-# only while that record shows it has none: no such write named it, and it was placed after the record began and after
-# every such write whose event the guard could not name.
+# principal approved then gave a guest, would move to today with notifications off and no code, people on it. The guard
+# now keeps its own sealed record of each event a calendar write it let through gave guests, and a hold is the agent's
+# own only while that record shows it has none: no such write named it, and it was placed after the record began and
+# after every such write whose event the guard could not name.
 
 INVITE = {"action": "update", "attendees": ["a@example.com"], "user_google_email": "me@example.com"}
 

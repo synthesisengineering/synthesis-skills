@@ -1210,11 +1210,11 @@ def _own_hold(event: dict) -> bool:
     """Whether the event a call names is a hold the agent placed that is in force today and that the guard can show
     has no guests. The chief of staff's holds ledger is the one record of which calendar entries are the agent's own,
     and its own reader is asked (a copy of its rules here once missed expiry and a day's release). The ledger records a
-    hold as guest-less for good (A59, 2026-12-02: a hold an approved update gave a guest then moved to today with no
-    code), so the guard's own record says the rest: no write it let through gave the hold, or one day of it, guests,
-    and the hold was first placed after that record began and after every such write whose event it could not name.
-    A reader, a ledger or a record that cannot be read, or a place with no date it can read, proves nothing, so the
-    move is approved like any other."""
+    hold as guest-less for good, so on it alone a hold an approved update gave a guest would move to today with no code
+    (A59, a design read's finding); the guard's own record says the rest: no write it let through gave the hold, or one
+    day of it, guests, and the hold was first placed after that record began and after every such write whose event it
+    could not name. A reader, a ledger or a record that cannot be read, or a place with no date it can read, proves
+    nothing, so the move is approved like any other."""
     named = {text for key, text in _strings(event) if EVENT_ID.fullmatch(key)}
     try:
         ledger = type(os)("holds_state")

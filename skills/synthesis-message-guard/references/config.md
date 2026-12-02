@@ -127,18 +127,19 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   (not released, not past its expiry, its instance for today not released) and that the guard
   can show has no guests. The guard asks the ledger's own reader, `holds_state.py`, which
   every install keeps in the runtime. The ledger records a hold as guest-less for good, so the
-  guard keeps its own record too (A59, 2026-12-02: a hold an approved update gave a guest then
-  moved to today with notifications off and no code): `calendar-guests.jsonl` in the sealed
-  approvals folder, which only the hook writes, holds each event id a calendar write it let
-  through named along with a guest, whichever rule let it through and whether or not this
-  rule is set, and the moment of each such write that named no event it can read and made
-  no new one, and of each approved shell command whose call to a local server's calendar tool
-  it could not read. A hold is exempt only while no such write named it or one day of it
-  (`<id>_<day's start>`, a recurring hold's day in Google's form), and its first place in the
-  ledger is dated after the record began (the first time the guard looked a hold up in it, or
-  the first write it holds) and after every write whose event the guard could not name. A
-  ledger, a reader or a record it cannot read, a record it cannot begin (a shell cannot write
-  the sealed folder), and a place with no date it can read exempt nothing.
+  guard keeps its own record too (A59, a design read's finding: on the ledger alone, a hold an
+  approved update gave a guest would move to today with notifications off and no code):
+  `calendar-guests.jsonl` in the sealed approvals folder, which only the hook writes, holds
+  each event id a calendar write it let through named along with a guest, whichever rule let
+  it through and whether or not this rule is set, and the moment of each such write that named
+  no event it can read and made no new one, and of each approved shell command whose call to a
+  local server's calendar tool it could not read. A hold is exempt only while no such write
+  named it or one day of it (`<id>_<day's start>`, a recurring hold's day in Google's form),
+  and its first place in the ledger is dated after the record began (the first time the guard
+  looked a hold up in it, or the first write it holds) and after every write whose event the
+  guard could not name. A ledger, a reader or a record it cannot read, a record it cannot
+  begin (a shell cannot write the sealed folder), and a place with no date it can read exempt
+  nothing.
 - **What it leaves alone:** a meeting on any other day; a write with no attendees (a hold,
   a focus block), including an update that sets an empty guest list; a meeting whose guests
   include an `exempt` address or pattern (`chief@example.test`, `*@board.example.test`),
