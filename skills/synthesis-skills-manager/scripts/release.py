@@ -608,9 +608,11 @@ def install_and_verify(repo: Path, version: str, clients: list, dry_run: bool = 
     return lines, verified, found
 
 
-def install_harness(label: str, client: str, binary: str, repo: Path, version: str, dry_run: bool, check, verified: dict) -> list:
+def install_harness(label: str, client: str, binary: str, repo: Path, version: str, dry_run: bool, check, verified: dict,
+                    then: str = "") -> list:
     """The lines of installing the plugin with `client`'s own commands, then verifying the folder it reports loading
-    against the tag, `label` naming it; a verified folder goes into `verified` under `label`."""
+    against the tag, `label` naming it; a verified folder goes into `verified` under `label`, and `then` is the step that
+    finishes one that is not."""
     lines = []
     try:
         said = (setup.install_muse(binary, repo, ref=f"v{version}", dry_run=dry_run) if client == "muse"
@@ -628,7 +630,7 @@ def install_harness(label: str, client: str, binary: str, repo: Path, version: s
     if check:
         check(label)
     if problems:
-        lines.append(f"{label}: NOT verified: " + "; ".join(problems[:6]))
+        lines.append(f"{label}: NOT verified: " + "; ".join(problems[:6]) + (f"; {then}" if then else ""))
     else:
         verified[label] = root
         lines.append(f"{label}: verified, the installed files at {root} equal v{version}")
@@ -674,33 +676,35 @@ def signed_in(binary: str) -> tuple:
 def install_seats(binary, repo: Path, version: str, dry_run: bool, check, verified: dict) -> tuple:
     """(lines, labels found) for installing the plugin into each other Claude folder Claude Code serves here
     (`claude_seats`), labelled as the doctor labels it, with Claude Code's own commands run as that folder's sessions run
-    them (`seat`), its installed files then verified against the tag (`install_harness`). A folder that is not there (it
-    is never made), whose Claude Code is not signed in or does not say, or whose install or verification fails is named
-    and never verified, so the release is not complete; so is each of them where Claude Code is not on this Mac, and a
-    config whose Claude folders cannot be read (A49: a release left each such folder behind, and the doctor failed it)."""
+    them (`seat`), its installed files then verified against the tag (`install_harness`). A folder whose Claude Code is
+    not signed in, or does not say, is installed all the same, as the config and the doctor say to install before a seat
+    signs in, with a note (review round 1 of A49, finding 1). A folder that is not there (it is never made) or whose
+    install or verification fails is named with the step that finishes it and never verified, so the release is not
+    complete; so is each of them where Claude Code is not on this Mac, and a config whose Claude folders cannot be read
+    (A49: a release left each such folder behind, and the doctor failed it)."""
+    then = (f"then install this release with `{doctor._short(paths.home() / 'bin' / 'synthesis-release')} --install-only --tag "
+            f"v{version} --clients claude`")
     try:
         folders = claude_seats()
     except (OSError, ValueError) as exc:
         return [f"claude homes: NOT installed: the config's Claude folders cannot be read ({exc}), so no Claude folder but "
-                "this process's own was installed"], ["claude homes"]
-    lines, found, held = [], [], "would not install" if dry_run else "NOT installed"
-    then = f"then install this release with `{doctor._short(paths.home() / 'bin' / 'synthesis-release')} --install-only --tag v{version}`"
+                f"this process's own was installed: correct the config, {then}"], ["claude homes"]
+    lines, found = [], []
     for folder in folders:
         label = f"claude {doctor._short(folder)}"
         found.append(label)
         if not binary or not folder.is_dir():
-            lines.append(f"{label}: {held}: " + ("claude is not on this Mac" if not binary else "the folder is not there: install "
-                         "the plugin into it (setup.py plugin, with CLAUDE_CONFIG_DIR naming it) before its seat signs in"))
+            lines.append(f"{label}: {'would not install' if dry_run else 'NOT installed'}: " + (
+                f"claude is not on this Mac: install Claude Code, {then}" if not binary else "the folder is not there: install "
+                "the plugin into it (setup.py plugin, with CLAUDE_CONFIG_DIR naming it) before its seat signs in"))
             continue
         with seat(folder):
             state, said = signed_in(binary)
-            if state is not True:  # a harness command ran: the clone is held to its commit after it, as after any other
-                if check and not dry_run:
-                    check(label)
-                lines.append(f"{label}: {held}: " + (f"its Claude Code is not signed in: sign in to it, {then}" if state is False else
-                             f"`claude auth status --json` did not say whether its Claude Code is signed in ({said}): check it, {then}"))
-                continue
-            lines += install_harness(label, "claude", binary, repo, version, dry_run, check, verified)
+            lines += install_harness(label, "claude", binary, repo, version, dry_run, check, verified, f"fix that, {then}")
+        if state is not True:  # installed all the same: the plugin is in place for the seat's first session
+            lines.append(f"{label}: note: " + ("its Claude Code is not signed in; the plugin is in place for its first session "
+                         "once it signs in" if state is False else f"`claude auth status --json` did not say whether its Claude "
+                         f"Code is signed in ({said}); the plugin is installed all the same"))
     return lines, found
 
 
