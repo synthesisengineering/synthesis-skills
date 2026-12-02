@@ -116,11 +116,15 @@ def test_codexs_requirements_pin_a_profile_of_their_own_and_declare_the_guard_as
     assert sorted(found["hooks"]) == ["PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"]
     for event, groups in found["hooks"].items():
         assert len(groups) == 1 and all(doctor.calls_stable_hook(event, h["command"]) for h in groups[0]["hooks"]), event
-        assert set(groups[0]["hooks"][0]) <= {"type", "command", "timeout", "statusMessage"} | (
-            {"onFailure"} if event == "PreToolUse" else set()), event  # block on another event fails Codex 0.173's load
+        for handler in (h for group in groups for h in group["hooks"]):
+            # Only the guard holds a call: a session's start or stop never holds the session (Codex 0.173 also refuses
+            # block on SessionEnd, the model-request events and an async hook, failing every managed hook's load).
+            assert set(handler) <= {"type", "command", "timeout", "statusMessage"} | (
+                {"onFailure"} if event == "PreToolUse" else set()), event
+            assert handler.get("onFailure", "block") == "block" and "async" not in handler, event
     assert "exit 2" in found["hooks"]["PreToolUse"][0]["hooks"][0]["command"]  # a guard that cannot start holds the call
     # From Codex 0.173.0-alpha.3 a guard that times out lets its call through unless it says block; 0.171 ignores the key.
-    assert found["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
+    assert all(h["onFailure"] == "block" for group in found["hooks"]["PreToolUse"] for h in group["hooks"])
     assert sandbox.expected("codex") == sandbox.codex_requirements()
 
 
@@ -311,7 +315,31 @@ def test_the_doctors_trust_line_is_codexs_policy_once_the_requirements_hold(mac,
     assert sandbox.managed_hooks_hold()
     line = doctor.check_codex_managed_hooks()
     assert (line.status, line.name) == ("ok", "codex hook trust") and not doctor.waits_on_person(line)
-    assert str(sandbox.CODEX_REQUIREMENTS) in line.detail
+    assert str(sandbox.CODEX_REQUIREMENTS) in line.detail and "older release" not in line.detail
+
+
+def test_an_older_releases_requirements_still_run_only_the_guards_managed_hooks(mac, monkeypatch):
+    """Review round 1 of H1-F6 (F5): a release that changes the requirements leaves the installed copy an older one until
+    the principal installs the new one. Codex still runs only the managed hooks that copy holds, so the trust line stays
+    Codex's policy, naming the copy as older (the sandbox line names its step), and asks no approval that changes nothing.
+    A copy that no longer makes the guard's hooks the only ones Codex runs is judged as before."""
+    monkeypatch.setattr(sandbox, "admin_problems", lambda path: [])
+    older = sandbox.codex_requirements().replace('onFailure = "block"\n', "")  # 5.39.0's file, before H1-F6
+    _install("codex", older)
+    state, problems = sandbox.judge("codex")
+    assert state == "installed" and len(problems) == 1 and "not what this release stages" in problems[0]
+    assert sandbox.managed_hooks_hold()
+    line = doctor.check_codex_managed_hooks()
+    assert (line.status, line.name) == ("ok", "codex hook trust") and not doctor.waits_on_person(line)
+    assert str(sandbox.CODEX_REQUIREMENTS) in line.detail and "older release" in line.detail
+    for broken in (older.replace("allow_managed_hooks_only = true\n", ""),  # the plugin's own hooks would run as well
+                   older.replace("[features]\nhooks = true\n", "[features]\nhooks = false\n"),  # no hook runs at all
+                   older.replace(" pre-tool-use || ", " session-start || "),  # no guard before a tool call
+                   older + "\n[features]\nhooks = true\n",  # a table defined twice: Codex refuses the file whole
+                   older.replace("[[hooks.PreToolUse", "[[hooks.X").replace("[[hooks.Stop", "[[hooks.PreToolUse")
+                   .replace("[[hooks.X", "[[hooks.Stop")):  # the guard's handler under Stop, Stop's under PreToolUse
+        _install("codex", broken)
+        assert not sandbox.managed_hooks_hold(), broken[-80:]
 
 
 # ---- `synthesis doctor --seal`: the probes ---------------------------------------------------------------------
@@ -745,7 +773,7 @@ def test_a_script_that_cannot_be_read_whole_is_passed_over_and_named(mac, monkey
     _agent(mac, "com.example.big", [str(big)])
     status, detail = _line()
     assert status == "unknown" and "could not be read" in detail, (status, detail)
-    assert f"com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
+    assert "com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
     assert sandbox.loose_commands()[1] == [("~/Library/LaunchAgents/com.example.big.plist", str(big),
                                             "larger than 4096 bytes, the most read")]
     _agent(mac, "com.example.agent", [str(mac / "workspaces" / "project" / "run")])
