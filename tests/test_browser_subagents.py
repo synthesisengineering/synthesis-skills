@@ -131,6 +131,9 @@ def test_a_parents_own_selection_still_works_as_before(space):
     _write(main, ("toolu_1", PERSONAL, OK), ("toolu_2", PERSONAL, OK))
     assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, parent) is None
     assert _call("navigate", PAGE, config, personal, parent) is None
+    paths.write_json(paths.approvals() / "browser.json", {"device": PERSONAL, "at": 0, "confirmed": True})  # names no one
+    assert "No browser is selected for this session" in (_call("navigate", PAGE, config, personal, parent) or "")
+    assert "No browser is selected for this sub-agent" in (_call("navigate", PAGE, config, personal, _sub(main, "a1")) or "")
 
 
 def _layout(case: str, main: Path, tmp_path: Path) -> dict:

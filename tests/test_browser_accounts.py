@@ -544,14 +544,35 @@ def test_a_list_of_tabs_in_the_extensions_older_form_and_a_new_tabs_empty_addres
 
 def test_a_sub_agents_put_is_told_whose_read_the_guard_sees():
     """A sub-agent's calls and results are kept apart from its session's: its own read of the page is in no record
-    the guard reads, and a hold that told it to read and try again could not be cleared by it."""
+    the guard reads, and a hold that told it to read and try again could not be cleared by it. It selects the browser
+    for itself, read in its own record beside the session's in Claude Code's folder, and each one's selection re-arms
+    the other (A42)."""
+    global RECORD
+    kept = paths.transcript_roots()["claude-code"] / "-work" / "S1.jsonl"  # the session's record, where Claude Code keeps it
+    kept.parent.mkdir(parents=True)
+    RECORD = RECORD.rename(kept)
+    ME["transcript_path"] = str(RECORD)
     ran("navigate")
     sub = {**ME, "agent_id": "a1", "agent_type": "general-purpose"}
-    reason = guards.check(guards.BROWSER + "computer", {"tabId": 1, **TYPE[1]}, CONFIG, cwd=str(ROOT), session=sub)
+    own = RECORD.with_suffix("").joinpath("subagents", "agent-a1.jsonl")  # its select_browser and the result, as Claude Code keeps them
+    own.parent.mkdir(parents=True)
+    own.write_text("".join(json.dumps({"type": kind, "isSidechain": True, "agentId": "a1", "message": {"role": kind, "content": [block]}}) + "\n"
+                           for kind, block in (("assistant", {"type": "tool_use", "id": "toolu_a1", "name": guards.BROWSER + "select_browser",
+                                                              "input": {"deviceId": WORK}}),
+                                               ("user", {"type": "tool_result", "tool_use_id": "toolu_a1",
+                                                         "content": [{"type": "text", "text": 'Selected browser "Browser 1".'}]}))), encoding="utf-8")
+
+    def by_it(tool, given):
+        return guards.check(guards.BROWSER + tool, {"tabId": 1, **given}, CONFIG, cwd=str(ROOT), session=sub)
+    assert by_it("select_browser", {"deviceId": WORK}) is None
+    reason = by_it(*TYPE)
     assert unread(reason) and "sub-agent" in reason and "session that started it" in reason
+    assert call("select_browser", {"deviceId": WORK}) is None
     assert "sub-agent" not in call(*TYPE)
     shows(MINE)                                                           # the session's own read counts for both
-    assert guards.check(guards.BROWSER + "computer", {"tabId": 1, **TYPE[1]}, CONFIG, cwd=str(ROOT), session=sub) is None
+    assert call(*TYPE) is None
+    assert by_it("select_browser", {"deviceId": WORK}) is None
+    assert by_it(*TYPE) is None
 
 
 def test_two_sessions_that_write_what_they_saw_at_once_lose_neither(tmp_path):
