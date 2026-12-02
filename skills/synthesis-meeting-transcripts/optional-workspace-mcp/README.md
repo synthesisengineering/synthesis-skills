@@ -11,8 +11,8 @@ If you use Anthropic's hosted Gmail + Drive connectors and a single Google accou
 | `start.sh` | Launches the workspace-mcp server in the background (macOS/Linux), with the synthesis outbox among the folders it may read local files from |
 | `stop.sh` | Stops the running workspace-mcp server |
 | `fetch-meeting.py` | Cross-platform script that fetches a meeting transcript deterministically — bypasses the LLM. Use from a shell, cron, or a skill that wants speed over flexibility |
-| `install-autostart.sh` | Installs a launchd user LaunchAgent (macOS) or systemd user unit (Linux) so workspace-mcp auto-starts on login, with the synthesis home it is installed with |
-| `doctor.sh` | Health check for the auto-start service — verifies the unit exists, points at a start script that still exists, is loaded, and is actually serving, and reports the outbox the unit gives the server |
+| `install-autostart.sh` | Installs a launchd user LaunchAgent (macOS) or systemd user unit (Linux) so workspace-mcp auto-starts on login, with the synthesis home it is installed with, running the runtime's sealed copy of `start.sh` |
+| `doctor.sh` | Health check for the auto-start service — verifies the unit exists, points at a start script that still exists (the runtime's copy, when it is installed), is loaded, and is actually serving, and reports the outbox the unit gives the server |
 | `uninstall-autostart.sh` | Removes the auto-start configuration |
 | `mcp_client.py` | Small JSON-RPC client used by `fetch-meeting.py` to call MCP tools over HTTP |
 
@@ -91,15 +91,28 @@ bash "$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/optional-
 Exit codes follow the synthesis guard contract: `0` healthy, `1` defects found,
 `2` a check could not run (health unknown, not confirmed).
 
-**The most common failure is a stale unit path.** `install-autostart.sh` records an
-absolute path to `start.sh` at install time. Move the checkout, rename a parent
-directory, or restructure the repo, and the unit still points at the old location:
-the supervisor exits `78` (`EX_CONFIG`), `KeepAlive` retries on a 30-second throttle
-forever, the log fills with identical failures, and the only visible symptom is that
-your MCP tools are absent. The doctor names the missing path and the current one.
+**Which `start.sh` the unit runs.** `install-autostart.sh` records an absolute path to
+`start.sh` at install time, and the unit runs the runtime's copy of `start.sh`,
+`$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/optional-workspace-mcp/start.sh`
+(under `$SYNTHESIS_HOME` when it is set), whenever that copy is installed, whichever copy
+of the installer runs. The guard's sandbox seals it, so no sandboxed shell can change what
+launchd or systemd runs with full access, and each release keeps it at that path. Run from
+a checkout under `~/workspaces`, the installer used to name that checkout's copy, a file
+every sandboxed shell may write. With no runtime copy installed it names its own copy, and
+refuses when a sandboxed shell may write that copy, as synthesis's own seal read judges it
+(the one `synthesis doctor --seal` makes; a copy it cannot judge counts as writable). The
+refusal prints the line that works: setup's `python3 <checkout>/skills/synthesis-onboarding/scripts/setup.py plugin`,
+which installs the runtime, then the runtime's copy of the installer. The doctor fails a
+unit that runs any other copy while the runtime's is installed, and names that installer.
 
-The fix is always to **re-run the installer**, never to hand-edit the unit —
-`install-autostart.sh` derives the path from its own location, so it is correct by
+**The most common failure is a stale unit path.** Move or remove the copy the unit
+names, and the unit still points at the old location: the supervisor exits `78`
+(`EX_CONFIG`), `KeepAlive` retries on a 30-second throttle forever, the log fills with
+identical failures, and the only visible symptom is that your MCP tools are absent. The
+doctor names the missing path and the current one.
+
+The fix is always to **re-run the installer**, never to hand-edit the unit: it names the
+runtime's copy, or its own where none is installed, so the path it writes is correct by
 construction:
 
 ```bash

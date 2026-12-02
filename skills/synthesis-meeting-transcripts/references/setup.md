@@ -115,6 +115,8 @@ Four things follow:
 
 If the outbox cannot be made, `start.sh` says so on stderr and still starts the server, which does much besides mail.
 
+The unit runs the runtime's copy of `start.sh`, `$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/optional-workspace-mcp/start.sh` (under `$SYNTHESIS_HOME` when it is set), whenever that copy is installed, whichever copy of `install-autostart.sh` runs: the guard's sandbox seals it, so no sandboxed shell can change what launchd or systemd runs with full access, and each release keeps it at that path. Run from a checkout under `~/workspaces`, the installer used to name that checkout's copy, a file every sandboxed shell may write. With no runtime copy installed it names its own copy, and refuses when a sandboxed shell may write that copy, as synthesis's own seal read judges it (the one `synthesis doctor --seal` makes; a copy it cannot judge counts as writable), printing the line that works: setup's `python3 <checkout>/skills/synthesis-onboarding/scripts/setup.py plugin`, which installs the runtime, then the runtime's copy of the installer. `doctor.sh` fails a unit that runs any other copy while the runtime's is installed, and names that installer.
+
 ## Why Tool-Agnostic Matters
 
 Most teams use Anthropic's hosted Gmail + Drive connectors — that's the default and it works. This skill is intentionally built so that the common path "just works" with the default connectors. The multi-account self-hosted route exists for users like the author whose work life spans multiple Google Workspace domains, but it's deliberately optional and lives in a subdirectory so it doesn't clutter the core workflow for users who don't need it.

@@ -303,7 +303,14 @@ there with no item here fails:
   write (the user's and each workspace repository's, its `.claude` settings and `.mcp.json`
   included), every command pattern a Claude Code settings file lets run outside the sandbox
   (`excludedCommands`, which no hold of the guard sees), and every workspace repository whose
-  own config sets `core.hooksPath`. A session's shell outside every sandbox is itself a failure.
+  own config sets `core.hooksPath`. Each command is read as it runs: an MCP server's or a
+  launch agent's argument list element by element, so a path with a space stays whole; a launch
+  agent's `Program` as what launchd runs; a link a shell could point elsewhere as writable; and,
+  one level deep, each file a script such a command runs names (a text file starting with `#!`,
+  or one handed to a shell or an interpreter, read up to 1 MiB), named with its chain:
+  `<where> runs <script>, which runs <file>`. A script that cannot be read whole is named with
+  why, and with nothing else found that line is unknown, never ok. A session's shell outside
+  every sandbox is itself a failure.
 - `dsh`, `dsh version`, `dsh plugin`, `dsh sandbox`, `dsh session-log upload`, `dsh skill roots`, `dsh record`:
   DeepSeek Harness, only where its command, its home or setup's record of it is here, read from its files, never from
   its `--dump-config`, which refuses the desktop profile and writes a profile's missing files. `dsh` always warns that
