@@ -493,9 +493,13 @@ replaces it, asks for approvals of the plugin's copies, which Codex no longer li
 answers both. Where 5.40.0's setup had declared them in `hooks.json`, by the option it then
 offered, that declaration is this release's, and Codex keeps running it with its approval. Over
 an installed runtime the step's move of the runtime waits for the principal's code; it declares
-the four all the same, and they run the runtime installed now until the code is typed and the
-step run again (review round 2 of A47). A home no runtime has run in gets none declared until
-the runtime is in place.
+the four all the same, from the plugin Codex holds, and they run the runtime installed now until
+the code is typed and the step run again (review round 2 of A47). It does nothing else until
+then: no plugin installed in any harness, which would leave one newer than the runtime and have
+Muse ask for its approval again, and no other setting, the old copies' entries included. A
+plugin Codex has not yet upgraded, which still loads its own hooks, is refused as ever, and its
+copies stay the guard. A home no runtime has run in gets none declared until the runtime is in
+place.
 
 ## Restart, verify, uninstall
 

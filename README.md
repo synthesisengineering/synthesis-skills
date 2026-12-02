@@ -256,8 +256,9 @@ A collections install adds `--collections` with the collections it holds, `core`
 Hooks. Until the step runs, `synthesis doctor` fails its `codex hook trust` line: this
 release's names this command, and 5.40.0's, installed until the step replaces it, asks for
 approvals of the plugin's copies, which Codex no longer lists; the step answers both. If the
-step stops to ask for your code to move the runtime, it has declared the four already, and
-they run the runtime installed now until you type the code and run it again. Where
+step stops to ask for your code to move the runtime, it has declared the four in Codex already,
+from the plugin Codex holds, and they run the runtime installed now; it changes nothing else
+until you type the code and run it again. Where
 an earlier setup had declared the four in `~/.codex/hooks.json`, by the option it then
 offered, Codex keeps running them, approval and all.
 

@@ -3640,17 +3640,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # A47 and A54's review round 2 (2026-12-02: three open items fixed before the release: the upgrade step stopped before
 # the Codex declaration wherever the runtime's move waited for the principal's code; the refusal of an older plugin
 # told a person on stable to pass --ref stable; the ok line named the next run as what clears entries setup's cleanup
-# keeps refusing), the core 3 more and the plugin 29, no guard decision changed. synthesis/doctor.py 3: check_codex_trust
+# keeps refusing), the core 3 more and the plugin 41, no guard decision changed. synthesis/doctor.py 3: check_codex_trust
 # 3 more (its docstring 1; setup's record read once for its groups and its cleanup 1; what clears the entries, the next
 # run or the reason setup kept with the hand that takes them out, 2, the ok line a line shorter). Beyond the core:
-# skills/synthesis-onboarding/scripts/setup.py 26: runtime_runs 4, new, and its 2 blank lines (the stable hook in place
-# and runnable, which codex_hooks and main ask); main 8 more (a move that waits for the code over a runtime that runs
-# kept, the plugins declared, then said as before); _copies_out 8 more (its docstring 1; the reason kept and the note
-# composed once in the lines it had; setup's record given the reason, or rid of it, 7, with a record that cannot be
-# written changing nothing); codex_hooks 4 more (the plugin's name and marketplace 1; the refusal on stable, main or no ref
-# naming the plugin as older than this release and the two Codex commands that bring it current 3).
+# skills/synthesis-onboarding/scripts/setup.py 38: runtime_runs 4, new, and its 2 blank lines (the stable hook in place
+# and runnable, which codex_hooks and main ask); declare_meanwhile 12, new, and its 2 blank lines (as ruled, Codex's
+# guard alone declared from the plugin Codex holds while the runtime's move waits, no plugin installed and no other
+# setting, a refusal said before the wait); main 5 more (that wait kept over a runtime that runs, the declaration said,
+# then the wait raised as before); _copies_out 8 more (its docstring 1; the reason kept and the note composed once in the
+# lines it had; setup's record given the reason, or rid of it, 7, with a record that cannot be written changing
+# nothing); codex_hooks 5 more (the plugin's name and marketplace 1; the refusal on stable, main or no ref naming the
+# plugin as older than this release and the two Codex commands that bring it current 3; its docstring 1, the cleanup
+# left to a later run in its return's line).
 CORE_BUDGET = 28767
-PLUGIN_BUDGET = 61475
+PLUGIN_BUDGET = 61487
 
 
 def _lines(files):

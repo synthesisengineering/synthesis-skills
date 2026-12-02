@@ -61,8 +61,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   whose Codex manifest still loads its copies, since Codex would run each call twice; it keeps their state, names a
   marketplace pinned to another ref than `stable` or `main` with `--ref stable` to move it, and on those says the
   plugin predates this release and names the two Codex commands that bring it current. Over an installed runtime whose
-  move waits for the principal's code, setup declares the four all the same, so they run that runtime meanwhile, and
-  then says the wait; a home no runtime has run in gets none. The release declares the four after it installs the
+  move waits for the principal's code, setup declares the four from the plugin Codex holds and does nothing else, so
+  they run that runtime meanwhile, then says the wait: no plugin is installed, which would leave one newer than the
+  runtime and have Muse ask for its approval again, and no other setting changes until the run after the code; a home
+  no runtime has run in gets none. The release declares the four after it installs the
   runtime, and a declaration it cannot write leaves the release not complete. The doctor's `codex hook trust` line
   requires the manifest's `"hooks": {}` and the four declared, once, enabled and trusted (A54); a manifest that would
   load the plugin's copies, a `hooks.json` Codex reads none of and an event declared nowhere are faults, a missing
