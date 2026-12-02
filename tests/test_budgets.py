@@ -3618,8 +3618,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # key or a count it cannot read 1; the folder named as one it cannot read where it holds for that 1; the cuts of a hooks
 # folder's setting 1; the include route 1; the cuts of the line as written 3). check_hook_skip 6 (its docstring 1; the
 # line rebuilt, shown only whole, 2; what to do 4 and the message 5, in place of its 6).
-CORE_BUDGET = 28987
-PLUGIN_BUDGET = 61494
+# Its review round 2 (R2-1, a recorded read-only line: awk's -v r="$r $ref" read as a shell assignment left `$ref` where
+# git reads its subcommand), each 1 more: _hook_skips keeps a reading's unreadable subcommand only where the line as
+# written has one too.
+CORE_BUDGET = 28988
+PLUGIN_BUDGET = 61495
 
 
 def _lines(files):
