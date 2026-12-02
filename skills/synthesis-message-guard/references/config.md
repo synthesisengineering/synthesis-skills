@@ -30,7 +30,7 @@ those itself.
 
 | Key | Meaning |
 |---|---|
-| `send_tools` | Extra tool-name globs to guard, beside the built-in Slack, Gmail, email, chat and draft patterns (`mcp__*slack*send_message*`, `mcp__*send_gmail_message*`, `mcp__*create_draft*`, `mcp__*__reply`, ...). A calendar create, update or delete listed here that names no attendees and sets notifications to `none` emails no one and goes without a code; every RSVP waits, whatever its notifications (2026-10-23). |
+| `send_tools` | Extra tool-name globs to guard, beside the built-in Slack, Gmail, email, chat and draft patterns (`mcp__*slack*send_message*`, `mcp__*send_gmail_message*`, `mcp__*create_draft*`, `mcp__*__reply`, ...). A calendar create, update or delete listed here that names no attendees and sets notifications to `none` emails no one and goes without a code; every RSVP waits, whatever its notifications (2026-10-23), and so does a write that may take people off a meeting (the principal's ruling of 2026-12-02; "A change that takes guests off a meeting", below), and every delete but of holds the agent placed that the guard can show have no guests (his ruling of 2026-12-02; "Deleting a calendar event", below). |
 | `forbidden_phrases` | The register scan: `[{"name", "pattern", "why", "case_sensitive"}]`. Patterns are Python regexes, matched case-insensitively unless `case_sensitive` is true. |
 | `message_format.allow_line_breaks_in_paragraphs` | Default false. True only for content whose line structure matters (an address block, poetry). Changes formatting only. |
 | `message_format.default_email_format` | Default `html`. `plain` lets every transport send plain text (still with whole paragraphs). |
@@ -124,11 +124,35 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   write the quiet kind that needs no approval, except when it moves an existing event to
   today: its guests' calendars change all the same. The one exception is an event the
   chief-of-staff skill's holds ledger has as a hold the agent placed that is in force today
-  (not released, not past its expiry, its instance for today not released), which has no
-  guests by construction. The guard asks the ledger's own reader, `holds_state.py`, which
-  every install keeps in the runtime; a ledger or a reader it cannot read exempts nothing.
+  (not released, not past its expiry, its instance for today not released) and that the guard
+  can show has no guests. The guard asks the ledger's own reader, `holds_state.py`, which
+  every install keeps in the runtime. The ledger records a hold as guest-less for good, so the
+  guard keeps its own record too (A59, a design read's finding: on the ledger alone, a hold an
+  approved update gave a guest would move to today with notifications off and no code):
+  `calendar-guests.jsonl` in the sealed approvals folder, which only the hook writes. It
+  begins with a start line at the first calendar write the guard sees, and then holds, for
+  each calendar write it let through that named a guest (whichever rule let it through, and
+  whether or not this rule is set), each event id the write named; for a create, which names
+  no id, the window of each event it made with guests; and for a write that named no event the
+  guard can read and made no new one, or an approved shell command whose call to a local server's
+  calendar tool it could not read, the moment alone. A guest field counts as a guest list only
+  when it holds a list: `"attendees": null` leaves the event's guests where they are. A hold
+  is exempt only while no recorded id is it, one day of it (`<id>_<day's start>`, Google's
+  form for a recurring hold's day) or the series of a hold kept under one day's id; its first
+  place in the ledger is dated after the record's latest start line and after every write
+  whose event the guard could not name; and no create with guests recorded before that place
+  named a window the ledger gives the hold (a place's or an amend's), nor, while such a create
+  exists, does the hold carry no window the guard can read. A ledger, a reader or a record it
+  cannot read, a record with no start line, a record it cannot begin (a shell cannot write the
+  sealed folder) and a place with no date it can read exempt nothing. A hold placed before the
+  record began waits for the same-day code each time it moves to today, and placing it again
+  does not change that, since its first place decides: releasing it and placing a new hold, a
+  new event, ends it. A torn or corrupt record exempts nothing until the principal removes the
+  file, in his own terminal outside the sandbox; the guard begins it afresh at the next
+  calendar write, so only holds placed after that are exempt again.
 - **What it leaves alone:** a meeting on any other day; a write with no attendees (a hold,
-  a focus block), including an update that sets an empty guest list; a meeting whose guests
+  a focus block), including an update that sets an empty guest list, which the removal rule
+  holds instead ("A change that takes guests off a meeting", below); a meeting whose guests
   include an `exempt` address or pattern (`chief@example.test`, `*@board.example.test`),
   which keeps the ordinary approval because that person's timing binds; and the principal's
   own addresses, taken from `account_routing` (`default_account`, each workspace's `account`
@@ -142,10 +166,79 @@ that approval said the meeting was today. With `same_day_meetings` in the config
 - **Also since 2.6.0:** a tool named `move_event` is a send like the other calendar writes
   (moving a meeting notifies its guests), and a calendar write with guests anywhere in the
   call, not only at its top level, is never the quiet kind that needs no approval.
-- **What it cannot see:** an update that sets no start (adding a guest to a meeting already
-  on today), an RSVP, a start written in a form this cannot read (it reads ISO and day, month and year in words), and a
-  meeting placed through a browser or computer use. The
-  chief-of-staff skill's slot check covers the decision before any call is made.
+- **What it cannot see:** an update that sets no start (adding a guest to a meeting already on
+  today), an RSVP, a start written in a form this cannot read (it reads ISO and day, month and
+  year in words), and a meeting placed through a browser or computer use. Guests a hold gets
+  by a write the guard holds for the principal's code but cannot tie to an event are not in
+  its record: Zapier's write action and a shell's own request to a calendar's web API (curl
+  and the like) wait for the code and leave the hold the agent's own. An AppleScript that
+  writes to the Calendar app waits for the principal's code (A59's review round 2; "Deleting a
+  calendar event", below) but names no event the record can hold, and the calendar's own app
+  or site and another Mac or account, whose guard keeps its own record, are out of its sight.
+  Nor does it catch a hold made with guests whose ledger window is not the window the create
+  named (moved, or placed with other times), whose create's window it could not read (a date
+  in words, a zone it does not know) or read in another zone than the calendar's (Google's
+  create with no `timeZone`, whose times the server places in the calendar's zone and the
+  guard in this Mac's), or that was made before the record began. The chief-of-staff skill's
+  slot check covers the decision before any call is made, and its calendar guardian never
+  places a hold for an event made with guests.
+
+## A change that takes guests off a meeting (2026-12-02)
+
+The principal's ruling of 2026-12-02: any change that removes guests from a meeting waits for
+his code, notifications on or off. Before it a calendar write that named no attendees and
+turned notifications off was the quiet kind that needs no approval, so an update that set
+`attendees: []`, or named people to remove, took them off and no one was told. It is always
+on; no key sets it.
+
+- **What it holds:** a calendar write to an existing event (any but a create) that sets a
+  guest list, any list, empty or not, since an update's list replaces the event's and the
+  guard cannot read who is on the event now; or that names people to remove, in any field
+  whose name says it removes and that is a guest field or lies under one (Google's
+  `removedAttendeeEmails`, `removed_attendees`, `"attendees": {"remove": [...]}`), read
+  wherever the guard reads guests. A Notion calendar update sets the event's attendees whole,
+  so it counts as setting the list. An AppleScript that names Calendar or iCal and deletes
+  attendees waits for the code too, in this ruling's words (A59's review round 2).
+- **What it says:** `This may take people off an existing meeting: ...`, naming who goes where
+  the call names them, or that the list replaces the event's and whoever is on it now and not
+  in the list goes, which the agent reads from the event and names; then the ruling and the
+  code. The code is its own: the ordinary invitation's does not stand for it, a send window
+  does not cover it, and a batch that holds such a write is refused as it is read. A meeting
+  put on today that also takes people off waits for the same-day code, whose hold says both.
+- **What it leaves alone:** a field that only adds (`addedAttendees`), a guest field that is
+  null (the guests stay in place), a create, and every other quiet calendar write.
+
+## Deleting a calendar event (2026-12-02)
+
+The principal's ruling of 2026-12-02: deleting a meeting that has guests waits for his code.
+Before it a delete with notifications off went with no code, and so did any delete by a tool
+the guard took for no send (the Google connector's `delete_event`, whose default notifies
+every guest): either cancelled a meeting for everyone. Whether an event has guests the guard
+cannot read, so it holds every delete but one it can show is of the agent's own guest-less
+holds. It is always on; no key sets it.
+
+- **What it holds:** every calendar call that deletes or cancels an existing event,
+  notifications on or off and whatever its tool's name: a tool whose name ends `delete_event`,
+  `cancel_event` or `remove_event` (with `_` or `-`, singular or plural: Notion's cancel among
+  them), and a calendar write whose action is `delete` or `cancel` (workspace-mcp's
+  `manage_event`). A delete that names its event by title alone (Apple's) always waits: no id
+  shows it is a hold. So does a script osascript runs that names Calendar or iCal and deletes
+  events, in this ruling's words; one that makes or sets anything there waits too, as a write
+  the guard cannot judge as it judges a connector's (A59's review round 2). A delete made in a
+  browser on the calendar's own site is outside the ruling: the guard cannot read what a
+  page's click deletes.
+- **What it says:** `This deletes an existing event: it cancels it for everyone on it, and who
+  is the guard cannot read`, then the ruling and a code of its own, which the ordinary
+  invitation's does not stand for; no send window covers it, and a batch that holds a delete
+  is refused as it is read.
+- **What it leaves alone:** a delete whose every event is, or is one day (`<id>_<start>`) of,
+  a hold the chief-of-staff ledger still holds (past its day or not; not released) that the
+  guard can show has no guests, by the proof of the same-day rule above (its record,
+  `calendar-guests.jsonl`). The shield clears its holds as before, expired ones among them,
+  when it deletes each while the ledger still holds it and records the release after. A hold
+  given guests, one whose window a create with guests named, one placed before the record
+  began, one the ledger released, and a call that deletes anything else besides, wait for the
+  code.
 
 ## A time in the words (2026-11-12)
 
