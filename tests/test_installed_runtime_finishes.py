@@ -179,6 +179,70 @@ def test_a_release_whose_code_cannot_write_its_launchers_gets_the_installers_own
     assert install._compiled(home / "current" / "synthesis")
 
 
+# ---- the call the installer before makes: refresh_launchers is a contract with the release before (A55's review round 1,
+# finding 2) ---------------------------------------------------------------------------------------------------------------
+
+# What each release's installer runs in the release it installs (install.REFRESH), exactly as that installer shipped it.
+# The release after it must answer, and none of that release's own tests runs the installer before it: a release that
+# renamed refresh_launchers or changed its argument would pass its own CI while the tool before it fell back. A release
+# that changes REFRESH adds its text here beside the earlier ones; none is edited.
+FROZEN_REFRESH = {
+    "5.41.0's installer": ("import pathlib, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, str(pathlib.Path(sys.argv[1]).parent))\n"
+                           "from synthesis import install\ninstall.refresh_launchers(pathlib.Path(sys.argv[2]))"),
+}
+
+
+def _frozen_call(home: Path, code: str, python: str) -> subprocess.CompletedProcess:
+    """`code` run as the installer before runs REFRESH: `python`, the interpreter the launchers pinned, -I -S, no
+    environment, the package `current` leads to and the home as its arguments, while that installer holds the home's
+    install lock."""
+    with install._install_lock(home):
+        return subprocess.run([python, "-I", "-S", "-c", code, str(home / "current" / "synthesis"), str(home)], env={},
+                              capture_output=True, text=True, timeout=300)
+
+
+def _stale(home: Path) -> None:
+    for path, _ in _launchers(home):
+        path.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+
+
+def test_the_call_this_installer_sends_is_one_every_later_release_is_held_to():
+    assert install.REFRESH in FROZEN_REFRESH.values(), "REFRESH changed: add its text to FROZEN_REFRESH beside the others"
+
+
+@pytest.mark.parametrize("stale", [True, False], ids=["launchers to rewrite", "launchers already its own"])
+@pytest.mark.parametrize("sender", list(FROZEN_REFRESH))
+def test_the_call_an_earlier_installer_sends_is_answered_by_this_trees_package(home, sender, stale):
+    """Run against the tree's package as installed: every launcher is this tree's own afterwards. The call's own imports
+    write no compiled code; refresh_launchers compiles the package when it rewrote a launcher, and only then."""
+    install.install(ROOT)
+    package, python = home / "current" / "synthesis", install.pinned(home)
+    if stale:
+        _stale(home)
+    before = {path: os.lstat(path).st_mtime_ns for path, _ in _launchers(home)}
+    shutil.rmtree(package / "__pycache__")
+    done = _frozen_call(home, FROZEN_REFRESH[sender], python)
+    assert done.returncode == 0, done.stderr
+    assert _holds(home, marked=False) == []
+    if stale:
+        assert install._compiled(package)
+    else:
+        assert not (package / "__pycache__").exists() and {path: os.lstat(path).st_mtime_ns for path in before} == before
+
+
+@pytest.mark.parametrize("change", [_no_refresh, lambda text: _once(text, "def refresh_launchers(home: Path) -> list:",
+                                                                     "def refresh_launchers(home: Path, python: str) -> list:")],
+                         ids=["renamed", "another argument"])
+def test_the_call_fails_for_a_release_that_no_longer_answers_it(home, tmp_path, change):
+    """The control: a package whose refresh_launchers is renamed, or asks another argument, fails the frozen call, so the
+    test above holds the contract and not only today's code."""
+    install.install(_release(tmp_path, "later-release", change))
+    python = install.pinned(home)
+    _stale(home)
+    done = _frozen_call(home, next(iter(FROZEN_REFRESH.values())), python)
+    assert done.returncode != 0 and "refresh_launchers" in done.stderr, done.stderr
+
+
 # ---- `synthesis doctor --json` names what waits on the person, by its own rule ------------------------------------------
 
 def test_the_doctors_json_says_for_each_check_whether_it_waits_on_the_person(monkeypatch, capsys):
