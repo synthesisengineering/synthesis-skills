@@ -714,13 +714,14 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     others = _invited_today(tool, tool_input, config)  # a meeting on today has an approval of its own; no window covers it
     if isinstance(others, str):
         return others
-    kind = "send-same-day" if others else "send"
+    taken = _removes(tool, tool_input)  # who it may take off a meeting: a code of its own, as a meeting on today has
+    kind = "send-same-day" if others else "send-removes-guests" if taken else "send"
     timed = _time_without_calendar([t for _, t in _strings(tool_input)], config, session) if to_a_person(tool, tool_input, config) else None
     if timed and timed.startswith("fresh_calendar"):
         return timed
-    entry = None if files or others or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))  # what
+    entry = None if files or others or taken or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))  # what
     # a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a path
-    # or a url holds then), and no meeting on today
+    # or a url holds then), no meeting on today and nothing that takes people off a meeting
     if timed is not None and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
         _void("send", subject)  # one message, one release: a second copy asks again
         if entry:  # and a batch's entry for it is spent with it, given back if the call is held
@@ -736,7 +737,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         _void("send", subject)
         _void("send-time", subject)
         return None
-    if not others and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
+    if not others and not taken and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
         mark = sends.log(chan, tool, summary, "window", session)  # counted at once, so no other call takes the same send
         _after(lambda: sends.settle(mark), lambda: sends.undo(mark))
         if timed is not None:
@@ -750,9 +751,10 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
     handed = ((", ".join(dict.fromkeys([*_file_refs(tool_input), *(t for k, t in _strings(tool_input) if FETCHES.search(k))])) or "a file") + "".join(
         f" to {k} {t}" for k, t in _strings(tool_input) if k.lower().endswith("id") and not FETCHES.search(k)))[:200]
-    code = approvals.request(kind, subject, f"{'SAME-DAY meeting' if others else tool}: {'uploads ' + handed if upload else text[:120]}")
+    code = approvals.request(kind, subject, f"{'SAME-DAY meeting' if others else 'TAKES PEOPLE OFF a meeting' if taken else tool}: "
+                                            f"{'uploads ' + handed if upload else text[:120]}")
     reshape = RESHAPE if _reshapes_calendar(tool, tool_input) else ""
-    if upload and not others:
+    if upload and not others and not taken:
         return (f"This call uploads {handed} by {tool}, handing it to that tool's service. It needs the principal's approval of this "
                 f"exact call: show them the file and where it goes, with this code, in one message, and ask them to type "
                 f"{approvals.how(code)}. Then make this identical call again." + reshape + (" The approval covers each file as it "
@@ -763,7 +765,13 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         return (f"This {what}. A meeting is "
                 "not added to today by an agent's choice, and a requester's timing is their preference: propose another day "
                 "unless the principal asked for today. If they did, show them the exact event and ask them to type "
-                f"{approvals.how(code)} for this same-day meeting. Then make this identical call again." + reshape)
+                f"{approvals.how(code)} for this same-day meeting. Then make this identical call again."
+                + (f" It may also take people off the meeting: {taken}." if taken else "") + reshape)
+    if taken:
+        return (f"This may take people off an existing meeting: {taken}. A change that removes guests from a meeting waits for "
+                "the principal's approval of this exact call, notifications on or off (the principal's ruling of 2026-12-02): "
+                f"show them the exact event and who goes, and ask them to type {approvals.how(code)}. Then make this identical "
+                "call again." + reshape)
     return ("Sending needs the principal's approval of this exact message. Show them the exact text and recipient with this code, "
             f"in one message, and ask them to type {approvals.how(code)}: it is their only approval, so ask them for no other "
             "go-ahead (2026-11-17). Then make this identical call again." + reshape
@@ -1214,6 +1222,37 @@ def _invitees(value, inside: bool = False):
 
 
 GUEST_LIST = _Pattern(r"attendees|guests|invitees|participants", re.I)  # a field that holds an event's whole guest list
+REMOVES = _Pattern(r"remov", re.I)
+
+
+def _taken(value, inside: bool = False):
+    """What a call names under a field that removes guests: one whose name says it removes, that is a guest field or
+    lies under one, as `_invitees` reads guests (and leaves these out)."""
+    for key, item in value.items() if isinstance(value, dict) else ():
+        here = inside or bool(GUESTS.search(key))
+        if here and REMOVES.search(key) and item not in (None, "", [], {}):
+            yield item
+        else:
+            yield from _taken(item, here)
+    for item in value if isinstance(value, list) else ():
+        yield from _taken(item, inside)
+
+
+def _removes(tool: str, tool_input) -> str | None:
+    """Who a calendar write to an existing event may take off it, or None for one that takes off no one: the principal's
+    ruling of 2026-12-02 has any change that removes guests from a meeting wait for his code, notifications on or off.
+    A guest list it sets replaces the event's, and who is on the event now the guard cannot read, so any list counts,
+    an empty one too; a field that names people to remove counts, by the addresses it names. A field that only adds, a
+    null one and a create take off no one."""
+    if not CALENDAR_WRITE.search(tool) or _makes(tool, tool_input):
+        return None
+    taken = list(_taken(tool_input))
+    named = list(dict.fromkeys(a for _, text in _strings(taken) for a in ADDRESS.findall(text.lower())))
+    sets = any(isinstance(item, list) for key, item in _fields(tool_input) if GUEST_LIST.fullmatch(key))
+    said = [f"it names {', '.join(named) or 'people it gives no address for'} to go"] * bool(taken) + [
+        "it sets the guest list, which replaces the event's: whoever is on it now and not in that list goes, and the guard "
+        "cannot read who that is, so read the event and name them"] * sets
+    return "; ".join(said) or None
 
 
 def _fields(value):
@@ -10973,10 +11012,12 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
     from synthesis import sends
     if sends.own_repo(sends.tool_repo(tool_input), config):
         return False
-    # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change.
+    # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change. One that
+    # may take people off a meeting waits whatever its notifications (the principal's ruling, 2026-12-02).
     quiet = _quiet_calendar_write(tool, tool_input) and _invited_today(tool, tool_input, config) == 0
     return (((is_send_tool(tool, config) or sends.says(tool, config)) and not quiet)
-            or (tool.rsplit("__", 1)[-1] == "send_message" and routed(tool, tool_input)) or _hands_over(tool, tool_input))
+            or (tool.rsplit("__", 1)[-1] == "send_message" and routed(tool, tool_input)) or _hands_over(tool, tool_input)
+            or _removes(tool, tool_input) is not None)
 
 
 # Where a Drive call puts content decides whether it waits (5.27.1; the principal's question of 2026-11-19): a gate exists
