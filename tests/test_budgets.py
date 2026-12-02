@@ -3514,8 +3514,24 @@ ROOT = Path(__file__).resolve().parents[1]
 # signed_in 6 (`claude auth status --json`) and install_seats 31 (each folder under the doctor's label: one not there,
 # Claude Code missing, not signed in or not saying, each named; else installed and verified; a config that cannot be read
 # named). skills/synthesis-onboarding/scripts/setup.py 1: install_runtime's docstring (the code only where it changes).
-CORE_BUDGET = 28378
-PLUGIN_BUDGET = 60971
+# A48 and A49's review round 1 (2026-12-02: a code that bought nothing, a launcher read as written that could not run, a
+# folder not signed in held behind), the core 50 more and the plugin 54, no guard decision changed. synthesis/install.py
+# 54: _written 9, new, and its 2 blank lines (a regular file of its own, 0755, holding the text); _unlike 8 and _leads 6,
+# new, each with its 2 blank lines (what makes a folder of the release's name other than the staged copy; `current` the
+# link an install makes); _install_locked 22 more (its docstring 2; the listing read once 1; the old switch's 8 lines, a
+# folder of the name reused as it was and the release's refusal of one that differed, gone; in their place HASH and
+# SOURCE written first 2, the folder judged, unreadable a difference, 4, a differing folder's bridge, checked, `current`
+# led to it, 9, the folder to the archive 3, the copy into its name 2, the switch wherever `current` is not that link 1,
+# the bridge removed once `current` leads to the release 2, a failure keeping the bridge `current` leads to 4);
+# _differences 3 more (its docstring 2; a link, or anything that is no folder, counted, and only a regular file read, 1);
+# _write_exec 2 more (a leftover temporary file removed, never written through); _would_change 2 fewer (`_leads` and
+# `_unlike` asked); refresh_launchers asks `_written` in its line. synthesis/doctor.py 4 fewer: check_hook_script asks
+# install._written in place of reading the text under a try. Beyond the core: skills/synthesis-skills-manager/scripts/
+# release.py 4: install_harness 2 (`then` on a line of its own, its docstring 1; the step on the NOT verified line in its
+# line) and install_seats 2 (its docstring 2, `then` over 2 lines 1, the missing folder's line 1 more, the refusal of a
+# folder not signed in, 6, gone, and the note after its install 4).
+CORE_BUDGET = 28428
+PLUGIN_BUDGET = 61025
 
 
 def _lines(files):
