@@ -4,6 +4,7 @@ and verification of installed bytes against the tag."""
 import base64
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -706,7 +707,7 @@ def test_a_release_declares_codexs_hooks_once_the_runtime_they_run_is_installed(
     git(repo, "tag", "v5.1.0")
     good = tmp_path / "good"
     setup.export_tree(repo, good, "v5.1.0")
-    sha, order, ran = git(repo, "rev-parse", "HEAD"), [], tmp_path / "ran.txt"
+    sha, order, ran, how = git(repo, "rev-parse", "HEAD"), [], tmp_path / "ran.txt", tmp_path / "how.txt"
     monkeypatch.setattr(release, "install_preflight", lambda tag, **k: ("5.1.0", sha, []))
     monkeypatch.setattr(release, "fresh_clone", lambda wanted: repo)
     monkeypatch.setattr(release, "on_main", lambda clone, wanted: True)
@@ -717,7 +718,8 @@ def test_a_release_declares_codexs_hooks_once_the_runtime_they_run_is_installed(
 
     def install(source, **k):  # the installed runtime's setup is there only once the runtime is installed
         installed.parent.mkdir(parents=True, exist_ok=True)
-        installed.write_text(f"import sys\nopen({str(ran)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n" + (
+        installed.write_text(f"import sys\nopen({str(ran)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                             f"open({str(how)!r}, 'w').write(repr((sys.flags.isolated, sys.flags.no_site, sys.executable)))\n" + (
             "print('codex hooks: already declared in ~/.codex/hooks.json')\n" if declared else
             "print('codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed')\nsys.exit(1)\n"))
         order.append("runtime")
@@ -732,6 +734,7 @@ def test_a_release_declares_codexs_hooks_once_the_runtime_they_run_is_installed(
     assert release.main(["--install-only", "--tag", "v5.1.0", "--clients", "codex"]) == (0 if declared else 1)
     out = capsys.readouterr().out
     assert order == ["plugin", "runtime"] and ran.read_text(encoding="utf-8") == f"codex-hooks --plugin-root {good}\n"
+    assert how.read_text(encoding="utf-8") == repr((1, 1, sys.executable))  # isolated, no site, this interpreter (round 1, S1)
     if declared:
         assert "codex hooks: already declared in ~/.codex/hooks.json" in out and "release complete: v5.1.0" in out
     else:
@@ -745,6 +748,79 @@ def test_a_declaration_the_installed_setup_cannot_make_leaves_the_release_not_co
     assert gone[0] is False and gone[1][0].startswith("codex hooks: NOT declared: ")
     slow = release.installed_codex_hooks(home, tmp_path / "plugin", run=lambda argv, seconds: subprocess.CompletedProcess(argv, 124, "", ""))
     assert slow == (False, [f"codex hooks: NOT declared: the installed runtime's setup did not finish within {release.DOCTOR_SECONDS:g} s"])
+
+
+@pytest.mark.parametrize("done, said", [
+    (subprocess.CompletedProcess([], 127, "", "No such file or directory"), "could not start (No such file or directory)"),
+    (subprocess.CompletedProcess([], 2, "", "setup.py: error: argument command: invalid choice: 'codex-hooks'"),
+     "exited 2 (setup.py: error: argument command: invalid choice: 'codex-hooks')"),
+    (subprocess.CompletedProcess([], 0, "", ""), "printed nothing, so what it declared cannot be read"),
+], ids=["cannot start", "started and failed", "printed nothing"])
+def test_each_way_the_installed_setup_fails_is_named_as_it_failed(tmp_path, done, said):
+    """A56's review round 1, S3 and O1: a child that started and then failed was reported as one that could not start,
+    and one that exited 0 having printed nothing counted as declared."""
+    assert release.installed_codex_hooks(tmp_path, tmp_path / "plugin", run=lambda argv, seconds: done) == (
+        False, [f"codex hooks: NOT declared: the installed runtime's setup {said}"])
+
+
+# What one release's tool sends the next release's setup (A56), exactly as that tool shipped it. The release after must
+# answer it, and none of that release's own tests runs the tool before it: a release that renamed the command or its
+# option would pass its own CI while the tool before it found nothing to run. A release that changes the call adds its
+# form here beside the earlier ones; none is edited (review round 1, S2, as FROZEN_REFRESH holds install.REFRESH).
+FROZEN_CODEX_HOOKS = {"5.43.0's release tool": ("-I", "-S", "{setup}", "codex-hooks", "--plugin-root", "{plugin}")}
+
+
+def test_the_call_this_release_tool_sends_is_one_every_later_setup_is_held_to(tmp_path):
+    sent = []
+    release.installed_codex_hooks(tmp_path / "home", tmp_path / "plugin",
+                                  run=lambda argv, seconds: sent.append(argv) or subprocess.CompletedProcess(argv, 0, "codex hooks: x\n", ""))
+    script = str(tmp_path / "home" / "current" / "skills" / "synthesis-onboarding" / "scripts" / "setup.py")
+    assert sent[0][0] == sys.executable
+    assert tuple(w.replace(script, "{setup}").replace(str(tmp_path / "plugin"), "{plugin}") for w in sent[0][1:]) in FROZEN_CODEX_HOOKS.values()
+
+
+@pytest.fixture
+def account(tmp_path, monkeypatch):
+    """A home of the test's own, with nothing installed in it."""
+    root = tmp_path / "account"
+    for key, value in (("HOME", root), ("SYNTHESIS_HOME", root / ".synthesis" / "v5"), ("CLAUDE_CONFIG_DIR", root / ".claude"),
+                       ("CODEX_HOME", root / ".codex"), ("XDG_DATA_HOME", root / ".local" / "share"),
+                       ("SYNTHESIS_CLAUDE_DESKTOP_DIR", root / "Library" / "Application Support" / "Claude")):
+        monkeypatch.setenv(key, str(value))
+    for key in ("SYNTHESIS_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "MUSE_SESSION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    return root
+
+
+@pytest.mark.parametrize("sender", list(FROZEN_CODEX_HOOKS))
+def test_the_installed_runtimes_own_setup_answers_the_frozen_call(account, sender):
+    """Run for real against this tree's runtime as installed: the frozen call declares the four events in the test home's
+    Codex hooks.json, writes setup's record of them, and a second run finds them declared (review round 1, S2)."""
+    from synthesis import install, paths
+    install.install(ROOT)
+    home = paths.home()
+    script = home / "current" / "skills" / "synthesis-onboarding" / "scripts" / "setup.py"
+    argv = [sys.executable] + [w.replace("{setup}", str(script)).replace("{plugin}", str(ROOT)) for w in FROZEN_CODEX_HOOKS[sender]]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout + done.stderr
+    declared = json.loads((account / ".codex" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    assert {"SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"} <= set(declared) and paths.codex_hooks_record().exists()
+    again = release.installed_codex_hooks(home, ROOT)
+    assert again[0] and any("already declared" in line for line in again[1]), again
+
+
+def test_the_frozen_call_fails_for_a_setup_that_no_longer_answers_it(account, tmp_path):
+    """The control: a runtime whose setup renamed the command fails the frozen call, so the test above holds the contract
+    and not only today's code."""
+    from synthesis import install, paths
+    install.install(ROOT)
+    copy = tmp_path / "renamed"
+    shutil.copytree(paths.home() / "current", copy / "current", symlinks=True)
+    script = copy / "current" / "skills" / "synthesis-onboarding" / "scripts" / "setup.py"
+    script.chmod(0o644)
+    script.write_text(script.read_text(encoding="utf-8").replace('"codex-hooks"', '"codex-hook"'), encoding="utf-8")
+    declared, said = release.installed_codex_hooks(copy, ROOT)
+    assert not declared and "invalid choice" in said[-1], said
 
 
 def test_a_wrong_reported_version_fails_even_with_matching_bytes(tmp_path, monkeypatch):

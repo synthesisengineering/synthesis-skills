@@ -1922,3 +1922,14 @@ def test_codex_hooks_declares_the_named_plugin_folders_hooks_and_nothing_else(mo
     assert capsys.readouterr().out == "codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed\n"
     with pytest.raises(SystemExit):
         setup.main(["codex-hooks"])  # it names the folder it declares; there is no default
+
+
+@pytest.mark.parametrize("error", [OSError("hooks.json: Permission denied"), ValueError("'utf-8' codec can't decode byte 0xff")])
+def test_codex_hooks_names_a_file_it_cannot_read_as_its_refusal(monkeypatch, capsys, tmp_path, error):
+    """A56's review round 1, S3: a Codex hooks.json that cannot be read or decoded ended setup with a traceback, which
+    the release named as a setup that could not start; it is a refusal like any other, said on one line."""
+    def fails(root, dry_run=False, version="", cleanup=True):
+        raise error
+    monkeypatch.setattr(setup, "codex_hooks", fails)
+    assert setup.main(["codex-hooks", "--plugin-root", str(tmp_path)]) == 1
+    assert capsys.readouterr().out == f"codex hooks: {error}\n"
