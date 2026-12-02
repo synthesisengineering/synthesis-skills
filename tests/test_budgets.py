@@ -3497,8 +3497,30 @@ ROOT = Path(__file__).resolve().parents[1]
 # take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
 # target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
 # and identity take paths.real, in their lines.
-CORE_BUDGET = 28337
-PLUGIN_BUDGET = 60844
+# BACKLOG H7 (guard hardening; review round 2 of the C2 seat change, P2: an MCP server's file tools rewrote the guard's
+# settings with no code, and while the config could not be read reached the sealed approvals and a transcript unjudged;
+# then H7's reviews: round 1, a path written as a URL, a server's own folder, the desktop app's views; round 2, an address
+# with no climb in a protected folder, change_directory, the views by whole name), each 144 more. synthesis/guards.py 143:
+# the MCP section's comment 6 more; MCP_WRITES 1 more (the words that make a name a writer beside a verb that reads);
+# MCP_PATH_ENDS 1 (a key ending in file, dir, folder or uri names a path, its whole keys beside it in MCP_PATH_KEYS's two
+# lines); MCP_URL 1; DESKTOP_VIEWS 3 (the desktop app's and Codex's own views, by whole name) and DESKTOP_ACCESS 1 (its
+# change_directory and request_directory); ROOT_VERBS and ROOT_NOUNS 1 and ROOT_KEYS 2 (a call that sets its server's
+# folder, and a folder a call names); mcp_reads 12 with its 2 blank lines (a name that only reads: a verb of sends.READS or
+# a screenshot, and no word that writes, says or uploads; the views); _sets_root 8 with its 2 blank lines; _mcp_spellings
+# 12 with its 2 blank lines (a path string as written, joined to its folder, unless an address whose path never climbs, and
+# a file URI as its decoded path); _mcp_targets 37 with its 2 blank lines (the path arguments at any depth and in lists, a
+# copy's source only read, a relative path also from CLAUDE_PROJECT_DIR and from each folder the call names, an address
+# that never climbs as written where that folder lies in a protected place, a folder judged with each protected place
+# inside it); check_mcp_root 36 with its 2 blank lines (the session's folder passes, one that holds or lies in a protected
+# place is refused, any other waits for the principal's code); check_mcp_access 17 with its 2 blank lines (a folder the
+# session would write in, refused for one that holds or lies in a protected place, saying so); _file_checks 8 with its 2
+# blank lines (the file tools' four checks, which an MCP tool's write meets too); check_mcp_write 5 fewer (it routes
+# through them, check_mcp_root or check_mcp_access); guarded 2 more (its docstring, and every MCP tool but one whose name
+# says it only reads); _file_targets 2 (an MCP tool's paths, read in the session's folder); _check 2 fewer (the file
+# tools' branch through _file_checks); check_file_write, check_settings_write and check_hook_writes pass the folder in
+# their lines, and _check's MCP line the session. synthesis/hook.py 1: the unreadable-config branch's comment.
+CORE_BUDGET = 28481
+PLUGIN_BUDGET = 60988
 
 
 def _lines(files):
