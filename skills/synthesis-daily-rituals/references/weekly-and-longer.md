@@ -33,6 +33,9 @@ A `synthesis-catchup-ledger` sweep on/after that Friday counts as the week's rev
   - **Lead times across the coming weeks (R13):** read every owned calendar through the horizon the last lead-times plan
     named (six weeks, and further for the longest known dependency), then run
     `python3 -s <cos>/scripts/occurrences.py reconcile --store <store> --read <the read> --trigger weekly-review`,
+    `python3 -s <cos>/scripts/conflicts.py scan --store <store> --read <the read> --owner <this seat>` (each conflict the
+    weeks ahead hold, recorded and carried until it is settled, each with its recommended disposition while there is
+    still time to move things),
     `python3 -s <meeting-prep>/scripts/readiness.py discover --store <store>`,
     `python3 -s <meeting-prep>/scripts/readiness.py status --record --store <store>` and
     `python3 -s <rituals>/scripts/lead_times.py plan --store <store> --workspace <W> --trigger weekly-review`. The

@@ -201,8 +201,12 @@ The private brief leads with the principal's purpose and the exact decision or a
 new brief). Its status block shows the usable meeting time (what is left of it, less what other planned meetings
 overlap), the prep status, the next check (the earliest of the full sweep's read, the last look thirty minutes before,
 the oldest source leaving its freshness window, a prerequisite's due time, and an action's review time or deadline),
-and, where they apply, what changed since the last version, the missing sources, what is held for the principal's send
-or approval, who it waits on, the open items, and what a closed loop carried in. Each line shows three entries and lists
+and, where they apply, what changed since the last version, each calendar conflict the meeting is a side of and that is
+not settled (`**Conflict:**`, first: its id, the other meeting, where it stands and what it waits on, as the Chief of
+Staff's `conflicts.py` keeps it), the missing sources, what is held for the principal's send or approval, who it waits
+on, the open items, and what a closed loop carried in. While such a conflict stands, the prep status names it as what
+keeps the brief open, so the brief never says nothing is open, and a change in the conflict changes the brief's
+evidence, so the next brief step refreshes it (A62). Each line shows three entries and lists
 the rest under Evidence, so the core stays on one screen. A check of the brief itself (a review, approval, legal check
 or test, done for one version) is named there without its state, since stating it would change the text it checked; its
 state, and its due time in the next check, are in `status` and the readiness records. The few facts that change the
@@ -255,7 +259,7 @@ The rituals run the pipeline at their brief steps (synthesis-daily-rituals, `ref
 - `meeting_briefs.py --store <store>` judges a brief the records hold by its evidence: `refresh` when anything it was
   built from changed, `early: missing <sources>` while it has not read them all, and never a file's time. A meeting
   moved to another day is matched to its one brief by the meeting's id, and a room's pack is never taken for the
-  principal's brief.
+  principal's brief. It also lists each calendar conflict not yet settled, and names it on its meetings' lines.
 - At day-start, the first meeting's early brief comes from a focused sweep before the sync; after the sync, `brief.py
   status` names each brief to update in place and each change to surface before its meeting.
 - The Day Sweep reconciles each brief with what it read the same way.
@@ -266,4 +270,7 @@ The rituals run the pipeline at their brief steps (synthesis-daily-rituals, `ref
 
 The principal asked on 2026-11-30, through the operations seat, that the brief steps close the gaps between gathering
 sources and the meeting: a brief that predates a decisive message, an attachment listed without being read, a promise
-that first appears after its deadline. Judge success by what the principal can do in the room.
+that first appears after its deadline. Judge success by what the principal can do in the room. On 2026-12-02 an
+operations seat found a brief written for a standing 1:1 that a workshop overlapped: no usable minutes, "nothing open",
+and a recommendation to catch up next time, while the 1:1 had been missed and a replacement promised (A62). A brief now
+carries the conflict until the calendar or the principal settles it.

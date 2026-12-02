@@ -43,6 +43,16 @@ The daily plan follows this canonical structure. On each update, consolidate int
 **Decay ID:** [stable-id]
 **Calendar:** [the calendar entries that mark the closing date and the working block]
 
+## Calendar conflicts: needs your attention   ← while a calendar conflict is unsettled; cockpit: NEEDS YOU region
+### [The two meetings, and when they collide]
+**Conflict:** [cf-id] · owner [the seat] · decide by [the deadline]
+**Decays:** YYYY-MM-DD (the decision deadline's day)
+**Decay ID:** [cf-id]
+**Option A:** [the recommended disposition: the meeting, the new time the slot check passed, who it asks]
+**Option B:** [the alternative]
+**Consequences:** [what each answer costs, and the notice the people asked get]
+**Recommendation:** **A**, [why]
+
 ## Decisions needed from Rajiv     ← cockpit: NEEDS YOU region
 [H3 question per decision. Each H3 has **Option A:** / **Option B:** lines,
  a **Consequences:** line when it commits the principal's time, and a **Recommendation:** line. The cockpit renders option buttons that record
@@ -96,6 +106,7 @@ The synthesis-console v0.8+ parser classifies each H2 heading into one of these 
 | **decisions** (NEEDS YOU) | `Decisions needed` | "Decisions to make", "Open ask", "Asks for Rajiv", "Open Items", "Needs your attention", "Open Quality Concerns" |
 | **decisions** (NEEDS YOU), above everything in the plan | `Down: needs your attention` | The words "needs your attention" place it |
 | **decisions** (NEEDS YOU), first in the plan | `Critical deadlines: needs your attention` | The words "needs your attention" place it; a heading that only starts with "Critical" is read as briefing and folds into the lower row |
+| **decisions** (NEEDS YOU) | `Calendar conflicts: needs your attention` | The words "needs your attention" place it |
 | **priority-tasks** (TODAY) | `Priority Tasks` | "Tasks", "Tasks for Rajiv", "Tasks Today", "Today's Tasks", "Today's Priorities", "Still To Do", "This Week", "Remaining Tasks", "Pending This Session", "Pending from Before Vacation" |
 | **drafts** (DRAFTS) | `Drafts — Ready to Send` | "Drafts", "Unsent — Ready to Send", "Unsent Drafts", "DM Reply Drafts", "Draft Messages", "Messages", "Next Steps", "Pending Emails", "Scheduled for Tomorrow / Later" |
 | **standup** | `Standup Highlights` | "Standup Transcript", any heading with "standup", "Newsroom Training" |
@@ -128,6 +139,11 @@ Within each section, the parser also recognizes structural patterns. Adhering to
 - The first H2 of the plan from seven days before the earliest critical deadline until every one is closed, and the first thing in every brief. One H3 per deadline, in date order.
 - Each H3 carries `**Critical:**`, `**Decays:**`, `**Decay ID:**` and `**Calendar:**` directly under it. A critical deadline never appears in the Priority Tasks buckets, in Carried Items or as a decision-packet row.
 - It closes in place: a closing mark plus `**Evidence:**`. The full rules are in [critical-deadlines.md](critical-deadlines.md).
+
+**Calendar conflicts section** (`## Calendar conflicts: needs your attention`), while the Chief of Staff's conflict ledger holds one unsettled (`conflicts.py`; its `references/forward-inventory.md`, "Conflicts, carried until settled"), in every plan and every brief until it is settled (A62, 2026-12-02: an overlap a Monday plan named only in prose was missed on Wednesday, and that day's brief showed nothing open):
+- One H3 per conflict, the earliest overlap first, its id on a `**Conflict:**` line with its owner and its decision deadline, and the same id as its `**Decay ID:**` under a `**Decays:**` line on the deadline's day, so the deadline sweep sees the day pass.
+- An open one is a choice, held to the decisions section's rules: its options (the recommended disposition first, with the new time the slot check passed and who it asks), its `**Consequences:**` and its `**Recommendation:**`. An applied one says whose confirmation of the new time it waits for. A missed one says what became of each side (attended, let go in the principal's words, or a replacement) and where the replacement stands: offered, sent, applied (on the calendar, read back) or confirmed. A heads-up, a possible time or a promise to reschedule is never written as a reschedule.
+- It leaves the section only when `conflicts.py` says it is settled: on the calendar, read back, with each person's consent, or in the principal's own words, written under it as `**Resolved:** <how it was settled>`. Where the workspace sets `conflict_check`, `ritual_state.py record` refuses a plan that drops one still unsettled, and a clean record while one is past its decision deadline with no decision ([scripts.md](scripts.md)).
 
 **Decisions section** (`## Decisions needed`):
 - One H3 per decision (`### 1. Force-push origin/develop?`)

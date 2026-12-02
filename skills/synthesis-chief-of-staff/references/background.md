@@ -4,6 +4,17 @@ Release notes for 1.1.0 to 2.0.0 and the skill's relationship to other skills.
 
 ## Release notes
 
+**Version 2.9.0** (2026-12-02) carries a calendar conflict by record until it is settled (A62). An operations seat
+reported that a Monday plan named an overlap between a Wednesday workshop and the principal's standing 1:1 in prose:
+both stayed on the calendar, the principal told the other person a minute before the start, and the Wednesday brief
+showed nothing open for the missed meeting. `scripts/conflicts.py` now records each overlap of two meetings, one of them
+accepted or organized by the principal, from the forward inventory: both meetings by id with their people, what each
+side allows, a recommended disposition whose new time the slot check passes, an owner and a decision deadline before the
+earlier start. It closes only on a change the calendar shows, read back, with the consent of each person a move asks,
+or on the principal's own words; offered, sent, applied and confirmed are each a stage of their own; and a missed
+overlap keeps each side open until it has its disposition: attended, replaced or let go, each with its evidence.
+[forward-inventory.md](forward-inventory.md) ("Conflicts, carried until settled") holds each.
+
 **Version 2.7.0** (2026-12-02) takes the travel the principal's own records show, and registers an elapsed day as
 what it was (A60). An operations seat could not register a real close or day-start: a walk block whose Arrive line put
 the arrival 15 minutes before the block's end was read as arriving at its end; a host's lunch a short walk from a

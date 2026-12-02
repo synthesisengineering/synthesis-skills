@@ -125,6 +125,11 @@ REFUSE (exit 1): choose another time; do not put the slot to the principal as an
 exits 2, and judges nothing, when the preferences are missing or the calendar read does not
 cover the slot's day.
 
+The new time for a meeting in a conflict is proposed with `conflicts.py propose`, which runs this
+check itself, with the moving meeting's own copies left out, and refuses a time it refuses, one
+that runs into any entry and one outside working hours ([forward-inventory.md](forward-inventory.md),
+"Conflicts, carried until settled").
+
 ## Staged meetings
 
 A meeting drafted but not yet sent is staged. Each day it is carried forward, check its slot

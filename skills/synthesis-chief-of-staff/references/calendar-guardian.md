@@ -66,6 +66,11 @@ Then the day as a whole:
    thresholds, do not merely report it — **name the candidates to move**,
    ranked by the triage tiers, with a drafted reschedule note for each. A
    warning without candidates delegates the thinking back to the principal.
+   Two meetings at once are a conflict, which `conflicts.py` carries by record
+   from the first review that sees it until it is settled, with its proposal
+   for the principal's approval: named in prose, an overlap was missed on
+   2026-12-02 (A62; [forward-inventory.md](forward-inventory.md), "Conflicts,
+   carried until settled").
 8. **Does the day leave the time its work takes?** Tomorrow's line of the
    execution-time plan: its blocks placed, or its shortfall with its trades in
    the decisions ("Execution time", below).
