@@ -182,6 +182,39 @@ def test_a_subagent_whose_record_is_not_found_in_claude_codes_own_folder_is_held
     assert not (paths.approvals() / "browser.json").exists()
 
 
+def test_a_sub_agents_record_is_found_with_one_listing_at_most(space, monkeypatch):
+    """Review round 1 of A42: the record was looked for by a walk of every folder below subagents/ that read the age of
+    every agent's record, 72 ms at 30,000 of them, past the hook's 50 ms. It is looked for at subagents/agent-<id>.jsonl,
+    then at agent-<id>.jsonl in each run folder of subagents/workflows/: no walk, no file's age, one listing of the runs
+    at most and none for a record directly in subagents/, however many other agents' records there are."""
+    personal, config, main = space
+    for run in range(3):
+        for n in range(300):
+            _write(_own(main, f"w{run}{n:03}", "workflows", f"wf_{run}"))
+    _write(_own(main, "a1", "workflows", "wf_2"), ("toolu_9", PERSONAL, OK), agent="a1")
+    _write(_own(main, "d1"), ("toolu_8", PERSONAL, OK), agent="d1")
+    listed, listing, scanning = [], os.listdir, os.scandir
+    monkeypatch.setattr(os, "listdir", lambda path=".": listed.append(path) or listing(path))
+    monkeypatch.setattr(os, "scandir", lambda path=".": listed.append(path) or scanning(path))
+    monkeypatch.setattr(os, "walk", lambda *args, **kwargs: pytest.fail("the lookup walked the folders below subagents/"))
+    monkeypatch.setattr(os.path, "getmtime", lambda *args: pytest.fail("the lookup read a record's age"))
+    own, held = guards._own_record(_sub(main, "d1"), "")
+    assert os.path.realpath(own) == os.path.realpath(_own(main, "d1")) and not held and listed == [], (own, held, listed)
+    own, held = guards._own_record(_sub(main, "a1"), "")
+    assert os.path.realpath(own) == os.path.realpath(_own(main, "a1", "workflows", "wf_2")) and not held, (own, held)
+    assert len(listed) == 1, listed
+
+
+@pytest.mark.parametrize("below", [("workflows", "wf_1", "deeper"), ("other",), ("workflows",)])
+def test_a_sub_agents_record_counts_only_where_claude_code_keeps_it(space, below):
+    """Nowhere deeper than a run folder of subagents/workflows/, and in no other folder below subagents/: a record that
+    shows a selection that succeeded anywhere else is held."""
+    personal, config, main = space
+    _write(_own(main, "a1", *below), ("toolu_9", PERSONAL, OK), agent="a1")
+    said = _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**_sub(main, "a1"), "tool_use_id": "toolu_9"}) or ""
+    assert "sub-agent a1" in said and HANDED_BACK in said, (below, said)
+
+
 def test_a_record_reached_through_a_link_to_claude_codes_own_folder_counts(space, tmp_path):
     """Read past links both ways: the session's record named through a link to the Claude home is where it leads, so its
     sub-agent's record there counts."""
