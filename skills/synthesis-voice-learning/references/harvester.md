@@ -63,7 +63,7 @@ script settled no text, taken from the send its code let through, whose digest t
 | Class | How it is told |
 |---|---|
 | `approved-unchanged` | The identical call went on his code (the ledger's `approval`); a batch entry that was spent; a plan's draft, or a Gmail draft, whose sent message is the same words |
-| `edit-requested` | His words came after it, then a new version of the same conversation |
+| `edit-requested` | A prompt of his that went on with it came after it (his words, or a pointer to them), then a new version of the same conversation |
 | `superseded` | A new version came with no words of his between (the agent revised, or a drafts folder's later commit); or an agent sent other words than a plan's draft |
 | `expired-reasked` | The identical call was shown again under a new code: the first had expired (a retry inside the 15 minutes keeps its code and is no new version) |
 | `reasked-unbacked` | The identical call was shown again under a new code because his approval could not be backed by the record (an `unbacked` hold) |
@@ -77,27 +77,36 @@ for a wrong date. These classes say what he did, not why.
 
 ## Chains and his words
 
-Versions of one session that share a conversation (its channel and place or thread, else its recipients, and for an
-email that starts a thread of its own, its subject) form a chain through `next`. The prompts that may be his words
-on a version are those after it until that conversation's next version or send, within the hour and at most five:
-agents show several drafts in a row and he answers them together. A prompt's text is kept for a version only when
-the holds and sends that came right after it, before his next prompt, include that version's conversation (for a
-dropped version: include no other conversation); otherwise it is kept as a pointer with the reason `another
-conversation`. A prompt that carries text he pasted (over 1,000 characters, a mail's headers, a forwarded or
-original message) is kept as a pointer with the reason `pasted text`, and counts as his answer. A line of a kept
-prompt that opens with `>` is someone's words he quoted: it is left out, and `quoted_lines` gives its place in the
-prompt the pointer names. A version shown in two records (a resumed or forked session copies its history) is one
-point: the copy something followed is kept, and a chain that led to the other leads to it.
+Versions of one session that share a conversation (its channel and its place or thread, else its recipients,
+whatever its subject, so a subject he asks to change keeps the chain) form a chain through `next`. A hold or send of
+another call to the same people does not take the place of a version whose own call went later: two notes to one
+person are two messages. The prompts that may be his words on a version are those after it until that
+conversation's next version or send, within the hour and at most five: agents show several drafts in a row and he
+answers them together. A prompt's text is kept for a version only when the holds and sends that came right after
+it, before his next prompt, go on with that version's conversation and every conversation among them routes to that
+version's unit. Otherwise it is kept as a pointer with its reason: `nothing followed it` (a dropped version's
+prompts among them: nothing shows they answer it), `another conversation`, `another unit` (it answered this version
+and one of another unit together), or `pasted text` (over 1,000 characters, a mail's headers, a forwarded or
+original message). A prompt that went on with the version counts as his request whether its text is kept or not. A
+line of a kept prompt that opens with `>` is someone's words he quoted: it is left out, and `quoted_lines` gives its
+place in the prompt the pointer names. A version shown in two records (a resumed or forked session copies its
+history) is one point: the copy something followed is kept, and a chain that led to the other leads to it.
 
 ## Routing to deletion units
 
 A point goes to the knowledge root that sits in its conversation's workspace folder (`knowledge_roots` in the
-config, else each `~/workspaces/*/ai-knowledge-*`). For a session's version, in this order:
+config, else each `~/workspaces/*/ai-knowledge-*`). A unit is named by its root's folder, so two roots that share a
+folder name are refused before anything is read. For a session's version or a batch's entry, in this order:
 
 1. a thread, channel or address on the `--preserve` list: the `--personal` workspace's root (`preserve`);
-2. the account the call acts as, where `account_routing` names its workspace (`account`);
-3. a Slack channel the synced transcripts of exactly one root hold (`slack-channel`);
-4. the session's workspace (`session`).
+2. the account the call acts as, where `account_routing` names its workspace: that workspace's root (`account`),
+   else `unrouted`;
+3. a Slack conversation: the one root whose synced transcripts hold its channel (`slack-channel`), else `unrouted`
+   until one does;
+4. any other conversation: the session's workspace (`session`).
+
+Neither an account nor a Slack channel falls back to the session's unit: a purged client's conversation would be
+written back into another unit.
 
 For a plan's or drafts folder's draft: the preserve list; the root whose transcripts hold its sent message, else the
 workspace whose Slack domain (`slack_workspaces`) its links name (`conversation`); else the file's own root (`file`).
@@ -127,14 +136,17 @@ ledger's summary.
 ## Gmail
 
 `scripts/voice_gmail.py` takes each point of an email draft tool whose draft the guard released (`draft`), and only
-where its own call names its thread (`thread_id`); no thread is searched for. It reads that thread through the
-connector (`get_gmail_thread_content`, body format "text") and takes the messages from one of his addresses (each
-workspace's account and aliases, `account_routing`'s default, and the account the draft was made in) dated at or
-after the draft was made. A draft still unsent sits in its thread as a message of his too, and the thread's text names
-no labels, so each of those is looked for in his sent mail by its own Message-ID (`search_gmail_messages`,
-`in:sent rfc822msgid:<id>`, whose listing names ids only). Exactly one there pairs the draft with it:
-`approved-unchanged` for the same words, `edited-himself` for others, his lane. None, more than one, a thread or a
-search that cannot be read: the point stays `unresolved`, counted by reason. His words stop where the history he
+where its own call names its thread (`thread_id`); no thread is searched for. `--gmail` takes only this Mac's own
+connector (http or https to localhost, 127.0.0.1 or [::1]), since the harvest hands it his accounts and thread ids
+and writes what it answers as his words. It reads each thread once through the connector
+(`get_gmail_thread_content`, body format "text") for every draft released into it from one account, and takes the
+messages from one of his addresses (each workspace's account and aliases, `account_routing`'s default, and the
+account the drafts were made in) dated at or after the first draft was made. A draft still unsent sits in its thread
+as a message of his too, and the thread's text names no labels, so each of those is looked for in his sent mail by
+its own Message-ID (`search_gmail_messages`, `in:sent rfc822msgid:<id>`, whose listing names ids only). Each message
+there pairs with at most one draft, the last released before it, and a draft with exactly one:
+`approved-unchanged` for the same words, `edited-himself` for others, his lane. None, more than one, a message that
+pairs with a later draft, a thread or a search that cannot be read: the point stays `unresolved`, counted by reason. His words stop where the history he
 carries begins (a quote's attribution, a quoted line, an original or forwarded message); every other message of
 the thread is a pointer in `context`.
 

@@ -3850,8 +3850,19 @@ ROOT = Path(__file__).resolve().parents[1]
 # copy the guard lets run with no code; guards.NO_HELP 1, its two modules, voice_codex.py and voice_gmail.py, which the
 # harvester imports and which are no script, answer no help request. Measured: core 29,775 + 2 = 29,777, plugin
 # 64,317 + 2 = 64,319.
+# Its review round 2 (2026-12-02), 50 more, all in the skill's scripts; the core is unchanged. voice_harvest.py 34:
+# _key 5 fewer, a conversation whatever its subject; _digest 4, a call's digest, new, for the rule that a hold or send of
+# another call to the same people does not take the place of a version whose own call went later (_session_point 3
+# more for it, as many fewer in its rule for his words, which keeps a prompt's text only where what followed goes on
+# with the version and with no conversation of another unit, and names why it keeps a pointer); Records 10, two roots
+# that share a folder name refused 5, and route's docstring 3 and 2 lines more, an account that names a workspace
+# deciding and a Slack channel no single root holds left unrouted, never the session's unit; _placed 9, a held or sent
+# call's conversation and unit, new; _local 12, this Mac's own connector address, new with its 2 blank lines; main 4,
+# --gmail refused unless local. voice_gmail.py 16: pairs 24, each message of his that his sent mail holds paired with
+# the last draft released before it, new; _paired 13, the pairing itself, moved out of pair, which is 17 fewer, now
+# pairs for one draft; complete 4 fewer, each thread read once for all its drafts. Measured: plugin 64,319 + 50 = 64,369.
 CORE_BUDGET = 29777
-PLUGIN_BUDGET = 64319
+PLUGIN_BUDGET = 64369
 
 
 def _lines(files):
