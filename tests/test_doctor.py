@@ -362,9 +362,16 @@ def user_level(tmp_path, declared=None, trusted=True, home=None, version=CODEX):
     return home, {"hooks": {"state": state}}
 
 
-def trust(home, config, version=CODEX, manifest=CODEX_MANIFEST, hooks=REPO_HOOKS):
-    """The doctor's `codex hook trust` line for that home, the installed plugin's manifest and hooks as given."""
-    return doctor.check_codex_trust(manifest, hooks, config, home, version)
+CODEX_BIN = "/opt/codex/bin/codex"  # where these tests' one Codex is, as codex_versions names it
+STEP = ("curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- "
+        "plugin --clients codex")  # the plugin step that declares the guard in Codex (review round 1 of A47, B1)
+
+
+def trust(home, config, version=CODEX, manifest=CODEX_MANIFEST, hooks=REPO_HOOKS, versions=None):
+    """The doctor's `codex hook trust` line for that home, the installed plugin's manifest and hooks as given, and each
+    Codex on the Mac with its version (one, CODEX_BIN, at `version`, unless `versions` names them; '' is one that named
+    none)."""
+    return doctor.check_codex_trust(manifest, hooks, config, home, versions or [(CODEX_BIN, version)])
 
 
 def test_codex_runs_the_guard_from_its_own_hooks_json_alone(tmp_path):
@@ -386,7 +393,7 @@ def test_a_plugin_whose_codex_manifest_lets_codex_load_its_copies_fails(tmp_path
     home, config = user_level(tmp_path)
     check = trust(home, config, manifest=manifest)
     assert check.status == "fail" and not doctor.waits_on_person(check)
-    assert ".codex-plugin/plugin.json" in check.detail and "update the plugin" in check.detail
+    assert ".codex-plugin/plugin.json" in check.detail and f"update the plugin: {STEP}" in check.detail
 
 
 def test_codex_trust_without_the_plugins_hooks_file_fails(tmp_path):
@@ -403,14 +410,27 @@ def test_each_event_runs_in_codex_only_where_its_own_hooks_json_declares_it(tmp_
     (home / "hooks.json").unlink()
     check = trust(home, config)
     assert check.status == "fail" and not doctor.waits_on_person(check)
-    assert "hooks.json is not there, so Codex runs no synthesis hook: run setup.py plugin" in check.detail
+    assert f"hooks.json is not there, so Codex runs no synthesis hook: run the plugin step once: {STEP}" in check.detail
     declared = doctor.codex_user_declaration(REPO_HOOKS)
     del declared["Stop"]
+    del declared["SessionStart"]
     home, config = user_level(tmp_path, declared=declared, home=tmp_path / "other")
     check = trust(home, config)
     assert check.status == "fail" and not doctor.waits_on_person(check)
-    assert "hooks.json declares no Stop hook that runs the stable hook, so none runs in Codex: run setup.py plugin" in check.detail
-    assert "SessionStart" not in check.detail and "PreToolUse" not in check.detail
+    assert (f"hooks.json declares no SessionStart or Stop hook that runs the stable hook, so Codex runs neither: run the "
+            f"plugin step once: {STEP}") in check.detail
+    assert check.detail.count(STEP) == 1 and "PreToolUse" not in check.detail
+
+
+def test_the_step_named_is_the_plugin_step_for_what_carries_the_guard():
+    """Review round 1 of A47, B1: a Codex install made before this release, without setup's option, had the plugin's
+    copies as its only guard; Codex upgrades its git marketplaces at its start and reinstalls their plugins (core-plugins
+    manager.rs: PluginGitMode::Automatic, ForceReinstall), so it runs none once this release is on stable. The step that
+    mends it is named exactly: the plugin step for Codex, and for a collections install the collections it holds."""
+    assert doctor.codex_step({"synthesis-skills": {}}) == STEP
+    assert doctor.codex_step({"synthesis-skills-core": {}, "synthesis-skills-writing": {}, "synthesis-skills-chief-of-staff": {}}) \
+        == STEP + " --collections chief-of-staff,core,writing"
+    assert doctor.codex_step({"synthesis-skills-core": {}}) == STEP + " --collections core"
 
 
 def test_untrusted_codex_hook_needs_hooks_approval(tmp_path):
@@ -622,7 +642,7 @@ def _package(folder: Path, version: str, body: str = "exit 0", entrypoint: str =
 
 
 def test_codex_version_is_what_codex_says_else_the_package_it_ships_in(tmp_path, monkeypatch):
-    monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 1.0)
+    monkeypatch.setattr(doctor, "VERSION_TIMEOUT", 1.0)
     assert doctor.codex_version(str(_exe(tmp_path / "a" / "codex", "echo 'codex-cli 0.173.0'"))) == "0.173.0"
     assert doctor.codex_version(str(_exe(tmp_path / "b" / "codex", "echo 'codex-cli 0.171.0-alpha.13.2'"))) == "0.171.0-alpha.13.2"
     assert doctor.codex_version(str(_package(tmp_path / "c", "0.173.0-alpha.4"))) == "0.173.0-alpha.4"  # it says none
@@ -637,7 +657,7 @@ def test_each_codex_on_the_mac_is_asked_its_version_once(tmp_path, monkeypatch):
     """The desktop app runs the Codex it ships, and the one on PATH may be another: each is asked, once by its real
     path. A launcher that outlived its app, or that fails, is passed over as find_client passes it over; the Codex the
     doctor runs is named even when it cannot say."""
-    monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 1.0)
+    monkeypatch.setattr(doctor, "VERSION_TIMEOUT", 1.0)
     first = _exe(tmp_path / "path" / "codex", "echo 'codex-cli 0.171.0-alpha.13.2'")
     app = _package(tmp_path / "app" / "codex-cli", "0.173.0", "echo 'codex-cli 0.173.0'")
     link = tmp_path / "link" / "codex"
@@ -649,15 +669,61 @@ def test_each_codex_on_the_mac_is_asked_its_version_once(tmp_path, monkeypatch):
     assert doctor.codex_versions(str(stale), which=lambda name: None, locations=[]) == [(str(stale), "")]
 
 
-def test_the_version_the_guard_is_judged_by_is_one_every_codex_here_shares():
-    assert doctor.codex_trust_version([("/a/codex", CODEX), ("/b/codex", "0.172.0")]) == (CODEX, None)
-    assert doctor.codex_trust_version([("/a/codex", "0.173.0"), ("/b/codex", "0.174.0-alpha.1")]) == ("0.173.0", None)
-    version, check = doctor.codex_trust_version([("/a/codex", CODEX), ("/b/codex", "0.173.0")])
-    assert version == "" and check.status == "fail" and check.name == "codex hook trust" and not doctor.waits_on_person(check)
+def test_the_approvals_are_judged_by_the_hash_every_codex_here_shares(tmp_path):
+    home, config = user_level(tmp_path)
+    assert trust(home, config, versions=[("/a/codex", CODEX), ("/b/codex", "0.172.0")]).status == "ok"
+    home, config = user_level(tmp_path, home=tmp_path / "newer", version="0.173.0")
+    assert trust(home, config, versions=[("/a/codex", "0.173.0"), ("/b/codex", "0.174.0-alpha.1")]).status == "ok"
+    check = trust(home, config, versions=[("/a/codex", CODEX), ("/b/codex", "0.173.0")])
+    assert check.status == "fail" and check.name == "codex hook trust" and not doctor.waits_on_person(check)
     assert all(said in check.detail for said in (CODEX, "/a/codex", "0.173.0", "/b/codex", "onFailure"))
-    version, check = doctor.codex_trust_version([("/a/codex", CODEX), ("/b/codex", "")])
-    assert version == "" and check.status == "unknown" and "cannot tell which Codex /b/codex is" in check.detail
-    assert doctor.codex_trust_version([])[1].status == "unknown"
+    check = trust(home, config, versions=[("/a/codex", CODEX), ("/b/codex", "")])
+    assert check.status == "unknown" and "cannot tell which Codex /b/codex is" in check.detail
+    assert trust(home, config, versions=[]).status == "unknown"
+
+
+def test_a_codex_that_names_no_version_hides_no_fault_that_needs_none(tmp_path):
+    """Review round 1 of A47 and A54, S1: a version that did not come in time made the whole line unknown, which fails
+    neither the doctor nor a release, so a hooks.json that is not there, a manifest that loads the plugin's copies and a
+    hook declared twice went unsaid. Every check that needs no version runs first; with none, the approvals are judged
+    by both hashes, a fault both find is named, and the line is unknown only where the two disagree."""
+    home, config = user_level(tmp_path)
+    assert trust(home, config, version="").status == "unknown"                         # the guard: the hashes disagree
+    assert "cannot tell which Codex /opt/codex/bin/codex is" in trust(home, config, version="").detail
+    for broken in ({"manifest": {}}, {"hooks": None}):
+        check = trust(home, config, version="", **broken)
+        assert check.status == "fail" and not doctor.waits_on_person(check)
+    (home / "hooks.json").unlink()
+    check = trust(home, config, version="")
+    assert check.status == "fail" and STEP in check.detail
+    declared = doctor.codex_user_declaration(REPO_HOOKS)
+    declared["Stop"].append({"hooks": [{"type": "command", "timeout": 5, "command": '"${HOME}/.synthesis/v5/bin/synthesis-hook" stop'}]})
+    home, config = user_level(tmp_path, declared=declared, home=tmp_path / "twice")
+    check = trust(home, config, version="")
+    assert check.status == "fail" and "Stop runs 2 times" in check.detail
+    home, config = user_level(tmp_path, home=tmp_path / "untrusted", trusted=False)
+    check = trust(home, config, version="")
+    assert check.status == "fail" and doctor.waits_on_person(check) and "hooks.json:stop:0:0 untrusted" in check.detail
+    home, config = user_level(tmp_path, home=tmp_path / "newer", version="0.173.0")
+    assert trust(home, config, version="").status == "unknown"                         # approved under either hash: unknown
+
+
+def test_the_version_probe_waits_longer_than_the_presence_probe(tmp_path, monkeypatch):
+    """S1: the presence probe passes over a launcher that is slow to answer; the version, once Codex is found, is worth
+    waiting for, so its limit is longer."""
+    assert doctor.VERSION_TIMEOUT > doctor.PROBE_TIMEOUT
+    monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 0.2)
+    monkeypatch.setattr(doctor, "VERSION_TIMEOUT", 10.0)
+    slow = _exe(tmp_path / "slow" / "codex", "sleep 1\necho 'codex-cli 0.173.0'")
+    assert doctor.codex_version(str(slow)) == "0.173.0"
+
+
+def test_a_codex_built_from_source_names_no_version(tmp_path, monkeypatch):
+    """A Codex built from its source says 0.0.0, which places it on neither side of 0.173.0-alpha.3."""
+    monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 1.0)
+    assert doctor.codex_version(str(_exe(tmp_path / "a" / "codex", "echo 'codex-cli 0.0.0'"))) == ""
+    assert doctor.codex_version(str(_package(tmp_path / "b", "0.0.0"))) == ""
+    assert doctor.codex_version(str(_exe(tmp_path / "c" / "codex", "echo 'codex-cli 0.0.0-dev'"))) == ""
 
 
 def test_after_an_upgrade_to_codex_0_173_the_guard_needs_one_new_approval(tmp_path):
@@ -739,6 +805,16 @@ def test_the_declaration_the_release_that_ships_a47_writes_is_the_one_this_relea
         "Stop": [f"{stable} stop"]}
     guard = declared["PreToolUse"][0]
     assert doctor.codex_hook_hash("PreToolUse", guard["matcher"], guard["hooks"][0], CODEX) == ON_FAILURE_VECTORS[0][2]
+
+
+def test_a_codex_that_reinstalled_this_plugin_with_no_user_level_hooks_fails_and_names_the_step(machine, capsys):
+    """B1: Codex reinstalls a git marketplace's plugin at its start, so a Mac whose only guard was the plugin's copies runs
+    no synthesis hook in Codex once this release is on stable. The doctor fails, and names the one step that mends it."""
+    home, _, _ = machine
+    (home / ".codex" / "hooks.json").unlink()
+    assert doctor.main([]) == 1
+    line = codex_lines(capsys)["codex hook"]
+    assert line.split()[0] == "fail" and f"Codex runs no synthesis hook: run the plugin step once: {STEP}" in line
 
 
 def test_the_doctor_passes_beside_the_switches_an_older_setup_left_for_the_plugins_copies_and_says_what_clears_them(
@@ -2104,6 +2180,7 @@ def test_the_doctor_looks_at_a_codex_whose_version_probe_was_slow(machine, monke
     script = fakebin / "codex"
     script.write_text(script.read_text().replace("import json, sys\n", "import json, sys, time\nif sys.argv[1:] == ['--version']:\n    time.sleep(30)\n", 1))
     monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 0.5)
+    monkeypatch.setattr(doctor, "VERSION_TIMEOUT", 0.5)
     assert doctor.main([]) == 0
     lines = codex_lines(capsys)
     assert {"codex plugin", "codex package", "codex hooks", "codex hook", "codex skill", "codex board"} <= set(lines)
@@ -2133,6 +2210,7 @@ def test_a_stale_launcher_beside_a_codex_that_answers_is_passed_over_without_a_w
     quick = _exe(home / "quick" / "codex", f'[ "$1" = "--version" ] && echo "codex-cli {CODEX}" && exit 0\nexec '
                  f'"{fakebin}/codex" "$@"')  # a shell says its version at once
     monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 3)
+    monkeypatch.setattr(doctor, "VERSION_TIMEOUT", 3)  # the stale launcher is asked its version too, and passed over
     monkeypatch.setattr(doctor, "KNOWN_LOCATIONS", {**doctor.KNOWN_LOCATIONS, "codex": (str(quick),)})
     monkeypatch.setenv("PATH", os.pathsep.join([str(stale.parent), os.environ["PATH"]]))
     assert doctor.main([]) == 0
