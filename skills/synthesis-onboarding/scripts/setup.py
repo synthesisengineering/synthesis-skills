@@ -607,12 +607,12 @@ def _codex_state(text: str, config_file: Path) -> dict:
     as an inline table (`hooks = {...}`, `state = {...}`), which setup does not edit."""
     problem = _toml_problem(text)
     if problem:
-        raise SetupError(f"codex hooks: {config_file} does not parse ({problem}), so nothing was changed")
+        raise SetupError(f"codex hooks: {config_file} does not parse ({problem})")
     hooks = doctor.read_toml(text, strict=True).get("hooks", {})
     state = hooks.get("state", {}) if isinstance(hooks, dict) else None
     if not isinstance(state, dict):
         raise SetupError(f"codex hooks: {config_file} holds Codex's hook state as an inline table (`hooks = {{...}}` or "
-                         "`state = {...}`), a form setup does not edit, so nothing was changed")
+                         "`state = {...}`), a form setup does not edit")
     return state
 
 
@@ -691,25 +691,57 @@ def _plugin_state_out(text: str, config_file: Path) -> tuple:
         state.pop(key, None)
     if problem or _pruned(doctor.read_toml(new, strict=True)) != _pruned(expected):
         raise SetupError(f"codex hooks: setup could not take synthesis's entries for the plugin's copies out of {config_file} "
-                         f"without changing anything else ({problem or 'another value would change'}), so nothing was changed")
+                         f"without changing anything else ({problem or 'another value would change'})")
     return new, keys
+
+
+def _copies_out(home: Path, dry_run: bool = False) -> list:
+    """Take out of config.toml what synthesis keeps there for the plugin's own copies of the hooks, and move the
+    fingerprint Codex pinned for them to the backups: what nothing reads once Codex loads none of the plugin's hooks
+    (A47). It comes after the declaration, which stands whatever happens here (review round 1 of A47, S3): a config.toml
+    setup cannot read, or cannot edit without changing anything else, is left as it is, a write that fails puts back what
+    it wrote, and a note says which."""
+    config_file, would = home / "config.toml", "would " if dry_run else ""
+    stands = (f"; {config_file} keeps what synthesis kept there for the plugin's old copies of its hooks, which nothing "
+              f"reads, and the declaration in {home / 'hooks.json'} stands")
+    try:
+        text = config_file.read_bytes().decode("utf-8") if config_file.exists() else None
+        _codex_state(text or "", config_file)
+        config, taken = _plugin_state_out(text or "", config_file)
+    except (OSError, ValueError) as exc:  # a file setup cannot read as text
+        return [f"codex hooks: setup cannot read {config_file} ({exc}), so it left it as it is{stands}"]
+    except SetupError as exc:
+        return [f"{exc}, so setup left it as it is{stands}"]
+    pinned = [(path, pin) for path, pin in ((path, _text_of(path)) for path in dict.fromkeys(
+        codex.codex_trust_baseline(place, plugin) for place in (home, Path(os.path.realpath(home)))
+        for plugin in doctor.PLUGIN_IDS)) if pin is not None]
+    notes = [f"codex hooks: {would}take {len(taken)} of synthesis's entries for the plugin's own copies of its hooks out of "
+             f"{config_file}: Codex loads none of the plugin's hooks, so nothing reads them"] if taken else []
+    notes += [f"codex hooks: {would}move the fingerprint Codex pinned for the plugin's copies ({path}) to the backups"
+              for path, _ in pinned]
+    try:
+        _write_all([] if dry_run else ([(config_file, config, "codex-config.toml", text)] if taken else []) + [
+            (path, None, f"codex-hook-trust-{path.name[:12]}", content) for path, content in pinned])
+    except SetupError as exc:
+        return [f"{exc}{stands}"]
+    return notes
 
 
 def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
     """Declare the guard's four hooks in Codex's own hooks.json as the plugin at `plugin_root` declares them, or keep a
-    declaration made earlier in step with it; take out of config.toml what synthesis keeps there for the plugin's own
-    copies, which Codex no longer loads (A47), and move aside the fingerprint Codex pinned for them in .hook-trust/.
+    declaration made earlier in step with it; then take out of config.toml what synthesis keeps there for the plugin's
+    own copies, which Codex no longer loads (A47), and move aside the fingerprint Codex pinned for them (_copies_out).
     Setup knows its own groups by its record (paths.codex_hooks_record). A declaration of the person's that runs as the
     plugin's is kept as written and not doubled; one of theirs that does not is kept as written with setup's beside it,
-    named. Nothing else of the person's, and no approval Codex holds for a user-level hook, is changed. A file Codex would
-    not read, hook state held inline, an edit that would change more than synthesis's own state, a file changed meanwhile
-    and the runtime missing (its stable hook is what each declaration runs) each stop it before anything is written, and
-    a write that fails midway puts back what was written. `version` is the Codex's own, by which it hashes a declaration
-    (A54); '' where it is not known."""
+    named. Nothing else of the person's, and no approval Codex holds for a user-level hook, is changed. A hooks.json Codex
+    would not read, a plugin whose Codex manifest still loads its copies (review round 1 of A47, S2: a marketplace pinned
+    to an earlier release keeps one; declaring beside them would run each twice) and the runtime missing (its stable hook
+    is what each declaration runs) each stop it before anything is written, and a write of the declaration that fails
+    puts it back. What the cleanup cannot do leaves the declaration standing, and a note says so (S3). `version` is the
+    Codex's own, by which it hashes a declaration (A54); '' where it is not known."""
     home = paths.codex_home()
-    file, config_file, key = home / "hooks.json", home / "config.toml", doctor.codex_hooks_key(home)
+    file, key = home / "hooks.json", doctor.codex_hooks_key(home)
     raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
-    text = config_file.read_bytes().decode("utf-8") if config_file.exists() else None
     try:
         data = json.loads(raw) if raw is not None else {"hooks": {}}
         problem = doctor.codex_hooks_problem(data)
@@ -717,18 +749,23 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
         data, problem = None, str(exc)
     if problem:
         raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
-    _codex_state(text or "", config_file)
     wanted = doctor.codex_user_declaration(paths.read_json(Path(plugin_root) / "hooks" / "hooks.json"))
     if not wanted:
         raise SetupError(f"codex hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
+    manifest = paths.read_json(Path(plugin_root) / ".codex-plugin" / "plugin.json")
+    if manifest.get("hooks") != {} and not dry_run:  # a dry run installs nothing, so the plugin it would declare from is not this one
+        ref = configured_ref("codex") if manifest.get("name") == PLUGIN else None
+        raise SetupError(f"codex hooks: the plugin Codex holds ({manifest.get('name') or '?'} "
+                         f"{manifest.get('version') or 'of no version'}, in {plugin_root}) still has Codex load its own copies "
+                         "of the guard's hooks (its .codex-plugin/plugin.json does not declare `\"hooks\": {}`), and "
+                         "declaring them in hooks.json too would run each twice, so nothing was changed and config.toml keeps "
+                         "what synthesis kept there for those copies. " + (
+                             f"Codex's synthesis marketplace is pinned to {ref}: run this again with --ref stable to move it to a "
+                             "release whose plugin declares none" if ref else "Run this again to update it"))
     hook = Path(doctor.STABLE_HOOK.replace("$HOME", str(Path.home())))  # the path the declaration runs, as sh finds it
     if not dry_run and not (hook.is_file() and os.access(hook, os.X_OK)):  # R2-2 of 5.21.0: it would hold every call
         raise SetupError(f"codex hooks: the synthesis runtime is not installed yet ({hook} is missing), and a declaration "
                          "that runs it would hold every guarded call in Codex; install it first: nothing was changed")
-    config, taken = _plugin_state_out(text or "", config_file)
-    pinned = [(path, pin) for path, pin in ((path, _text_of(path)) for path in dict.fromkeys(
-        codex.codex_trust_baseline(place, plugin) for place in (home, Path(os.path.realpath(home)))
-        for plugin in doctor.PLUGIN_IDS)) if pin is not None]
     records = paths.read_json(paths.codex_hooks_record())
     record = records.get(key) or {}
     recorded, events, before = record.get("groups") or {}, data.setdefault("hooks", {}), json.dumps(data)
@@ -771,18 +808,12 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "") -> list:
               "approve them once again in its Settings > Hooks"] if changed else []
     notes += [f"codex hooks: {would}bring {', '.join(same)} in {file} in step with the plugin; Codex hashes them as before, so "
               "an approval it holds for them stays"] if same else []
-    notes += [f"codex hooks: {would}take {len(taken)} of synthesis's entries for the plugin's own copies of its hooks out of "
-              f"{config_file}: Codex loads none of the plugin's hooks, so nothing reads them"] if taken else []
-    notes += [f"codex hooks: {would}move the fingerprint Codex pinned for the plugin's copies ({path}) to the backups"
-              for path, _ in pinned]
-    notes = notes or [f"codex hooks: already declared in {file}"]
     out = json.dumps(data, indent=2, ensure_ascii=False) + "\n"  # a CRLF file stays CRLF (R2-9 of 5.21.0)
-    writes = ([(file, out.replace("\n", "\r\n") if "\r\n" in (raw or "") else out, "codex-hooks.json", raw)]
-              if json.dumps(data) != before else []) + ([(config_file, config, "codex-config.toml", text)] if taken else []) + [
-        (path, None, f"codex-hook-trust-{path.name[:12]}", content) for path, content in pinned]
-    if not dry_run:  # the declaration first, then what nothing reads: a stop between them never leaves the guard out
+    writes = [(file, out.replace("\n", "\r\n") if "\r\n" in (raw or "") else out, "codex-hooks.json", raw)] if json.dumps(
+        data) != before else []
+    if not dry_run:  # the declaration on its own, then the cleanup, which never takes it back (S3)
         _write_all(writes, (lambda: paths.write_json(paths.codex_hooks_record(), after)) if after != records else None)
-    return notes
+    return (notes + _copies_out(home, dry_run)) or [f"codex hooks: already declared in {file}"]
 
 
 def remove_codex_hooks(dry_run: bool = False) -> list:

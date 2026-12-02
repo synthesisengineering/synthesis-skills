@@ -547,7 +547,7 @@ def test_the_release_is_complete_only_once_homebrew_serves_the_tag(tmp_path, mon
     ("runtime", "needs approval", False),
     # 5.21.0: the same line can name a fault of setup, which is no approval the person can give
     ("codex hook trust", "~/.codex/hooks.json declares no Stop hook that runs the stable hook, so none runs in Codex: run "
-                         "setup.py plugin", False),
+                         f"the plugin step once: {release.doctor.STEP}", False),
     ("codex hook trust", "the installed plugin has no hooks/hooks.json", False),
     ("muse hook approval", "the installed plugin registers no hooks", False),
 ])

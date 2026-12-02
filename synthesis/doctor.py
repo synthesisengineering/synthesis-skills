@@ -499,9 +499,9 @@ def oldest_claude(claudes: list, version_of=None) -> tuple:
 
 def check_claude_fail_closed(hooks: dict, version: str, where: str = "") -> Check:
     """Claude Code lets a call through when its PreToolUse hook times out, crashes or cannot start, unless the handler
-    says "onFailure": "block", which it honors from 2.1.295 (5.21.0). Codex and Muse have no such setting; there the
-    guard's own command holds a guard that cannot start or crashes, as exit 2 with a reason, and one that times out
-    still lets the call through."""
+    says "onFailure": "block", which it honors from 2.1.295 (5.21.0). Codex honors it from 0.173.0-alpha.3, and setup's
+    declaration says "block" (A54); before that, and in Muse, which has no such setting, the guard's own command holds
+    a guard that cannot start or crashes, as exit 2 with a reason, and one that times out lets the call through."""
     handlers = [handler for event, _, handler in hooks_json_entries(hooks or {}) if event == "PreToolUse"]
     if not handlers or any(handler.get("onFailure") != "block" for handler in handlers):
         return Check("fail", "claude fail closed", 'the installed plugin\'s PreToolUse hook lacks "onFailure": "block", so a '
@@ -787,27 +787,42 @@ def _trust_problem(state: dict, event: str, matcher, hook: dict, version: str) -
 
 PLUGIN_IDS = (f"{PLUGIN}@{MARKETPLACE}", f"{CORE}@{COLLECTIONS}")  # the plugins that carry the guard: the whole set, a core
 PLUGIN_COPIES = tuple(f"{plugin}:hooks/hooks.json:" for plugin in PLUGIN_IDS)  # how Codex keyed the state of their copies
+STEP = ("curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- "
+        "plugin --clients codex")  # the plugin step for Codex, which declares the guard in Codex's own hooks.json (A47)
 
 
-def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: dict, codex_home: Path, version: str) -> Check:
+def codex_step(held: dict) -> str:
+    """The plugin step for Codex, exactly, for what carries the guard there ({plugin: entry}): the whole set's, or the
+    collections held in its place (review round 1 of A47, B1: Codex reinstalls its git marketplaces' plugins at its
+    start, so an install made before this release runs no synthesis hook in Codex until this step runs once)."""
+    picked = [] if PLUGIN in held else sorted(name[len(PLUGIN) + 1:] for name in held if name.startswith(PLUGIN + "-"))
+    return STEP + (f" --collections {','.join(picked)}" if picked else "")
+
+
+def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: dict, codex_home: Path, versions: list,
+                      step: str = STEP) -> Check:
     """Codex runs synthesis's hooks from its own hooks.json alone (A47): the plugin's Codex manifest declares none, an
     object with no events, so Codex loads no copy of the plugin's, which would wait for an approval every release breaks
     (no key, null, [] or "" would leave Codex reading the plugin's hooks/hooks.json). Each of the four events must be
     declared there as the plugin declares it (codex_covers: its group, each command the stable hook's own invocation with
-    the guard's fail-closed tail), once, enabled, and trusted under the hash the Codex of `version` computes (A54: from
-    0.173.0-alpha.3 that hash covers the guard's onFailure, so an approval given before the upgrade is named as such).
+    the guard's fail-closed tail), once, enabled, and trusted under the hash each Codex on the Mac computes (`versions`,
+    [(path, version or '')]; A54: from 0.173.0-alpha.3 that hash covers the guard's onFailure, so an approval given before
+    the upgrade is named as such, and Codexes on both sides of it cannot all trust one approval of the guard).
     Codex keys a user-level hook by that file's path in its home's real path (the path as named with
     `allow_symlinked_codex_home`), then its event, group and place. A manifest that loads copies, a hooks file Codex reads
-    none of, an event declared nowhere, twice or unlike the plugin's (setup's own mended by its next run, the person's by
-    their edit) and hook state held as an inline table are faults; only an approval the person gives in Codex is a wait.
-    What config.toml still keeps for the plugin's old copies, which nothing reads, an ok line names with what clears it."""
+    none of or that is not there, an event declared nowhere, twice or unlike the plugin's (setup's own mended by its next
+    run, the person's by their edit) and hook state held as an inline table are faults, the missing declaration naming
+    `step` (codex_step); only an approval the person gives in Codex is a wait. What needs no version is judged first
+    (review round 1, S1); where a Codex names none, each approval is judged by both hashes, a problem both find is a
+    fault, and the line is unknown only where the two disagree. What config.toml still keeps for the plugin's old copies,
+    which nothing reads, an ok line names with what clears it."""
     if not plugin_hooks:
         return Check("fail", "codex hook trust", "the installed plugin has no hooks/hooks.json, so what Codex's own hooks.json "
-                     "must declare cannot be told: update the plugin")
+                     f"must declare cannot be told: update the plugin: {step}")
     if not isinstance(manifest, dict) or manifest.get("hooks") != {}:
         return Check("fail", "codex hook trust", "the installed plugin's .codex-plugin/plugin.json does not declare "
                      "`\"hooks\": {}`, so Codex loads the plugin's own copies of its hooks beside the ones in its own "
-                     "hooks.json, each waiting for an approval every release breaks: update the plugin")
+                     f"hooks.json, each waiting for an approval every release breaks: update the plugin: {step}")
     table = config.get("hooks", {})
     states = table.get("state", {}) if isinstance(table, dict) else None
     if not isinstance(states, dict) or not all(isinstance(value, dict) for value in states.values()):
@@ -819,16 +834,19 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     if unread:
         return Check("fail", "codex hook trust", f"{unread}, so no synthesis hook runs in Codex")
     if not os.path.lexists(file):
-        return Check("fail", "codex hook trust", f"{_short(file)} is not there, so Codex runs no synthesis hook: run setup.py plugin")
-    wanted, problems, others = codex_user_declaration(plugin_hooks), [], []
+        return Check("fail", "codex hook trust", f"{_short(file)} is not there, so Codex runs no synthesis hook: run the "
+                     f"plugin step once: {step}")
+    wanted, problems, undecided, declared = codex_user_declaration(plugin_hooks), [], [], []
     keys = [codex_hooks_key(codex_home), str(Path(os.path.abspath(codex_home)) / "hooks.json")]
     mine = (paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}).get("groups") or {}
-    for event in EVENTS:
-        found, many = user.get(event, []), sum(len(g.get("hooks") or []) for g in wanted.get(event, []))
-        if not found:
-            others.append(f"{_short(file)} declares no {event} hook that runs the stable hook, so none runs in Codex: run "
-                          "setup.py plugin")
-        elif many and len(found) > many:
+    missing = [event for event in EVENTS if not user.get(event)]
+    either = " or ".join(filter(None, [", ".join(missing[:-1]), missing[-1]])) if missing else ""
+    none = {1: "none runs in Codex", 2: "Codex runs neither"}.get(len(missing), "Codex runs none of them")
+    others = [f"{_short(file)} declares no {either} hook that runs the stable hook, so {none}: run the plugin step once: "
+              f"{step}"] if missing else []
+    for event in [event for event in EVENTS if user.get(event)]:
+        found, many = user[event], sum(len(g.get("hooks") or []) for g in wanted.get(event, []))
+        if many and len(found) > many:
             others.append(f"{event} runs {len(found)} times: that many hooks in {_short(file)} call the stable hook for it "
                           f"({', '.join(where for where, _, _ in found)}); keep one")
         elif not codex_covers([g for _, g, _ in found], wanted.get(event)):
@@ -836,12 +854,29 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
                       else "edit your own to cover it or remove it; setup keeps it as written")
             others.append(f"{_short(file)}:{found[0][0]} differs from the plugin's {event}: {mended}")
         else:
-            for where, group, hook in found:
-                state = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {})
-                problem = _trust_problem(state, event, group.get("matcher"), hook, version)
-                problems += [f"{_short(file)}:{where} {problem}"] if problem else []
+            declared += [(event, where, group, hook) for where, group, hook in found]
+    sides, unnamed = {}, [path for path, version in versions if not version]
+    for path, version in versions:
+        if version:  # the first Codex on each side of the release that began to hash onFailure
+            sides.setdefault(hashes_on_failure(version), (path, version))
+    if len(sides) > 1:
+        (new, newer), (old, older) = sides[True], sides[False]
+        others.append(f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its onFailure and Codex {older} "
+                      f"({_short(old)}) by one that does not, so the guard, which carries one, runs in only the one whose hash "
+                      f"was approved last: update Codex {older} or remove it")
+    judged = [version for _, version in sides.values()] if len(sides) == 1 and not unnamed else [BEFORE_ON_FAILURE, ON_FAILURE_FROM]
+    for event, where, group, hook in declared:
+        state = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {})
+        said = {_trust_problem(state, event, group.get("matcher"), hook, version) for version in judged}
+        undecided += [f"{_short(file)}:{where}"] if len(said) > 1 else []
+        problems += [f"{_short(file)}:{where} {said.pop()}"] if len(said) == 1 and said != {""} else []
     if problems or others:
         return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
+    if undecided:
+        who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
+        return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
+                     f"Codex hashes a hook's onFailure from {ON_FAILURE_FROM}, and the approval of {', '.join(undecided)} "
+                     "holds under one of the two hashes only")
     left = [key for key in states if key.startswith(PLUGIN_COPIES)]
     return Check("ok", "codex hook trust", f"all {sum(map(len, user.values()))} synthesis hooks declared in {_short(file)} and "
                  "trusted" + (f"; config.toml still holds {len(left)} of synthesis's entries for the plugin's own copies of "
@@ -893,7 +928,8 @@ CLIENT_ENV = {"claude": "SYNTHESIS_CLAUDE_BIN", "codex": "SYNTHESIS_CODEX_BIN", 
 KNOWN_LOCATIONS, _expand = paths.INSTALLS, paths.expand_install  # each harness's own install locations, shared with the judge
 
 
-PROBE_TIMEOUT = 2.0
+PROBE_TIMEOUT = 2.0  # whether a Codex answers at all: a launcher slower than this is passed over for one that answers
+VERSION_TIMEOUT = 10.0  # a Codex found, asked its version: worth the wait, since its trust hash turns on it (A54)
 
 
 def _version_probe(path: str, timeout: float | None = None) -> tuple:
@@ -947,50 +983,34 @@ def find_client(name: str, which=shutil.which, locations=None) -> str | None:
 def codex_version(binary: str) -> str:
     """The version of the Codex at `binary`, as `codex --version` prints it (`codex-cli 0.173.0`), else as the package it
     ships in names it (codex-package.json in the folder above its bin folder, its entrypoint this file, as the desktop app
-    ships it), which holds where the command is slow to answer; '' where neither says."""
-    ok, said = _version_probe(binary)
+    ships it), which holds where the command is slow to answer; '' where neither says, and for a build from Codex's
+    source, which says 0.0.0 and so is on neither side of any release."""
+    ok, said = _version_probe(binary, VERSION_TIMEOUT)
     found = re.search(VERSION, said) if ok is True else None
-    if found:
-        return found.group(0)
-    real = Path(os.path.realpath(binary))
-    try:
-        package = json.loads((real.parent.parent / "codex-package.json").read_text(encoding="utf-8"))
-        named, entry = package.get("version"), real.parent.parent / str(package.get("entrypoint"))
-    except (OSError, ValueError, AttributeError):
-        return ""
-    return named if isinstance(named, str) and re.fullmatch(VERSION, named) and entry.resolve() == real else ""
+    named = found.group(0) if found else ""
+    if not found:
+        real = Path(os.path.realpath(binary))
+        try:
+            package = json.loads((real.parent.parent / "codex-package.json").read_text(encoding="utf-8"))
+            named, entry = package.get("version"), real.parent.parent / str(package.get("entrypoint"))
+        except (OSError, ValueError, AttributeError):
+            return ""
+        named = named if isinstance(named, str) and re.fullmatch(VERSION, named) and entry.resolve() == real else ""
+    return "" if re.match(r"0\.0\.0\b", named) else named
 
 
 def codex_versions(first: str, which=shutil.which, locations=None) -> list:
     """[(path, version or '')] of each Codex on this Mac: the one the doctor runs (`first`), then each other on PATH or in
     Codex's install folders, once by its real path. The desktop app runs the Codex it ships, which the one on PATH need
-    not be, and each trusts a hook by the hash its own version computes (A54). Another install counts where it names its
-    version, so a launcher that outlived its app, or one that fails, is passed over as find_client passes it over; the
-    first is named even where it cannot say."""
-    found = [(first, codex_version(first))]
-    for path in [p for p in installs("codex", which, locations) if os.path.realpath(p) != os.path.realpath(first)]:
-        version = codex_version(path)
-        found += [(path, version)] if version else []
-    return found
-
-
-def codex_trust_version(versions: list) -> tuple:
-    """(the version whose hash every Codex here trusts the synthesis hooks by, else '' with the line that says why there
-    is none). From 0.173.0-alpha.3 that hash covers a hook's onFailure, which the guard carries, so Codexes on both sides
-    of that release cannot all trust one approval of the guard, and one whose version cannot be told cannot be judged."""
-    unread = [path for path, version in versions if not version]
-    if unread or not versions:
-        return "", Check("unknown", "codex hook trust", f"cannot tell which Codex {_short(unread[0])} is (it named no version "
-                         "in time), so which hash it trusts the guard by" if unread else "no Codex was found to ask its version")
-    sides = {}
-    for path, version in versions:
-        sides.setdefault(hashes_on_failure(version), (path, version))
-    if len(sides) > 1:
-        (new, newer), (old, older) = sides[True], sides[False]
-        return "", Check("fail", "codex hook trust", f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its "
-                         f"onFailure and Codex {older} ({_short(old)}) by one that does not, so the guard, which carries one, "
-                         f"runs in only the one whose hash was approved last: update Codex {older} or remove it")
-    return versions[0][1], None
+    not be, and each trusts a hook by the hash its own version computes (A54). Each is asked at once, so the wait is one
+    VERSION_TIMEOUT however many there are. Another install counts where it names its version, so a launcher that
+    outlived its app, or one that fails, is passed over as find_client passes it over; the first is named even where it
+    cannot say."""
+    from concurrent.futures import ThreadPoolExecutor
+    others = [p for p in installs("codex", which, locations) if os.path.realpath(p) != os.path.realpath(first)]
+    with ThreadPoolExecutor(max_workers=len(others) + 1) as pool:
+        said = list(pool.map(codex_version, [first, *others]))
+    return [(first, said[0])] + [(path, version) for path, version in zip(others, said[1:]) if version]
 
 
 # ---- Codex skill catalog, through its read-only app-server -----------------------
@@ -1915,7 +1935,8 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
             # Not shown by its own marketplace, or a Codex that does not know the option: absent is said only from
             # the whole listing, the one that may fetch the catalog.
             listing, error = _finish(_start(procs["codex"].args[:1] + CODEX_WHOLE))
-            entry = guard_entry(codex_entries(listing, codex_home))
+            held = codex_entries(listing, codex_home)
+            entry = guard_entry(held)
             if entry is None and error.startswith("cannot tell"):
                 error = error.replace("; run the doctor again", ": Codex's whole listing fetches its remote plugin catalog when its "
                                       "copy is old, and this limit stops the fetch each time; run `codex plugin list` once, then the doctor again")
@@ -1932,10 +1953,10 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
             from synthesis import sandbox
             if sandbox.managed_hooks_hold():
                 trust = check_codex_managed_hooks()
-            else:  # judged by the hash every Codex here computes, as its version decides it (A54)
-                version, trust = codex_trust_version(codex_versions(procs["codex"].args[0]))
+            else:  # judged by the hash each Codex here computes, as its version decides it (A54)
                 manifest = paths.read_json(entry["path"] / ".codex-plugin" / "plugin.json") if entry["path"] else None
-                trust = trust or check_codex_trust(manifest, hooks, config, codex_home, version)
+                trust = check_codex_trust(manifest, hooks, config, codex_home, codex_versions(procs["codex"].args[0]),
+                                          codex_step(held))
             checks += [check_package("codex", entry["path"], runtime), check_hooks_wired("codex", _commands(hooks)), trust]
             checks += [c for c in [check_codex_nested_hooks(codex_home)] if c]
             if catalog is not None:
