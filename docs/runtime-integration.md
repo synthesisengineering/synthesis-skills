@@ -44,7 +44,10 @@ writable by neither this user nor its groups, with `-I -S` under `env -i` and
 only the variables the runtime reads, its own synthesis home, and the real git's
 folder and then the system's first on PATH (5.24.0; the CLI, the git hooks and
 the release launcher run the same way). Every session start rewrites a launcher
-that differs from what the running runtime writes. `current` is a symlink
+that differs from what the running runtime writes, and an install writes them as
+the release it installs writes them: that release's own `refresh_launchers`, run
+in a process of its own once `current` leads to it, the installer's own text only
+where that code cannot (A55). `current` is a symlink
 switched atomically, so a running hook sees the old release or the new one,
 never neither.
 

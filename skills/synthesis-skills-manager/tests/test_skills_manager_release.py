@@ -533,7 +533,7 @@ def test_the_release_is_complete_only_once_homebrew_serves_the_tag(tmp_path, mon
     monkeypatch.setattr(release, "install_and_verify", lambda *a: (["installed"], {"claude": tmp_path}, ["claude"]))
     monkeypatch.setattr(release, "clone_problems", lambda *a: [])  # every stage is stood in for; the clone is held elsewhere
     monkeypatch.setattr(release.install, "install", lambda source, **k: "runtime")
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [release.doctor.Check("ok", "runtime", "current")])
+    monkeypatch.setattr(release, "installed_doctor", lambda home: (True, ["synthesis doctor: healthy"]))  # its own tests' file
     monkeypatch.setattr(release, "homebrew_merged", homebrew_merged)
     assert release.main(["--repo-root", str(tmp_path), "--session", "s1"]) == (0 if merged else 1)
     out = capsys.readouterr().out
@@ -553,7 +553,9 @@ def test_the_release_is_complete_only_once_homebrew_serves_the_tag(tmp_path, mon
 ])
 def test_an_approval_only_the_person_can_give_does_not_hold_the_release(tmp_path, monkeypatch, capsys, failing,
                                                                           detail, complete):
-    """2026-11-05: Codex ties a hook approval to the plugin's files, so every release leaves it to be given again."""
+    """2026-11-05: Codex ties a hook approval to the plugin's files, so every release leaves it to be given again. The
+    installed doctor's report names no `waits_on_person` here, as an older tag's does, so the tool's own rule decides (A55:
+    test_skills_manager_release_doctor.py)."""
     monkeypatch.setattr(release, "preflight", lambda repo, **k: ("5.1.0", "a" * 40, []))
     clone = source_repo(tmp_path / "clone")  # the fresh clone: v5.1.0 as GitHub serves it
     monkeypatch.setattr(release, "fresh_clone", lambda sha, **k: clone)
@@ -565,7 +567,11 @@ def test_an_approval_only_the_person_can_give_does_not_hold_the_release(tmp_path
     monkeypatch.setattr(release, "install_and_verify", lambda *a: (["installed"], {"codex": tmp_path}, ["codex"]))
     monkeypatch.setattr(release, "clone_problems", lambda *a: [])  # every stage is stood in for; the clone is held elsewhere
     monkeypatch.setattr(release.install, "install", lambda source, **k: "runtime")
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [release.doctor.Check("fail", failing, detail)])
+    launcher = release.paths.home() / "bin" / "synthesis"  # the launcher the install wrote, which runs the installed doctor
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"healthy": False, "ms": 9, "checks": [
+        {"status": "fail", "name": failing, "detail": detail}]}) + "\nEOF\nexit 1\n")
+    launcher.chmod(0o755)
     assert release.main(["--repo-root", str(tmp_path), "--session", "s1"]) == (0 if complete else 1)
     out = capsys.readouterr().out
     assert ("release complete: v5.1.0" if complete else "release NOT complete: v5.1.0") in out

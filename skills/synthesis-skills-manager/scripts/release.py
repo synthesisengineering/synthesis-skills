@@ -40,10 +40,12 @@ Stages, each gating the next:
      doctor checks too (every folder the config names, and ~/.claude from another seat), its commands run with
      CLAUDE_CONFIG_DIR naming that folder (A49).
   6. Install the stable runtime from the clone, its staged copy checked against the tag's listing before `current`
-     moves, and run `synthesis doctor`.
+     moves and its launchers written by its own code, then run its doctor through the launcher the install wrote, in a
+     process of its own: the installed runtime's rules judge it, never this copy's, the release before (A55).
   7. Wait for the tap's pull request to merge and read the formula back from the tap's main.
-Exit 0 only when every found harness and Claude folder verified, doctor is healthy and Homebrew serves the tag; a hook
-approval only the person can give in a harness (Codex asks again after every release) is named as waiting, not counted.
+Exit 0 only when every found harness and Claude folder verified, the installed doctor is healthy and Homebrew serves the
+tag; a hook approval only the person can give in a harness (Codex asks again after every release) is named as waiting,
+as the installed doctor says, not counted. A doctor that gives no verdict leaves the release not complete.
 A GitHub server error runs its stage again, up to three times: each stage reads what is published before acting.
 """
 
@@ -708,6 +710,56 @@ def install_seats(binary, repo: Path, version: str, dry_run: bool, check, verifi
     return lines, found
 
 
+DOCTOR_SECONDS = 600  # the doctor bounds each question it asks (45 s for a harness's listing): ten minutes is a stuck one
+STATUSES = ("fail", "unknown", "warn", "info", "ok")  # every status the doctor reports, in the order doctor.report sorts them
+
+
+def doctor_checks(text: str) -> list:
+    """[(check, whether it waits on the person)] from the report `synthesis doctor --json` printed, or ValueError saying
+    why it cannot be read: no JSON object, no checks, or a check whose fields are not text, whose status this copy does
+    not know (it could not tell a failure) or whose `waits_on_person` is neither true nor false. Only a failing check
+    waits; one that names no `waits_on_person`, as a doctor before A55 prints none, waits by this copy's own rule."""
+    report = doctor.json_in(text)
+    rows, found = report.get("checks") if isinstance(report, dict) else None, []
+    if not isinstance(report, dict) or not (isinstance(rows, list) and rows):
+        raise ValueError("no report" if not isinstance(report, dict) else "a report with no checks")
+    for row in rows:
+        if not (isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("status", "name", "detail"))
+                and row["status"] in STATUSES and isinstance(row.get("waits_on_person", False), bool)):
+            raise ValueError(f"a check it cannot read ({json.dumps(row)[:120]})")
+        check = doctor.Check(row["status"], row["name"], row["detail"])
+        found.append((check, check.status == "fail" and row.get("waits_on_person", doctor.waits_on_person(check))))
+    return found
+
+
+def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS) -> tuple:
+    """(healthy, lines) of the release's closing check: the doctor of the runtime the release installed, run through the
+    launcher its install wrote (`<home>/bin/synthesis doctor --json`) in a process of its own, never this copy's doctor,
+    the release before, whose rules are older (A55: a release carrying a fix to the doctor, as A54's to the Codex trust
+    hash, was judged by the doctor without it). Its checks are printed with this copy's `doctor.report`, then each that
+    waits on the person; healthy is no failing check but those. Fails closed: a doctor that cannot start, does not finish,
+    prints no report this copy can read, or exits otherwise than its report says (1 with a failing check, 0 with none:
+    A55's review round 1) gives no verdict, and the release is not complete, on one line."""
+    command, verdict = f"{doctor._short(Path(home) / 'bin' / 'synthesis')} doctor --json", "with no verdict the release is not complete"
+    began = time.perf_counter()
+    done = run([str(Path(home) / "bin" / "synthesis"), "doctor", "--json"], seconds)
+    if done.returncode in (124, 127):  # setup.run's own: the limit reached, or no start
+        how = f"did not finish within {seconds:g} s" if done.returncode == 124 else f"could not start ({setup._tail(done)})"
+        return False, [f"doctor: {command} {how}; {verdict}"]
+    try:
+        found = doctor_checks(done.stdout or "")
+    except ValueError as exc:
+        return False, [f"doctor: {command} exited {done.returncode}, and the release finds {exc} in what it printed "
+                       f"({setup._tail(done)[:200]}); {verdict}"]
+    failing = sum(check.status == "fail" for check, _ in found)
+    if done.returncode != (1 if failing else 0):  # the doctor exits 1 where a check fails, 0 where none does
+        return False, [f"doctor: {command} exited {done.returncode} with a report of {failing} failing check"
+                       f"{'s' * (failing != 1)}, where the doctor exits {1 if failing else 0}; {verdict}"]
+    lines = doctor.report([check for check, _ in found], (time.perf_counter() - began) * 1000).splitlines()
+    lines += [f"waiting on your approval ({check.name}): {check.detail}" for check, waits in found if waits]  # the person's to give
+    return not any(check.status == "fail" and not waits for check, waits in found), lines
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="release.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("--repo-root", type=Path, help="a release: the canonical checkout, never this copy's folder")
@@ -784,14 +836,9 @@ def main(argv=None) -> int:
         board.release(args.session or paths.session_id(), [train])
     healthy = True
     print("\n".join(lines), flush=True)
-    if not args.dry_run:
-        start = time.perf_counter()
-        checks = doctor.run_checks()
-        print(doctor.report(checks, (time.perf_counter() - start) * 1000), flush=True)
-        waiting = [c for c in checks if doctor.waits_on_person(c)]
-        healthy = not any(c.status == "fail" and c not in waiting for c in checks)
-        for c in waiting:  # given in the harness by the person, never by a release, so none waits on it
-            print(f"waiting on your approval ({c.name}): {c.detail}", flush=True)
+    if not args.dry_run:  # the installed runtime's own doctor, in a process of its own (A55)
+        healthy, said = installed_doctor(paths.home())
+        print("\n".join(said), flush=True)
     complete = args.dry_run or (healthy and found and set(verified) == set(found) and not unset)
     if formula:  # the tap's install tests ran while the harnesses installed
         try:

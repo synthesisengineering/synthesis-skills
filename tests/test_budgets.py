@@ -3597,8 +3597,31 @@ ROOT = Path(__file__).resolve().parents[1]
 # release.py 4: install_harness 2 (`then` on a line of its own, its docstring 1; the step on the NOT verified line in its
 # line) and install_seats 2 (its docstring 2, `then` over 2 lines 1, the missing folder's line 1 more, the refusal of a
 # folder not signed in, 6, gone, and the note after its install 4).
-CORE_BUDGET = 28802
-PLUGIN_BUDGET = 61399
+# BACKLOG A55 (2026-12-02: a release runs the installed runtime's tool, the release before the one it installs, which
+# wrote the launchers with its own older text and judged the new install with its own older doctor), the core 8 more and
+# the plugin 50, no guard decision changed. synthesis/install.py 7: REFRESH 2, new (the package's own refresh_launchers,
+# for a home its arguments name, its imports writing no compiled code); _install_locked 6 (its docstring 4; the release's own run
+# after this module's launchers, and this module's again where that run fails, 2); _pinned_run's arguments after the
+# package in its lines; the unused json import 1 fewer. synthesis/doctor.py 1: main's --json gives each check
+# waits_on_person, its line wrapped. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 42: the
+# docstring 2 (stage 6 and the exit name the installed doctor); DOCTOR_SECONDS and STATUSES 2, new, and their 2 blank
+# lines; doctor_checks 16, new, and its 2 blank lines (signature and docstring 5; the report read, and no report or no
+# checks refused, 4; each check read, one it cannot read refused, 4; whether it waits, and the answer, 3);
+# installed_doctor 21, new, and its 2 blank lines (signature and docstring 7; the command, the clock and the run 3; no
+# end or no start on one line 3; the report read, one it cannot read on one line, 5; the report's lines, what waits and
+# the verdict 3); main 5 fewer (the closing check's 8 lines, the doctor run in its own process, become 3).
+# A55's review round 1 (2026-12-02: launchers that fell back to the installer's own said nothing of it, no test held the
+# call the installer before makes, and the closing check took a report whatever exit came with it), the core 17 more and
+# the plugin 22, no guard decision changed. synthesis/install.py 17: _pinned_run 6 (its docstring 1; an interpreter not
+# pinned, said, 2; the run on one line, 1 fewer; its limit reached, said, 2; its last line on stderr, or its exit, 2);
+# install 6 (its line built, and on a fallback the launchers named as this installer's, why, and the session start
+# that writes the release's own with no code, with why the release launcher's --install-only is no such step, from
+# review round 2); refresh_launchers 3 (its docstring: the installer before's call, under its lock, and
+# the contract a frozen copy holds); _install_locked 2 (its docstring 1; the release's run's reason kept and returned 1);
+# _compiled reads the reason in its line. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 5:
+# installed_doctor 5 (its docstring 1; a report whose exit disagrees with it, no verdict on one line, 4).
+CORE_BUDGET = 28827
+PLUGIN_BUDGET = 61471
 
 
 def _lines(files):

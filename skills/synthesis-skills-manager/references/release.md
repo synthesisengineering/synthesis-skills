@@ -8,6 +8,7 @@
 - [What the script refuses, and why](#what-the-script-refuses-and-why)
 - [Each harness's own commands](#each-harnesss-own-commands)
 - [Why a client's own version report is not sufficient evidence](#why-a-clients-own-version-report-is-not-sufficient-evidence)
+- [The closing check: the installed runtime's own code](#the-closing-check-the-installed-runtimes-own-code)
 - [The release train: one publisher at a time](#the-release-train-one-publisher-at-a-time)
 - [The stable path: never pin a version](#the-stable-path-never-pin-a-version)
 - [The merge gate: branch protection and auto-merge](#the-merge-gate-branch-protection-and-auto-merge)
@@ -44,7 +45,8 @@ the script does not rerun the suite.
    ```
 
    It prints one line per stage, then `release complete: vX.Y.Z` (exit 0) or
-   `release NOT complete: vX.Y.Z` (exit 1), and runs `synthesis doctor` at the end.
+   `release NOT complete: vX.Y.Z` (exit 1). Its closing check is the installed runtime's own
+   `synthesis doctor` ([below](#the-closing-check-the-installed-runtimes-own-code)).
 4. A harness line reading `NOT verified` names each missing, differing or extra file.
    Fix the cause and rerun; `--install-only --tag vX.Y.Z` installs and verifies that tag from
    a fresh clone without publishing again (also the command for a new Mac, where no runtime is
@@ -157,7 +159,7 @@ serves that archive, opens a pull request on the tap from a `synthesis-X.Y.Z` br
 sets the formula's `url` and `sha256`, then sets it to merge when its checks pass (`gh pr
 merge --auto`). The tap's own checks install and test every formula, so a formula that
 cannot install never merges. A rerun reuses the open pull request. The pull request goes
-up before the harnesses install, so its checks run meanwhile; after `synthesis doctor`
+up before the harnesses install, so its checks run meanwhile; after the closing doctor
 the script waits up to 30 minutes for the merge and reads the formula back from `main`.
 Failed checks, a closed pull request, no merge in time, or a `main` that does not serve
 the tag leave the release not complete. From 5.0.3 to 5.3.11 no release moved the
@@ -254,6 +256,48 @@ So the script compares every file tracked at the tag with the file in the folder
 harness reports loading, byte for byte (a missing file, a different file, or an extra
 file a harness would load all fail), and also requires the reported version to match.
 
+## The closing check: the installed runtime's own code
+
+A release runs the installed runtime's release tool, which is the release before the one it
+installs, and two of its last steps ran that older code against the newer install. Its install
+moved `current` to the new release, then wrote every launcher with its own `launcher_text`, so a
+release that changed that text (5.35.0 added five DeepSeek variables) kept the older launchers
+until a session start ran the new hook's `refresh_launchers`, and meanwhile the new doctor failed
+its `hook script` line: on 2026-12-01 the principal spent a code on `synthesis install` to put
+them right. And its closing check was its own doctor, in its own process, so the older doctor
+judged the newer install by its older rules, its rule for what waits on the person among them.
+Since A55 the release finishes with the installed runtime's own code:
+
+- **The launchers.** Once `current` leads to the new release, the install writes the launchers
+  with its own text for the interpreter it pins, then runs the new release's own
+  `refresh_launchers` for the home in a process of its own: the interpreter the launchers pin,
+  `-I -S`, no environment, the home passed as an argument, its imports writing no compiled code.
+  That keeps the interpreter and writes the release's own text, and where it rewrote a launcher
+  it compiles the release, as the install does after it. Where the release's code cannot (before
+  5.24.0 it has no `refresh_launchers`; the run fails or does not end), the install writes its
+  own text over whatever the run wrote, as every install did before, and its line says so: why
+  (the run's last line on stderr, or the limit), and that a session start writes the release's
+  own with no code. Not `~/.synthesis/v5/bin/synthesis-release --install-only`: the guard grants
+  that line only where the launchers are the installed runtime's own, so here it waits for a code. The installed doctor then fails `hook script` and says
+  to run install, and `synthesis install` would ask a code for the same thing.
+- **The doctor.** The closing check runs `~/.synthesis/v5/bin/synthesis doctor --json`, the
+  launcher the install just wrote, in a process of its own, for up to ten minutes (the doctor
+  bounds each question it asks). The release prints that doctor's checks with its own report and
+  calls them healthy when no check fails but those that wait on the person, as each check's
+  `waits_on_person` says: the installed doctor's own rule, where an older tag's doctor, which
+  names none, leaves the tool's own rule to decide. It fails closed: a doctor that cannot start,
+  does not finish, prints no report the release can read (no JSON object, no checks, a field
+  that is not text, a status the tool does not know, a `waits_on_person` that is neither true nor
+  false), or exits otherwise than its report says (the doctor exits 1 where a check fails and 0
+  where none does) gives no verdict, and the release is not complete, on one line that says why. The
+  installed doctor also writes down what waits under the installed release's version, so the next
+  session start reads it as this release's own; the older doctor's note was another release's to
+  it, read as not yet checked.
+
+A release runs the installed runtime's tool, so this takes effect from the release after the one
+that ships it; after that one, `synthesis doctor`, which runs the installed runtime's own code,
+gives the verdict by its rules.
+
 ## The release train: one publisher at a time
 
 On 2026-09-01, two agent sessions releasing this repository in parallel
@@ -296,7 +340,9 @@ v5 has two stable paths, both outside the harnesses' caches:
   approval as waiting.
 - `~/.synthesis/v5/current` is the runtime. At each session start the hook passes the
   plugin folder the harness loaded, which installs the runtime only where none exists
-  (the first install), and rewrites any launcher that differs from what the runtime writes.
+  (the first install), and rewrites any launcher that differs from what the runtime writes;
+  an install writes them as the release it installs writes them
+  ([the closing check](#the-closing-check-the-installed-runtimes-own-code)).
   Since 5.24.0 a session start never replaces an installed runtime from a harness's folder,
   which the guard does not protect (the release launcher installs from a clone of GitHub it
   verified, on the grant the hook writes for its line; in a session the guard holds the
@@ -343,8 +389,8 @@ true, "required_pull_request_reviews": null, "restrictions": null}`, and the sam
 
 ## After the release
 
-- Read the doctor output the script prints. Codex `hook trust` and Muse `hook approval`
-  failures need the person's approval (in Codex, after every release); the script
-  prints them as waiting on your approval. Say so plainly.
+- Read the doctor output the script prints, the installed runtime's own. Codex `hook trust`
+  and Muse `hook approval` failures need the person's approval (in Codex, after every
+  release); the script prints them as waiting on your approval. Say so plainly.
 - Tell the person which harnesses to restart: a restart reloads hooks and skills
   without a new conversation (lesson 2026-08-17).
