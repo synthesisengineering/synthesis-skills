@@ -3517,8 +3517,26 @@ ROOT = Path(__file__).resolve().parents[1]
 # check_self_grant 1 each; PROMPTED, SETTINGS_SAID and _reached change in their lines. synthesis/paths.py 4:
 # harness_settings, each Claude home's state file, which holds its MCP servers (its docstring 2, the variable 1, its
 # list on two lines 1).
-CORE_BUDGET = 28781
-PLUGIN_BUDGET = 61288
+# H14's review round 1 (F1 to F7, F13 and F14: Claude Code's own variables for bare, safe and restricted mode and for
+# plugin folders, a Python file that starts the command, a TOML comment after a Codex hooks setting, an unquoted
+# variable that names a harness, which zsh keeps whole, a subcommand after a double dash, Codex's --yolo, a kept or
+# copied binary, a test home given as $PWD or for Muse, and a hold that named a program the command did not change),
+# each 133 more, all in guards.py. _resolved 14, a reading that keeps an unquoted value whole where zsh may run the
+# text, beside the one bash and sh split, its value built in full first (kept, 8 with its blank line); _whole_uses 27,
+# new with its 2 blank lines, which uses zsh keeps whole, read by the lexer (comments, heredocs, substitutions, zsh -c,
+# a heredoc zsh reads, eval); _self_grant 6, the commands a Python file that names a harness starts read as `-c`'s are
+# (3) and the shell that reads a script it runs (3); CLAUDE_VARIABLES 13, Claude Code's variables that stand for held
+# flags, with when each acts; HARNESS_HOMES 1 (Muse's data folder beside its settings) and HARNESS_NAMED 2 with its
+# comment; _harness_copy 34, new with its 2 blank lines (a harness program, a file in a folder its installer keeps, a
+# copy by its size and the digests of its ends, node running a harness package's script), for which _harness gives 1
+# back; _harness_env 12, new with its 2 blank lines, the variables a command is given, which _moved_home now reads, 6
+# fewer (`$PWD` as the folder it runs in, one of a harness's folders at a time); _real_homes 1; _settings_elsewhere 9,
+# new with its 2 blank lines, a test home for each folder a change touches; _toml_scalar 8, new with its 2 blank lines;
+# _harness_session 8, Claude Code's variables and each folder moved; _harness_verbs 5, read past Claude Code's double
+# dash. check_self_grant, _reached, _harness_change, _gh_change, HARNESS_CHANGES and the Codex flags change in their
+# lines.
+CORE_BUDGET = 28914
+PLUGIN_BUDGET = 61421
 
 
 def _lines(files):
