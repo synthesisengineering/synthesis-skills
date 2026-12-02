@@ -1364,29 +1364,42 @@ WAITS = ("This changes the synthesis runtime from 5.40.0 to 5.41.0. That runtime
          "only on the principal's word: show them this exact install and ask them to type approve 1a2b3c")
 
 
-@pytest.mark.parametrize("runs", [True, False])
-def test_where_the_runtimes_move_waits_for_the_code_the_guard_is_declared_on_the_runtime_that_runs(tmp_path, monkeypatch,
-                                                                                                     capsys, runs):
-    """Review round 2 of A47, open item 1: over an installed runtime the install waits for the principal's code, and the
-    stop it raised skipped the Codex declaration, so a Codex install made before this release ran no guard until the
-    person typed the code and ran the step again. Where the installed runtime's stable hook is in place, the four are
-    declared from the plugin Codex holds and run that runtime meanwhile, and the wait is said as before; with none in
-    place (a home no runtime has run in), nothing is declared."""
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    if not runs:
+@pytest.mark.parametrize("state", ["runtime runs", "older plugin", "no runtime"])
+def test_where_the_runtimes_move_waits_for_the_code_only_codexs_guard_is_declared_on_the_runtime_that_runs(
+        tmp_path, monkeypatch, capsys, state):
+    """Review round 2 of A47, open item 1, as ruled: over an installed runtime the install waits for the principal's code,
+    and the stop it raised skipped the Codex declaration, so a Codex install made before this release ran no guard until
+    the person typed the code and ran the step again. Where the installed runtime's stable hook is in place, the four are
+    declared from the plugin Codex holds and run that runtime meanwhile, and nothing else is done: no plugin installed in
+    any harness (one newer than the runtime fails the doctor, and Muse would ask for its approval again before the code),
+    no other Codex setting, the old copies' entries left for the run after the code; then the wait is said as before. A
+    plugin that still loads its own hooks is refused as ever, its copies the guard; with no runtime in place, nothing."""
+    config = "[features]\nhooks = true\n" + switched(plugin_keys())
+    home = codex_home(tmp_path, monkeypatch, config=config)
+    if state == "no runtime":
         (Path.home() / ".synthesis" / "v5" / "bin" / "synthesis-hook").unlink()
-    _codex_cli(tmp_path, monkeypatch)
+    plugin_folder(home / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.0.0", PLUGIN_HOOKS,
+                  {"name": "synthesis-skills", "version": "5.0.0"} if state == "older plugin" else None)
+    codex, codex_log = fake_cli(tmp_path, "codex", {"--version": (0, "codex-cli 0.171.0-alpha.13.2\n"),
+                                                    LIMITED: (0, {"installed": [CODEX_ENTRY], "available": []}), "plugin": (0, "{}")})
+    claude, claude_log = fake_cli(tmp_path, "claude", {"plugin": (0, "[]")})
+    muse, muse_log = fake_cli(tmp_path, "muse", {"plugins": (0, "{}")})
+    monkeypatch.setattr(setup.doctor, "find_client", {"codex": codex, "claude": claude, "muse": muse}.get)
+    monkeypatch.setattr(setup, "configured_ref", lambda client: "stable")
 
     def waiting(git_hooks, session=None):
         raise setup.install.Unapproved(WAITS)
     monkeypatch.setattr(setup, "install_runtime", waiting)
-    assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 1
+    assert setup.main(["plugin", "--no-input", "--clients", "claude,codex,muse"]) == 1
     out = capsys.readouterr().out
-    assert f"stopped: {WAITS}" in out
-    if runs:
+    assert f"stopped: {WAITS}" in out and (home / "config.toml").read_text() == config
+    assert calls(claude_log) == [] and calls(muse_log) == []                     # no plugin installed beside the declaration
+    assert not [call for call in calls(codex_log) if call.startswith(("plugin add", "plugin marketplace", "plugin remove"))]
+    if state == "runtime runs":
         assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and out.index("codex hooks: declare") < out.index("stopped:")
     else:
         assert not (home / "hooks.json").exists() and "codex hooks: declare" not in out
+        assert ('"hooks": {}' in out) == (state == "older plugin")
 
 
 def test_a_file_the_command_cannot_parse_stops_the_step_and_the_step_changes_nothing(tmp_path, monkeypatch, capsys):
