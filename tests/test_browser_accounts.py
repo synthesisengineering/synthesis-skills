@@ -49,8 +49,15 @@ def _session(tmp_path):
     ME, CONFIG = {"session_id": "S1", "transcript_path": str(RECORD), "cwd": str(ROOT)}, config({SITE: MINE})
     board.touch("S1", cwd=str(ROOT))
     RECORD.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "Try it in the browser."}}) + "\n", encoding="utf-8")
+    assert selects() is None
+
+
+def selects():
+    """The session's select_browser and its success in the record, judged with that call's id: only the call the guard let
+    through confirms the selection (review round 1 of A42)."""
     ran("select_browser", {"deviceId": WORK}, 'Selected browser "Browser 1".', tabs={})
-    assert call("select_browser", {"deviceId": WORK}) is None
+    return guards.check(guards.BROWSER + "select_browser", {"deviceId": WORK}, CONFIG, cwd=str(ROOT),
+                        session={**ME, "tool_use_id": f"toolu_{COUNT:04}"})
 
 
 def ran(tool, given=None, body="", front=1, tabs=None, error=False, name=None, title="A page"):
@@ -554,24 +561,28 @@ def test_a_sub_agents_put_is_told_whose_read_the_guard_sees():
     ME["transcript_path"] = str(RECORD)
     ran("navigate")
     sub = {**ME, "agent_id": "a1", "agent_type": "general-purpose"}
-    own = RECORD.with_suffix("").joinpath("subagents", "agent-a1.jsonl")  # its select_browser and the result, as Claude Code keeps them
+    own = RECORD.with_suffix("").joinpath("subagents", "agent-a1.jsonl")  # where Claude Code keeps the sub-agent's record
     own.parent.mkdir(parents=True)
-    own.write_text("".join(json.dumps({"type": kind, "isSidechain": True, "agentId": "a1", "message": {"role": kind, "content": [block]}}) + "\n"
-                           for kind, block in (("assistant", {"type": "tool_use", "id": "toolu_a1", "name": guards.BROWSER + "select_browser",
-                                                              "input": {"deviceId": WORK}}),
-                                               ("user", {"type": "tool_result", "tool_use_id": "toolu_a1",
-                                                         "content": [{"type": "text", "text": 'Selected browser "Browser 1".'}]}))), encoding="utf-8")
+
+    def it_selects(ident):  # its select_browser and the result, in its own record, judged with that call's id
+        with own.open("a", encoding="utf-8") as handle:
+            for kind, block in (("assistant", {"type": "tool_use", "id": ident, "name": guards.BROWSER + "select_browser",
+                                               "input": {"deviceId": WORK}}),
+                                ("user", {"type": "tool_result", "tool_use_id": ident,
+                                          "content": [{"type": "text", "text": 'Selected browser "Browser 1".'}]})):
+                handle.write(json.dumps({"type": kind, "isSidechain": True, "agentId": "a1", "message": {"role": kind, "content": [block]}}) + "\n")
+        return guards.check(guards.BROWSER + "select_browser", {"deviceId": WORK}, CONFIG, cwd=str(ROOT), session={**sub, "tool_use_id": ident})
 
     def by_it(tool, given):
         return guards.check(guards.BROWSER + tool, {"tabId": 1, **given}, CONFIG, cwd=str(ROOT), session=sub)
-    assert by_it("select_browser", {"deviceId": WORK}) is None
+    assert it_selects("toolu_a1") is None
     reason = by_it(*TYPE)
     assert unread(reason) and "sub-agent" in reason and "session that started it" in reason
-    assert call("select_browser", {"deviceId": WORK}) is None
+    assert selects() is None
     assert "sub-agent" not in call(*TYPE)
     shows(MINE)                                                           # the session's own read counts for both
     assert call(*TYPE) is None
-    assert by_it("select_browser", {"deviceId": WORK}) is None
+    assert it_selects("toolu_a2") is None
     assert by_it(*TYPE) is None
 
 

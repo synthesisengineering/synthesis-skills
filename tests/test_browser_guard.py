@@ -64,13 +64,14 @@ def test_a_selection_counts_once_the_transcript_shows_it_succeeded(setup, tmp_pa
     dirs, config = setup
     pending = _transcript(tmp_path / "t1.jsonl", ("toolu_1", PERSONAL, None, False))
     me = {"session_id": "S1", "transcript_path": pending}
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, dirs["personal"], me) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, dirs["personal"], {**me, "tool_use_id": "toolu_1"}) is None
     assert "has not reported success" in _call("navigate", {}, config, dirs["personal"], me)  # no result yet
     _transcript(tmp_path / "t1.jsonl", ("toolu_1", PERSONAL, "Browser not connected", True))
     assert "has not reported success" in _call("navigate", {}, config, dirs["personal"], me)
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, dirs["personal"], {**me, "tool_use_id": "toolu_2"}) is None
     _transcript(tmp_path / "t1.jsonl", ("toolu_1", PERSONAL, "Browser not connected", True),
                 ("toolu_2", PERSONAL, 'Selected browser "Browser 1".', False))
-    assert _call("navigate", {}, config, dirs["personal"], me) is None
+    assert _call("navigate", {}, config, dirs["personal"], me) is None  # the call the guard let through reported success
     assert paths.read_json(paths.approvals() / "browser.json")["confirmed"] is True
     assert _call("computer", {"action": "screenshot"}, config, dirs["personal"], me) is None
 
@@ -81,11 +82,14 @@ def test_another_sessions_selection_rearms_the_guard(setup, tmp_path):
         tmp_path / "t1.jsonl", ("toolu_1", PERSONAL, 'Selected browser "Browser 1".', False))}
     theirs = {"session_id": "S2", "transcript_path": _transcript(
         tmp_path / "t2.jsonl", ("toolu_9", CLIENT, 'Selected browser "Browser 2".', False))}
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, dirs["personal"], mine) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, dirs["personal"], {**mine, "tool_use_id": "toolu_1"}) is None
     assert _call("navigate", {}, config, dirs["personal"], mine) is None
-    assert _call("select_browser", {"deviceId": CLIENT}, config, dirs["clientco"], theirs) is None
+    assert _call("select_browser", {"deviceId": CLIENT}, config, dirs["clientco"], {**theirs, "tool_use_id": "toolu_9"}) is None
     assert "made by session S2, at" in _call("navigate", {}, config, dirs["personal"], mine)
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, dirs["personal"], mine) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, dirs["personal"], {**mine, "tool_use_id": "toolu_3"}) is None
+    assert "has not reported success" in _call("navigate", {}, config, dirs["personal"], mine)  # toolu_1's success is not this call's
+    _transcript(tmp_path / "t1.jsonl", ("toolu_1", PERSONAL, 'Selected browser "Browser 1".', False),
+                ("toolu_3", PERSONAL, 'Selected browser "Browser 1".', False))
     assert _call("navigate", {}, config, dirs["personal"], mine) is None
 
 

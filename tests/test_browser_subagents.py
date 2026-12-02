@@ -50,9 +50,10 @@ def _own(main: Path, agent: str, *below: str) -> Path:
     return main.with_suffix("").joinpath("subagents", *below, f"agent-{agent}.jsonl")
 
 
-def _sub(main: Path, agent: str, sid: str = "S1") -> dict:
-    """The hook payload of a sub-agent's call: its session's id and record, and its own id and kind."""
-    return {"session_id": sid, "transcript_path": str(main), "agent_id": agent, "agent_type": "general-purpose"}
+def _sub(main: Path, agent: str, sid: str = "S1", call: str = "") -> dict:
+    """The hook payload of a sub-agent's call: its session's id and record, its own id and kind, and the call's id."""
+    return {"session_id": sid, "transcript_path": str(main), "agent_id": agent, "agent_type": "general-purpose",
+            **({"tool_use_id": call} if call else {})}
 
 
 def _call(tool: str, given: dict, config: dict, cwd: Path, session: dict):
@@ -77,14 +78,14 @@ def test_a_subagent_that_selects_its_device_then_calls_the_browser_is_let_throug
     personal, config, main = space
     mine = _sub(main, "a1")
     _write(_own(main, "a1", *below), ("toolu_9", PERSONAL, None), agent="a1")  # its select_browser, no result yet
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, mine) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**mine, "tool_use_id": "toolu_9"}) is None
     waits = _call("navigate", PAGE, config, personal, mine) or ""
     assert "has not reported success" in waits, waits
     _write(_own(main, "a1", *below), ("toolu_9", PERSONAL, OK), agent="a1")
     assert _call("navigate", PAGE, config, personal, mine) is None  # refused here on 2026-11-19
     assert _call("computer", {"action": "screenshot"}, config, personal, mine) is None
     kept = paths.read_json(paths.approvals() / "browser.json")
-    assert (kept["session"], kept["agent"], kept["device"], kept["confirmed"]) == ("S1", "a1", PERSONAL, True)
+    assert (kept["session"], kept["agent"], kept["device"], kept["call"], kept["confirmed"]) == ("S1", "a1", PERSONAL, "toolu_9", True)
     assert waits.startswith("This sub-agent's last select_browser"), waits
 
 
@@ -94,14 +95,14 @@ def test_a_subagent_that_never_selected_is_held_even_when_its_parent_selected(sp
     personal, config, main = space
     parent = {"session_id": "S1", "transcript_path": str(main)}
     _write(main, ("toolu_1", PERSONAL, OK))
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, parent) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**parent, "tool_use_id": "toolu_1"}) is None
     assert _call("navigate", PAGE, config, personal, parent) is None
     _write(_own(main, "a1"), agent="a1")  # a sub-agent that never selected
     said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
     assert "made by session S1, at" in said and "not by this sub-agent" in said and f"deviceId {PERSONAL}" in said, said
     _write(_own(main, "a2"), ("toolu_5", PERSONAL, OK), agent="a2")  # its selection, made before its session's
     assert "made by session S1, at" in (_call("navigate", PAGE, config, personal, _sub(main, "a2")) or "")
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a2")) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a2", call="toolu_5")) is None
     assert _call("navigate", PAGE, config, personal, _sub(main, "a2")) is None
     said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
     assert "made by sub-agent a2 of session S1, at" in said and "not by this sub-agent" in said, said
@@ -117,23 +118,46 @@ def test_a_parents_own_selection_still_works_as_before(space):
     assert _call("navigate", PAGE, config, personal, parent) == (
         "No browser is selected for this session; the extension is shared, so its browser or tab group may have changed. Call "
         f"list_connected_browsers, then select_browser with deviceId {PERSONAL} (personal), before any other browser call.")
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, parent) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**parent, "tool_use_id": "toolu_1"}) is None
     assert "This session's last select_browser" in (_call("navigate", PAGE, config, personal, parent) or "")
     _write(main, ("toolu_1", PERSONAL, OK))
     assert _call("navigate", PAGE, config, personal, parent) is None
     assert _call("navigate", PAGE, config, personal, {**parent, "agent_type": "reviewer"}) is None
-    assert set(paths.read_json(paths.approvals() / "browser.json")) == {"device", "session", "at", "confirmed"}
+    assert set(paths.read_json(paths.approvals() / "browser.json")) == {"device", "session", "call", "at", "confirmed"}
     _write(_own(main, "a1"), ("toolu_7", PERSONAL, OK), agent="a1")
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a1")) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a1", call="toolu_7")) is None
     assert _call("navigate", PAGE, config, personal, _sub(main, "a1")) is None
     said = _call("navigate", PAGE, config, personal, parent) or ""
     assert "made by sub-agent a1 of session S1, at" in said and "not by this one" in said, said
     _write(main, ("toolu_1", PERSONAL, OK), ("toolu_2", PERSONAL, OK))
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, parent) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**parent, "tool_use_id": "toolu_2"}) is None
     assert _call("navigate", PAGE, config, personal, parent) is None
     paths.write_json(paths.approvals() / "browser.json", {"device": PERSONAL, "at": 0, "confirmed": True})  # names no one
     assert "No browser is selected for this session" in (_call("navigate", PAGE, config, personal, parent) or "")
     assert "No browser is selected for this sub-agent" in (_call("navigate", PAGE, config, personal, _sub(main, "a1")) or "")
+
+
+@pytest.mark.parametrize("agent", ["", "a1"], ids=["session", "sub-agent"])
+def test_a_selection_is_confirmed_by_its_own_result_alone(space, agent):
+    """Review round 1 of A42: the newest select_browser the record held confirmed a selection, so while the newest call's
+    line was not yet written, or cut short, an older success confirmed it; Claude Code writes its records as it goes. The
+    selection keeps its hook payload's tool_use_id, and only that call's own result, in the record of the agent that made
+    it, confirms it: the session's main thread and a sub-agent alike."""
+    personal, config, main = space
+    record, payload = (_own(main, agent), _sub(main, agent)) if agent else (main, {"session_id": "S1", "transcript_path": str(main)})
+    older = ("toolu_1", PERSONAL, OK)
+    _write(record, older, agent=agent)
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**payload, "tool_use_id": "toolu_2"}) is None
+    assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or "")  # its line not yet written
+    with record.open("a", encoding="utf-8") as handle:  # its line cut short
+        handle.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_2",
+                     "name": guards.BROWSER + "select_browser", "input": {"deviceId": PERSONAL}}]}})[:-20])
+    assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or "")
+    for later in [("toolu_2", PERSONAL, None)], [("toolu_2", PERSONAL, "Browser not connected"), ("toolu_3", PERSONAL, OK)]:
+        _write(record, older, *later, agent=agent)  # its call with no result yet; its error, though another call succeeded
+        assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or ""), later
+    _write(record, older, ("toolu_2", PERSONAL, OK), agent=agent)
+    assert _call("navigate", PAGE, config, personal, payload) is None
 
 
 def _layout(case: str, main: Path, tmp_path: Path) -> dict:
@@ -223,7 +247,7 @@ def test_a_record_reached_through_a_link_to_claude_codes_own_folder_counts(space
     linked.symlink_to(os.environ["CLAUDE_CONFIG_DIR"], target_is_directory=True)
     named = _main(linked, personal, "S1")
     _write(_own(main, "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
-    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(named, "a1")) is None
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(named, "a1", call="toolu_9")) is None
     assert _call("navigate", PAGE, config, personal, _sub(named, "a1")) is None
 
 
@@ -236,7 +260,7 @@ def test_a_seats_subagent_drives_its_seats_browser(tmp_path):
     board.touch("T1", cwd=str(team))
     main = _write(_main(home, team, "T1"))
     _write(_own(main, "a1"), ("toolu_1", TEAM, OK), agent="a1")
-    assert _call("select_browser", {"deviceId": TEAM}, config, team, _sub(main, "a1", "T1")) is None
+    assert _call("select_browser", {"deviceId": TEAM}, config, team, _sub(main, "a1", "T1", "toolu_1")) is None
     assert _call("navigate", PAGE, config, team, _sub(main, "a1", "T1")) is None
     kept, = (paths.approvals() / "browser-homes").glob("*.json")
     assert paths.read_json(kept)["agent"] == "a1"
