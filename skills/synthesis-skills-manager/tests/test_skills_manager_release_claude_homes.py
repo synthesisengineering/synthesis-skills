@@ -233,7 +233,7 @@ def test_a_command_that_changes_the_clone_inside_a_seat_stops_the_release_and_pu
     monkeypatch.setattr(release, "on_main", lambda clone, wanted: True)
     monkeypatch.setattr(release, "held_to", held_to)
     monkeypatch.setattr(release.install, "install", lambda source, **k: runtime.append(source) or "runtime")
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])
+    monkeypatch.setattr(release, "installed_doctor", lambda home: (True, []))
     assert release.main(["--install-only", "--tag", "v5.1.0", "--clients", "claude"]) == 1
     out = capsys.readouterr().out
     assert "stopped: claude ~/.claude-team's own command changed the release's clone" in out and runtime == [], out
@@ -249,7 +249,7 @@ def test_a_folder_the_config_names_that_is_not_verified_leaves_the_release_not_c
     monkeypatch.setattr(release, "fresh_clone", lambda wanted: world["repo"])  # the clone, as GitHub serves the tag
     monkeypatch.setattr(release, "on_main", lambda clone, wanted: True)
     monkeypatch.setattr(release.install, "install", lambda source, **k: "runtime")  # tested where it lives
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])  # likewise
+    monkeypatch.setattr(release, "installed_doctor", lambda home: (True, []))  # likewise
     assert release.main(["--install-only", "--tag", "v5.1.0", "--clients", "claude"]) == (1 if fails else 0)
     out = capsys.readouterr().out
     assert ("release NOT complete: v5.1.0" if fails else "release complete: v5.1.0") in out

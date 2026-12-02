@@ -45,7 +45,7 @@ def staged(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "install_and_verify", lambda *a: (["installed"], {"claude": tmp_path}, ["claude"]))
     monkeypatch.setattr(release, "clone_problems", lambda *a: [])
     monkeypatch.setattr(release.install, "install", lambda source, **k: "runtime")
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [release.doctor.Check("ok", "runtime", "current")])
+    monkeypatch.setattr(release, "installed_doctor", lambda home: (True, ["synthesis doctor: healthy"]))
     asked = []
 
     def install_dsh(source, dry_run=False, session=None):
