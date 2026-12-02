@@ -2349,3 +2349,21 @@ def test_codexs_hook_spends_a_slack_entry_on_its_exact_recipient_and_arguments_a
     assert judged(SAID) == "" and "0 of 1 entries left" in left()
     assert today()[-1]["how"] == f"batch:{sends.batch_digest(batch)[:12]}:0" and today()[-1]["tool"] == WIRE
     assert held(json.loads(judged(SAID))["hookSpecificOutput"]["permissionDecisionReason"])  # once
+
+
+# --- A44 (2026-12-01): the process tree above a test ---------------------------------------------------------------
+
+
+def test_no_test_here_depends_on_how_its_run_was_started(tmp_path, request):
+    """A44: seven ticket tests failed in every run started with `&` from a shell that then exited (the whole-suite runs of
+    2026-11-18 and two of 2026-11-19; the load beside them was not the cause). Such a run has the system's first process
+    above it and no harness: those tests read the system's own process table, so the guard filed each ticket with no
+    harness and every approved send waited. The file runs so here; only its two tests of the system's own reading skip,
+    as they say."""
+    run = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", "--basetemp", str(tmp_path / "run"),
+           "--deselect", request.node.nodeid, "tests/test_batches.py"]  # every test of the file but this one
+    done = subprocess.run(["/bin/sh", "-c", '"$@" &', "sh", *run], capture_output=True, text=True, cwd=ROOT, timeout=300,
+                          stdin=subprocess.DEVNULL)  # the shell leaves the run behind: the system's first process takes it in
+    summary = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-600:]
+    assert done.stdout.count("no harness process of this run's own above it") == 2, done.stdout[-1500:]  # it had none
+    assert " passed" in summary and not re.search(r"\b(failed|errors?)\b", summary), done.stdout[-3000:]
