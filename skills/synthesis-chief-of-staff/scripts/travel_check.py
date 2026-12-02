@@ -183,12 +183,13 @@ def norm(title) -> str:
     return " ".join(str(title).lower().split())
 
 
-def clock(text: str):
-    """The time of day a clock time gives as written (`08:45`, `8:45 am`, `9 pm`), or None."""
+def clock(text: str) -> list:
+    """The times of day a clock time can be as written: one with am or pm, or past 12 (`8:45 pm`, `20:45`, `00:30`), and
+    otherwise the morning's and the evening's (`6:45`: 06:45 or 18:45); none that is no time of day."""
     found = re.match(r"(?i)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?", text)
     hour, minute = int(found[1]), int(found[2] or 0)
-    hour = hour % 12 + 12 * (found[3].lower() == "p") if found[3] else hour
-    return time(hour, minute) if hour < 24 and minute < 60 else None
+    hours = [hour % 12 + 12 * (found[3].lower() == "p")] if found[3] else [hour] if not 0 < hour <= 12 else [hour % 12, hour % 12 + 12]
+    return [time(h, minute) for h in hours if h < 24 and minute < 60]
 
 
 def arrives(block: dict, start: datetime) -> tuple:
@@ -201,17 +202,17 @@ def arrives(block: dict, start: datetime) -> tuple:
     minutes before it)."""
     line, end = block["said"].get("arrive", ""), block["end"]
     stated = CUSHION.search(line)
-    times = [t for t in TIMED.finditer(line) if clock(t[0]) != start.time()]  # a time that is the start names the start
-    if not (stated and times) or clock(times[0][0]) == end.time():  # the end is the arrival, as it always was
+    times = [t for t in TIMED.finditer(line) if start.time() not in clock(t[0])]  # a time that is the start names the start
+    if not (stated and times) or end.time() in clock(times[0][0]):  # the end is the arrival, as it always was
         return end, ""
     minutes, first, said = int(stated[1] or stated[2]), times[0], line.replace("\n", " / ")
-    if ROUGHLY.search(line) or RANGE.search(line) or any(
-            clock(t[0]) != end.time() for t in times[1:]):  # a second time may be only the block's end
+    moments = sorted({m for hour in clock(first[0]) for day in {block["start"].date(), end.date()}  # the hour inside the block
+                      for m in [datetime.combine(day, hour, end.tzinfo)] if block["start"] <= m <= end})
+    if ROUGHLY.search(line) or RANGE.search(line) or len(moments) > 1 or any(
+            end.time() not in clock(t[0]) for t in times[1:]):  # a second time may be only the block's end
         return None, (f'the block before states a {minutes}-minute cushion and its Arrive line gives no one time of arrival ("{said}"): '
                       f"write it as `Arrive: HH:MM at <address>; {minutes} minutes before the start`")
-    hour = clock(first[0])
-    moment = next((m for m in (datetime.combine(d, hour, end.tzinfo) for d in sorted({block["start"].date(), end.date()}))
-                   if block["start"] <= m <= end), None) if hour else None
+    moment = moments[0] if moments else None
     if moment is None:
         return None, (f"the block before's Arrive line says {first[0].strip()}, outside the block's own {slot.hm(block['start'])} "
                       f"to {slot.hm(end)}: the line and the block disagree")
