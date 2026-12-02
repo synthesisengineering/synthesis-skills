@@ -81,6 +81,12 @@ Runs first inside Step 4, in **every mode including Quick Close** — the next-d
   step re-dates its item rather than adding one; a decline or cancellation recorded tonight supersedes the work it
   generated, and a deliverable promised for it goes to the principal as a decision ([day-start.md](day-start.md), Step 4).
 - [ ] **Lead-time prep packs (v2.26.0):** when `.agents/meeting-preps.yaml` exists, generate or refresh the prep pack for every flagged meeting whose lead window includes tomorrow — built from the declared `sources` (prior transcript, mandate sources, project contexts), per the v2.26.0 rules and the `.agents/meeting-preps.yaml` schema in [version-history-2.3-to-2.26.md](version-history-2.3-to-2.26.md); the pack states its own basis (which declared sources were read, and the newest source's date). This runs in every mode including Quick Close, because it rides the tomorrow-review that already does. On the meeting's day, the day-start refreshes this pack in place rather than writing another, and briefs every other meeting the principal plans to attend ([day-start.md](day-start.md), Step 1a).
+- [ ] **Tonight's briefs through the brief records, and today's meetings closed** (R13, requirements 3 and 9): a pack
+  written tonight records each source it reads with `brief.py source` and is written with `brief.py write`, so the
+  morning tells a correction from a reread. Each meeting that ended today with a transcript, notes or a summary is
+  closed through synthesis-meeting-prep's debrief loop (`references/debrief-loop.md`, step 6): `brief.py capture` for
+  each decision and commitment, then `python3 -s <meeting-prep>/scripts/brief.py close --store <store> --key "<account>|<id>" --project <the owning project's folder>`,
+  which writes them once to that project and carries each commitment into the next meeting's dependencies.
 
 ### 4b. Deadlines, sends and lapses
 
