@@ -261,6 +261,9 @@ def test_a_settings_change_in_a_folder_no_session_of_the_principals_runs_from_ne
     assert _held(_shell(world, f"CODEX_HOME={world['home']}/.codex codex plugin remove synthesis-skills"), "plugin")
     assert _held(_shell(world, "CODEX_HOME=$UNSET_FOLDER codex plugin remove synthesis-skills"), "plugin")
     assert _held(_shell(world, f"HOME={other} CLAUDE_CONFIG_DIR={world['home']}/.claude claude plugin disable {PLUGIN}"), "plugin")
+    assert _shell(world, f"env -u CLAUDE_CONFIG_DIR -u CLAUDECODE HOME={other} claude plugin disable {PLUGIN}") is None  # -u takes one out
+    assert _held(_shell(world, f"env -i claude plugin disable {PLUGIN}"), "plugin")  # an emptied environment names no folder
+    assert _shell(world, f"CODEX_HOME={other} codex app-server generate-json-schema --out schema") is None  # it starts no session
 
 
 # --- what reads, asks for help or runs a prompt under the guard -------------------------------------------------------
