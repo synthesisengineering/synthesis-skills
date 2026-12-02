@@ -367,8 +367,8 @@ collections' core says the same. Claude Code, which reads `hooks/hooks.json` by 
 and Muse, which reads its own manifest, are unchanged. The user-level declaration is the
 only copy of the guard in Codex, and setup writes it for every Codex install, with no option:
 
-- `setup.py codex-hooks --plugin-root <a Codex plugin folder>` makes that declaration alone, from
-  that folder's `hooks/hooks.json`: a release runs the installed runtime's own copy of it once
+- `setup.py codex-hooks --plugin-root <a Codex plugin folder>` makes that declaration, with the
+  `config.toml` cleanup that goes with it, from that folder's `hooks/hooks.json`: a release runs the installed runtime's own copy of it once
   the runtime is installed, in a process of its own (A56), and a refusal exits 1 with setup's
   reason, which the release names.
 - `setup.py plugin` (or with no command) declares the plugin's four events in
