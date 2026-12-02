@@ -3805,8 +3805,28 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.41.0 joins guard-hardening's set (H13, H3/H4 and H14, each itemized above, on main 5.39.0 at core 28,711 and
 # plugin 61,218: core 983 more, plugin 983 more) with A55 and A47/A54 on 5.40.0: core 28,792 + 983 = 29,775, plugin
 # 61,570 + 983 = 62,553, measured the same.
-CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62553
+# Guard hardening H1-F8 (the guard git audit of 2026-12-02: the guard's own git started a program a checkout's or the
+# user's git configuration names while it judged a call, in the PR gate's tag check and object reads, the deploy date
+# check and the session-start snapshot), each 279 more. synthesis/gitrun.py 110, new: the one way the judging path starts
+# git (its docstring 23; its two imports with their blank lines 4; SWITCHES, KEPT, QUIET, NO_CONFIG, ASKED, GIVEN on two
+# lines, READS, OWN, CONFIG_READS, CONFIG_WRITES, GREP_SHUT, GREP_VALUES and TAG_OPTIONS 14; OFFLINE 3 with the 2 blank
+# lines after it; Refused 4; refused 37, each subcommand's reading forms, the network call's and a git directory of its
+# own's; environment 12; run 13). synthesis/checkout.py 153: its docstring 3 and two imports 2; SETTINGS 3 and DAY 3,
+# less the 2 blank lines that followed INTEGRATION; _ask 11, _plain 13, _journal 7, _age 8, _store 31 (a store per
+# checkout, begun anew each turn, with what has run out swept), _stores 6, _quoted 4, _own 41 (a git directory of its
+# own: the checkout's settings, HEAD, its index with its times, its excludes and a split index's other half), _status 10
+# and _forget_old 14, each new with its 2 blank lines; _kept 47, new, the snapshot's work moved out of snapshot, 38 fewer,
+# with the store and the ref written there; _changes 3 fewer, _run 1, _staged_commit 5 fewer and _tree_commit 5 fewer (the
+# look's index and folder in place of copies and a temporary folder), index_set 2 fewer (its git through _plain), show 4
+# (every store, read in a look of its own). synthesis/guards.py 12: _run_git 3 and release_checkout 2 (a docstring line
+# each and gitrun's import), TAGS_ASKED 3, new with its 2 blank lines, _remote_tags 1 and _gated_push 1 (each gated
+# repository the push reaches asked on GitHub), and the comment above GIT_PROGRAMS 2; SYNTHESIS_WRITES names the
+# checkout's, the doctor's and the CLI's writers anew in its lines. synthesis/review.py 4: _offline keeps the tag check
+# offline (gitrun.OFFLINE). synthesis/sends.py and synthesis/doctor.py none: _origin through gitrun, and the doctor's
+# reads of a claimed checkout through checkout._plain, in their lines. Core 29,775 + 279 = 30,054, plugin 62,553 + 279
+# = 62,832, measured the same.
+CORE_BUDGET = 30054
+PLUGIN_BUDGET = 62832
 
 
 def _lines(files):
