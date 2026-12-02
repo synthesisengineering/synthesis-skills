@@ -93,14 +93,17 @@ Arrive: 08:45 at 58 Orchard Rd, Example City (a 15-minute cushion)
 
 The time that line gives is then the planned arrival: `arrive_early_minutes` is held against it, and `--json` gives it as
 `arrive`. The line is held to its block. Its time is the arrival only where it and its cushion come to the block's end,
-and that end is no later than the start: 08:45 and 15 minutes in a block from 08:20 to 09:00 for a 09:00 meeting. Its
-time is one, written exactly: an approximate word anywhere in the line (`about`, `approximately`, `around`, `roughly`,
-`give or take`, `08:45ish`), a second time that is not the start, or a range (`08:45-50`, `08:45 or 08:50`) gives no one
-time. A line that cannot be held is flagged, and no arrival is read from it: a block moved later, or past the start,
-keeps a line that was left behind. A line whose time is the block's end, or that gives no time at all, leaves the end as
-the arrival, whatever minutes it mentions (`08:40 at 58 Orchard Rd, 15 minutes before`, `the bus is often 10 min
-early`). Without a stated cushion the end is the arrival, since an Arrive line can be left behind when a block is moved.
-This reads the way there; a block home is judged by its end.
+and that end is no later than the start: 08:45 and 15 minutes in a block from 08:20 to 09:00 for a 09:00 meeting. A time
+that is the meeting's start names the start and is never the arrival (`15 minutes before the 09:00 meeting`), and a time
+with no am or pm is the hour that falls inside the block (`6:45` in an evening block is 18:45). Its time is one, written
+exactly: an approximate word that qualifies it (`about 08:45`, `approximately 08:45`, `08:45ish`, `08:45, give or take`,
+`08:45 or so`), a second time other than the block's end, or a range with nothing but the dash between (`08:45-50`,
+`08:45-08:50`) gives no one time; words elsewhere in the line (`around the corner`) and a dash before an address
+(`08:45 - 58 Orchard Rd`) do not. A line that cannot be held is flagged, and no arrival is read from it: a block moved
+later, or past the start, keeps a line that was left behind. A line whose time is the block's end, or that gives no
+other time than the start or none at all, leaves the end as the arrival, whatever minutes it mentions (`08:40 at 58
+Orchard Rd, 15 minutes before`, `the bus is often 10 min early`). Without a stated cushion the end is the arrival, since
+an Arrive line can be left behind when a block is moved. This reads the way there; a block home is judged by its end.
 
 The commitment's own description carries one line that says where its travel stands:
 
@@ -141,7 +144,8 @@ passed as `travel_check.py --arranged <file>`:
 - `event` and `start` name the host's event as the calendar shows it; `ride` and `ride_start` name the host's own entry
   for the transport. Its real times are the way's times; the ride is a way, never an event to reach.
 - `confirmed` is the principal's confirmation with the day it was given and where: their words, or a pointer to them.
-  The day is a real one, written YYYY-MM-DD and no later than the day the check runs, and words of where stand beside it.
+  The day is a real one, written YYYY-MM-DD and no later than the day the check runs, and words of where stand beside it;
+  a refusal says when the confirmation is what fails.
   Two rides for one event, start and way are not read (the check stops, exit 2), whichever comes first.
 - `arrive_buffer_minutes` with its `buffer_reason`, on a way there only, is the principal's exception to
   `arrive_early_minutes`; without it the policy's minutes hold. A ride that arrives after the start is never excused.
@@ -202,15 +206,18 @@ the principal's calendar, by the read's `organizer` (`"self": true`, or an addre
 `principal_addresses`), which shows only that the principal's account made it, as it made every block an agent writes. It
 must name the event on a `For:` line, carry every line, and stand within half a day of the event. Its line at the venue,
 `Arrive:` on the way there or `Leave:` on the way back, gives the venue as the location names it, a comma, and its house
-number and street:
+number and street, the street's name ending in a street-type word written with a capital (Street, St, Road, Rd, Avenue,
+Ave, Boulevard, Lane, Drive, Way, Place, Court, Square, Terrace, Parkway, Highway and the like):
 
 ```text
 Leave: 20:00 from The Copper Pot, 19 Wharf Rd, Harbor Town
 ```
 
-A time, a cushion, a duration or a distance after the venue's name is no street (`from The Copper Pot; 15 minutes after
-the dinner`, `from The Copper Pot, 2 blocks north`), and a street the line gives beside the venue's name (`from Wharf
-station, 1 Station Sq, by The Copper Pot`) is another place's. Two of the principal's blocks that give the venue two
+A time, a cushion, a duration, a distance or a count after the venue's name is no street (`from The Copper Pot; 15
+minutes after the dinner`, `from The Copper Pot, 2 blocks north`, `3 doors down`, `5 stops past the market`), though a
+street named with such a word is one (`19 Mile Rd`), and a street the line gives beside the venue's name (`from Wharf
+station, 1 Station Sq, by The Copper Pot`) is another place's. A street with no type word (`1 Market`) gives no address
+this way, which fails closed. Two of the principal's blocks that give the venue two
 streets settle nothing. Where no block settles it, the event keeps its `no exact address` line, which says why: the two
 streets, or the block that named the venue with a street and why it was not taken. In `--json` the event keeps its
 `location` and carries `address`: the line as written, which line, the block's title and when it starts. A read with no

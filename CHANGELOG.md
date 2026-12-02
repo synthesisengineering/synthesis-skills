@@ -15,11 +15,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   - A block's Arrive line that states the cushion its end holds (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the
     meeting`, or `a 15-minute cushion`) gives the planned arrival, which `arrive_early_minutes` is held against and
     `--json` gives as `arrive`. The line is held to its block: its one exact time is the arrival only where it and its
-    cushion come to the block's end, no later than the start. A line with an approximate word anywhere (`approximately`,
-    `give or take`, `08:45ish`), a second time or a range (`08:45-50`), a time outside the block, or a cushion that does
-    not fill the block to its end (a block moved later or past the start) is flagged, and no arrival is read from it. A
-    line whose time is the block's end, or that gives no time, leaves the end as the arrival, whatever minutes it
-    mentions, and without a stated cushion the block's end is the arrival, as before.
+    cushion come to the block's end, no later than the start; a time that is the meeting's start is never the arrival,
+    and a time with no am or pm is the hour inside the block. A line with an approximate word that qualifies the time
+    (`approximately 08:45`, `08:45, give or take`, `08:45ish`), a second time or a range with nothing but the dash
+    between (`08:45-50`), a time outside the block, or a cushion that does not fill the block to its end (a block moved
+    later or past the start) is flagged, and no arrival is read from it. A line whose time is the block's end, or that
+    gives no other time than the start or none, leaves the end as the arrival, whatever minutes it mentions, and without
+    a stated cushion the block's end is the arrival, as before.
   - The principal's private cross-reference (`--arranged`) takes a `local` list: a walk there and back for an event whose
     invitation is another's, measured to the event's `place`, each way's whole minutes and other end, where the minutes
     come from (`measured`), and the principal's confirmation (`confirmed`: `on`, a real day no later than the day the
@@ -28,13 +30,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
     declined one holds none), and a location the host has since changed leaves the walk covering nothing. A record with no
     minutes, start, place, source or confirmation is not read, nor are two for one event and start; a walk beside the
     event's own line or a host's ride is flagged as said twice. A host's ride's confirmation is held the same way: a real
-    day no later than the check's, words of where beside it, and one ride for an event, start and way.
+    day no later than the check's, words of where beside it, and one ride for an event, start and way; its refusal says
+    when the confirmation is what fails.
   - A location that names only a venue takes its street address from the principal's own block for the event (its
     `organizer` the principal, a `For:` line naming it, every line written, within half a day), whose Arrive or Leave line
-    gives the venue's name, a comma, and its house number and street. The host's location is kept as given and the event
-    carries `address`. Another's block, an unnamed or incomplete one, one for another day, a time, cushion, duration or
-    distance after the venue's name, a street beside it, or two blocks that disagree leave it unresolved, and the event's
-    line says why.
+    gives the venue's name, a comma, and its house number and street, ending in a street-type word (`19 Wharf Rd`, `19
+    Mile Rd`). The host's location is kept as given and the event carries `address`. Another's block, an unnamed or
+    incomplete one, one for another day, a time, cushion, duration, distance or count after the venue's name (`3 doors
+    down`), a street with no type word, a street beside the venue's name, or two blocks that disagree leave it
+    unresolved, and the event's line says why.
   - An event whose travel is over by `--now` (the clock, or the start of `--today` where that is given) is registered as
     planned under `elapsed`: each fact with its evidence, the check's findings as `not_established`, and `actual` always
     `null`, since a calendar read holds the plan and never the arrival or the attendance. It is never flagged and shows as
