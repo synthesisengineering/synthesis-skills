@@ -152,6 +152,21 @@ def test_a_report_that_cannot_be_read_leaves_the_release_not_complete(home, prin
     _one_line(home, why)
 
 
+@pytest.mark.parametrize("checks, code", [
+    ([("fail", "hook script", "~/.synthesis/v5/bin/synthesis-hook differs from what install writes; run install")], 0),
+    ([("fail", "codex hook trust", TRUST), ("ok", "runtime", "current")], 0),  # a wait fails the doctor all the same
+    ([("ok", "runtime", "current")], 1),
+    ([("ok", "runtime", "current")], 2),
+    ([("fail", "hook script", "differs; run install")], 2),
+], ids=["a failing check, exit 0", "only a wait, exit 0", "none failing, exit 1", "none failing, exit 2", "a failing check, exit 2"])
+def test_a_report_its_own_exit_does_not_agree_with_leaves_the_release_not_complete(home, checks, code):
+    """The doctor exits 1 where a check fails and 0 where none does (review round 1 of A55, finding 4): a report that reads
+    but disagrees with the exit the doctor made gives no verdict, on its line."""
+    launcher(home, report(*checks), code=code)
+    expected = 1 if any(status == "fail" for status, *_ in checks) else 0
+    _one_line(home, f"exited {code}", f"where the doctor exits {expected}")
+
+
 def test_a_doctor_that_does_not_finish_leaves_the_release_not_complete(home):
     launcher(home, report(("ok", "runtime", "current")), sleep=30)
     _one_line(home, "did not finish within 2 s", seconds=2)
