@@ -265,3 +265,83 @@ def test_a_seats_subagent_drives_its_seats_browser(tmp_path):
     kept, = (paths.approvals() / "browser-homes").glob("*.json")
     assert paths.read_json(kept)["agent"] == "a1"
     assert "not by this one" in (_call("navigate", PAGE, config, team, {"session_id": "T1", "transcript_path": str(main)}) or "")
+
+
+@pytest.mark.parametrize("agent", ["", "a1"], ids=["session", "sub-agent"])
+def test_only_the_calling_agents_own_record_confirms_its_selection(space, agent):
+    """Neither record stands in for the other: a selection whose call shows its success only in another agent's record of
+    the same session (a sub-agent's in its session's, a session's in a sub-agent's) waits until its own record shows it."""
+    personal, config, main = space
+    mine, other = (_own(main, agent), main) if agent else (main, _own(main, "a1"))
+    payload = _sub(main, agent) if agent else {"session_id": "S1", "transcript_path": str(main)}
+    _write(mine, ("toolu_6", PERSONAL, None), agent=agent)  # its own record: the call, no result yet
+    _write(other, ("toolu_6", PERSONAL, OK), agent="" if agent else "a1")  # the other record: that call, succeeded
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**payload, "tool_use_id": "toolu_6"}) is None
+    assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or "")
+    _write(mine, ("toolu_6", PERSONAL, OK), agent=agent)
+    assert _call("navigate", PAGE, config, personal, payload) is None
+
+
+def test_another_sessions_sub_agent_of_the_same_id_is_not_this_one(space):
+    """A sub-agent's id names it within its session alone: a selection another session's sub-agent of the same id made,
+    the same call id succeeding in this sub-agent's own record too, never lets this one through."""
+    personal, config, main = space
+    board.touch("S2", cwd=str(personal))
+    other = _write(_main(Path(os.environ["CLAUDE_CONFIG_DIR"]), personal, "S2"))
+    for record in (_own(other, "a1"), _own(main, "a1")):
+        _write(record, ("toolu_4", PERSONAL, OK), agent="a1")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(other, "a1", "S2", "toolu_4")) is None
+    assert _call("navigate", PAGE, config, personal, _sub(other, "a1", "S2")) is None
+    said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
+    assert "made by sub-agent a1 of session S2, at" in said and "not by this sub-agent" in said, said
+
+
+@pytest.mark.parametrize("damage", ["cut short", "no JSON", "unreadable"])
+def test_a_sub_agents_own_record_that_cannot_be_read_holds_it(space, damage):
+    """Fail closed: an own record whose lines do not read as JSON, or that cannot be opened, shows no result, so the
+    selection waits; it is never taken for a success."""
+    personal, config, main = space
+    own = _write(_own(main, "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a1", call="toolu_9")) is None
+    if damage == "cut short":
+        own.write_text("".join(line[:-9] + "\n" for line in own.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
+    elif damage == "no JSON":
+        own.write_text('toolu_9 select_browser Selected browser "Browser 1".\n', encoding="utf-8")
+    else:
+        own.chmod(0)
+        if os.access(own, os.R_OK):
+            pytest.skip("this user reads a file whatever its permissions")
+    said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
+    assert said.startswith("This sub-agent's last select_browser") and "has not reported success" in said, said
+
+
+@pytest.mark.parametrize("harness", ["codex", "muse", "muse-record"])
+def test_a_codex_or_muse_payload_that_names_an_agent_is_held(space, harness, monkeypatch):
+    """Claude Code's sub-agent layout read only in Claude Code's own folder: a Codex payload naming an agent, with a
+    copy of that layout beside its rollout, and a Muse payload naming one, with no transcript (Muse hands its hooks none)
+    or one in Muse's folder, are held before they select and after."""
+    personal, config, main = space
+    roots = paths.transcript_roots()
+    if harness == "muse":
+        monkeypatch.setenv("MUSE_SESSION_ID", "S1")
+        payload = {"session_id": "S1", "agent_id": "a1", "agent_type": "worker", "tool_use_id": "toolu_9"}
+    else:
+        record = (roots["codex"] / "2026" / "12" / "01" / "rollout-2026-12-01T09-00-00-t1.jsonl" if harness == "codex"
+                  else roots["muse"] / "S1" / "S1.jsonl")
+        _write(_own(_write(record), "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
+        payload = {"session_id": "S1", "transcript_path": str(record), "agent_id": "a1", "agent_type": "worker", "tool_use_id": "toolu_9"}
+    for tool, given in (("select_browser", {"deviceId": PERSONAL}), ("navigate", PAGE)):
+        said = _call(tool, given, config, personal, payload) or ""
+        assert "sub-agent a1" in said and HANDED_BACK in said, (harness, tool, said)
+
+
+def test_with_claude_homes_configured_the_seat_check_refuses_a_payload_naming_no_transcript_first(space, tmp_path):
+    """Where a Claude home is configured, the seat check needs the payload's transcript to tell which Claude account a call
+    runs from, so a sub-agent's payload that names none is refused there first, in the seat check's words, as any
+    session's is; with none configured, the sub-agent rule holds it and says to hand the step back."""
+    personal, config, main = space
+    bare = {"session_id": "S1", "agent_id": "a1", "agent_type": "general-purpose", "tool_use_id": "toolu_9"}
+    assert HANDED_BACK in (_call("select_browser", {"deviceId": PERSONAL}, config, personal, bare) or "")
+    seats = {**config, "claude_homes": [str(tmp_path / "claude-team")]}
+    said = _call("select_browser", {"deviceId": PERSONAL}, seats, personal, bare) or ""
+    assert "cannot tell which Claude home" in said and HANDED_BACK not in said, said
