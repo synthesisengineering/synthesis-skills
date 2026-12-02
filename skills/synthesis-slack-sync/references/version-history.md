@@ -29,6 +29,16 @@ And the two templates showed the message body's fence as spaced backticks inside
 three-backtick block, which answers copied into drafts, leaving the body unfenced;
 each schema now sits in a four-backtick block, with the body's fence as written.
 
+Its first gate kept 4.1.0: rule 13 fell on both models (12 of 12 to 11 on Opus, to 10 on
+Sonnet), each a coverage line that counted against the resolved targets or named the unread
+ones only below the line. The one revision the gate allows: the coverage line counts against
+every declared target and names each target not read, incomplete or unknown in that line.
+Re-gated at six repetitions against the pinned earlier text, nothing weaker and something
+better on both models: Opus 94% (135 of 144) against 90% (130 of 144), the blind comparison
+won 47 to 23 with 14 ties; Sonnet 90% (130 of 144) against 86% (124 of 144), won 31 to 20 with
+33 ties; rule 13 at 12 of 12 on both. Two falls stayed inside the noise, each on one model
+only: Opus's rule 9, 4 of 6 against 6, and Sonnet's rule 1, 8 of 12 against 10.
+
 ## v4.1.0 — The principal's own messages are searched by member id
 
 On 2026-11-19 a seat's search for the principal's own messages used the connector's `from:me`, which returned
