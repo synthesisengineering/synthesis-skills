@@ -582,7 +582,8 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
     owed = [(c, s) for c in unsettled if c["state"] == "missed" for s in c["sides"] if s["disposition"]["state"] == "owed"]
     if (late or owed or found["gaps"]) and outcome in CLEAN:  # what only the principal can settle holds back a clean record alone
         refuse(f"outcome {outcome!r} would claim the conflicts are all in hand:\n" + "\n".join(
-            [f"  {c['id']}: past its decision deadline, {c['deadline'][:16]}, with no decision from the principal" for c in late]
+            [f"  {c['id']}: " + (f"past its decision deadline, {c['deadline'][:16]}, with no decision from the principal"
+                                 if c["state"] == "open" else c["waits"]) for c in late]
             + [f"  {c['id']}: missed, and {s['title']} has no disposition; propose its replacement (conflicts.py propose), or record it "
                "attended or let go in the principal's words (conflicts.py step)" for c, s in owed]
             + [f"  {g}" for g in found["gaps"]]) + "\nAsk the principal now, and record --outcome partial, which names them")

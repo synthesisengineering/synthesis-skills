@@ -231,7 +231,7 @@ def judge(cid: str, ep: dict, seen: dict, state: dict, ctx: dict) -> dict:
     missed = got.get("missed") or (after and not got.get("settled") and not decided and note(
         "missed", missed={"at": lap[0].isoformat(), "read_at": after.isoformat()})) or None
     for s in sides if missed else ():
-        s["disposition"] = disposition(s, ep, seen, missed, observe, note, confirmed, zone)
+        s["disposition"] = disposition(s, ep, seen, missed, observe, note, confirmed, zone, now)
     if got.get("settled"):
         status, how = "settled", got["settled"]["how"]
     elif decided:
@@ -263,7 +263,8 @@ def judge(cid: str, ep: dict, seen: dict, state: dict, ctx: dict) -> dict:
     applied = got.get("applied") or next((o for o in observe if o["what"] == "applied"), None)
     stage = ("confirmed" if applied and applied["owed"] and status == "settled" else "applied" if applied else progress(proposal, steps))
     approved = any(s["step"] == "approved" and proposal and s.get("proposal") == proposal["pid"] for s in steps)
-    late = status == "open" and now > deadline and not approved
+    late = (status == "open" and now > deadline and not approved or status == "missed"
+            and any(s["disposition"].get("late") for s in sides))  # a replacement whose time passed off the calendar
     out = {"id": cid, "state": status, "stage": stage, "late": late, "stale": stale, "gone": gone, "owner": det["owner"],
            "first_seen": det["at"], "overlap": {"start": lap[0].isoformat(), "end": lap[1].isoformat()} if lap else det["overlap"],
            "deadline": deadline.isoformat(), "sides": sides, "proposal": proposal, "steps": steps, "consent": consent,
@@ -273,7 +274,7 @@ def judge(cid: str, ep: dict, seen: dict, state: dict, ctx: dict) -> dict:
     return {**out, "observe": [] if got.get("settled") else observe}  # a settled conflict takes no further record
 
 
-def disposition(s: dict, ep: dict, seen: dict, missed: dict, observe: list, note, confirmed, zone) -> dict:
+def disposition(s: dict, ep: dict, seen: dict, missed: dict, observe: list, note, confirmed, zone, now) -> dict:
     """What became of one side of a missed overlap: attended or let go, in someone's words; or its replacement, from its
     proposal through the calendar's showing it (applied) to the acceptance of each person it owes (confirmed). A move
     proposed for it after the overlap began is its replacement: the missed occurrence moved there, or a new meeting."""
@@ -296,9 +297,11 @@ def disposition(s: dict, ep: dict, seen: dict, missed: dict, observe: list, note
         rep = occ and note("replaced", side=wk, proposal=p["pid"], key=occ["key"], new=occ["work_key"] != wk,
                            owed=owed_by(occ, occ["work_key"]), read_at=occ["last_change"]["at"])
     if not rep:
-        stage = progress(p, steps)
-        return {"state": stage, "closed": False, "proposal": p["pid"], "key": None, "consent": [],
-                "said": f"a replacement {stage}, {span(p['slot'], zone)}; not on the calendar yet"}
+        stage, gone_by = progress(p, steps), inv.moment(p["slot"]["start"], zone) <= now
+        return {"state": stage, "closed": False, "proposal": p["pid"], "key": None, "consent": [], "late": gone_by,
+                "said": f"a replacement {stage}, {span(p['slot'], zone)}" + (", and that time has passed with it not on the calendar: "
+                                                                             "propose another, or record what the principal decided"
+                                                                             if gone_by else "; not on the calendar yet")}
     consent = consent_of(rep["owed"], recs, steps, seen["requests"], p, rep["new"])
     confirmed(consent, wk, rep["read_at"])
     ok = all(c["state"] == "confirmed" for c in consent)
