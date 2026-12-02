@@ -3952,7 +3952,7 @@ def _resolved(text: str, whole: bool = True) -> list[str]:
             if value == before:
                 break
         whole = use.start() in bare and value != use[0] and spaced(value) and use[0][:3] != "${=" and value[:1] in "/~." and not re.search(
-            r"\s(?:-|[A-Za-z_]\w*=)", value)
+            r"\s(?:-|[A-Za-z_]\w*=|[/~])", value)  # one path, not a list of paths or of words
         return re.sub(r"([^\w./:@%+,=~-])", r"\\\1", value) if whole else use[0]
     for choice in itertools.product(*found.values()):
         values = dict(zip(found, choice))
@@ -7761,8 +7761,11 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             waits = Unproven(f"runs {ran_as} which {shows}, and names {named}{then}" if shows else
                              f"runs `{label}`, which its reader proves only reads, but {bare}, or with -I, and it needs no code). It names "
                              f"{named}" if bare and hit is False and not alike else f"runs {ran_as} which this guard cannot prove only reads, and names {named}")
-        started = _shows(files, words, where, names, raw, env, config) if python and ran and not source and not shipped and not named and not waits and (
-            _starts_harness([t for _, t in files])) else ""  # a file's own commands, read as `-c`'s are, when it starts a harness by name (H14 F2, R2-2)
+        starting = [f for f in files if _starts_harness([f[1]])] if python and ran and not source and not shipped and not named and not waits else []
+        cut = _program(words)[1] + (words[_program(words)[1]:_program(words)[1] + 1] == ["-m"])  # its words past its file reach no text of
+        cut = len(words) if any(re.search(r"\bsys\.argv\b|\bparse_args\b|\bargparse\b|\bgetopt\b|\bfileinput\b", t) for _, t in starting) else cut + 1  # theirs:
+        started = _shows(starting, words[:cut], where, names, raw, env, config) if starting else ""  # read once a call, as each file that starts
+        # a harness by name has its commands read as `-c`'s are (H14 F2); the program's others are not read for them (R2-2: the eval runner)
         waits = waits or (Unproven(f"runs `{label}` on {ran}, which {started}") if started.startswith("starts a command") else None)
         waits = waits or (Unproven(f"runs `{head}`, which starts a command that {inner}") if inner else None)
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
