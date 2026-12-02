@@ -162,7 +162,8 @@ there with no item here fails:
   judged by both hashes: a problem both find fails, and the line is `unknown` only where the
   two disagree. While the line is ok it names what `config.toml`
   still keeps for the plugin's old copies, which nothing reads, and that setup's next run takes
-  it out. With Codex's requirements installed and holding the keys, the guard's hooks are
+  it out, or, where setup's record keeps why its last cleanup was refused, that reason and that
+  taking them out by hand clears them. With Codex's requirements installed and holding the keys, the guard's hooks are
   managed hooks, trusted by policy, and no other Codex hook runs, so the line is ok with
   nothing to approve), and the skill catalog
   (asked of `codex app-server`) within budget with every shipped skill discoverable. The

@@ -416,8 +416,9 @@ Codex would not read (not JSON, a top-level key other than `hooks` and `descript
 a type Codex does not know, an `onFailure` other than `continue` or `block`); a plugin whose
 Codex manifest does not say `"hooks": {}`, which a marketplace pinned to an earlier release
 keeps (Codex would run its copies beside the declaration, each call twice, so setup keeps their
-state too, and names the ref the marketplace is pinned to, with `--ref stable` to move it); and
-the runtime missing. The declaration is written on its own, `hooks.json` and setup's record of
+state too; a ref other than `stable` or `main` it names, with `--ref stable` to move it, and on
+those it says the plugin predates this release and names the two Codex commands that bring it
+current); and the runtime missing. The declaration is written on its own, `hooks.json` and setup's record of
 it, and a write of it that fails puts back what was written. The cleanup comes after it and
 never takes it back (review round 1 of A47, S3): a `config.toml` that is not UTF-8 text or does
 not parse, hook state held as an inline table (`hooks = {...}`, `state = {...}`), an edit that
@@ -471,7 +472,8 @@ Hooks. A Codex that names no version, or a build from source, which says 0.0.0, 
 approval judged by both hashes: a problem both find fails the line, and it is `unknown` only
 where the two disagree. While the line is ok it names what `config.toml` still keeps for the
 plugin's old copies, which nothing reads, and what takes it out: setup's next run, which a
-release after this one makes too.
+release after this one makes too, or, where setup's last cleanup was refused, the reason setup
+kept in its record, and that taking them out by hand, or setup once that no longer holds, does.
 
 **Upgrading from 5.40.0 or earlier.** Codex reinstalls the plugins of its git marketplaces at
 its start (core-plugins `PluginGitMode::Automatic` with `ForceReinstall`, seen at
@@ -489,7 +491,11 @@ Then approve the four once in Codex's Settings > Hooks. Until the step runs, the
 `codex hook trust`: this release's names this command, and 5.40.0's, installed until the step
 replaces it, asks for approvals of the plugin's copies, which Codex no longer lists; the step
 answers both. Where 5.40.0's setup had declared them in `hooks.json`, by the option it then
-offered, that declaration is this release's, and Codex keeps running it with its approval.
+offered, that declaration is this release's, and Codex keeps running it with its approval. Over
+an installed runtime the step's move of the runtime waits for the principal's code; it declares
+the four all the same, and they run the runtime installed now until the code is typed and the
+step run again (review round 2 of A47). A home no runtime has run in gets none declared until
+the runtime is in place.
 
 ## Restart, verify, uninstall
 

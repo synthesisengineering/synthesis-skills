@@ -57,14 +57,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   the backups, reading its edit back so that nothing of the person's, and no approval of a user-level hook, changes.
   The declaration is written on its own, and that cleanup after it never takes it back: a `config.toml` setup cannot
   read or edit whole, a cleanup write that fails and a file Codex changed meanwhile leave the cleanup undone with a
-  note saying the declaration stands. Setup declares nothing from a plugin whose Codex manifest still loads its
-  copies, which a marketplace pinned to an earlier release keeps, since Codex would run each call twice; it keeps
-  their state and names the ref the marketplace is pinned to. The release declares the four after it installs the
+  note saying the declaration stands, and its reason stays in setup's record. Setup declares nothing from a plugin
+  whose Codex manifest still loads its copies, since Codex would run each call twice; it keeps their state, names a
+  marketplace pinned to another ref than `stable` or `main` with `--ref stable` to move it, and on those says the
+  plugin predates this release and names the two Codex commands that bring it current. Over an installed runtime whose
+  move waits for the principal's code, setup declares the four all the same, so they run that runtime meanwhile, and
+  then says the wait; a home no runtime has run in gets none. The release declares the four after it installs the
   runtime, and a declaration it cannot write leaves the release not complete. The doctor's `codex hook trust` line
   requires the manifest's `"hooks": {}` and the four declared, once, enabled and trusted (A54); a manifest that would
   load the plugin's copies, a `hooks.json` Codex reads none of and an event declared nowhere are faults, a missing
   declaration naming the plugin step for Codex exactly, and what `config.toml` still keeps for the old copies, which
-  nothing reads, the ok line names with what takes it out. A41's stand-down goes, with nothing left to act on
+  nothing reads, the ok line names with what takes it out: setup's next run, or, where its last cleanup was refused,
+  that reason and taking them out by hand. A41's stand-down goes, with nothing left to act on
   (`codex.stands_down`, the hook's `_stands_down`, and the folder the plugin's other three hooks named after their
   event; the session start alone hands the stable hook its folder), with the doctor's fingerprint of the plugin, its
   reading of setup's old switches and its `codex hooks file` warning, since that file now holds the guard. Where
