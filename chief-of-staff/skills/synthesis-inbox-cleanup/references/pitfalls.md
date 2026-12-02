@@ -11,6 +11,7 @@ Contents:
 - Repository hygiene: the concurrent-window git index race, user-specific values leaking into a public skill
 - `imapsync` flag names verified against `--help` before destructive runs
 - Sweeps (2026-08-29 and 2026-09-28): the connector first, the recipient axis, `never_touch` under a bulk request, iCloud and Message-ID
+- Scheduled runs (2026-11-29): an IMAP connection with no timeout waits for ever, and how the timeout was chosen
 
 ## IMAP `TO` operator does substring matching, not equality
 
@@ -217,6 +218,18 @@ For a fresh account-pair migration of about 700 unique messages, plan on 2–3 h
 **Incident (2026-09-28):** archiving 336 iCloud messages by Message-ID, a dry run found none: `UID SEARCH HEADER Message-ID` returned empty for every message, including one a subject search confirmed was present. The server does not support that search and fails silently.
 
 **Rule:** on iCloud, fetch the INBOX's Message-ID headers once, build a Message-ID-to-UID map, and match exactly (that run then matched 334 of 336). Always dry-run a Message-ID-driven move, and treat "0 found" as a tool failure until a positive control proves otherwise.
+
+## An IMAP connection with no timeout waits for ever
+
+**Incident (2026-11-29):** a catch-all purge that launchd runs every ten minutes started at 07:33, opened its IMAP connection, and was still waiting on it three days later. It had started in a brief wake from sleep, and the Mac slept again five seconds later; whatever dropped the connection, its next read never returned. The engine opened imaplib's TLS connection with no timeout, and launchd starts no run of a job while one still runs, so the purge did nothing for three days, and its log, written as each run ends, said nothing.
+
+**Why it's dangerous:** a read on a connection that died without a reset (a sleep, a lost route, a server that stops answering) waits for ever, and a scheduled job that waits for ever silently stops every run after it.
+
+**Fix:** `_lib.connect` opens the connection with `IMAP_TIMEOUT` as its socket's timeout, which the connect, the TLS handshake and every read and write keep. An operation the server leaves unanswered that long ends the run with one line: `ERROR: no answer from <host> in 120 s, so the connection is taken as dead and this run stops here; the next run starts afresh`. With MOVE, each batch moves as one command, so a run that stops leaves nothing half-moved; without it, a batch stopped between its COPY and its EXPUNGE leaves copies in Trash with the originals still in the inbox, and the next run copies those again.
+
+**How 120 s was chosen:** Python's timeout bounds each socket operation, never a whole command. Every engine connection is TLS, and a read there returns only once a whole record has arrived, at most 16 KiB, so a large fetch on a slow link meets the timeout only if one record takes that long to arrive: a record takes about 2.3 s at 56 kbit/s and 14 s at 9.6 kbit/s, and only a link slower than about 1.1 kbit/s takes 120 s. A working connection stays silent longer only while the server works before it answers (a search, a fetch of 400 messages' headers or a move of 200 messages on the largest folder: seconds) or while TCP resends on a lossy link (1, 2, 4, 8 and 16 s for five losses in a row: 31 s). A whole scheduled purge over an inbox of about 3,000 messages takes 10 to 24 s. 120 s is four times the longest of those silences and five times a whole run. A dead connection is given up after two minutes of the Mac being awake, since Python times the wait by a clock that stops while the Mac sleeps, so a night of brief wakes can stretch it by the wall clock; the next run starts ten minutes after that. A connect that gets no answer at all ends sooner on macOS, when the system gives up on it at 75 s (`net.inet.tcp.keepinit`), and the run's line says so.
+
+**Rule:** every network wait in a run has a bound, and a run that reaches it ends saying so in one line. A scheduled job with no bound can stop for days without a word.
 
 ---
 

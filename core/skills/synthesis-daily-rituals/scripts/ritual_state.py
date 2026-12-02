@@ -22,7 +22,10 @@ closed unanswered and the day was recorded clean). A workspace that declares nei
 A workspace that turns the travel check on (`"travel_check": true`, or `{"days": N}`) must also pass
 `--travel`, the output of `travel_check.py --json` for that day and the days ahead: no result, or one
 that holds an in-person event without its travel, and the ritual is not recorded (2026-11-11: an evening
-28 miles from home had been carried through three plans and a day-start with no way to get there).
+28 miles from home had been carried through three plans and a day-start with no way to get there). An event
+whose travel was over when the check ran is registered as planned: a clean outcome over its facts not
+established is refused, and a result that claims what happened or calls a trip still ahead elapsed is
+refused (A60, 2026-12-02: an elapsed day could pass only by writing past events again).
 It also reads the day's plan in each declared plan folder: an open item that offers options with no
 recommendation, or with no word on what it costs where it would commit the principal's time, and the
 ritual is not recorded (the invitation to that evening had been put as a bare accept or decline).
@@ -88,6 +91,10 @@ CLEAN = ("clean", "complete", "completed", "success")  # outcomes that claim not
 
 def today() -> date:
     return date.today()
+
+
+def now() -> datetime:
+    return datetime.now().astimezone()
 
 
 def refuse(message: str) -> None:
@@ -194,11 +201,24 @@ def _way(a) -> bool:
             and (night is None or isinstance(night, str) and bool(night.strip())))
 
 
-def travel(workspace: str, day: str, given) -> tuple:
+def _past(e) -> bool:
+    """Whether an event the result registers as elapsed reads as `travel_check.py` writes one (A60, 2026-12-02): nothing
+    left to act on, the moment its travel was over, each planned fact with its evidence, and each fact not established in
+    words. That it claims no actual arrival or attendance, and that its travel is over, are asked apart, by name."""
+    x = e.get("elapsed")
+    return x is None or (isinstance(x, dict) and not e["lacks"] and _when(x["through"]).tzinfo is not None
+                         and isinstance(x.get("planned"), list) and isinstance(x.get("not_established"), list)
+                         and all(isinstance(p, dict) and all(isinstance(p.get(k), str) and p[k].strip() for k in ("fact", "evidence"))
+                                 for p in x["planned"]) and all(isinstance(g, str) and g.strip() for g in x["not_established"]))
+
+
+def travel(workspace: str, day: str, given, outcome: str = "clean") -> tuple:
     """The line `record` prints about travel and the facts the record keeps (the result it rests on, its days, the
-    in-person count and each way a host arranges, by its real times and with no name), or a refusal: no result, one for
-    other days, an event without its travel. A result the record is handed is judged whether or not the workspace turns
-    the check on, so the registrar never records over what the checker refused (2026-12-01)."""
+    in-person count, each way a host arranges, by its real times and with no name, and how many events it registers as
+    elapsed with how many facts not established), or a refusal: no result, one for other days, an event without its
+    travel, an elapsed event that claims what happened or whose travel is not over, and a clean outcome over facts not
+    established. A result the record is handed is judged whether or not the workspace turns the check on, so the
+    registrar never records over what the checker refused (2026-12-01)."""
     wanted = rituals.settings(rituals.config(), workspace).get("travel_check")
     if not wanted and not given:
         return "", None
@@ -217,7 +237,8 @@ def travel(workspace: str, day: str, given) -> tuple:
                  (found["in_person"], found["flagged"], found["verdict"]) == (len(events), len(bare), "REFUSE" if bare else "OK")
                  and all(first <= _day(e["end"]) and _day(e["start"]) <= through and _when(e["start"]) <= _when(e["end"])
                          for e in events)  # each event within its days, and ending after it starts
-                 and all(isinstance(e.get("arranged") or [], list) and all(map(_way, e.get("arranged") or [])) for e in events))
+                 and all(isinstance(e.get("arranged") or [], list) and all(map(_way, e.get("arranged") or [])) for e in events)
+                 and all(map(_past, events)))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         refuse(f"the travel result {given} cannot be read ({exc!r}); run {again} again")
     if not sound:  # a result edited by hand, or cut short
@@ -232,6 +253,21 @@ def travel(workspace: str, day: str, given) -> tuple:
                + "\n".join(f"  {str(e.get('start'))[:16]} {e.get('summary')}: " + "; ".join(map(str, e["lacks"])) for e in bare)
                + "\nWork each trip out from a live source and add its blocks, or put the event to the principal. Never "
                "write a time that no block gives.")
+    past = [e for e in events if e.get("elapsed")]  # registered as planned: a calendar read holds no arrival and no attendance
+    for e in past:
+        what = f"{str(e.get('start'))[:16]} {e.get('summary')}"
+        if e["elapsed"].get("actual") is not None:
+            refuse(f"the travel result claims the actual arrival or attendance at {what} ({e['elapsed']['actual']!r}); a calendar "
+                   f"read holds the plan, never what happened, so no result of {again} claims it. Run it again")
+        if _when(e["elapsed"]["through"]) > now():
+            refuse(f"the travel result registers {what} as elapsed, and its travel runs to {e['elapsed']['through'][:16]}, after "
+                   f"now: a past day's registration never stands for a trip still ahead. Run {again} again")
+    gaps = [(e, gap) for e in past for gap in e["elapsed"]["not_established"]]
+    if gaps and outcome in CLEAN:
+        refuse(f"{len(gaps)} fact(s) of elapsed in-person events are not established, so outcome {outcome!r} would claim they are:\n"
+               + "\n".join(f"  {str(e.get('start'))[:16]} {e.get('summary')}: {gap}" for e, gap in gaps[:10])
+               + f"\n  and {len(gaps) - 10} more" * (len(gaps) > 10)
+               + "\nRecord --outcome partial, which registers them as not established. Never write past events again to pass.")
     ways = [(e, a) for e in events for a in e.get("arranged") or []]
     said = "".join(f"; {a['way']} on {a['leave'][:10]}, {a['leave'][11:]} to {a['arrive'][11:]}"
                    + f" on {a['arrive'][:10]}" * (a["arrive"][:10] != a["leave"][:10]) + ", after a night the host arranged" * bool(
@@ -240,10 +276,12 @@ def travel(workspace: str, day: str, given) -> tuple:
     facts = {"result": str(Path(given).resolve()), "through": through, "in_person": len(events), **({"arranged": [
         {"start": e["start"], "way": a["way"], "leave": a["leave"], "arrive": a["arrive"],
          **({"buffer": a["buffer"]["minutes"]} if a["buffer"] else {}), **({"overnight": True} if a.get("overnight") else {})}
-        for e, a in ways][:6]} if ways else {})}
-    return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each with its travel" + (
+        for e, a in ways][:6]} if ways else {}), **({"elapsed": len(past), "not_established": len(gaps)} if past else {})}
+    return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each{' ahead' * bool(gaps)} with its travel" + (
         f"; {len(ways)} way{'s' * (len(ways) != 1)} arranged by {'its host' if len(ways) == 1 else 'their hosts'} and confirmed "
-        "by the principal" + said if ways else "")), facts
+        "by the principal" + said if ways else "") + (
+        f"; {len(past)} elapsed, registered as planned (no actual arrival or attendance established)"
+        + f", {len(gaps)} fact{'s' * (len(gaps) != 1)} not established" * bool(gaps) if past else "")), facts
 
 
 def prompts(workspace: str, day: str, direction: str, outcome: str) -> str:
@@ -550,7 +588,7 @@ def cmd_record(args) -> int:
                                                  max(today(), plan_day), args.workspace, plan_day)
         return made[plan_day]
     deadlines = critical_deadlines(args.workspace, args.outcome, sweep)
-    trip, facts = travel(args.workspace, args.date, args.travel)  # the facts are kept in the record, partial or clean
+    trip, facts = travel(args.workspace, args.date, args.travel, args.outcome)  # the facts are kept in the record, partial or clean
     critical = (deadlines + trip + choices(args.workspace, args.date, args.direction, args.pointer)
                 + commitments(args.workspace, args.date, args.outcome, sweep)
                 + prompts(args.workspace, args.date, args.direction, args.outcome))

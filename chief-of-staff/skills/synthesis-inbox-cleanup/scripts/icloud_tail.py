@@ -6,10 +6,11 @@ READ-ONLY. Shares disposition logic with planner/executor via _lib.
 """
 import collections, sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
-from _lib import connect, resolve, msg_fields
+from _lib import connect, resolve, msg_fields, rules
 
 
 def main():
+    rules()  # before connecting: a missing or broken manifest stops the run before any mail is read
     M, u = connect(readonly=True)
     ids = M.search(None, "ALL")[1][0].split()
     total = len(ids)

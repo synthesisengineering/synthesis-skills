@@ -12,7 +12,7 @@ inbox, so stages can run independently.
 """
 import argparse, re, collections, sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
-from _lib import connect, resolve, msg_fields
+from _lib import connect, resolve, msg_fields, rules
 
 TARGET = {"newsletter": "Newsletters", "archive": "Archive", "trash": "Trash"}
 
@@ -50,6 +50,7 @@ def main():
     args = ap.parse_args()
     stages = ["newsletter", "archive", "trash"] if args.stage == "all" else [args.stage]
 
+    rules()  # before connecting: a missing or broken manifest stops the run before any mail is read
     M, user = connect(readonly=not args.apply)
     caps = [(c.decode() if isinstance(c, bytes) else c).upper() for c in M.capabilities]
     has_move = "MOVE" in caps

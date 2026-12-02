@@ -224,13 +224,18 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
   files, the index and the stash list are untouched. At a claim, a release and a commit it also keeps the untracked
   files `.gitignore` does not exclude, each up to 2 MB and 20 MB or 1,000 files in all, the claim's own first;
   the session start, inside the hook's time budget, keeps tracked changes alone, and its journal line says so.
-  A file past a limit, one git cannot read, and one holding a credential (the commit check's built-in patterns:
-  the snapshot's ref is local, but a mirror push would publish it) are named in the journal and not kept; a
-  tracked one is kept as HEAD has it. Every such file under the claim is named, and up to 50 others. When
-  something is staged, what the index held is the snapshot's second parent (`git show <sha>^2:<path>`), as
-  `git stash create` kept it. What Finder writes (`.DS_Store`, `._*`, `Icon\r`) is not a record. A snapshot is kept
-  under `refs/synthesis/journal/` for 14 days, and its journal line as long. `synthesis journal <path>` lists the
-  snapshots holding a file or naming it as not kept, and `synthesis journal --show <sha> <path>` writes it back
+  A file past a limit, one git cannot read, and one holding a credential (the commit check's built-in patterns)
+  are named in the journal and not kept; a tracked one is kept as HEAD has it. Every such file under the claim is
+  named, and up to 50 others. When something is staged, what the index held is the snapshot's second parent
+  (`synthesis journal --show <sha>^2 <path>`), as `git stash create` kept it. What Finder writes (`.DS_Store`,
+  `._*`, `Icon\r`) is not a record. Git reads the checkout for a snapshot through a git directory of synthesis's
+  own, so no configuration, hook, filter or promisor of the checkout's or the user's starts a program; a file
+  whose attributes name a filter is kept as its bytes. The snapshot's commit and its ref, under
+  `refs/synthesis/journal/`, are kept outside the checkout, in a bare repository of synthesis's own for that
+  checkout that borrows its objects (the session start's in `~/.synthesis/v5/state/journal/`, a claim's, a
+  release's and a commit's in `~/.synthesis/v5/board/journal/`), at least 14 days, and its journal line as long;
+  snapshot refs earlier releases kept in the checkout itself go once 14 days old. `synthesis journal <path>` lists
+  the snapshots holding a file or naming it as not kept, and `synthesis journal --show <sha> <path>` writes it back
   byte for byte.
 - **Records do not stay on one Mac unnoticed.** `synthesis doctor` warns when a file under a live seat's claim has stayed
   uncommitted, or in a commit on the checkout's own branch that no remote holds, past the config's `unsaved_hours`

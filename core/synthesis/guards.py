@@ -715,13 +715,15 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     if isinstance(others, str):
         return others
     taken, gone = _removes(tool, tool_input), _deletes(tool, tool_input)  # people off a meeting, a meeting deleted: each
-    kind = "send-same-day" if others else "send-deletes-event" if gone else "send-removes-guests" if taken else "send"  # its own
+    zap = _zapier_calendar(tool, tool_input)  # and a calendar written through Zapier, which the guard cannot judge (A61)
+    kind = ("send-same-day" if others else "send-deletes-event" if gone else "send-removes-guests" if taken else
+            "send-calendar" if zap else "send")  # its own
     timed = _time_without_calendar([t for _, t in _strings(tool_input)], config, session) if to_a_person(tool, tool_input, config) else None
     if timed and timed.startswith("fresh_calendar"):
         return timed
     # What a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a
     # path or a url holds then), no meeting on today, nothing that takes people off a meeting and no delete.
-    entry = None if files or others or taken or gone or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
+    entry = None if files or others or taken or gone or zap or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
     if timed is not None and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
         _void("send", subject)  # one message, one release: a second copy asks again
         if entry:  # and a batch's entry for it is spent with it, given back if the call is held
@@ -737,7 +739,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         _void("send", subject)
         _void("send-time", subject)
         return None
-    if not (others or taken or gone) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
+    if not (others or taken or gone or zap) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
         mark = sends.log(chan, tool, summary, "window", session)  # counted at once, so no other call takes the same send
         _after(lambda: sends.settle(mark), lambda: sends.undo(mark))
         if timed is not None:
@@ -747,14 +749,17 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         _logged(chan, tool, summary, "approval", session)
         if timed is not None:
             _void("send-time", subject)
+        if zap:  # whatever it gives guests to the guard cannot say, so no hold placed before it is the agent's own (A61)
+            _after(lambda: _note_guests([{}]))
         return None
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
     handed = ((", ".join(dict.fromkeys([*_file_refs(tool_input), *(t for k, t in _strings(tool_input) if FETCHES.search(k))])) or "a file") + "".join(
         f" to {k} {t}" for k, t in _strings(tool_input) if k.lower().endswith("id") and not FETCHES.search(k)))[:200]
-    said = "SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else tool
+    said = ("SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else
+            "WRITES TO A CALENDAR through Zapier" if zap else tool)
     code = approvals.request(kind, subject, f"{said}: {'uploads ' + handed if upload else text[:120]}")
     reshape = RESHAPE if _reshapes_calendar(tool, tool_input) else ""
-    if upload and not others and not taken and not gone:
+    if upload and not others and not taken and not gone and not zap:
         return (f"This call uploads {handed} by {tool}, handing it to that tool's service. It needs the principal's approval of this "
                 f"exact call: show them the file and where it goes, with this code, in one message, and ask them to type "
                 f"{approvals.how(code)}. Then make this identical call again." + reshape + (" The approval covers each file as it "
@@ -777,6 +782,12 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
                 "the principal's approval of this exact call, notifications on or off (the principal's ruling of 2026-12-02): "
                 f"show them the exact event and who goes, and ask them to type {approvals.how(code)}. Then make this identical "
                 "call again." + reshape)
+    if zap:
+        return (f"This writes to a calendar through Zapier ({zap}): it may take people off a meeting, delete one or put one on "
+                "today, and the guard cannot judge it as it judges a calendar connector's call, so it waits for the principal's "
+                "approval of this exact call, which no send window or batch covers (the principal's rulings of 2026-12-02 and "
+                f"the same-day rule). Show them the exact call and what it changes, and ask them to type {approvals.how(code)}. "
+                "Then make this identical call again." + reshape)
     return ("Sending needs the principal's approval of this exact message. Show them the exact text and recipient with this code, "
             f"in one message, and ask them to type {approvals.how(code)}: it is their only approval, so ask them for no other "
             "go-ahead (2026-11-17). Then make this identical call again." + reshape
@@ -1255,6 +1266,23 @@ def _deletes(tool: str, tool_input) -> str | None:
     if not (CALENDAR_DELETE.search(tool) or CALENDAR_WRITE.search(tool) and action in ("delete", "cancel")):
         return None
     return None if _own_hold(tool_input, deleting=True) else "it cancels it for everyone on it, and who is the guard cannot read"
+
+
+CALENDAR_WORDS = frozenset({"event", "events", "meeting", "meetings", "attendee", "attendees", "booking", "bookings",
+                            "appointment", "appointments"})
+
+
+def _zapier_calendar(tool: str, tool_input) -> str:
+    """The app and action of a Zapier write to a calendar, or "": one whose app names a calendar, or whose app, action or
+    tool name names an event, meeting, attendee, booking or appointment (A61). Zapier's action sets what it changes from
+    its params, which the guard cannot judge as it judges a calendar connector's call: whom it takes off a meeting,
+    whether it deletes one, the day it puts one on."""
+    from synthesis import sends
+    if not isinstance(tool_input, dict) or not sends.matches(tool, ["mcp__*execute_zapier_write_action*"]):
+        return ""
+    named = [str(tool_input.get(key) or "") for key in ("selected_api", "action", "tool_name")]
+    words = [w for name in named for w in sends._words(name)]
+    return (" ".join(filter(None, named[:2])) or named[2]) if any(w.startswith("calend") or w in CALENDAR_WORDS for w in words) else ""
 
 
 def _removes(tool: str, tool_input) -> str | None:
@@ -3235,9 +3263,12 @@ DATE_VALUE = _Pattern(r"[:=]\s*[\"']?(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?
 
 
 def _run_git(root: str, *args: str) -> tuple[int, str]:
+    """(git's exit code, what it printed) for one read in `root`, started the judging path's one way (gitrun: no program
+    a git configuration names starts); (-1, "") where it did not finish."""
     import subprocess
+    from synthesis import gitrun
     try:
-        out = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, timeout=20)
+        out = gitrun.run(root, *args, timeout=20, text=True)
     except (OSError, subprocess.TimeoutExpired):
         return -1, ""
     return out.returncode, out.stdout
@@ -3954,13 +3985,14 @@ def _gated_push(words: list[str], where: str, rules: dict, readable: bool, branc
     there: list = []  # the version tags the remote holds, asked of it once, and only when a push may touch one
 
     def changes(tag: str, deleting: bool = False, value: str = "") -> bool:
-        """Whether the push makes, moves or deletes the version tag `tag` there (round 4 of 5.23.1, Q3): a tag the
-        remote lacks, or holds at another object than `value` (else the local tag's), or deletes one it holds; True
-        when the remote cannot be asked."""
-        there[:] = there or [_remote_tags(where, named or remote)]
-        if there[0] is None:
+        """Whether the push makes, moves or deletes the version tag `tag` there (round 4 of 5.23.1, Q3): a tag a gated
+        repository it reaches lacks, or holds at another object than `value` (else the local tag's), or deletes one it
+        holds; True when one cannot be asked. Each is asked on GitHub, never through the checkout (`_remote_tags`)."""
+        there[:] = there or [[_remote_tags(name) for name in sorted(found)]]
+        if None in there[0]:
             return True
-        return tag in there[0] if deleting else there[0].get(tag) != _run_git(where, "rev-parse", "--verify", "--quiet", value or tag)[1].strip()
+        mine = "" if deleting else _run_git(where, "rev-parse", "--verify", "--quiet", value or tag)[1].strip()
+        return any(tag in held if deleting else held.get(tag) != mine for held in there[0])
 
     def carried(sources: list):  # a version tag `--tags` takes along, or `--follow-tags` (annotated, reachable from what is pushed)
         local = (_run_git(where, "for-each-ref", "--format=%(refname)", "refs/tags/v*")[1].split() if options.get("tags") else [
@@ -3999,16 +4031,20 @@ def _gated_push(words: list[str], where: str, rules: dict, readable: bool, branc
     return carried(sources)
 
 
-def _remote_tags(where: str, remote: str) -> dict | None:
-    """The version tags a remote holds, {refs/tags/name: object id}, asked of it with no prompt and a short wait; None
-    when it cannot be asked (round 4 of 5.23.1, Q3: whether a push makes, moves or deletes one)."""
+TAGS_ASKED = "https://github.com/{}.git"  # where the tag check asks a gated repository, by its owner/name, for its tags
+
+
+def _remote_tags(repo: str) -> dict | None:
+    """The version tags the gated repository `repo` (owner/name) holds on GitHub, {refs/tags/name: object id}, asked of
+    its https URL from the root folder with no configuration file at all, no credential helper and no askpass, so
+    nothing of the checkout's or the user's reaches the one network call (H1-F8); no prompt and a short wait. None when it
+    cannot be asked: a private repository, which GitHub does not answer anonymously, among them (round 4 of 5.23.1, Q3:
+    whether a push makes, moves or deletes one)."""
     import subprocess
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+    from synthesis import gitrun
     try:
-        done = subprocess.run(["git", "-C", where, "ls-remote", "--tags", "--refs", remote, "refs/tags/v*"], capture_output=True,
-                              text=True, timeout=5, env=env)
-    except (OSError, subprocess.TimeoutExpired):
+        done = gitrun.run(os.sep, "ls-remote", "--tags", "--refs", TAGS_ASKED.format(repo), "refs/tags/v*", timeout=5, text=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return None if done.returncode else {ref: oid for oid, _, ref in (row.partition("\t") for row in done.stdout.splitlines()) if ref}
 
@@ -6323,11 +6359,11 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
-    ("checkout", "_append _staged_commit _tree_commit index_set log_claims snapshot snapshot_paths"),
+    ("checkout", "_append _changes _kept _own _store dirty_by_repo dirty_under index_set log_claims show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_msg cmd_release cmd_resume cmd_sends "
+    ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
-    ("doctor", "_note_waits check_seal check_wait_check main run_checks"),
+    ("doctor", "_note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
     ("hook", "_batch _carried_since _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
@@ -6633,12 +6669,14 @@ def release_checkout(repo: str) -> list:
     """Why `repo` is not the canonical checkout of the synthesis-skills repository, [] when it is: the root of a git
     checkout; an origin, with every remote's address for fetching and for pushing, as git uses it after any rewriting,
     the repository on GitHub; on main; its own config, and a worktree's, setting only keys that run no program and send
-    git nowhere. These reads run no program of the checkout's; one git cannot make is a reason (release.py asks too)."""
+    git nowhere. These reads run no program of the checkout's, started the judging path's one way (gitrun); one git
+    cannot make is a reason (release.py asks too)."""
     import subprocess
+    from synthesis import gitrun
 
     def git(*args):
         try:
-            done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, timeout=4, stdin=subprocess.DEVNULL)
+            done = gitrun.run(repo, *args, timeout=4, text=True)
         except (OSError, subprocess.TimeoutExpired):
             return None
         return done.stdout if done.returncode == 0 else None
@@ -9355,6 +9393,10 @@ OSA_CALENDAR_SAYS = {
     "writes": "makes or changes events through the Calendar app (one moved to today or given a guest among them), which the "
               "guard cannot judge as it judges a calendar connector's write, so it waits for the principal's approval of this "
               "exact command"}
+WEB_CALENDAR = ("writes to a calendar through its web API, which may take people off a meeting, delete one or put one on "
+                "today: the guard cannot judge it as it judges a calendar connector's call, so it waits for the principal's "
+                "approval of this exact command, which no send window covers (the principal's rulings of 2026-12-02 and the "
+                "same-day rule)")
 OSA_KEYS = _Pattern(r"\bkeystroke\b|\bkey\s+code\b|\bkey\s+(?:down|up)\b|\bkey(?:Code|Down|Up)\b", re.I)
 SE_VERBS = _Pattern(r"\bclick\b|\bperform\b|\bselect\b|\bset\s+(?:the\s+)?(?:value|focused|selected)\b|\bconfirm\b|\bpick\b"
                       r"|\b(?:in|de)crement\b|\.value\s*=(?!=)|\bAX(?:Press|Confirm)\b", re.I)  # System Events' UI verbs, where it is named
@@ -12088,11 +12130,16 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
     found = _acts_in_line(command, cwd, written, "\n".join(f for f in feeds if f.strip()), (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
     posts += [(a[0], a[2], where) for _, where, a in found]
+    values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)
     for words, where in commands:
         _CALL.setdefault("senders", []).extend(_sender_runs(words, where))  # check() files a ticket for each
         if any(words == w and where == h for w, h, _ in found):
             continue
-        chan = sends.command_send(words, where, config)
+        read = [w + (_curl_config(w, where) if os.path.basename(w[0]) == "curl" else []) for w in (_filled(words, values) if values else [words])]
+        chan = max((sends.command_send(w, where, config) for w in read), key=lambda c: (c == "calendar", bool(c)))  # the message
+        # is read from the words as written: a token the line takes from a command is no part of it (review round 2, R2-B1)
+        if chan == "calendar":  # a calendar's web API, or a Calendar app script read here (A61): said as what it does
+            acts.append(WEB_CALENDAR if os.path.basename(words[0]) in sends.WEB else OSA_CALENDAR_SAYS["writes"])
         if chan:
             text, problem = sends.message_text(words, where, written)
             if problem:
@@ -12118,10 +12165,13 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if timed is not None and approvals.consume("send-time", subject, session):
             _void("send", subject)
             [_logged(c, "shell", summary, "approval", session) for c in chans]
+            if "calendar" in chans:  # its calendar write, let through on the same code, recorded (review round 1, S2)
+                _after(lambda: _note_guests([{}]))
             return None
         if timed:
             code = approvals.request("send-time", subject, f"a time in its words and no calendar read: {summary[:120]}")
-            return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code))
+            return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code)) + (
+                f" This command also {'; '.join(dict.fromkeys(acts))}." if "calendar" in chans else "")
         if "calendar" not in chans and all(sends.covered(c, [text], _project(session), config) for c in chans):
             marks = [sends.log(c, "shell", summary, "window", session) for c in chans]  # counted at once, under the lock
             _after(lambda: [sends.settle(m) for m in marks], lambda: [sends.undo(m) for m in marks])
@@ -12132,6 +12182,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
             [_logged(c, "shell", summary, "approval", session) for c in chans]
             if timed is not None:
                 _void("send-time", subject)
+            if "calendar" in chans:  # what a script or a web call gives guests to the guard cannot say (A61)
+                _after(lambda: _note_guests([{}]))
             return None
         code = approvals.request("send", subject, summary)
     lead = (f"This command {'; '.join(dict.fromkeys(acts))}; it runs in {', '.join(dirs)}" + (". A key, a click or code run in "
@@ -12149,7 +12201,9 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
 # command is judged as running each program the configuration it reads names, as if the line ran it where git does: the
 # repository's own config (with the files it includes and its worktree's) and a file the line points git at, the line's
 # own (-c, --config-env, GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS), and the programs the line's environment gives git. A
-# value the guard cannot read waits, and an alias counts only when it is the command run.
+# value the guard cannot read waits, and an alias counts only when it is the command run. The rule covers the guard's own
+# git too: what it runs while it judges, the session start's snapshot among it, starts no program a configuration names
+# (synthesis/gitrun.py and checkout.py's git directory of its own, H1-F8).
 GIT_PROGRAMS = _Pattern(r"core\.(?:fsmonitor|hookspath|sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor"
                           r"|pager\..+|credential\.(?:.+\.)?helper|diff\.(?:external|.+\.(?:command|textconv))|filter\..+\.(?:clean|smudge|process)"
                           r"|merge\..+\.driver|gpg\.(?:.+\.)?program|gpg\.ssh\.defaultkeycommand|interactive\.difffilter|web\.browser"

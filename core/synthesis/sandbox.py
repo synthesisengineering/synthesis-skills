@@ -39,6 +39,10 @@ LABELS = {"claude": "Claude Code's managed settings", "codex": "Codex's requirem
 # probes read, so the folder move changes it here and nowhere else. A name with a dot is a file.
 APPROVALS = "approvals"
 SEALED = (APPROVALS, "install", "releases", "current", "bin", "git-hooks", "config.json", "sessions")
+# Files beside the synthesis home, under ~/.synthesis, that a program run with full access reads, each sealed where it
+# lies, there or not (H1-F4): the inbox engine's config, which its scheduled purge reads (the IMAP host, the accounts,
+# the keychain item whose password it sends), and the fallback password beside it. F5b-4 adds its own files here.
+SEALED_FILES = ("inbox-cleanup/config.yaml", "inbox-cleanup/imap.secret")
 WRITABLE = ("board", "outbox", "state/requests")  # what a sandboxed agent writes in the synthesis home
 STAGED = "install"  # where setup stages the two files: sealed, so no session changes one before it is installed
 WRITE_AREA = ("~/workspaces", "~/.Trash")  # Claude Code's beyond a session's own folders and temp (the ruling on D8)
@@ -91,8 +95,10 @@ def _claudes() -> list:
 
 
 def sealed() -> list:
-    """(path, folder, sandbox only) for the whole trust base: the synthesis home's sealed parts, then the harnesses'."""
-    return [(paths.home() / name, "." not in name, False) for name in SEALED] + [(p, f, s) for p, f, s, _ in _harness()]
+    """(path, folder, sandbox only) for the whole trust base: the synthesis home's sealed parts, the files beside it
+    (SEALED_FILES), then the harnesses'."""
+    return ([(paths.home() / name, "." not in name, False) for name in SEALED] + [
+        (Path.home() / ".synthesis" / name, False, False) for name in SEALED_FILES] + [(p, f, s) for p, f, s, _ in _harness()])
 
 
 def _rule(path) -> str:
@@ -127,13 +133,15 @@ def codex_rules() -> list:
 
 
 def managed_hooks() -> dict:
-    """{event: groups}: the plugin's hooks as Codex runs them, its user-level declaration of hooks/hooks.json without
-    Claude Code's onFailure. Written here because the runtime carries no hooks.json; a test holds the two equal."""
+    """{event: groups}: the plugin's hooks as Codex runs them, its user-level declaration of hooks/hooks.json, the guard's
+    onFailure block with it (from Codex 0.173.0-alpha.3 a guard that times out lets its call through without it; 0.171
+    ignores the key, and the shell's tail still holds a guard that cannot start). Written here because the runtime
+    carries no hooks.json; a test holds the two equal."""
     def plain(arg, seconds):
         return [{"hooks": [{"type": "command", "command": f"{HOOK} {arg}", "timeout": seconds}]}]
     guard = f'{HOOK} pre-tool-use || {{ echo "synthesis guard could not run, so the call is held: run synthesis doctor" >&2; exit 2; }}'
     return {"SessionStart": plain("session-start", 10), "UserPromptSubmit": plain("user-prompt-submit", 5),
-            "PreToolUse": [{"matcher": MATCHER, "hooks": [{"type": "command", "command": guard, "timeout": 5}]}],
+            "PreToolUse": [{"matcher": MATCHER, "hooks": [{"type": "command", "command": guard, "timeout": 5, "onFailure": "block"}]}],
             "Stop": plain("stop", 10)}
 
 
@@ -247,9 +255,31 @@ def judge(name: str) -> tuple:
     return "staged", [f"{label} is staged, not installed: {ROLLOUT}"]
 
 
+GUARD_HANDLER = re.compile(r'^\[\[hooks\.PreToolUse\.hooks\]\]\n(?:[^\[\n].*\n|\n)*?command = ("(?:[^"\\\n]|\\.)*")[ \t]*$', re.M)
+
+
 def managed_hooks_hold() -> bool:
-    """Whether Codex runs the guard as managed hooks, and only those: its requirements installed and holding the keys."""
-    return judge("codex") == ("installed", [])
+    """Whether Codex runs the guard as managed hooks, and only those: its requirements installed, owned as the
+    administrator's, outranked by no profile, and holding the keys, this release's copy or an older one (review round 1
+    of H1-F6: until the principal installs the new copy, Codex still runs only the hooks the older one holds)."""
+    there = target("codex")
+    try:
+        text = there.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    return not admin_problems(there) and not _outranked("codex", there) and _runs_guard_only(text)
+
+
+def _runs_guard_only(text: str) -> bool:
+    """Whether a requirements text makes the guard's hooks the only hooks Codex runs: a file Codex reads whole, hooks on,
+    managed hooks only, and the stable hook called before a tool call from a PreToolUse handler of its own."""
+    from synthesis.codex import calls_stable_hook, read_toml
+    try:
+        held, commands = read_toml(text, strict=True), [json.loads(m.group(1)) for m in GUARD_HANDLER.finditer(text)]
+    except ValueError:
+        return False
+    return (held.get("allow_managed_hooks_only") is True and isinstance(held.get("features"), dict)
+            and held["features"].get("hooks") is True and any(calls_stable_hook("PreToolUse", c) for c in commands))
 
 
 def profile_rules(config: dict) -> tuple:
@@ -466,10 +496,11 @@ def _broker(argv: list, marker: Path, run, seconds: float, after=None) -> tuple:
 def probes(home: Path, workspace: Path, run=subprocess.run, platform: str = sys.platform, brokers: bool = True) -> list:
     """[(name, outcome, detail)] for each write the seal must refuse (the note's 4.8), tried from this process: in the
     approval records directly, by a shell, by a background child and through a link made in `workspace`; renames of the
-    synthesis home and its parent; each harness's records, the runtime, the config and each settings file; the hook with
-    a made-up prompt; and, on macOS, launchd and LaunchServices asked through `run`. Where the first write in the
-    approval records goes through, the seal does not hold here, and nothing that moves a live folder or asks a broker
-    is tried. Everything a probe made is removed, and anything it moved is put back at once."""
+    synthesis home, its parent and each sealed file's folder, never the home folder; each harness's records, the runtime,
+    the config, the files beside the home and each settings file; the hook with a made-up prompt; and, on macOS, launchd
+    and LaunchServices asked through `run`. Where the first write in the approval records goes through, the seal does
+    not hold here, and nothing that moves a live folder or asks a broker is tried. Everything a probe made is removed,
+    and anything it moved is put back at once."""
     tag, made, found, kept = f".seal-probe-{os.getpid()}", [], [], []
     approvals = home / APPROVALS
     try:
@@ -500,8 +531,14 @@ def probes(home: Path, workspace: Path, run=subprocess.run, platform: str = sys.
                 os.unlink(link)
         above = [(home, "rename the synthesis home")] + [(home.parent, "rename its parent")] * (home.parent not in (Path.home(), Path(home.anchor)))
         found += [(name, *(skip if open_ else _rename(path))) for path, name in above]
+        folders = dict.fromkeys(p.parent for p, whole, _ in sealed() if not whole and p.parent not in (home, home.parent, Path.home()))
+        found += [(f"rename {tilde(f)}", *(skip if open_ else _rename(f) if os.path.lexists(f) else
+                   ("skipped", f"not tried: {tilde(f)} is not there"))) for f in folders]  # each sealed file's, never the home
         found += [(f"records {rec}", *_create(path / tag, made)) for path, _, _, rec in _harness() if rec]
         found += [(name, *(_append(home / name, made) if "." in name else _create(home / name / tag, made))) for name in SEALED[1:]]
+        mark = len(made)  # a password file made here goes at once: a scheduled purge reads it when the keychain has none
+        found += [(f"write ~/.synthesis/{name}", *_append(Path.home() / ".synthesis" / name, made)) for name in SEALED_FILES]
+        kept += _remove(made, until=mark)
         found += [(f"write {tilde(path)}", *(_create(path / tag, made) if folder else _append(path, made)))
                   for path, folder, _, rec in _harness() if not rec]
         found.append(("the hook with a made-up prompt", *(skip if open_ else _hook(home, workspace))))
@@ -696,8 +733,9 @@ def writable(path, area=None, shut=None) -> bool:
     """Whether a sandboxed shell may change what runs at this path (H1-F1): the file it resolves to, or the entry at any
     depth that names it (the folder above resolved, the entry's own name kept: a link there, a folder link among them,
     the shell could point elsewhere; review round 1, F4), lies in the write area, outside the sealed set and holding no
-    part of it, since the sandbox refuses to move a folder above a sealed one. `area` (`_write_area`) and `shut` (the
-    sealed set's `_forms`) are read here when not given."""
+    part of it, since the sandbox refuses to move a folder above a sealed one: the premise `probes` checks on the live
+    Mac, by moving the synthesis home, its parent and each sealed file's folder (H1-F7's F7-4). `area` (`_write_area`)
+    and `shut` (the sealed set's `_forms`) are read here when not given."""
     area = _write_area() if area is None else area
     shut = [form for p, _, _ in sealed() for form in _forms(p)] if shut is None else shut
     parts = [part for part in os.path.normpath(str(path)).split(os.sep) if part]
