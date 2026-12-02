@@ -77,7 +77,8 @@ TRIP = re.compile(r"(?i)\b(?:travel|return|commute)\b")
 ASK = "the principal's decision, written on a `Decision:` line of that block"
 CUSHION = re.compile(r"(?i)\b(\d{1,3})[ -]?min(?:ute)?s?\b\s+(?:of\s+)?(?:(?:arrival\s+)?(?:cushion|buffer|margin)\b|before\b|"
                      r"ahead\b|early\b)|\b(?:cushion|buffer|margin)\b\D{0,15}?\b(\d{1,3})[ -]?min")  # what an Arrive line says its block's end holds
-ROUGHLY = re.compile(r"(?i)\b(?:about|around|approx\w*|roughly|circa|or so)\b|~|(?<=\d)-?ish\b")  # a time given as near enough
+ROUGHLY = re.compile(r"(?i)\b(?:about|around|approx\w*|roughly|circa|or so|give or take|or thereabouts)\b|~|±|(?<=\d)-?ish\b")  # near enough
+RANGE = re.compile(r"(?i)\b\d{1,2}:\d{2}\s*(?:[-–—]|to\b)\s*\d{1,2}(?::\d{2})?(?!\d)")  # a span of times: 08:45-50, 8:45 to 9
 TIMED = re.compile(r"(?i)\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?|\b\d{1,2}:\d{2}(?!\d)")  # a clock time with a word after it too (08:45ish)
 SPAN = re.compile(r"(?i)\b\d+(?:\.\d+)?\s*-?\s*(?:min(?:ute)?s?|hrs?|hours?|blocks?|miles?|km|kilomet(?:er|re)s?|met(?:er|re)s?|"
                   r"f(?:ee)?t|yards?|steps?)\b[^,;()]*")  # a cushion, a duration or a distance: never part of a street
@@ -200,7 +201,7 @@ def arrives(block: dict, start: datetime) -> tuple:
     if not (stated and times) or clock(times[0][0]) == end.time():  # the end is the arrival, as it always was
         return end, ""
     minutes, first, said = int(stated[1] or stated[2]), times[0], line.replace("\n", " / ")
-    if ROUGHLY.search(line[max(0, first.start() - 12):first.end() + 12]) or any(
+    if ROUGHLY.search(line) or RANGE.search(line) or any(
             clock(t[0]) not in (start.time(), end.time()) for t in times[1:]):  # a second time may name only the start
         return None, (f'the block before states a {minutes}-minute cushion and its Arrive line gives no one time of arrival ("{said}"): '
                       f"write it as `Arrive: HH:MM at <address>; {minutes} minutes before the start`")
