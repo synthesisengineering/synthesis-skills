@@ -594,9 +594,13 @@ USER_HOOKS = f"# {doctor.SETUP_MARK}"  # marks each config.toml line the option 
 SWITCH = f"enabled = false  {USER_HOOKS}"
 
 
-def _hashes(event: str, groups: list) -> list:
-    """Codex's trust hash of each hook in these groups: a change that keeps every one keeps Codex's approval."""
-    return [doctor.codex_hook_hash(event, group.get("matcher"), hook) for group in groups for hook in group.get("hooks") or []]
+def _hashes(event: str, groups: list, version: str = "") -> list:
+    """Codex's trust hash of each hook in these groups, as the Codex of `version` computes it, or, where that is not
+    known, as Codex computes it on each side of the release that began to hash onFailure (A54): a change that keeps
+    every one keeps Codex's approval."""
+    return [doctor.codex_hook_hash(event, group.get("matcher"), hook, codex) for codex in (
+        [version] if version else [doctor.BEFORE_ON_FAILURE, doctor.ON_FAILURE_FROM]) for group in groups
+        for hook in group.get("hooks") or []]
 
 
 def _state_tables(lines: list) -> dict:
@@ -669,7 +673,8 @@ def codex_user_hooks_on() -> bool:
         doctor.codex_hooks_key(codex) in paths.read_json(paths.codex_hooks_record())
 
 
-def codex_user_hooks(want, plugin_root=None, dry_run: bool = False, plugin_id: str = f"{PLUGIN}@{MARKETPLACE}") -> list:
+def codex_user_hooks(want, plugin_root=None, dry_run: bool = False, plugin_id: str = f"{PLUGIN}@{MARKETPLACE}",
+                     version: str = "") -> list:
     """Declare the plugin's hooks in Codex's own hooks.json and switch the plugin's own off by their state keys (want
     True), take out what that added (False), or keep a declaration made earlier in step with the plugin at
     `plugin_root` (None: nothing where the option is off). `plugin_id` is the plugin that carries the guard, which
@@ -678,7 +683,8 @@ def codex_user_hooks(want, plugin_root=None, dry_run: bool = False, plugin_id: s
     and the plugin's copy of that event goes off only where it covers the plugin's. A file that cannot be parsed, hook
     state held inline, an edit that would not parse and a file changed meanwhile each stop it before anything is
     written, and a write that fails midway puts back what was written. On, hooks.json is written first; off,
-    config.toml first: a stop between them never leaves an event with neither copy (review round 1 of 5.21.0)."""
+    config.toml first: a stop between them never leaves an event with neither copy (review round 1 of 5.21.0). `version`
+    is the Codex's own, by which it hashes a declaration (A54); '' where it is not known."""
     codex = paths.codex_home()
     file, config_file, key = codex / "hooks.json", codex / "config.toml", doctor.codex_hooks_key(codex)
     if want is not True and not codex_user_hooks_on():
@@ -717,7 +723,7 @@ def codex_user_hooks(want, plugin_root=None, dry_run: bool = False, plugin_id: s
             rest = [group for i, group in enumerate(current) if i not in mine]
             at = mine[0] if mine else len(rest)  # where setup's own stood, so the keys of the person's after it hold
             events[event] = rest[:at] + wanted.get(event, []) + rest[at:]
-            (same if mine and _hashes(event, [current[i] for i in mine]) == _hashes(event, wanted.get(event, []))
+            (same if mine and _hashes(event, [current[i] for i in mine], version) == _hashes(event, wanted.get(event, []), version)
              else changed if mine and wanted.get(event) else done).append(event)
             if not events[event]:
                 del events[event]
@@ -1319,7 +1325,8 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, user_hooks=None, colle
 
         def declare():  # against the plugin that carries the guard in Codex now: the whole set, or the collections' core
             plugin_id, root = (f"{PLUGIN}@{MARKETPLACE}", None) if user_hooks is False else guard_plugin(binary, bool(collections))
-            return codex_user_hooks(user_hooks, None if user_hooks is False else root or REPO, dry_run, plugin_id)
+            return codex_user_hooks(user_hooks, None if user_hooks is False else root or REPO, dry_run, plugin_id,
+                                    version="" if user_hooks is False else doctor.codex_version(binary))
         chosen_option = not option or _step(lines, declare)
         settings = not installed or _step(lines, lambda: configure_codex(dry_run) if client == "codex" else
                                           configure_claude(dry_run) if client == "claude" else [])

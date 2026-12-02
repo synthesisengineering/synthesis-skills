@@ -30,9 +30,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from synthesis import install, paths  # noqa: E402
-from synthesis.codex import (EVENTS, STABLE_HOOK, _find, _key_parts, _snake, _value, calls_stable_hook,  # noqa: E402
-                             codex_covers, codex_hook_hash, codex_hooks_key, codex_hooks_problem, codex_user_declaration,
-                             read_toml, stands_down)
+from synthesis.codex import (BEFORE_ON_FAILURE, EVENTS, ON_FAILURE_FROM, STABLE_HOOK, VERSION, _find,  # noqa: E402
+                             _key_parts, _snake, _value, calls_stable_hook, codex_covers, codex_hook_hash, codex_hooks_key,
+                             codex_hooks_problem, codex_user_declaration, hashes_on_failure, read_toml, stands_down)
 
 PLUGIN = "synthesis-skills"
 CORE, COLLECTIONS = "synthesis-skills-core", "synthesis-collections"  # a collections install's guard rides in its core (C8)
@@ -541,12 +541,13 @@ def claude_version(binary: str) -> str:
     return found.group(1) if found else ""
 
 
-def claude_installs(which=shutil.which, locations=None) -> list:
-    """Every Claude Code on this Mac the plugin loads in: the one on PATH and each in its install folders (the desktop
-    app keeps one per version), once each by its real path (review round 2 of 5.21.0: only the first was judged)."""
+def installs(name: str, which=shutil.which, locations=None) -> list:
+    """Every install of a harness's CLI on this Mac: the one on PATH and each in its install folders (the Claude desktop
+    app keeps a Claude Code per version, and the Codex app the Codex it ships), once each by its real path (review round 2
+    of 5.21.0: only the first Claude Code was judged)."""
     found, seen = [], set()
-    for candidate in [which("claude")] + [p for c in (KNOWN_LOCATIONS["claude"] if locations is None else locations)
-                                          for p in _expand(c)]:
+    for candidate in [which(name)] + [p for c in (KNOWN_LOCATIONS[name] if locations is None else locations)
+                                      for p in _expand(c)]:
         path = os.path.abspath(os.path.expanduser(candidate)) if candidate else ""
         if path and os.path.realpath(path) not in seen and os.path.isfile(path) and os.access(path, os.X_OK):
             seen.add(os.path.realpath(path))
@@ -554,9 +555,9 @@ def claude_installs(which=shutil.which, locations=None) -> list:
     return found
 
 
-def oldest_claude(installs: list, version_of=None) -> tuple:
+def oldest_claude(claudes: list, version_of=None) -> tuple:
     """(version, path) of the oldest of these Claude Codes; one whose version cannot be told counts as the oldest."""
-    return min((((version_of or claude_version)(path) or "", path) for path in installs),
+    return min((((version_of or claude_version)(path) or "", path) for path in claudes),
                key=lambda found: tuple(int(n) for n in found[0].split(".")) if found[0] else ())
 
 
@@ -831,8 +832,25 @@ def check_codex_doc_bytes(config: dict) -> Check:
     return Check("ok", "codex instruction bytes", f"project_doc_max_bytes = {value:,}")
 
 
+def _trust_problem(state: dict, event: str, matcher, hook: dict, version: str) -> str:
+    """'' where the Codex of `version` runs this hook as approved, else why it does not: disabled, untrusted, modified,
+    or approved before the upgrade to a Codex whose trust hash covers the hook's onFailure (A54), which takes one new
+    approval."""
+    if state.get("enabled") is False:
+        return "disabled"
+    if not state.get("trusted_hash"):
+        return "untrusted"
+    if state["trusted_hash"] == codex_hook_hash(event, matcher, hook, version):
+        return ""
+    if hashes_on_failure(version) and state["trusted_hash"] == codex_hook_hash(event, matcher, hook, BEFORE_ON_FAILURE):
+        return (f"approved before the upgrade to Codex {version}, which skips it: from {ON_FAILURE_FROM} Codex's trust hash "
+                "covers the hook's onFailure, which keeps the guard fail-closed, so it needs one new approval in Codex's "
+                "Settings > Hooks")
+    return "modified"
+
+
 def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, root: Path | None = None,
-                      codex_home: Path | None = None) -> Check:
+                      codex_home: Path | None = None, *, version: str) -> Check:
     """Codex runs a plugin hook only once its exact definition is trusted in /hooks, and (0.166) only while the
     plugin's files match the fingerprint stored with that approval, so every release needs the approval again. A hook
     declared in Codex's own hooks.json (`setup.py plugin --codex-user-hooks`) is trusted by its definition alone: for
@@ -845,7 +863,8 @@ def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, roo
     state held as an inline table is named, not a crash. A41: a copy of a covered event switched on again in Codex's
     panel stands down while the user-level copy judges, so it is a warning where codex.stands_down proves that, as the
     hook decides it, and the fault above where it cannot (the user-level copy unapproved or off, a config.toml the strict
-    reading refuses, a plugin whose copies name no folder)."""
+    reading refuses, a plugin whose copies name no folder). A54: each hash is the one the Codex of `version` computes
+    (codex_trust_version), and an approval given before an upgrade to a Codex that hashes onFailure is named as such."""
     if not hooks_data:
         return Check("fail", "codex hook trust", "the installed plugin has no hooks/hooks.json")
     table = config.get("hooks", {})
@@ -879,19 +898,15 @@ def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, roo
                 key = f"{plugin_id}:hooks/hooks.json:{where}"
                 state = states.get(key) or {}
                 if event in covered:
-                    if state.get("enabled") is not False and stands_down(codex_home, hooks_data, event):
+                    if state.get("enabled") is not False and stands_down(codex_home, hooks_data, event, version):
                         panel.append(where)  # switched on in Codex's panel, it stands down while the user-level copy judges
                     elif state.get("enabled") is not False:
                         others.append(f"{where} is not switched off, so it runs beside the user-level {event} once approved")
                 elif state.get("enabled") is False and key in marked:
                     others.append(f"{where} is switched off by setup with nothing at the user level covering {event}: run "
                                   "setup.py plugin --codex-user-hooks, or --no-codex-user-hooks to turn it back on")
-                elif state.get("enabled") is False:
-                    problems.append(f"{where} disabled")
-                elif not state.get("trusted_hash"):
-                    problems.append(f"{where} untrusted")
-                elif state["trusted_hash"] != codex_hook_hash(event, group.get("matcher"), handler):
-                    problems.append(f"{where} modified")
+                elif problem := _trust_problem(state, event, group.get("matcher"), handler, version):
+                    problems.append(f"{where} {problem}")
                 elif content and (state.get("trusted_content_hash") or baseline) not in ("", content):
                     stale.append(where)
     if stale:
@@ -913,12 +928,8 @@ def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, roo
             continue
         for where, group, hook in found:
             state, name = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {}), f"{_short(file)}:{where}"
-            if state.get("enabled") is False:
-                problems.append(f"{name} disabled")
-            elif not state.get("trusted_hash"):
-                problems.append(f"{name} untrusted")
-            elif state["trusted_hash"] != codex_hook_hash(event, group.get("matcher"), hook):
-                problems.append(f"{name} modified")
+            problem = _trust_problem(state, event, group.get("matcher"), hook, version)
+            problems += [f"{name} {problem}"] if problem else []
     if problems or others:
         return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
     if panel:
@@ -977,27 +988,31 @@ KNOWN_LOCATIONS, _expand = paths.INSTALLS, paths.expand_install  # each harness'
 PROBE_TIMEOUT = 2.0
 
 
-def _version_ok(path: str, timeout: float | None = None):
-    """`<cli> --version` with stdin closed, time-bounded, its process group reaped: a stale
-    launcher can outlive the app it launches. True when it answered, False when it failed, "slow" when
-    it gave no answer in time, None when the probe could not be cleaned up."""
-    try:
-        proc = subprocess.Popen([path, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, start_new_session=True)
-        ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
-    except OSError:
-        return False
-    except subprocess.TimeoutExpired:
-        ok = "slow"
-    try:
-        os.killpg(proc.pid, 9)  # the group too: a launcher's children can outlive it
-    except ProcessLookupError:
-        pass
-    try:
-        proc.wait(timeout=1)
-    except (subprocess.TimeoutExpired, OSError):
-        return None
-    return ok
+def _version_probe(path: str, timeout: float | None = None) -> tuple:
+    """`<cli> --version` with stdin closed, time-bounded, its process group reaped: a stale launcher can outlive the app
+    it launches. (True when it answered, False when it failed, "slow" when it gave no answer in time, None when the probe
+    could not be cleaned up; the first 4 KB it printed.) What it prints goes to a file, never a pipe, which a child of
+    the launcher could hold open past the limit."""
+    import tempfile
+    with tempfile.TemporaryFile() as said:
+        try:
+            proc = subprocess.Popen([path, "--version"], stdin=subprocess.DEVNULL, stdout=said,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+            ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
+        except OSError:
+            return False, ""
+        except subprocess.TimeoutExpired:
+            ok = "slow"
+        try:
+            os.killpg(proc.pid, 9)  # the group too: a launcher's children can outlive it
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=1)
+        except (subprocess.TimeoutExpired, OSError):
+            return None, ""
+        said.seek(0)
+        return ok, said.read(4096).decode("utf-8", "replace")
 
 
 def find_client(name: str, which=shutil.which, locations=None) -> str | None:
@@ -1012,13 +1027,62 @@ def find_client(name: str, which=shutil.which, locations=None) -> str | None:
         if not path or os.path.realpath(path) in seen or not (os.path.isfile(path) and os.access(path, os.X_OK)):
             continue
         seen.add(os.path.realpath(path))
-        ok = _version_ok(path) if name == "codex" else True
+        ok = _version_probe(path)[0] if name == "codex" else True
         if ok is None:
             return None  # a probe that would not die must not be hidden by a fallback
         if ok is True:
             return path
         slow = slow or (path if ok == "slow" else None)
     return slow  # no answer in time is not absence: where no other install answers, that command is the one
+
+
+def codex_version(binary: str) -> str:
+    """The version of the Codex at `binary`, as `codex --version` prints it (`codex-cli 0.173.0`), else as the package it
+    ships in names it (codex-package.json in the folder above its bin folder, its entrypoint this file, as the desktop app
+    ships it), which holds where the command is slow to answer; '' where neither says."""
+    ok, said = _version_probe(binary)
+    found = re.search(VERSION, said) if ok is True else None
+    if found:
+        return found.group(0)
+    real = Path(os.path.realpath(binary))
+    try:
+        package = json.loads((real.parent.parent / "codex-package.json").read_text(encoding="utf-8"))
+        named, entry = package.get("version"), real.parent.parent / str(package.get("entrypoint"))
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return named if isinstance(named, str) and re.fullmatch(VERSION, named) and entry.resolve() == real else ""
+
+
+def codex_versions(first: str, which=shutil.which, locations=None) -> list:
+    """[(path, version or '')] of each Codex on this Mac: the one the doctor runs (`first`), then each other on PATH or in
+    Codex's install folders, once by its real path. The desktop app runs the Codex it ships, which the one on PATH need
+    not be, and each trusts a hook by the hash its own version computes (A54). Another install counts where it names its
+    version, so a launcher that outlived its app, or one that fails, is passed over as find_client passes it over; the
+    first is named even where it cannot say."""
+    found = [(first, codex_version(first))]
+    for path in [p for p in installs("codex", which, locations) if os.path.realpath(p) != os.path.realpath(first)]:
+        version = codex_version(path)
+        found += [(path, version)] if version else []
+    return found
+
+
+def codex_trust_version(versions: list) -> tuple:
+    """(the version whose hash every Codex here trusts the synthesis hooks by, else '' with the line that says why there
+    is none). From 0.173.0-alpha.3 that hash covers a hook's onFailure, which the guard carries, so Codexes on both sides
+    of that release cannot all trust one approval of the guard, and one whose version cannot be told cannot be judged."""
+    unread = [path for path, version in versions if not version]
+    if unread or not versions:
+        return "", Check("unknown", "codex hook trust", f"cannot tell which Codex {_short(unread[0])} is (it named no version "
+                         "in time), so which hash it trusts the guard by" if unread else "no Codex was found to ask its version")
+    sides = {}
+    for path, version in versions:
+        sides.setdefault(hashes_on_failure(version), (path, version))
+    if len(sides) > 1:
+        (new, newer), (old, older) = sides[True], sides[False]
+        return "", Check("fail", "codex hook trust", f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its "
+                         f"onFailure and Codex {older} ({_short(old)}) by one that does not, so the guard, which carries one, "
+                         f"runs in only the one whose hash was approved last: update Codex {older} or remove it")
+    return versions[0][1], None
 
 
 # ---- Codex skill catalog, through its read-only app-server -----------------------
@@ -1927,10 +1991,10 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
         if entry:
             versions["claude"], hooks = entry.get("version", ""), _hooks_file(entry["path"])
             first = procs["claude"].args[0]  # the plugin loads in every Claude Code here: the oldest is judged
-            installs = [first] + [p for p in claude_installs() if os.path.realpath(p) != os.path.realpath(first)]
-            version, where = oldest_claude(installs)
+            claudes = [first] + [p for p in installs("claude") if os.path.realpath(p) != os.path.realpath(first)]
+            version, where = oldest_claude(claudes)
             checks += [check_package("claude", entry["path"], runtime), check_hooks_wired("claude", _commands(hooks)),
-                       check_claude_fail_closed(hooks, version, where if len(installs) > 1 else ""),
+                       check_claude_fail_closed(hooks, version, where if len(claudes) > 1 else ""),
                        check_claude_retention(paths.transcript_roots()["claude-code"].parent / "settings.json")]
     if "codex" in found:
         codex_home = paths.codex_home()
@@ -1958,9 +2022,13 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
             versions["codex"] = entry.get("version", "")
             hooks = _hooks_file(entry["path"])
             from synthesis import sandbox
-            checks += [check_package("codex", entry["path"], runtime), check_hooks_wired("codex", _commands(hooks)),
-                       check_codex_managed_hooks() if sandbox.managed_hooks_hold() else
-                       check_codex_trust(hooks, config, entry.get("id") or PLUGIN, entry["path"], codex_home)]
+            if sandbox.managed_hooks_hold():
+                trust = check_codex_managed_hooks()
+            else:  # judged by the hash every Codex here computes, as its version decides it (A54)
+                version, trust = codex_trust_version(codex_versions(procs["codex"].args[0]))
+                trust = trust or check_codex_trust(hooks, config, entry.get("id") or PLUGIN, entry["path"], codex_home,
+                                                   version=version)
+            checks += [check_package("codex", entry["path"], runtime), check_hooks_wired("codex", _commands(hooks)), trust]
             checks += [c for c in [check_codex_hooks_file(codex_home), check_codex_nested_hooks(codex_home)] if c]
             if catalog is not None:
                 result, catalog_error = catalog()

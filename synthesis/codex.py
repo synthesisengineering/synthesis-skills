@@ -6,6 +6,7 @@ decides with it whether the plugin's own copy of a hook stands down in Codex (A4
 import hashlib
 import json
 import os
+import re
 import shlex
 from pathlib import Path
 
@@ -13,6 +14,9 @@ STABLE_HOOK = "$HOME/.synthesis/v5/bin/synthesis-hook"
 EVENTS = {"SessionStart": "session-start", "UserPromptSubmit": "user-prompt-submit",
           "PreToolUse": "pre-tool-use", "Stop": "stop"}
 PLUGIN_FOLDER = '"${CLAUDE_PLUGIN_ROOT}"'  # what only the plugin's own copy of a hook names after its event (A41)
+VERSION = r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"  # a Codex version, as `codex --version` prints it
+ON_FAILURE_FROM = "0.173.0-alpha.3"  # the first Codex whose trust hash covers a hook's onFailure (codex-rs PR 62831, A54)
+BEFORE_ON_FAILURE = "0.173.0-alpha.2"  # the last Codex whose trust hash leaves it out, as every Codex before it does
 
 
 STABLE_SPELLINGS = tuple(f"{q}{home}/.synthesis/v5/bin/synthesis-hook{q}" for home in ("$HOME", "${HOME}") for q in ('"', "")) + (
@@ -42,9 +46,28 @@ def calls_stable_hook(event: str, command) -> bool:
     return rest is not None and rest[:1] == [EVENTS.get(event)]
 
 
-def codex_hook_hash(event: str, matcher, handler: dict) -> str:
-    """Codex's trust hash for one command handler (codex-rs hooks discovery and config fingerprint, 0.160.0):
-    sha256 of the canonical JSON of {event_name, matcher, hooks: [normalized handler]}."""
+def version_key(version) -> tuple:
+    """A Codex version's place among Codex's releases (semver: a pre-release before its release, each of its parts
+    compared as a number or as text), from the version alone. ValueError for anything that is none."""
+    found = re.fullmatch(VERSION, version) if isinstance(version, str) else None
+    if not found:
+        raise ValueError(f"{version!r} is no Codex version")
+    parts = found.group(4).split(".") if found.group(4) else []
+    return (*map(int, found.groups()[:3]), (0, *((0, int(p), "") if p.isdigit() else (1, 0, p) for p in parts)) if parts else (1,))
+
+
+def hashes_on_failure(version: str) -> bool:
+    """Whether the Codex of `version` trusts a hook by a hash that covers its onFailure: from 0.173.0-alpha.3, whose
+    discovery keeps the field in the handler it hashes (codex-rs PR 62831); 0.173.0-alpha.2 and every Codex before it
+    read no such field and hash the handler without it. ValueError where `version` is none."""
+    return version_key(version) >= version_key(ON_FAILURE_FROM)
+
+
+def codex_hook_hash(event: str, matcher, handler: dict, version: str) -> str:
+    """Codex's trust hash for one command handler as the Codex of `version` computes it (codex-rs hooks discovery and
+    config fingerprint, 0.160.0 to 0.173.0): sha256 of the canonical JSON of {event_name, matcher, hooks: [normalized
+    handler]}, the handler's onFailure in it where that Codex hashes it (hashes_on_failure, A54)."""
+    on_failure = hashes_on_failure(version)
     timeout = handler.get("timeout")
     if event in ("SessionEnd", "Interrupt"):
         timeout = min(max(timeout or 1, 1), 3)
@@ -58,6 +81,8 @@ def codex_hook_hash(event: str, matcher, handler: dict) -> str:
     if limit is not None and limit != 2500 and event in ("PreToolUse", "PostToolUse", "SessionStart",
                                                          "UserPromptSubmit", "SubagentStart"):
         normalized["additionalContextLimit"] = limit
+    if on_failure and handler.get("onFailure") is not None:
+        normalized["onFailure"] = handler["onFailure"]
     identity = {"event_name": _snake(event), "hooks": [normalized]}
     if matcher is not None and event not in ("UserPromptSubmit", "Stop", "Interrupt"):
         identity["matcher"] = matcher
@@ -71,7 +96,9 @@ CODEX_HANDLERS = {"command": ("command",), "mcp_tool": ("server", "tool"), "prom
 def codex_hooks_problem(data) -> str:
     """Why Codex would read none of a hooks.json, or '': codex-rs reads the whole file or nothing (HooksFile): only
     `hooks` and a `description` at its top, each event a list of groups, a group's matcher text, each of its hooks
-    of a type Codex knows with the text that type needs and a whole number of seconds as its timeout."""
+    of a type Codex knows with the text that type needs, a whole number of seconds as its timeout and, for a command or
+    an MCP tool, an onFailure of continue or block where it names one (0.173.0-alpha.3 reads the field, and refuses the
+    file for any other value; Codex before it ignores the field)."""
     events = data.get("hooks", {}) if isinstance(data, dict) else None
     if not isinstance(events, dict) or set(data) - {"hooks", "description"} or not isinstance(data.get("description") or "", str):
         return "its top level must be an object holding `hooks` and at most a `description`"
@@ -84,8 +111,10 @@ def codex_hooks_problem(data) -> str:
                 kind, timeout = (hook.get("type"), hook.get("timeout")) if isinstance(hook, dict) else (None, None)
                 need = CODEX_HANDLERS.get(kind) if isinstance(kind, str) else None
                 if need is None or not all(isinstance(hook.get(k), str) for k in need) or not (
-                        timeout is None or type(timeout) is int and timeout >= 0):
-                    return f"a {event} hook is not one Codex reads (a known type, the text it needs, a whole-number timeout)"
+                        timeout is None or type(timeout) is int and timeout >= 0) or kind in ("command", "mcp_tool") and \
+                        hook.get("onFailure") not in (None, "continue", "block"):
+                    return (f"a {event} hook is not one Codex reads (a known type, the text it needs, a whole-number timeout, "
+                            "an onFailure of continue or block)")
     return ""
 
 
@@ -131,7 +160,7 @@ def codex_hooks_key(codex_home: Path) -> str:
     return str(Path(os.path.realpath(codex_home)) / "hooks.json")
 
 
-def stands_down(codex_home, plugin_hooks: dict, event: str) -> bool:
+def stands_down(codex_home, plugin_hooks: dict, event: str, version: str) -> bool:
     """Whether the plugin's own copy of `event`'s hook stands down in Codex, judging nothing (A41). Setup's
     `--codex-user-hooks` switches the plugin's copies off, Codex's Hooks panel shows them as something to turn on, and a
     copy turned on there judged each call the user-level copy judged too, so one spent an approval the other asked for
@@ -139,7 +168,8 @@ def stands_down(codex_home, plugin_hooks: dict, event: str) -> bool:
     knows itself), and the declaration it is held to names none, so the copy that covers it never stands down itself;
     Codex reads `<home>/hooks.json`; and for each group of that declaration a group there runs as it (codex_covers),
     each of its hooks enabled and trusted in config.toml's [hooks.state], under every key Codex may keep it by, with the
-    trusted_hash Codex computes for it now. The hook decides by this, and the doctor proves the stand-down by it.
+    trusted_hash the Codex of `version` computes for it now (A54: the session's own, by its rollout). The hook decides by
+    this, and the doctor proves the stand-down by it.
     config.toml is read only once a group there runs as the plugin's, and strictly; what cannot be read, or not with
     certainty, is False: the plugin's copy judges. Two judgments are a nuisance; none is a hole."""
     try:
@@ -162,7 +192,7 @@ def stands_down(codex_home, plugin_hooks: dict, event: str) -> bool:
 
         def approved(gi: int, group: dict) -> bool:
             return all(isinstance(state, dict) and state.get("enabled", True) is True and state.get("trusted_hash") ==
-                       codex_hook_hash(event, group.get("matcher"), hook) for hi, hook in enumerate(group.get("hooks") or [])
+                       codex_hook_hash(event, group.get("matcher"), hook, version) for hi, hook in enumerate(group.get("hooks") or [])
                        for state in (states.get(f"{key}:{_snake(event)}:{gi}:{hi}") for key in keys))
         return all(any(_runs_as(group, w) and approved(gi, group) for gi, group in groups) for w in wanted)
     except Exception:  # what cannot be read, or not with certainty, proves nothing

@@ -347,7 +347,8 @@ def test_the_user_level_declaration_is_the_one_setup_wrote_before_so_codex_keeps
 def trust(seat, hooks=None):
     """The doctor's `codex hook trust` line for the seat, config.toml read from its file as the doctor reads it."""
     config = doctor.read_toml((seat.home / "config.toml").read_text(encoding="utf-8"))
-    return doctor.check_codex_trust(hooks or seat.hooks, config, "synthesis-skills@synthesis-engineering", seat.folder, seat.home)
+    return doctor.check_codex_trust(hooks or seat.hooks, config, "synthesis-skills@synthesis-engineering", seat.folder, seat.home,
+                                    version="0.171.0")
 
 
 def test_the_doctor_warns_of_copies_switched_on_in_the_panel_while_they_stand_down(codex_seat):

@@ -489,7 +489,11 @@ def _stands_down(event, folder, payload) -> bool:
         from synthesis import codex
         with open(os.path.join(folder, "hooks", "hooks.json"), encoding="utf-8") as handle:
             declared = json.load(handle)
-        return codex.stands_down(paths.codex_home(), declared, next((e for e, arg in codex.EVENTS.items() if arg == event), ""))
+        with open(record, "rb") as handle:  # the session's Codex, as its rollout's first line names it, decides the hash (A54)
+            meta = json.loads(handle.readline(1 << 20) or b"{}").get("payload")
+        version = str(meta.get("cli_version") or "") if isinstance(meta, dict) else ""
+        return codex.stands_down(paths.codex_home(), declared, next((e for e, arg in codex.EVENTS.items() if arg == event), ""),
+                                 version)
     except Exception:
         return False
 
