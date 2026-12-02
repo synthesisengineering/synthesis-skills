@@ -18,7 +18,6 @@ import os
 import re
 import shutil
 import stat
-import struct
 import subprocess
 import sys
 import time
@@ -30,9 +29,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from synthesis import install, paths  # noqa: E402
-from synthesis.codex import (EVENTS, STABLE_HOOK, _find, _key_parts, _snake, _value, calls_stable_hook,  # noqa: E402
-                             codex_covers, codex_hook_hash, codex_hooks_key, codex_hooks_problem, codex_user_declaration,
-                             read_toml, stands_down)
+from synthesis.codex import (BEFORE_ON_FAILURE, EVENTS, ON_FAILURE_FROM, STABLE_HOOK, VERSION, _snake,  # noqa: E402
+                             calls_stable_hook, codex_covers, codex_hook_hash, codex_hooks_key, codex_hooks_problem,
+                             codex_user_declaration, hashes_on_failure, read_toml)
 
 PLUGIN = "synthesis-skills"
 CORE, COLLECTIONS = "synthesis-skills-core", "synthesis-collections"  # a collections install's guard rides in its core (C8)
@@ -285,74 +284,11 @@ def check_hooks_wired(harness: str, commands: list) -> Check:
 
 # ---- Codex --------------------------------------------------------------------
 
-def codex_plugin_hash(root: Path) -> str:
-    """Codex's fingerprint of an installed plugin (codex-rs hooks plugin_fingerprint.rs, 0.166): sha256 over every
-    entry in sorted depth-first order, with its relative path, kind, size and bytes, skipping bytecode, virtual
-    environments and package metadata. Codex stores it with a hook approval and runs no hook of a plugin whose
-    fingerprint has changed; this reproduced the value Codex stored for synthesis 5.3.14 (2026-11-05)."""
-    digest, pending = hashlib.sha256(b"codex-plugin-bundle-v1"), [(Path(root), "")]
-    while pending:
-        path, rel = pending.pop()
-        name = rel.rsplit("/", 1)[-1]
-        if name in ("__pycache__", ".venv") or name.endswith((".pyc", ".egg-info")):
-            continue
-        raw = os.fsencode(rel)
-        digest.update(struct.pack("<Q", len(raw)) + raw)
-        info = os.lstat(path)
-        if stat.S_ISDIR(info.st_mode):
-            digest.update(b"directory")
-            pending += [(path / n, f"{rel}/{n}" if rel else n) for n in sorted(os.listdir(path), key=os.fsencode,
-                                                                              reverse=True)]
-        elif stat.S_ISREG(info.st_mode):
-            digest.update(b"file" + struct.pack("<Q", info.st_size) + path.read_bytes())
-        else:
-            raise ValueError(f"{rel} is neither a file nor a folder")
-    return "sha256:" + digest.hexdigest()
-
-
-def codex_trust_baseline(codex_home: Path, plugin_id: str) -> Path:
-    """Where Codex keeps the fingerprint it pinned for approvals made before it stored one with each (plugin_trust.rs:
-    .hook-trust/ beside config.toml, named by a hash of that file's path and the plugin id)."""
-    key = b"".join(struct.pack("<Q", len(part)) + part
-                   for part in (os.fsencode(str(Path(codex_home) / "config.toml")), plugin_id.encode()))
-    return Path(codex_home) / ".hook-trust" / hashlib.sha256(key).hexdigest()
-
-
-SETUP_MARK = "synthesis-setup: codex-user-hooks"  # the comment on each config.toml line setup's Codex option adds
-
-
-def codex_switch_lines(lines: list) -> list:
-    """[(index, key)] for each config.toml line that switches a plugin hook off for setup's Codex option: `enabled =
-    false` in a `[hooks.state."<key>"]` table with SETUP_MARK in its comment, however it is spaced or its key quoted."""
-    found, key = [], None
-    for i, line in enumerate(lines):
-        text = line.rstrip("\r").strip()
-        if text.startswith("["):
-            end = _find(text[1:], "]")
-            parts = _key_parts(text[1:end + 1]) if end > 0 and not text.startswith("[[") else []
-            key = parts[2] if len(parts) == 3 and parts[:2] == ["hooks", "state"] else None
-            continue
-        eq = _find(text, "=")
-        if key and eq > 0 and _key_parts(text[:eq]) == ["enabled"] and _value(text[eq + 1:].strip()) is False \
-                and SETUP_MARK in text[eq + 1:]:
-            found.append((i, key))
-    return found
-
-
 def _text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
     except OSError:
         return ""
-
-
-def check_codex_hooks_file(codex_home: Path) -> Check | None:
-    """Codex's own hooks.json when Codex reads none of it while setup's option is off: the person's own hooks there do not
-    run, theirs to mend, and no synthesis hook depends on it, so a warning (review round 1 of 5.21.0: it failed the
-    trust line, held a release and named running hooks as not running). With the option on, the trust line names it."""
-    _, unread = codex_user_entries(codex_home)
-    switched = codex_switch_lines(_text(Path(codex_home) / "config.toml").split("\n"))
-    return Check("warn", "codex hooks file", unread) if unread and not switched else None
 
 
 # A Codex rollout passed 1.8 GB on 2026-11-15, so each is read as its first line and its last 16 MB; the newest 120 tails
@@ -443,7 +379,7 @@ def codex_user_entries(codex_home: Path) -> tuple:
     except FileNotFoundError:
         return {}, ""
     except (OSError, ValueError) as exc:
-        return {}, f"Codex cannot read {_short(file)} ({exc}), so it runs none of the hooks declared there"
+        return {}, f"Codex cannot read {_short(file)} ({exc})"
     problem = codex_hooks_problem(data)
     if problem:
         return {}, f"Codex reads none of {_short(file)}: {problem}"
@@ -541,12 +477,13 @@ def claude_version(binary: str) -> str:
     return found.group(1) if found else ""
 
 
-def claude_installs(which=shutil.which, locations=None) -> list:
-    """Every Claude Code on this Mac the plugin loads in: the one on PATH and each in its install folders (the desktop
-    app keeps one per version), once each by its real path (review round 2 of 5.21.0: only the first was judged)."""
+def installs(name: str, which=shutil.which, locations=None) -> list:
+    """Every install of a harness's CLI on this Mac: the one on PATH and each in its install folders (the Claude desktop
+    app keeps a Claude Code per version, and the Codex app the Codex it ships), once each by its real path (review round 2
+    of 5.21.0: only the first Claude Code was judged)."""
     found, seen = [], set()
-    for candidate in [which("claude")] + [p for c in (KNOWN_LOCATIONS["claude"] if locations is None else locations)
-                                          for p in _expand(c)]:
+    for candidate in [which(name)] + [p for c in (KNOWN_LOCATIONS[name] if locations is None else locations)
+                                      for p in _expand(c)]:
         path = os.path.abspath(os.path.expanduser(candidate)) if candidate else ""
         if path and os.path.realpath(path) not in seen and os.path.isfile(path) and os.access(path, os.X_OK):
             seen.add(os.path.realpath(path))
@@ -554,17 +491,17 @@ def claude_installs(which=shutil.which, locations=None) -> list:
     return found
 
 
-def oldest_claude(installs: list, version_of=None) -> tuple:
+def oldest_claude(claudes: list, version_of=None) -> tuple:
     """(version, path) of the oldest of these Claude Codes; one whose version cannot be told counts as the oldest."""
-    return min((((version_of or claude_version)(path) or "", path) for path in installs),
+    return min((((version_of or claude_version)(path) or "", path) for path in claudes),
                key=lambda found: tuple(int(n) for n in found[0].split(".")) if found[0] else ())
 
 
 def check_claude_fail_closed(hooks: dict, version: str, where: str = "") -> Check:
     """Claude Code lets a call through when its PreToolUse hook times out, crashes or cannot start, unless the handler
-    says "onFailure": "block", which it honors from 2.1.295 (5.21.0). Codex and Muse have no such setting; there the
-    guard's own command holds a guard that cannot start or crashes, as exit 2 with a reason, and one that times out
-    still lets the call through."""
+    says "onFailure": "block", which it honors from 2.1.295 (5.21.0). Codex honors it from 0.173.0-alpha.3, and setup's
+    declaration says "block" (A54); before that, and in Muse, which has no such setting, the guard's own command holds
+    a guard that cannot start or crashes, as exit 2 with a reason, and one that times out lets the call through."""
     handlers = [handler for event, _, handler in hooks_json_entries(hooks or {}) if event == "PreToolUse"]
     if not handlers or any(handler.get("onFailure") != "block" for handler in handlers):
         return Check("fail", "claude fail closed", 'the installed plugin\'s PreToolUse hook lacks "onFailure": "block", so a '
@@ -831,103 +768,123 @@ def check_codex_doc_bytes(config: dict) -> Check:
     return Check("ok", "codex instruction bytes", f"project_doc_max_bytes = {value:,}")
 
 
-def check_codex_trust(hooks_data: dict | None, config: dict, plugin_id: str, root: Path | None = None,
-                      codex_home: Path | None = None) -> Check:
-    """Codex runs a plugin hook only once its exact definition is trusted in /hooks, and (0.166) only while the
-    plugin's files match the fingerprint stored with that approval, so every release needs the approval again. A hook
-    declared in Codex's own hooks.json (`setup.py plugin --codex-user-hooks`) is trusted by its definition alone: for
-    an event declared there, that hook is judged, and the plugin's own copy is switched off on purpose (one left on
-    would run beside it). Codex keys a user-level hook by that file's path in its home's real path (the path as named
-    with `allow_symlinked_codex_home`), then its event, group and place. Review round 1 of 5.21.0: an event the
-    user-level hooks cover only in part keeps the plugin's copy judged as the plugin's, and the advice names whose
-    declaration it is (setup's record); a hook declared there more than once runs as often; setup's switch with nothing
-    covering its event, and a hooks.json Codex reads none of while the option is on, are faults, not approvals; hook
-    state held as an inline table is named, not a crash. A41: a copy of a covered event switched on again in Codex's
-    panel stands down while the user-level copy judges, so it is a warning where codex.stands_down proves that, as the
-    hook decides it, and the fault above where it cannot (the user-level copy unapproved or off, a config.toml the strict
-    reading refuses, a plugin whose copies name no folder)."""
-    if not hooks_data:
-        return Check("fail", "codex hook trust", "the installed plugin has no hooks/hooks.json")
+def _trust_problem(state: dict, event: str, matcher, hook: dict, version: str) -> str:
+    """'' where the Codex of `version` runs this hook as approved, else why it does not: disabled, untrusted, modified,
+    or approved before the upgrade to a Codex whose trust hash covers the hook's onFailure (A54), which takes one new
+    approval."""
+    if state.get("enabled") is False:
+        return "disabled"
+    if not state.get("trusted_hash"):
+        return "untrusted"
+    if state["trusted_hash"] == codex_hook_hash(event, matcher, hook, version):
+        return ""
+    if hashes_on_failure(version) and state["trusted_hash"] == codex_hook_hash(event, matcher, hook, BEFORE_ON_FAILURE):
+        return (f"approved before the upgrade to Codex {version}, which skips it: from {ON_FAILURE_FROM} Codex's trust hash "
+                "covers the hook's onFailure, which keeps the guard fail-closed, so it needs one new approval in Codex's "
+                "Settings > Hooks")
+    return "modified"
+
+
+PLUGIN_IDS = (f"{PLUGIN}@{MARKETPLACE}", f"{CORE}@{COLLECTIONS}")  # the plugins that carry the guard: the whole set, a core
+PLUGIN_COPIES = tuple(f"{plugin}:hooks/hooks.json:" for plugin in PLUGIN_IDS)  # how Codex keyed the state of their copies
+STEP = ("curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- "
+        "plugin --clients codex")  # the plugin step for Codex, which declares the guard in Codex's own hooks.json (A47)
+
+
+def codex_step(held: dict) -> str:
+    """The plugin step for Codex, exactly, for what carries the guard there ({plugin: entry}): the whole set's, or the
+    collections held in its place (review round 1 of A47, B1: Codex reinstalls its git marketplaces' plugins at its
+    start, so an install made before this release runs no synthesis hook in Codex until this step runs once)."""
+    picked = [] if PLUGIN in held else sorted(name[len(PLUGIN) + 1:] for name in held if name.startswith(PLUGIN + "-"))
+    return STEP + (f" --collections {','.join(picked)}" if picked else "")
+
+
+def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: dict, codex_home: Path, versions: list,
+                      step: str = STEP) -> Check:
+    """Codex runs synthesis's hooks from its own hooks.json alone (A47): the plugin's Codex manifest declares none, an
+    object with no events, so Codex loads no copy of the plugin's, which would wait for an approval every release breaks
+    (no key, null, [] or "" would leave Codex reading the plugin's hooks/hooks.json). Each of the four events must be
+    declared there as the plugin declares it (codex_covers: its group, each command the stable hook's own invocation with
+    the guard's fail-closed tail), once, enabled, and trusted under the hash each Codex on the Mac computes (`versions`,
+    [(path, version or '')]; A54: from 0.173.0-alpha.3 that hash covers the guard's onFailure, so an approval given before
+    the upgrade is named as such, and Codexes on both sides of it cannot all trust one approval of the guard).
+    Codex keys a user-level hook by that file's path in its home's real path (the path as named with
+    `allow_symlinked_codex_home`), then its event, group and place. A manifest that loads copies, a hooks file Codex reads
+    none of or that is not there, an event declared nowhere, twice or unlike the plugin's (setup's own mended by its next
+    run, the person's by their edit) and hook state held as an inline table are faults, the missing declaration naming
+    `step` (codex_step); only an approval the person gives in Codex is a wait. What needs no version is judged first
+    (review round 1, S1); where a Codex names none, each approval is judged by both hashes, a problem both find is a
+    fault, and the line is unknown only where the two disagree. What config.toml still keeps for the plugin's old copies,
+    which nothing reads, an ok line names with what clears it: setup's next run, or, where setup's record keeps why its
+    last cleanup was refused (review round 2 of A47), that reason, and the hand that takes them out."""
+    if not plugin_hooks:
+        return Check("fail", "codex hook trust", "the installed plugin has no hooks/hooks.json, so what Codex's own hooks.json "
+                     f"must declare cannot be told: update the plugin: {step}")
+    if not isinstance(manifest, dict) or manifest.get("hooks") != {}:
+        return Check("fail", "codex hook trust", "the installed plugin's .codex-plugin/plugin.json does not declare "
+                     "`\"hooks\": {}`, so Codex loads the plugin's own copies of its hooks beside the ones in its own "
+                     f"hooks.json, each waiting for an approval every release breaks: update the plugin: {step}")
     table = config.get("hooks", {})
     states = table.get("state", {}) if isinstance(table, dict) else None
     if not isinstance(states, dict) or not all(isinstance(value, dict) for value in states.values()):
         return Check("fail", "codex hook trust", "config.toml holds Codex's hook state as an inline table (`hooks = {...}`, "
                      "`state = {...}` or a key's `= {...}`), which the doctor does not read, so it cannot tell what Codex "
                      "trusts: write it as [hooks.state.\"<key>\"] tables")
-    marked = {key for _, key in codex_switch_lines(_text(Path(codex_home) / "config.toml").split("\n"))} if codex_home else set()
-    user, unread = codex_user_entries(codex_home) if codex_home is not None else ({}, "")
-    wanted = codex_user_declaration(hooks_data)
-    covered = {event for event, found in user.items() if codex_covers([g for _, g, _ in found], wanted.get(event))}
-    problems, stale, total, content, baseline, others, panel = [], [], 0, "", "", [unread] if unread and marked else [], []
-    if root is not None and set(hooks_data.get("hooks") or {}) - covered:  # a hook that runs as the plugin's
-        try:
-            content = codex_plugin_hash(root)
-        except (OSError, ValueError) as exc:  # a fault, not an approval: none the person gives would make it run
-            others.append(f"Codex cannot fingerprint the plugin ({exc}), so it runs none of its hooks")
-    if content and codex_home is not None:
-        try:
-            baseline = codex_trust_baseline(codex_home, plugin_id).read_text(encoding="utf-8").strip()
-        except OSError:
-            baseline = ""  # none yet: Codex pins the files it finds on the next run
-    for event, groups in (hooks_data.get("hooks") or {}).items():
-        for gi, group in enumerate(groups or []):
-            for hi, handler in enumerate(group.get("hooks") or []):
-                if handler.get("type", "command") != "command":
-                    continue
-                total += 1
-                where = f"{_snake(event)}:{gi}:{hi}"  # Codex keys trust by event, group and handler position
-                key = f"{plugin_id}:hooks/hooks.json:{where}"
-                state = states.get(key) or {}
-                if event in covered:
-                    if state.get("enabled") is not False and stands_down(codex_home, hooks_data, event):
-                        panel.append(where)  # switched on in Codex's panel, it stands down while the user-level copy judges
-                    elif state.get("enabled") is not False:
-                        others.append(f"{where} is not switched off, so it runs beside the user-level {event} once approved")
-                elif state.get("enabled") is False and key in marked:
-                    others.append(f"{where} is switched off by setup with nothing at the user level covering {event}: run "
-                                  "setup.py plugin --codex-user-hooks, or --no-codex-user-hooks to turn it back on")
-                elif state.get("enabled") is False:
-                    problems.append(f"{where} disabled")
-                elif not state.get("trusted_hash"):
-                    problems.append(f"{where} untrusted")
-                elif state["trusted_hash"] != codex_hook_hash(event, group.get("matcher"), handler):
-                    problems.append(f"{where} modified")
-                elif content and (state.get("trusted_content_hash") or baseline) not in ("", content):
-                    stale.append(where)
-    if stale:
-        problems.append(f"{', '.join(stale)} approved before the plugin last changed (Codex ties an approval to the "
-                        "plugin's files), so Codex runs none of them")
-    file = Path(codex_home or "") / "hooks.json"
-    keys = [codex_hooks_key(codex_home), str(Path(os.path.abspath(codex_home)) / "hooks.json")] if user else []
-    mine = (paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}).get("groups") or {} if user else {}
-    for event, found in user.items():
-        name, many = f"{_short(file)}:{found[0][0]}", sum(len(g.get("hooks") or []) for g in wanted.get(event, []))
+    file = Path(codex_home) / "hooks.json"
+    user, unread = codex_user_entries(codex_home)
+    if unread:
+        return Check("fail", "codex hook trust", f"{unread}, so no synthesis hook runs in Codex")
+    if not os.path.lexists(file):
+        return Check("fail", "codex hook trust", f"{_short(file)} is not there, so Codex runs no synthesis hook: run the "
+                     f"plugin step once: {step}")
+    wanted, problems, undecided, declared = codex_user_declaration(plugin_hooks), [], [], []
+    keys = [codex_hooks_key(codex_home), str(Path(os.path.abspath(codex_home)) / "hooks.json")]
+    record = paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}
+    mine = record.get("groups") or {}
+    missing = [event for event in EVENTS if not user.get(event)]
+    either = " or ".join(filter(None, [", ".join(missing[:-1]), missing[-1]])) if missing else ""
+    none = {1: "none runs in Codex", 2: "Codex runs neither"}.get(len(missing), "Codex runs none of them")
+    others = [f"{_short(file)} declares no {either} hook that runs the stable hook, so {none}: run the plugin step once: "
+              f"{step}"] if missing else []
+    for event in [event for event in EVENTS if user.get(event)]:
+        found, many = user[event], sum(len(g.get("hooks") or []) for g in wanted.get(event, []))
         if many and len(found) > many:
             others.append(f"{event} runs {len(found)} times: that many hooks in {_short(file)} call the stable hook for it "
                           f"({', '.join(where for where, _, _ in found)}); keep one")
-            continue
-        if event not in covered:
-            mended = ("run setup.py plugin --codex-user-hooks again" if all(g in mine.get(event, []) for _, g, _ in found)
+        elif not codex_covers([g for _, g, _ in found], wanted.get(event)):
+            mended = ("run setup.py plugin again" if all(g in mine.get(event, []) for _, g, _ in found)
                       else "edit your own to cover it or remove it; setup keeps it as written")
-            others.append(f"{name} differs from the plugin's {event}: {mended}")
-            continue
-        for where, group, hook in found:
-            state, name = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {}), f"{_short(file)}:{where}"
-            if state.get("enabled") is False:
-                problems.append(f"{name} disabled")
-            elif not state.get("trusted_hash"):
-                problems.append(f"{name} untrusted")
-            elif state["trusted_hash"] != codex_hook_hash(event, group.get("matcher"), hook):
-                problems.append(f"{name} modified")
+            others.append(f"{_short(file)}:{found[0][0]} differs from the plugin's {event}: {mended}")
+        else:
+            declared += [(event, where, group, hook) for where, group, hook in found]
+    sides, unnamed = {}, [path for path, version in versions if not version]
+    for path, version in versions:
+        if version:  # the first Codex on each side of the release that began to hash onFailure
+            sides.setdefault(hashes_on_failure(version), (path, version))
+    if len(sides) > 1:
+        (new, newer), (old, older) = sides[True], sides[False]
+        others.append(f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its onFailure and Codex {older} "
+                      f"({_short(old)}) by one that does not, so the guard, which carries one, runs in only the one whose hash "
+                      f"was approved last: update Codex {older} or remove it")
+    judged = [version for _, version in sides.values()] if len(sides) == 1 and not unnamed else [BEFORE_ON_FAILURE, ON_FAILURE_FROM]
+    for event, where, group, hook in declared:
+        state = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {})
+        said = {_trust_problem(state, event, group.get("matcher"), hook, version) for version in judged}
+        undecided += [f"{_short(file)}:{where}"] if len(said) > 1 else []
+        problems += [f"{_short(file)}:{where} {said.pop()}"] if len(said) == 1 and said != {""} else []
     if problems or others:
         return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
-    if panel:
-        one = len(panel) == 1
-        return Check("warn", "codex hook trust", f"{', '.join(panel)} switched on in Codex's panel; {'it stands' if one else 'they stand'} "
-                     f"down while the user-level {'hook is' if one else 'hooks are'} trusted")
-    declared = sum(len(found) for found in user.values())
-    return Check("ok", "codex hook trust", f"all {total} synthesis hooks trusted" + (
-        f", {declared} of them declared in {_short(file)} with the plugin's own copies switched off" if declared else ""))
+    if undecided:
+        who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
+        return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
+                     f"Codex hashes a hook's onFailure from {ON_FAILURE_FROM}, and the approval of {', '.join(undecided)} "
+                     "holds under one of the two hashes only")
+    left = [key for key in states if key.startswith(PLUGIN_COPIES)]
+    clears = (f"setup's last run left them ({record['cleanup']}): take them out by hand, or run setup.py plugin again once "
+              "that no longer holds" if record.get("cleanup") else "the next setup.py plugin takes them out")
+    return Check("ok", "codex hook trust", f"all {sum(map(len, user.values()))} synthesis hooks declared in {_short(file)} and "
+                 "trusted" + (f"; config.toml still holds {len(left)} of synthesis's entries for the plugin's own copies of "
+                              f"them, which Codex no longer loads, so nothing reads them: {clears}" if left else ""))
 
 
 # ---- Muse ---------------------------------------------------------------------
@@ -974,30 +931,35 @@ CLIENT_ENV = {"claude": "SYNTHESIS_CLAUDE_BIN", "codex": "SYNTHESIS_CODEX_BIN", 
 KNOWN_LOCATIONS, _expand = paths.INSTALLS, paths.expand_install  # each harness's own install locations, shared with the judge
 
 
-PROBE_TIMEOUT = 2.0
+PROBE_TIMEOUT = 2.0  # whether a Codex answers at all: a launcher slower than this is passed over for one that answers
+VERSION_TIMEOUT = 10.0  # a Codex found, asked its version: worth the wait, since its trust hash turns on it (A54)
 
 
-def _version_ok(path: str, timeout: float | None = None):
-    """`<cli> --version` with stdin closed, time-bounded, its process group reaped: a stale
-    launcher can outlive the app it launches. True when it answered, False when it failed, "slow" when
-    it gave no answer in time, None when the probe could not be cleaned up."""
-    try:
-        proc = subprocess.Popen([path, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, start_new_session=True)
-        ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
-    except OSError:
-        return False
-    except subprocess.TimeoutExpired:
-        ok = "slow"
-    try:
-        os.killpg(proc.pid, 9)  # the group too: a launcher's children can outlive it
-    except ProcessLookupError:
-        pass
-    try:
-        proc.wait(timeout=1)
-    except (subprocess.TimeoutExpired, OSError):
-        return None
-    return ok
+def _version_probe(path: str, timeout: float | None = None) -> tuple:
+    """`<cli> --version` with stdin closed, time-bounded, its process group reaped: a stale launcher can outlive the app
+    it launches. (True when it answered, False when it failed, "slow" when it gave no answer in time, None when the probe
+    could not be cleaned up; the first 4 KB it printed.) What it prints goes to a file, never a pipe, which a child of
+    the launcher could hold open past the limit."""
+    import tempfile
+    with tempfile.TemporaryFile() as said:
+        try:
+            proc = subprocess.Popen([path, "--version"], stdin=subprocess.DEVNULL, stdout=said,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+            ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
+        except OSError:
+            return False, ""
+        except subprocess.TimeoutExpired:
+            ok = "slow"
+        try:
+            os.killpg(proc.pid, 9)  # the group too: a launcher's children can outlive it
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=1)
+        except (subprocess.TimeoutExpired, OSError):
+            return None, ""
+        said.seek(0)
+        return ok, said.read(4096).decode("utf-8", "replace")
 
 
 def find_client(name: str, which=shutil.which, locations=None) -> str | None:
@@ -1012,13 +974,46 @@ def find_client(name: str, which=shutil.which, locations=None) -> str | None:
         if not path or os.path.realpath(path) in seen or not (os.path.isfile(path) and os.access(path, os.X_OK)):
             continue
         seen.add(os.path.realpath(path))
-        ok = _version_ok(path) if name == "codex" else True
+        ok = _version_probe(path)[0] if name == "codex" else True
         if ok is None:
             return None  # a probe that would not die must not be hidden by a fallback
         if ok is True:
             return path
         slow = slow or (path if ok == "slow" else None)
     return slow  # no answer in time is not absence: where no other install answers, that command is the one
+
+
+def codex_version(binary: str) -> str:
+    """The version of the Codex at `binary`, as `codex --version` prints it (`codex-cli 0.173.0`), else as the package it
+    ships in names it (codex-package.json in the folder above its bin folder, its entrypoint this file, as the desktop app
+    ships it), which holds where the command is slow to answer; '' where neither says, and for a build from Codex's
+    source, which says 0.0.0 and so is on neither side of any release."""
+    ok, said = _version_probe(binary, VERSION_TIMEOUT)
+    found = re.search(VERSION, said) if ok is True else None
+    named = found.group(0) if found else ""
+    if not found:
+        real = Path(os.path.realpath(binary))
+        try:
+            package = json.loads((real.parent.parent / "codex-package.json").read_text(encoding="utf-8"))
+            named, entry = package.get("version"), real.parent.parent / str(package.get("entrypoint"))
+        except (OSError, ValueError, AttributeError):
+            return ""
+        named = named if isinstance(named, str) and re.fullmatch(VERSION, named) and entry.resolve() == real else ""
+    return "" if re.match(r"0\.0\.0\b", named) else named
+
+
+def codex_versions(first: str, which=shutil.which, locations=None) -> list:
+    """[(path, version or '')] of each Codex on this Mac: the one the doctor runs (`first`), then each other on PATH or in
+    Codex's install folders, once by its real path. The desktop app runs the Codex it ships, which the one on PATH need
+    not be, and each trusts a hook by the hash its own version computes (A54). Each is asked at once, so the wait is one
+    VERSION_TIMEOUT however many there are. Another install counts where it names its version, so a launcher that
+    outlived its app, or one that fails, is passed over as find_client passes it over; the first is named even where it
+    cannot say."""
+    from concurrent.futures import ThreadPoolExecutor
+    others = [p for p in installs("codex", which, locations) if os.path.realpath(p) != os.path.realpath(first)]
+    with ThreadPoolExecutor(max_workers=len(others) + 1) as pool:
+        said = list(pool.map(codex_version, [first, *others]))
+    return [(first, said[0])] + [(path, version) for path, version in zip(others, said[1:]) if version]
 
 
 # ---- Codex skill catalog, through its read-only app-server -----------------------
@@ -1672,8 +1667,8 @@ def check_sandbox(found=HARNESSES) -> Check:
 
 def check_codex_managed_hooks() -> Check:
     """With Codex's requirements installed and holding the keys, the guard's hooks are Codex managed hooks, the only hooks
-    Codex runs (allow_managed_hooks_only): trusted by policy, so the plugin's own copies, which run nowhere, wait on no
-    approval after a release."""
+    Codex runs (allow_managed_hooks_only): trusted by policy, so they wait on no approval, and the user-level declaration
+    setup writes runs nowhere beside them."""
     from synthesis import sandbox
     return Check("ok", "codex hook trust", f"the synthesis hooks are managed hooks in {sandbox.CODEX_REQUIREMENTS}, trusted by "
                  "policy; no other Codex hook runs")
@@ -1927,10 +1922,10 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
         if entry:
             versions["claude"], hooks = entry.get("version", ""), _hooks_file(entry["path"])
             first = procs["claude"].args[0]  # the plugin loads in every Claude Code here: the oldest is judged
-            installs = [first] + [p for p in claude_installs() if os.path.realpath(p) != os.path.realpath(first)]
-            version, where = oldest_claude(installs)
+            claudes = [first] + [p for p in installs("claude") if os.path.realpath(p) != os.path.realpath(first)]
+            version, where = oldest_claude(claudes)
             checks += [check_package("claude", entry["path"], runtime), check_hooks_wired("claude", _commands(hooks)),
-                       check_claude_fail_closed(hooks, version, where if len(installs) > 1 else ""),
+                       check_claude_fail_closed(hooks, version, where if len(claudes) > 1 else ""),
                        check_claude_retention(paths.transcript_roots()["claude-code"].parent / "settings.json")]
     if "codex" in found:
         codex_home = paths.codex_home()
@@ -1943,7 +1938,8 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
             # Not shown by its own marketplace, or a Codex that does not know the option: absent is said only from
             # the whole listing, the one that may fetch the catalog.
             listing, error = _finish(_start(procs["codex"].args[:1] + CODEX_WHOLE))
-            entry = guard_entry(codex_entries(listing, codex_home))
+            held = codex_entries(listing, codex_home)
+            entry = guard_entry(held)
             if entry is None and error.startswith("cannot tell"):
                 error = error.replace("; run the doctor again", ": Codex's whole listing fetches its remote plugin catalog when its "
                                       "copy is old, and this limit stops the fetch each time; run `codex plugin list` once, then the doctor again")
@@ -1958,10 +1954,14 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
             versions["codex"] = entry.get("version", "")
             hooks = _hooks_file(entry["path"])
             from synthesis import sandbox
-            checks += [check_package("codex", entry["path"], runtime), check_hooks_wired("codex", _commands(hooks)),
-                       check_codex_managed_hooks() if sandbox.managed_hooks_hold() else
-                       check_codex_trust(hooks, config, entry.get("id") or PLUGIN, entry["path"], codex_home)]
-            checks += [c for c in [check_codex_hooks_file(codex_home), check_codex_nested_hooks(codex_home)] if c]
+            if sandbox.managed_hooks_hold():
+                trust = check_codex_managed_hooks()
+            else:  # judged by the hash each Codex here computes, as its version decides it (A54)
+                manifest = paths.read_json(entry["path"] / ".codex-plugin" / "plugin.json") if entry["path"] else None
+                trust = check_codex_trust(manifest, hooks, config, codex_home, codex_versions(procs["codex"].args[0]),
+                                          codex_step(held))
+            checks += [check_package("codex", entry["path"], runtime), check_hooks_wired("codex", _commands(hooks)), trust]
+            checks += [c for c in [check_codex_nested_hooks(codex_home)] if c]
             if catalog is not None:
                 result, catalog_error = catalog()
                 checks.append(check_codex_catalog(result, catalog_error, entry["path"], config, codex_home))
@@ -2225,10 +2225,9 @@ def waits_on_person(check: Check) -> bool:
 def _note_waits(home: Path, checks: list, began: float) -> None:
     """Write down what this run saw of each harness's hooks, for a session's start and the evening job to show
     (`paths.waits`).
-    - Its approval line says ok, warn (A41: the plugin's copies switched on in Codex's panel stand down while the
-      user-level copies run) or fail: the hooks that were not running, none for ok or warn; for fail the ones the line
-      names (Muse writes them with dashes), all four where it names none or says none run, with the line itself. A hook
-      that ran after this run began is the later sight of its own event: that one stays struck, and no other.
+    - Its approval line says ok, warn or fail: the hooks that were not running, none for ok or warn; for fail the ones
+      the line names (Muse writes them with dashes), all four where it names none or says none run, with the line itself.
+      A hook that ran after this run began is the later sight of its own event: that one stays struck, and no other.
     - Its plugin line says the plugin is not installed there, in the doctor's own sentence (Codex's whole listing
       does not hold it; Muse answers with its code for an unknown plugin): no approval waits, and its entry is
       dropped. Any other fault of that line is a look that could not tell.
@@ -2313,8 +2312,9 @@ def main(argv=None) -> int:
     checks = run_checks(latest_ref=args.latest)
     ms = (time.perf_counter() - start) * 1000
     healthy = not any(c.status == "fail" for c in checks)
-    if args.json:
-        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [c._asdict() for c in checks]}, indent=1))
+    if args.json:  # each check with whether it waits on the person, by this doctor's own rule: the release counts them so (A55)
+        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [{**c._asdict(), "waits_on_person": waits_on_person(c)}
+                                                                          for c in checks]}, indent=1))
     else:
         print(report(checks, ms))
     return 0 if healthy else 1

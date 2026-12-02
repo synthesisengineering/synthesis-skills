@@ -28,7 +28,6 @@ import contextlib
 import fcntl
 import glob
 import hashlib
-import json
 import os
 import re
 import shlex
@@ -183,7 +182,10 @@ def launcher(home: Path, python: str, name: str) -> str:
 def refresh_launchers(home: Path) -> list:
     """Every launcher rewritten that differs from what this runtime writes, for the interpreter it pins (re-pinned when
     that one may no longer run the guard): a Mac moved to a release by an older release's session start kept the older
-    launchers (review round 2, N4). Returns the names it rewrote."""
+    launchers (review round 2, N4). Returns the names it rewrote. The release before calls it too, from its installer,
+    once `current` leads here: its `REFRESH`, in a process of its own, under that installer's install lock (so this never
+    takes the lock), with -I -S and no environment, as `refresh_launchers(Path(home))` (A55). Its name and its one
+    argument are a contract with that installer, held by a frozen copy of the call (tests/test_installed_runtime_finishes.py)."""
     python = pinned(home)
     python = python if python and not interpreter_problems(python) else pinned_python()
     stale = []
@@ -454,23 +456,31 @@ COMPILED = ("import importlib.util as u, pathlib, sys\n"  # run by the pinned in
             "sys.exit(0 if all(ok(s) for s in pathlib.Path(sys.argv[1]).glob('*.py')) else 1)")
 COMPILE = ("import compileall, py_compile, sys\ncompileall.compile_dir(sys.argv[1], maxlevels=0, quiet=2, "
            "invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)")
+REFRESH = ("import pathlib, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, str(pathlib.Path(sys.argv[1]).parent))\n"
+           "from synthesis import install\ninstall.refresh_launchers(pathlib.Path(sys.argv[2]))")  # the package's own, for that home
 
 
-def _pinned_run(package: Path, code: str) -> bool:
-    """Run `code` on the runtime package with the interpreter its launchers pin, as they run it (-I -S, where no
-    folder of compiled code but the package's own applies); False when there is none or it fails."""
+def _pinned_run(package: Path, code: str, *args: str) -> str:
+    """Run `code` on the runtime package, and `args`, with the interpreter its launchers pin, as they run it (-I -S, where
+    no folder of compiled code but the package's own applies): '' where it ran and exited 0, else why not, its last line
+    on stderr where it said one (A55's review round 1: a release's launchers that fell back said nothing of it)."""
     python = pinned(Path(package).parent.parent)
+    if not python:
+        return "no launcher here pins an interpreter"
     try:
-        return bool(python) and subprocess.run([python, "-I", "-S", "-c", code, str(package)], env={}, capture_output=True,
-                                               timeout=300).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+        done = subprocess.run([python, "-I", "-S", "-c", code, str(package), *args], env={}, capture_output=True, timeout=300)
+    except subprocess.TimeoutExpired as exc:
+        return f"it did not end within {exc.timeout:g} s"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc) or type(exc).__name__
+    said = done.stderr.decode("utf-8", "replace").strip().splitlines()
+    return "" if done.returncode == 0 else (said[-1].strip()[:200] if said else f"it exited {done.returncode}")
 
 
 def _compiled(package: Path) -> bool:
     """Whether the pinned interpreter would load every module of the runtime from compiled code beside its source,
     made from the source that is there now."""
-    return _pinned_run(package, COMPILED)
+    return not _pinned_run(package, COMPILED)
 
 
 def _compile(package: Path) -> None:
@@ -632,7 +642,7 @@ def install(plugin_root: Path, first_only: bool = False, git_hooks: bool = False
     if not python:  # nothing could run the guard: install nothing (review round 3 of 5.23.1, M3)
         raise Refused(NO_PYTHON)
     with _install_lock(home):
-        wanted, changed = _install_locked(plugin_root, home, python, found, git_hooks, session, expected)
+        wanted, changed, ours = _install_locked(plugin_root, home, python, found, git_hooks, session, expected)
     _compile(home / "current" / "synthesis")  # compiled code a cleaning took away is put back, as a session start puts it back
     if not changed:
         return f"synthesis runtime {wanted} unchanged, and no code asked: the release this installs is already at {home / 'current'}"
@@ -649,7 +659,13 @@ def install(plugin_root: Path, first_only: bool = False, git_hooks: bool = False
     config = home / "config.json"
     if not config.exists():
         config.write_text("{}\n", encoding="utf-8")
-    return f"synthesis runtime {wanted} at {home / 'current'}"
+    said = f"synthesis runtime {wanted} at {home / 'current'}"
+    if ours:  # and the step that mends it with no code, where `synthesis install` asks one (A55's review round 1, finding 1);
+        # never the release launcher's --install-only, which the guard grants only where the launchers are the installed
+        # runtime's own, so in this state it waits for a code too (round 2, open-list A)
+        said += (f"; its launchers are this installer's, not the release's own, whose refresh_launchers could not write them "
+                 f"({ours}): a session start writes the release's own with no code")
+    return said
 
 
 def _unwritable(home: Path) -> str:
@@ -669,10 +685,15 @@ def _unwritable(home: Path) -> str:
 def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git_hooks: bool, session, expected) -> tuple:
     """The install under its lock: stage, check the copy against `expected`, spend the principal's code where it is
     needed (the change is read against the runtime running now, which no other install can move meanwhile), switch
-    `current`, and write the launchers. Returns (the release's name, whether anything was to change): over an installed
-    runtime that the install would leave exactly as it is, nothing is spent and nothing written (A48). A folder of the
-    release's name that is not the staged copy is never reused: it goes to the archive and the staged copy takes its name,
-    `current` leading to a whole copy of the release at every step (review round 1 of A48, finding 2)."""
+    `current`, and write the launchers. Returns (the release's name, whether anything was to change, why the launchers are
+    this module's rather than the release's own, '' where they are its own): over an installed runtime that the install
+    would leave exactly as it is, nothing is spent and nothing written (A48). A folder of the release's name that is not
+    the staged copy is never reused: it goes to the archive and the staged copy takes its name,
+    `current` leading to a whole copy of the release at every step (review round 1 of A48, finding 2). The launchers are
+    then the release's own: written with this module's text for the interpreter it pins, then by the release's own
+    `refresh_launchers`, run for this home in a process of its own (`REFRESH`), which keeps that interpreter (A55: the
+    release tool is the release before the one it installs, so its text stayed until a session start, and the new
+    doctor failed the launchers meanwhile). Where that run fails, this module's text is written over what it wrote."""
     staging, bridge = _stage(plugin_root, home), None
     try:
         wrong = _differences(staging, expected) if expected is not None else []
@@ -682,7 +703,7 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
         wanted = digest[:16]
         listing = {p.relative_to(staging).as_posix(): _blob(p) for p in staging.rglob("*") if p.is_file()}
         if found and not _would_change(home, listing, wanted, python, git_hooks):
-            return wanted, False
+            return wanted, False, ""
         if found:
             wanted_change, said = change(home, staging, plugin_root, digest, git_hooks)
             if wanted_change["action"] == "rollback" or not _released(home, wanted_change["to"], plugin_root, staging):
@@ -725,7 +746,10 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
         shutil.rmtree(staging, ignore_errors=True)
     for name in (*ENTRY_POINTS, *GIT_HOOKS):  # before compiling: the compile runs the interpreter the hook launcher names
         _write_exec(home / ("git-hooks" if name in GIT_HOOKS else "bin") / name, launcher(home, python, name))
-    return wanted, True
+    ours = _pinned_run(home / "current" / "synthesis", REFRESH, str(home))  # then as the release itself writes them (A55)
+    if ours:  # it cannot (before 5.24.0; a run that failed or did not end): ours, over whatever it wrote, and why
+        refresh_launchers(home)
+    return wanted, True, ours
 
 
 def _would_change(home: Path, listing: dict, wanted: str, python: str, git_hooks: bool) -> list:

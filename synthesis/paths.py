@@ -301,8 +301,8 @@ def codex_home() -> Path:
 
 
 def codex_hooks_record() -> Path:
-    """What `setup.py plugin --codex-user-hooks` declared in each Codex home's hooks.json, by the path Codex keys it by:
-    setup takes out only its own, and the doctor knows whose a declaration is (review round 1 of 5.21.0)."""
+    """What setup declared in each Codex home's hooks.json, by the path Codex keys it by: setup keeps only its own in step
+    and takes only its own out, and the doctor knows whose a declaration is (review round 1 of 5.21.0)."""
     return install_dir() / "codex-user-hooks.json"
 
 
@@ -426,11 +426,15 @@ def harness_settings(claude: tuple = ()) -> list:
     """Each harness's hook and sandbox settings, and the launch agents that run with full access: what an approval rests
     on as much as the runtime does, so a write there waits for the principal's code (the guard's sandbox, design 2.1).
     The plugin caches are not among them: the skills' scripts run from there, and the sandbox seals them for a shell.
-    `claude`: the Claude Code folders whose settings these are (default: the one this process's harness names)."""
+    `claude`: the Claude Code folders whose settings these are (default: the one this process's harness names). Each one's
+    state file holds the user's and each project's MCP servers, which Claude Code starts outside its sandbox: beside
+    ~/.claude, inside any other folder and inside the one `CLAUDE_CONFIG_DIR` names, as the sandbox seals it (H14)."""
     env, user = os.environ, Path.home()
     claude, muse = [Path(c) for c in claude] or [Path(env.get("CLAUDE_CONFIG_DIR") or user / ".claude")], Path(env.get("XDG_CONFIG_HOME") or user / ".config") / "muse"
     dsh = Path(env.get("DSH_HOME") or user / ".dsh")  # its patches, its profiles with the adapter in them, its model keys
-    return [p for c in claude for p in (c / "settings.json", c / "settings.local.json")] + [
+    named = env.get("CLAUDE_CONFIG_DIR")
+    return [p for c in claude for p in (c / "settings.json", c / "settings.local.json", user / ".claude.json" if c == user / ".claude" and not (
+        named and Path(named) == c) else c / ".claude.json")] + [
         codex_home() / "config.toml", codex_home() / "hooks.json", muse, user / "Library" / "LaunchAgents",
         dsh / "cordis.patch.yml", dsh / "profiles", dsh / ".credentials.yaml"]
 

@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-project-management"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.4.0"
+  version: "3.4.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -19,7 +19,7 @@ One global `core.hooksPath` sends git's pre-commit, pre-merge-commit and commit-
 ## Binding rules
 
 1. **Fail closed.** A policy, ledger, board or diff the check can't read with certainty blocks the commit and says why. Protection that fails open manufactures false confidence (2026-07-28: commits passed unscanned when one interpreter lacked a YAML package).
-2. **Never `git commit --no-verify`** without the principal's explicit approval for that commit, and **never reword, split, encode or build a flagged term at run time to get past the check.** No word list can tell a leak from a legitimate mention; disguising the text weakens it and defeats the check (ruling of 2026-10-06). Remove a leak; get a legitimate line approved.
+2. **Never `git commit --no-verify`** without the principal's explicit approval for that commit, and **never reword, split, encode or build a flagged term at run time to get past the check.** No word list can tell a leak from a legitimate mention; disguising the text weakens it and defeats the check (ruling of 2026-10-06). Remove a leak; get a legitimate line approved. Until then the guard holds a git command whose line as written turns the check off; it cannot see a program that runs git.
 3. **Credentials block in every repository,** before any path exclusion or allowlist line, and wherever they move, and are never approvable. Vendors' published example keys (AWS's) pass by exact value. A private key is a key header followed by key body lines; a header alone (a detection rule, a doc example) passes, whatever marker the policy lists.
 4. **The class follows the publication surface,** read from the push remotes at every commit: strict, public-surface or personal. Any strict remote, no remote, or no match means strict; mixed remotes take the stricter class.
 5. **Public-surface repositories allow only ledgered names.** A ledger entry needs evidence and may subtract only an identity pattern; a missing or unparsable ledger blocks commits there.

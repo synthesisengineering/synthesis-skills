@@ -11,7 +11,7 @@
 - [The hourly copy of session transcripts](#the-hourly-copy-of-session-transcripts)
 - [First config](#first-config)
 - [Hook trust stays with the person](#hook-trust-stays-with-the-person)
-- [An approval that lasts through releases (`--codex-user-hooks`)](#an-approval-that-lasts-through-releases---codex-user-hooks)
+- [Codex runs the guard from its own hooks file](#codex-runs-the-guard-from-its-own-hooks-file)
 - [Restart, verify, uninstall](#restart-verify-uninstall)
 - [DeepSeek Harness, only when asked (`setup.py dsh`)](#deepseek-harness-only-when-asked-setuppy-dsh)
 - [Coming from the starter edition (Codex)](#coming-from-the-starter-edition-codex)
@@ -238,9 +238,9 @@ shasum -a 256 < ~/.synthesis/v5/install/requirements.toml | grep -qxF '<sha256> 
   full access, so neither `--sandbox danger-full-access` nor the bypass flag widens it; and
   the guard's four hooks as managed hooks with `[features] hooks = true` pinned and
   `allow_managed_hooks_only = true`. Managed hooks are trusted by policy, so no release asks
-  for `/hooks` again, and no session can switch them off; the cost is that no other Codex
-  hook runs (user, project, session or plugin), the plugin's own copies included, which is
-  what keeps the guard from running twice.
+  for an approval in Codex's Settings > Hooks again, and no session can switch them off; the
+  cost is that no other Codex hook runs (user, project, session or plugin), the user-level
+  declaration setup writes included, which is what keeps the guard from running twice.
 
 The doctor reads both back on every run in one `sandbox` line: off, staged, or installed
 and holding the keys (root's, with every folder above it, and the bytes this release stages;
@@ -338,154 +338,168 @@ block until it is fixed; setup names the file and says the send guard blocks.
 
 ## Hook trust stays with the person
 
-Codex runs a plugin hook only after the person approves its exact definition in
-`/hooks`; Muse holds hooks until `muse plugins approve synthesis-skills`. Setup never
-approves either. `synthesis doctor` names every hook still waiting. Codex also ties
-an approval to the installed plugin's files, so after every update it runs none of
-synthesis's hooks until they are approved again in `/hooks`; doctor checks that the
-way Codex does. The next section is the choice that ends that wait.
+Codex runs a hook only after the person approves its exact definition in its Settings >
+Hooks (`/hooks` in its terminal); Muse holds hooks until `muse plugins approve
+synthesis-skills`. Setup never approves either. `synthesis doctor` names every hook still
+waiting. Codex ties its approval of a plugin's own hooks to the plugin's files, so every
+release would leave those copies waiting again; the next section is how synthesis runs no
+such copy in Codex.
 
-## An approval that lasts through releases (`--codex-user-hooks`)
+## Codex runs the guard from its own hooks file
 
-Codex keeps a hook declared in its own `hooks.json`, beside `config.toml`, trusted by
-its declaration alone, also when the script it runs changes (codex-rs hooks discovery;
-probed on Codex 0.167, 2026-11-13 and 14). All four synthesis hooks run one stable path,
-`~/.synthesis/v5/bin/synthesis-hook`, which each release updates, so declared there they
-are approved once and stay approved through every release that leaves the declaration
-as it is. Between a release and the approval the plugin's own hooks wait for, Codex
-runs no send guard, deploy guard, reply check or session-start context (six times on
-2026-11-13).
+Codex keeps a hook declared in its own `hooks.json`, beside `config.toml`, trusted by its
+declaration alone, also when the script it runs changes (codex-rs hooks discovery; probed on
+Codex 0.167, 2026-11-13 and 14). All four synthesis hooks run one stable path,
+`~/.synthesis/v5/bin/synthesis-hook`, which each release updates, so declared there they are
+approved once and stay approved through every release that leaves the declaration, and how
+Codex hashes it, as they are. The plugin's own copies were the opposite: Codex fingerprints
+the whole plugin folder with each approval, so every release left them waiting, and between
+a release and the approval Codex ran no send guard, deploy guard, reply check or
+session-start context (six times on 2026-11-13). Codex's Hooks panel then listed the
+plugin's four copies, needing review and switched off, beside the user-level ones that ran,
+and on a default install those copies were the only ones (A47, 2026-12-02).
 
-`setup.py plugin --codex-user-hooks` (or with no command) turns it on, once the runtime
-those hooks run is in place: setup installs the runtime before any harness's plugin, and
-where `~/.synthesis/v5/bin/synthesis-hook` is still missing it declares nothing and says
-so, since a declaration that runs a missing hook holds every guarded call in Codex
-(5.21.1):
+So the plugin ships no hook to Codex. Its Codex manifest, `.codex-plugin/plugin.json`, says
+`"hooks": {}`: a `hooks` value there replaces Codex's reading of the plugin's
+`hooks/hooks.json`, and an object with no events gives no plugin hook at all, where null,
+`[]` and `""` would fall back to the file (codex-rs core-plugins, 0.150 to 0.173). The
+collections' core says the same. Claude Code, which reads `hooks/hooks.json` by its place,
+and Muse, which reads its own manifest, are unchanged. The user-level declaration is the
+only copy of the guard in Codex, and setup writes it for every Codex install, with no option:
 
-- It declares the plugin's four events in `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`
-  when `CODEX_HOME` is unset), each group as the plugin's `hooks/hooks.json` writes it,
-  its matcher and timeout included, each command the stable hook with its event. Each
-  of the plugin's own commands also names the plugin's folder after its event: the
-  session start's so that a first run can install the runtime, and every one so that a
-  copy knows it is the plugin's (A41, below). The user-level ones name none, since setup
-  has installed the runtime by then, so their commands, and an approval Codex holds for
-  them, are as they were. The guard's command is the plugin's own, less that folder,
-  which ends so that a stable hook that cannot start or crashes is exit 2 with one line
-  of reason, which Codex blocks on (5.21.0); its `"onFailure": "block"`, for Claude Code,
-  is carried too, and Codex hashes
-  the hook without it. Codex hashes the command, so 5.21.0 asks for the guard's approval
-  once again; for anyone switching to this option in this release that is the one
-  approval they give when switching. A later change only in a field Codex does not hash
-  keeps an approval, and setup says it stays instead of asking (probed on Codex 0.167,
-  2026-11-14). Setup's groups go after the person's own for the same event, and the
-  person's hooks stay as they are. An event the person already declares with the stable
-  hook (as the program its command runs, not a mention) is kept as written and not
-  declared twice; the plugin's copy of it goes off only when theirs runs as the plugin's
-  declaration: the same group and command, the hook's path spelled as `sh` finds it
-  (`$HOME` or `${HOME}`, bare or in double quotes, or a bare `~`), and the guard's
-  command with its fail-closed tail (5.21.1): without it, a missing runtime exits 127,
-  which Codex lets through. One without the tail, one narrower than the plugin's, or
-  one that does anything else with the guard's answer (sends it to `/dev/null`, ends
-  `|| true`, runs it in the background), keeps the plugin's own on beside it; setup says
-  to edit or remove theirs, and the doctor names it as a fault. A path `sh` never finds
-  (`"~/…"`, `'$HOME/…'`) runs no hook, so setup declares its own beside it. Wherever
-  setup leaves an event running twice (one of the person's beside setup's own, or beside
-  the plugin's), it names the event and the cost: where the guard runs twice, a call
-  both copies judge is held even once approved, since one copy spends the approval and
-  the other asks again. Setup records the groups it wrote
+- `setup.py plugin` (or with no command) declares the plugin's four events in
+  `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json` when `CODEX_HOME` is unset), once the
+  runtime those hooks run is in place: setup installs the runtime before any harness's
+  plugin, and where `~/.synthesis/v5/bin/synthesis-hook` is still missing it declares
+  nothing and says so, since a declaration that runs a missing hook holds every guarded call
+  in Codex (5.21.1). Each group is as the plugin's `hooks/hooks.json` writes it, its matcher,
+  timeout and `"onFailure": "block"` included, each command the plugin's own where it runs
+  the stable hook as its program, and the session start the stable hook alone: the plugin's
+  runs a wrapper that hands the stable hook the plugin's folder, so that a first run can
+  install the runtime, and setup has installed it by then. The guard's command ends so that
+  a stable hook that cannot start or crashes is exit 2 with one line of reason, which Codex
+  blocks on (5.21.0).
+- Setup's groups go after the person's own for the same event, and the person's hooks stay
+  as they are. An event the person already declares with the stable hook (as the program its
+  command runs, not a mention) is kept as written and not declared twice where theirs runs as
+  the plugin's declaration: the same group and command, the hook's path spelled as `sh`
+  finds it (`$HOME` or `${HOME}`, bare or in double quotes, or a bare `~`), and the guard's
+  command with its fail-closed tail (5.21.1): without it, a missing runtime exits 127, which
+  Codex lets through. One without the tail, one narrower than the plugin's, or one that does
+  anything else with the guard's answer (sends it to `/dev/null`, ends `|| true`, runs it in
+  the background) is kept as written, and setup declares its own beside it, since no copy of
+  the plugin's guards the rest; a path `sh` never finds (`"~/…"`, `'$HOME/…'`) runs no hook,
+  so setup declares its own beside it too. Wherever an event runs twice, setup names it and
+  the cost: a call both copies judge is held even once approved, since one copy spends the
+  approval and the other asks again; edit or remove yours. Setup records the groups it wrote
   (`~/.synthesis/v5/install/codex-user-hooks.json`) and treats only those as its own.
-- It switches the plugin's own copy of each covered event off by its state key in
-  `config.toml` (`[hooks.state."synthesis-skills@synthesis-engineering:hooks/hooks.json:<event>:0:0"]`,
-  `enabled = false`), so no event runs twice. A key Codex already holds an approval
-  under gains the line in that table, never a second table, and an `enabled` key spelled
-  in quotes is the one switched; every line setup adds ends
-  `# synthesis-setup: codex-user-hooks`, and Codex keeps it when it writes the file, a
-  "Trust all" at its startup review included. Setup writes no approval.
-- It says to approve the four once in Codex's `/hooks`; that stays the person's to do.
+- It takes out of `config.toml` what synthesis kept there for the plugin's own copies, which
+  nothing reads now: each `[hooks.state."synthesis-skills@synthesis-engineering:hooks/hooks.json:…"]`
+  table (and the core's, `synthesis-skills-core@synthesis-collections:…`), with the switch an
+  older setup marked `# synthesis-setup: codex-user-hooks`, the approvals Codex recorded for
+  those copies and older unmarked ones, however a key is spelled (a dotted key, a key under
+  `[hooks]` or `[hooks.state]`). It moves the fingerprint Codex pinned for those copies in
+  `~/.codex/.hook-trust/` to `~/.synthesis/v5/backups/`. Comments, the person's own settings
+  and hooks, other plugins' state and every approval of a user-level hook stay. Setup reads
+  its edit back before it writes: one that would change anything else, or leave a file Codex
+  refuses, changes nothing.
+- It says to approve the four once in Codex's Settings > Hooks; that stays the person's to
+  do. Codex asks again only when a release changes a declaration, or an upgrade changes how
+  Codex hashes one: from 0.173.0-alpha.3 Codex's trust hash covers a hook's `onFailure`,
+  which the guard carries to stay fail-closed, so the first Codex at or past it asks for the
+  guard once more (A54), and the doctor says so. Setup asks the Codex it installed into for
+  its version and says by it whether a changed declaration keeps the approval Codex holds;
+  where it cannot tell, it says to approve again where Codex asks.
 
 A rerun changes nothing. Each of these stops it before anything is written: a `hooks.json`
-Codex would not read (not JSON, a top-level key other than `hooks` and `description`, a
-hook of a type Codex does not know); a `config.toml` that does not parse; hook state held
-as an inline table (`hooks = {...}`, `state = {...}`), where an added table would define
-it twice; an edit that would not parse once composed (setup reads it back with its strict
-reader, and with Python's own `tomllib` where Python has it); and a file that changed
-while setup was editing it, say Codex recording an approval. Each file is copied to
-`~/.synthesis/v5/backups/` before a change. Turning the option on writes `hooks.json`
-first and off writes `config.toml` first, and a write that fails midway puts back what
-was written, so no stop between the two leaves an event with neither copy. A symlinked
-file is written through to its target, a file keeps its mode (a new one is 0600), no
-temporary file outlives a failure, and both files keep their line endings (5.21.1:
-before, a CRLF `hooks.json` came back LF). Once it is on, setup's
-`plugin` command and the release script keep the declaration in step with the plugin
-Codex holds after each install or update: a release that changes the plugin's
-`hooks/hooks.json` (5.13.0 added `shell_command` to the shell hook's matcher) changes the
-user-level copy in its place, and Codex asks once for the changed declaration. A run
-without the flag keeps the choice; the mark's words in a comment turn nothing on.
+Codex would not read (not JSON, a top-level key other than `hooks` and `description`, a hook of
+a type Codex does not know, an `onFailure` other than `continue` or `block`); a plugin whose
+Codex manifest does not say `"hooks": {}`, which a marketplace pinned to an earlier release
+keeps (Codex would run its copies beside the declaration, each call twice, so setup keeps their
+state too; a ref other than `stable` or `main` it names, with `--ref stable` to move it, and on
+those it says the plugin predates this release and names the two Codex commands that bring it
+current); and the runtime missing. The declaration is written on its own, `hooks.json` and setup's record of
+it, and a write of it that fails puts back what was written. The cleanup comes after it and
+never takes it back (review round 1 of A47, S3): a `config.toml` that is not UTF-8 text or does
+not parse, hook state held as an inline table (`hooks = {...}`, `state = {...}`), an edit that
+would not parse once composed or would change more than synthesis's entries (setup reads it
+back with its strict reader, and with Python's own `tomllib` where Python has it), and a file
+that changed while setup was editing it, say Codex recording an approval, each leave
+`config.toml` as it is, and a cleanup write that fails puts back what it wrote; setup says
+which, and that the declaration stands, so a release counts the guard declared. Each file is
+copied to `~/.synthesis/v5/backups/` before a change. A symlinked file is written through to
+its target, a file keeps its mode (a new one is 0600), no temporary file outlives a failure,
+and both files keep their line endings. Setup's `plugin` command and the release script keep
+the declaration in step with the plugin Codex holds after each install or update: a release
+that changes the plugin's `hooks/hooks.json` (5.13.0 added `shell_command` to the shell hook's
+matcher) changes the user-level copy in its place, and Codex asks once for the changed
+declaration. The release declares it after it installs the runtime, which a new Mac does not
+have before.
 
-`setup.py plugin --no-codex-user-hooks` turns it off, whatever the install says, since it
-needs no network, and `setup.py uninstall` does too, before it removes the runtime those
-hooks run: if it cannot, uninstall removes nothing and exits 1. While a hook of the
-person's own in that file runs the stable hook, uninstall removes nothing at all, names
-those events and exits 1: without the runtime, Codex would hold every guarded call, and
-nothing inside Codex could put it back (5.21.1). `synthesis uninstall`, which does not
-read setup's record, refuses the same way while anything in that file runs the stable
-hook, and names `setup.py uninstall`. Turned off over the person's own declarations,
-setup names the ones that now run beside the plugin's copies. Each takes out the groups
-setup recorded, its marked lines (found by their table, key, value and mark, however a
-formatter spaced them), a header it added once no key is left under it, and a
-`hooks.json` it created; the person's own lines and comments stay. Approvals Codex
-recorded stay, as Codex's own. A hook of the person's declared after setup's in the same
-event moves up one place, so Codex asks for it again.
+`setup.py uninstall` takes the groups setup recorded out of `hooks.json`, and the file where
+setup created it and nothing else is left, before it removes the runtime those hooks run: if
+it cannot, uninstall removes nothing and exits 1. While a hook of the person's own in that
+file runs the stable hook, uninstall removes nothing at all, names those events and exits 1:
+without the runtime, Codex would hold every guarded call, and nothing inside Codex could put
+it back (5.21.1). `synthesis uninstall`, which does not read setup's record, refuses the same
+way while anything in that file runs the stable hook, and names `setup.py uninstall`.
+Approvals Codex recorded stay, as Codex's own.
 
-What it gives up is Codex's second look at a hook whose code changed. With the plugin's
-own hooks, Codex asks again whenever a release changes what they run, which protects
-anyone installing someone else's plugin from an update they did not look at. With the
-user-level declaration, one approval covers whatever a later release puts at the stable
-path. On a publisher's own machines that second look guards only against their own
-releases, so the option is recommended there; everyone else keeps it off unless they ask
-for it.
+What this gives up is Codex's second look at a hook whose code changed. With a plugin's own
+hooks, Codex asks again whenever a release changes what they run, which protects anyone
+installing someone else's plugin from an update they did not look at. With the user-level
+declaration, one approval covers whatever a later release puts at the stable path, which
+only the runtime's install changes, on the principal's code or from the release launcher's
+verified clone. A Codex session's start hands the stable hook no plugin folder, since a
+user-level hook has none to name, so it installs no runtime and names no newer plugin: setup
+installs the runtime before it declares the hooks.
 
-Codex's Hooks panel shows the plugin's switched-off copies as something to turn on, and
-turned on there each hook ran twice (A41, 2026-12-01): the doctor failed `codex hook
-trust`, and a call both copies judged stayed held once approved, since one spent the
-approval and the other asked again. A copy turned on there now stands down. Run in
-Codex, with its folder in Codex's plugin cache and the session's record a rollout in
-Codex's own sessions folder (both sealed by the guard's sandbox), it exits 0 with no
-output and judges nothing while the user-level copy of the same event is declared as the
-plugin declares it, enabled, and trusted: its `trusted_hash` in `config.toml`'s
-`[hooks.state]` is what Codex computes for it now, under the key Codex keeps it by (under
-both the real and the named path of a home reached through a link, while
-`allow_symlinked_codex_home` is on). In every other case it judges as before: no
-user-level declaration; one unapproved, approved for another declaration or switched
-off; a `hooks.json` Codex reads none of; a `config.toml` that cannot be read or that the
-strict reading refuses; anything else uncertain. Two judgments are a nuisance; none is a
-hole. Claude Code, which reads the same `hooks/hooks.json`, and Muse and DeepSeek Harness,
-which run their own adapters, never stand a copy down. Setup's next `plugin` run, and each
-release's, switch the copies off again.
+`synthesis doctor`'s `codex hook trust` line requires the installed plugin's Codex manifest
+to say `"hooks": {}`, and each of the four events declared in Codex's own `hooks.json` as the
+plugin declares it, once, enabled, and trusted under the hash the installed Codex computes.
+Codex keys each by `hooks.json`'s path under its home's real path, then the event, group and
+place; the doctor asks each Codex on the Mac its version, all at once, waiting up to 10
+seconds (the probe that finds Codex waits 2), and Codexes on both sides of 0.173.0-alpha.3
+cannot share one approval of the guard, which it names as a fault. A manifest that would load
+the plugin's copies, a `hooks.json` Codex reads none of or that is not there, an event
+declared nowhere, twice or unlike the plugin's (setup's own mended by running setup again,
+the person's by editing or removing it) and hook state held as an inline table are faults,
+not approvals the person gives, and are judged before any version (review round 1, S1). A
+missing declaration names the plugin step for Codex exactly, with `--collections` and the
+collections held where the core carries the guard. An approval given before an upgrade to a
+Codex that hashes `onFailure` is named as such, with its one new approval in Settings >
+Hooks. A Codex that names no version, or a build from source, which says 0.0.0, has each
+approval judged by both hashes: a problem both find fails the line, and it is `unknown` only
+where the two disagree. While the line is ok it names what `config.toml` still keeps for the
+plugin's old copies, which nothing reads, and what takes it out: setup's next run, which a
+release after this one makes too, or, where setup's last cleanup was refused, the reason setup
+kept in its record, and that taking them out by hand, or setup once that no longer holds, does.
 
-Two things to expect. Codex's startup review still lists the plugin's
-switched-off copies as new or changed after a release, since it counts a hook's trust
-and not whether it is on; whatever the answer there, the user-level hooks run, and a
-plugin copy switched on there stands down (above). And a
-Codex session's start no longer moves the stable runtime forward to a newer plugin, since
-a user-level hook has no plugin folder to name: the release script, `setup.py plugin`,
-or a session in Claude Code or Muse does.
+**Upgrading from 5.40.0 or earlier.** Codex reinstalls the plugins of its git marketplaces at
+its start (core-plugins `PluginGitMode::Automatic` with `ForceReinstall`, seen at
+0.171.0-alpha.13.2), so once this release is on stable a Codex whose only guard was the
+plugin's copies, the default before it, runs no synthesis hook until the plugin step
+declares the four in its own `hooks.json`. Every Codex install made before this release runs
+it once:
 
-`synthesis doctor`'s `codex hook trust` line then judges the user-level hooks (Codex keys
-each by `hooks.json`'s path under its home's real path, then the event, group and place)
-and treats the plugin's switched-off copies of covered events as intended. A copy
-switched on beside a covering declaration is a warning while it stands down (`switched
-on in Codex's panel; they stand down while the user-level hooks are trusted`), proved by
-the same check the hook makes, and a failure where the stand-down cannot be proven: the
-user-level copy unapproved, approved for another declaration or switched off, a
-`config.toml` the strict reading refuses, or a plugin from before A41, whose copies name
-no folder; each of those would run twice once approved. It also fails an event declared
-twice at the user level; a declaration that does not hold the installed
-plugin's, saying to run setup again for setup's own and to edit or remove the person's;
-setup's switch with nothing covering its event; a `hooks.json` Codex would not read while
-the option is on; and hook state held as an inline table. None of these is an approval
-the person gives. Without the option, the line is as before, and a `hooks.json` of the
-person's that Codex would not read is a `codex hooks file` warning of its own.
+```bash
+curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex
+```
+
+A collections install adds `--collections` with the collections it holds, `core` among them.
+Then approve the four once in Codex's Settings > Hooks. Until the step runs, the doctor fails
+`codex hook trust`: this release's names this command, and 5.40.0's, installed until the step
+replaces it, asks for approvals of the plugin's copies, which Codex no longer lists; the step
+answers both. Where 5.40.0's setup had declared them in `hooks.json`, by the option it then
+offered, that declaration is this release's, and Codex keeps running it with its approval. Over
+an installed runtime the step's move of the runtime waits for the principal's code; it declares
+the four all the same, from the plugin Codex holds, and they run the runtime installed now until
+the code is typed and the step run again (review round 2 of A47). It does nothing else until
+then: no plugin installed in any harness, which would leave one newer than the runtime and have
+Muse ask for its approval again, and no other setting, the old copies' entries included. A
+plugin Codex has not yet upgraded, which still loads its own hooks, is refused as ever, and its
+copies stay the guard. A home no runtime has run in gets none declared until the runtime is in
+place.
 
 ## Restart, verify, uninstall
 
@@ -495,9 +509,8 @@ person's that Codex would not read is a `codex hooks file` warning of its own.
   with the published release.
 - `setup.py uninstall [--dry-run]` removes the plugin with each harness's own command
   (`claude plugin uninstall … --yes`, `codex plugin remove …`, `muse plugins remove …`),
-  takes out the plugin's hooks declared in Codex's own `hooks.json` and their switches
-  (above; it refuses, removing nothing, while a hook of the person's there runs the
-  runtime), restores `core.hooksPath`, removes only files the install wrote that are
+  takes out the hooks setup declared in Codex's own `hooks.json` (above; it refuses,
+  removing nothing, while a hook of the person's there runs the runtime), restores `core.hooksPath`, removes only files the install wrote that are
   unedited, and keeps `config.json` and `state/` (settings, board, approvals), saying
   what it kept.
 
@@ -572,8 +585,9 @@ runtime, and writes nothing.
 
 Each release builds the five collections with the skills manager's `build_collections.py` and
 publishes them as the `collections` branch. The core collection (`synthesis-skills-core`) now
-carries the whole set's guard as well as its skills: `hooks/hooks.json`, which Claude Code and
-Codex read by its place; the hooks Muse's manifest registers, with their scripts; and the runtime
+carries the whole set's guard as well as its skills: `hooks/hooks.json`, which Claude Code reads
+by its place (the core's Codex manifest declares no hooks, as the whole set's does, so Codex loads
+none from it: A47); the hooks Muse's manifest registers, with their scripts; and the runtime
 those hooks run, exactly what the runtime's install takes (`install.takes`: the runtime package,
 the scripts of each skill it keeps at a stable path, and the CHANGELOG), every byte the whole
 set's. Its runtime therefore hashes as the whole set's, so the doctor's package check holds a
@@ -615,13 +629,13 @@ Probed with Claude Code 2.1.316 and Codex 0.169.1 in empty homes on 2026-11-20:
   then `codex plugin add synthesis-skills-core@synthesis-collections` and each collection. It
   resolves no dependency, so the core is its own line; it copies the plugin into its cache at each
   `add`, so every run adds each again; and `codex plugin marketplace upgrade` refuses a local
-  marketplace ("not configured as a Git marketplace"), so setup never runs it there. The core's
-  hooks wait for the person's approval in `/hooks`, keyed by
-  `synthesis-skills-core@synthesis-collections`, as the whole set's are by its own id; with
-  `--codex-user-hooks` setup declares them in Codex's `hooks.json` and switches the core's
-  copies off by those keys. Codex is asked for the whole set's marketplace and the collections'
-  only; its whole listing, which may fetch the remote catalog, only when neither shows the guard,
-  since absent is said only from there.
+  marketplace ("not configured as a Git marketplace"), so setup never runs it there. Codex
+  loads no hook from the core, whose Codex manifest declares none, and setup declares the
+  guard's four in Codex's own `hooks.json` from the core's `hooks/hooks.json`, as it does for
+  the whole set, the only copy Codex runs (A47); the person approves them once in its Settings
+  > Hooks. Codex is asked for the whole set's marketplace and the collections' only; its whole
+  listing, which may fetch the remote catalog, only when neither shows the guard, since absent
+  is said only from there.
 - **Muse** installs each collection from its own folder of the build, `muse plugins install
   ~/.synthesis/v5/install/collections/<name> --json`, and records that folder; later runs refresh it
   and run `muse plugins update <plugin> --json`, as for the whole set's bundle. Muse names no
@@ -669,16 +683,26 @@ name it. For engineering:
   (Muse names a branch after `#`), then `muse plugins install synthesis-skills-core@synthesis-collections`
   and `muse plugins install synthesis-skills-engineering@synthesis-collections`.
 
-Then approve the core's hooks where the harness asks (Codex's `/hooks`, `muse plugins approve
-synthesis-skills-core`). The first session start installs the runtime from the core's folder where
-none is installed, as the whole set's does. The branch follows the latest release, so this runtime
-moves only with `setup.py plugin` or the release script; a session start never replaces one. To
-update after a release: in Claude Code, `claude plugin marketplace update synthesis-collections`,
-then `claude plugin update` for the core and each collection; in Codex, `codex plugin marketplace
-upgrade synthesis-collections`, then `codex plugin add` for each again; in Muse 1.4.20, `muse plugins
-marketplace update synthesis-collections`, then `muse plugins remove <plugin>` and `muse plugins
-install <plugin>@synthesis-collections` for each, since `muse plugins update` refreshes from the
-snapshot it installed from (each run in isolated harness homes on 2026-11-14). To move to the whole
-set, install it as above, then remove each collection and the core, the core last, so that no hook
-runs twice: `claude plugin uninstall <plugin>@synthesis-collections --yes`,
-`codex plugin remove <plugin>@synthesis-collections`, or `muse plugins remove <plugin>`.
+Codex then runs no synthesis hook until the guard's four are declared in its own `hooks.json`, which
+setup writes, the core's Codex manifest declaring none (A47); name the collections installed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex --collections core,engineering
+```
+
+A collections install made with 5.40.0 or earlier runs the same once, since Codex's update brings a
+core that declares no hook to it. Then approve the core's hooks where the harness asks (Codex's
+Settings > Hooks, `muse plugins approve synthesis-skills-core`). In Claude Code and Muse the first
+session start installs the runtime from the core's folder where none is installed, as the whole
+set's does; in Codex the plugin step installs it. The branch
+follows the latest release, so this runtime moves only with `setup.py plugin` or the release script;
+a session start never replaces one. To update after a release: in Claude Code, `claude plugin
+marketplace update synthesis-collections`, then `claude plugin update` for the core and each
+collection; in Codex, `codex plugin marketplace upgrade synthesis-collections`, then `codex plugin
+add` for each again; in Muse 1.4.20, `muse plugins marketplace update synthesis-collections`, then
+`muse plugins remove <plugin>` and `muse plugins install <plugin>@synthesis-collections` for each,
+since `muse plugins update` refreshes from the snapshot it installed from (each run in isolated
+harness homes on 2026-11-14). To move to the whole set, install it as above, then remove each
+collection and the core, the core last, so that no hook runs twice: `claude plugin uninstall
+<plugin>@synthesis-collections --yes`, `codex plugin remove <plugin>@synthesis-collections`, or
+`muse plugins remove <plugin>`.

@@ -44,16 +44,18 @@ material lives in reference files. The [skill list](#skill-list) is below.
 
 All four run `~/.synthesis/v5/bin/synthesis-hook <event>`. That path and its text never
 change between releases, so a harness deleting an old plugin folder never breaks a running
-session. What it does not buy is a lasting approval in every harness: Claude Code runs an
-enabled plugin's hooks with no separate approval, Muse has kept its approval across every
-release so far, and Codex asks again after every release. Codex ties each approval to a
-fingerprint of the installed plugin, so until you approve the hooks again in `/hooks`, Codex
-runs none of them. `synthesis doctor` reports an approval that has gone stale, and the release
-script names it as waiting on you.
+session. Claude Code runs an enabled plugin's hooks with no separate approval, and Muse has
+kept its approval across every release so far. Codex ties its approval of a plugin's own hooks
+to the plugin's files, so the plugin ships none to Codex: setup declares the four in Codex's own
+`~/.codex/hooks.json`, which Codex trusts by their declaration alone, and you approve them once
+in Codex's Settings > Hooks. Codex asks again only when a release changes one or an upgrade
+changes how Codex hashes one (Codex 0.173.0 began to hash the guard's `onFailure`). `synthesis
+doctor` reports an approval that has gone stale, and the release script names it as waiting on
+you.
 
 | Event | What it does |
 |---|---|
-| SessionStart | States the local time; injects the active project's `PRIME-DIRECTIVE.md` and the current-state block of its `CONTEXT.md`, this session's autopilot run if it has one, one line of ritual state, and a count of unread board messages. Claude Code and Codex run it again after compacting the conversation, so the brief comes back on its own. It also brings the installed runtime up to the plugin version the harness loaded. |
+| SessionStart | States the local time; injects the active project's `PRIME-DIRECTIVE.md` and the current-state block of its `CONTEXT.md`, this session's autopilot run if it has one, one line of ritual state, and a count of unread board messages. Claude Code and Codex run it again after compacting the conversation, so the brief comes back on its own. In a home no runtime has been in, the plugin's session start installs one from the plugin folder; a plugin newer than the installed runtime it names once, with the command that installs it, since a session start never replaces a runtime. |
 | UserPromptSubmit | Reads your prompt for `approve <code>` (several codes may follow the word on its line) and grants each pending request it names, when the line is a plain approval: a question, a condition, a change or a quotation in its paragraph grants nothing. In Codex it counts only in a turn you began, not one a queued message, `codex exec` or an automation began. Delivers up to five unread board messages. |
 | PreToolUse | Checks shell commands and message, calendar, mail and sharing tool calls before they run (see below). If its config can't be read or a guard fails, the call is blocked, never waved through. |
 | Stop | Sends the agent's final reply back once if it uses deferring language, quotes someone with words that appear nowhere in the session, or (when `reply_file_links` is set) names a file without a clickable absolute-path link. For an autopilot run, it asks the session to continue to the plan's next open item. It fails open, since a turn-end check that fails closed would loop forever. |
@@ -194,7 +196,8 @@ python3 ~/.synthesis/v5/source/skills/synthesis-onboarding/scripts/setup.py plug
 
 `--clients` takes `claude`, `codex`, `muse` or a comma-separated list. The step installs
 the plugin with that harness's own commands, installs the runtime, links the `synthesis`
-command, and for Codex sets `[features] hooks = true`, raises
+command, and for Codex declares the four hooks in `~/.codex/hooks.json`, the only copy of
+them Codex runs, sets `[features] hooks = true`, raises
 `project_doc_max_bytes` to at least 98,304 and lets the sandbox write the synthesis board
 and outbox (`~/.synthesis/v5/board` and `~/.synthesis/v5/outbox`, through a permissions
 profile) in `~/.codex/config.toml`, after a backup.
@@ -206,7 +209,7 @@ These are the native commands it runs, if you would rather type them yourself:
 claude plugin marketplace add synthesisengineering/synthesis-skills@stable
 claude plugin install synthesis-skills@synthesis-engineering
 
-# Codex
+# Codex: no hook runs until setup declares the four in ~/.codex/hooks.json
 codex plugin marketplace add synthesisengineering/synthesis-skills --ref stable
 codex plugin add synthesis-skills@synthesis-engineering
 ```
@@ -221,9 +224,9 @@ from the plugin folder the first time it runs; the command is then at
 
 1. Restart each harness. A restart reloads hooks and skills; you can resume the
    conversation you were in.
-2. Approve the hooks where the harness asks: in Codex open `/hooks` and trust the
-   synthesis hooks; in Muse run `muse plugins approve synthesis-skills`. Setup never
-   approves them for you.
+2. Approve the hooks where the harness asks: in Codex's Settings > Hooks (`/hooks` in its
+   terminal), trust the four synthesis hooks setup declared in `~/.codex/hooks.json`; in Muse
+   run `muse plugins approve synthesis-skills`. Setup never approves them for you.
 3. Run `synthesis doctor`. It prints one line per check and names any hook still
    waiting for approval.
 
@@ -237,6 +240,27 @@ To update, run the installer again with the `plugin` step:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin
 ```
+
+**Upgrading from 5.40.0 or earlier, with Codex:** run the plugin step for Codex once.
+Codex now runs the guard only from its own `~/.codex/hooks.json`, which setup writes, and
+loads none of the plugin's hooks; Codex reinstalls the plugin at its start, so a Codex
+install made before this change, whose guard was the plugin's copies, runs no synthesis
+guard until this step declares the four:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex
+```
+
+A collections install adds `--collections` with the collections it holds, `core` among them
+(for example `--collections core,writing`). Then approve the four once in Codex's Settings >
+Hooks. Until the step runs, `synthesis doctor` fails its `codex hook trust` line: this
+release's names this command, and 5.40.0's, installed until the step replaces it, asks for
+approvals of the plugin's copies, which Codex no longer lists; the step answers both. If the
+step stops to ask for your code to move the runtime, it has declared the four in Codex already,
+from the plugin Codex holds, and they run the runtime installed now; it changes nothing else
+until you type the code and run it again. Where
+an earlier setup had declared the four in `~/.codex/hooks.json`, by the option it then
+offered, Codex keeps running them, approval and all.
 
 An install that follows `main` or a pinned release keeps it. Sessions already open pick up an upgrade on their own: the hooks run
 the new release at once, and at its next prompt each session gets one note naming the release it
@@ -276,7 +300,8 @@ off gets none beside it until you turn it back on. It records your choice, so th
 `onboard.sh` with `plugin`, keeps and updates the collections you chose; with none chosen it
 installs the whole set, as before.
 `--dry-run` lists everything it would build, run and write. Approve the core's hooks where the
-harness asks: in Codex's `/hooks`, and in Muse with `muse plugins approve synthesis-skills-core`.
+harness asks: in Codex's Settings > Hooks, the four setup declared in `~/.codex/hooks.json`, and in
+Muse with `muse plugins approve synthesis-skills-core`.
 
 One harness runs one guard. A harness that holds the whole set has every collection already, so
 `--collections` adds nothing there; setup never installs the whole set beside the core, and
@@ -301,7 +326,8 @@ and Muse resolve no dependencies between plugins, so their lines install the cor
 claude plugin marketplace add synthesisengineering/synthesis-skills@collections
 claude plugin install synthesis-skills-engineering@synthesis-collections
 
-# Codex: then approve the core's hooks in /hooks
+# Codex: no hook runs until setup declares the guard's four in ~/.codex/hooks.json:
+# curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex --collections core,engineering
 codex plugin marketplace add synthesisengineering/synthesis-skills --ref collections
 codex plugin add synthesis-skills-core@synthesis-collections
 codex plugin add synthesis-skills-engineering@synthesis-collections
@@ -313,8 +339,9 @@ muse plugins install synthesis-skills-engineering@synthesis-collections
 muse plugins approve synthesis-skills-core
 ```
 
-Then restart the harness; the first session start installs the runtime from the core where none
-is installed yet. The branch follows the latest release. To update after a release:
+Then restart the harness; in Claude Code and Muse the first session start installs the runtime
+from the core where none is installed yet, and in Codex the plugin step above does. The branch
+follows the latest release. To update after a release:
 
 ```bash
 # Claude Code: the core too, since updating a collection leaves its dependency as it was
@@ -322,7 +349,8 @@ claude plugin marketplace update synthesis-collections
 claude plugin update synthesis-skills-core@synthesis-collections
 claude plugin update synthesis-skills-engineering@synthesis-collections
 
-# Codex
+# Codex; a collections install made with 5.40.0 or earlier also runs, once, the plugin step:
+# curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex --collections core,engineering
 codex plugin marketplace upgrade synthesis-collections
 codex plugin add synthesis-skills-core@synthesis-collections
 codex plugin add synthesis-skills-engineering@synthesis-collections

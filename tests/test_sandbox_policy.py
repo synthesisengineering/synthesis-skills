@@ -302,8 +302,9 @@ def test_a_codex_that_reads_the_older_sandbox_settings_or_runs_without_one_is_na
 
 
 def test_the_doctors_trust_line_is_codexs_policy_once_the_requirements_hold(mac, monkeypatch):
-    """With the requirements installed, only the hooks they declare run in Codex (allow_managed_hooks_only): the plugin's
-    own copies, which Codex asks to approve again after every release, run nowhere, so none waits on the principal."""
+    """With the requirements installed, only the hooks they declare run in Codex (allow_managed_hooks_only): the
+    user-level declaration setup writes runs nowhere beside them, and managed hooks are trusted by policy, so none waits
+    on the principal."""
     monkeypatch.setattr(sandbox, "admin_problems", lambda path: [])
     assert not sandbox.managed_hooks_hold()
     _install("codex")
@@ -744,7 +745,7 @@ def test_a_script_that_cannot_be_read_whole_is_passed_over_and_named(mac, monkey
     _agent(mac, "com.example.big", [str(big)])
     status, detail = _line()
     assert status == "unknown" and "could not be read" in detail, (status, detail)
-    assert f"com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
+    assert "com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
     assert sandbox.loose_commands()[1] == [("~/Library/LaunchAgents/com.example.big.plist", str(big),
                                             "larger than 4096 bytes, the most read")]
     _agent(mac, "com.example.agent", [str(mac / "workspaces" / "project" / "run")])

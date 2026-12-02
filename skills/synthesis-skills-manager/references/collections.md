@@ -37,7 +37,10 @@ installed without the guard.
 
 What the core carries for the guard, every byte the whole set's, links and all:
 
-- `hooks/hooks.json`, which Claude Code and Codex read by its place;
+- `hooks/hooks.json`, which Claude Code reads by its place, and from which setup declares the
+  guard's four in Codex's own `hooks.json`: the core's Codex manifest, built here, says
+  `"hooks": {}`, so Codex loads none from the core, and the build refuses a core whose Codex
+  manifest says anything else (A47);
 - the hooks the whole set's Muse manifest registers, in the core's Muse manifest, and the
   `.muse-plugin/hooks/` scripts they run;
 - the runtime those hooks run, as the runtime's own install takes it (`install.takes`
@@ -48,7 +51,8 @@ What the core carries for the guard, every byte the whole set's, links and all:
 
 So the core's runtime hashes as the whole set's (`install.package_hash`): the doctor holds
 a collections install's core to the installed runtime as it holds the whole set, and a
-first session start installs the runtime from the core's own folder where none is there.
+first session start installs the runtime from the core's own folder where none is there (in
+Claude Code and Muse; in Codex, which runs no hook of the core's, setup installs it).
 The other four hold no hook. Each description says the core carries the guard, and names
 the whole set. Setup's `--collections` builds these folders from its checkout and installs
 the ones a person picks (onboarding's `references/harness-install.md`).

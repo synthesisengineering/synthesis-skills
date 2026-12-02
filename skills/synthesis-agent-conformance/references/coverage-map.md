@@ -95,7 +95,7 @@ v5 changes: description rewritten to 300 characters and now names Muse; version 
 | `conformance.py` | 2,977 | SLIM | Source rules: `tests/test_source_lint.py`. Parity, Codex instruction budget, adapters, hook definitions and trust: `synthesis doctor`. Receipt, pointer and capability checks cut |
 | `session_context.py` | 1,262 | SLIM | v5 SessionStart in `synthesis/hook.py` and `synthesis/project.py` (not in this skill's ownership; edge cases listed below) |
 | `project_context.py` | 88 | KEEP | Ported into `synthesis/project.py` by the project-state helper |
-| `client_binaries.py` | 153 | KEEP | Moved into core as `doctor.find_client` and `doctor._version_ok` (the runtime only carries `synthesis/`); tests in `tests/test_doctor.py` |
+| `client_binaries.py` | 153 | KEEP | Moved into core as `doctor.find_client` and `doctor._version_probe` (the runtime only carries `synthesis/`); tests in `tests/test_doctor.py` |
 | `codex_app_server.py` | 103 | KEEP | Moved into core as `doctor.app_server_query` for the catalog check |
 | `codex_skill_catalog.py` | 254 | SLIM | `doctor.catalog_cost` and `check_codex_catalog`; CI uses `catalog_cost` in the source lint |
 | `codex_hook_audit.py` | 168 | SLIM | `doctor.check_codex_trust` (hash reproduced, pinned to Codex-stored vectors) |

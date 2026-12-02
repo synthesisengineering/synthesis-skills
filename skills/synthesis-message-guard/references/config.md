@@ -14,13 +14,15 @@ reading it needs none (the agent guardrails' config reference says how each rout
 limit is 5 seconds), crashes, prints output Claude Code cannot read, or cannot start because the
 stable hook is missing; Claude Code names the hook and says `failed` or `timed out`. An older
 Claude Code ignores the setting and lets the send through, and `synthesis doctor` warns. Codex
-(0.167) and Muse (1.4.20) have no such setting, but block on exit 2 with a reason, so the guard's
+honors the same setting from 0.173.0-alpha.3 (setup's declaration in its own hooks.json says
+`block`), so a timed-out guard holds the send there too; Codex before that version and Muse
+(1.4.20) have no such setting, but block on exit 2 with a reason, so the guard's
 own command turns a stable hook that cannot start or crashes into exit 2 with one line of reason,
 and a send is held there too (Muse's hook test, run on 2026-11-14). The guard keeps a deadline of
 its own, 4 seconds from when the hook starts judging the send (5.21.1): past it the send is held,
 and any process the guard started is stopped, so a slow guard answers closed in every harness
-inside its 5-second limit. What still lets a send through in Codex and Muse is a hook that uses up
-their 5 seconds before its deadline is set: Python itself slow to start by more than about a second.
+inside its 5-second limit. What still lets a send through in Muse, and in Codex before
+0.173.0-alpha.3, is a hook that uses up their 5 seconds before its deadline is set: Python itself slow to start by more than about a second.
 An unreadable config and an error inside a guard still block in all three, since the guard catches
 those itself.
 
@@ -176,10 +178,21 @@ when this session last read a calendar. With `fresh_calendar` in the config:
   time in its quoted `Date:` line). That header is the run of `From:`, `Sent:`, `Date:`, `To:`, `Cc:` and
   `Subject:` lines that carries a sender and a `Date:` or `Sent:` with its year, under a forward's or an original
   message's marker (`---------- Forwarded message ---------`, `-----Original Message-----`, `Begin forwarded
-  message:`), a rule (a line of underscores, `<hr>`) or quote marks (`>`), and a reply's dated `On <date>, <sender>
-  wrote:`, in plain text or HTML. A time in the quoted message's own words, in the message's new words, or in a
-  header-like block with no such mark is held like any other. A number that only looks like a time (`John 3:16`,
-  `line 12:30`) is held like one.
+  message:`), a rule (a line of underscores, `<hr>`, or the solid top border Outlook draws over a reply's header on a
+  `div` or `p`: `border-top:solid #E1E1E1 1.0pt`, `border-top: 1pt solid ...`) or quote marks (`>`), and a reply's
+  dated `On <date>, <sender> wrote:`, in plain text or HTML. Each of its `Date:` and `Sent:` lines, and the
+  attribution, must name a moment no later than now, since no earlier message was sent after it (5.25.1's review: a
+  message's own invite block under a rule, dated ahead, lost its proposed time): the latest day the line names, as a
+  date, with its month's name, or in numbers read both ways (`02/12/2026` is 2 December or 12 February, and the later
+  counts), at its first clock time read at the earliest (`9:05` with no am or pm is the morning), or at the day's start
+  where it has none, in this Mac's zone (a zone it names is not read). A header with a line dated ahead of now, later
+  today included, is the message's own, and its time is held; an invite block and a real quoted header after it, with
+  only space between, are one run, kept whole, so both times are held. So is a header whose date names no day the
+  guard reads (`02-Dec-2026`), unless its year is before this one, since the guard cannot tell that it is past; and so
+  is one written in a zone ahead of this Mac's, for a moment its clock has not reached. An attribution is judged on the
+  lines it fills, never joined to the line after it once it is whole. A time in the quoted message's own words, in the
+  message's new words, or in a header-like block with no such mark is held like any other. A number that only looks
+  like a time (`John 3:16`, `line 12:30`) is held like one.
 - **When it asks:** at the first call, before any approval code is asked, so the principal is not shown a text
   the check may still change; and again at the approved call, since the approval may have taken longer than the
   read stays fresh. That second question is the moment the incident missed. An approval already typed stands: the

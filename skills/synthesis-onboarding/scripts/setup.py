@@ -2,7 +2,7 @@
 and optionally a workspace's repositories or an organization's configuration.
 
     python3 setup.py                     # interactive: everything, asking what it cannot detect
-    python3 setup.py plugin [--clients claude,codex,muse] [--ref stable|main|vX.Y.Z] [--[no-]codex-user-hooks]
+    python3 setup.py plugin [--clients claude,codex,muse] [--ref stable|main|vX.Y.Z]
     python3 setup.py plugin --collections writing[,engineering]   # those collections, the core and its guard; again adds
     python3 setup.py workspace [--kb URL|PATH] [--workspace NAME]   # new Mac: clone repos.yaml
     python3 setup.py org --org-repo URL [--personal-source PATH]
@@ -37,7 +37,7 @@ sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; 
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 try:
-    from synthesis import doctor, dsh, install, paths, sandbox  # noqa: E402  (the plugin's own core: listings, CLI finder, TOML reader)
+    from synthesis import codex, doctor, dsh, install, paths, sandbox  # noqa: E402  (the plugin's own core: listings, CLI finder, TOML reader)
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
     print(f"{__file__} needs the synthesis runtime, which cannot be imported ({exc}), so nothing ran. Run it from the "
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
@@ -552,7 +552,7 @@ def _write_all(writes: list, then=None) -> None:
     except (OSError, SetupError) as exc:
         for path, copy in reversed(done):
             _restore(path, copy)
-        raise SetupError(f"codex user hooks: {exc}; each file setup had written was put back") from None
+        raise SetupError(f"codex hooks: {exc}; each file setup had written was put back") from None
 
 
 def _toml_problem(text: str) -> str:
@@ -569,6 +569,16 @@ def _toml_problem(text: str) -> str:
     return ""
 
 
+DONE = {"raised": "raise", "set": "set", "kept": "keep", "enabled": "enable", "let": "let", "made": "make"}
+
+
+def _tense(note: str, dry_run: bool) -> str:
+    """A note of codex_overlay's in the run's tense: what was done, or for a dry run what would be done, its first verb in
+    the base form; a note that is no action as it is (review round 1 of H1-F6, F6: "would enabled", "would made")."""
+    verb, _, rest = note.partition(" ")
+    return f"would {DONE[verb]} {rest}" if dry_run and verb in DONE else note
+
+
 def configure_codex(dry_run: bool = False, seal: bool = False) -> list:
     path = paths.codex_home() / "config.toml"
     text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -579,192 +589,296 @@ def configure_codex(dry_run: bool = False, seal: bool = False) -> list:
     for folder in [f for f, access in sandbox.codex_rules() if access == "write"] if not dry_run else ():
         folder.mkdir(parents=True, exist_ok=True)  # Codex's sandbox may write inside it, never create it
     if new == (text if text.endswith("\n") else text + "\n") or dry_run:
-        return [f"codex config: {'would ' if dry_run else ''}{n}" for n in notes] or ["codex config: already set"]
+        return [f"codex config: {_tense(n, dry_run)}" for n in notes] or ["codex config: already set"]
     backup = _replace(path, new, "codex-config.toml")
     return [f"codex config: {n}" for n in notes + ([f"backed up the previous file to {backup}"] if backup else [])]
 
 
-# ---- the plugin's hooks declared in Codex's own hooks file (--codex-user-hooks) ---------------------------
-# Codex ties its approval of a plugin's hooks to the plugin's files, so after every update it runs none of them until
-# the person approves again in /hooks. A hook declared in its own hooks.json, beside config.toml, is trusted by its
-# declaration alone, and these all run one stable path: one approval lasts through every release. What that gives up
-# is Codex's second look at a hook whose code changed, so it is the person's choice, off unless asked for.
-
-USER_HOOKS = f"# {doctor.SETUP_MARK}"  # marks each config.toml line the option adds
-SWITCH = f"enabled = false  {USER_HOOKS}"
-
-
-def _hashes(event: str, groups: list) -> list:
-    """Codex's trust hash of each hook in these groups: a change that keeps every one keeps Codex's approval."""
-    return [doctor.codex_hook_hash(event, group.get("matcher"), hook) for group in groups for hook in group.get("hooks") or []]
+# ---- the guard's hooks in Codex's own hooks file, the only copy Codex runs (A47) -------------------------------------
+# Codex ties its approval of a plugin's hooks to the plugin's files, so after every release it ran none of the plugin's
+# hooks until the person approved them again. The plugin's Codex manifest declares no hooks (`"hooks": {}`), so Codex
+# loads none of the plugin's, and setup declares the four in Codex's own hooks.json, beside config.toml, for every
+# Codex install: Codex trusts a hook declared there by its declaration alone, and all four run one stable path, so one
+# approval lasts through every release that leaves the declaration, and how Codex hashes it, as they are. What that
+# gives up is Codex's second look at a hook whose code changed, which protects someone installing another's plugin.
 
 
-def _state_tables(lines: list) -> dict:
-    """{key: the index of its `[hooks.state."<key>"]` header} among config.toml's lines."""
-    found = {}
-    for i, line in enumerate(lines):
-        body = line.strip()[1:] if line.lstrip().startswith("[") and not line.lstrip().startswith("[[") else ""
-        end = doctor._find(body, "]")
-        parts = doctor._key_parts(body[:end]) if end > 0 else []
-        if len(parts) == 3 and parts[:2] == ["hooks", "state"]:
-            found[parts[2]] = i
-    return found
-
-
-def _switches(lines: list, keys: list, held: dict, crlf: bool = False) -> list:
-    """config.toml's lines with each key's plugin hook switched off by a marked line in its own table, and no other
-    switch of setup's. Only setup's lines go: its switches, found by their table, key, value and mark however spaced,
-    and its marked header once no key is left under it (review round 1: the person's comments went too). A key held in
-    a form setup does not edit stops it, since a second table would break the file."""
-    end = "\r" if crlf else ""
-
-    def table_end(at):
-        return next((i for i in range(at + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
-
-    def key_of(line):
-        text = line.rstrip("\r").strip()
-        eq = doctor._find(text, "=")
-        return doctor._key_parts(text[:eq]) if eq > 0 and not text.startswith(("#", "[")) else []
-    for i, key in reversed(doctor.codex_switch_lines(lines)):
-        if key not in keys:
-            del lines[i]
-    for key, at in sorted(_state_tables(lines).items(), key=lambda item: -item[1]):
-        if key not in keys and doctor.SETUP_MARK in lines[at] and not any(key_of(line) for line in lines[at + 1:table_end(at)]):
-            del lines[at]
-    tables, added = _state_tables(lines), []
-    for key in keys:
-        if key not in tables and key in held:
-            raise SetupError(f"codex user hooks: config.toml holds {key} in a form setup does not edit, so nothing was changed")
-        added += [] if key in tables else [f"[hooks.state.{json.dumps(key)}]  {USER_HOOKS}{end}", SWITCH + end]
-    for at in sorted((tables[k] for k in keys if k in tables), reverse=True):
-        on = next((i for i in range(at + 1, table_end(at)) if key_of(lines[i]) == ["enabled"]), None)
-        if on is None:
-            lines.insert(at + 1, SWITCH + end)
-        elif doctor._value(lines[on].rstrip("\r").split("=", 1)[1].strip()) is not False:
-            lines[on] = SWITCH + end  # the person had turned it back on; taking the switch out leaves it on again
-    at = len(lines) - 1 if lines[-1:] == [""] else len(lines)
-    lines[at:at] = added
-    return lines + ([""] if added and lines[-1:] != [""] else [])
+def _hashes(event: str, groups: list, version: str = "") -> list:
+    """Codex's trust hash of each hook in these groups, as the Codex of `version` computes it, or, where that is not
+    known, as Codex computes it on each side of the release that began to hash onFailure (A54): a change that keeps
+    every one keeps Codex's approval."""
+    return [doctor.codex_hook_hash(event, group.get("matcher"), hook, hashed_as) for hashed_as in (
+        [version] if version else [doctor.BEFORE_ON_FAILURE, doctor.ON_FAILURE_FROM]) for group in groups
+        for hook in group.get("hooks") or []]
 
 
 def _codex_state(text: str, config_file: Path) -> dict:
     """The hook state config.toml holds, for setup to edit. SetupError for a file Codex would refuse, and for state held
-    as an inline table (`hooks = {...}`, `state = {...}`), where a table setup added would define it twice."""
+    as an inline table (`hooks = {...}`, `state = {...}`), which setup does not edit."""
     problem = _toml_problem(text)
     if problem:
-        raise SetupError(f"codex user hooks: {config_file} does not parse ({problem}), so nothing was changed")
+        raise SetupError(f"codex hooks: {config_file} does not parse ({problem})")
     hooks = doctor.read_toml(text, strict=True).get("hooks", {})
     state = hooks.get("state", {}) if isinstance(hooks, dict) else None
     if not isinstance(state, dict):
-        raise SetupError(f"codex user hooks: {config_file} holds Codex's hook state as an inline table (`hooks = {{...}}` or "
-                         "`state = {...}`), a form setup does not edit, so nothing was changed")
+        raise SetupError(f"codex hooks: {config_file} holds Codex's hook state as an inline table (`hooks = {{...}}` or "
+                         "`state = {...}`), a form setup does not edit")
     return state
 
 
-def codex_user_hooks_on() -> bool:
-    """Whether setup's Codex option is on in this Codex home: a switch of setup's in config.toml, or setup's record of
-    what it declared in hooks.json. The mark's words anywhere else turn nothing on (review round 1 of 5.21.0)."""
-    codex = paths.codex_home()
-    return bool(doctor.codex_switch_lines(doctor._text(codex / "config.toml").split("\n"))) or \
-        doctor.codex_hooks_key(codex) in paths.read_json(paths.codex_hooks_record())
+def _without_plugin_state(text: str) -> tuple:
+    """(config.toml's text without what it keeps for the plugin's own copies of the hooks, the keys taken out): each
+    `[hooks.state."<whole set's or core's id>:hooks/hooks.json:<event>:<group>:<hook>"]` table with its keys and the blank
+    lines in it (an older setup's marked switches among them), and each line that sets such a key's state otherwise (a
+    dotted key, or a key under [hooks] or [hooks.state]). A comment stays where it was, and a multi-line value is read
+    past, never taken for a header. Lines end at line feeds alone, so each keeps its own ending."""
+    lines, gone, keys = text.split("\n"), set(), set()
+    table, owned, value, owning = [], False, None, False
+
+    def ours(path) -> bool:
+        return path is not None and len(path) >= 3 and path[:2] == ["hooks", "state"] and path[2].startswith(doctor.PLUGIN_COPIES)
+    for i, line in enumerate(lines):
+        if value is not None:  # the rest of a multi-line value goes with the line that opened it
+            value += "\n" + line
+            gone |= {i} if owning else set()
+            value = None if codex._closed(value) else value
+            continue
+        stripped = line.rstrip("\r").strip()
+        if stripped.startswith("#") or not stripped and (i == len(lines) - 1 or not owned):
+            continue  # a comment, a blank line outside the copies' tables, and the end of the file stay
+        if not stripped:
+            gone.add(i)
+            continue
+        if stripped.startswith("["):
+            body = stripped[2:] if stripped.startswith("[[") else stripped[1:]
+            end = codex._find(body, "]")
+            table = None if stripped.startswith("[[") else codex._key_parts(body[:end]) if end >= 0 else []
+            owned = ours(table)
+            if owned:
+                gone.add(i)
+                keys.add(table[2])
+            continue
+        eq = codex._find(stripped, "=")
+        path = table + codex._key_parts(stripped[:eq]) if eq > 0 and table is not None else None
+        owning = owned or ours(path)
+        if owning:
+            gone.add(i)
+            keys.add(table[2] if owned else path[2])
+        raw = stripped[eq + 1:].strip() if eq > 0 else ""
+        value = raw if eq > 0 and not codex._closed(raw) else None
+    kept = [line for i, line in enumerate(lines) if i not in gone]
+    if gone and kept[-2:] == ["", ""] and lines[-2:] != ["", ""]:
+        kept.pop()  # the blank line that stood before a table that ended the file
+    return "\n".join(kept), sorted(keys)
 
 
-def codex_user_hooks(want, plugin_root=None, dry_run: bool = False, plugin_id: str = f"{PLUGIN}@{MARKETPLACE}") -> list:
-    """Declare the plugin's hooks in Codex's own hooks.json and switch the plugin's own off by their state keys (want
-    True), take out what that added (False), or keep a declaration made earlier in step with the plugin at
-    `plugin_root` (None: nothing where the option is off). `plugin_id` is the plugin that carries the guard, which
-    Codex keys the state by: the whole set, or a collections install's core (C8). Setup knows its own by its record of
-    the groups it wrote (paths.codex_hooks_record) and by its marked config.toml lines. A declaration of the person's stays as written,
-    and the plugin's copy of that event goes off only where it covers the plugin's. A file that cannot be parsed, hook
-    state held inline, an edit that would not parse and a file changed meanwhile each stop it before anything is
-    written, and a write that fails midway puts back what was written. On, hooks.json is written first; off,
-    config.toml first: a stop between them never leaves an event with neither copy (review round 1 of 5.21.0)."""
-    codex = paths.codex_home()
-    file, config_file, key = codex / "hooks.json", codex / "config.toml", doctor.codex_hooks_key(codex)
-    if want is not True and not codex_user_hooks_on():
-        return [] if want is None else ["codex user hooks: none declared by setup"]
+def _text_of(path: Path):
+    """A file's text as written, or None where there is none to read."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def _pruned(value):
+    """A parsed config with every table that holds nothing taken out, at any depth."""
+    if not isinstance(value, dict):
+        return value
+    return {key: inner for key, inner in ((key, _pruned(inner)) for key, inner in value.items()) if inner != {}}
+
+
+def _plugin_state_out(text: str, config_file: Path) -> tuple:
+    """(config.toml's text with synthesis's state for the plugin's copies taken out, the keys taken), read back before
+    anything is written: refused, changing nothing, where the edit would leave a file Codex refuses or change anything
+    else (review round 1 of 5.21.0: what setup composes is checked before it reaches Codex)."""
+    new, keys = _without_plugin_state(text)
+    if new == text:
+        return text, []
+    problem = _toml_problem(new)
+    expected = json.loads(json.dumps(doctor.read_toml(text, strict=True)))
+    state = (expected.get("hooks") or {}).get("state") or {}
+    for key in keys:
+        state.pop(key, None)
+    if problem or _pruned(doctor.read_toml(new, strict=True)) != _pruned(expected):
+        raise SetupError(f"codex hooks: setup could not take synthesis's entries for the plugin's copies out of {config_file} "
+                         f"without changing anything else ({problem or 'another value would change'})")
+    return new, keys
+
+
+def runtime_runs() -> bool:
+    """Whether the stable hook every declaration runs is in place, a file this user can run: an installed runtime's."""
+    hook = Path(doctor.STABLE_HOOK.replace("$HOME", str(Path.home())))
+    return hook.is_file() and os.access(hook, os.X_OK)
+
+
+def _copies_out(home: Path, dry_run: bool = False) -> list:
+    """Take out of config.toml what synthesis keeps there for the plugin's own copies of the hooks, and move the
+    fingerprint Codex pinned for them to the backups: what nothing reads once Codex loads none of the plugin's hooks
+    (A47). It comes after the declaration, which stands whatever happens here (review round 1 of A47, S3): a config.toml
+    setup cannot read, or cannot edit without changing anything else, is left as it is, a write that fails puts back what
+    it wrote, and a note says which; its reason stays in setup's record for the doctor to name until a cleanup goes
+    through (review round 2 of A47)."""
+    config_file, would, why, notes = home / "config.toml", "would " if dry_run else "", "", []
+    try:
+        text = config_file.read_bytes().decode("utf-8") if config_file.exists() else None
+        _codex_state(text or "", config_file)
+        config, taken = _plugin_state_out(text or "", config_file)
+    except (OSError, ValueError) as exc:  # a file setup cannot read as text
+        why = f"setup cannot read {config_file} ({exc})"
+    except SetupError as exc:
+        why = str(exc)[len("codex hooks: "):]
+    if not why:
+        pinned = [(path, pin) for path, pin in ((path, _text_of(path)) for path in dict.fromkeys(
+            codex.codex_trust_baseline(place, plugin) for place in (home, Path(os.path.realpath(home)))
+            for plugin in doctor.PLUGIN_IDS)) if pin is not None]
+        notes = [f"codex hooks: {would}take {len(taken)} of synthesis's entries for the plugin's own copies of its "
+                 f"hooks out of {config_file}: Codex loads none of the plugin's hooks, so nothing reads them"] if taken else []
+        notes += [f"codex hooks: {would}move the fingerprint Codex pinned for the plugin's copies ({path}) to the "
+                  "backups" for path, _ in pinned]
+        try:
+            _write_all([] if dry_run else ([(config_file, config, "codex-config.toml", text)] if taken else []) + [
+                (path, None, f"codex-hook-trust-{path.name[:12]}", content) for path, content in pinned])
+        except SetupError as exc:
+            why = str(exc)[len("codex hooks: "):]
+    records, key = paths.read_json(paths.codex_hooks_record()), doctor.codex_hooks_key(home)
+    if not dry_run and key in records and records[key].get("cleanup", "") != why:
+        records[key] = {k: v for k, v in {**records[key], "cleanup": why}.items() if k != "cleanup" or why}
+        try:
+            paths.write_json(paths.codex_hooks_record(), records)
+        except OSError:
+            pass  # the note below says it all the same; the doctor then names the next run as what clears them
+    return [f"codex hooks: {why}, so setup left {config_file} as it is, with what synthesis kept there for the "
+            f"plugin's old copies, which nothing reads; the declaration in {home / 'hooks.json'} stands"] if why else notes
+
+
+def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: bool = True) -> list:
+    """Declare the guard's four hooks in Codex's own hooks.json as the plugin at `plugin_root` declares them, or keep a
+    declaration made earlier in step with it; then take out of config.toml what synthesis keeps there for the plugin's
+    own copies, which Codex no longer loads (A47), and move aside the fingerprint Codex pinned for them (_copies_out).
+    Setup knows its own groups by its record (paths.codex_hooks_record). A declaration of the person's that runs as the
+    plugin's is kept as written and not doubled; one of theirs that does not is kept as written with setup's beside it,
+    named. Nothing else of the person's, and no approval Codex holds for a user-level hook, is changed. A hooks.json Codex
+    would not read, a plugin whose Codex manifest still loads its copies (review round 1 of A47, S2: a marketplace pinned
+    to an earlier release keeps one; declaring beside them would run each twice) and the runtime missing (its stable hook
+    is what each declaration runs) each stop it before anything is written, and a write of the declaration that fails
+    puts it back. What the cleanup cannot do leaves the declaration standing, and a note says so (S3); `cleanup` False
+    leaves it to a later run. `version` is the Codex's own, by which it hashes a declaration (A54); '' where it is not
+    known."""
+    home = paths.codex_home()
+    file, key = home / "hooks.json", doctor.codex_hooks_key(home)
     raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
-    text = config_file.read_bytes().decode("utf-8") if config_file.exists() else None
     try:
         data = json.loads(raw) if raw is not None else {"hooks": {}}
         problem = doctor.codex_hooks_problem(data)
     except ValueError as exc:
         data, problem = None, str(exc)
     if problem:
-        raise SetupError(f"codex user hooks: Codex would not read {file} ({problem}), so nothing was changed")
-    held, records = _codex_state(text or "", config_file), paths.read_json(paths.codex_hooks_record())
-    want, events, before, record = want is not False, data.setdefault("hooks", {}), json.dumps(data), records.get(key) or {}
-    wanted = doctor.codex_user_declaration(paths.read_json(Path(plugin_root) / "hooks" / "hooks.json")) if want else {}
-    if want and not wanted:
-        raise SetupError(f"codex user hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
+        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    wanted = doctor.codex_user_declaration(paths.read_json(Path(plugin_root) / "hooks" / "hooks.json"))
+    if not wanted:
+        raise SetupError(f"codex hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
+    manifest = paths.read_json(Path(plugin_root) / ".codex-plugin" / "plugin.json")
+    if manifest.get("hooks") != {} and not dry_run:  # a dry run installs nothing, so the plugin it would declare from is not this one
+        name = manifest.get("name") or PLUGIN
+        ref, market = (configured_ref("codex"), MARKETPLACE) if name == PLUGIN else (None, doctor.COLLECTIONS)
+        raise SetupError(f"codex hooks: the plugin Codex holds ({name} {manifest.get('version') or 'of no version'}, "
+                         f"in {plugin_root}) still has Codex load its own copies of the guard's hooks (its "
+                         ".codex-plugin/plugin.json does not declare `\"hooks\": {}`), and declaring them in hooks.json "
+                         "too would run each twice, so nothing was changed and config.toml keeps what synthesis kept "
+                         "there for those copies. " + (
+                             f"Codex's synthesis marketplace is pinned to {ref}: run this again with --ref stable to "
+                             "move it to a release whose plugin declares none" if ref not in (None, "stable", "main")
+                             else "That plugin predates this release: once its marketplace serves this release, "
+                             f"`codex plugin marketplace upgrade {market}` and `codex plugin add {name}@{market}` bring "
+                             "it current; then run this again"))
     hook = Path(doctor.STABLE_HOOK.replace("$HOME", str(Path.home())))  # the path the declaration runs, as sh finds it
-    if want and not dry_run and not (hook.is_file() and os.access(hook, os.X_OK)):  # R2-2 of 5.21.0: it would hold every call
-        raise SetupError(f"codex user hooks: the synthesis runtime is not installed yet ({hook} is missing), and a declaration "
+    if not dry_run and not runtime_runs():  # R2-2 of 5.21.0: it would hold every call
+        raise SetupError(f"codex hooks: the synthesis runtime is not installed yet ({hook} is missing), and a declaration "
                          "that runs it would hold every guarded call in Codex; install it first: nothing was changed")
-    recorded, done, kept, short, covered, wrote, same, changed = record.get("groups") or {}, [], [], [], [], {}, [], []
-    twice, beside = [], []  # the person's beside setup's own, and beside the plugin's once setup's switches are out
-    for event in dict.fromkeys([*wanted, *recorded, *events]):
+    records = paths.read_json(paths.codex_hooks_record())
+    record = records.get(key) or {}
+    recorded, events, before = record.get("groups") or {}, data.setdefault("hooks", {}), json.dumps(data)
+    done, dropped, kept, short, twice, same, changed, wrote = [], [], [], [], [], [], [], {}
+    for event in dict.fromkeys([*wanted, *recorded]):
         current = events.get(event, [])
         mine = [i for i, group in enumerate(current) if group in recorded.get(event, [])]
         own = [g for i, g in enumerate(current) if i not in mine and any(doctor.calls_stable_hook(event, h.get("command"))
                                                                            for h in g.get("hooks", []))]
-        if event in wanted and own and not mine:  # the person's own declaration: kept as written
-            kept.append(event)
-            (covered if doctor.codex_covers(own, wanted[event]) else short).append(event)
+        if event in wanted and own and not mine and doctor.codex_covers(own, wanted[event]):
+            kept.append(event)  # the person's own runs as the plugin's: kept as written, not declared twice
             continue
-        (twice if want else beside).extend([event] if own and (not want or mine and event in wanted) else [])
+        (twice if mine else short).extend([event] if event in wanted and own else [])
         if [current[i] for i in mine] != wanted.get(event, []):
             rest = [group for i, group in enumerate(current) if i not in mine]
             at = mine[0] if mine else len(rest)  # where setup's own stood, so the keys of the person's after it hold
             events[event] = rest[:at] + wanted.get(event, []) + rest[at:]
-            (same if mine and _hashes(event, [current[i] for i in mine]) == _hashes(event, wanted.get(event, []))
-             else changed if mine and wanted.get(event) else done).append(event)
+            (dropped if not wanted.get(event) else done if not mine else same if _hashes(
+                event, [current[i] for i in mine], version) == _hashes(event, wanted[event], version) else changed).append(event)
             if not events[event]:
                 del events[event]
         if event in wanted:
             wrote[event] = wanted[event]
-            covered.append(event)
-    keys = [f"{plugin_id}:hooks/hooks.json:{doctor._snake(e)}:{gi}:{hi}"
-            for e in covered for gi, group in enumerate(wanted[e]) for hi, _ in enumerate(group["hooks"])]
-    lines = _switches((text or "").split("\n"), keys, held, "\r\n" in (text or ""))
-    problem = _toml_problem("\n".join(lines))
-    if problem:
-        raise SetupError(f"codex user hooks: setup's edit would leave {config_file} unreadable ({problem}), so nothing was changed")
-    gone = not want and data == {"hooks": {}} and record.get("created") and not file.is_symlink()
-    after = {**records, key: {"groups": wrote, "created": record.get("created", raw is None)}} if wrote else \
-        {k: v for k, v in records.items() if k != key}
-    would, owned = "would " if dry_run else "", [e for e in kept if e in covered]
+    after = {**records, key: {"groups": wrote, "created": record.get("created", raw is None)}} if wrote else {
+        k: v for k, v in records.items() if k != key}
+    would = "would " if dry_run else ""
     held = ("where the guard runs twice, a call both copies judge is held even once approved, since one spends the approval "
             "and the other asks again")  # R2-8 of 5.21.0: in Codex a hold from either stops the call
-    notes = [f"codex user hooks: {would}" + (f"declare {', '.join(done)} in {file}; approve them once in Codex's /hooks, and "
-             "a release asks again only when it changes one" if want else f"take {', '.join(done)} out of {file}")] if done else []
-    notes += [f"codex user hooks: {', '.join(owned)} already declared in {file} by you, kept as written"] if owned else []
-    notes += [f"codex user hooks: your own {', '.join(short)} in {file} does not run as the plugin's (the same group and "
-              f"command), so the plugin's own stays on beside it; {held}: edit yours to match it or remove it, then run this "
-              "again"] if short else []
-    notes += [f"codex user hooks: {', '.join(twice)} declared in {file} by setup and by you, so each runs twice once both are "
-              f"approved; {held}: remove one of the two, then run this again"] if twice else []
-    notes += [f"codex user hooks: your own {', '.join(beside)} in {file} {would}now run beside the plugin's own copies once "
-              f"approved; {held}: remove yours to leave the plugin's alone"] if beside else []
-    notes += [f"codex user hooks: {would}bring {', '.join(changed)} in {file} in step with the plugin; Codex hashes the "
-              "change, so approve them once again in its /hooks"] if changed else []  # 5.21.0: the guard's failure tail
-    notes += [f"codex user hooks: {would}bring {', '.join(same)} in {file} in step with the plugin; Codex hashes them as "
-              "before, so an approval it holds for them stays"] if same else []  # a field Codex does not hash changed
-    if "\n".join(lines) != (text or ""):
-        notes.append(f"codex user hooks: {would}" + (f"switch the plugin's own hooks off in {config_file} where the user level "
-                     f"covers them ({len(keys)} lines marked as setup's), so none runs twice" if want else
-                     f"take setup's switches out of {config_file}; the plugin's own hooks run once approved"))
-    notes = notes or [f"codex user hooks: already declared in {file}, the plugin's own switched off" if want
-                      else "codex user hooks: none declared by setup"]
+    notes = [f"codex hooks: {would}declare {', '.join(done)} in {file}; approve them once in Codex's Settings > Hooks (/hooks "
+             "in its terminal), and Codex asks again only when a release changes one or an upgrade changes how it hashes "
+             "one"] if done else []
+    notes += [f"codex hooks: {would}take {', '.join(dropped)} out of {file}: the plugin no longer declares it"] if dropped else []
+    notes += [f"codex hooks: {', '.join(kept)} already declared in {file} by you, kept as written"] if kept else []
+    notes += [f"codex hooks: your own {', '.join(short)} in {file} does not run as the plugin's (the same group and "
+              f"command), so setup {would}declare its own beside it; {held}: edit yours to match it or remove it, then run "
+              "this again"] if short else []
+    notes += [f"codex hooks: {', '.join(twice)} declared in {file} by setup and by you, so each runs twice once both are "
+              f"approved; {held}: remove yours, then run this again"] if twice else []
+    notes += [f"codex hooks: {would}bring {', '.join(changed)} in {file} in step with the plugin; Codex hashes the change, so "
+              "approve them once again in its Settings > Hooks"] if changed else []
+    notes += [f"codex hooks: {would}bring {', '.join(same)} in {file} in step with the plugin; Codex hashes them as before, so "
+              "an approval it holds for them stays"] if same else []
     out = json.dumps(data, indent=2, ensure_ascii=False) + "\n"  # a CRLF file stays CRLF (R2-9 of 5.21.0)
-    writes = [w for w, changed in (((file, None if gone else out.replace("\n", "\r\n") if "\r\n" in (raw or "") else out,
-                                     "codex-hooks.json", raw), json.dumps(data) != before or bool(gone and raw is not None)),
-                                   ((config_file, "\n".join(lines), "codex-config.toml.user-hooks", text),
-                                    "\n".join(lines) != (text or ""))) if changed]
-    if not dry_run:  # off: the switches out first, so the plugin's copies run again before the declarations go
-        _write_all(writes if want else writes[::-1], (lambda: paths.write_json(paths.codex_hooks_record(), after))
-                   if after != records else None)
-    return notes
+    writes = [(file, out.replace("\n", "\r\n") if "\r\n" in (raw or "") else out, "codex-hooks.json", raw)] if json.dumps(
+        data) != before else []
+    if not dry_run:  # the declaration on its own, then the cleanup, which never takes it back (S3)
+        _write_all(writes, (lambda: paths.write_json(paths.codex_hooks_record(), after)) if after != records else None)
+    return (notes + (_copies_out(home, dry_run) if cleanup else [])) or [f"codex hooks: already declared in {file}"]
+
+
+def remove_codex_hooks(dry_run: bool = False) -> list:
+    """Take out of Codex's own hooks.json the groups setup declared there (its record), and the file where setup made it
+    and nothing else is left in it: what uninstall does before it removes the runtime those hooks run. The person's own
+    hooks, and every approval Codex recorded, stay."""
+    home = paths.codex_home()
+    file, key = home / "hooks.json", doctor.codex_hooks_key(home)
+    records = paths.read_json(paths.codex_hooks_record())
+    record = records.get(key)
+    if not record:
+        return ["codex hooks: none declared by setup"]
+    raw = file.read_bytes().decode("utf-8") if file.exists() else None
+    try:
+        data = json.loads(raw) if raw is not None else {"hooks": {}}
+        problem = doctor.codex_hooks_problem(data)
+    except ValueError as exc:
+        data, problem = None, str(exc)
+    if problem:
+        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    events, done = data.setdefault("hooks", {}), []
+    for event, groups in (record.get("groups") or {}).items():
+        rest = [group for group in events.get(event, []) if group not in groups]
+        if len(rest) != len(events.get(event, [])):
+            done.append(event)
+            events[event] = rest
+            if not rest:
+                del events[event]
+    gone = data == {"hooks": {}} and record.get("created") and raw is not None and not file.is_symlink()
+    out = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    writes = [(file, None if gone else out.replace("\n", "\r\n") if "\r\n" in raw else out, "codex-hooks.json", raw)] if done else []
+    if not dry_run:
+        _write_all(writes, lambda: paths.write_json(paths.codex_hooks_record(), {k: v for k, v in records.items() if k != key}))
+    would = "would " if dry_run else ""
+    return [f"codex hooks: {would}take {', '.join(done)} out of {file}" + (", the file setup made with them" if gone else "")
+            if done else f"codex hooks: {file} holds none of setup's declarations now; {would}forget its record of them"]
 
 
 def configure_claude(dry_run: bool = False) -> list:
@@ -1287,12 +1401,12 @@ def _step(lines: list, step) -> bool:
     return True
 
 
-def setup_plugins(clients: list, ref: str, dry_run: bool, user_hooks=None, collections=None) -> tuple:
-    """Each harness's plugin, then its settings. In Codex, the user-level option's step runs apart from the install: off,
-    whatever the install said, since turning it off needs no network; on or in step, after the install, against the
-    folder Codex now holds. A refusal of that step hides neither the install's line nor Codex's settings (review round
-    1 of 5.21.0). `collections` ((spec, chosen, built) from main): those collections and the core in place of the whole
-    set, from the folder setup builds them into first (C8)."""
+def setup_plugins(clients: list, ref: str, dry_run: bool, collections=None) -> tuple:
+    """Each harness's plugin, then its settings. In Codex, after the install, the guard's hooks are declared in Codex's own
+    hooks.json against the folder Codex now holds (A47), by the hash of the version that Codex says it is (A54; a dry run
+    asks it nothing). A refusal of that step hides neither the install's line nor Codex's settings (review round 1 of
+    5.21.0). `collections` ((spec, chosen, built) from main): those collections and the core in place of the whole set,
+    from the folder setup builds them into first (C8)."""
     lines, failed = [], False
     if collections:
         spec, chosen, built = collections
@@ -1315,27 +1429,35 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, user_hooks=None, colle
             print(f"{client}: installing {'the synthesis collections' if collections else PLUGIN} with {binary} ...", flush=True)
         installed = _step(lines, (lambda: install_collections(client, binary, spec, chosen, built[2], dry_run)) if collections
                           else (lambda: [install_plugin(client, binary, ref, dry_run=dry_run)]))
-        option = client == "codex" and (user_hooks is False or installed and (user_hooks or codex_user_hooks_on()))
-
-        def declare():  # against the plugin that carries the guard in Codex now: the whole set, or the collections' core
-            plugin_id, root = (f"{PLUGIN}@{MARKETPLACE}", None) if user_hooks is False else guard_plugin(binary, bool(collections))
-            return codex_user_hooks(user_hooks, None if user_hooks is False else root or REPO, dry_run, plugin_id)
-        chosen_option = not option or _step(lines, declare)
+        declared = not (installed and client == "codex") or _step(lines, lambda: codex_hooks(  # as the guard's plugin declares
+            guard_folder(binary, bool(collections)) or REPO, dry_run, "" if dry_run else doctor.codex_version(binary)))
         settings = not installed or _step(lines, lambda: configure_codex(dry_run) if client == "codex" else
                                           configure_claude(dry_run) if client == "claude" else [])
         replaced = not (installed and client == "codex") or _step(
             lines, lambda: starter_replaced(binary, held_skills(chosen if collections else None), dry_run))
-        failed = failed or not (installed and chosen_option and settings and replaced)
+        failed = failed or not (installed and declared and settings and replaced)
     return lines, failed
 
 
-def guard_plugin(binary: str, collections: bool) -> tuple:
-    """(the id Codex keys the guard's hooks by, the folder it holds them in): the whole set's, or, where the collections
-    are installed in its place, their core's."""
+def declare_meanwhile(clients: list, collections: bool) -> list:
+    """While the runtime's move waits for the principal's code over a runtime that runs: the guard declared in Codex's own
+    hooks.json from the plugin Codex holds, which runs that runtime meanwhile, and nothing else (review round 2 of A47,
+    as ruled): no plugin installed in any harness, which would leave it newer than the runtime and have Muse ask for its
+    approval again before the code, and no other setting; the run after the code does those. A plugin that still loads
+    its own hooks is refused as ever (S2), its copies the guard."""
+    binary = doctor.find_client("codex") if "codex" in clients else None
+    try:
+        folder = guard_folder(binary, collections) if binary else None
+        return codex_hooks(folder, version=doctor.codex_version(binary), cleanup=False) if folder else []
+    except (SetupError, OSError) as exc:  # said, and the wait after it all the same
+        return [f"codex hooks: {exc}" if isinstance(exc, OSError) else str(exc)]
+
+
+def guard_folder(binary: str, collections: bool):
+    """The folder Codex holds the guard's hooks in: the whole set's, or, where the collections are installed in its
+    place, their core's; None where it holds neither."""
     whole, held = holdings("codex", binary) if collections else (plugin_entry("codex", binary), {})
-    if whole or doctor.CORE not in held:
-        return f"{PLUGIN}@{MARKETPLACE}", (whole or {}).get("path")
-    return f"{doctor.CORE}@{doctor.COLLECTIONS}", held[doctor.CORE].get("path")
+    return (whole or {}).get("path") if whole or doctor.CORE not in held else held[doctor.CORE].get("path")
 
 
 # ---- DeepSeek Harness (C9): synthesis's adapter, installed only when asked ---------------------------------------
@@ -1515,9 +1637,6 @@ def main(argv=None) -> int:
                         help="link ~/.local/bin/day-end and schedule the weekday 16:55 nudge")
     parser.add_argument("--sessions-export", action="store_true",
                         help="copy every harness's session transcripts into the archive and the sessions repos every hour")
-    parser.add_argument("--codex-user-hooks", action=argparse.BooleanOptionalAction, default=None,
-                        help="declare the plugin's hooks in Codex's own hooks.json, so one approval in /hooks lasts "
-                             "through releases; --no-codex-user-hooks takes that out")
     parser.add_argument("--collections", default="", metavar="NAMES",
                         help="plugin: install these collections (core, project-management, engineering, writing, "
                              "chief-of-staff; comma-separated) and the core, which carries the guard, in place of the whole "
@@ -1570,12 +1689,17 @@ def main(argv=None) -> int:
                 except SetupError as exc:
                     say([str(exc)])
                     return 1
-            if not args.dry_run:  # the runtime first: Codex's user-level hooks run it once declared (R2-2 of 5.21.0)
+            if not args.dry_run:  # the runtime first: the hooks setup declares in Codex run it (R2-2 of 5.21.0, A47)
                 git_hooks = args.git_hooks or (interactive and args.command == "all" and confirm(
                     "Run the synthesis commit check (secrets, disclosures, other sessions' claims) in every repository?",
                     "--git-hooks", default=True))
-                say(install_runtime(git_hooks, session))
-            plugin_lines, failed = setup_plugins(clients, args.ref, args.dry_run, args.codex_user_hooks, collections)
+                try:
+                    say(install_runtime(git_hooks, session))
+                except install.Unapproved:  # the move waits for the code: Codex's guard alone is declared, on the runtime
+                    if runtime_runs():        # that runs meanwhile (review round 2 of A47), then the wait said as before
+                        say(declare_meanwhile(clients, bool(collections)))
+                    raise
+            plugin_lines, failed = setup_plugins(clients, args.ref, args.dry_run, collections)
             say(plugin_lines)
             say(stage_sandbox([c for c in clients if c != "muse" and doctor.find_client(c)], args.dry_run))
             if args.dry_run:
@@ -1622,9 +1746,9 @@ def main(argv=None) -> int:
 
 def _persons_calls() -> list:
     """The events Codex's own hooks.json runs the stable hook for in a group setup did not write: the person's own."""
-    codex = paths.codex_home()
-    found, recorded = doctor.codex_user_entries(codex)[0], (paths.read_json(paths.codex_hooks_record()).get(
-        doctor.codex_hooks_key(codex)) or {}).get("groups") or {}
+    home = paths.codex_home()
+    found, recorded = doctor.codex_user_entries(home)[0], (paths.read_json(paths.codex_hooks_record()).get(
+        doctor.codex_hooks_key(home)) or {}).get("groups") or {}
     return [event for event, hooks in found.items() if any(group not in recorded.get(event, []) for _, group, _ in hooks)]
 
 
@@ -1640,7 +1764,7 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
               "them, then run uninstall again")
         return 1
     try:  # the hooks declared in Codex's own hooks.json run the runtime that goes below: they go first, or nothing does
-        lines = codex_user_hooks(False, dry_run=dry_run)
+        lines = remove_codex_hooks(dry_run=dry_run)
     except SetupError as exc:
         print(f"{exc}\nstopped: nothing was removed, and the runtime stays, since the hooks declared in Codex's own "
               "hooks.json run it; mend the file and run uninstall again")
