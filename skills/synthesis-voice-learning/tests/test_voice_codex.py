@@ -35,7 +35,7 @@ def test_a_name_bound_once_to_literals_stands_for_its_value():
 
 
 @pytest.mark.parametrize("literal, value", [
-    (r"'a\nb'", "a\nb"), (r"'café'", "café"), (r"'\u{1F600}'", "\U0001F600"), (r"'😀'", "\U0001F600"),
+    (r"'a\nb'", "a\nb"), (r"'caf\u00e9'", "caf\u00e9"), (r"'\u{1F600}'", "\U0001F600"), (r"'\ud83d\ude00'", "\U0001F600"),
     (r"'\x41\t'", "A\t"), ("'one \\\ntwo'", "one two"), ("`a\r\nb`", "a\nb"), (r"`\${x}`", "${x}"), (r"'it\'s'", "it's"),
     ("'  padded  '.trim()", "padded"), ("1 + 2", 3), ("'n' + 1", "n1"),
 ])

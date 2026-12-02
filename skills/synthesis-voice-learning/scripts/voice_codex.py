@@ -58,7 +58,7 @@ def _escape(text: str, i: int) -> tuple:
         raise Unread("an escape that is not one") from None
     if c == "\r":  # a backslash before a line's end joins the lines
         return "", i + (2 if text[i + 1:i + 2] == "\n" else 1)
-    if c in ("\n", " ", " "):
+    if c in ("\n", "\u2028", "\u2029"):
         return "", i + 1
     if not c or c.isdigit():
         raise Unread("an octal escape")
@@ -276,7 +276,7 @@ class _Reader:
             if method == "join" and isinstance(found, list) and len(given) <= 1 and all(isinstance(g, str) for g in given):
                 found = (given[0] if given else ",").join(_shown(v) for v in found)
             elif method == "trim" and isinstance(found, str) and not given:
-                found = found.strip(" \t\n\r\v\f ﻿  ")
+                found = found.strip(" \t\n\r\v\f\u00a0\ufeff\u2028\u2029")
             else:
                 raise Unread(f"a call of .{method} on a literal")
         return found
