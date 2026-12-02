@@ -341,6 +341,8 @@ def test_day_end_puts_a_conflict_found_at_the_close_in_the_plan_the_record_reads
     cid = seat.scan(f"{THU}T17:01", close)[0]["id"]
     seat.conflicts("propose", "--conflict", cid, "--side", "pat@example.com|bp-1218", "--action", "move", "--start",
                    "2026-12-21T10:00", "--end", "2026-12-21T11:00", "--read", close, "--why", "the prep can move", "--now", f"{THU}T17:02")
+    seat.conflicts("step", "--conflict", cid, "--step", "approved", "--now", f"{THU}T17:05",  # found inside its notice: due at once
+                   "--evidence", "Pat, Thu 17:05: 'yes, move the prep to Monday at 10'")
     seat.plan(THU, cid)
     code, refusal = seat.record(THU, f"{THU}T17:10", direction="day-end")
     assert code == 0, refusal
