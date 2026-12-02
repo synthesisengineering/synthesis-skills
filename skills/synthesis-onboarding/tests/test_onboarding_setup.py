@@ -1933,3 +1933,28 @@ def test_codex_hooks_names_a_file_it_cannot_read_as_its_refusal(monkeypatch, cap
     monkeypatch.setattr(setup, "codex_hooks", fails)
     assert setup.main(["codex-hooks", "--plugin-root", str(tmp_path)]) == 1
     assert capsys.readouterr().out == f"codex hooks: {error}\n"
+
+
+def test_the_tests_reach_no_harness_folder_the_shell_names(tmp_path):
+    """A56's review round 2: the isolation fixture left CLAUDE_CONFIG_DIR as the shell set it, so these tests, run from a
+    seat whose Claude folder is named that way, wrote the transcripts setting into that real folder's settings.json. Run
+    one test that writes the setting with the shell naming a folder of its own: that folder stays empty."""
+    real = tmp_path / "a-seats-claude-folder"
+    real.mkdir()
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(real), "XDG_DATA_HOME": str(tmp_path / "data"),
+           "SYNTHESIS_CLAUDE_DESKTOP_DIR": str(tmp_path / "desktop")}
+    here = Path(__file__).resolve().parent
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(here / "test_onboarding_collections.py")
+                           + "::test_core_alone_is_a_choice_and_installs_the_guard"], env=env, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout[-1500:]
+    assert list(real.iterdir()) == [] and not (tmp_path / "data").exists() and not (tmp_path / "desktop").exists()
+
+
+def test_a_hooks_file_that_is_no_utf8_is_refused_naming_it(tmp_path, monkeypatch):
+    """A56's review round 2: a Codex hooks.json that is no UTF-8 was refused on one line that did not name the file."""
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    (codex / "hooks.json").write_bytes(b"\xff\xfe not json")
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    with pytest.raises(setup.SetupError, match=r"Codex would not read .*hooks\.json"):
+        setup.codex_hooks(setup.REPO)
