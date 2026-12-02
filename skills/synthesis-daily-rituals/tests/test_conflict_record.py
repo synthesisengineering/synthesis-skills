@@ -88,18 +88,18 @@ class Seat:
         return subprocess.run([sys.executable, str(script), *map(str, args)], capture_output=True, text=True,
                               env={**os.environ, "HOME": str(self.home), "TZ": "America/New_York"})
 
-    def reconcile(self, read: dict, now: str, trigger: str = "day-start") -> Path:
-        """A read saved with the time it was made, as the rituals save one, then reconciled."""
+    def reconcile(self, read: dict, now: str, trigger: str = "day-start", code: int = 0) -> Path:
+        """A read saved with the time it was made, as the rituals save one, then reconciled (2: a calendar not read)."""
         self.reads += 1
         path = self.tmp / f"read-{self.reads}.json"
         path.write_text(json.dumps({"read_at": f"{now}:00-05:00", **read}), encoding="utf-8")
         done = self.run(OCCURRENCES, "reconcile", "--store", self.store, "--read", path, "--trigger", trigger, "--now", now)
-        assert done.returncode == 0, done.stderr
+        assert done.returncode == code, done.stderr
         return path
 
-    def conflicts(self, command: str, *args) -> dict:
+    def conflicts(self, command: str, *args, codes=(0, 1)) -> dict:
         done = self.run(CONFLICTS, command, "--store", self.store, "--by", "ops-seat", *args, "--json")
-        assert done.returncode in (0, 1) and done.stdout.startswith("{"), (done.returncode, done.stdout, done.stderr)
+        assert done.returncode in codes and done.stdout.startswith("{"), (done.returncode, done.stdout, done.stderr)
         return json.loads(done.stdout)
 
     def scan(self, now: str, read=None) -> list:
@@ -259,6 +259,26 @@ def test_a_missed_sides_replacement_whose_time_passed_unapproved_keeps_a_clean_r
     code, refusal = seat.record(FRI, f"{FRI}T07:40")
     assert code != 0 and cid in refusal and "has passed" in refusal and "--outcome partial" in refusal
     code, refusal = seat.record(FRI, f"{FRI}T07:40", "--outcome", "partial")
+    assert code == 0, refusal
+
+
+def test_a_day_whose_calendar_could_not_be_read_records_partial_and_never_clean(seat):
+    """Review round 1, blocker 4 (probe K): the connector failed on Tuesday morning; the seat reconciled the failed read
+    and scanned, and even a partial day-start was refused, since the record wanted a successful read of the day. A scan of
+    the day's reconciled read stands for the day, and the calendar not read refuses a clean record alone."""
+    quiet = {"window": {"from": MON, "through": "2026-12-23"}, "calendars": [WORK], "events": [BUDGET]}
+    monday = seat.reconcile(quiet, f"{MON}T07:30")
+    seat.scan(f"{MON}T07:31", monday)
+    seat.plan(MON)
+    assert seat.record(MON, f"{MON}T07:40")[0] == 0
+    failed = {"window": {"from": TUE, "through": "2026-12-23"}, "events": [],
+              "calendars": [{**WORK, "read": False, "error": "the connector's token expired"}]}
+    tuesday = seat.reconcile(failed, f"{TUE}T07:30", code=2)  # a calendar not read: the report still prints
+    seat.conflicts("scan", "--now", f"{TUE}T07:31", "--read", tuesday, codes=(2,))
+    seat.plan(TUE)
+    code, refusal = seat.record(TUE, f"{TUE}T07:40")
+    assert code != 0 and "token expired" in refusal and "--outcome partial" in refusal
+    code, refusal = seat.record(TUE, f"{TUE}T07:40", "--outcome", "partial")
     assert code == 0, refusal
 
 
