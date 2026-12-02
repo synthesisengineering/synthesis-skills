@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.synthesis/v5/bin/synthesis-hook\" user-prompt-submit",
+            "command": "\"$HOME/.synthesis/v5/bin/synthesis-hook\" user-prompt-submit \"${CLAUDE_PLUGIN_ROOT}\"",
             "timeout": 5
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.synthesis/v5/bin/synthesis-hook\" pre-tool-use || { echo \"synthesis guard could not run, so the call is held: run synthesis doctor\" >&2; exit 2; }",
+            "command": "\"$HOME/.synthesis/v5/bin/synthesis-hook\" pre-tool-use \"${CLAUDE_PLUGIN_ROOT}\" || { echo \"synthesis guard could not run, so the call is held: run synthesis doctor\" >&2; exit 2; }",
             "timeout": 5,
             "onFailure": "block"
           }
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$HOME/.synthesis/v5/bin/synthesis-hook\" stop",
+            "command": "\"$HOME/.synthesis/v5/bin/synthesis-hook\" stop \"${CLAUDE_PLUGIN_ROOT}\"",
             "timeout": 10
           }
         ]

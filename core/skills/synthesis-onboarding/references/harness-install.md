@@ -346,12 +346,15 @@ so, since a declaration that runs a missing hook holds every guarded call in Cod
 
 - It declares the plugin's four events in `$CODEX_HOME/hooks.json` (`~/.codex/hooks.json`
   when `CODEX_HOME` is unset), each group as the plugin's `hooks/hooks.json` writes it,
-  its matcher and timeout included, each command the stable hook with its event. The
-  plugin's session start also names the plugin's folder, so a first run can install the
-  runtime; the user-level one calls the stable hook alone, since setup has installed the
-  runtime by then. The guard's command is the plugin's own, which ends so that a stable
-  hook that cannot start or crashes is exit 2 with one line of reason, which Codex blocks
-  on (5.21.0); its `"onFailure": "block"`, for Claude Code, is carried too, and Codex hashes
+  its matcher and timeout included, each command the stable hook with its event. Each
+  of the plugin's own commands also names the plugin's folder after its event: the
+  session start's so that a first run can install the runtime, and every one so that a
+  copy knows it is the plugin's (A41, below). The user-level ones name none, since setup
+  has installed the runtime by then, so their commands, and an approval Codex holds for
+  them, are as they were. The guard's command is the plugin's own, less that folder,
+  which ends so that a stable hook that cannot start or crashes is exit 2 with one line
+  of reason, which Codex blocks on (5.21.0); its `"onFailure": "block"`, for Claude Code,
+  is carried too, and Codex hashes
   the hook without it. Codex hashes the command, so 5.21.0 asks for the guard's approval
   once again; for anyone switching to this option in this release that is the one
   approval they give when switching. A later change only in a field Codex does not hash
@@ -424,18 +427,42 @@ path. On a publisher's own machines that second look guards only against their o
 releases, so the option is recommended there; everyone else keeps it off unless they ask
 for it.
 
+Codex's Hooks panel shows the plugin's switched-off copies as something to turn on, and
+turned on there each hook ran twice (A41, 2026-12-01): the doctor failed `codex hook
+trust`, and a call both copies judged stayed held once approved, since one spent the
+approval and the other asked again. A copy turned on there now stands down. Run in
+Codex, with its folder in Codex's plugin cache and the session's record a rollout in
+Codex's own sessions folder (both sealed by the guard's sandbox), it exits 0 with no
+output and judges nothing while the user-level copy of the same event is declared as the
+plugin declares it, enabled, and trusted: its `trusted_hash` in `config.toml`'s
+`[hooks.state]` is what Codex computes for it now, under the key Codex keeps it by (under
+both the real and the named path of a home reached through a link, while
+`allow_symlinked_codex_home` is on). In every other case it judges as before: no
+user-level declaration; one unapproved, approved for another declaration or switched
+off; a `hooks.json` Codex reads none of; a `config.toml` that cannot be read or that the
+strict reading refuses; anything else uncertain. Two judgments are a nuisance; none is a
+hole. Claude Code, which reads the same `hooks/hooks.json`, and Muse and DeepSeek Harness,
+which run their own adapters, never stand a copy down. Setup's next `plugin` run, and each
+release's, switch the copies off again.
+
 Two things to expect. Codex's startup review still lists the plugin's
 switched-off copies as new or changed after a release, since it counts a hook's trust
-and not whether it is on; whatever the answer there, the user-level hooks run. And a
+and not whether it is on; whatever the answer there, the user-level hooks run, and a
+plugin copy switched on there stands down (above). And a
 Codex session's start no longer moves the stable runtime forward to a newer plugin, since
 a user-level hook has no plugin folder to name: the release script, `setup.py plugin`,
 or a session in Claude Code or Muse does.
 
 `synthesis doctor`'s `codex hook trust` line then judges the user-level hooks (Codex keys
 each by `hooks.json`'s path under its home's real path, then the event, group and place)
-and treats the plugin's switched-off copies of covered events as intended. It fails a
-copy left on beside a covering declaration, which would run twice once approved; an
-event declared twice at the user level; a declaration that does not hold the installed
+and treats the plugin's switched-off copies of covered events as intended. A copy
+switched on beside a covering declaration is a warning while it stands down (`switched
+on in Codex's panel; they stand down while the user-level hooks are trusted`), proved by
+the same check the hook makes, and a failure where the stand-down cannot be proven: the
+user-level copy unapproved, approved for another declaration or switched off, a
+`config.toml` the strict reading refuses, or a plugin from before A41, whose copies name
+no folder; each of those would run twice once approved. It also fails an event declared
+twice at the user level; a declaration that does not hold the installed
 plugin's, saying to run setup again for setup's own and to edit or remove the person's;
 setup's switch with nothing covering its event; a `hooks.json` Codex would not read while
 the option is on; and hook state held as an inline table. None of these is an approval

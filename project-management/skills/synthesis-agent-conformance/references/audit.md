@@ -146,10 +146,12 @@ there with no item here fails:
   the installed plugin's declaration, and the plugin's own copies switched off, as
   intended. An event declared there only in part keeps the plugin's copy judged as the
   plugin's, and the advice says whose declaration it is, by setup's record: setup's is
-  mended by running setup again, the person's by editing or removing it. A copy left on
-  beside a covering declaration, an event declared twice, setup's switch with nothing
-  covering its event, a `hooks.json` Codex reads none of while the option is on, and
-  hook state held as an inline table are faults, not approvals; with Codex's requirements
+  mended by running setup again, the person's by editing or removing it. A copy
+  switched on in Codex's panel beside a covering declaration is a warning while it stands
+  down (A41: the user-level copy enabled and trusted, as the hook proves it) and a fault
+  where that cannot be proven; that fault, an event declared twice, setup's switch with
+  nothing covering its event, a `hooks.json` Codex reads none of while the option is on,
+  and hook state held as an inline table are faults, not approvals; with Codex's requirements
   installed and holding the keys, the guard's hooks are managed hooks, trusted by policy, and
   no other Codex hook runs, so the line is ok with nothing to approve), and the skill catalog
   (asked of `codex app-server`) within budget with every shipped skill discoverable. The
