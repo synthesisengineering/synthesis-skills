@@ -38,7 +38,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
     nobody met. `meeting_briefs.py --store` carries each unsettled conflict, and meeting prep's `brief.py` gives a
     meeting's own brief a Conflict row and never says nothing is open while one stands.
 
-  Chief of staff 2.9.0, daily rituals 3.25.0, meeting prep 2.3.0. The plugin's line budget rises by the 701 lines,
+  Chief of staff 2.9.0, daily rituals 3.25.0, meeting prep 2.3.0. The plugin's line budget rises by the 706 lines,
   itemized; the core's is as it was.
 
 ## [5.43.0] - 2026-12-02

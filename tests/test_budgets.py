@@ -3889,20 +3889,22 @@ ROOT = Path(__file__).resolve().parents[1]
 # held to ROAD, in their lines. A ride's refused confirmation named in its refusal 1. Measured: core 29,775, plugin
 # 62,812 + 9 = 62,821.
 # 5.43.0 carries A60 onto 5.42.0 (A59): the core as 5.42.0 left it, 30,010, and the plugin 62,788 + 268 = 63,056.
-# Then the plugin 701 more for the operations seat's report of 2026-12-02 (A62): a Monday plan named an overlap between a
+# Then the plugin 706 more for the operations seat's report of 2026-12-02 (A62): a Monday plan named an overlap between a
 # Wednesday workshop and the principal's standing 1:1 in prose, both stayed on the calendar, and the Wednesday brief read
-# "nothing open" for the missed meeting; the core is as it was (30,010). synthesis-chief-of-staff's conflicts.py 597, new,
+# "nothing open" for the missed meeting; the core is as it was (30,010). synthesis-chief-of-staff's conflicts.py 602, new,
 # each function with its 2 blank lines: the shebang and docstring 26 (what a conflict is, its record, its close on evidence,
 # missed and its dispositions, the four commands and the exit codes); the imports 13 (6 of the standard library, the
 # bytecode guard and the scripts' folder ahead of occurrences and slot_check, and 2 blank lines); the constants 7 (the
 # refusals' name, stop, LIVE, the actions each side allows, STEPS and the head words, after a blank line); notice_of 8 (the
-# principal's minimum notice, a number of hours or refused); context 7; fold 14 (each conflict's episodes, each with its
-# proposals, steps and what the calendar showed, and the scans); names 5; side_of 17 (one meeting of a conflict, its copies,
+# principal's minimum notice, a number of hours or refused); context 7; reopens 8 (whether a conflict seen starts an
+# episode: none yet, the last closed on a change read back with its overlap back, or settled and now at another time;
+# another Mac's sight of one still open is the same episode); fold 14 (each conflict's episodes, each with its proposals,
+# steps and what the calendar showed, another Mac's detection of an open one joining it, and the scans); names 5; side_of 17 (one meeting of a conflict, its copies,
 # people and what the principal can do: move or cancel their own, decline another's or ask its organizer); overlap 8;
 # now_of 5; read_after 18 (a read made at or after the overlap began that holds both meetings: one the scan is given, or a
-# whole read the inventory recorded since, since an unchanged read is recorded once a day); detect 26 (each conflict of a
-# meeting the principal accepted or organizes, not over, recorded once; again only when it returns after a change read
-# back or at another time; a look-alike left to reconcile); progress 8 (proposed, approved, offered, sent); consent_of 21
+# whole read the inventory recorded since, since an unchanged read is recorded once a day); detect 23 (each conflict of a
+# meeting the principal accepted or organizes, not over, recorded once, and again only when reopens says so; a
+# look-alike left to reconcile); progress 8 (proposed, approved, offered, sent); consent_of 21
 # (each person a change asks: confirmed after the change, by a reply or in a change request, declined, carried over or
 # awaiting); owed_by 7; judge 75 (the conflict as it stands: missed on a read after the start, applied on a change read back
 # with what it owes, settled on consent, on each side's disposition or on the principal's words, open, late or a gap, and
@@ -3928,9 +3930,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # brief.py 14: the ledger's import 1; prep 3 (the conflicts handed in, its docstring, the conflict as what keeps it open);
 # conflicts_of 5 with its 2 blank lines, 7 (the ledger read once a run); assemble 1 (the meeting's own conflicts, in the
 # principal's brief only); lines_of 2 (the Conflict row, first). ROWS and assemble's view and prep lines in their lines.
-# Measured: core 30,010, plugin 63,056 + 701 = 63,757.
+# Measured: core 30,010, plugin 63,056 + 706 = 63,762.
 CORE_BUDGET = 30010
-PLUGIN_BUDGET = 63757
+PLUGIN_BUDGET = 63762
 
 
 def _lines(files):
