@@ -253,6 +253,39 @@ def test_two_blocks_of_the_principals_that_disagree_on_the_street_leave_the_venu
     assert "no exact address" in said and "19 Wharf Rd" in said and "91 Wharf Rd" in said, said
 
 
+# Review round 1, item 1: a number after the venue's name is its street only as `<venue>, <number> <street name>`; a
+# cushion, a duration or a distance is none, and the venue's name with no street gives no address.
+
+@pytest.mark.parametrize("leave", [
+    "Leave: 20:00 from The Copper Pot; 15 minutes after the dinner",
+    "Leave: 20:00 from The Copper Pot, 10 min after the dinner ends",
+    "Leave: 20:00 from The Copper Pot, 2 blocks north of the pier",
+])
+def test_a_number_after_the_venues_name_that_is_no_street_leaves_the_venue_unresolved(tmp_path, leave):
+    assert dinner(tmp_path, VAN, DINNER, TAXI)[0] == 0                    # the block with a street settles it: the control
+    taxi = dict(TAXI, description=RETURN_LINES.replace("Leave: 20:00 from The Copper Pot, 19 Wharf Rd, Harbor Town", leave))
+    code, report = dinner(tmp_path, VAN, DINNER, taxi)
+    assert code == 1, report
+    trip = found(report, DINNER)
+    assert "address" not in trip and any(item.startswith('no exact address: the location reads "The Copper Pot"') for item in trip["lacks"])
+
+
+def test_a_cushion_after_the_venues_name_registers_no_address_for_an_elapsed_dinner(tmp_path):
+    def going(arrive_line):
+        return entry("going", "Travel", "17:45", "18:30", own=True, day=NEXT, description=RETURN_LINES.replace(
+            "Leave: 20:00 from The Copper Pot, 19 Wharf Rd, Harbor Town", "Leave: 17:45 from home").replace("Arrive: 20:50 at home", arrive_line))
+    hosted = dict(DINNER, description="A table for eight.\nTravel: blocks before and after")
+    home = dict(TAXI, description=RETURN_LINES.replace("Leave: 20:00 from The Copper Pot, 19 Wharf Rd, Harbor Town", "Leave: 20:00 from The Copper Pot"))
+    code, report = check(tmp_path, [going("Arrive: 18:15 at The Copper Pot, 19 Wharf Rd; 15 minutes before the dinner"), hosted, home],
+                         first=NEXT, today="2026-12-09")
+    assert code == 0 and found(report, hosted)["elapsed"]["planned"][-1]["fact"].startswith("the address: 18:15 at The Copper Pot, 19 Wharf Rd")
+    code, report = check(tmp_path, [going("Arrive: 18:15 at The Copper Pot; 15 minutes before the dinner"), hosted, home],
+                         first=NEXT, today="2026-12-09")
+    past = found(report, hosted)["elapsed"]
+    assert not any(fact["fact"].startswith("the address") for fact in past["planned"]), past
+    assert any(gap.startswith('no exact address: the location reads "The Copper Pot"') for gap in past["not_established"]), past
+
+
 # --- 4. an elapsed day, registered as what it was ---------------------------------------------------------------------
 
 def test_an_elapsed_day_is_registered_as_planned_each_fact_with_its_evidence(tmp_path):
