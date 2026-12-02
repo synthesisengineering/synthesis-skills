@@ -1308,6 +1308,16 @@ def test_a_config_toml_setup_cannot_edit_leaves_it_as_it_is_and_the_declaration_
     assert any(str(home / "config.toml") in line and "stand" in line for line in lines)
 
 
+def test_a_config_toml_setup_cannot_read_as_text_is_left_as_it_is_and_said(tmp_path, monkeypatch):
+    """S3: a config.toml that is not UTF-8 text is no file setup can edit: it stays as it is, a note says so, and the
+    declaration is written all the same."""
+    home = codex_home(tmp_path, monkeypatch, config=None)
+    (home / "config.toml").write_bytes(b'model = "gpt-5"\n# \xff\xfe\n')
+    lines = setup.codex_hooks(setup.REPO)
+    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and (home / "config.toml").read_bytes().endswith(b"\xff\xfe\n")
+    assert any("cannot read" in line and str(home / "config.toml") in line and "stands" in line for line in lines)
+
+
 def _codex_cli(tmp_path, monkeypatch, version="codex-cli 0.171.0-alpha.13.2"):
     binary, log = fake_cli(tmp_path, "codex", {"--version": (0, version + "\n"),
                                                LIMITED: (0, {"installed": [CODEX_ENTRY], "available": []}), "plugin": (0, "{}")})

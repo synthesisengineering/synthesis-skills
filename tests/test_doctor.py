@@ -281,7 +281,8 @@ def test_hooks_that_bypass_the_stable_path_fail():
 
 # ---- Claude Code holds a guarded call when the guard cannot answer (5.21.0) ----------------------------------------
 # A PreToolUse hook that times out, crashes or cannot start lets the call through in Claude Code unless its handler sets
-# "onFailure": "block", which Claude Code honors from 2.1.295 (its hooks reference); Codex and Muse have no such setting.
+# "onFailure": "block", which Claude Code honors from 2.1.295 (its hooks reference); Codex honors it from 0.173.0-alpha.3
+# (A54), and Muse has no such setting.
 
 def test_the_doctor_fails_a_plugin_whose_guard_lets_a_call_through_when_it_cannot_answer():
     assert doctor.check_claude_fail_closed(REPO_HOOKS, "2.1.316").status == "ok"
@@ -371,7 +372,7 @@ def trust(home, config, version=CODEX, manifest=CODEX_MANIFEST, hooks=REPO_HOOKS
     """The doctor's `codex hook trust` line for that home, the installed plugin's manifest and hooks as given, and each
     Codex on the Mac with its version (one, CODEX_BIN, at `version`, unless `versions` names them; '' is one that named
     none)."""
-    return doctor.check_codex_trust(manifest, hooks, config, home, versions or [(CODEX_BIN, version)])
+    return doctor.check_codex_trust(manifest, hooks, config, home, [(CODEX_BIN, version)] if versions is None else versions)
 
 
 def test_codex_runs_the_guard_from_its_own_hooks_json_alone(tmp_path):
@@ -1498,7 +1499,7 @@ def test_the_hooks_that_wait_are_the_ones_the_checks_own_line_names(machine):
             ("codex hook trust", "needs /hooks approval: ~/.codex/hooks.json:stop:0:0 disabled, ~/.codex/hooks.json:session_start:0:0 "
                                  "untrusted", ["session_start", "stop"]),
             ("codex hook trust", "the installed plugin has no hooks/hooks.json", EVENTS),
-            ("codex hook trust", "~/.codex/hooks.json is not there, so Codex runs no synthesis hook: run setup.py plugin", EVENTS),
+            ("codex hook trust", f"~/.codex/hooks.json is not there, so Codex runs no synthesis hook: run the plugin step once: {STEP}", EVENTS),
             ("muse hook approval", "run `muse plugins approve synthesis-skills`: synthesis-pre-tool-use (untrusted)", ["pre_tool_use"]),
             ("muse hook approval", "the installed plugin registers no hooks", EVENTS)):
         doctor._note_waits(home, [doctor.Check("fail", name, detail)], time.time())
