@@ -1203,21 +1203,88 @@ def _events(value):
 
 HOLDS_READER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "synthesis-chief-of-staff",
                             "scripts", "holds_state.py")
+EVENT_ID = _Pattern(r"(?:event_?)?id", re.I)  # a field naming the event a calendar call writes: read alike by the record and _own_hold
 
 
 def _own_hold(event: dict) -> bool:
-    """Whether the event a call names is a hold the agent placed that is in force today. The chief of staff's
-    holds ledger is the one record of which calendar entries are the agent's own, and its own reader is asked
-    (a copy of its rules here once missed expiry and a day's release). A reader or a ledger that cannot be read
-    proves nothing, so the move is approved like any other."""
-    named = {text for key, text in _strings(event) if re.fullmatch(r"(?:event_?)?id", key, re.I)}
+    """Whether the event a call names is a hold the agent placed that is in force today and that the guard can show
+    has no guests. The chief of staff's holds ledger is the one record of which calendar entries are the agent's own,
+    and its own reader is asked (a copy of its rules here once missed expiry and a day's release). The ledger records a
+    hold as guest-less for good (A59, 2026-12-02: a hold an approved update gave a guest then moved to today with no
+    code), so the guard's own record says the rest: no write it let through gave the hold, or one day of it, guests,
+    and the hold was first placed after that record began and after every such write whose event it could not name.
+    A reader, a ledger or a record that cannot be read, or a place with no date it can read, proves nothing, so the
+    move is approved like any other."""
+    named = {text for key, text in _strings(event) if EVENT_ID.fullmatch(key)}
     try:
         ledger = type(os)("holds_state")
         with open(HOLDS_READER, encoding="utf-8") as source:
             exec(compile(source.read(), HOLDS_READER, "exec"), ledger.__dict__)  # no import: nothing is written beside it
-        return bool(named) and any(hold.get("id") in named for hold in ledger.current(ledger.load_events(), _today()))
+        events = ledger.load_events()
+        held = {hold["id"] for hold in ledger.current(events, _today()) if hold.get("id") in named}
+        if not held:
+            return False
+        (given, since), placed = _guests_given(), {}
+        for record in events:  # each hold's first place, as the ledger dates it; an id that is no text names none, as there
+            if record.get("event") == "place" and isinstance(record.get("id"), str) and record["id"] in held:
+                at = datetime.fromisoformat(str(record.get("ts")).replace("Z", "+00:00")).timestamp()
+                placed[record["id"]] = min(at, placed.get(record["id"], at))
+        return all(placed[h] >= since and not any(g == h or g.startswith(h + "_") for g in given) for h in held)
     except Exception:  # noqa: BLE001
         return False
+
+
+def _guests_file():
+    return paths.approvals() / "calendar-guests.jsonl"
+
+
+def _guests_given() -> tuple:
+    """(each event id a calendar write the guard let through gave guests, the moment before which it cannot show that any
+    event had none): when its record began, or the latest such write whose event it could not name. A record with no
+    line yet is begun now, which only the hook can do (the sealed folder); one that cannot be read or begun raises."""
+    file = _guests_file()
+    try:
+        text = file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = ""
+    if not text.strip():
+        _note_guests([])
+        text = file.read_text(encoding="utf-8")
+    given, moments, blind = set(), [], []
+    for line in filter(str.strip, text.splitlines()):
+        entry = json.loads(line)
+        moments.append(float(entry["at"]))
+        if "id" not in entry:
+            blind.append(moments[-1])
+        elif isinstance(entry["id"], str):
+            given.add(entry["id"])
+        else:
+            raise ValueError(f"{file} names an event by no text")
+    return given, max([min(moments), *blind])
+
+
+def _note_guests(ids: list) -> None:
+    """Add to the sealed record a line for each event id a calendar write gave guests, or, for a write whose event the
+    guard cannot name and for the record's start, the moment alone: appended, a line in each write, so that two hooks
+    at once never lose one."""
+    file, now = _guests_file(), time.time()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    handle = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        for entry in [{"at": now, "id": i} for i in ids] or [{"at": now}]:
+            os.write(handle, (json.dumps(entry) + "\n").encode("utf-8"))
+    finally:
+        os.close(handle)
+
+
+def _gives_guests(tool: str, tool_input) -> None:
+    """A calendar write that names a guest is recorded, once it is let through, as giving guests to each event it names;
+    one that names none and makes no event, as giving them to an event the guard cannot name (A59)."""
+    if CALENDAR_WRITE.search(tool) and any(_invitees(tool_input)):
+        ids = sorted({text for key, text in _strings(tool_input) if EVENT_ID.fullmatch(key)})
+        makes = re.search(r"create[_-]events?$", tool) or isinstance(tool_input, dict) and str(tool_input.get("action", "")).lower() == "create"
+        if ids or not makes:  # a new event has no id until it is made, and no hold is a new event
+            _after(lambda: _note_guests(ids))
 
 
 TRAVEL_READER = os.path.join(os.path.dirname(HOLDS_READER), "travel_check.py")
@@ -1322,8 +1389,9 @@ def _invited_today(tool: str, tool_input: dict, config: dict) -> int | str:
         when = {_falls(start, zones, bool(unread)) for start in _starts(event)}
         invited = {a for a in set(_invitees(event)) - own if not any(fnmatch.fnmatchcase(a, m.lower()) for m in mine)}
         listed = any(re.fullmatch(r"attendees|guests|invitees|participants", key, re.I) for key in _keys(event))
-        others = len(invited) or (-1 if moves and not listed and not _own_hold(event) else 0)
-        if not others or not when & {"today", "unknown"} or any(fnmatch.fnmatchcase(a, e.lower()) for a in invited for e in exempt):
+        soon = when & {"today", "unknown"}  # the ledger and the guard's record are asked only of a move that may land today
+        others = len(invited) or (-1 if moves and not listed and soon and not _own_hold(event) else 0)
+        if not others or not soon or any(fnmatch.fnmatchcase(a, e.lower()) for a in invited for e in exempt):
             continue
         if "today" not in when:
             return (f"This event's start names a time zone this machine cannot read ({unread[0]}), so it cannot tell "
@@ -11811,6 +11879,8 @@ def _check_mcp(calls: list, command: str, config: dict, session: dict | None) ->
     with approvals.alone():
         if approvals.consume("send", subject, session):
             sends.log(sends.channel(tools[0], {}), "shell", summary, "approval", session)
+            if any(not t or CALENDAR_WRITE.search(t) for t, _, _, _ in unsure):  # what it gives guests to cannot be said (A59)
+                _after(lambda: _note_guests([]))
             return None
         code = approvals.request("send", subject, summary)
     return (f"This command calls {', '.join(tools)} on a local MCP server ({'; '.join(dict.fromkeys(h for _, h, _, _ in unsure))}), "
@@ -12862,7 +12932,9 @@ def _unread_line(command: str, cwd: str, session: dict | None, why: str, hint: s
 def _connector(tool: str, tool_input: dict, config: dict, cwd: str, session: dict | None) -> str | None:
     """A connector's call, judged: the account it acts as first, so no approval is spent on the wrong account, then the
     travel rule, then the send rules for a call that sends or the upload rule for one that does not. A shell command
-    that calls a local MCP server's tool is judged by this too (5.24.0)."""
+    that calls a local MCP server's tool is judged by this too (5.24.0). A calendar write that names a guest is
+    recorded as such if it is let through, whichever rule lets it (A59)."""
+    _gives_guests(tool, tool_input)
     reason = routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
     return reason or check_travel(tool, tool_input, config) or (
         check_send(tool, tool_input, config, session) if _sends(tool, tool_input, config) else check_upload(tool, tool_input))

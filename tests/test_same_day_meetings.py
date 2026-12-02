@@ -461,10 +461,14 @@ def test_the_record_is_in_the_sealed_folder_where_no_session_writes(isolated_hom
         assert guards.check(tool, call, CONFIG, cwd="/tmp"), tool  # a file tool or a shell that would rewrite it is held
 
 
-def test_a_hold_placed_before_the_record_began_or_on_no_date_it_can_read_is_not_shown_to_have_none(isolated_home, monkeypatch):
+@pytest.mark.parametrize("record", [None, b"\n \n"])  # none yet, or one with nothing in it
+def test_a_hold_placed_before_the_record_began_or_on_no_date_it_can_read_is_not_shown_to_have_none(isolated_home, monkeypatch, record):
     """A write made before the guard kept its record is not in it, so a hold placed then cannot be shown to have no
     guests. The record begins the first time the guard is asked; a hold placed after that moves as before."""
     _ledger(isolated_home, monkeypatch, _places("early"), began=None)  # placed before the guard kept any record
+    if record is not None:
+        isolated_home.joinpath(*RECORD).parent.mkdir(parents=True, exist_ok=True)
+        isolated_home.joinpath(*RECORD).write_bytes(record)
     assert same_day(_moves("early"))  # and asking began it
     _ledger(isolated_home, monkeypatch, _places("later", ts=_now()) + _places("undated", ts=None)
             + _places("unread", ts="this morning"), began=None)
