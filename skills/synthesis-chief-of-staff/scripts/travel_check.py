@@ -413,9 +413,9 @@ def judge(args, config: dict, read: dict) -> dict:
         name = r"\W+".join(map(re.escape, re.findall(r"\w+", parts[0]))) if parts else ""  # the venue as the location names it
         for side, block in sides:
             said = block["said"].get("arrive" if side == "before" else "leave", "") if block and not block.get("host") else ""
-            line = SPAN.sub("", CLOCK.sub("", said))
-            road = (re.search(rf"(?i)(?<!\w){name}\W*?,\s*([^,;()]+)", line) or [None, ""])[1].strip() if name else ""
-            if not (road[:1].isdigit() and street(road) and all(re.search(rf"(?<!\w){re.escape(plain(v))}(?!\w)", plain(line))
+            rest = SPAN.sub("", CLOCK.sub("", said))  # the line without its times, cushions, durations and distances
+            road = (re.search(rf"(?i)(?<!\w){name}\W*?,\s*([^,;()]+)", rest) or [None, ""])[1].strip() if name else ""
+            if not (road[:1].isdigit() and street(road) and all(re.search(rf"(?<!\w){re.escape(plain(v))}(?!\w)", plain(rest))
                                                                 for v in parts[1:])):
                 continue
             fault = ("its organizer is not the principal in the read" if not block["own"] else
@@ -424,7 +424,7 @@ def judge(args, config: dict, read: dict) -> dict:
                      "it stands more than half a day from the event" if apart(block, c) > NEAR else "")
             why = f'; the block {side} gives "{said}", and {fault}, so it is not taken' if fault else why
             given += [] if fault else [(side, said, block, " ".join(plain(road).split()[:2]))]  # its house number and street
-        if len({street for *_, street in given}) > 1:
+        if len({key for *_, key in given}) > 1:
             return None, "; the principal's blocks give it two addresses: " + " and ".join(f'"{said}"' for _, said, *_ in given)
         return ({"reads": given[0][1], "line": "Arrive" if given[0][0] == "before" else "Leave", "block": given[0][2]["summary"],
                  "at": given[0][2]["start"].isoformat()}, "") if given else (None, why)
