@@ -1095,6 +1095,18 @@ def _replace(target: Path, text: str) -> None:
         raise
 
 
+def _local(url: str) -> bool:
+    """Whether a connector's address is this Mac's own: http or https to localhost, 127.0.0.1 or [::1], with no user
+    in it. The harvest hands it his accounts and thread ids, and takes back what it writes as his words."""
+    from urllib.parse import urlsplit
+    try:
+        found = urlsplit(url)
+        return (found.scheme in ("http", "https") and found.hostname in ("localhost", "127.0.0.1", "::1")
+                and found.username is None and found.password is None)
+    except ValueError:
+        return False
+
+
 def _where(exc: BaseException) -> str:
     """An error's type and the line of the harvester's own scripts it was raised from, never its words."""
     import traceback
@@ -1121,6 +1133,10 @@ def main(argv=None) -> int:
         if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
             print(f"NOT HARVESTED: {day} is no YYYY-MM-DD date", file=sys.stderr)
             return 2
+    if args.gmail and not _local(args.gmail):
+        print(f"NOT HARVESTED: --gmail {args.gmail} is not this Mac's own connector; it takes only http or https to "
+              "localhost, 127.0.0.1 or [::1]; nothing was read or written", file=sys.stderr)
+        return 2
     try:
         if args.write and not paths.config().get("knowledge_roots"):  # with none, every ~/workspaces/*/ai-knowledge-*
             raise Refused("--write needs its units named: list each knowledge root a point may go to in the synthesis "
