@@ -450,7 +450,7 @@ def _harvest_session(meta: dict, records: Records, main: bool = True) -> list:
     _recover(versions, prompts, rans, records)
     events = sorted([("hold", v["t"], v["seq"] or 0, v) for v in versions] + [("ran", r["t"], 0, r) for r in rans],
                     key=lambda e: (e[1], e[2]))
-    answers = _answers(prompts, events)
+    answers = _answers(prompts, events, lambda event: _placed(records, space, event))
     points, made = [], {}
     for v in versions:
         if not records.within(v["t"]):
@@ -470,15 +470,24 @@ def _harvest_session(meta: dict, records: Records, main: bool = True) -> list:
     return points
 
 
-def _answers(prompts: list, events: list) -> dict:
-    """For each prompt, the conversations of the holds and sends that came right after it: the first run of them after
-    it, up to his next prompt. A call whose input is not known is a conversation of its own."""
+def _answers(prompts: list, events: list, place) -> dict:
+    """For each prompt, the conversations of the holds and sends that came right after it, each with the unit it routes
+    to (`place`): the first run of them after it, up to his next prompt."""
     times, found = sorted(p["t"] for p in prompts), {}
     for p in prompts:
         later = [e for e in events if e[1] > p["t"]]
         upto = next((t for t in times if later and t > later[0][1]), float("inf"))
-        found[id(p)] = {_key(e[3]["tool"], e[3]["input"]) or ("unknown", id(e[3])) for e in later if e[1] < upto}
+        found[id(p)] = {place(e[3]) for e in later if e[1] < upto}
     return found
+
+
+def _placed(records: Records, space: str, event: dict) -> tuple:
+    """(conversation, unit) of a held or sent call from a session of `space`: a call whose input is not known is a
+    conversation of its own, in no unit any version is in."""
+    given = event["input"]
+    if not isinstance(given, dict):
+        return ("unknown", id(event)), ("unknown", id(event))
+    return _key(event["tool"], given), records.route(space, given, _conversation(given))[0]
 
 
 def _once(points: list, records: Records) -> list:
@@ -593,19 +602,17 @@ def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, a
             continue  # another message to the same people, shown or sent while this one waited: this one went as shown
         after = (kind, event)
         break
+    unit, routed = records.route(space, given, conversation)
     upto = min(after[1]["t"] if after else float("inf"), at + WORDS_SECONDS)
-    his = []
+    his, asked = [], False
     for p in [p for p in prompts if at < p["t"] < upto][:WORDS_MOST]:
         pointer, heard = {"session": sid, "harness": harness, "seq": p["seq"]}, answers.get(id(p), set())
-        if not (key in heard if after else not heard - {key}):  # what came right after it answered another message
-            his.append({"text": None, "reason": "another conversation", "quoted_lines": [], "pointer": pointer})
-        elif pasted(p["text"]):
-            his.append({"text": None, "reason": "pasted text", "quoted_lines": [], "pointer": pointer})
-        else:
-            kept, quoted = typed_words(p["text"])
-            his.append({"text": kept, "reason": None, "quoted_lines": quoted, "pointer": pointer})
-    asked = any(w["reason"] == "pasted text" or (w["reason"] is None and approvals.CODE.sub("", w["text"]).strip(" \t\n.,;:!"))
-                for w in his)
+        answers_it = after is not None and key in {k for k, _ in heard}  # what came right after it went on with this message
+        reason = ("nothing followed it" if not heard else "another conversation" if not answers_it
+                  else "another unit" if any(u != unit for _, u in heard) else "pasted text" if pasted(p["text"]) else None)
+        kept, quoted = typed_words(p["text"])
+        asked = asked or (answers_it and (pasted(p["text"]) or bool(approvals.CODE.sub("", kept).strip(" \t\n.,;:!"))))
+        his.append({"text": None if reason else kept, "reason": reason, "quoted_lines": [] if reason else quoted, "pointer": pointer})
     response, sent, draft, nxt = "dropped", None, None, None
     if after and after[0] == "hold":
         nxt = after[1]
@@ -624,7 +631,6 @@ def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, a
             sent = record
         elif same:  # the guard released a draft, not a message: what he sent from it is in his mail (voice_gmail.py)
             draft, response = record, "unresolved"
-    unit, routed = records.route(space, given, conversation)
     pointer = {"session": sid, "harness": harness, "seq": v["seq"]}
     return {"format": FORMAT, "id": _ident("session", pointer), "source": "session", "harness": harness, "session": sid,
             "workspace": space, "unit": unit or None, "routed_by": routed, "lane": "principal" if _draft_tool(tool) else "agent",
