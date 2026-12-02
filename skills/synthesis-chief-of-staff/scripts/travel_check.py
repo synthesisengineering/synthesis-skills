@@ -22,8 +22,9 @@ A block's end is its arrival, unless its Arrive line states the cushion that end
 The commitment's own description says where its travel stands on a `Travel:` line: blocks, or
 `local, N min walk`, or `none, <why>`. A location that names only a venue takes its street address from the
 principal's own block for it, by the read's `organizer`, whose Arrive or Leave line names the venue with one.
-Exit 0 when every in-person event is whole, 1 when one is
-flagged, 2 when it was not shown enough to judge (no policy, a read that does not cover the days).
+Exit 0 when no in-person event lacks travel that can still be worked out (an elapsed event's facts not
+established are registered, not flagged), 1 when one is flagged, 2 when it was not shown enough to judge (no policy,
+a read that does not cover the days).
 
 `--arranged` is the principal's private cross-reference of transport an outside host arranges and the
 principal confirmed riding (2026-12-01: a dinner and its group ride were both an organizer's, and the check could be

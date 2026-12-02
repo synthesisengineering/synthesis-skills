@@ -270,10 +270,12 @@ What it takes each word to mean:
 - **A block in another form** (an entry beside the event titled like a trip, such as "Return from …", without
   the block's title or its lines) is named in the event's line as its travel in another form. It does not
   count as a block: no route, fare or backup can be read from it. Rewrite it in the labeled form.
-- **The next morning's first commitment** is the earliest timed entry of the day after, a trip included. Exit 0 when every in-person event is whole, 1 when one is flagged, 2 when it was not
-shown enough (no `travel_policy`, a read that does not cover the days, events that are not a list of entries,
-a read it cannot make sense of). `--json` gives the same per event,
-with `leave`, `arrive`, `home` and `paid_by` taken from the blocks.
+- **The next morning's first commitment** is the earliest timed entry of the day after, a trip included.
+
+Exit 0 when no in-person event lacks travel that can still be worked out (an elapsed event's facts not established are
+registered, not flagged; see "An elapsed day"), 1 when one is flagged, 2 when it was not shown enough (no
+`travel_policy`, a read that does not cover the days, events that are not a list of entries, a read it cannot make
+sense of). `--json` gives the same per event, with `leave`, `arrive`, `home` and `paid_by` taken from the blocks.
 
 It plans nothing and reads no timetable: steps 2 to 4 are the agent's, from a live source. It cannot tell
 that a route is wrong, only that one is written down.

@@ -302,8 +302,8 @@ def test_a_venue_named_alone_takes_its_street_address_from_the_principals_own_re
                                                 "Wharf station, 1 Station Sq, by The Copper Pot")),  # the venue named beside it
     dict(TAXI, start=at("2026-12-09", "20:00"), end=at("2026-12-09", "20:50")),               # another day
 ])
-def test_a_return_block_that_is_not_the_principals_verified_one_leaves_the_venue_unresolved(tmp_path, taxi):
-    assert dinner(tmp_path, VAN, DINNER, TAXI)[0] == 0                    # the verified block settles it: the control
+def test_a_block_that_is_not_the_principals_calendars_block_for_the_event_leaves_the_venue_unresolved(tmp_path, taxi):
+    assert dinner(tmp_path, VAN, DINNER, TAXI)[0] == 0                    # the principal's calendar's block settles it: the control
     code, report = dinner(tmp_path, VAN, DINNER, taxi)
     assert code == 1, report
     trip = found(report, DINNER)
