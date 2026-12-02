@@ -519,3 +519,15 @@ def test_without_the_runtime_s_session_archive_the_citation_count_says_it_cannot
     assert code == 0
     assert "citations  ai-knowledge-test: cannot tell how many of 4 session entries dated in the last 14 days cite a " \
            "session record: this machine has no session archive" in out.splitlines()
+
+
+def test_the_helpers_take_their_dates_when_a_test_runs(tmp_path, monkeypatch):
+    """A52 (2026-12-02): `context()` and `add_project()` took `recent()` as default arguments, fixed when this module
+    loaded, so a suite collected before midnight and run past it failed 11 tests. Their dates come from the clock of
+    each call, as `today()`'s already do."""
+    later = date.today() + timedelta(days=1)
+    monkeypatch.setitem(globals(), "today", lambda: later)
+    stamp = (later - timedelta(days=2)).isoformat()
+    assert f"**Last session:** {stamp}\n" in context()
+    project = add_project(tmp_path, "later", context())
+    assert f"### {stamp}: work" in (project / "sessions" / f"{stamp[:7]}.md").read_text(encoding="utf-8")
