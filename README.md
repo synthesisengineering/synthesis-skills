@@ -44,12 +44,14 @@ material lives in reference files. The [skill list](#skill-list) is below.
 
 All four run `~/.synthesis/v5/bin/synthesis-hook <event>`. That path and its text never
 change between releases, so a harness deleting an old plugin folder never breaks a running
-session. What it does not buy is a lasting approval in every harness: Claude Code runs an
-enabled plugin's hooks with no separate approval, Muse has kept its approval across every
-release so far, and Codex asks again after every release. Codex ties each approval to a
-fingerprint of the installed plugin, so until you approve the hooks again in `/hooks`, Codex
-runs none of them. `synthesis doctor` reports an approval that has gone stale, and the release
-script names it as waiting on you.
+session. Claude Code runs an enabled plugin's hooks with no separate approval, and Muse has
+kept its approval across every release so far. Codex ties its approval of a plugin's own hooks
+to the plugin's files, so the plugin ships none to Codex: setup declares the four in Codex's own
+`~/.codex/hooks.json`, which Codex trusts by their declaration alone, and you approve them once
+in Codex's Settings > Hooks. Codex asks again only when a release changes one or an upgrade
+changes how Codex hashes one (Codex 0.173.0 began to hash the guard's `onFailure`). `synthesis
+doctor` reports an approval that has gone stale, and the release script names it as waiting on
+you.
 
 | Event | What it does |
 |---|---|
@@ -194,7 +196,8 @@ python3 ~/.synthesis/v5/source/skills/synthesis-onboarding/scripts/setup.py plug
 
 `--clients` takes `claude`, `codex`, `muse` or a comma-separated list. The step installs
 the plugin with that harness's own commands, installs the runtime, links the `synthesis`
-command, and for Codex sets `[features] hooks = true`, raises
+command, and for Codex declares the four hooks in `~/.codex/hooks.json`, the only copy of
+them Codex runs, sets `[features] hooks = true`, raises
 `project_doc_max_bytes` to at least 98,304 and lets the sandbox write the synthesis board
 and outbox (`~/.synthesis/v5/board` and `~/.synthesis/v5/outbox`, through a permissions
 profile) in `~/.codex/config.toml`, after a backup.
@@ -206,7 +209,7 @@ These are the native commands it runs, if you would rather type them yourself:
 claude plugin marketplace add synthesisengineering/synthesis-skills@stable
 claude plugin install synthesis-skills@synthesis-engineering
 
-# Codex
+# Codex: no hook runs until setup declares the four in ~/.codex/hooks.json
 codex plugin marketplace add synthesisengineering/synthesis-skills --ref stable
 codex plugin add synthesis-skills@synthesis-engineering
 ```
@@ -221,9 +224,9 @@ from the plugin folder the first time it runs; the command is then at
 
 1. Restart each harness. A restart reloads hooks and skills; you can resume the
    conversation you were in.
-2. Approve the hooks where the harness asks: in Codex open `/hooks` and trust the
-   synthesis hooks; in Muse run `muse plugins approve synthesis-skills`. Setup never
-   approves them for you.
+2. Approve the hooks where the harness asks: in Codex's Settings > Hooks (`/hooks` in its
+   terminal), trust the four synthesis hooks setup declared in `~/.codex/hooks.json`; in Muse
+   run `muse plugins approve synthesis-skills`. Setup never approves them for you.
 3. Run `synthesis doctor`. It prints one line per check and names any hook still
    waiting for approval.
 
@@ -276,7 +279,8 @@ off gets none beside it until you turn it back on. It records your choice, so th
 `onboard.sh` with `plugin`, keeps and updates the collections you chose; with none chosen it
 installs the whole set, as before.
 `--dry-run` lists everything it would build, run and write. Approve the core's hooks where the
-harness asks: in Codex's `/hooks`, and in Muse with `muse plugins approve synthesis-skills-core`.
+harness asks: in Codex's Settings > Hooks, the four setup declared in `~/.codex/hooks.json`, and in
+Muse with `muse plugins approve synthesis-skills-core`.
 
 One harness runs one guard. A harness that holds the whole set has every collection already, so
 `--collections` adds nothing there; setup never installs the whole set beside the core, and
@@ -301,7 +305,7 @@ and Muse resolve no dependencies between plugins, so their lines install the cor
 claude plugin marketplace add synthesisengineering/synthesis-skills@collections
 claude plugin install synthesis-skills-engineering@synthesis-collections
 
-# Codex: then approve the core's hooks in /hooks
+# Codex: no hook runs until setup declares the guard's four in ~/.codex/hooks.json
 codex plugin marketplace add synthesisengineering/synthesis-skills --ref collections
 codex plugin add synthesis-skills-core@synthesis-collections
 codex plugin add synthesis-skills-engineering@synthesis-collections

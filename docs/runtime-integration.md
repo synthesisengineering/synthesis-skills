@@ -31,13 +31,12 @@ $HOME/.synthesis/v5/bin/synthesis-hook <event>
 releases, so a harness deleting an old plugin folder never breaks a running
 session. Whether an approval of the hooks lasts across upgrades depends on the
 harness. Muse (`plugins approve`) has kept it across every release so far. Codex
-(`/hooks`) does not: it stores, with each approval, a fingerprint of the
-installed plugin, so every release that reinstalls the plugin leaves the
-approval stale, and Codex runs none of synthesis's hooks until the person
-approves them again (found 2026-11-05 on Codex 0.166 by running a real turn;
-the doctor had read Codex's own record and reported the hooks trusted). The
-doctor's `codex hook trust` check now computes that fingerprint itself, and the
-release script names the approval as waiting on the person. The script runs
+stores, with each approval of a plugin's own hooks, a fingerprint of the installed
+plugin, so every release left the plugin's copies waiting and Codex ran none of
+synthesis's hooks until the person approved them again (found 2026-11-05 on Codex
+0.166 by running a real turn). So the plugin ships no hook to Codex, and Codex runs
+the four that setup declares in its own `hooks.json`, trusted by their declaration
+alone, approved once in its Settings > Hooks ([Hook trust](#hook-trust), A47). The script runs
 `~/.synthesis/v5/current/synthesis/hook.py <event>` with the interpreter pinned
 at install, by its real path, owned by root with every folder above it and
 writable by neither this user nor its groups, with `-I -S` under `env -i` and
@@ -48,12 +47,10 @@ that differs from what the running runtime writes. `current` is a symlink
 switched atomically, so a running hook sees the old release or the new one,
 never neither.
 
-Each registration in `hooks/hooks.json` also passes the plugin folder the harness
-loaded, after its event (`${CLAUDE_PLUGIN_ROOT}`, which Claude Code and Codex set for a
-plugin's hooks), and Muse's session start passes `MUSE_PLUGIN_ROOT` or the script's own
-location. A hook declared in Codex's own `hooks.json` passes none, so a copy knows
-whether it is the plugin's ([Hook trust](#hook-trust), A41); only the session start
-installs from that folder. That folder is the harness's own plugin cache, which the
+The SessionStart registration in `hooks/hooks.json` also passes the plugin folder the
+harness loaded (Claude Code's `${CLAUDE_PLUGIN_ROOT}`), and Muse's session start passes
+`MUSE_PLUGIN_ROOT` or the script's own location; the other events pass their event alone,
+as each hook declared in Codex's own `hooks.json` does. That folder is the harness's own plugin cache, which the
 guard does not protect, so since 5.24.0 a session start installs from it only into
 a synthesis home that no runtime has been in: the first install. The bootstrap that
 runs while the stable hook is missing (`install.py`, which passes `synthesis install
@@ -1474,7 +1471,11 @@ only with `--dsh`, from its own clone, through the same path and the same code.
   is missing), Claude Code 2.1.295 or later blocks the call too, since the
   plugin's handler sets `"onFailure": "block"` (5.21.0); Claude Code names the
   hook and says `failed` or `timed out`, and an older one ignores the setting.
-  Codex (0.167) and Muse (1.4.20) have no such setting and let a call through
+  Codex reads the same setting from 0.173.0-alpha.3 (codex-rs PR 62831) and then
+  blocks a guarded call when the guard fails to start, exits with an error, times
+  out or prints output it cannot read; it also hashes the setting, so the guard's
+  approval is asked once more after that upgrade (A54). Codex before it (0.167)
+  and Muse (1.4.20) have no such setting and let a call through
   when a hook exits with an error (Codex's runner marks it failed without
   blocking, in its source at 0.167.2), but block on exit 2 with a reason, so the
   guard's own command, in `hooks/hooks.json`, Muse's `pre-tool-use.sh` and the
@@ -1489,9 +1490,10 @@ only with `--dsh`, from its own clone, through the same path and the same code.
   every harness inside its 5-second limit. What still lets a call through in
   Codex and Muse is a hook that uses up their 5 seconds before the timer is set:
   Python slow to start by more than about a second, under heavy load or on a
-  stalled disk. Muse reads only its
-  own manifest, which refuses the field, so it is set in `hooks/hooks.json`
-  alone, where Codex reads it and hashes the hook without it. UserPromptSubmit and
+  stalled disk (from Codex 0.173.0-alpha.3, Codex holds that call too). Muse reads
+  only its own manifest, which refuses the field, so it is set in `hooks/hooks.json`
+  and in the declaration setup writes from it in Codex's own `hooks.json`, where Codex
+  before 0.173.0-alpha.3 reads it and hashes the hook without it. UserPromptSubmit and
   SessionStart keep the default: holding a person's prompt or a session's start
   on a hook failure costs more than it protects.
 - **In DeepSeek Harness** the adapter, not the harness, runs the hook, and it holds a
@@ -1510,28 +1512,39 @@ only with `--dsh`, from its own clone, through the same path and the same code.
 
 When a harness asks the person to review or approve hooks, that decision stays
 with the person. Setup never approves hooks; `synthesis doctor` names every
-hook still waiting, and for Codex it reproduces the trust hash Codex stores to
-find hooks that are untrusted, modified or disabled. Codex 0.166 also stores a
-fingerprint of the installed plugin's files with each approval and runs no hook
-of a plugin whose files changed, which every release does. Doctor computes that
-fingerprint the way Codex does (and the baseline Codex pins for approvals made
-before it stored one), so a stale approval fails the check instead of passing
-while Codex runs none of the hooks.
+hook still waiting, and for Codex it reproduces the trust hash Codex stores, as
+the installed Codex computes it, to find hooks that are untrusted, modified or
+disabled.
 
-With setup's `--codex-user-hooks`, Codex runs the four hooks declared in its own
-`hooks.json`, trusted by their declaration, and setup switches the plugin's copies off.
-Codex's Hooks panel shows those copies as something to turn on, and turned on there each
-hook ran twice: a call both copies judged stayed held once approved, since one spent the
-approval and the other asked again (A41, 2026-12-01). The plugin's own copy now names its
-folder after its event, which a user-level declaration never does, and
-`synthesis/codex.py`'s `stands_down` decides whether it stands down. In Codex (its folder
-in Codex's plugin cache and the payload's record a rollout in Codex's sessions folder,
-both sealed by the guard's sandbox), while each of its hooks names the folder and the
-user-level copy of the event is declared as the plugin declares it, enabled, and trusted
-under the hash Codex computes now in a `config.toml` read strictly, it exits 0 with no
-output. Anything else, or anything uncertain, judges: two judgments are a nuisance, none
-is a hole. The doctor proves it the same way: copies switched on are a warning while they
-stand down and a failure where that cannot be proven.
+Codex runs synthesis's hooks from its own `hooks.json` alone (A47, 2026-12-02).
+Codex 0.166 stores a fingerprint of a plugin's files with each approval of the
+plugin's own hooks and runs none of them once the files change, which every
+release does; with setup's user-level declaration beside them, Codex's Hooks panel
+listed the plugin's four copies as needing review, and on a default install those
+copies were the only ones. So the plugin's Codex manifest says `"hooks": {}`: a
+`hooks` value there replaces Codex's reading of `hooks/hooks.json`, and an object
+with no events gives no plugin hook at all (null, `[]` and `""` would fall back to
+the file; codex-rs core-plugins `manifest.rs` and `loader.rs`, 0.150 to 0.173). The
+collections' core says the same. Setup declares the four in `$CODEX_HOME/hooks.json`
+for every Codex install, after it installs the runtime they run, each as the plugin
+declares it (the session start as the stable hook alone), and the release script
+does the same after it installs the runtime. Codex trusts a hook declared there by
+its declaration alone, so one approval in its Settings > Hooks lasts until a release
+changes a declaration or an upgrade changes how Codex hashes one. Setup also takes
+out of `config.toml` what synthesis kept there for the plugin's old copies, and the
+fingerprint Codex pinned for them, and nothing of the person's.
+
+Codex's trust hash is sha256 over a normalized identity of the hook: its event,
+matcher and handler. From 0.173.0-alpha.3 (codex-rs PR 62831; 0.173.0-alpha.2 and
+every earlier Codex hash the handler without it) the handler keeps its `onFailure`,
+which the guard carries so that Codex, too, blocks a call when the guard cannot
+answer. An upgrade across that release therefore changes the guard's hash, and Codex
+skips the guard until the person approves it once more. `synthesis/codex.py`'s
+`codex_hook_hash` takes the Codex version and computes the hash as that Codex does;
+the doctor asks each Codex on the Mac its version (what `codex --version` prints,
+else the `codex-package.json` the desktop app ships it in), names an approval given
+before such an upgrade as needing one new approval, and fails where Codexes on both
+sides of that release would need two approvals of one hook, which Codex cannot hold.
 
 ## Adding another harness
 

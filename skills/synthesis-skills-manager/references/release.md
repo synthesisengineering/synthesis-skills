@@ -227,15 +227,18 @@ claude`, run then by the new tool, installs into the other folders.
 
 A harness that is not on the Mac is skipped, not failed. Codex hook trust and Muse hook
 approval stay the person's decisions: when a hook definition changed, doctor names
-what to approve in Codex's `/hooks` and with `muse plugins approve synthesis-skills`.
+what to approve in Codex's Settings > Hooks and with `muse plugins approve synthesis-skills`.
 
-Codex also ties an approval to a fingerprint of the installed plugin's files (Codex
-0.166), and every release changes them, so after each release Codex runs none of
-synthesis's hooks, the guards included, until the person approves them again in
-`/hooks`. Doctor fingerprints the installed plugin the way Codex does and fails until
-then. The release still completes and prints each such approval as waiting on the
-person, since no release can give it. Before 5.3.15 doctor compared only the hook
-definitions and reported the hooks trusted while Codex ran none of them (2026-11-05).
+Codex ties its approval of a plugin's own hooks to a fingerprint of the plugin's files
+(Codex 0.166), and every release changes them, so the plugin ships no hook to Codex (its
+Codex manifest says `"hooks": {}`, A47): after it installs the runtime, the release keeps
+the four hooks declared in Codex's own `hooks.json` in step with the Codex folder it
+verified (setup's `codex_hooks`), the only copy Codex runs, which Codex trusts by its
+declaration alone. A declaration it cannot write leaves the release not complete. Codex
+asks for an approval again only when a release changes a declaration or an upgrade changes
+how Codex hashes one (from 0.173.0-alpha.3 the hash covers the guard's `onFailure`, A54);
+the release then completes and prints the approval as waiting on the person, since no
+release can give it.
 
 ## Why a client's own version report is not sufficient evidence
 
@@ -290,9 +293,9 @@ v5 has two stable paths, both outside the harnesses' caches:
 - `~/.synthesis/v5/bin/synthesis-hook` is what every hook calls. Its path never changes
   between releases, so a deleted plugin folder never breaks a running task; since 5.24.0
   its text names the interpreter pinned at install. A hook approval is another matter:
-  Muse has kept its approval across every release so far, and Codex asks again after
-  each one, because it ties the approval to a fingerprint of the installed plugin. Until
-  the person approves in `/hooks`, Codex runs none of the hooks; `release.py` names that
+  Muse has kept its approval across every release so far; Codex trusts the hooks setup
+  declares in its own `hooks.json` by their declaration, so it asks again only when a
+  release changes one or an upgrade changes how it hashes one, and `release.py` names that
   approval as waiting.
 - `~/.synthesis/v5/current` is the runtime. At each session start the hook passes the
   plugin folder the harness loaded, which installs the runtime only where none exists
@@ -344,7 +347,8 @@ true, "required_pull_request_reviews": null, "restrictions": null}`, and the sam
 ## After the release
 
 - Read the doctor output the script prints. Codex `hook trust` and Muse `hook approval`
-  failures need the person's approval (in Codex, after every release); the script
-  prints them as waiting on your approval. Say so plainly.
+  failures that ask an approval need the person (in Codex, after a release that changed a
+  declaration or an upgrade that changed its hashing); the script prints them as waiting on
+  your approval. Say so plainly.
 - Tell the person which harnesses to restart: a restart reloads hooks and skills
   without a new conversation (lesson 2026-08-17).

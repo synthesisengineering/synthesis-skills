@@ -1372,7 +1372,7 @@ def test_the_doctor_checks_the_default_folder_and_each_listed_one_once_from_any_
 
 # --- approvals that wait ----------------------------------------------------------------------------------------------
 # A harness whose hooks wait for the person's approval runs none of them: no send guard, no deploy guard, no reply
-# check. Codex asks again after every release, and on 2026-11-13 there were six. The doctor says so on one line of
+# check. Codex then asked again after every release (until A47), and on 2026-11-13 there were six. The doctor says so on one line of
 # forty, which reaches no one who does not read it. So a run of the doctor writes down which approvals wait, and
 # two readers show it: a session's start in a harness that does run its hooks, and the weekday evening job.
 
