@@ -30,7 +30,7 @@ those itself.
 
 | Key | Meaning |
 |---|---|
-| `send_tools` | Extra tool-name globs to guard, beside the built-in Slack, Gmail, email, chat and draft patterns (`mcp__*slack*send_message*`, `mcp__*send_gmail_message*`, `mcp__*create_draft*`, `mcp__*__reply`, ...). A calendar create, update or delete listed here that names no attendees and sets notifications to `none` emails no one and goes without a code; every RSVP waits, whatever its notifications (2026-10-23), and so does a write that may take people off a meeting (the principal's ruling of 2026-12-02; "A change that takes guests off a meeting", below). |
+| `send_tools` | Extra tool-name globs to guard, beside the built-in Slack, Gmail, email, chat and draft patterns (`mcp__*slack*send_message*`, `mcp__*send_gmail_message*`, `mcp__*create_draft*`, `mcp__*__reply`, ...). A calendar create, update or delete listed here that names no attendees and sets notifications to `none` emails no one and goes without a code; every RSVP waits, whatever its notifications (2026-10-23), and so does a write that may take people off a meeting (the principal's ruling of 2026-12-02; "A change that takes guests off a meeting", below), and every delete but of holds the agent placed that the guard can show have no guests (his ruling of 2026-12-02; "Deleting a calendar event", below). |
 | `forbidden_phrases` | The register scan: `[{"name", "pattern", "why", "case_sensitive"}]`. Patterns are Python regexes, matched case-insensitively unless `case_sensitive` is true. |
 | `message_format.allow_line_breaks_in_paragraphs` | Default false. True only for content whose line structure matters (an address block, poetry). Changes formatting only. |
 | `message_format.default_email_format` | Default `html`. `plain` lets every transport send plain text (still with whole paragraphs). |
@@ -204,6 +204,34 @@ on; no key sets it.
   put on today that also takes people off waits for the same-day code, whose hold says both.
 - **What it leaves alone:** a field that only adds (`addedAttendees`), a guest field that is
   null (the guests stay in place), a create, and every other quiet calendar write.
+
+## Deleting a calendar event (2026-12-02)
+
+The principal's ruling of 2026-12-02: deleting a meeting that has guests waits for his code.
+Before it a delete with notifications off went with no code, and so did any delete by a tool
+the guard took for no send (the Google connector's `delete_event`, whose default notifies
+every guest): either cancelled a meeting for everyone. Whether an event has guests the guard
+cannot read, so it holds every delete but one it can show is of the agent's own guest-less
+holds. It is always on; no key sets it.
+
+- **What it holds:** every calendar call that deletes or cancels an existing event,
+  notifications on or off and whatever its tool's name: a tool whose name ends `delete_event`,
+  `cancel_event` or `remove_event` (with `_` or `-`, singular or plural: Notion's cancel among
+  them), and a calendar write whose action is `delete` or `cancel` (workspace-mcp's
+  `manage_event`). A delete that names its event by title alone (Apple's) always waits: no id
+  shows it is a hold.
+- **What it says:** `This deletes an existing event: it cancels it for everyone on it, and who
+  is the guard cannot read`, then the ruling and a code of its own, which the ordinary
+  invitation's does not stand for; no send window covers it, and a batch that holds a delete
+  is refused as it is read.
+- **What it leaves alone:** a delete whose every event is, or is one day (`<id>_<start>`) of,
+  a hold the chief-of-staff ledger still holds (past its day or not; not released) that the
+  guard can show has no guests, by the proof of the same-day rule above (its record,
+  `calendar-guests.jsonl`). The shield clears its holds as before, expired ones among them,
+  when it deletes each while the ledger still holds it and records the release after. A hold
+  given guests, one whose window a create with guests named, one placed before the record
+  began, one the ledger released, and a call that deletes anything else besides, wait for the
+  code.
 
 ## A time in the words (2026-11-12)
 

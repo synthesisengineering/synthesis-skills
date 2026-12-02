@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [Unreleased]
 
+- **Upgrading: deleting a calendar event waits for the principal's code, notifications on or off, but for a hold the
+  agent placed that the guard can show has no guests** (the principal's ruling of 2026-12-02: deleting a meeting that
+  has guests waits for his code). A delete with notifications off went with no code, and so did any delete by a tool
+  the guard took for no send (the Google connector's `delete_event`, whose default notifies every guest): either
+  cancelled a meeting for everyone. Whether an event has guests the guard cannot read, so every calendar call that
+  deletes or cancels an existing event (a tool named `delete_event`, `cancel_event` or `remove_event`, with `_` or
+  `-`, singular or plural; a calendar write whose action is `delete` or `cancel`) now waits for a code of its own,
+  which the ordinary invitation's does not stand for and no send window or batch covers; a batch that holds one is
+  refused as it is read, and the hold names the ruling. A delete whose every event is, or is one day of, a hold the
+  chief of staff's ledger still holds, past its day or not, that the guard's record (A59) shows has no guests goes as
+  before, so the shield clears its holds with no code when it deletes each before recording its release; a hold placed
+  before the record began, one given guests or released, a delete by title (Apple's) and a call that deletes anything
+  else besides wait. Message guard 2.19.0 and chief of staff 2.7.0.
 - **Upgrading: a calendar write that may take people off a meeting waits for the principal's code, notifications on or
   off** (the principal's ruling of 2026-12-02: any change that removes guests from a meeting waits for his code).
   Before it a calendar write that named no attendees and turned notifications off needed no code, so an update that
