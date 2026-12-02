@@ -874,6 +874,35 @@ def test_a_relative_program_path_is_read_where_its_command_starts(mac):
     assert "@scope" not in detail and "user.js" not in detail and "com.example.root" not in detail
 
 
+def test_an_interpreters_inline_code_is_code_and_not_a_script_it_is_handed(mac):
+    """Review round 2, R2-1: an interpreter's inline-code flag (osascript's, perl's and node's -e, node's -p and --eval,
+    php's -r) was read as handing it a script, so a repository's own notification hook named `<repo>/display`, a file
+    that does not exist, and failed the line. The code is text, read for the absolute paths it names; a script an
+    interpreter is handed beside it is still read, and so is a path the code itself names. A shell's -e is no code."""
+    repo = mac / "workspaces" / "space" / "repo"
+    (repo / ".claude").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"Notification": [{"hooks": [
+        {"type": "command", "command": "osascript -e 'display notification \"Claude needs your input\" with title \"Claude Code\"'"}]}]}}))
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+        {"type": "command", "command": "node -e \"const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); process.exit(0)\""},
+        {"type": "command", "command": "perl -e 'exit 0'"}, {"type": "command", "command": "php -r 'exit(0);'"}]}]}}))
+    (repo / ".mcp.json").write_text(json.dumps({"mcpServers": {"node": {"command": "node", "args": ["-e", "require('x').start()"]},
+                                                               "osa": {"command": "/usr/bin/osascript", "args": ["-e", "display notification \"x\""]}}}))
+    status, detail = _line()
+    assert status == "ok", detail
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+        {"type": "command", "command": "osascript -e 'display notification \"x\"'; python3 scripts/notify.py"},
+        {"type": "command", "command": "node -e \"require('$HOME/workspaces/project/hook.js')\""},
+        {"type": "command", "command": "bash -e scripts/check.sh"}]}]}}))
+    status, detail = _line()
+    rel = sandbox.tilde(repo)
+    for said in (f"settings.json PreToolUse runs {rel}/scripts/notify.py", "settings.json PreToolUse runs ~/workspaces/project/hook.js",
+                 f"settings.json PreToolUse runs {rel}/scripts/check.sh"):
+        assert said in detail, (said, detail)
+    assert "display" not in detail and "require" not in detail, detail
+
+
 def test_a_program_run_in_backticks_or_handed_to_another_interpreter_is_read(mac):
     """F7, the parts that run a program: a command substitution in backticks, an interpreter after a quote in a shell's
     text, and interpreters beyond the first list (bun here; deno, php, lua and fish besides)."""
