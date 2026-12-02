@@ -1304,7 +1304,7 @@ def _workspace_of(workspaces: dict, cwd: str) -> tuple[str, dict] | None:
 # One Chrome extension serves every session on the Mac and acts in whichever browser was selected last
 # (2026-10-21: a session worked 15 minutes in another workspace's profile, a public post included, after
 # another session's selection). A browser call passes only when the agent making it, the session or a
-# sub-agent of it, made the latest selection, to its workspace's browser, and its own record shows that selection
+# sub-agent of it, made the latest selection, to its workspace's browser, and its own record shows that very call
 # succeeded (A42, 2026-11-19: a sub-agent's selection was read in its session's record and its next call refused).
 BROWSER = "mcp__claude-in-chrome__"
 TRANSCRIPT_TAIL = 8 << 20
@@ -1343,22 +1343,20 @@ def _tail(transcript: str) -> list:
     return _TAILS[key]
 
 
-def _last_selection(transcript: str) -> tuple[str, bool] | None:
-    """(device, succeeded) for the newest select_browser call in a Claude Code transcript's last 8 MB; a call
-    with no result yet has not succeeded. None when there is none there or the file cannot be read."""
-    lines = _tail(transcript)
-    for i in range(len(lines) - 1, -1, -1):
-        if "select_browser" not in lines[i]:
-            continue
-        call = next((b for b in _blocks(lines[i]) if b.get("type") == "tool_use" and b.get("name") == BROWSER + "select_browser"), None)
-        if call is None:
-            continue
-        device, ident = str((call.get("input") or {}).get("deviceId") or ""), str(call.get("id") or "-")
-        for later in lines[i + 1:]:
-            for result in (_blocks(later) if ident in later else []):
-                if result.get("type") == "tool_result" and result.get("tool_use_id") == ident:
-                    return device, not result.get("is_error") and _said(result).strip().startswith('Selected browser "')
-        return device, False
+def _last_selection(transcript: str, ident: str) -> tuple[str, bool] | None:
+    """(device, succeeded) for the select_browser call `ident`, the latest selection the guard let through, in a Claude
+    Code record's last 8 MB: that call's own result alone (review round 1 of A42: the newest call the record held was
+    read, so an older success confirmed a newest call whose line was not yet written in full). A call with no result yet
+    has not succeeded. None when the record holds no such call, no id is given, or the file cannot be read. Read back from
+    the end, where the call just made lies: its result first, then the call."""
+    result = None
+    for line in reversed(_tail(transcript)) if ident else ():
+        for block in _blocks(line) if ident in line else ():
+            if block.get("type") == "tool_result" and block.get("tool_use_id") == ident:
+                result = block
+            elif block.get("type") == "tool_use" and block.get("id") == ident and block.get("name") == BROWSER + "select_browser":
+                return (str((block.get("input") or {}).get("deviceId") or ""),
+                        result is not None and not result.get("is_error") and _said(result).strip().startswith('Selected browser "'))
     return None
 
 
@@ -1436,7 +1434,7 @@ def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: 
             return (f"This session's browser is {label} ({device}), set for the workspace it started in; selecting "
                     f"{wanted or 'nothing'} would act as another profile. Select {device} instead.")
         paths.write_json(record, {"device": device, "session": me, **({"agent": agent} if agent else {}), "at": time.time(),
-                                  "confirmed": False, **({"home": home} if home else {})})
+                                  "call": str((session or {}).get("tool_use_id") or ""), "confirmed": False, **({"home": home} if home else {})})
         return None
     current, this = paths.read_json(record), "sub-agent" if agent else "session"
     mine = current.get("session") == me and current.get("agent", "") == agent  # each sub-agent selects for itself (A42)
@@ -1448,7 +1446,7 @@ def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: 
         return (f"{since}; the extension is shared, so its browser or tab group may have changed. Call "
                 f"list_connected_browsers, then select_browser with deviceId {device} ({label}), before any other browser call.")
     if not current.get("confirmed"):
-        if _last_selection(own) != (device, True):
+        if _last_selection(own, str(current.get("call") or "")) != (device, True):  # that call's own result alone
             return (f"This {this}'s last select_browser for {device} has not reported success ('Selected browser ...'), "
                     "so actions could reach another profile. Call select_browser again and wait for its result.")
         paths.write_json(record, {**current, "confirmed": True})
