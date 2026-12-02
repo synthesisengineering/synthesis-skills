@@ -106,7 +106,8 @@ def test_an_arrive_line_that_states_its_cushion_gives_the_planned_arrival(tmp_pa
     # review round 1, item 3: an approximate word anywhere in the line, and a range written HH:MM-MM
     ("Arrive: approximately 08:45 at Bell House; 15 minutes before the meeting", "no one time"),
     ("Arrive: 08:45-50 at Bell House; 15 minutes before the meeting", "no one time"),
-    ("Arrive: 08:45 at Bell House, give or take; 15 minutes before the meeting", "no one time"),
+    ("Arrive: 08:45, give or take, at Bell House; 15 minutes before the meeting", "no one time"),
+    ("Arrive: 08:45 or so at Bell House; 15 minutes before the meeting", "no one time"),
 ])
 def test_an_arrive_line_that_contradicts_its_block_or_gives_no_one_time_satisfies_nothing(tmp_path, line, why):
     code, report = check(tmp_path, [arrive(line), REVIEW, WALK_BACK])
@@ -115,6 +116,18 @@ def test_an_arrive_line_that_contradicts_its_block_or_gives_no_one_time_satisfie
     said = " | ".join(trip["lacks"])
     assert why in said and "Arrive line" in said, said
     assert "arrive" not in trip and "0 minutes before the start" not in said  # no arrival is taken from it, and the gap is said once
+
+
+@pytest.mark.parametrize("line", [
+    "Arrive: 08:45 at Bell House, around the corner from 58 Orchard Rd; 15 minutes before the meeting",
+    "Arrive: 08:45 - 58 Orchard Rd, Example City; 15 minutes before the meeting",
+])
+def test_a_word_or_a_dash_that_does_not_qualify_the_time_leaves_it_exact(tmp_path, line):
+    """Review round 2, item 3: the whole line was searched, so "around the corner" made 08:45 approximate and "08:45 - 58
+    Orchard Rd" a range. An approximate word counts where it qualifies the time (before it, or "give or take", "or so",
+    "-ish" right after it), and a range is HH:MM-MM or HH:MM-HH:MM with nothing but the dash between."""
+    code, report = check(tmp_path, [arrive(line), REVIEW, WALK_BACK])
+    assert code == 0 and found(report, REVIEW)["arrive"] == "08:45", report
 
 
 def test_a_moved_block_whose_arrive_line_was_left_behind_is_not_believed(tmp_path):
