@@ -235,8 +235,13 @@ Codex ties its approval of a plugin's own hooks to a fingerprint of the plugin's
 (Codex 0.166), and every release changes them, so the plugin ships no hook to Codex (its
 Codex manifest says `"hooks": {}`, A47): after it installs the runtime, the release keeps
 the four hooks declared in Codex's own `hooks.json` in step with the Codex folder it
-verified (setup's `codex_hooks`), the only copy Codex runs, which Codex trusts by its
-declaration alone. A declaration it cannot write leaves the release not complete; what it
+verified, the only copy Codex runs, which Codex trusts by its declaration alone. The
+declaration is made by the setup of the runtime it just installed, `setup.py codex-hooks
+--plugin-root <that folder>` in a process of its own, never by its own copy's setup, the
+release before's (A56: 5.36.0's install declared with the old setup, which copied the new
+plugin commands' folder argument into Codex's `hooks.json`, and Codex dropped its approval
+of three hooks); from the release after the one that ships this, since a release runs the
+installed runtime's tool. A declaration it cannot write leaves the release not complete; what it
 cannot take out of `config.toml` for the plugin's old copies, which nothing reads, setup
 leaves as it is with a note, and the declaration stands. Codex
 asks for an approval again only when a release changes a declaration or an upgrade changes
