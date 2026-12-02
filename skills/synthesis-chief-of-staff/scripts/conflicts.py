@@ -46,14 +46,19 @@ STEPS = ("approved", "told", "offered", "sent", "confirmed", "attended", "let-go
 WORDS = {"open": "OPEN", "applied": "APPLIED", "missed": "MISSED", "settled": "SETTLED"}
 
 
-def context(args) -> dict:
-    prefs = inv.preferences(args.config)
-    hold, markers, addresses, zone, now = inv.principal(prefs, args.now)
+def notice_of(prefs: dict) -> timedelta:
+    """The notice a move gives the people it asks: the principal's own minimum notice, 24 hours where none is set."""
     given = (prefs.get("meeting_defaults") if isinstance(prefs.get("meeting_defaults"), dict) else {}).get("minimum_notice_hours", 24)
     if type(given) not in (int, float) or given < 0:
         stop(f"meeting_defaults.minimum_notice_hours reads {given!r}: the hours of notice a move gives, a number of 0 or more")
+    return timedelta(hours=given)
+
+
+def context(args) -> dict:
+    prefs = inv.preferences(args.config)
+    hold, markers, addresses, zone, now = inv.principal(prefs, args.now)
     return {"store": Path(args.store), "prefs": prefs, "zone": zone, "now": now, "at": now.isoformat(), "by": inv.seat(args.by),
-            "notice": timedelta(hours=given), "hold": hold, "markers": markers, "addresses": addresses, "given": []}
+            "notice": notice_of(prefs), "hold": hold, "markers": markers, "addresses": addresses, "given": []}
 
 
 def fold(store: Path) -> tuple:
