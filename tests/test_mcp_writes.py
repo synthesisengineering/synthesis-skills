@@ -127,6 +127,10 @@ SHAPES = {
     "a file URI": lambda t, w: ("mcp__ide__reformat_document", {"uri": "file://" + quote(t)}),
     "a list of files": lambda t, w: ("mcp__editor__write_files", {"files": [{"path": t, "content": "x"}]}),
     "a list of paths": lambda t, w: ("mcp__editor__delete_files", {"paths": [str(w / "notes.md"), t]}),
+    # keys of a compound name: where a tool saves what it fetches, a file key, a folder a move lands in
+    "a folder a tool saves into": lambda t, w: ("mcp__hub__snapshot_download", {"repo_id": "org/model", "local_dir": t}),
+    "a file key of another name": lambda t, w: ("mcp__tool__store_settings", {"configFile": t, "values": {"a": 1}}),
+    "a folder a move lands in": lambda t, w: ("mcp__files__move_items", {"items": [str(w / "notes.md")], "dest_folder": t}),
 }
 
 
