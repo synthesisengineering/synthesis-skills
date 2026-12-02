@@ -6,25 +6,45 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [Unreleased]
 
+- **Upgrading from 5.40.0 or earlier: every Codex install runs the plugin step once** (A47). Codex reinstalls the
+  plugins of its git marketplaces at its start (codex-rs core-plugins, `PluginGitMode::Automatic` with
+  `ForceReinstall`), and this release's plugin has Codex load none of its own hooks, so once it is on stable a Codex
+  whose only guard was the plugin's copies, the default before it, runs no synthesis guard until the plugin step
+  declares the four in Codex's own `hooks.json`:
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex
+  ```
+
+  A collections install adds `--collections` with the collections it holds, `core` among them. Then approve the four
+  once in Codex's Settings > Hooks. Until the step runs, `synthesis doctor` fails `codex hook trust`: this release's
+  names this command, with the collections a collections install holds, and 5.40.0's, installed until the step
+  replaces it, asks for approvals of the plugin's copies, which Codex no longer lists (checked against 5.40.0's own
+  doctor); the step answers both. Where 5.40.0's setup had declared the four in Codex's own `hooks.json` (its
+  `--codex-user-hooks`), that declaration is this release's, and Codex keeps running it with its approval; nothing
+  more is needed there.
 - **The doctor judges Codex's approvals by the hash the installed Codex computes** (A54). Codex 0.173.0 (codex-rs PR
   62831, first tagged in 0.173.0-alpha.3) keeps a hook's `onFailure` in the hash it trusts the hook by, where every
   Codex before it hashed the handler without the field. The guard carries `"onFailure": "block"`, which keeps it
   fail-closed and which Codex 0.173 now honors too, so an upgrade across that release changes the guard's hash, and
   Codex skips the guard until the person approves it again, while the doctor, hashing without the field, said trusted.
-  `codex_hook_hash` takes the Codex version and keeps `onFailure` in the hash from 0.173.0-alpha.3, reproducing Codex's
-  own values at both tags (0.171.0-alpha.13.2 and 0.173.0). The doctor asks each Codex on the Mac its version, by what
-  `codex --version` prints, else the `codex-package.json` the desktop app ships it in; an approval given before the
-  upgrade is named as needing one new approval in Codex's Settings > Hooks, with why, an approval that waits on the
-  person; Codexes on both sides of that release, which no one approval of the guard can satisfy, are a fault that names
-  both; and a Codex that names no version leaves the line `unknown`. Setup says whether a changed declaration keeps
-  Codex's approval by the version of the Codex it installed into, and a hooks file whose `onFailure` is neither
+  `codex_hook_hash` takes the Codex version and keeps `onFailure` in the hash from 0.173.0-alpha.3, reproducing
+  Codex's own values at both tags (0.171.0-alpha.13.2 and 0.173.0). The doctor asks each Codex on the Mac its version,
+  by what `codex --version` prints, else the `codex-package.json` the desktop app ships it in; an approval given
+  before the upgrade is named as needing one new approval in Codex's Settings > Hooks, with why, an approval that
+  waits on the person; and Codexes on both sides of that release, which no one approval of the guard can satisfy, are
+  a fault that names both. What needs no version is judged first, so a Codex that names none hides no fault: each
+  approval is then judged by both hashes, a problem both find fails the line, and it is `unknown` only where the two
+  disagree. The version probe waits up to 10 seconds, the probe that finds Codex 2, each Codex on the Mac is asked at
+  once, and a build from Codex's source, which says 0.0.0, names no version. Setup says whether a changed declaration
+  keeps Codex's approval by the version of the Codex it installed into, and a hooks file whose `onFailure` is neither
   `continue` nor `block`, which Codex 0.173 refuses whole, is named as one Codex reads none of. Synthesis writes no
   trust of Codex's. After an upgrade past 0.173.0-alpha.3 the guard asks for one approval in Codex's Settings > Hooks;
   the other three hooks hash as before.
 - **Codex runs the guard from its own hooks.json alone** (A47). Codex's Hooks panel listed synthesis's four plugin
   hooks, needing review and switched off, beside the user-level declaration that ran; on a default install those
-  copies were the only ones, and every release broke their trust, since Codex fingerprints the whole plugin folder with
-  each approval, so the guard was off in Codex after each release until it was approved again. The plugin's Codex
+  copies were the only ones, and every release broke their trust, since Codex fingerprints the whole plugin folder
+  with each approval, so the guard was off in Codex after each release until it was approved again. The plugin's Codex
   manifest now says `"hooks": {}`: a `hooks` value there replaces Codex's reading of `hooks/hooks.json`, and an object
   with no events gives no plugin hook at all, where null, `[]` and `""` fall back to the file (codex-rs core-plugins,
   0.150 to 0.173). The collections' core says the same, and the build refuses a core that does not. Claude Code and
@@ -33,20 +53,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   they run; a declaration of the person's that does not run as the plugin's keeps setup's beside it, named, since no
   copy of the plugin's guards the rest now. It takes out of `config.toml` exactly synthesis's state for the plugin's
   copies (the switches an older setup marked, its line in a table Codex made, the approvals Codex recorded for them,
-  older unmarked ones and the core's), however a key is spelled, and moves the fingerprint Codex pinned for them to the
-  backups, reading its edit back so that nothing of the person's, and no approval of a user-level hook, changes. The
-  release declares the four after it installs the runtime, and a declaration it cannot write leaves the release not
-  complete. The doctor's `codex hook trust` line requires the manifest's `"hooks": {}` and the four declared, once,
-  enabled and trusted (A54); a manifest that would load the plugin's copies, a `hooks.json` Codex reads none of and an
-  event declared nowhere are faults, and what `config.toml` still keeps for the old copies, which nothing reads, the ok
-  line names with what takes it out. A41's stand-down goes, with nothing left to act on (`codex.stands_down`, the
-  hook's `_stands_down`, and the folder the plugin's other three hooks named after their event; the session start alone
-  hands the stable hook its folder), with the doctor's fingerprint of the plugin, its reading of setup's old switches and
-  its `codex hooks file` warning, since that file now holds the guard. The first release carrying this is run by the
-  installed 5.40.0 release tool, whose own setup keeps the user-level declaration in step from this `hooks/hooks.json`
-  exactly as this release declares it, so Codex asks for no second approval, and keeps its marked switches, beside which
-  both 5.40.0's doctor and this one pass; this setup's next run takes them out. Onboarding 3.11.0, agent conformance
-  2.7.0, skills manager 3.10.0; the line budgets fall by the measured change, itemized.
+  older unmarked ones and the core's), however a key is spelled, and moves the fingerprint Codex pinned for them to
+  the backups, reading its edit back so that nothing of the person's, and no approval of a user-level hook, changes.
+  The declaration is written on its own, and that cleanup after it never takes it back: a `config.toml` setup cannot
+  read or edit whole, a cleanup write that fails and a file Codex changed meanwhile leave the cleanup undone with a
+  note saying the declaration stands. Setup declares nothing from a plugin whose Codex manifest still loads its
+  copies, which a marketplace pinned to an earlier release keeps, since Codex would run each call twice; it keeps
+  their state and names the ref the marketplace is pinned to. The release declares the four after it installs the
+  runtime, and a declaration it cannot write leaves the release not complete. The doctor's `codex hook trust` line
+  requires the manifest's `"hooks": {}` and the four declared, once, enabled and trusted (A54); a manifest that would
+  load the plugin's copies, a `hooks.json` Codex reads none of and an event declared nowhere are faults, a missing
+  declaration naming the plugin step for Codex exactly, and what `config.toml` still keeps for the old copies, which
+  nothing reads, the ok line names with what takes it out. A41's stand-down goes, with nothing left to act on
+  (`codex.stands_down`, the hook's `_stands_down`, and the folder the plugin's other three hooks named after their
+  event; the session start alone hands the stable hook its folder), with the doctor's fingerprint of the plugin, its
+  reading of setup's old switches and its `codex hooks file` warning, since that file now holds the guard. Where
+  5.40.0's user-level option was on, the first release carrying this, run by the installed 5.40.0 release tool, keeps
+  the declaration in step from this `hooks/hooks.json` exactly as this release declares it, so Codex asks for no
+  second approval, and keeps 5.40.0's marked switches, beside which both 5.40.0's doctor and this one pass; this
+  setup's next run takes them out. Every other Codex install runs the plugin step once, above. The README's
+  session-start row no longer says a session start moves the runtime forward, which none has done since 5.24.0.
+  Onboarding 3.11.0, agent conformance 2.7.0, skills manager 3.10.0, project management 3.7.1; the line budgets,
+  itemized.
 
 ## [5.40.0] - 2026-12-02
 

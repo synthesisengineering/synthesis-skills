@@ -3623,8 +3623,23 @@ ROOT = Path(__file__).resolve().parents[1]
 # manifests 1 (the core's Codex manifest declares no hooks) and verify 2 (a core's that does not is refused).
 # skills/synthesis-skills-manager/scripts/release.py 6: main 6 more (the declaration after the runtime's install, a
 # refusal leaving the release not complete), install_harness 2 fewer (the step moved out), the docstring 2 more.
-CORE_BUDGET = 28743
-PLUGIN_BUDGET = 61394
+# A47 and A54's review round 1 (2026-12-02: a Codex whose only guard was the plugin's copies runs none once Codex
+# reinstalls the plugin, and the doctor named no exact step; a Codex that named no version hid every other fault; setup
+# declared from a plugin a pinned marketplace still held, and a config.toml it could not edit left Codex with no guard),
+# the core 21 more and the plugin 52, no guard decision changed. synthesis/doctor.py 21: check_codex_trust 25 more (its
+# signature 1 and docstring 4; hooks.json not there naming the step 1; the events declared nowhere in one line naming
+# the plugin step exactly, 2 more; each approval judged by the hash of each Codex here, or by both where one names no
+# version, with the fault of Codexes on both sides, from codex_trust_version, 12 more; unknown only where the two hashes
+# disagree 5); codex_trust_version 17 gone (its work in check_codex_trust); codex_step 6, STEP 2 and VERSION_TIMEOUT 1,
+# new (codex_trust_version's 2 blank lines are codex_step's); codex_version 2 more (its docstring 1; a build from source,
+# 0.0.0, names none 1); codex_versions 1 more (its docstring; each Codex asked at once in the lines it had);
+# harness_checks 1 more (the plugins the whole listing holds, for the step). Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 31: _copies_out 30, new, and its 2 blank lines (config.toml's reading and
+# edit, the fingerprint and their notes, moved from codex_hooks, 12; each failure a note that the declaration stands, a
+# file it cannot read as text among them, 12; its def and docstring 6); codex_hooks 1 fewer (the plugin's Codex manifest checked, a refusal naming the pinned
+# ref, 10; its docstring 1; 12 fewer for what moved out, the default note in its return and its writes in one line less).
+CORE_BUDGET = 28764
+PLUGIN_BUDGET = 61446
 
 
 def _lines(files):
