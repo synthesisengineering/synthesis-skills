@@ -11736,9 +11736,9 @@ def _hook_skips(command: str, cwd: str, depth: int = 0, texts: list | None = Non
                         (tuple(words[n:n + 2]) if words[n] in ("-c", "--config-env") else (words[n],), "") for n in sorted(drop) if words[n - 1] not in ("-c", "--config-env")]
                     hint = "include" if setters - {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} else ""
             found += [(shown, " and ".join(whys), cuts, hint)] if whys else []
-    if found and texts is None and command not in readings:
-        plain = {(s, w): c for s, w, c, _ in _hook_skips(command, cwd, depth, [command])}
-        found = [(s, w, plain.get((s, w), c), h) for s, w, c, h in found]
+    if found and texts is None and command not in readings:  # the same git command as written: its words, or its only reason
+        plain = [(s, w, c) for s, w, c, _ in _hook_skips(command, cwd, depth, [command])]
+        found = [(s, w, next((c2 for s2, w2, c2 in plain if w2 == w and (s2 == s or [x[1] for x in plain].count(w) == 1)), c), h) for s, w, c, h in found]
     return found
 
 
