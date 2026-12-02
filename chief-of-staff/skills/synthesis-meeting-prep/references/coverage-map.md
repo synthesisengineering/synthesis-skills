@@ -4,6 +4,8 @@ Every part of the 1.3.0 SKILL.md and where it lives now. Nothing was removed. Se
 
 In 2.1.0 section 3, the debrief loop, moved word for word to references/debrief-loop.md, to make room in SKILL.md for binding rule 13 and the readiness records (references/readiness.md); and the runtime came to carry this skill's scripts, so SKILL.md runs `prep_init.py` and `prep_lint.py` from the runtime's copy, with `init` and `add-reader` named beside `resolve` rather than as one word joined by bars.
 
+In 2.2.0 section 2, the prep loop, moved word for word to references/prep-loop.md, to make room in SKILL.md for binding rules 14 to 17 and the brief pipeline (references/briefs.md, `scripts/brief.py`). Its one link, to structures.md, now points one folder down, as section 1's did in 2.0.0; its wording is unchanged. Its Contents line, `- 2. The prep loop, 5. What the skill refuses: below.`, became a line for references/prep-loop.md and `- 5. What the skill refuses: below.` After the move, steps 1a, 2a, 4a, 5a and 6a were added to the prep loop and step 6 to the debrief loop; R14 to R16 were added to requirements.md and a Brief structure to structures.md.
+
 | 1.3.0 section | Now |
 |---|---|
 | Frontmatter description | Shortened to under 300 characters, keeping its trigger words: 1:1s, reviews, forums, external meetings, interviews, follow-through, debrief |
@@ -12,9 +14,9 @@ In 2.1.0 section 3, the debrief loop, moved word for word to references/debrief-
 | "**Version 1.0.0** (2026-09-20): first release" note | references/background.md (verbatim) |
 | Opening paragraph ("An agent preparing a principal...") | SKILL.md (verbatim) |
 | 1. Configuration contract | references/profiles-and-sharing.md (verbatim apart from one link path); binding rule 11 |
-| 2. The prep loop | SKILL.md (verbatim); binding rules 1, 3 and 6 to 9 |
+| 2. The prep loop | references/prep-loop.md (verbatim apart from one link path; in SKILL.md until 2.2.0); binding rules 1, 3 and 6 to 9 |
 | Shared prep contributions | references/profiles-and-sharing.md (verbatim); binding rule 12 |
-| 3. The debrief loop | references/debrief-loop.md (verbatim; in SKILL.md until 2.1.0); binding rule 10 |
+| 3. The debrief loop | references/debrief-loop.md (verbatim; in SKILL.md until 2.1.0; step 6 added in 2.2.0); binding rules 10 and 17 |
 | 4. Integration seams | references/background.md (verbatim) |
 | 5. What the skill refuses | SKILL.md (verbatim); binding rules 1 to 5 |
 
