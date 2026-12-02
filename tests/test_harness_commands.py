@@ -592,7 +592,8 @@ def test_zsh_keeps_a_value_whole_where_it_reads_the_use_and_bash_splits_it(world
     (app / "claude").chmod(0o755)
     monkeypatch.setenv("CLAUDE_CODE_EXECPATH", str(app / "claude"))
     use = f"$CLAUDE_CODE_EXECPATH plugin disable {PLUGIN}"
-    for line in (f"# don't\n{use}", f"cat <<'EOF'\nit's\nEOF\n{use}", f'echo "$({use})"', f"zsh -c '{use}'", f"zsh <<'EOF'\n{use}\nEOF"):
+    for line in (f"# don't\n{use}", f"cat <<'EOF'\nit's\nEOF\n{use}", f'echo "$({use})"', f"zsh -c '{use}'", f"zsh <<'EOF'\n{use}\nEOF",
+                 f'C="$CLAUDE_CODE_EXECPATH"; $C plugin disable {PLUGIN}'):  # the last a value built from another
         assert _held(_shell(world, line), "plugin", PLUGIN), line
     for name, first in (("run.zsh", "#!/bin/zsh"), ("run.sh", "#!/bin/bash")):
         (world["work"] / name).write_text(f"{first}\n{use}\n", encoding="utf-8")
