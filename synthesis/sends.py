@@ -135,6 +135,19 @@ def _web_write(words: list) -> bool:
                           r"|--json|--upload-file|--post-data|--post-file|--body-data|--body-file)\b", rest))
 
 
+# A61 (2026-12-02): a write to a calendar's web API may take people off a meeting, delete one or put one on today, which
+# the principal's rulings of 2026-12-02 and the same-day rule keep for a code of its own; as the "web" channel a send
+# window covered it. A host or path that names a calendar or CalDAV, or a path step that names events, meetings,
+# bookings, appointments or attendees, as Google Calendar, Microsoft Graph, CalDAV and Calendly name theirs, is a calendar.
+CALENDAR_PATH = re.compile(r"calend|caldav|(?:^|/)(?:[\w.-]*_)?(?:events?|meetings?|bookings?|appointments?|attendees?)(?:/|$)", re.I)
+
+
+def _calendar_url(words: list) -> bool:
+    """Whether a web call names a calendar's web API, by any url it names."""
+    return any(re.search(r"calend|caldav", parts.hostname or "", re.I) or CALENDAR_PATH.search(parts.path)
+               for parts in (urllib.parse.urlsplit(w) for w in words if re.match(r"https?://", w)))
+
+
 def command_send(words: list, cwd: str, config: dict) -> str | None:
     """The channel a shell command posts to, or None. Own repositories (`own_repos`) are not sends."""
     head = os.path.basename(words[0])
@@ -142,7 +155,7 @@ def command_send(words: list, cwd: str, config: dict) -> str | None:
     if {"-h", "--help"} & set(words[1:]):
         return None  # help prints and posts nothing (2026-10-13: `bkt pr edit --help` asked for a code)
     if head in WEB:
-        return "web" if _web_write(words) else None
+        return ("calendar" if _calendar_url(words) else "web") if _web_write(words) else None
     if head in ("osascript", "osacompile"):
         from synthesis import guards
         return guards.osa_send(words, cwd)
@@ -582,7 +595,7 @@ def _entry_problem(entry) -> str:
 def _unspendable(tool: str, given: dict) -> str:
     """Why the send path would hold a connector entry a batch had opened, judged with the principal's settings as it will
     judge the call: words a rule refuses, a meeting put on today (review round 1 of 5.27.1, finding 4), people taken off
-    one or an event deleted (the principal's rulings of 2026-12-02); "" for none.
+    one or an event deleted (the principal's rulings of 2026-12-02), a calendar written through Zapier (A61); "" for none.
     Asked as a batch is read from its file, so no listing or opening of a stored batch files a request."""
     from synthesis import guards
     try:
@@ -594,7 +607,8 @@ def _unspendable(tool: str, given: dict) -> str:
     return (f"can't go out as written: {'; '.join(problems[:3])}" if problems else today if isinstance(today, str) else
             "puts a meeting on today, which takes a code of its own" if today else
             "may take people off a meeting, which takes a code of its own" if guards._removes(tool, given) else
-            "deletes an event, which takes a code of its own" if guards._deletes(tool, given) else "")
+            "deletes an event, which takes a code of its own" if guards._deletes(tool, given) else
+            "writes to a calendar through Zapier, which takes a code of its own" if guards._zapier_calendar(tool, given) else "")
 
 
 # A25 (2026-11-20): Codex's code mode listed a tool of its apps connector as mcp__codex_apps__slack_slack_send_message, a
