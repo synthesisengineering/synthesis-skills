@@ -18,7 +18,9 @@
 # sandboxed shell may write), so the fix is always "re-run the installer" —
 # never "hand-edit the unit." A unit that runs another copy while the
 # runtime's is installed runs, with full access, a file the guard's sandbox
-# does not seal: that is a defect too.
+# does not seal: that is a defect too. With no runtime copy, a unit on a copy
+# a sandboxed shell may write is a defect as well, judged as the installer
+# judges one (synthesis/sandbox.py beside this kit).
 #
 # Exit codes follow the synthesis guard contract:
 #   0 — healthy
@@ -91,18 +93,39 @@ if [ -n "$UNIT" ]; then
       say "        current: $WANT_START"
     elif [ ! -x "$UNIT_PATH_TARGET" ]; then
       fail "unit's start script is not executable: $UNIT_PATH_TARGET" "chmod +x '$UNIT_PATH_TARGET'"
-    elif [ "$UNIT_PATH_TARGET" = "$WANT_START" ]; then
-      if [ "$WANT_START" = "$RUNTIME_START" ]; then ok "unit points at the runtime's start.sh"; else ok "unit points at this checkout's start.sh"; fi
     elif [ "$WANT_START" = "$RUNTIME_START" ]; then
-      fail "unit runs $UNIT_PATH_TARGET, not the runtime's copy ($RUNTIME_START), which no sandboxed shell can change" \
-           "run $KIT/install-autostart.sh: it names the runtime's copy and replaces the unit that is loaded"
+      case "$UNIT_PATH_TARGET" in
+        "$RUNTIME_START") ok "unit points at the runtime's start.sh" ;;
+        "${RUNTIME_HOME%/}/releases/"*)  # sealed too, but the next release removes it
+          fail "unit runs a release's own copy ($UNIT_PATH_TARGET), which the next release removes" \
+               "run $KIT/install-autostart.sh: it names the runtime's copy by way of current" ;;
+        *)
+          fail "unit runs $UNIT_PATH_TARGET, not the runtime's copy ($RUNTIME_START), which no sandboxed shell can change" \
+               "run $KIT/install-autostart.sh: it names the runtime's copy and replaces the unit that is loaded" ;;
+      esac
     else
-      # No runtime copy is installed, and the unit runs another checkout than
-      # this one. Not a defect (a second checkout is legitimate), but worth
-      # surfacing: editing this copy would have no effect on what actually runs.
-      say "  note  unit runs a different checkout than this one:"
-      say "        unit: $UNIT_PATH_TARGET"
-      say "        here: $SCRIPT_DIR/start.sh"
+      # No runtime copy is installed: the unit's copy is judged as the installer
+      # judges one, by synthesis's own seal read beside this kit, and one that
+      # read cannot judge is not called healthy.
+      judged=0
+      python3 -I -S -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from synthesis import sandbox; sys.exit(0 if sandbox.writable(sys.argv[2]) else 3)' \
+        "${SCRIPT_DIR%/*/*/*}" "$UNIT_PATH_TARGET" >/dev/null 2>&1 || judged=$?
+      if [ "$judged" -eq 0 ]; then
+        fail "unit runs $UNIT_PATH_TARGET, which a sandboxed shell may write, with full access" \
+             "install the runtime (python3 ${SCRIPT_DIR%/*/*}/synthesis-onboarding/scripts/setup.py plugin), then run its copy of the installer, ${RUNTIME_START%/*}/install-autostart.sh"
+      elif [ "$judged" -ne 3 ]; then
+        unknown "whether a sandboxed shell may write $UNIT_PATH_TARGET cannot be told: synthesis's own seal read beside this doctor did not answer" \
+                "run the doctor where python3 runs"
+      elif [ "$UNIT_PATH_TARGET" = "$WANT_START" ]; then
+        ok "unit points at this checkout's start.sh"
+      else
+        # Another checkout than this one, which no sandboxed shell may write.
+        # Not a defect (a second checkout is legitimate), but worth surfacing:
+        # editing this copy would have no effect on what actually runs.
+        say "  note  unit runs a different checkout than this one:"
+        say "        unit: $UNIT_PATH_TARGET"
+        say "        here: $SCRIPT_DIR/start.sh"
+      fi
     fi
   fi
 fi

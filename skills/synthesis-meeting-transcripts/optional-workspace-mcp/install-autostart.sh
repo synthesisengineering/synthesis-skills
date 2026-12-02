@@ -81,8 +81,10 @@ else
   if [ "$judged" -ne 3 ]; then
     why="a sandboxed shell may write it"
     [ "$judged" -eq 0 ] || why="synthesis's own seal read beside it did not answer, so $why"
+    state="is not installed"
+    [ -e "$RUNTIME_KIT/start.sh" ] && state="is there but cannot run"
     printf 'ERROR: launchd or systemd would run %q with full access, and %s.\n' "$START_SCRIPT" "$why" >&2
-    printf "       The runtime's sealed copy (%q) is not installed. Install the runtime, then run its copy of this script:\n" "$RUNTIME_KIT/start.sh" >&2
+    printf "       The runtime's sealed copy (%q) %s. Install the runtime, then run its copy of this script, or run this script from a copy outside the sandbox's write area:\n" "$RUNTIME_KIT/start.sh" "$state" >&2
     printf '       python3 %q plugin && bash %q\n' "${SCRIPT_DIR%/*/*}/synthesis-onboarding/scripts/setup.py" "$RUNTIME_KIT/install-autostart.sh" >&2
     exit 1
   fi
