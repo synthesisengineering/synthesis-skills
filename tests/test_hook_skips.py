@@ -380,7 +380,12 @@ ROUND1_RUNS = [
     "git -C \"$(git rev-parse --show-toplevel)\" commit -m x", "for f in a.txt; do git add \"$f\"; done && git commit -m x",
     "git commit -m x -- \"$(echo a.txt)\"", "B=side; git merge \"$B\" -m x", "printf '%s\\n' a.txt | xargs git add && git commit -m x",
     "D=.; git -C $D commit -m x",
+    # words the guard cannot read, fed by text on the line that spells no option turning the hooks off (the replay's 66)
+    "git commit -m x $(git diff --cached --name-only)", "printf '%s\\n' a.txt | xargs git commit -m x",
+    "f() { git commit \"$@\"; }; f -m x",
 ]
+ROUND1_READ_PASSES = ["paths=(a.txt) && git commit -o \"${paths[@]}\" -m x", "F=($(git diff --cached --name-only)) && git commit \"${F[@]}\" -m x",
+                      "P=a.txt; git commit -m x ${=P}"]  # an array or zsh's split, which /bin/sh may not run
 
 
 @pytest.mark.parametrize("form", ROUND1_HELD + ROUND1_ZSH + ["a=(-n); git commit \"${a[@]}\" -m x"])
@@ -417,6 +422,13 @@ def test_round1_words_that_turn_nothing_off_run_as_before_and_git_runs_the_hooks
     assert shell(fill(form, tmp_path, r), r) == "", form
     code, hooks, moved = run_git(fill(form, tmp_path, r), r, ran)
     assert not moved or set(hooks) & set(CHECK_HOOKS), (form, code, hooks)
+
+
+@pytest.mark.parametrize("form", ROUND1_READ_PASSES)
+def test_round1_pathspecs_from_an_array_or_a_split_word_run_as_before(tmp_path, form):
+    install_check(tmp_path)
+    r = make_repo(tmp_path)
+    assert shell(form, r) == "", form
 
 
 @pytest.mark.parametrize("count", ["1", "+1", " 1"])
@@ -485,3 +497,15 @@ def test_round1_an_include_past_the_guards_read_waits(tmp_path):
     (tmp_path / "big2.cfg").write_text("# pad\n" * 200_000 + f"[core]\n\tfsmonitor = {program}\n", encoding="utf-8")
     assert "approve" in shell(f"git -c include.path={tmp_path / 'big2.cfg'} status", r)
 
+
+
+@pytest.mark.parametrize("form", ["git -c include.path={big} commit -m x", "git -c \"$K=/dev/null\" commit -m x",
+                                  "GIT_CONFIG_COUNT=$N git commit -m x"])
+def test_round1_a_hold_for_what_the_guard_cannot_read_names_no_folder_it_did_not_read(tmp_path, form):
+    """The folder git will run hooks from is unknown there: the hold says so, never the commit check's folder twice."""
+    install_check(tmp_path)
+    r = make_repo(tmp_path)
+    big = tmp_path / "big.cfg"
+    big.write_text("# pad\n" * 200_000 + "[core]\n\thooksPath = /dev/null\n", encoding="utf-8")
+    reason = shell(form.format(big=big), r)
+    assert skipped(reason) and "from a folder the guard cannot read, not synthesis's commit check" in reason, reason
