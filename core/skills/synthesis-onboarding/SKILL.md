@@ -6,7 +6,7 @@ depends_on:
   - synthesis-kb-edit
 metadata:
   author: "Rajiv Pant"
-  version: "3.10.1"
+  version: "3.11.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -59,7 +59,7 @@ S=~/.synthesis/v5/source/skills/synthesis-onboarding/scripts/setup.py
 the runtime, asks about the commit check (`--git-hooks`) and a first config, and offers
 to bring a workspace. `--day-end [auto|codex|claude]` also links the day-end launcher and
 schedules the weekday nudge; `--sessions-export` schedules the hourly copy of session transcripts. `--collections writing` installs those collections (comma-separated), the core and its guard in place of the whole set, and a later name adds one ([harness-install.md](references/harness-install.md#pick-your-collections---collections)). Read each line: `<harness>: installed …`, `… not found; skipped`,
-`codex config: …`, `synthesis runtime <hash> at …`, then the restart sentence. Then run
+`codex config: …`, `codex hooks: …` (the guard's four declared in Codex's own `hooks.json`, the only copy Codex runs), `synthesis runtime <hash> at …`, then the restart sentence. Then run
 `synthesis doctor` and relay anything waiting for the person's hook approval. A person
 with no knowledge repository yet starts one with `python3 "$S" workspace --new NAME`
 (add `--kb URL` for its remote); it needs a git identity and commits only the seeds it

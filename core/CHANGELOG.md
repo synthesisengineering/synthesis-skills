@@ -4,6 +4,202 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.41.0] - 2026-12-02
+
+- **Upgrading from 5.40.0 or earlier: every Codex install runs the plugin step once** (A47). Codex reinstalls the
+  plugins of its git marketplaces at its start (codex-rs core-plugins, `PluginGitMode::Automatic` with
+  `ForceReinstall`), and this release's plugin has Codex load none of its own hooks, so once it is on stable a Codex
+  whose only guard was the plugin's copies, the default before it, runs no synthesis guard until the plugin step
+  declares the four in Codex's own `hooks.json`:
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex
+  ```
+
+  A collections install adds `--collections` with the collections it holds, `core` among them. Then approve the four
+  once in Codex's Settings > Hooks. Until the step runs, `synthesis doctor` fails `codex hook trust`: this release's
+  names this command, with the collections a collections install holds, and 5.40.0's, installed until the step
+  replaces it, asks for approvals of the plugin's copies, which Codex no longer lists (checked against 5.40.0's own
+  doctor); the step answers both. Where 5.40.0's setup had declared the four in Codex's own `hooks.json` (its
+  `--codex-user-hooks`), that declaration is this release's, and Codex keeps running it with its approval; nothing
+  more is needed there.
+- **The doctor judges Codex's approvals by the hash the installed Codex computes** (A54). Codex 0.173.0 (codex-rs PR
+  62831, first tagged in 0.173.0-alpha.3) keeps a hook's `onFailure` in the hash it trusts the hook by, where every
+  Codex before it hashed the handler without the field. The guard carries `"onFailure": "block"`, which keeps it
+  fail-closed and which Codex 0.173 now honors too, so an upgrade across that release changes the guard's hash, and
+  Codex skips the guard until the person approves it again, while the doctor, hashing without the field, said trusted.
+  `codex_hook_hash` takes the Codex version and keeps `onFailure` in the hash from 0.173.0-alpha.3, reproducing
+  Codex's own values at both tags (0.171.0-alpha.13.2 and 0.173.0). The doctor asks each Codex on the Mac its version,
+  by what `codex --version` prints, else the `codex-package.json` the desktop app ships it in; an approval given
+  before the upgrade is named as needing one new approval in Codex's Settings > Hooks, with why, an approval that
+  waits on the person; and Codexes on both sides of that release, which no one approval of the guard can satisfy, are
+  a fault that names both. What needs no version is judged first, so a Codex that names none hides no fault: each
+  approval is then judged by both hashes, a problem both find fails the line, and it is `unknown` only where the two
+  disagree. The version probe waits up to 10 seconds, the probe that finds Codex 2, each Codex on the Mac is asked at
+  once, and a build from Codex's source, which says 0.0.0, names no version. Setup says whether a changed declaration
+  keeps Codex's approval by the version of the Codex it installed into, and a hooks file whose `onFailure` is neither
+  `continue` nor `block`, which Codex 0.173 refuses whole, is named as one Codex reads none of. Synthesis writes no
+  trust of Codex's. After an upgrade past 0.173.0-alpha.3 the guard asks for one approval in Codex's Settings > Hooks;
+  the other three hooks hash as before.
+- **Codex runs the guard from its own hooks.json alone** (A47). Codex's Hooks panel listed synthesis's four plugin
+  hooks, needing review and switched off, beside the user-level declaration that ran; on a default install those
+  copies were the only ones, and every release broke their trust, since Codex fingerprints the whole plugin folder
+  with each approval, so the guard was off in Codex after each release until it was approved again. The plugin's Codex
+  manifest now says `"hooks": {}`: a `hooks` value there replaces Codex's reading of `hooks/hooks.json`, and an object
+  with no events gives no plugin hook at all, where null, `[]` and `""` fall back to the file (codex-rs core-plugins,
+  0.150 to 0.173). The collections' core says the same, and the build refuses a core that does not. Claude Code and
+  Muse read their own manifests and are unchanged. Setup declares the four in Codex's own `hooks.json` for every Codex
+  install, with no option (`--codex-user-hooks` and `--no-codex-user-hooks` are gone), after it installs the runtime
+  they run; a declaration of the person's that does not run as the plugin's keeps setup's beside it, named, since no
+  copy of the plugin's guards the rest now. It takes out of `config.toml` exactly synthesis's state for the plugin's
+  copies (the switches an older setup marked, its line in a table Codex made, the approvals Codex recorded for them,
+  older unmarked ones and the core's), however a key is spelled, and moves the fingerprint Codex pinned for them to
+  the backups, reading its edit back so that nothing of the person's, and no approval of a user-level hook, changes.
+  The declaration is written on its own, and that cleanup after it never takes it back: a `config.toml` setup cannot
+  read or edit whole, a cleanup write that fails and a file Codex changed meanwhile leave the cleanup undone with a
+  note saying the declaration stands, and its reason stays in setup's record. Setup declares nothing from a plugin
+  whose Codex manifest still loads its copies, since Codex would run each call twice; it keeps their state, names a
+  marketplace pinned to another ref than `stable` or `main` with `--ref stable` to move it, and on those says the
+  plugin predates this release and names the two Codex commands that bring it current. Over an installed runtime whose
+  move waits for the principal's code, setup declares the four from the plugin Codex holds and does nothing else, so
+  they run that runtime meanwhile, then says the wait: no plugin is installed, which would leave one newer than the
+  runtime and have Muse ask for its approval again, and no other setting changes until the run after the code; a home
+  no runtime has run in gets none. The release declares the four after it installs the
+  runtime, and a declaration it cannot write leaves the release not complete. The doctor's `codex hook trust` line
+  requires the manifest's `"hooks": {}` and the four declared, once, enabled and trusted (A54); a manifest that would
+  load the plugin's copies, a `hooks.json` Codex reads none of and an event declared nowhere are faults, a missing
+  declaration naming the plugin step for Codex exactly, and what `config.toml` still keeps for the old copies, which
+  nothing reads, the ok line names with what takes it out: setup's next run, or, where its last cleanup was refused,
+  that reason and taking them out by hand. A41's stand-down goes, with nothing left to act on
+  (`codex.stands_down`, the hook's `_stands_down`, and the folder the plugin's other three hooks named after their
+  event; the session start alone hands the stable hook its folder), with the doctor's fingerprint of the plugin, its
+  reading of setup's old switches and its `codex hooks file` warning, since that file now holds the guard. Where
+  5.40.0's user-level option was on, the first release carrying this, run by the installed 5.40.0 release tool, keeps
+  the declaration in step from this `hooks/hooks.json` exactly as this release declares it, so Codex asks for no
+  second approval, and keeps 5.40.0's marked switches, beside which both 5.40.0's doctor and this one pass; this
+  setup's next run takes them out. Every other Codex install runs the plugin step once, above. The README's
+  session-start row no longer says a session start moves the runtime forward, which none has done since 5.24.0.
+  Onboarding 3.11.0, agent conformance 2.7.1, skills manager 3.10.1 (with A55's changes below), project management 3.7.1; the line budgets,
+  itemized.
+- **Agent guardrails 2.11.0 and message guard 2.18.0** (with H14's and H3/H4's text below): their references said Codex has no `onFailure` setting, as of 0.167;
+  they now say Codex honors it from 0.173.0-alpha.3, where setup's declaration says `block` and a timed-out guard
+  holds the call, and that Muse and older Codex still let a call through on a timeout.
+
+- **A commit made with the commit check turned off waits for the principal's code** (guard-hardening H13, A43). The
+  principal's rule asks for his approval of each commit that skips the commit check, and the guard held none of the
+  ways to skip it: `git commit --no-verify` ran on real checkouts on 2026-10-06 and 2026-10-21. Now a git command that
+  makes a commit with the commit check's hooks off waits for the code of exactly that command, where it runs. That
+  covers commit's `-n` or `--no-verify` (alone, in a bundle such as `-anm`, anywhere among its words and as git
+  abbreviates it) and merge's and pull's `--no-verify`, read as git's own option parser reads them. It covers them
+  through git's options before the subcommand, a wrapper (zsh's `noglob`, `nocorrect` and `builtin` among them), a
+  shell, an alias as git expands it (one named `lfs` where git finds no git-lfs on the PATH it gets), a shell alias,
+  or git's dashed command (`git-commit`). It also covers, for a commit, merge, pull or rebase, a hooks folder the line
+  itself gives git that is neither the one git would use without it nor the runtime's own (`-c` or `--config-env` of
+  `core.hooksPath`, `GIT_CONFIG_COUNT` read as git reads it, `GIT_CONFIG_PARAMETERS`, an include, or the files
+  `GIT_CONFIG_GLOBAL`, `HOME` and `env -i` or `-u` select). The line's variables are read as the force-push refusal
+  reads them. What the guard still cannot read waits: a word where git reads the subcommand or a `-c` key, a value, an
+  include it cannot read whole, a command the line builds that names git and a commit, and a word where git reads an
+  option when the text on the line that feeds it spells a skip; a list of files from a substitution, an array or xargs
+  runs as before. The hold names the rule and the same line without what turned the hooks off where it can rebuild it
+  faithfully, else what to take out. For files of the line's own choosing it names a configuration that includes the
+  user's own, which keeps the check on with no code. The tests run every held form with git, which skips the hooks
+  there, and run the line the hold names, which runs them. A command that makes no commit or turns off no hook of the
+  commit check runs as before: a dry run, a squash, a trial merge stopped before its commit, a pull whose own options
+  make it only fast-forward or rebase, rebase's and am's `--no-verify`, merge's and pull's `-n`, push's `--no-verify`
+  (a pre-push hook, which the commit check does not install), and `-n` on `git clean`, `git add` or `git log`. The
+  check of the programs a git command's configuration names reads `GIT_CONFIG_COUNT` the same way, waits for a file it
+  cannot read whole, and judges an alias named `lfs` again where git runs it. Over the last 30 days of records (18,931
+  distinct git commands) its verdicts are unchanged, and the new check holds 37: 29 for a hooks folder the line gives
+  git, 6 for the command's own option and 2 for a subcommand it cannot read. Still not held: turning the check off for
+  every later command (`core.hooksPath` unset or set to `/dev/null` with `git config`, or a config file edited), a
+  program that runs git itself, a skip that reaches git only through a file or another command's output as the line
+  runs, and git's configuration-based hooks.
+
+- **A quoted header dated ahead of now is the message's own, and Outlook's reply header is read as quoted** (H3, H4).
+  The fresh-calendar rule cut every dated header under a mark, and every dated reply attribution, as an earlier
+  message's. So a message's own invite block under a rule (From, then a Date naming a day ahead) lost its proposed
+  time and went with no calendar read. Outlook writes a reply's header under a block whose top border it draws, with
+  no `<hr>` and no marker, so that header's Sent time held the reply for a read. This happened on a mail connector
+  Gmail's HTML rules do not read (an Outlook or Microsoft 365 connector's `send_mail` or `reply_to_message`) and on
+  mail from the shell. Now a header is cut only where each of its Date and Sent lines can be when an earlier message
+  was sent, and an attribution only where its date can. That moment is the latest day the line names, as a date, with
+  its month's name, or in numbers read both ways (`02/12/2026` is 2 December or 12 February), at the earliest reading
+  of its first clock time or at the day's start, no later than now in this Mac's zone. A whole attribution is judged
+  alone, never joined to the line after it. The solid top border Outlook draws on a `div` or `p` marks the header
+  under it as `<hr>` does. Some headers A10 cut now wait for a calendar read instead: one written in a zone ahead of
+  this Mac's, or by a sender whose clock runs fast, for a moment this Mac's clock has not reached; one dated in numbers
+  whose other reading is a later day, which is the 2nd to the 12th of a month in the months before that day's number
+  (66 days of a year for a header from the same day), as Thunderbird's replies with a Windows or British date write
+  it; one whose line names a later day elsewhere, as a sender's name can; one whose date the guard does not read
+  (`02-Dec-2026`, `2026/12/01`) unless its year is past; and a real header that shares a run with a later-dated line,
+  such as an invite block or a forwarded receipt's own date. A real forward's or reply's header that names its day
+  with the month's name or as an ISO date, written in this Mac's zone or one behind it, is still cut; a two-digit year
+  (`12/2/26`) waits, as before. A header with no sender, with no dated Date or Sent, or under a border that draws no
+  rule, still counts as the message's own words. Replayed over the 445 distinct messages send tools recorded in the 30
+  days to 2026-12-02, each at its own last call, no verdict changed.
+
+- **A harness's own command that changes its settings waits for the principal's code** (H14). The guard read every
+  `claude`, `codex`, `muse`, `gh` and `say` command as a prompt that runs under its own guards, so none of its words
+  was judged: on 2026-12-01 `muse mcp add workspace-mcp ... --user` wrote Muse's user settings with no code, and
+  `claude plugin disable` and `muse plugins reject` ran unheld, so the same command naming synthesis's plugin would
+  have turned the guard off in that harness; the desktop app's own settings tools, the permission mode among them,
+  passed the same way. Each subcommand that changes a harness's settings, plugins, hooks, MCP servers, skills,
+  marketplaces, trust or sign-in, as each command line's help lists them, now waits, the hold naming what it changes
+  and the file that holds it; so does a session such a command starts without the guard or with code of its own, by a
+  flag or by the variable Claude Code reads in its place (`CLAUDE_CODE_SIMPLE`, `CLAUDE_CODE_SAFE_MODE`,
+  `CLAUDE_CODE_RESTRICTED`, `CLAUDE_CODE_PLUGIN_DIRS` and the others 2.1.334 reads), a gh shell alias, extension,
+  editor, pager or browser, and each desktop settings tool. A harness is known however a line reaches it: by its name,
+  a path to its program, a version its installer keeps or a copy of one, a variable such as the desktop app's
+  `$CLAUDE_CODE_EXECPATH` (read both as zsh keeps a path whole and as bash splits it, since a harness runs a line in
+  the person's login shell), a Python file whose own text starts it by name, or Claude Code's subcommand after `--`; a
+  Codex `-c` value is read as TOML and `--yolo` as the bypass it stands for. `~/.claude.json` joins each harness's
+  settings, though a program that names it only to read it is not proven against it; the command `codex sandbox` runs
+  is judged as a command; `codex update` and `claude upgrade` wait as `claude update` does, and an installer asked for
+  its help no longer waits; `claude purge`, `codex delete` and `codex migrate-rollouts --apply` are refused. Help, a
+  version, a read, a dry run, a prompt run that keeps the guard (`claude -p`, `codex exec`, `muse exec`, `--settings`
+  that only turns the sandbox on), a session with no tool to act with and a change confined to a test home (named in
+  full, as `$PWD`, or through a loop or a helper function) need no code; a home given to one command alone leaves `~`
+  the real home, and a hold names only what the command changes. Of 145,223 commands recorded over 30 days, 60 newly
+  wait or are refused: 40 plugin, marketplace and connector setups in the real homes, 12 sessions without the guard or
+  with code of their own, 6 Muse skill changes, `codex delete`, and a program that hands `~/.claude.json` to a module
+  of its own; 8 that waited no longer do.
+
+- **A release finishes with the installed runtime's own code** (A55). A release runs the installed runtime's release
+  tool, the release before the one it installs, and two of its last steps ran that older code against the new install.
+  Its install moved `current` to the new release, then wrote every launcher with its own `launcher_text`, so a release
+  that changed that text (5.35.0 added five DeepSeek variables) kept the older launchers until a session start ran the
+  new hook's `refresh_launchers`, and meanwhile the new doctor failed `hook script` (on 2026-12-01 the principal spent a
+  code on `synthesis install` to put it right). And its closing check was its own doctor, in its own process, judging
+  the new install by the older rules, the older rule for what waits on the person among them. Now, once `current` leads
+  to the new release, the install writes the launchers with its own text for the interpreter it pins, then runs the new
+  release's own `refresh_launchers` for the home in a process of its own (the interpreter the launchers pin, `-I -S`, no
+  environment, the home passed as an argument, its imports writing no compiled code), which keeps that interpreter,
+  writes the release's own text and, where it rewrote a launcher, compiles the release as the install does after it;
+  where that code cannot (a release before 5.24.0 has no `refresh_launchers`; the run fails or does not end), the
+  install writes its own text over whatever the run wrote, as before, and its line says so, why (the run's last line on
+  stderr, or the limit), and that a session start writes the release's own with no code, where `synthesis install`
+  would ask one (the release launcher's `--install-only` would too: the guard grants it only where the launchers are
+  the installed runtime's own). Launchers still come before the
+  compile, and an install that would change nothing still asks nothing (A48). `synthesis doctor --json` gives each check
+  `waits_on_person`, the doctor's own rule. The release's closing check runs
+  `~/.synthesis/v5/bin/synthesis doctor --json`, the launcher the install just wrote, in a process of its own for up to
+  ten minutes, prints that doctor's checks with its own report, and counts as waiting on the person what that doctor
+  says waits (for an older tag's doctor, which names none, its own rule). A doctor that cannot start, does not finish,
+  prints no report the release can read (no JSON object, no checks, a field that is not text, a status it does not
+  know, a `waits_on_person` that is neither true nor false) or exits otherwise than its report says (1 where a check
+  fails, 0 where none does) leaves the release not complete, on one line saying why. The installed doctor also writes down
+  what waits under the installed release's version, so the next session start reads it as this release's, where the
+  older doctor's note read as not yet checked. A release runs the installed runtime's tool, so this takes effect from
+  the release after the one that ships it; after that one, `synthesis doctor` gives the installed runtime's verdict.
+  The call the installer before makes, `refresh_launchers(Path(home))`, is a contract: a frozen copy of it runs against
+  each later release's package in its tests. Tests first, and review round 1's four findings fixed, tests first. The skills manager's
+  and agent conformance's texts change too, in the versions named above; the line budget rises by the measured growth,
+  itemized.
+- **A dry run of Codex's config says what it would do** (guard-hardening's review of its H1-F6, finding F6). Setup's
+  dry run put "would" before each note as the real run words it, so it read "would enabled [features] hooks" and
+  "would made ... read-only", and a note of no action took a "would" too; each note now takes the run's tense, the
+  first verb's base form for a dry run, and a note of no action stays as it is. A test first.
+
 ## [5.40.0] - 2026-12-02
 
 - **CI installs Chrome's headless shell with one exact version of its installer**, @puppeteer/browsers 3.2.7,

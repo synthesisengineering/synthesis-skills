@@ -59,7 +59,7 @@ A typical workflow combines all three: use this skill to apply positive principl
 - [`synthesis-article-writing`](../../synthesis-article-writing/SKILL.md) — End-to-end article workflow
 - [`synthesis-article-refresh`](../../synthesis-article-refresh/SKILL.md) — Revising older articles
 - [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) — Pre-writing audience analysis
-- [`synthesis-concise-messaging`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.40.0/skills/synthesis-concise-messaging/SKILL.md) — Brevity-focused messaging methodology
+- [`synthesis-concise-messaging`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.41.0/skills/synthesis-concise-messaging/SKILL.md) — Brevity-focused messaging methodology
 
 ---
 
