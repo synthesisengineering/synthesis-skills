@@ -285,7 +285,7 @@ def _began(isolated_home, at: float = 0.0) -> None:
     """The guard's record of guest-giving calendar writes, begun at `at`: by default before any hold here was placed."""
     record = isolated_home.joinpath(*RECORD)
     record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text(json.dumps({"at": at}) + "\n", encoding="utf-8")
+    record.write_text(json.dumps({"at": at, "begun": True}) + "\n", encoding="utf-8")
 
 
 def test_moving_an_event_to_today_with_notifications_off_is_quiet_only_for_the_agents_own_hold(isolated_home, monkeypatch):
@@ -565,3 +565,21 @@ def test_the_record_begins_at_the_first_calendar_write_so_a_hold_placed_after_it
     assert isolated_home.joinpath(*RECORD).exists()
     _ledger(isolated_home, monkeypatch, _places("hold-1", ts=_now()), began=None)  # then placed in the ledger
     assert _moves("hold-1") is None
+
+
+def test_every_record_begins_with_a_start_line_which_alone_with_unnamed_writes_sets_its_start(isolated_home, monkeypatch):
+    """Finding 5: the record's start was its earliest line, which an id line could set. Every record now begins with a
+    start line, written ahead of anything else the write that makes it adds; its start is the latest start or unnamed
+    line, so an id line never sets it, and a record with no start line shows nothing."""
+    _ledger(isolated_home, monkeypatch, b"", began=None)
+    hold = {"summary": "Hold", "start_time": f"{TOMORROW}T15:00:00", "end_time": f"{TOMORROW}T16:00:00", "send_updates": "none",
+            "user_google_email": "me@example.com"}
+    assert guards.check(CREATE, hold, CONFIG, cwd="/tmp") is None  # the first calendar write begins the record
+    record = isolated_home.joinpath(*RECORD)
+    assert json.loads(record.read_text(encoding="utf-8").splitlines()[0]).get("begun") is True
+    now = time.time()
+    _ledger(isolated_home, monkeypatch, _places("hold-1", ts=datetime.fromtimestamp(now - 30).astimezone().isoformat()), began=None)
+    for lines in ([{"at": now, "begun": True}, {"at": now - 60, "id": "meeting-1"}],  # an earlier id line does not lower it
+                  [{"at": now - 60, "id": "meeting-1"}]):  # and with no start line nothing is shown
+        record.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        assert same_day(_moves("hold-1")), lines
