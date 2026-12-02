@@ -66,8 +66,8 @@ CI runs exactly what you run locally, and it is the only gate (R7.3):
 python3 -m pytest -q tests/ skills/
 ```
 
-It runs this command in six jobs for each system and Python, the core's tests in four
-parts by file name and the skills' in two by the skill's name, so that no job nears its
+It runs this command in nine jobs for each system and Python, the core's tests in six
+parts by file name and the skills' in three by the skill's name, so that no job nears its
 ten-minute limit even on a slow runner; a lint test holds that together they run each test
 file once.
 
