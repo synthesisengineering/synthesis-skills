@@ -4,6 +4,18 @@ Release notes for 1.1.0 to 2.0.0 and the skill's relationship to other skills.
 
 ## Release notes
 
+**Version 2.7.0** (2026-12-02) takes the travel the principal's own records show, and registers an elapsed day as
+what it was (A60). An operations seat could not register a real close or day-start: a walk block whose Arrive line put
+the arrival 15 minutes before the block's end was read as arriving at its end; a host's lunch a short walk from a
+meeting day already reserved had no way to record the principal's walk without editing the host's invitation; a host's
+dinner named only its restaurant while the street stood in the principal's own return block; and an elapsed day could
+pass only by writing past events again. Now a block's Arrive line that states the cushion its end holds gives the
+planned arrival, held to its block; the private cross-reference holds a `local` walk there and back, each way's minutes
+and place with the principal's dated confirmation, which must fit beside the meetings around it; the principal's own
+block for an event gives a venue's street address; and an event whose travel is over by `--now` is registered as
+planned, each fact with its evidence, its gaps named as not established and no actual arrival or attendance claimed.
+[in-person-travel.md](in-person-travel.md) holds each.
+
 **Version 2.5.0** (2026-12-01) plans execution time: the time the work takes, beside the time meetings take.
 `scripts/execution_time.py` reads every calendar the principal schedules from, counts the same busy time once,
 keeps personal obligations, travel and recovery, and plans each workday's blocks against the private target in
