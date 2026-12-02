@@ -22,8 +22,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   guard reads a shell's web call, each letting any post go with no code at all, calendar or not: an address a variable
   of the same line holds (`G=…; curl -X DELETE "$G/me/events/…"`) and curl's short options run together (`-sX DELETE`,
   `-sd '{…}'`). Each client's options are now read as it reads them, the line's own variables put where its command uses
-  them, curl's `-K` file read, the scheme and the method in any case, and `xhs` known; a write to an address the guard
-  cannot read (a variable the line does not set) may be a calendar's and waits as one, and a line held for a time in a
+  them (the message itself read from the words as written), curl's `-K` file read, the scheme and the method in any
+  case, and `xhs` known; a write to an address whose host the guard cannot read (a variable the line does not set), or
+  whose path the shell fills in on a host that serves calendars, may be a calendar's and waits as one, while a host
+  written out keeps its reading, so a write to this machine stays this machine's; and a line held for a time in a
   message names its calendar write and records it when its code lets it through. The same names cost a window elsewhere:
   a repository or path named for a calendar, an `events` or `meetings` step of a service that is no calendar, a Zapier
   action naming an event in any app and a read sent as a POST each wait for their own code. Message guard 2.20.0.

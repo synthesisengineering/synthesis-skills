@@ -3858,8 +3858,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # guards.py: check_outgoing 5 (the line's own variables 1; each reading, curl's -K file read with it, judged and the
 # worst kept 1 more; on the send-time path the calendar write recorded 2 and named 1); _zapier_calendar's label from its
 # tool name, in its line.
-CORE_BUDGET = 30114
-PLUGIN_BUDGET = 62892
+# A61's review round 2 (a token the line takes from a command refused the message; --form-string no body; an HTTPie or xh
+# option the tables missed hid the method; a filled-in address on a written host, this machine's included, held as a
+# calendar's), each 15 more: sends.py 14, guards.py 1. sends.py: LONG_TAKES 4 (curl's options 2, HTTPie's and xh's 2);
+# CALENDAR_HOST 2 (the hosts whose unread path may be a calendar's); _web_parts 2 (any --data… or --form… option a body
+# 1; a method word read before the first word that parses as an address 1); _web_call 6 (each address judged by what of
+# it the shell leaves written: its host kept, this machine's MCP server left to its own judge). guards.py: check_outgoing
+# 1 (the message read from the words as written, its comment).
+CORE_BUDGET = 30129
+PLUGIN_BUDGET = 62907
 
 
 def _lines(files):
