@@ -1,13 +1,33 @@
 # Slack sync — version history and rationale
 
 Contents:
-- Releases, newest first: v4.0.0, v3.14.0, v3.13.0, v3.11.0, v3.10.0, v3.9.0, v3.8.0, v3.7.0, v3.6.0, v3.5.0, v3.4.0, v3.3.1, v3.3.0, v3.2.0, v3.1.0, v3.0.0
+- Releases, newest first: v4.2.0, v4.1.0, v4.0.0, v3.14.0, v3.13.0, v3.11.0, v3.10.0, v3.9.0, v3.8.0, v3.7.0, v3.6.0, v3.5.0, v3.4.0, v3.3.1, v3.3.0, v3.2.0, v3.1.0, v3.0.0
 - Why Each Step Matters
 
 The sync protocol lives in [SKILL.md](../SKILL.md). This file keeps the
 release-by-release record of why each rule exists — the incidents and the
 design choices — so the main document stays within the repository's
 500-line budget without losing the reasoning. Newest first.
+
+## v4.2.0 — Rewritten to the skill-writing standard
+
+v4.2.0 (2026-12-01): SKILL.md is rewritten to the repository's rewrite standard,
+`docs/skill-writing.md`. Every binding rule keeps its number and meaning and now
+says when it applies and why; rule 15 states the member-id rule of v4.1.0, which
+lived in the step outline. The step outline, the search-API section and the
+provenance summary leave SKILL.md: sync-protocol.md, lookups-and-absence.md and
+provenance-and-errors.md hold each in full, and two facts only the outline gave
+(preflight's exit 1 without `principal_user_id`, and the workspace map's command
+before any sync) move into sync-protocol.md word for word. The 4.1.0 SKILL.md is
+word for word in `preserved.md`, and `coverage-map.md` places every rule.
+
+Two findings of the B1 evaluation (2026-11-18) are fixed. Given a full direct read
+of a thread that the user reported with its bounds, answers on both models still
+asked for more searching or a re-run of the watermark gate before recording the
+absence; rules 2 and 7 now say that such a read settles absence within its bounds.
+And the two templates showed the message body's fence as spaced backticks inside a
+three-backtick block, which answers copied into drafts, leaving the body unfenced;
+each schema now sits in a four-backtick block, with the body's fence as written.
 
 ## v4.1.0 — The principal's own messages are searched by member id
 
