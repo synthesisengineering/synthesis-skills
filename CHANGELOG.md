@@ -4,6 +4,19 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **The send-batch ticket tests pass however their run was started** (A44). Seven tests in `tests/test_batches.py`
+  failed together in three one-process runs (of `tests/` on 2026-11-18, of the whole suite twice on 2026-11-19), put
+  down then to shared state in one process and to the load on the machine. Each of those runs had been started with `&`
+  from a shell that then exited, so the system's first process took it in and no harness process was above it. The tests
+  read the system's own process table, so the guard filed each ticket with no harness and held every approved send for a
+  code, as the binding does for any run outside a harness; no test let a wrong process take a ticket. The file now
+  stands in for the process tree above each test (a shell under one harness process), as it already did for the sender's
+  command line; its two tests of what a process reads of itself from the system read the system's own and skip, as they
+  say, when no harness is above the run. A new test runs the file that way. The guard and the ticket's binding are
+  unchanged.
+
 ## [5.37.0] - 2026-12-01
 
 - **Meeting briefs: built from what was read, scoped to their readers, and each meeting's loop closed** (R13,
