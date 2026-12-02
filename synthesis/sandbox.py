@@ -543,8 +543,8 @@ def _remove(made: list, until: int = 0) -> list:
 
 PATHLIKE = re.compile(r"""(?<![^\s'"=:(!`])(\$\{?\w+\}?"?|~)?(/[^\s'"`;|&<>():]*)""")  # after #! or a `, and a colon ends one
 WHOLE = re.compile(r"(\$\{?\w+\}?|~)?(/.*)", re.S)  # an argv element that is a path from its start, spaces and all
-HANDED = re.compile(r"(?:^|[\s;&|('\"`])(?:\S*/)?(?:(?:ba|z|da|k|c|tc)?sh|fish|python[\d.]*|pypy[\d.]*|perl[\d.]*|ruby|node|nodejs|"
-                    r"(?:bun|deno)(?:\s+run)?|php|lua|tclsh|osascript)(?:\s+-(?:-\S*|[^\sc]*))*\s+[\"']?$")  # an interpreter, no -c
+HANDED = re.compile(r"(?:^|[\s;&|('\"`])(?:\S*/)?(?:(?:(?:ba|z|da|k|c|tc)?sh|fish|python[\d.]*|pypy[\d.]*)(?:\s+-(?:-\S*|[^\sc]*))*|(?:perl[\d.]*|"
+                    r"ruby|node|nodejs|(?:bun|deno)(?:\s+run)?|php|lua|tclsh|osascript)(?:\s+-(?:-(?!eval\b|print\b)\S*|[^\sceEpr]*))*)\s+[\"']?$")  # no code flag
 COMMANDED = re.compile(r"(?:^|[;&|(`])\s*(?:(?:exec|then|do|else|nohup)\s+)?[\"']?$")  # text that ends where a command starts
 RELATIVE = re.compile(r"""(?<![^\s'"(`;&|])([^\s'"`;|&<>()=:$~/-][^\s'"`;|&<>()=:]*)""")  # a word that may be a relative path
 SHELLS = re.compile(r"(?:.*/)?(?:(?:ba|z|da|k|c|tc)?sh|fish|python[\d.]*)")  # whose -c takes text
