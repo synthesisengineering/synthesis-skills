@@ -8,7 +8,10 @@ else waits for an approval of its own that names it same-day. A hold with no att
 meeting with an exempt attendee, and every config without the key behave as before.
 """
 
-from datetime import date
+import json
+import os
+import time
+from datetime import date, datetime
 
 import pytest
 
@@ -274,6 +277,16 @@ def test_a_connector_that_takes_its_start_as_a_written_date_is_read(start):
 
 # --- found by the third review round (2026-11-11) -------------------------------------------------
 
+PLACED = "2026-11-09T08:00:00-05:00"  # when holds_state.py dated these holds' places: after the guard's record began
+RECORD = ("approvals", "calendar-guests.jsonl")  # the guard's sealed record of the events calendar writes gave guests (A59)
+
+
+def _began(isolated_home, at: float = 0.0) -> None:
+    """The guard's record of guest-giving calendar writes, begun at `at`: by default before any hold here was placed."""
+    record = isolated_home.joinpath(*RECORD)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps({"at": at}) + "\n", encoding="utf-8")
+
 
 def test_moving_an_event_to_today_with_notifications_off_is_quiet_only_for_the_agents_own_hold(isolated_home, monkeypatch):
     """Notifications off does not make a move harmless: the guests' calendars still change. The holds ledger is
@@ -281,8 +294,10 @@ def test_moving_an_event_to_today_with_notifications_off_is_quiet_only_for_the_a
     root = isolated_home / "chief-of-staff"
     (root / "holds").mkdir(parents=True)
     monkeypatch.setenv("HOLDS_STATE_DIR", str(root))
-    (root / "holds" / "events.jsonl").write_text('{"event": "place", "id": "hold-1", "title": "Hold"}\n{"event": "place", "id": "hold-2"}\n'
-                                         '{"event": "release", "id": "hold-2"}\n', encoding="utf-8")
+    _began(isolated_home)
+    (root / "holds" / "events.jsonl").write_text(f'{{"event": "place", "id": "hold-1", "title": "Hold", "ts": "{PLACED}"}}\n'
+                                                 f'{{"event": "place", "id": "hold-2", "ts": "{PLACED}"}}\n'
+                                                 '{"event": "release", "id": "hold-2"}\n', encoding="utf-8")
     move = {"action": "update", "start_time": f"{TODAY}T16:00:00", "send_updates": "none", "user_google_email": "me@example.com"}
     assert guards.check(MANAGE, {**move, "event_id": "hold-1"}, CONFIG, cwd="/tmp") is None
     for event_id in ("meeting-with-guests", "hold-2"):  # not a hold, and a hold already released
@@ -297,17 +312,20 @@ def test_moving_an_event_to_today_with_notifications_off_is_quiet_only_for_the_a
 MOVE = {"action": "update", "start_time": f"{TODAY}T16:00:00", "send_updates": "none", "user_google_email": "me@example.com"}
 
 
-def _ledger(isolated_home, monkeypatch, content: bytes):
+def _ledger(isolated_home, monkeypatch, content: bytes, began=0.0):
+    """Records appended to the holds ledger, the guard's record of guest-giving writes begun at `began` unless None."""
     root = isolated_home / "chief-of-staff"
-    (root / "holds").mkdir(parents=True)
+    (root / "holds").mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOLDS_STATE_DIR", str(root))
-    (root / "holds" / "events.jsonl").write_bytes(content)
+    if began is not None:
+        _began(isolated_home, began)
+    with (root / "holds" / "events.jsonl").open("ab") as ledger:
+        ledger.write(content)
 
 
 def test_a_hold_that_is_not_in_force_today_gets_no_exemption(isolated_home, monkeypatch):
     """The ledger's own reader decides, not a copy of its rules: a hold past its expiry, or one whose instance for
     today was released, is no longer the agent's to move without a code."""
-    import json
     records = [
         {"event": "place", "id": "live", "start": f"{TODAY}T14:00:00-05:00", "end": f"{TODAY}T15:00:00-05:00", "expires": "end-of-day"},
         {"event": "place", "id": "ended", "start": "2026-11-06T14:00:00-05:00", "end": "2026-11-06T15:00:00-05:00", "expires": "end-of-day"},
@@ -317,7 +335,7 @@ def test_a_hold_that_is_not_in_force_today_gets_no_exemption(isolated_home, monk
         {"event": "place", "id": "other-week", "recurring": True},
         {"event": "release", "id": "other-week", "instance": TOMORROW},
     ]
-    _ledger(isolated_home, monkeypatch, "".join(json.dumps(r) + "\n" for r in records).encode())
+    _ledger(isolated_home, monkeypatch, "".join(json.dumps({**r, "ts": PLACED}) + "\n" for r in records).encode())
     for event_id in ("live", "other-week"):
         assert guards.check(MANAGE, {**MOVE, "event_id": event_id}, CONFIG, cwd="/tmp") is None, event_id
     for event_id in ("ended", "dated", "weekly"):
@@ -325,7 +343,7 @@ def test_a_hold_that_is_not_in_force_today_gets_no_exemption(isolated_home, monk
 
 
 @pytest.mark.parametrize("content, exempt", [
-    (b'{"event": "place", "id": []}\n{"event": "place", "id": {"a": 1}}\n{"event": "place", "id": "hold-1"}\n', True),
+    (b'{"event": "place", "id": []}\n{"event": "place", "id": {"a": 1}}\n{"event": "place", "id": "hold-1", "ts": "' + PLACED.encode() + b'"}\n', True),
     (b'\xff\xfe{"event": "place", "id": "hold-1"}\n', False),  # not UTF-8: nothing in it can be trusted
     (b'[1, 2]\n"text"\n{"event": "place"}\n{"event": "release", "id": "hold-1"}\n', False),
 ])
@@ -355,3 +373,163 @@ def test_a_setting_that_cannot_be_read_blocks_calendar_writes_and_nothing_else(b
     reason = guards.check(CREATE, event(TOMORROW), config, cwd="/tmp")
     assert "same_day_meetings" in reason and "approve" not in reason
     assert "same_day_meetings" not in (guards.check("mcp__slack__slack_send_message", {"channel_id": "C1", "message": "Hello."}, config) or "")
+
+
+# --- A59 (2026-12-02): a hold that a write gave guests is a meeting -------------------------------------------------
+# The ledger records a hold as the agent's own, with no guests, for good. A hold the agent placed, which an update the
+# principal approved then gave a guest, moved to today with notifications off and no code, people on it. The guard now
+# keeps its own sealed record of each event a calendar write it let through gave guests, and a hold is the agent's own
+# only while that record shows it has none: no such write named it, and it was placed after the record began and after
+# every such write whose event the guard could not name.
+
+INVITE = {"action": "update", "attendees": ["a@example.com"], "user_google_email": "me@example.com"}
+
+
+def _places(*ids, ts=PLACED, **more) -> bytes:
+    """A place record for each id, as holds_state.py writes one; `ts=None` leaves its date out."""
+    return "".join(json.dumps({"event": "place", "id": i, **({} if ts is None else {"ts": ts}), **more}) + "\n" for i in ids).encode()
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat()  # a place dated as holds_state.py dates one, here to the microsecond
+
+
+def _moves(event_id: str):
+    """What the guard says to moving this event to today with notifications off and no guests named."""
+    return guards.check(MANAGE, {**MOVE, "event_id": event_id}, CONFIG, cwd="/tmp")
+
+
+def _given(tool: str, call: dict) -> None:
+    """A calendar write the principal approves, then made again with his code: it runs."""
+    reason = guards.check(tool, call, CONFIG, cwd="/tmp")
+    assert reason and "approval" in reason and not same_day(reason), reason
+    _approve(reason)
+    assert guards.check(tool, call, CONFIG, cwd="/tmp") is None
+
+
+def test_a_hold_an_approved_update_gave_guests_moves_to_today_only_with_the_same_day_code(isolated_home, monkeypatch):
+    _ledger(isolated_home, monkeypatch, _places("hold-1", "hold-2"))
+    assert _moves("hold-1") is None  # the agent's own hold, with no guests
+    _given(MANAGE, {**INVITE, "event_id": "hold-1"})  # the principal's code: a guest is on it now
+    reason = _moves("hold-1")
+    assert same_day(reason) and "moves a meeting to today" in reason
+    _approve(reason)
+    assert _moves("hold-1") is None  # the same-day code moves it, as it moves any meeting with people on it
+    assert _moves("hold-2") is None  # a hold never given guests moves as before
+
+
+def test_a_hold_never_given_guests_still_moves_with_no_code(isolated_home, monkeypatch):
+    """Guests given to other events, through any connector, and a meeting made with guests leave a hold alone, and so
+    does an update with guests that the guard held: it ran nothing."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    _given(MANAGE, {**INVITE, "event_id": "meeting-1"})
+    _given("mcp__gcal__update_event", {"eventId": "meeting-2", "addedAttendees": [{"email": "b@example.com"}],
+                                       "user_google_email": "me@example.com"})
+    _given(CREATE, event(TOMORROW))  # a new event: no call names its id until it is made, and no hold is a new event
+    assert "approval" in guards.check(MANAGE, {**INVITE, "event_id": "hold-1"}, CONFIG, cwd="/tmp")  # held, never approved
+    assert _moves("hold-1") is None
+
+
+def test_guests_given_through_any_connector_count_for_the_hold_they_name(isolated_home, monkeypatch):
+    """Each connector names its event its own way (eventId, event_id, an update's event); the record and the move read
+    each the same way."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1", "hold-2", "hold-3"))
+    _given("mcp__gcal__update_event", {"eventId": "hold-1", "addedAttendees": [{"email": "a@example.com"}],
+                                       "user_google_email": "me@example.com"})
+    _given("mcp__planner__planner-calendar-update-events", {"updates": [
+        {"updateType": "UPDATE", "event": {"eventId": "hold-2"}, "update": {"attendees": [{"email": "b@example.com"}]}}]})
+    for event_id in ("hold-1", "hold-2"):
+        assert same_day(_moves(event_id)), event_id
+    assert _moves("hold-3") is None
+
+
+def test_guests_given_to_one_day_of_a_recurring_hold_count_for_the_hold(isolated_home, monkeypatch):
+    """A recurring hold is one id for every day, and one day's own event is that id and the day's start (Google's form)."""
+    _ledger(isolated_home, monkeypatch, _places("weekly", "daily", recurring=True))
+    _given(MANAGE, {**INVITE, "event_id": "weekly_20261116T160000Z"})
+    assert same_day(_moves("weekly"))
+    assert _moves("daily") is None
+
+
+def test_the_record_is_in_the_sealed_folder_where_no_session_writes(isolated_home, monkeypatch):
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    _given(MANAGE, {**INVITE, "event_id": "hold-1"})
+    record = isolated_home.joinpath(*RECORD)
+    last = json.loads(record.read_text(encoding="utf-8").splitlines()[-1])
+    assert last["id"] == "hold-1" and 0 <= time.time() - last["at"] < 60
+    for tool, call in (("Write", {"file_path": str(record), "content": '{"at": 0}\n'}), ("Bash", {"command": f": > {record}"})):
+        assert guards.check(tool, call, CONFIG, cwd="/tmp"), tool  # a file tool or a shell that would rewrite it is held
+
+
+def test_a_hold_placed_before_the_record_began_or_on_no_date_it_can_read_is_not_shown_to_have_none(isolated_home, monkeypatch):
+    """A write made before the guard kept its record is not in it, so a hold placed then cannot be shown to have no
+    guests. The record begins the first time the guard is asked; a hold placed after that moves as before."""
+    _ledger(isolated_home, monkeypatch, _places("early"), began=None)  # placed before the guard kept any record
+    assert same_day(_moves("early"))  # and asking began it
+    _ledger(isolated_home, monkeypatch, _places("later", ts=_now()) + _places("undated", ts=None)
+            + _places("unread", ts="this morning"), began=None)
+    assert _moves("later") is None
+    for event_id in ("undated", "unread"):
+        assert same_day(_moves(event_id)), event_id
+
+
+def test_a_write_with_guests_whose_event_it_cannot_name_counts_for_every_hold_placed_before_it(isolated_home, monkeypatch):
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    _given(MANAGE, INVITE)  # an update with a guest that names no event the guard can read: it may be any hold
+    assert same_day(_moves("hold-1"))
+    _ledger(isolated_home, monkeypatch, _places("hold-2", ts=_now()), began=None)
+    assert _moves("hold-2") is None  # placed after it, so not its event
+
+
+def test_an_approved_command_whose_calendar_call_it_cannot_read_counts_for_every_hold_placed_before_it(
+        isolated_home, monkeypatch, tmp_path):
+    """A shell command that calls the local server's calendar tool with arguments it builds waits for the principal's
+    code for the command; what that call gave guests to, the guard cannot say."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    program = tmp_path / "invite.py"
+    program.write_text("import json, sys, urllib.request\nargs = json.load(open(sys.argv[1]))\nurllib.request.urlopen("
+                       "'http://localhost:8765/mcp', data=json.dumps({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', "
+                       "'params': {'name': 'manage_event', 'arguments': args}}).encode())\n", encoding="utf-8")
+    command = {"command": f"python3 {program} args.json"}
+    reason = guards.check("Bash", command, CONFIG, cwd=str(tmp_path))
+    assert reason and "manage_event" in reason
+    _approve(reason)
+    assert guards.check("Bash", command, CONFIG, cwd=str(tmp_path)) is None
+    assert same_day(_moves("hold-1"))
+
+
+@pytest.mark.parametrize("content", [
+    b'{"at": 0}\n{"at": 1, "id": "meeting-1"',    # a line cut short
+    b'\xff\xfe{"at": 0}\n',                        # not UTF-8
+    b'{"at": 0}\n[1, 2]\n',                        # a line that is no record
+    b'{"at": "early"}\n',                          # a moment that is no number
+    b'{"at": 0}\n{"at": 1, "id": ["hold-1"]}\n',   # an event id that is no text
+    None,                                          # a folder where the record belongs
+])
+def test_a_record_it_cannot_read_shows_no_hold_has_no_guests(isolated_home, monkeypatch, content):
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    record = isolated_home.joinpath(*RECORD)
+    if content is None:
+        record.unlink()
+        record.mkdir()
+    else:
+        record.write_bytes(content)
+    assert same_day(_moves("hold-1"))
+
+
+def test_a_process_that_cannot_begin_the_record_shows_no_hold_has_no_guests(isolated_home, monkeypatch):
+    """Only the hook writes the sealed folder: a shell the sandbox confines cannot begin the record, so for it no hold is
+    shown to have none (a batch read in a shell asks the same question)."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes a folder whatever its mode")
+    _ledger(isolated_home, monkeypatch, _places("hold-1"), began=None)
+    sealed = isolated_home / "approvals"
+    sealed.mkdir(parents=True, exist_ok=True)
+    (sealed / "lock").touch()  # the send lock, made by the hook at an earlier call
+    monkeypatch.setattr(approvals, "IN_HOOK", False)  # a shell, whose requests are filed beside the state
+    sealed.chmod(0o555)
+    try:
+        assert same_day(_moves("hold-1"))
+    finally:
+        sealed.chmod(0o755)
+    assert not isolated_home.joinpath(*RECORD).exists()
