@@ -4,6 +4,27 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A hold that a write gave guests is a meeting to the same-day rule** (A59). With `same_day_meetings` set, a calendar
+  write that moves an event to today with notifications off went with no code when the chief of staff's holds ledger
+  had the event as the agent's own hold in force today, and the ledger records a hold as guest-less for good: a hold
+  that an update the principal approved later gave a guest, then moved to today naming no guests and sending no update,
+  went with no code, people on it (found by the guard-hardening project's design read, 2026-12-02). The guard now keeps
+  its own record, `calendar-guests.jsonl` in the sealed approvals folder, which only the hook writes: each event id a
+  calendar write it lets through names along with a guest, whichever rule lets it through and whether or not the rule
+  is set, written as the call is let through or the call is held; and the moment of each such write that names no
+  event it can read and makes no new one, and of each approved shell command whose call to a local calendar tool it
+  cannot read. A hold now moves to today with no code only while that record names neither it nor one day of it
+  (`<id>_<day's start>`, a recurring hold's day in Google's form), and its first place in the ledger is dated after the
+  record began and after every write whose event the guard could not name. A record it cannot read, one it cannot begin
+  (a shell's), and a place with no date it can read exempt nothing; a hold never given guests moves as before. The
+  record begins the first time the guard is asked, so after upgrading, a hold placed before then waits for the
+  principal's same-day code once if it is moved to today. The guard asks the ledger only of a move that may land on
+  today, which changes no verdict. Guests a hold gets where this machine's guard never sees the write (the calendar's
+  own app, a browser, a shell's request to a calendar's web API, another Mac) stay out of its sight, as the rule's
+  references say. Message guard 2.19.0 and chief of staff 2.7.0; the line budgets, itemized.
+
 ## [5.41.0] - 2026-12-02
 
 - **Upgrading from 5.40.0 or earlier: every Codex install runs the plugin step once** (A47). Codex reinstalls the

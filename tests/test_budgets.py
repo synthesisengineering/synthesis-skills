@@ -3805,8 +3805,19 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.41.0 joins guard-hardening's set (H13, H3/H4 and H14, each itemized above, on main 5.39.0 at core 28,711 and
 # plugin 61,218: core 983 more, plugin 983 more) with A55 and A47/A54 on 5.40.0: core 28,792 + 983 = 29,775, plugin
 # 61,570 + 983 = 62,553, measured the same.
-CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62553
+# A59 (the guard-hardening design read, 2026-12-02: a hold an approved update gave a guest stayed the agent's own in the
+# holds ledger, which records a hold as guest-less for good, and moved to today with notifications off and no code),
+# each 72 more, all in guards.py. _own_hold 13: its docstring 4 (the guard's own record says the rest), and 9 for its 1
+# return: the record asked only of a hold the call names, each hold's first place as the ledger dates it, and no write
+# naming the hold or one day of it. EVENT_ID 1, the one reading of an event's id field for the record and _own_hold.
+# _guests_file 4, _guests_given 25 and _note_guests 14, new with their 2 blank lines each: the sealed record's path, its
+# reading (begun when it holds no line; every line read, or nothing is shown; the ids, and the moment before which no
+# hold can be shown to have none) and its appends, a line in each write. _gives_guests 10, new with its 2 blank lines: a
+# calendar write that names a guest, recorded once it is let through. _connector 2 (its docstring 1, the call 1);
+# _check_mcp 2 (an approved command whose calendar call it cannot read); _invited_today 1 (the ledger and the record
+# asked only of a move that may land today).
+CORE_BUDGET = 29847
+PLUGIN_BUDGET = 62625
 
 
 def _lines(files):
