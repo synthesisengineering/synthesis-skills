@@ -33,9 +33,10 @@ records, and its time, people and attendance are read from the copy that stands 
 | A version of it | `[account, id, artifact, "<n>", ""]` | its file, the file's SHA-256 when recorded, and each source checked for that version |
 | A prerequisite | `[account, id, artifact, "", "<id>"]` | its kind, owner, what they owe, source, status, consequence of missing it, what can be done meanwhile, the owner's working days for it, the step it comes before, zone, holidays, a need-by time, and evidence |
 
-Three append-only journals hold everything, each written by one script, one file per machine:
-`occurrences/<host>.jsonl` (the inventory, `occurrences.py`), `work/<host>.jsonl` (these records, `readiness.py`) and
-`schedule/<host>.jsonl` (the dates of each step and the nudges sent, `lead_times.py`). How they are read, ordered and
+Four append-only journals hold everything, each written by one script, one file per machine:
+`occurrences/<host>.jsonl` (the inventory, `occurrences.py`), `work/<host>.jsonl` (these records, `readiness.py`),
+`schedule/<host>.jsonl` (the dates of each step and the nudges sent, `lead_times.py`) and `briefs/<host>.jsonl` (each
+brief's sources, items, facts, searches, staged actions and versions written, `brief.py`: [briefs.md](briefs.md)). How they are read, ordered and
 locked is in [forward-inventory.md](../../synthesis-chief-of-staff/references/forward-inventory.md) ("The store and its
 journals"). Never edit a journal by hand: a correction is a command, and the command is a later entry.
 
@@ -154,9 +155,9 @@ it is, and a write that would change it prints `HELD` with the seat's name: cont
 
 ## Building on it
 
-The brief steps that come after this (refreshing sources, the early meeting, research against decisions, the
-preparatory work, the private brief and closing the loop) record what they do through these commands and read the
-state back from `status --json`: a source read is `source` with its read time and the fact it supports; a pack written
+The brief steps (refreshing sources, the early meeting, research against decisions, the preparatory work, the private
+brief and closing the loop) are `brief.py` ([briefs.md](briefs.md)), and they record what they do through these
+commands and read the state back from these records: a source read is `source` with its read time and the fact it supports; a pack written
 or refreshed is `version`; a promise found in a thread is `promise`; something owed is `require`, and its delivery
 `mark`; the principal's waiver is `waive`. Nothing they write goes around the journals, so the states stay honest.
 

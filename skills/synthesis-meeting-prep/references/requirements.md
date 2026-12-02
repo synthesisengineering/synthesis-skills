@@ -10,7 +10,7 @@ written from what the agent had recently read rather than for the
 person who would read it.**
 
 Contents:
-- R1 to R13: the normative requirements (R7b and R7c under R7)
+- R1 to R16: the normative requirements (R7b and R7c under R7)
 - Factor inventory and Structures to test: summaries, with the default 1:1 shape
 - Open questions (for the principal), and the 2026-09-20 rulings
 
@@ -162,6 +162,33 @@ recent writing to a comparable reader. Register cannot be inferred
 from a role title; without samples the draft drifts toward generic
 consultant voice. If no comparable sample exists, the pack says so
 in one line rather than faking the register.
+
+## R14 — The brief leads with the purpose and the ask, and shows where prep stands (adopted 2026-11-30)
+
+A private brief for one room opens, under its header, with the
+principal's purpose and the exact decision or ask, then the usable
+meeting time, the prep status and the next check. It carries the few
+facts that change the decision, concrete options with a
+recommendation, any missing fact that could reverse it, and links to
+finished material; it explains the terms that audience does not know
+and credits the people who did the work. `prep_lint.py --brief` checks
+the order, the three status lines, and that options come with a
+recommendation.
+
+## R15 — The core fits one screen, with the evidence behind links (adopted 2026-11-30)
+
+Everything above `## Evidence` fits one screen: forty rows of a
+hundred characters. Each source, fact and detail sits below it,
+linked from the core; an excerpt pasted into the core belongs behind
+a link. `prep_lint.py --brief` counts the rows and finds pasted runs.
+
+## R16 — A pack others read carries nothing principal-only or restricted (adopted 2026-11-30)
+
+A pack for a room is written for its readers from the records they
+may read (`brief.py write --for room`): nothing principal-only,
+nothing internal before readers from outside, nothing restricted to
+people outside the room, and links only to what its readers can open.
+`prep_lint.py --share --restricted-term <term>` checks the text.
 
 ## Factor inventory
 

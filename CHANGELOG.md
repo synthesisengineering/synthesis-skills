@@ -4,6 +4,38 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **Meeting briefs: built from what was read, scoped to their readers, and each meeting's loop closed** (R13,
+  requirements 3 to 9; the principal's request of 2026-11-30). Meeting prep's `brief.py` builds each brief on the
+  readiness records, in a fourth journal of its own (`briefs/<host>.jsonl`), and keeps sources, versions, prerequisites
+  and delivery through `readiness.py`'s commands. A brief is drafted only after the latest completed sweep and a direct
+  read again of the occurrence, its thread and the participants' messages; each source carries its read time or version,
+  the account that read it (this workspace's own) and the fact it supports, and an outside search carries no restricted
+  term. An early brief names the sources it has not read and is updated in place, the same file, once they are read; a
+  correction is shown with its source, the decision it affects and the minutes left to surface it, and a file's time
+  counts for nothing. Each agenda item keeps its question, decision maker, due time, deliverable and dependents apart, a
+  request apart from an inferred contribution; a fact of one kind never answers for another (an estimate is no spend,
+  clicks are never sales), a quoted reply answers nothing until the original is read, and a search that found nothing
+  stays open until a bounded read or a named gap. What needs the principal moves through draft, staged, approved, sent
+  and acknowledged, sent only when a source read after it shows it; a principal-only send waits for the principal and is
+  shown with its deadline and the finished deliverable. The private brief leads with the purpose and the exact ask,
+  shows the usable time, prep status and next check, and keeps its core on one screen; a room's pack is written from
+  what every reader may read, and a restricted matter never reaches a mixed room. A pack keeps the readers it was first
+  written for, whoever later leaves the invitation, and is sent or shared only while it is as its records stand; an
+  approved action stays the action approved, and its approval holds for the version of its deliverable the principal
+  read, so a deliverable written again waits for approval again. Nothing the script writes into the principal's brief
+  carries a restricted matter's word, so no record a command cannot re-word holds it back. The status calls a brief out
+  of date when what waits for the principal or on others, a loop carried in, a search or an overlapping meeting changes
+  after it, keeps a meeting's waiting actions after it ends, and judges the brief's own checks live; a meeting moved to
+  another day keeps its one brief, and the principal has one brief a meeting; a write with nothing new leaves the brief,
+  its version and the checks made of it as they were. `brief.py close` writes a meeting's decisions and commitments once
+  to the owning project and carries each commitment into the next meeting's dependencies, a summary marked as never the
+  words said. `prep_lint.py --brief` and `--share` check the text (R14 to R16), and `meeting_briefs.py --store` judges a
+  brief by its evidence and passes over a room's pack. Meeting prep 2.2.0 (the prep loop moved word for word to
+  `references/prep-loop.md`), daily rituals 3.23.0, Chief of Staff 2.6.1 (its forward inventory names the fourth
+  journal).
+
 ## [5.36.0] - 2026-12-01
 
 - **A plugin copy of a hook switched on in Codex's panel stands down while the user-level copy judges** (A41). With

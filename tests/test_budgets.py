@@ -3432,8 +3432,46 @@ ROOT = Path(__file__).resolve().parents[1]
 # more (its docstring 3, a copy switched on that stands down 2, the warning 4); _note_waits' docstring 1 (a warning waits
 # on no hook), its test in its line. synthesis/hook.py 32: _stands_down 30 with its 2 blank lines (Codex's hooks.json
 # read for the stable hook before the proof is asked), and its call in main 2; the docstring names the folder in its line.
+# Then the plugin 1,546 more, for the principal's request of 2026-11-30 (R13, requirements 3 to 9): the brief pipeline,
+# built on the readiness records, with the fixes of its two reviews; the core is as it was. synthesis-meeting-prep's
+# brief.py 1,428, new: the shebang and its docstring 38 (the request, the ten commands, what they print and their exit
+# codes); the imports 12; the bytecode guard, the scripts' folders and the inventory's and the linter's modules 6; the
+# refusal's name, the journal, the kinds of source and of fact, the scopes, an action's states and endings, the records
+# a loop rests on, the settled statuses, what is checked of one version, the principal's own side, the slug, the block
+# and header patterns, a guest with no address, the last look, the entries a line shows, the rows built from other
+# records and the labels 27; helpers 219 (context 9; slug 6; words 6; listed 5; at 4; moment 4; shown 4; opt 4; and_list
+# 5; digest 4; scope 6; meeting 13, any copy's key to the meeting's work key; records 4; part 4; of 5; clean 4;
+# versions_of 4; written 10 and stale 7, an approval of the version the principal read; latest 6; put 16, one entry when
+# it changes a record, a deliverable another seat claims left as it is; claimed 6; readiness 11, its commands run
+# through its interface, never around it; waits 4; taken 16, another session's board claim on a file this writes; inside
+# 6; write_file 7; subjects 5; known 6; carries 4; plain 7, no restricted word in what the script writes; outside 9, no
+# restricted word in a search outside the workspace; shareable 8); the records 230 (restrict 10; source 52, its kind,
+# read time or version, the workspace's own account and the fact it supports, a read an early brief waits for kept as a
+# readiness prerequisite; needed 10; item 20, a request apart from an inferred contribution; fact 16; search 24, a
+# bounded read or a named gap; reach 24, a send or share only to the pack's readers and only while it is current; action
+# 74, draft, staged, approved, sent or done and acknowledged, sent only on a source read after it, a principal-only
+# action approved by no one, an approved one unchanged and approved again for a new version, its delivery marked); what
+# a brief holds 285 (admits 13, the readers each record's scope and subject admit; effective 7; room_of 5, a guest with
+# no address a reader nothing admits; refresh 18, the latest sweep and the occurrence, thread and messages read after it
+# and after the meeting changed; usable 18; deadlines 5; judged 31, an item answered only by a fact of the kind it
+# needs; pending 20; prep 32, a check of the brief named without its state; own_open 8; next_check 28, the brief's own
+# checks in the status's; bearing 4; carried 14; diff 4; changes_since 43, every field of each record its readers see
+# and each row built from other records; assemble 35); the text 195 (names 8; change_text 26; capped 5; header 10;
+# status_block 10; lines_of 41, the rows held for the principal, waiting on others, open, restricted and carried in;
+# room_block 10; evidence_block 26; wrap 4; blocks_of 4; compose 51, its blocks written again and every other line kept,
+# a hand edit never written over); writing and status 180 (audience 10; filename 7; write 81, one file updated in place
+# for the readers it was first written for, its version and each source's own read recorded through readiness.py, a
+# write cut off finished by the next; standing 18; status 41, a met meeting's waiting actions kept; status_text 23);
+# closing the loop 149 (end_of 8; capture 26, the words said from a transcript alone; following 9; loop_text 36; close
+# 70, written once to the owning project, each commitment carried into the next meeting); main 74 and the closing guard
+# 13. prep_lint.py 79: the docstring 6 (--brief and --share); math 1; the screen, its width, a pasted run, the status
+# lines and the patterns of an evidence heading, a comment, a marked line and a link 11; check_brief 33 (R14 and R15)
+# and check_share 21 (R16), each with its 2 blank lines; lint 3 (its signature on two lines, and its two checks); main 4
+# (three options, and the call on two lines). synthesis-daily-rituals' meeting_briefs.py 39: the docstring 5 (--store);
+# subprocess 1; packs_of 2 (a room's pack passed over); evidence 25 with its 2 blank lines (brief.py status: a changed
+# brief refreshed, an early one named, a meeting moved to another day matched by its id); judge 2; report 3; main 1.
 CORE_BUDGET = 28249
-PLUGIN_BUDGET = 59210
+PLUGIN_BUDGET = 60756
 
 
 def _lines(files):
