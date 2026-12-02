@@ -29,12 +29,14 @@ flagged, 2 when it was not shown enough to judge (no policy, a read that does no
 principal confirmed riding (2026-12-01: a dinner and its group ride were both an organizer's, and the check could be
 passed only by editing a colleague's events): {"arranged": [{"event", "start", "way": "there" or "back", "host",
 "ride", "ride_start", "confirmed"}]}, the event and the host's ride named as the calendar shows them, the
-confirmation with the date it was given, and, for a way there, `arrive_buffer_minutes` with its `buffer_reason`
+confirmation with the day it was given (a real one, no later than the day the check runs) and where, and, for a way
+there, `arrive_buffer_minutes` with its `buffer_reason`
 where arriving that close to the start is accepted, or for a way back the principal's `decision` and `overnight`
 where the host arranges a night away. The host's ride, as read, is then that way: the event needs no line of the
 principal's, and nothing of the host's is edited. Its `local` list is the walks the principal keeps privately for an
-event whose invitation is another's (A60, 2026-12-02): {"event", "start", "there": {"from", "minutes"}, "back": {"to",
-"minutes"}, "confirmed"}, each way within the policy's local minutes and clear of the meetings around it.
+event whose invitation is another's (A60, 2026-12-02): {"event", "start", "place", "there": {"from", "minutes"},
+"back": {"to", "minutes"}, "measured", "confirmed": {"on", "source"}}, measured to the event's place, each way within
+the policy's local minutes and clear of the meetings around it, one walk to an event and start.
 
 An event whose travel is over by `--now` (the clock, or the start of `--today` where that is given) is registered as
 planned: each fact with the entry or record it was read from, what is missing named as not established, and no actual
@@ -219,6 +221,17 @@ def arrives(block: dict, start: datetime) -> tuple:
     return moment, ""
 
 
+def confirmation(on, source, today: date) -> bool:
+    """Whether a confirmation shows the day it was given, a real day written YYYY-MM-DD and no later than the day the
+    check runs, and in words where it was given (A60 review: date-shaped text, a day not yet come included, had passed
+    with no word of where)."""
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(on))) and date.fromisoformat(str(on)) <= today and bool(
+            re.search(r"[^\W\d_]", str(source or "")))
+    except ValueError:
+        return False
+
+
 def arranged(path: Path, zone) -> tuple:
     """The principal's cross-reference: the ways a host arranges and the walks the principal keeps privately, each held
     to its words; any that cannot be stops the check."""
@@ -230,16 +243,18 @@ def arranged(path: Path, zone) -> tuple:
     if not (isinstance(found, dict) and {"arranged", "local"} & set(found)) or not all(
             isinstance(given, list) and all(isinstance(e, dict) for e in given) for given in (entries, walks)):
         stop(f'the cross-reference {path} holds no list of arrangements: {{"arranged": [{{"event": ..., "start": ...}}], "local": [...]}}')
+    today = datetime.now(zone).date()  # the day the check runs: no confirmation is given later, whatever --today says
     for e in entries:
         what = f'the cross-reference\'s arrangement for "{e.get("event") or "an event"}"'
         if not all(isinstance(e.get(k), str) and e[k].strip() for k in ("event", "start", "way", "host", "ride", "ride_start", "confirmed")):
             stop(f"{what} lacks one of event, start, way, host, ride, ride_start and confirmed")
         minutes, why, night = e.get("arrive_buffer_minutes"), str(e.get("buffer_reason") or "").strip(), e.get("overnight")
-        if e["way"] not in ("there", "back") or not re.search(r"\d{4}-\d{2}-\d{2}", e["confirmed"]) or (
+        dated = re.search(r"\d{4}-\d{2}-\d{2}", e["confirmed"])
+        if e["way"] not in ("there", "back") or not (dated and confirmation(dated[0], e["confirmed"].replace(dated[0], "", 1), today)) or (
                 minutes is not None and not (type(minutes) is int and minutes >= 0 and why and e["way"] == "there")) or (
                 night is not None and not (isinstance(night, str) and night.strip() and e["way"] == "back")):
-            stop(f"{what} is a way there or back, confirmed with the date it was given; an arrival exception is whole "
-                 "minutes with its reason, on a way there, and a night the host arranges is said on a way back")
+            stop(f"{what} is a way there or back, confirmed on a real day no later than today, with words of where; an "
+                 "arrival exception is whole minutes with its reason, on a way there, and a night the host arranges is said on a way back")
         try:
             e["key"], e["ride_key"] = ((norm(e[name]), slot.moment(e[at], zone)) for name, at in (("event", "start"), ("ride", "ride_start")))
         except SystemExit:
@@ -248,12 +263,14 @@ def arranged(path: Path, zone) -> tuple:
             stop(f"{what} gives a start or a ride's start that is no date and time")
     for w in walks:  # a walk the principal keeps for an event whose invitation is another's (A60, 2026-12-02)
         what = f'the cross-reference\'s walk for "{w.get("event") or "an event"}"'
-        if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "place", "confirmed"))
-                and re.search(r"\d{4}-\d{2}-\d{2}", w["confirmed"]) and all(
+        confirmed = w.get("confirmed") if isinstance(w.get("confirmed"), dict) else {}
+        if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "place", "measured"))
+                and confirmation(confirmed.get("on"), confirmed.get("source"), today) and all(
                     isinstance(way, dict) and type(way.get("minutes")) is int and way["minutes"] > 0 and isinstance(way.get(end), str)
                     and way[end].strip() for way, end in ((w.get("there"), "from"), (w.get("back"), "to")))):
             stop(f"{what} is a walk there and back to the place it was measured to (`place`), each way with its whole minutes "
-                 "and its other end (`there`: `from`, `back`: `to`), and the principal's confirmation with the date it was given")
+                 "and its other end (`there`: `from`, `back`: `to`), where the minutes come from (`measured`), and the principal's "
+                 "confirmation: the day it was given, no later than today, and where (`confirmed`: `on`, `source`)")
         try:
             w["key"] = (norm(w["event"]), slot.moment(w["start"], zone))
         except SystemExit:
@@ -461,8 +478,10 @@ def judge(args, config: dict, read: dict) -> dict:
         if walked:  # each way within the local minutes and clear of every entry that holds the principal's time
             walked["used"], ours = True, {b["entry"] for b in blocks if any(s is c for s in b["serves"])}
             there, back = walked["there"], walked["back"]
-            planned = [{"fact": f"{way}: a {w['minutes']}-minute walk {end} {w[end]}", "evidence": f"the principal's private record, "
-                        f"confirmed {walked['confirmed']}"} for way, w, end in (("there", there, "from"), ("back", back, "to"))]
+            confirmed = walked["confirmed"]
+            planned = [{"fact": f"{way}: a {w['minutes']}-minute walk {end} {w[end]}", "evidence": f"the principal's private record, its "
+                        f"minutes from {walked['measured']}, confirmed on {confirmed['on']}: {confirmed['source']}"}
+                       for way, w, end in (("there", there, "from"), ("back", back, "to"))]
             for way, w, lo, hi in (("there", there, c["start"] - timedelta(minutes=there["minutes"]), c["start"]),
                                    ("back", back, c["end"], c["end"] + timedelta(minutes=back["minutes"]))):
                 lacks += [f"the private walk {way} is {w['minutes']} minutes, over the {local} the policy calls local: it needs travel "
@@ -471,8 +490,8 @@ def judge(args, config: dict, read: dict) -> dict:
                            and (a, b, norm(s)) != (c["start"], c["end"], c["title"])), default=None)
                 lacks += [f'the walk {way} ({w["minutes"]} min) does not fit: "{hit[2]}" runs {slot.hm(hit[0])} to {slot.hm(hit[1])}, '
                           f"and the walk {'leaves' if way == 'there' else 'ends'} {slot.hm(lo if way == 'there' else hi)}"] if hit else []
-            found["local"] = {"place": walked["place"], "there": there, "back": back, "confirmed": walked["confirmed"],
-                              "cross_reference": str(args.arranged)}
+            found["local"] = {"place": walked["place"], "there": there, "back": back, "measured": walked["measured"],
+                              "confirmed": confirmed, "cross_reference": str(args.arranged)}
             close(c, found, lacks, unplaced, c["end"] + timedelta(minutes=back["minutes"]), planned)
             continue
         if not hosted and (bare or (stands and not stands[1])):  # local or none: no blocks to check
