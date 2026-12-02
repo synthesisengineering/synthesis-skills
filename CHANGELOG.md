@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.40.0] - 2026-12-02
 
 - **The context doctor's tests pass across midnight** (A52). Two helpers in its test file took a date as a default
   argument, fixed when the module loaded, so a suite collected before midnight and run past it failed 11 tests. They
