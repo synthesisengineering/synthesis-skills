@@ -287,6 +287,10 @@
         "path": "skills/synthesis-tree-of-thought/SKILL.md"
       },
       {
+        "id": "synthesis-voice-learning",
+        "path": "skills/synthesis-voice-learning/SKILL.md"
+      },
+      {
         "id": "synthesis-voice-profiler",
         "path": "skills/synthesis-voice-profiler/SKILL.md"
       },

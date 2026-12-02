@@ -3805,8 +3805,26 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.41.0 joins guard-hardening's set (H13, H3/H4 and H14, each itemized above, on main 5.39.0 at core 28,711 and
 # plugin 61,218: core 983 more, plugin 983 more) with A55 and A47/A54 on 5.40.0: core 28,792 + 983 = 29,775, plugin
 # 61,570 + 983 = 62,553, measured the same.
+# The learning send guard's L3, its first part (2026-12-02): synthesis-voice-learning 1.0.0, a skill of its own, whose
+# three scripts add 1,612 to the plugin; the core is unchanged. scripts/voice_harvest.py 1,008: its docstring, the
+# imports with the one-line refusal where no runtime is beside it, and the constants (the hold's code and refusal, the
+# fields that carry no prose, the plan, marker, link and transcript patterns) 88; the small readers 116 (Refused, the
+# hold's code, a call's words, his typed words and quoted lines, the ledger's summary as the guard writes it, times, a
+# call's input as an object, its conversation, a point's id, a draft tool, a sender's name); Records 120 (the config,
+# the send records read only, the Slack transcripts by TS and channel, routing); the guarded sessions 249 (Codex's own
+# calls, the test for a session worth reading whole, one reading for main and sub-agent sessions, one point per
+# version, the reasons a version is kept out, the call a held script showed, the sends that ran, the text a code let
+# through, a session's point and its response); batches 39; plans, transcripts and drafts folders 223 (Markdown files,
+# fences, sent markers, pairing with the reason each miss is counted under, routing, plan drafts read before any is
+# paired, file times, git versions, drafts-folder chains); the harvest 141 (rule origins, the harvest, the principal's
+# addresses, the report, the write that adds and replaces by id); main 32. scripts/voice_codex.py 427: its docstring and
+# constants 32; the tokenizer 130 (escapes, regular expressions, strings and templates); the literal reader 131; the
+# bindings 83 (a name bound once, assigned, changed in a part, a const list's names, parameters); calls 51.
+# scripts/voice_gmail.py 177: its docstring and constants 34; the thread reader 31; his own words to the quoted history
+# 19; pairing 56 (the thread a draft is in, the read through the connector, the pair); completing the points 29; the
+# connector 8. Measured: plugin 62,553 + 1,612 = 64,165.
 CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62553
+PLUGIN_BUDGET = 64165
 
 
 def _lines(files):

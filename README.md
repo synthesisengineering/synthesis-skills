@@ -1,6 +1,6 @@
 # Synthesis Skills
 
-Synthesis Skills is one plugin for Claude Code, Codex and Muse. It carries 73 skills
+Synthesis Skills is one plugin for Claude Code, Codex and Muse. It carries 74 skills
 for software engineering, writing, project management, correspondence and daily
 operations, plus a small runtime: a `synthesis` command and four lifecycle hooks. The
 skills follow the [Agent Skills](https://agentskills.io) standard. The runtime keeps
@@ -315,7 +315,7 @@ folders from its own files and publishes them as the `collections` branch of thi
 | Project management | `synthesis-skills-project-management` | adversarial-review, agent-conformance, autopilot, kb-distribution, knowledge-capture, project-resume, waiting |
 | Engineering | `synthesis-skills-engineering` | bitbucket, code-audit, code-integration, code-planning, codebase-review, git-hooks, llm-setup, local-model-runtime, pr-review, preflight, preplan, review-triage, technical-advisor |
 | Writing | `synthesis-skills-writing` | article-refresh, article-writing, clean-text, content-distribution, content-framing, content-quality, creative-writer, disclosure-policy, executive-communication, fact-checking, link-research, promotion-gate, reader-briefing, response-merger, text-provenance, voice-profiler, writing-craft, writing-pitfalls |
-| Chief of staff | `synthesis-skills-chief-of-staff` | absence-coordination, agent-correspondence, catchup-ledger, chief-of-staff, concise-messaging, daily-rituals, fleet-secrets, inbox-cleanup, local-messaging, mac-sync, machine-sync, meeting-prep, meeting-transcripts, message-exports, message-guard, quick-answers, repo-guard, slack-sync |
+| Chief of staff | `synthesis-skills-chief-of-staff` | absence-coordination, agent-correspondence, catchup-ledger, chief-of-staff, concise-messaging, daily-rituals, fleet-secrets, inbox-cleanup, local-messaging, mac-sync, machine-sync, meeting-prep, meeting-transcripts, message-exports, message-guard, quick-answers, repo-guard, slack-sync, voice-learning |
 
 Each harness's own commands install a collection from the published branch too; here,
 engineering. Claude Code installs the core with a collection, as its declared dependency. Codex
@@ -468,6 +468,7 @@ keeps Codex's skill catalog within its budget.
 |---|---|
 | [synthesis-agent-guardrails](skills/synthesis-agent-guardrails/SKILL.md) | Configure the guards beyond sends: account routing, browser profiles, deploys and their date rules, destructive commands, the reply check, the provenance scan. |
 | [synthesis-message-guard](skills/synthesis-message-guard/SKILL.md) | The send guard: no send or draft goes out until you approve that exact call and its text passes the scan and format rules. |
+| [synthesis-voice-learning](skills/synthesis-voice-learning/SKILL.md) | Learn from your answers to agent drafts: each version you were shown and what you did with it, kept in the deletion unit of its conversation, as the evaluation set for a critic that suggests your edits. |
 | [synthesis-git-hooks](skills/synthesis-git-hooks/SKILL.md) | The commit check: credentials everywhere, unapproved disclosures where outsiders read. |
 | [synthesis-disclosure-policy](skills/synthesis-disclosure-policy/SKILL.md) | Decide whether a real organization or person may be named outward-facing, with a precedent ledger and five tests. |
 | [synthesis-promotion-gate](skills/synthesis-promotion-gate/SKILL.md) | Scan a built site for configured internal markers before an approved deploy, and refuse on any hit. |
@@ -584,7 +585,7 @@ Each skill declares its license as an SPDX identifier in the `license` field of 
 
 - **[CC0 1.0](LICENSE-CC0)** (public domain dedication, no attribution required): 46
   skills, mostly methodology and writing.
-- **[Apache 2.0](LICENSE-APACHE)**: 27 skills, mostly those built around executable
+- **[Apache 2.0](LICENSE-APACHE)**: 28 skills, mostly those built around executable
   code.
 
 The core outside `skills/` (the `synthesis/` runtime, `hooks/`, `install.sh`, `onboard.sh`

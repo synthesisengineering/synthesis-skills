@@ -4,6 +4,34 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A new skill, synthesis-voice-learning 1.0.0: the evaluation set of a send guard that learns the principal's voice
+  from his answers to agent drafts.** Its harvester (`scripts/voice_harvest.py`), a local program with no model,
+  rebuilds each version of a message shown to the principal and what he did with it, a decision point, from the
+  records on the Mac: the session archive, each Codex rollout for the calls its code-mode scripts made, the v5 send
+  records read only (the sends ledger, the granted codes, batches), and each knowledge root's daily plans, synced Slack
+  transcripts and drafts folder with its git history. A version is one the send guard held for a code, a batch's
+  entry, a plan's fenced draft or a drafts folder's revision; what followed it is his response: approved unchanged,
+  an edit request with his words, superseded, expired and asked again under a new code, replaced by a batch or a send
+  window, edited and sent by himself, dropped, or unresolved where what went out is not on the Mac. Versions of one
+  conversation form a chain; his words on a version are his prompts until that conversation's next version, so one
+  answer to several drafts counts for each. Only messages to a person count, as the guard reads the call; calendar,
+  documents, tickets, shell posts, browser and computer-use typing and the messages sender's texts are counted, not
+  kept. Third parties' words are never copied: a thread is kept by its ids, a line he quoted by its place, a sent
+  message only when its author is the sender its marker names. Each point goes to the deletion unit of its
+  conversation (the knowledge root of the workspace its account, its Slack channel or its sent message's transcript
+  names, else of its session or file); a thread on an always-preserve list goes to the principal's own root, and a
+  point no single root takes is counted and never written. A rule-origins file marks the pairs his written rules
+  came from. The dry run prints counts only; `--write` adds each unit's points to its `voice-learning/` folder and
+  replaces a point only by its id, so a record pruned since loses nothing written. `scripts/voice_codex.py` reads a
+  held call's argument from a code-mode script's literals as JavaScript reads them and guesses nothing it would take
+  running the script to know; such a version takes the text its code let through, checked by the grant's digest.
+  `scripts/voice_gmail.py` pairs each agent's Gmail draft with the message he sent from it, through the workspace-mcp
+  connector, read only on his ruling (`--gmail`). The skill is in the chief-of-staff collection, whose collections
+  file names the harvester as needing the whole set; it is listed in the README (74 skills), the Muse manifest and the
+  skill router.
+
 ## [5.41.0] - 2026-12-02
 
 - **Upgrading from 5.40.0 or earlier: every Codex install runs the plugin step once** (A47). Codex reinstalls the

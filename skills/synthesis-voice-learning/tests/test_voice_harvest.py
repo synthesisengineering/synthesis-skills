@@ -202,7 +202,7 @@ def test_each_point_goes_to_the_deletion_unit_of_its_conversation(world, tmp_pat
     keep = tmp_path / "preserve.json"
     keep.write_text(json.dumps(["thread-kept-1"]), encoding="utf-8")
     points = harvest.harvest(preserve=str(keep), personal="personal")["points"]
-    table = {p["shown"]["text"]: (p["unit"], p["routed_by"]) for p in points}
+    table = {p["shown"]["input"].get("body") or p["shown"]["input"]["message"]: (p["unit"], p["routed_by"]) for p in points}
     assert len(table) == len(points) == 6
     assert table["Client session, client channel."] == (world.client.name, "session")
     assert table["<p>Personal session, sent as the client account.</p>"] == (world.client.name, "account")
@@ -355,3 +355,127 @@ def test_the_words_of_a_call_are_its_prose_and_not_its_addresses_or_ids():
              "body": "<p>Body</p>", "body_format": "html", "in_reply_to": "<x@y>", "attachments": [{"path": "/x"}]}
     assert harvest.words(given) == "Hello\n\n<p>Body</p>"
     assert harvest.words({"channel_id": "C0X", "thread_ts": "1.2", "message": "Hi"}) == "Hi"
+
+
+def test_his_answer_to_several_drafts_shown_together_is_his_words_for_each(world):
+    """Agents show several drafts in a row and he answers them in one prompt (found on this Mac's records,
+    2026-12-02: his answer was read as no words at all for every draft but the last one shown)."""
+    s = Claude(world, "client")
+    s.held("t1", SLACK_SEND, slack("Ann, the review moves to Friday.", channel="C0ANN00001"), "2026-11-16T10:00:00.000Z", "1c2d3e")
+    s.held("t2", SLACK_SEND, slack("Ben, the review moves to Friday.", channel="C0BEN00001"), "2026-11-16T10:01:00.000Z", "2d3e4f")
+    s.prompt("Both: say Thursday, not Friday.", "2026-11-16T10:03:00.000Z")
+    s.held("t3", SLACK_SEND, slack("Ann, the review moves to Thursday.", channel="C0ANN00001"), "2026-11-16T10:05:00.000Z", "3e4f5a")
+    s.held("t4", SLACK_SEND, slack("Ben, the review moves to Thursday.", channel="C0BEN00001"), "2026-11-16T10:06:00.000Z", "4f5a6b")
+    s.write()
+    world.export()
+    points = harvest.harvest()["points"]
+    for name in ("Ann", "Ben"):
+        first = one(points, f"{name}, the review moves to Friday.")
+        assert (first["response"], [w["text"] for w in first["his_words"]]) == ("edit-requested", ["Both: say Thursday, not Friday."])
+        assert first["next"] == one(points, f"{name}, the review moves to Thursday.")["id"]
+
+
+def test_what_the_guard_holds_that_is_no_message_call_is_counted_by_what_it_is(world):
+    s = Claude(world, "client")
+    s.held("t1", "mcp__workspace-mcp__manage_event", {"action": "create", "summary": "Review", "start_time": "2026-11-20T10:00:00",
+                                                       "attendees": ["jordan@client.example"]}, "2026-11-16T10:00:00.000Z", "5b6c7d")
+    s.held("t2", "Bash", {"command": "python3 messages_send.py --to +15550100 --text-file /tmp/note.txt"},
+           "2026-11-16T10:01:00.000Z", "6c7d8e")
+    s.held("t3", "mcp__claude-in-chrome__computer", {"action": "type", "text": "See you at nine.", "tabId": 7,
+                                                      "action_summary": "Types a reply in the chat"}, "2026-11-16T10:02:00.000Z", "7d8e9f")
+    s.write()
+    ledger("2026-11-16T10:03:00Z", "shell", {"command": "gh pr comment 7 --body ok"}, "approval", s.sid)
+    world.export()
+    result = harvest.harvest()
+    left = result["counts"]["not harvested"]
+    assert result["points"] == []
+    assert left["not a message to a person (calendar)"] == 1
+    assert left["an iMessage held in a shell command, not read: its text is in a file the command names"] == 1
+    assert left["typed into a page or an app by the browser or computer use, not read: its words are typed actions"] == 1
+    assert left["a send by a shell command, not read (a post or a comment)"] == 1
+    assert sum(result["counts"]["versions shown"].values()) == 3
+
+
+def test_a_plans_drafts_are_read_in_each_heading_form_it_uses(world):
+    world.file(world.personal, "daily-plans/2026-04-02.md", """# Plan
+
+## Drafts for today
+
+### Draft B — Note to Lee
+
+```
+Lee, Thursday works.
+```
+
+**Sent message:** Thu Apr 2 6:16 PM EDT — by Pat in DM · (TS=1775141956.643419)
+
+### Draft 3 (short): Note to Kim
+
+```
+Kim, see you then.
+```
+""")
+    world.export()
+    result = harvest.harvest()
+    plans = [p for p in result["points"] if p["source"] == "daily-plan"]
+    assert sorted(p["shown"]["text"] for p in plans) == ["Kim, see you then.", "Lee, Thursday works."]
+    lee = one(plans, "Lee, Thursday works.")
+    assert lee["response"] == "unresolved" and result["counts"]["daily plans"]["with a Slack TS"] == 1  # no transcript holds it
+
+
+def test_a_version_copied_into_a_resumed_sessions_record_is_one_point_taken_where_it_was_answered(world):
+    given = slack("Status: the launch holds for Thursday.", channel="C0STATUS01")
+    first = Claude(world, "client")
+    first.held("t1", SLACK_SEND, given, "2026-11-16T10:00:00.000Z", "8e9f0a")
+    first.write()
+    resumed = Claude(world, "client")
+    resumed.rows = [dict(row, sessionId=resumed.sid) for row in first.rows]  # the history a resumed session copies
+    resumed.prompt("approve 8e9f0a", "2026-11-16T10:02:00.000Z")
+    resumed.went("t2", SLACK_SEND, given, "2026-11-16T10:02:10.000Z")
+    resumed.write()
+    ledger("2026-11-16T10:02:10Z", SLACK_SEND, given, "approval", resumed.sid)
+    world.export()
+    result = harvest.harvest()
+    point = one(result["points"], "Status: the launch holds")
+    assert (point["session"], point["response"]) == (resumed.sid, "approved-unchanged")
+    assert result["counts"]["not harvested"]["the same version in another session's copied record"] == 1
+
+
+def test_a_draft_an_agent_sent_is_the_agents_lane_wherever_its_send_was_logged(world):
+    plan_with_drafts(world)
+    launch_transcript(world)
+    world.file(world.client, "notes/2026-11-17-ritual.md", "# Ritual notes\n\n## On your behalf\n\n"
+               "- Slack reply in #launch: https://client-example.slack.com/archives/C0LAUNCH01/p1763303400000200\n\n## Later\n")
+    world.export()
+    edited = one(harvest.harvest()["points"], "We'll move the launch to Thursday")
+    assert (edited["lane"], edited["sent"]["how"], edited["response"]) == ("agent", "agent", "superseded")
+
+
+def test_a_sent_marker_is_paired_only_with_a_message_in_the_syncs_format_and_each_miss_says_why(world):
+    world.file(world.personal, "daily-plans/2026-04-03.md", """# Plan
+
+### ~~Draft 1: Note to Lee~~
+
+```
+Lee, Thursday works.
+```
+
+**Sent:** Fri Apr 3 9:00 AM EDT — by Pat in DM · (TS=1775221200.000100)
+
+### ~~Draft 2: Note to Kim~~
+
+```
+Kim, see you then.
+```
+
+**Sent:** Fri Apr 3 9:05 AM EDT — by Pat in DM · (TS=1775221500.000200)
+""")
+    world.file(world.client, "transcripts/slack/2026-04-03/_dms.md", "# Slack DMs\n\n"
+               "- **Pat Principal 9:05 (TS: 1775221500.000200): ✅ sent the note to Kim.** Confirmed the time.\n")
+    world.export()
+    result = harvest.harvest()
+    left = result["counts"]["not harvested"]
+    assert [p["response"] for p in result["points"]] == ["unresolved", "unresolved"]
+    assert left["marked sent, its TS in no transcript (kept as unresolved)"] == 1
+    assert left["marked sent, its TS in a transcript but not in the sync's message format (kept as unresolved)"] == 1
+    assert result["plan_ts"] == (2, 1)
