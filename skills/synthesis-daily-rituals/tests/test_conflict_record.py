@@ -326,6 +326,26 @@ def test_a_close_recorded_after_midnight_counts_the_read_of_its_own_day(seat):
     assert code == 0, refusal
 
 
+def test_day_end_puts_a_conflict_found_at_the_close_in_the_plan_the_record_reads(seat):
+    """Review round 1, should-fix C (probe C): day-end.md put a conflict found at the close "in tomorrow's plan", while the
+    record reads the plan of the day being closed, so following the reference was refused. The reference names the plan
+    of the day being closed, which the record reads; the next day-start carries the conflict on."""
+    text = (REFERENCES / "day-end.md").read_text(encoding="utf-8")
+    assert "stands in tomorrow's plan" not in text and "in the plan of the day being closed" in text
+    pitch = {**BUDGET, "id": "pp-1218", "summary": "Partner pitch", "start": at(FRI, "11:00"), "end": at(FRI, "12:00"),
+             "iCalUID": "pp-1218@example.com", "attendees": [ME, attendee("Ivy Chen", "ivy@partner.example")]}
+    board = {**BUDGET, "id": "bp-1218", "summary": "Board prep", "start": at(FRI, "11:30"), "end": at(FRI, "12:30"),
+             "iCalUID": "bp-1218@example.com", "attendees": [ME, attendee("Ari Shah", "ari@example.com")]}
+    close = seat.reconcile({"window": {"from": THU, "through": "2026-12-24"}, "calendars": [WORK], "events": [BUDGET, pitch, board]},
+                           f"{THU}T17:00", trigger="day-close")
+    cid = seat.scan(f"{THU}T17:01", close)[0]["id"]
+    seat.conflicts("propose", "--conflict", cid, "--side", "pat@example.com|bp-1218", "--action", "move", "--start",
+                   "2026-12-21T10:00", "--end", "2026-12-21T11:00", "--read", close, "--why", "the prep can move", "--now", f"{THU}T17:02")
+    seat.plan(THU, cid)
+    code, refusal = seat.record(THU, f"{THU}T17:10", direction="day-end")
+    assert code == 0, refusal
+
+
 def test_the_wednesday_brief_carries_the_conflict_before_the_start_and_the_owed_replacement_after_it(seat):
     cid = seat.monday()
     morning = seat.reconcile(week(WED, THU), f"{WED}T07:30")
