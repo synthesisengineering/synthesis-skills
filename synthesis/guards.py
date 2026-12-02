@@ -1144,6 +1144,7 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
 # requester had said "tomorrow or Monday". The principal approved every invitation, and no approval said it was today.
 
 START_KEYS = frozenset({"start", "start_time", "startTime", "start_datetime", "startDateTime", "start_date", "startDate"})
+END_KEYS = frozenset({"end", "end_time", "endTime", "end_datetime", "endDateTime", "end_date", "endDate"})
 ADDRESS = _Pattern(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 WRITTEN = _Pattern(r"\b(?:(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?|([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?)\s+(\d{4})\b")  # 9 November 2026; Nov 9, 2026
@@ -1153,15 +1154,43 @@ def _today() -> date:
     return date.today()
 
 
-def _starts(value):
-    """Every start a calendar call names: flat, nested ({"dateTime": ...}) and inside a list of events."""
+def _starts(value, keys=START_KEYS):
+    """Every start (with END_KEYS, every end) a calendar call names: flat, nested ({"dateTime": ...}) and inside a list
+    of events."""
     for key, item in value.items() if isinstance(value, dict) else ():
-        if key in START_KEYS:
+        if key in keys:
             yield from (str(v) for v in (item.values() if isinstance(item, dict) else [item]) if isinstance(v, str))
         else:
-            yield from _starts(item)
+            yield from _starts(item, keys)
     for item in value if isinstance(value, list) else ():
-        yield from _starts(item)
+        yield from _starts(item, keys)
+
+
+def _zones(event, shared: dict) -> tuple:
+    """(the time zones an event names that this machine reads, the names it cannot read, such as a Windows one): its own,
+    and one named once for the whole call (`shared`), never another event's."""
+    zones, unread = [], []
+    for key, text in [*_strings(event), *shared.items()]:
+        if re.search(r"time_?zone", key, re.I):
+            try:
+                from zoneinfo import ZoneInfo
+                zones.append(ZoneInfo(text))
+            except (KeyError, ValueError, OSError):
+                unread.append(text)
+    return zones, unread
+
+
+def _instant(text: str, zones):
+    """The moment, in seconds, a time a calendar call or the holds ledger writes names: with no offset, in the first zone
+    named, else this machine's, and none where `zones` is None (a zone named that this machine cannot read); None for one
+    it cannot read."""
+    try:
+        moment = datetime.fromisoformat(text.strip().replace("Z", "+00:00").replace(" ", "T", 1))
+        if moment.tzinfo is None and zones is None:
+            return None
+        return (moment if moment.tzinfo or not zones else moment.replace(tzinfo=zones[0])).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 GUESTS = _Pattern(r"attend|guest|invite|particip", re.I)
@@ -1207,7 +1236,7 @@ def _events(value):
 
 HOLDS_READER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "synthesis-chief-of-staff",
                             "scripts", "holds_state.py")
-EVENT_ID = _Pattern(r"(?:event_?)?id", re.I)  # a field naming the event a calendar call writes: read alike by the record and _own_hold
+EVENT_ID = _Pattern(r"(?:event_?)?id", re.I)  # a field naming a call's event, read alike by the record and _own_hold
 
 
 def _own_hold(event: dict) -> bool:
@@ -1217,8 +1246,10 @@ def _own_hold(event: dict) -> bool:
     hold as guest-less for good, so on it alone a hold an approved update gave a guest would move to today with no code
     (A59, a design read's finding); the guard's own record says the rest: no write it let through gave the hold, one day
     of it or its series guests, and the hold was first placed after that record began and after every such write whose
-    event it could not name. A reader, a ledger or a record that cannot be read, or a place with no date it can read,
-    proves nothing, so the move is approved like any other."""
+    event it could not name; and no create that named guests before it was placed named its window (a create names no
+    id: review round 1, finding 4), nor, where one did, does it carry a window it cannot read. A reader, a ledger or a
+    record that cannot be read, or a place with no date it can read, proves nothing, so the move is approved like any
+    other."""
     named = {text for key, text in _strings(event) if EVENT_ID.fullmatch(key)}
     try:
         ledger = type(os)("holds_state")
@@ -1228,15 +1259,27 @@ def _own_hold(event: dict) -> bool:
         held = {hold["id"] for hold in ledger.current(events, _today()) if hold.get("id") in named}
         if not held:
             return False
-        (given, since), placed = _guests_given(), {}
-        for record in events:  # each hold's first place, as the ledger dates it; an id that is no text names none, as there
-            if record.get("event") == "place" and isinstance(record.get("id"), str) and record["id"] in held:
+        (given, since, made), placed, spans = _guests_given(), {}, {}
+        for record in events:  # each hold's first place and every window the ledger gives it; an id that is no text names none
+            hold = record.get("id") if isinstance(record.get("id"), str) else None
+            if hold in held and record.get("event") == "place":
                 at = datetime.fromisoformat(str(record.get("ts")).replace("Z", "+00:00")).timestamp()
-                placed[record["id"]] = min(at, placed.get(record["id"], at))
+                placed[hold] = min(at, placed.get(hold, at))
+            if hold in held and record.get("event") in ("place", "amend") and "start" in record:
+                spans.setdefault(hold, []).append((_instant(str(record["start"]), []), _instant(str(record.get("end", "")), [])))
+        # an id given guests that is the hold, one day of it, or the series of a hold kept under one day's id (<id>_<start>)
         return all(placed[h] >= since and not any(g == h or g.startswith(h + "_") or h.startswith(g + "_") for g in given)
-                   for h in held)  # a day of the hold, or the series of a hold kept under one day's id (Google's <id>_<start>)
+                   and not _made_with_guests(spans.get(h, []), [w for w in made if w[0] <= placed[h]]) for h in held)
     except Exception:  # noqa: BLE001
         return False
+
+
+def _made_with_guests(spans: list, made: list) -> bool:
+    """Whether a hold whose ledger windows are `spans` ((start, end) in seconds, None where unread) may be an event a
+    create made with guests before it was placed (`made`: (moment, from, to)): one of its windows is theirs, or, while
+    there are any, it carries none the guard can read."""
+    return bool(made) and (not spans or any(s is None for s, _ in spans) or any(
+        round(s) == round(f) and (e is None or t is None or round(e) == round(t)) for s, e in spans for _, f, t in made))
 
 
 def _guests_file():
@@ -1245,9 +1288,10 @@ def _guests_file():
 
 def _guests_given() -> tuple:
     """(each event id a calendar write the guard let through gave guests, the moment before which it cannot show that any
-    event had none): the latest of the record's start lines and of the writes whose event it could not name; an id line
-    never moves it. A record with no line yet is begun now, which only the hook can do (the sealed folder); one that
-    cannot be read or begun, or that holds no start line, raises."""
+    event had none, the windows creates that named guests made: (moment, from, to)). The moment is the latest of the
+    record's start lines and of the writes whose event it could not name; an id line never moves it. A record with no
+    line yet is begun now, which only the hook can do (the sealed folder); one that cannot be read or begun, or that
+    holds no start line, raises."""
     file = _guests_file()
     try:
         text = file.read_text(encoding="utf-8")
@@ -1256,11 +1300,13 @@ def _guests_given() -> tuple:
     if not text.strip():
         _note_guests([], begin=True)
         text = file.read_text(encoding="utf-8")
-    given, bounds, begun = set(), [], False
+    given, bounds, made, begun = set(), [], [], False
     for line in filter(str.strip, text.splitlines()):
         entry = json.loads(line)
         at = float(entry["at"])
-        if "id" not in entry:
+        if "from" in entry:  # a create that named guests, by the window it made
+            made.append((at, float(entry["from"]), None if entry.get("to") is None else float(entry["to"])))
+        elif "id" not in entry:
             bounds.append(at)
             begun = begun or entry.get("begun") is True
         elif isinstance(entry["id"], str):
@@ -1269,13 +1315,14 @@ def _guests_given() -> tuple:
             raise ValueError(f"{file} names an event by no text")
     if not begun:
         raise ValueError(f"{file} holds no start line")
-    return given, max(bounds)
+    return given, max(bounds), made
 
 
 def _note_guests(entries: list, begin: bool = False) -> None:
-    """Add these lines to the sealed record, each with the moment: an event id a calendar write gave guests, or {} for
-    one whose event the guard cannot name. A start line comes first in a record that holds nothing yet, or where `begin`
-    asks for one. Appended, a line in each write, so that two hooks at once never lose one."""
+    """Add these lines to the sealed record, each with the moment: an event id a calendar write gave guests, the window
+    a create that named guests made, or {} for a write whose event the guard cannot name. A start line comes first in a
+    record that holds nothing yet, or where `begin` asks for one. Appended, a line in each write, so that two hooks at
+    once never lose one."""
     file, now = _guests_file(), time.time()
     file.parent.mkdir(parents=True, exist_ok=True)
     handle = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -1288,18 +1335,38 @@ def _note_guests(entries: list, begin: bool = False) -> None:
 
 def _gives_guests(tool: str, tool_input) -> None:
     """A calendar write that names a guest is recorded, once it is let through, as giving guests to each event it names;
-    one that names none and makes no event, as giving them to an event the guard cannot name (A59). The first calendar
-    write the guard sees begins the record, so a hold placed from then on can be shown to have none (review round 1)."""
+    a create, which names no id until it is made, by the window of each event it makes with them; any other write that
+    names none, as giving them to an event the guard cannot name (A59). The first calendar write the guard sees begins
+    the record, so a hold placed from then on can be shown to have none (review round 1)."""
     if CALENDAR_WRITE.search(tool) and not _guests_file().exists():
         try:
             _note_guests([])
         except OSError:  # a process that cannot write the sealed folder begins nothing, and _own_hold shows nothing
             pass
     if CALENDAR_WRITE.search(tool) and any(_invitees(tool_input)):
-        ids = sorted({text for key, text in _strings(tool_input) if EVENT_ID.fullmatch(key)})
-        makes = re.search(r"create[_-]events?$", tool) or isinstance(tool_input, dict) and str(tool_input.get("action", "")).lower() == "create"
-        if ids or not makes:  # a new event has no id until it is made, and no hold is a new event
-            _after(lambda: _note_guests([{"id": i} for i in ids] or [{}]))
+        lines = [{"id": i} for i in sorted({text for key, text in _strings(tool_input) if EVENT_ID.fullmatch(key)})]
+        if _makes(tool, tool_input):
+            events = list(_events(tool_input)) or [tool_input]
+            shared = {k: v for k, v in tool_input.items() if isinstance(v, str)} if isinstance(tool_input, dict) else {}
+            alone = not any(any(_invitees(e)) for e in events)  # guests named for the whole call: every event it makes has them
+            lines += [w for e in events if alone or any(_invitees(e)) for w in [_window(e, shared)] if w]
+        if lines or not _makes(tool, tool_input):
+            _after(lambda: _note_guests(lines or [{}]))
+
+
+def _makes(tool: str, tool_input) -> bool:
+    """Whether a calendar write makes a new event, which no call names by an id until it is made."""
+    action = str(tool_input.get("action", "")).lower() if isinstance(tool_input, dict) else ""
+    return bool(re.search(r"create[_-]events?$", tool)) or action == "create"
+
+
+def _window(event, shared: dict):
+    """{"from": seconds, "to": seconds or None}: the window of an event a call makes; None where its start cannot be
+    read (a date in words, a time with no offset in a zone this machine does not know)."""
+    zones, unread = _zones(event, shared)
+    start, end = (next((t for t in (_instant(s, None if unread else zones) for s in _starts(event, keys)) if t is not None),
+                       None) for keys in (START_KEYS, END_KEYS))
+    return {"from": start, "to": end} if start is not None else None
 
 
 TRAVEL_READER = os.path.join(os.path.dirname(HOLDS_READER), "travel_check.py")
@@ -1393,14 +1460,7 @@ def _invited_today(tool: str, tool_input: dict, config: dict) -> int | str:
     shared = {k: v for k, v in tool_input.items() if isinstance(v, str)}  # a zone named once for the whole call
     count = 0
     for event in list(_events(tool_input)) or [tool_input]:
-        zones, unread = [], []
-        for key, text in [*_strings(event), *shared.items()]:  # an event's own zone, never another event's
-            if re.search(r"time_?zone", key, re.I):
-                try:
-                    from zoneinfo import ZoneInfo
-                    zones.append(ZoneInfo(text))
-                except (KeyError, ValueError, OSError):  # a name this machine does not know, such as a Windows one
-                    unread.append(text)
+        zones, unread = _zones(event, shared)  # an event's own zone, never another event's
         when = {_falls(start, zones, bool(unread)) for start in _starts(event)}
         invited = {a for a in set(_invitees(event)) - own if not any(fnmatch.fnmatchcase(a, m.lower()) for m in mine)}
         listed = any(isinstance(item, list) for key, item in _fields(event) if GUEST_LIST.fullmatch(key))  # null leaves them
