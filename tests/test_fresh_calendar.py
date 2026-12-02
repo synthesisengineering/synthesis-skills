@@ -696,6 +696,9 @@ MUSE_ENDS = {  # how a tool's effect and then its task end, as Muse records each
                            "output_ref_count": 0}, {"kind": "failed", "reason": "the tool returned an error"}),
     "timed out": ({"kind": "timed_out"}, {"kind": "timed_out"}),
     "cancelled": ({"kind": "cancelled", "reason": "main run completed"}, {"kind": "cancelled", "reason": "main run completed"}),
+    "pending": ({"kind": "completed", "task_completion": {"kind": "pending"}, "output_ref_count": 0}, {"kind": "completed"}),  # 195 on the Mac, all shells
+    "cancelled by its task's terminal": ({"kind": "completed", "task_completion": {"kind": "terminal", "terminal": {"kind": "cancelled",
+                                          "reason": "terminated by bash_input"}}, "output_ref_count": 0}, {"kind": "cancelled", "reason": "terminated by bash_input"}),
 }
 _NUMBERS = itertools.count(1)
 
@@ -813,12 +816,14 @@ def test_a_muse_session_with_no_read_is_told_that_a_read_clears_it(in_muse):
 
 
 @pytest.mark.parametrize("how", ["read in another session", "another session's lines in this record", "failed", "ended in an error",
-                                 "timed out", "cancelled", "not ended", "stale", "of another day", "of other hours",
-                                 "dated ahead of the clock", "arguments that are no object"])
+                                 "timed out", "cancelled", "pending", "cancelled by its task's terminal", "not ended", "stale",
+                                 "of another day", "of other hours", "dated ahead of the clock", "arguments that are no object"])
 def test_a_muse_read_that_is_not_this_sessions_fresh_completed_read_of_the_time_still_gates(in_muse, how):
     reads = {"another session's lines in this record": [muse_read(session=MUSE_OTHER)], "failed": [muse_read(end="failed")],
              "ended in an error": [muse_read(end="ended in an error")], "timed out": [muse_read(end="timed out")],
-             "cancelled": [muse_read(end="cancelled")], "not ended": [muse_read(end=None)], "stale": [muse_read(minutes_ago=30)],
+             "cancelled": [muse_read(end="cancelled")], "pending": [muse_read(end="pending")],
+             "cancelled by its task's terminal": [muse_read(end="cancelled by its task's terminal")],
+             "not ended": [muse_read(end=None)], "stale": [muse_read(minutes_ago=30)],
              "of another day": [muse_read(span=("2026-12-04T00:00:00-05:00", "2026-12-05T00:00:00-05:00"))],
              "of other hours": [muse_read(span=("2026-12-03T09:00:00-05:00", "2026-12-03T12:00:00-05:00"))],
              "dated ahead of the clock": [muse_read(minutes_ago=-120)],
@@ -983,6 +988,21 @@ def test_a_reused_call_id_brings_no_read_back(in_muse, how):
 
 def test_a_later_calendar_read_that_reuses_an_id_is_a_read_of_its_own(in_muse):
     assert ordinary(ask_muse(muse_session(muse_read(minutes_ago=30, end="failed", ident=REUSED), muse_read(minutes_ago=1, ident=REUSED))))
+
+
+def test_a_muse_payload_that_names_no_session_finds_no_record_and_is_held(in_muse):
+    """The id then comes from the environment, here a Claude Code session's, which finds no Muse record."""
+    session = muse_session(muse_read(minutes_ago=2))
+    held = ask_muse({key: value for key, value in session.items() if key != "session_id"})
+    assert stale(held) and "cannot see a calendar read in a record that holds this call" in held, held
+
+
+def test_a_muse_line_whose_time_is_too_large_to_read_is_malformed_and_holds(in_muse):
+    """A time of four hundred digits overflowed its division into seconds outside the parser's guard, and the check raised."""
+    read = muse_read(minutes_ago=2)
+    for line in read:
+        line["recorded_at"] = int("9" * 400) if line["payload_type"] == "tool_batch.effect.terminal" else line["recorded_at"]
+    assert stale(ask_muse(muse_session(read)))
 
 
 def test_many_muse_reads_that_failed_cost_one_look_at_the_record(in_muse, pace):
