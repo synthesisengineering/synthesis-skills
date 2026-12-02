@@ -3600,7 +3600,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # BACKLOG A55 (2026-12-02: a release runs the installed runtime's tool, the release before the one it installs, which
 # wrote the launchers with its own older text and judged the new install with its own older doctor), the core 8 more and
 # the plugin 50, no guard decision changed. synthesis/install.py 7: REFRESH 2, new (the package's own refresh_launchers,
-# for a home its arguments name, writing no compiled code); _install_locked 6 (its docstring 4; the release's own run
+# for a home its arguments name, its imports writing no compiled code); _install_locked 6 (its docstring 4; the release's own run
 # after this module's launchers, and this module's again where that run fails, 2); _pinned_run's arguments after the
 # package in its lines; the unused json import 1 fewer. synthesis/doctor.py 1: main's --json gives each check
 # waits_on_person, its line wrapped. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 42: the

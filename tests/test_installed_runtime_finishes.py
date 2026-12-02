@@ -112,7 +112,7 @@ def test_the_launchers_are_written_as_the_release_installed_writes_them(home, tm
     assert said.startswith("synthesis runtime ") and "unchanged" not in said and "installer's" not in said, said
     assert not over or asked == ["install"]
     assert _holds(home, marked=True) == []
-    assert install._compiled(home / "current" / "synthesis")  # the release's own run wrote no compiled code of its own
+    assert install._compiled(home / "current" / "synthesis")  # as the install compiles it, whoever rewrote the launchers
 
 
 def test_the_installed_releases_own_doctor_and_installer_agree_with_its_launchers(home, tmp_path, monkeypatch):

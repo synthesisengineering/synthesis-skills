@@ -271,8 +271,9 @@ Since A55 the release finishes with the installed runtime's own code:
 - **The launchers.** Once `current` leads to the new release, the install writes the launchers
   with its own text for the interpreter it pins, then runs the new release's own
   `refresh_launchers` for the home in a process of its own: the interpreter the launchers pin,
-  `-I -S`, no environment, no compiled code written, the home passed as an argument. That keeps
-  the interpreter and writes the release's own text. Where the release's code cannot (before
+  `-I -S`, no environment, the home passed as an argument, its imports writing no compiled code.
+  That keeps the interpreter and writes the release's own text, and where it rewrote a launcher
+  it compiles the release, as the install does after it. Where the release's code cannot (before
   5.24.0 it has no `refresh_launchers`; the run fails or does not end), the install writes its
   own text over whatever the run wrote, as every install did before.
 - **The doctor.** The closing check runs `~/.synthesis/v5/bin/synthesis doctor --json`, the

@@ -15,10 +15,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   the new install by the older rules, the older rule for what waits on the person among them. Now, once `current` leads
   to the new release, the install writes the launchers with its own text for the interpreter it pins, then runs the new
   release's own `refresh_launchers` for the home in a process of its own (the interpreter the launchers pin, `-I -S`, no
-  environment, no compiled code written, the home passed as an argument), which keeps that interpreter and writes the
-  release's own text; where that code cannot (a release before 5.24.0 has no `refresh_launchers`; the run fails or does
-  not end), the install writes its own text over whatever the run wrote, as before. Launchers still come before the
-  compile, and an install that would change nothing still asks nothing (A48). `synthesis doctor --json` gives each check
+  environment, the home passed as an argument, its imports writing no compiled code), which keeps that interpreter,
+  writes the release's own text and, where it rewrote a launcher, compiles the release as the install does after it;
+  where that code cannot (a release before 5.24.0 has no `refresh_launchers`; the run fails or does not end), the
+  install writes its own text over whatever the run wrote, as before. Launchers still come before the compile, and an
+  install that would change nothing still asks nothing (A48). `synthesis doctor --json` gives each check
   `waits_on_person`, the doctor's own rule. The release's closing check runs
   `~/.synthesis/v5/bin/synthesis doctor --json`, the launcher the install just wrote, in a process of its own for up to
   ten minutes, prints that doctor's checks with its own report, and counts as waiting on the person what that doctor
