@@ -1094,14 +1094,14 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     if not times:
         return None
     named = f"This message names a time ({', '.join(f'`{t}`' for t in times[:3])})"
-    release, harness, given = "show the principal the exact text and ask them to type {code} to send it as it is.", paths.harness(session), session or {}
-    unseen = ("a sub-agent's own record" if given.get("agent_id") else "this harness's record"
+    release, harness, payload = "show the principal the exact text and ask them to type {code} to send it as it is.", paths.harness(session), session or {}
+    unseen = ("a sub-agent's own record" if payload.get("agent_id") else "this harness's record"
               if harness == "dsh" else "")  # a sub-agent's reads are kept apart from its session's
     if not unseen and harness == "muse":  # Muse names its hooks no record: its session's id finds it, and the call binds a read to it
         sid = paths.session_id(session)
         record, child = _muse_record(sid)
-        seen = _calendar_reads(record, reads, sid, str(given.get("tool_use_id") or "")) if record else None
-        unseen = "" if seen is not None else "a sub-agent's own record" if child or given.get("agent_type") else "a record that holds this call"
+        seen = _calendar_reads(record, reads, sid, str(payload.get("tool_use_id") or "")) if record else None
+        unseen = "" if seen is not None else "a sub-agent's own record" if child or payload.get("agent_type") else "a record that holds this call"
     elif not unseen:
         seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
     if unseen:
