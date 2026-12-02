@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.1.0"
+  version: "2.2.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -38,10 +38,14 @@ Rules 1 to 5 are section 5, "What the skill refuses"; the rest come from the pre
 11. **Profiles belong to one workspace.** Pass the explicit `--context-repo` and `--workspace`; missing or ambiguous ownership blocks profile reads and writes and never triggers a search of other workspaces.
 12. **Contribute to a pack another session holds through that session:** `synthesis msg <holder>` with the path and text; it writes the text or releases that one file for you. Never write inside another session's claim; a contribution covers one artifact and nothing else.
 13. **Say ready only when it is.** `readiness.py` keeps each deliverable's records; a deliverable is `ready` only with a current check of its material sources and every due prerequisite done, verified or waived by the principal, and a usable one with an unresolved input stays available with that input named (references/readiness.md).
+14. **Draft from sources read and recorded.** `brief.py` keeps each source's read time or version and the fact it supports; an early brief names what it has not read and is updated in place once it is read. A file's time is no evidence.
+15. **A send is sent when its source shows it.** Draft, staged, approved, sent and acknowledged stay distinct; an approval is of the version the principal read, a principal-only send waits for the principal, and nothing is recorded sent on anyone's word.
+16. **A pack others read carries nothing principal-only or restricted, and keeps the readers it was first written for:** write it with `brief.py write --for room` and check it with `prep_lint.py --share`.
+17. **Close the loop once.** `brief.py close` writes the decisions and commitments to the owning project once and carries each commitment into the next meeting's dependencies; a summary is never the words said.
 
 ## Contents
 
-- [references/requirements.md](references/requirements.md): R1 to R13, the normative content contract. Read it before drafting.
+- [references/requirements.md](references/requirements.md): R1 to R16, the normative content contract. Read it before drafting.
 - [references/factor-inventory.md](references/factor-inventory.md): the 64 factors in six groups, marked for sizing, tone, content and risk. Read it in the Model step.
 - [references/structures.md](references/structures.md): the structure variants by meeting type, and the capture half. Read it in the Draft step.
 - [references/profiles-and-sharing.md](references/profiles-and-sharing.md): section 1, the configuration contract (`python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-meeting-prep/scripts/prep_init.py" resolve --context-repo <abs repo root> --workspace <id>`, and `init` or `add-reader` in place of `resolve`; it prints JSON and exits 2 on any refusal), and shared prep contributions through the board. Read it before any profile operation or shared write.
@@ -52,6 +56,7 @@ Rules 1 to 5 are section 5, "What the skill refuses"; the rest come from the pre
 - [references/readiness.md](references/readiness.md): the readiness records (`readiness.py`): keys and files, the six states and what ready needs, each command, and each dependency's owner and clock. Read it before preparing work that spans more than the meeting's day, before calling a pack ready, and at each ritual that runs it.
 - [references/debrief-loop.md](references/debrief-loop.md): section 3, the debrief loop, moved whole from this file. Read it after the meeting, when a transcript or notes exist.
 - [references/prep-loop.md](references/prep-loop.md): section 2, the prep loop, moved whole from this file. Read it before preparing any meeting.
+- [references/briefs.md](references/briefs.md): the brief pipeline (`brief.py`): sources and their reads, the early brief, items and facts, staged actions, a room's pack, closing the loop. Read it before drafting a brief, and after the meeting.
 - 5. What the skill refuses: below.
 
 ## 5. What the skill refuses

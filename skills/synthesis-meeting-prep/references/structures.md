@@ -4,6 +4,9 @@ One shape with sections dropped, varying by meeting type. Sections
 that do not apply are dropped rather than filled. Every structure
 ends with the capture half and the don't-raise footer.
 
+Contents: 1:1 · Small room · Forum · External · Interview · Brief ·
+Standup / sync · Capture half.
+
 ## 1:1 (report, peer, boss, skip)
 
 1. Reader — one line: who, how technical, relationship, cares.
@@ -65,6 +68,31 @@ name, and the prep lists who and for what in one line under the ask.
 5. Signals to watch — what good and bad look like for this role.
 6. Sell points — why them, why us, why now (hiring only).
 7. Footer — off-limits topics (legal and human).
+
+## Brief (one room, read just before it)
+
+The private brief the day-start writes for each meeting, through
+`brief.py write` ([briefs.md](briefs.md)). The script writes the
+header, the status and the evidence; the rest is written around them.
+
+1. Header — when, who, the event's id, when it was briefed (written).
+2. Purpose — what the principal wants from this room.
+3. Decision or ask — exact, findable in five seconds (R8).
+4. Status — usable time, prep status, next check, what changed since
+   the last version, missing sources, what waits for the principal
+   (written).
+5. What changes it — the few facts that change the decision, each
+   with its source.
+6. Options — concrete, with the principal's read.
+7. Recommendation — which one, and why.
+8. Could reverse it — the missing fact that would change it.
+9. Material — links to finished material; terms this room may not
+   know, explained; credit for who did the work.
+10. Evidence — below the core, behind links (written).
+
+The core, 1 to 9, fits one screen (R14, R15). A room's pack (`--for
+room`) carries the agenda and what the room may read, nothing
+principal-only or restricted (R16).
 
 ## Standup / sync (15 minutes or less)
 
