@@ -193,7 +193,10 @@ rerun changes nothing.
 
 The guard's approvals hold only if no agent's shell can write what they rest on: the
 approval records, the hook's code and configuration, each harness's records and its hook
-and sandbox settings (design note 22.9; the principal's rulings of 2026-11-15). Each harness's
+and sandbox settings (design note 22.9; the principal's rulings of 2026-11-15). The same
+seal covers files beside the synthesis home that a program run with full access reads: the
+inbox engine's `~/.synthesis/inbox-cleanup/config.yaml`, which a scheduled purge reads, and
+the fallback password `imap.secret` beside it, sealed whether it is there or not. Each harness's
 own operating-system sandbox enforces that, set by one file owned by root that a session
 cannot change. Every `plugin` or full run of setup stages the exact bytes of each file in
 `~/.synthesis/v5/install/` (a sealed folder, so no session changes a staged file before it

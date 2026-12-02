@@ -3923,8 +3923,31 @@ ROOT = Path(__file__).resolve().parents[1]
 # street's type words); ROAD 2 (a house number, its name and its type); SPAN's street-type lookahead and the street
 # held to ROAD, in their lines. A ride's refused confirmation named in its refusal 1. Measured: core 29,775, plugin
 # 62,812 + 9 = 62,821.
-CORE_BUDGET = 30316
-PLUGIN_BUDGET = 63362
+# Guard hardening H1-F4 (2026-11-29: a scheduled catch-all purge waited three days on one IMAP connection that had gone
+# silent, since the engine opened it with no timeout; each run also opened rules.yaml, which a purge never uses, and took
+# its fallback password from a path of its own), core 7 more and plugin 63 more, on main 5.42.0 at core 30,010 and
+# plugin 62,788: core 30,017, plugin 62,851. synthesis/sandbox.py 7: SEALED_FILES 4 (its comment 3: the files beside the synthesis home that a
+# program run with full access reads, a list F5b-4 extends); sealed() 2 (its docstring 1, its list built from
+# SEALED_FILES 1); probes 1, each such file opened to write with nothing written. The inbox engine's scripts/_lib.py 53:
+# its docstring 1 (rules.yaml read on first use); SECRET_PATH 2, the fallback password beside the loaded config;
+# _load_yaml 7 (its docstring 2, a file that cannot be read 2, one that holds no mapping 2, the mapping returned, {} for
+# an empty file, 1); RULES and CLASS 1 fewer, the manifest kept by rules(); rules() 10, new with its 2 blank lines;
+# IMAP_TIMEOUT 6 (its comment 3 and 2 blank lines); _Bounded 19, new with its 2 blank lines, imaplib's TLS connection
+# whose open, read, readline and send end the run with one line on a timeout; _answered 9, new with its 2 blank lines.
+# icloud_plan.py, icloud_apply.py and icloud_tail.py 1 each, the manifest read before they connect; icloud_census.py
+# moves its read there in its lines.
+# H1-F4's fix round 1 (its review round 1: R1, a sealed file's folder could be moved under this repository's own Seatbelt
+# model and no probe tried it, taken with H1-F7's F7-4; R2, a connect macOS gives up on at 75 s ended in a traceback on
+# Python 3.9; R4, a named pipe as the fallback password held the run; R7, the password file a probe made stayed until the
+# probes ended), core 7 more and plugin 16 more: core 30,017 + 7 = 30,024, plugin 62,851 + 16 = 62,867.
+# synthesis/sandbox.py 7: probes 6 (its docstring 1, naming the folder moves; each sealed file's folder moved aside and
+# back where approvals hold, never the home folder, one not there skipped, 3; what the password-file probes made removed
+# at once 2); writable() 1, its docstring naming the probe that checks its premise. The inbox engine's scripts/_lib.py 9:
+# get_password 6 (the file opened without waiting 2, the open on a line of its own in a try; one that cannot be opened 2;
+# one that is no regular file 2); IMAP_TIMEOUT's comment 1 (a whole TLS record must arrive within it); _answered 2 (its
+# docstring 1, and the system's give-up told apart from IMAP_TIMEOUT 1); errno and stat imported in their line.
+CORE_BUDGET = 30330
+PLUGIN_BUDGET = 63441
 
 
 def _lines(files):
