@@ -141,9 +141,10 @@ GATED = {"pr_gated": {"acme/skills": {"since": "2026-11-11"}}}
 
 
 @pytest.fixture
-def checkout(tmp_path):
+def checkout(tmp_path, github_tags):
     env = {**os.environ, "HOME": str(tmp_path)}
     remote, work = tmp_path / "acme" / "skills.git", tmp_path / "ws" / "skills"
+    github_tags("acme/skills", remote)  # the tag check asks GitHub's copy, here the remote the checkout pushes to (H1-F8)
     remote.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True, env=env)
     work.mkdir(parents=True)

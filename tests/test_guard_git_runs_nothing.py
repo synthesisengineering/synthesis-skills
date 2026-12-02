@@ -422,6 +422,21 @@ def test_a_store_is_begun_anew_each_turn_and_one_twice_as_old_goes(world):
     assert checkout.show(second, str(world.repo / "a.txt")) == b"again\n"
 
 
+def test_a_change_git_tells_only_by_reading_the_file_is_seen_as_the_checkouts_own_git_sees_it(world):
+    """git trusts an entry's stat alone only where the index is newer than the file; a look keeps the index's own times
+    and the checkout's stat settings, so a change of the same size at the same time is read, as the checkout's git reads
+    it (found under load: a copy with a time of its own let a session's handoff pass over a file it had just written)."""
+    world.git("config", "core.trustctime", "false")
+    tracked, index = world.repo / "a.txt", world.repo / ".git" / "index"
+    was = tracked.stat()
+    os.utime(index, ns=(was.st_atime_ns, was.st_mtime_ns))  # the index no newer than the file
+    tracked.write_text("ONE\n", encoding="utf-8")  # the same size as what the index holds
+    os.utime(tracked, ns=(was.st_atime_ns, was.st_mtime_ns))
+    assert subprocess.run(["git", "-C", str(world.repo), "status", "--porcelain"], capture_output=True, text=True,
+                          env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}).stdout == " M a.txt\n"
+    assert checkout._changes(str(world.repo), False) == [" M a.txt"]
+
+
 def test_a_snapshot_keeps_out_what_the_checkout_and_the_user_ignore(world):
     """The look of its own keeps the ignore patterns the checkout's own exclude file and the user's excludes file hold,
     so a claim's snapshot keeps no file the agent's own git would not list."""
@@ -515,13 +530,16 @@ def test_the_tag_check_asks_the_gated_repository_on_github_from_the_root_folder(
 
 
 def test_a_caller_that_allows_no_protocol_keeps_the_tag_check_offline(monkeypatch):
-    """The machine review classes a push with GIT_ALLOW_PROTOCOL naming no protocol git has: the tag check then reaches
-    no repository, GitHub's included, and the push it could settle only by asking is held."""
+    """The machine review classes a push offline: the tag check then reaches no repository, GitHub's included, and the
+    push it could settle only by asking is held. Outside the review it asks over https again."""
+    from synthesis import review
     seen = {}
-    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "none")
     monkeypatch.setattr(subprocess, "run", lambda argv, **kw: seen.update(kw) or subprocess.CompletedProcess(argv, 128, "", "refused"))
-    assert guards._remote_tags("acme/widgets") is None
-    assert "https" not in seen["env"]["GIT_ALLOW_PROTOCOL"].split(":")
+    with review._offline():
+        assert guards._remote_tags("acme/widgets") is None
+    assert seen["env"]["GIT_ALLOW_PROTOCOL"] == ""
+    guards._remote_tags("acme/widgets")
+    assert seen["env"]["GIT_ALLOW_PROTOCOL"] == "https"
 
 
 def _served(monkeypatch, answer) -> list:

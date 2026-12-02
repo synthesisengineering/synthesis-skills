@@ -3030,9 +3030,12 @@ DATE_VALUE = _Pattern(r"[:=]\s*[\"']?(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?
 
 
 def _run_git(root: str, *args: str) -> tuple[int, str]:
+    """(git's exit code, what it printed) for one read in `root`, started the judging path's one way (gitrun: no program
+    a git configuration names starts); (-1, "") where it did not finish."""
     import subprocess
+    from synthesis import gitrun
     try:
-        out = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, timeout=20)
+        out = gitrun.run(root, *args, timeout=20, text=True)
     except (OSError, subprocess.TimeoutExpired):
         return -1, ""
     return out.returncode, out.stdout
@@ -3749,13 +3752,14 @@ def _gated_push(words: list[str], where: str, rules: dict, readable: bool, branc
     there: list = []  # the version tags the remote holds, asked of it once, and only when a push may touch one
 
     def changes(tag: str, deleting: bool = False, value: str = "") -> bool:
-        """Whether the push makes, moves or deletes the version tag `tag` there (round 4 of 5.23.1, Q3): a tag the
-        remote lacks, or holds at another object than `value` (else the local tag's), or deletes one it holds; True
-        when the remote cannot be asked."""
-        there[:] = there or [_remote_tags(where, named or remote)]
-        if there[0] is None:
+        """Whether the push makes, moves or deletes the version tag `tag` there (round 4 of 5.23.1, Q3): a tag a gated
+        repository it reaches lacks, or holds at another object than `value` (else the local tag's), or deletes one it
+        holds; True when one cannot be asked. Each is asked on GitHub, never through the checkout (`_remote_tags`)."""
+        there[:] = there or [[_remote_tags(name) for name in sorted(found)]]
+        if None in there[0]:
             return True
-        return tag in there[0] if deleting else there[0].get(tag) != _run_git(where, "rev-parse", "--verify", "--quiet", value or tag)[1].strip()
+        mine = "" if deleting else _run_git(where, "rev-parse", "--verify", "--quiet", value or tag)[1].strip()
+        return any(tag in held if deleting else held.get(tag) != mine for held in there[0])
 
     def carried(sources: list):  # a version tag `--tags` takes along, or `--follow-tags` (annotated, reachable from what is pushed)
         local = (_run_git(where, "for-each-ref", "--format=%(refname)", "refs/tags/v*")[1].split() if options.get("tags") else [
@@ -3794,16 +3798,20 @@ def _gated_push(words: list[str], where: str, rules: dict, readable: bool, branc
     return carried(sources)
 
 
-def _remote_tags(where: str, remote: str) -> dict | None:
-    """The version tags a remote holds, {refs/tags/name: object id}, asked of it with no prompt and a short wait; None
-    when it cannot be asked (round 4 of 5.23.1, Q3: whether a push makes, moves or deletes one)."""
+TAGS_ASKED = "https://github.com/{}.git"  # where the tag check asks a gated repository, by its owner/name, for its tags
+
+
+def _remote_tags(repo: str) -> dict | None:
+    """The version tags the gated repository `repo` (owner/name) holds on GitHub, {refs/tags/name: object id}, asked of
+    its https URL from the root folder with no configuration file at all, no credential helper and no askpass, so
+    nothing of the checkout's or the user's reaches the one network call (H1-F8); no prompt and a short wait. None when it
+    cannot be asked: a private repository, which GitHub does not answer anonymously, among them (round 4 of 5.23.1, Q3:
+    whether a push makes, moves or deletes one)."""
     import subprocess
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+    from synthesis import gitrun
     try:
-        done = subprocess.run(["git", "-C", where, "ls-remote", "--tags", "--refs", remote, "refs/tags/v*"], capture_output=True,
-                              text=True, timeout=5, env=env)
-    except (OSError, subprocess.TimeoutExpired):
+        done = gitrun.run(os.sep, "ls-remote", "--tags", "--refs", TAGS_ASKED.format(repo), "refs/tags/v*", timeout=5, text=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return None if done.returncode else {ref: oid for oid, _, ref in (row.partition("\t") for row in done.stdout.splitlines()) if ref}
 
@@ -6118,11 +6126,11 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("guards", "_record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
-    ("checkout", "_append _staged_commit _tree_commit index_set log_claims snapshot snapshot_paths"),
+    ("checkout", "_append _changes _kept _own _store dirty_by_repo dirty_under index_set log_claims show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_msg cmd_release cmd_resume cmd_sends "
+    ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
-    ("doctor", "_note_waits check_seal check_wait_check main run_checks"),
+    ("doctor", "_note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
     ("hook", "_batch _carried_since _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
@@ -6428,12 +6436,14 @@ def release_checkout(repo: str) -> list:
     """Why `repo` is not the canonical checkout of the synthesis-skills repository, [] when it is: the root of a git
     checkout; an origin, with every remote's address for fetching and for pushing, as git uses it after any rewriting,
     the repository on GitHub; on main; its own config, and a worktree's, setting only keys that run no program and send
-    git nowhere. These reads run no program of the checkout's; one git cannot make is a reason (release.py asks too)."""
+    git nowhere. These reads run no program of the checkout's, started the judging path's one way (gitrun); one git
+    cannot make is a reason (release.py asks too)."""
     import subprocess
+    from synthesis import gitrun
 
     def git(*args):
         try:
-            done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, timeout=4, stdin=subprocess.DEVNULL)
+            done = gitrun.run(repo, *args, timeout=4, text=True)
         except (OSError, subprocess.TimeoutExpired):
             return None
         return done.stdout if done.returncode == 0 else None

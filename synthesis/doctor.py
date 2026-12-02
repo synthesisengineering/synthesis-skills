@@ -637,10 +637,10 @@ def _unsaved_repo(repo: str, under: list, hours: float, now: float):
         while where != repo and not os.path.lexists(where):  # deleted: as old as the nearest folder still there
             where = os.path.dirname(where)
         changed[rel] = (now - os.lstat(where).st_mtime) / 3600
-    if checkout._git(repo, "remote")[1].strip():  # the checkout's own branch, names as written (-z: never quoted)
-        code, out = checkout._git(repo, "log", "-z", "--format=%x00%ct %H", "--name-only", "HEAD", "--not", "--remotes", *spec)
-        copies = {r[1:] for r in checkout._git(repo, "rev-list", "--cherry-mark", "--right-only", "--no-merges",
-                                               "@{upstream}...HEAD")[1].split() if r[:1] == "="}  # on the upstream by content (R15)
+    if checkout._plain(repo, "remote")[1].strip():  # the checkout's own branch, names as written (-z: never quoted)
+        code, out, _ = checkout._plain(repo, "log", "-z", "--format=%x00%ct %H", "--name-only", "HEAD", "--not", "--remotes", *spec)
+        copies = {r[1:] for r in checkout._plain(repo, "rev-list", "--cherry-mark", "--right-only", "--no-merges",
+                                                 "@{upstream}...HEAD")[1].split() if r[:1] == "="}  # on the upstream by content (R15)
         when, fresh, copied = 0, True, False
         for token in out.split("\0") if code == 0 else []:
             if not token:

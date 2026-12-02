@@ -112,11 +112,11 @@ def tool_repo(tool_input: dict) -> str:
 
 
 def _origin(cwd: str) -> str:
-    """owner/repo of the GitHub remote a `gh` command in cwd acts on."""
+    """owner/repo of the GitHub remote a `gh` command in cwd acts on, read the judging path's one way (gitrun)."""
     import subprocess
+    from synthesis import gitrun
     try:
-        url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True,
-                             timeout=5).stdout.strip()
+        url = gitrun.run(cwd, "remote", "get-url", "origin", timeout=5, text=True).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
     found = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?$", url)

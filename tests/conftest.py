@@ -38,6 +38,24 @@ def no_tag_check_reaches_github(monkeypatch):
     monkeypatch.setattr(guards, "TAGS_ASKED", "https://127.0.0.1:1/{}.git", raising=False)
 
 
+@pytest.fixture
+def github_tags(monkeypatch):
+    """GitHub's answer to the tag check, from local bare repositories: after `serve("<owner>/<repo>", <bare>)`, the tag
+    check's https call for that gated repository answers with the version tags the bare one holds; it asks GitHub
+    (H1-F8), which no test reaches. Every other call runs as it would."""
+    served, real = {}, subprocess.run
+
+    def run(argv, *rest, **kw):
+        url = next((str(a) for a in argv if str(a).startswith("https://")), "") if "ls-remote" in argv else ""
+        bare = served.get(url.split("/", 3)[-1][:-len(".git")].lower()) if url.endswith(".git") else None
+        if bare is None:
+            return real(argv, *rest, **kw)
+        return real(["git", "ls-remote", "--tags", "--refs", str(bare), "refs/tags/v*"], capture_output=True, text=kw.get("text", False),
+                    timeout=30, stdin=subprocess.DEVNULL)
+    monkeypatch.setattr(subprocess, "run", run)
+    return lambda repo, bare: served.__setitem__(repo.lower(), bare)
+
+
 PACE_WORK_MS = 7.0  # what `_work` takes on the principal's Mac under Python 3.12 (9.3 under Apple's 3.9), 2026-11-12
 
 
