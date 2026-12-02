@@ -164,7 +164,9 @@ there with no item here fails:
   two disagree. While the line is ok it names what `config.toml`
   still keeps for the plugin's old copies, which nothing reads, and that setup's next run takes
   it out, or, where setup's record keeps why its last cleanup was refused, that reason and that
-  taking them out by hand clears them. With Codex's requirements installed and holding the keys, the guard's hooks are
+  taking them out by hand clears them. With Codex's requirements installed and holding the keys, or while a copy other
+  than this release's that still holds `allow_managed_hooks_only`, `[features] hooks` and the guard's PreToolUse handler
+  is installed (the line names it until the sandbox line's step installs this release's), the guard's hooks are
   managed hooks, trusted by policy, and no other Codex hook runs, so the line is ok with
   nothing to approve), and the skill catalog
   (asked of `codex app-server`) within budget with every shipped skill discoverable. The

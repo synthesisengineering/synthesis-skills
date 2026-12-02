@@ -44,8 +44,8 @@ warns then, and fails a plugin whose hook lacks the setting. Codex honors the sa
 managed hooks in Codex's requirements, so a timed-out guard is held there too; Codex before that
 version and Muse (1.4.20) have no such setting and let a call through when the hook exits with
 an error, but block on exit 2 with a reason, so the guard's own command (in `hooks/hooks.json`,
-Muse's `pre-tool-use.sh` and the user-level declaration) turns a stable hook that cannot start
-or crashes into exit 2 with one line of reason, and a deny keeps its own (Muse's hook test and
+Muse's `pre-tool-use.sh`, the user-level declaration and the managed hook in Codex's requirements)
+turns a stable hook that cannot start or crashes into exit 2 with one line of reason, and a deny keeps its own (Muse's hook test and
 Codex's reading of all four, run on 2026-11-14). The guard also keeps a deadline of its own, 4
 seconds from when the hook starts judging the call (5.21.1): past it the call is held with the
 reason, and git or any other process the guard started is stopped, so a slow repository read or
@@ -54,7 +54,6 @@ in Muse, and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 sec
 deadline is set: Python itself slow to start by more than about a second, under heavy load or on
 a stalled disk. In every harness an unreadable config and an error inside a guard still block,
 since the guard catches those itself.
-
 
 **Programs a command runs** (5.24.0). The shell guard reads a shell script a command runs (by a shell, by its path or
 sourced) as the command lines it holds, three scripts deep, and reads a Python script run by its path, `ipython`, and

@@ -3818,7 +3818,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # H1-F6 merged with main 5.41.0, each 1 more: check_codex_managed_hooks' docstring keeps A47's wording (the user-level
 # declaration setup writes runs nowhere beside the managed hooks) with H1-F6's sentence on an older release's copy.
 # H1-F6's review round 1, F2, each 1 more: check_claude_fail_closed's docstring names the managed hooks in Codex's
-# requirements beside setup's declaration.
+# requirements beside setup's declaration. With H1-F6's two paragraphs above 5.40.0's (2, then 23): core
+# 29,775 + 2 + 23 + 1 + 1 = 29,802, plugin 62,553 + 2 + 23 + 1 + 1 = 62,580.
 CORE_BUDGET = 29802
 PLUGIN_BUDGET = 62580
 

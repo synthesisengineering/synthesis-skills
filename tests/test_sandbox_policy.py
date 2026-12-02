@@ -316,7 +316,7 @@ def test_the_doctors_trust_line_is_codexs_policy_once_the_requirements_hold(mac,
     assert sandbox.managed_hooks_hold()
     line = doctor.check_codex_managed_hooks()
     assert (line.status, line.name) == ("ok", "codex hook trust") and not doctor.waits_on_person(line)
-    assert str(sandbox.CODEX_REQUIREMENTS) in line.detail and "older release" not in line.detail
+    assert str(sandbox.CODEX_REQUIREMENTS) in line.detail and "other than this release's" not in line.detail
 
 
 def test_an_older_releases_requirements_still_run_only_the_guards_managed_hooks(mac, monkeypatch):
@@ -332,7 +332,7 @@ def test_an_older_releases_requirements_still_run_only_the_guards_managed_hooks(
     assert sandbox.managed_hooks_hold()
     line = doctor.check_codex_managed_hooks()
     assert (line.status, line.name) == ("ok", "codex hook trust") and not doctor.waits_on_person(line)
-    assert str(sandbox.CODEX_REQUIREMENTS) in line.detail and "older release" in line.detail
+    assert str(sandbox.CODEX_REQUIREMENTS) in line.detail and "other than this release's" in line.detail
     for broken in (older.replace("allow_managed_hooks_only = true\n", ""),  # the plugin's own hooks would run as well
                    older.replace("[features]\nhooks = true\n", "[features]\nhooks = false\n"),  # no hook runs at all
                    older.replace(" pre-tool-use || ", " session-start || "),  # no guard before a tool call
@@ -341,6 +341,12 @@ def test_an_older_releases_requirements_still_run_only_the_guards_managed_hooks(
                    .replace("[[hooks.X", "[[hooks.Stop")):  # the guard's handler under Stop, Stop's under PreToolUse
         _install("codex", broken)
         assert not sandbox.managed_hooks_hold(), broken[-80:]
+    _install("codex", older)  # round 2's R2-4: a copy not the administrator's, or one a profile outranks, is not held
+    monkeypatch.setattr(sandbox, "admin_problems", lambda path: ["owned by the user, not root"])
+    assert not sandbox.managed_hooks_hold()
+    monkeypatch.setattr(sandbox, "admin_problems", lambda path: [])
+    monkeypatch.setattr(sandbox, "_outranked", lambda name, there: ["an MDM profile ranks above it"])
+    assert not sandbox.managed_hooks_hold()
 
 
 # ---- `synthesis doctor --seal`: the probes ---------------------------------------------------------------------
