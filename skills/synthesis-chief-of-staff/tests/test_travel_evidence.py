@@ -169,7 +169,8 @@ LUNCH = entry("partners-lunch", "Lunch with the visiting partners", "12:00", "13
 AFTERNOON = entry("strategy-pm", "Strategy day, second half", "13:15", "15:00", "Office, 200 Market St, Example City", day=NEXT)
 WALK = {"event": "Lunch with the visiting partners", "start": at(NEXT, "12:00"), "place": "Fig Room, 212 Market St, Example City",
         "there": {"from": "the office, 200 Market St", "minutes": 4}, "back": {"to": "the office, 200 Market St", "minutes": 4},
-        "confirmed": "2026-12-04 16:10, the principal in chat: \"I'll walk over from the strategy day and back\""}
+        "measured": "a map, door to door, read 2026-11-30",
+        "confirmed": {"on": "2026-11-30", "source": "the principal in chat, 16:10: \"I'll walk over from the strategy day and back\""}}
 
 
 def lunch(tmp_path, *events, walk=WALK):
@@ -183,7 +184,8 @@ def test_a_private_walk_covers_a_hosts_lunch_without_a_word_in_the_invitation(tm
     assert code == 0, report
     trip = found(report, LUNCH)
     assert trip["lacks"] == [] and trip["location"] == LUNCH["location"]
-    assert trip["local"] == {"place": WALK["place"], "there": WALK["there"], "back": WALK["back"], "confirmed": WALK["confirmed"],
+    assert trip["local"] == {"place": WALK["place"], "there": WALK["there"], "back": WALK["back"], "measured": WALK["measured"],
+                             "confirmed": WALK["confirmed"],
                              "cross_reference": str(tmp_path / "arranged.json")}
     assert report["in_person"] == 1                                        # the office days are the principal's named place
 
@@ -197,6 +199,12 @@ def test_a_private_walk_covers_a_hosts_lunch_without_a_word_in_the_invitation(tm
     {"start": "lunchtime"},
     {"confirmed": "the principal said so"},                               # no date the confirmation was given
     {"place": ""},                                                        # review round 1, item 4: no place it was measured to
+    # review round 1, item 7: the confirmation shows a day no later than the check's, and where; the minutes their source
+    {"confirmed": {"on": "2999-01-01", "source": "the principal in chat"}},  # a day not yet come
+    {"confirmed": {"on": "2026-02-30", "source": "the principal in chat"}},  # no such day
+    {"confirmed": {"on": "2026-11-30"}},                                 # no word of where
+    {"confirmed": "2026-11-30 16:10, the principal in chat"},           # a line of words, not the day and where apart
+    {"measured": ""},                                                     # minutes from nowhere
 ])
 def test_a_private_walk_with_no_time_or_no_dated_confirmation_is_not_read(tmp_path, change):
     assert lunch(tmp_path)[0] == 0                                         # the whole record is read: the control
@@ -263,7 +271,7 @@ RETURN_LINES = ("For: Dinner with the partners\nPaid by: business\nLeave: 20:00 
 TAXI = entry("taxi", "Travel", "20:00", "20:50", description=RETURN_LINES, own=True, day=NEXT)
 RIDE = {"event": "Dinner with the partners", "start": at(NEXT, "18:30"), "way": "there", "host": "the partners' organizer",
         "ride": "Van to the partners dinner", "ride_start": at(NEXT, "17:45"),
-        "confirmed": "2026-12-04 16:12, the principal in chat: \"I'll take the van\"",
+        "confirmed": "2026-11-30 16:12, the principal in chat: \"I'll take the van\"",
         "arrive_buffer_minutes": 0, "buffer_reason": "the van arrives with the group at the start, as the principal chose"}
 
 
@@ -301,6 +309,19 @@ def test_a_return_block_that_is_not_the_principals_verified_one_leaves_the_venue
     trip = found(report, DINNER)
     assert "address" not in trip and trip["location"] == "The Copper Pot"
     assert any(item.startswith('no exact address: the location reads "The Copper Pot"') for item in trip["lacks"]), trip["lacks"]
+
+
+@pytest.mark.parametrize("confirmed", [
+    "2999-01-01 09:00, the principal in chat: \"I'll take the van\"",   # a day not yet come
+    "2026-02-30 09:00, the principal in chat",                          # no such day
+    "2026-11-30",                                                       # a day and no word of where
+])
+def test_a_hosts_ride_confirmed_on_a_day_not_yet_come_or_from_nowhere_is_not_read(tmp_path, confirmed):
+    """Review round 1, item 7, for the host's ride as for the walk: a confirmation shows a real day no later than the day the
+    check runs, and where it was given."""
+    assert dinner(tmp_path, VAN, DINNER, TAXI)[0] == 0                    # the ride confirmed on a past day: the control
+    code, said = check(tmp_path, [VAN, DINNER, TAXI], cross={"arranged": [dict(RIDE, confirmed=confirmed)]}, first=NEXT, today=DAY)
+    assert code == 2 and said.startswith("travel_check: the cross-reference's arrangement") and "Traceback" not in said, said
 
 
 def test_two_blocks_of_the_principals_that_disagree_on_the_street_leave_the_venue_unresolved(tmp_path):
@@ -386,8 +407,10 @@ def test_a_private_walk_and_a_hosts_ride_are_registered_with_their_evidence(tmp_
     code, report = check(tmp_path, [MORNING, LUNCH, AFTERNOON], cross={"local": [WALK]}, first=NEXT, today="2026-12-09")
     assert code == 0, report
     facts = found(report, LUNCH)["elapsed"]["planned"]
-    assert facts[:2] == [{"fact": "there: a 4-minute walk from the office, 200 Market St", "evidence": f"the principal's private record, confirmed {WALK['confirmed']}"},
-                         {"fact": "back: a 4-minute walk to the office, 200 Market St", "evidence": f"the principal's private record, confirmed {WALK['confirmed']}"}]
+    said = (f"the principal's private record, its minutes from {WALK['measured']}, confirmed on {WALK['confirmed']['on']}: "
+            f"{WALK['confirmed']['source']}")
+    assert facts[:2] == [{"fact": "there: a 4-minute walk from the office, 200 Market St", "evidence": said},
+                         {"fact": "back: a 4-minute walk to the office, 200 Market St", "evidence": said}]
     code, report = check(tmp_path, [VAN, DINNER, TAXI], cross={"arranged": [RIDE]}, first=NEXT, today="2026-12-09")
     assert code == 0, report
     facts = found(report, DINNER)["elapsed"]["planned"]
