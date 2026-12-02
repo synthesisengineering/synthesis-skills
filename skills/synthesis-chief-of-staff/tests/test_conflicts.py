@@ -498,3 +498,16 @@ def test_the_brief_line_of_a_conflict_past_its_start_read_only_before_it_says_to
     desk.scan(f"{WED}T07:31")
     conflict = desk.json("show", "--now", f"{WED}T11:00", codes=(2,))["conflicts"][0]
     assert conflict["stale"] and f"read {WED} again" in conflict["summary"]
+
+
+def test_the_brief_line_of_a_missed_overlap_names_who_each_side_owes_and_the_owner(tmp_path):
+    """Should-fix M: the missed summary dropped the person affected and the owner, both of which the request wanted in
+    the brief."""
+    desk = Desk(tmp_path)
+    desk.reconcile(week(), f"{MON}T09:05")
+    desk.scan(f"{MON}T09:06", "--owner", "ops-seat")
+    desk.reconcile(week(window=(WED, THU)), f"{WED}T11:05", trigger="sweep")
+    conflict = only(desk.scan(f"{WED}T11:06"))
+    assert conflict["state"] == "missed"
+    assert "Pat / Casey weekly (Casey Lee)" in conflict["summary"] and "Pricing workshop (Morgan Hale)" in conflict["summary"]
+    assert conflict["summary"].endswith("owner ops-seat")
