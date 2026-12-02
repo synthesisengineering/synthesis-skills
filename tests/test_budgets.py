@@ -3634,8 +3634,59 @@ ROOT = Path(__file__).resolve().parents[1]
 # each 2 more, all in guards.py. _sent_by_now 2: its docstring 1 (the latest day, a numeric date read both ways), and a
 # numeric date's two readings, written as dates _days reads, 1. _quoted_headers_out judges each Date and Sent line of a
 # run, and lets the first whole attribution decide, in its lines.
-CORE_BUDGET = 29004
-PLUGIN_BUDGET = 61511
+# Guard hardening H14 (synthesis-ecosystem-engineering's probes of 2026-12-01 on 5.36.0: `muse mcp add ... --user` wrote
+# Muse's user settings and `claude plugin disable` and `muse plugins reject` ran with no code, every word of a `claude`,
+# `codex`, `muse` or `gh` command read as a prompt; H7's probe found the desktop app's settings tools passing too), each
+# 444 more. synthesis/guards.py 440: the section on a harness's own command 411 (its comment 14: the probe, the rule,
+# what needs no code; HARNESS_TREES 25, each CLI's subcommands as its own help lists them; HARNESS_VALUED 19, the
+# options that take a value; what a change there does 3; HARNESS_CHANGES 63, each subcommand that changes a harness,
+# what it does and where; HARNESS_AS_IS, HARNESS_SESSIONS, HARNESS_QUIET, HARNESS_HOMES, CODEX_INERT, MUSE_INERT,
+# GH_PROGRAMS and PLAIN_PROGRAMS 13; _harness 20, the harness a command runs by its name, its npm package, `$(which
+# ...)` or where its path leads; _harness_options 15; _harness_verbs 14; _harness_places 18, where each change lands;
+# _moved_home 23 and _real_homes 8, the folder a harness takes its settings from, moved by the command's environment,
+# `env -u` and `env -i` read as they act; _settings_given 15, Claude Code's --settings read as JSON or from its file;
+# _harness_session 73, each way a session it starts runs without the guard or with code of its own, and the session with
+# no tool to act with; _gh_change 23, a shell alias, an extension, an editor, pager or browser; _harness_change 38;
+# DESKTOP_SETTINGS 8, APP_ADDED 3 and check_desktop_setting 16, the desktop app's settings tools; each function with its
+# 2 blank lines); _bare 10 and CODEX_SANDBOX_VALUED 2, the command `codex sandbox` runs, in the folder -C names;
+# _settings_hold 5, the hold saying what a harness's command does and the files it reaches past that; _self_grant 5;
+# _installs 3 (`codex update` and `claude upgrade`, and none asked for its help); _check 2; STARTERS and
+# check_self_grant 1 each; PROMPTED, SETTINGS_SAID and _reached change in their lines. synthesis/paths.py 4:
+# harness_settings, each Claude home's state file, which holds its MCP servers (its docstring 2, the variable 1, its
+# list on two lines 1).
+# H14's review round 1 (F1 to F7, F13 and F14: Claude Code's own variables for bare, safe and restricted mode and for
+# plugin folders, a Python file that starts the command, a TOML comment after a Codex hooks setting, an unquoted
+# variable that names a harness, which zsh keeps whole, a subcommand after a double dash, Codex's --yolo, a kept or
+# copied binary, a test home given as $PWD or for Muse, and a hold that named a program the command did not change),
+# each 133 more, all in guards.py. _resolved 14, a reading that keeps an unquoted value whole where zsh may run the
+# text, beside the one bash and sh split, its value built in full first (kept, 8 with its blank line); _whole_uses 27,
+# new with its 2 blank lines, which uses zsh keeps whole, read by the lexer (comments, heredocs, substitutions, zsh -c,
+# a heredoc zsh reads, eval); _self_grant 6, the commands a Python file that names a harness starts read as `-c`'s are
+# (3) and the shell that reads a script it runs (3); CLAUDE_VARIABLES 13, Claude Code's variables that stand for held
+# flags, with when each acts; HARNESS_HOMES 1 (Muse's data folder beside its settings) and HARNESS_NAMED 2 with its
+# comment; _harness_copy 34, new with its 2 blank lines (a harness program, a file in a folder its installer keeps, a
+# copy by its size and the digests of its ends, node running a harness package's script), for which _harness gives 1
+# back; _harness_env 12, new with its 2 blank lines, the variables a command is given, which _moved_home now reads, 6
+# fewer (`$PWD` as the folder it runs in, one of a harness's folders at a time); _real_homes 1; _settings_elsewhere 9,
+# new with its 2 blank lines, a test home for each folder a change touches; _toml_scalar 8, new with its 2 blank lines;
+# _harness_session 8, Claude Code's variables and each folder moved; _harness_verbs 5, read past Claude Code's double
+# dash. check_self_grant, _reached, _harness_change, _gh_change, HARNESS_CHANGES and the Codex flags change in their
+# lines.
+# H14's review round 2 (R2-1 to R2-5: a test home reached through a `for` list item with a space, a helper function's
+# "$@" or zsh's ${=args}; the principal's eval tool, which names ~/.claude.json only to read it, and its runner, whose
+# judge module starts Codex; a line whose prefix of variables or list of paths doubled its readings; a home given to one
+# command alone; a home spelled in capitals), each 113 more, all in guards.py. _resolved 5, a `for` list split as the
+# shell splits it and the zsh reading made only for a value that is one path; USED reads ${=name} in its line;
+# check_self_grant 2, the real home's reading beside the given one where only a command is given HOME, and HOME_SET 3
+# with its comment, an assignment that sets it for the shell; _self_grant 8, a protected file a Python program's own
+# text only reads is none it is proven against (5), and only the files that start a harness by name are read for the
+# commands they start, once a call where no argument reaches them (3); _reads_only 46, new with its 2 blank lines, which
+# tells a file only read from the program's syntax, and _starts_harness 29, new with its 2 blank lines, which tells a
+# file that starts a harness by name, each read once a call; _function_calls 15, new with its 2 blank lines, CALL_WORD 1
+# and _harness_change 3, a function's words as each call hands them; _real_homes 1, homes compared as the file system
+# compares them, which _settings_elsewhere and _harness_session do in their lines.
+CORE_BUDGET = 29694
+PLUGIN_BUDGET = 62201
 
 
 def _lines(files):
