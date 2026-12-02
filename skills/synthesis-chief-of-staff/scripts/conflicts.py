@@ -329,7 +329,8 @@ def said(c: dict, zone) -> tuple:
     if c["state"] == "settled":
         waits = ""
     elif c["state"] == "missed":
-        waits = "; ".join(f"{s['title']}: {s['disposition']['said']}" for s in c["sides"] if not s["disposition"]["closed"])
+        waits = "; ".join(f"{s['title']} ({names(s['people'], s['options'][0]['affected'])}): {s['disposition']['said']}"
+                          for s in c["sides"] if not s["disposition"]["closed"])  # whom each side owes: its people, or its organizer
     elif c["state"] == "applied":
         waits = "; ".join(f"{x['name']}'s confirmation of the new time" + (", whose acceptance may be from before the change: ask "
                                                                             "again" if x["state"] == "carried over" else
@@ -352,7 +353,8 @@ def said(c: dict, zone) -> tuple:
     head = (f"open past its start, its day read only before it: read {c['overlap']['start'][:10]} again, reconcile it and give the "
             "scan that read" if c["stale"] else f"open{' past its decision deadline' if c['late'] else ''}")  # what to do, for a brief
     state = {"open": f"{head}; {plan} ({c['stage'] or 'not proposed'}); decide by "
-                     f"{by}; owner {c['owner']}", "applied": f"applied; waits for {waits}", "missed": f"missed; {waits}",
+                     f"{by}; owner {c['owner']}", "applied": f"applied; waits for {waits}; owner {c['owner']}",
+             "missed": f"missed; {waits}; owner {c['owner']}",
              "settled": f"settled: {(c['settled'] or {}).get('how')}"}[c["state"]]
     return waits, f"{c['id']} {span(c['overlap'], zone)}: {' and '.join(s['title'] for s in c['sides'])}: {state}"
 
