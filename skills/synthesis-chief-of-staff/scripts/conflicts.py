@@ -12,16 +12,17 @@ a calendar change read back, with the consent of each person a move asks, or on 
 sent, applied and confirmed are each a stage of their own, and an overlap that came with both meetings still on the
 calendar is missed: each side then needs its disposition (attended, replaced or let go), each with its evidence.
 
-    conflicts.py scan --store DIR [--owner SEAT] [--config PREFS] [--now YYYY-MM-DDTHH:MM] [--by SEAT] [--json]
+    conflicts.py scan --store DIR [--read READ.json ...] [--owner SEAT] [--config PREFS] [--now YYYY-MM-DDTHH:MM] [--by SEAT]
+        [--json]
     conflicts.py show --store DIR [--all] [common options]
     conflicts.py propose --store DIR --conflict ID --side KEY --action move|cancel|decline|ask
         [--start TIME --end TIME --read READ.json ...] --why TEXT [common options]
     conflicts.py step --store DIR --conflict ID --step STEP [--side KEY] [--who EMAIL] --evidence TEXT [common options]
 
-scan runs after each reconcile: it records each new conflict and what the calendar now shows of each open one. show
-prints the unsettled ones, and with --all the settled too. STEP is approved, told, offered, sent, confirmed, attended,
-let-go or decided. Exit 0 when nothing is unsettled, 1 when something is, 2 for a gap (the report still prints) or a
-refusal, said in one line.
+scan runs after each reconcile, given the read the reconcile took: it records each new conflict and what the calendar
+now shows of each open one. show prints the unsettled ones, and with --all the settled too. STEP is approved, told,
+offered, sent, confirmed, attended, let-go or decided. Exit 0 when nothing is unsettled, 1 when something is, 2 for a
+gap (the report still prints) or a refusal, said in one line.
 """
 from __future__ import annotations
 
@@ -47,12 +48,12 @@ WORDS = {"open": "OPEN", "applied": "APPLIED", "missed": "MISSED", "settled": "S
 
 def context(args) -> dict:
     prefs = inv.preferences(args.config)
-    _, _, _, zone, now = inv.principal(prefs, args.now)
+    hold, markers, addresses, zone, now = inv.principal(prefs, args.now)
     given = (prefs.get("meeting_defaults") if isinstance(prefs.get("meeting_defaults"), dict) else {}).get("minimum_notice_hours", 24)
     if type(given) not in (int, float) or given < 0:
         stop(f"meeting_defaults.minimum_notice_hours reads {given!r}: the hours of notice a move gives, a number of 0 or more")
     return {"store": Path(args.store), "prefs": prefs, "zone": zone, "now": now, "at": now.isoformat(), "by": inv.seat(args.by),
-            "notice": timedelta(hours=given)}
+            "notice": timedelta(hours=given), "hold": hold, "markers": markers, "addresses": addresses, "given": []}
 
 
 def fold(store: Path) -> tuple:
@@ -104,13 +105,18 @@ def now_of(key: str, recs: dict):
     return recs[recs[key]["primary"]] if key in recs else None
 
 
-def read_after(state: dict, accounts, moment, zone):
-    """The latest of each account's first whole read that covers the moment's day and was made at or after it; None
-    while one account has no such read."""
-    day, found = moment.astimezone(zone).date().isoformat(), []
-    for acct in set(accounts):
+def read_after(state: dict, given: list, sides: list, moment, zone):
+    """When a read made at or after the moment shows both meetings still there: a read the scan follows that holds them
+    both, or else the latest of each account's first whole read since that the inventory recorded; None while there is
+    none. The inventory records an unchanged read once a day, so a scan is given the read it follows."""
+    day, found = moment.astimezone(zone).date(), []
+    for r in given:
+        if r["at"] >= moment and r["window"][0] <= day <= r["window"][1] and all(
+                s["account"] in r["read"] and set(s["keys"]) & r["keys"] for s in sides):
+            return r["at"]
+    for acct in {s["account"] for s in sides}:
         hits = [inv.moment(r["read_at"], zone) for r in state["reads"].get(acct, []) if r.get("whole", True) and r["read"]
-                and r["window"]["from"] <= day <= r["window"]["through"] and inv.moment(r["read_at"], zone) >= moment]
+                and r["window"]["from"] <= day.isoformat() <= r["window"]["through"] and inv.moment(r["read_at"], zone) >= moment]
         if not hits:
             return None
         found.append(min(hits))
@@ -205,7 +211,7 @@ def judge(cid: str, ep: dict, seen: dict, state: dict, ctx: dict) -> dict:
             if c["evidence"] == "accepted on the calendar" and not any(o["what"] == "confirmed" and o.get("who") == c["email"]
                                                                      and o.get("side") == side for o in observed + observe):
                 note("confirmed", side=side, who=c["email"], evidence=f"{c['name']} accepted on the calendar, read {read_at}")
-    after = lap and now >= lap[0] and read_after(state, [cur[w]["account"] for w in pair], lap[0], zone)
+    after = lap and now >= lap[0] and read_after(state, ctx["given"], sides, lap[0], zone)
     changes = [] if lap or gone else [c for c in ({"side": w, "change": "cancelled" if cur[w]["attendance"] == "cancelled" else
                                                    "declined" if cur[w]["attendance"] == "declined" else "moved" if (
                                                        cur[w]["start"], cur[w]["end"]) != (then[w]["start"], then[w]["end"]) else
@@ -317,8 +323,8 @@ def said(c: dict, zone) -> tuple:
         waits = (f"{', '.join(titles[w] for w in c['gone'])} is missing from a read of its days: look it up by its id before "
                  "anything is decided")
     elif c["stale"]:
-        waits = (f"a read of {c['overlap']['start'][:10]} made after {c['overlap']['start'][11:16]}, so what stood at the start is "
-                 "known")
+        waits = (f"a read of {c['overlap']['start'][:10]} made after {c['overlap']['start'][11:16]}, reconciled and given to the scan "
+                 "(--read), so what stood at the start is known")
     else:
         waits = ("a recommended disposition (conflicts.py propose)" if not p else "the principal's approval of the proposal"
                  if c["stage"] in ("proposed", "offered") and not any(s["step"] == "approved" and s.get("proposal") == p["pid"]
@@ -369,6 +375,11 @@ def report(ctx: dict, everything: bool = False, only=None) -> dict:
 def scan(args) -> dict:
     ctx = context(args)
     owner = str(args.owner or "").strip() or ctx["by"]
+    for path in args.read:  # what each read the scan follows holds, and when it was made: its read_at, or now
+        read = inv.load_read(path, ctx)
+        ctx["given"].append({"at": inv.when(read["read_at"] or ctx["at"], ctx["zone"], "the read's read_at"), "window": read["window"],
+                             "read": {str(c["id"]) for c in read["calendars"] if c.get("read") is True},
+                             "keys": {e["key"] for e in read["events"]}})
     with inv.held(ctx["store"], "conflicts") as append:
         state = inv.fold(ctx["store"])
         seen = inv.view(ctx["store"], ctx["prefs"], ctx["zone"], state)
@@ -537,6 +548,7 @@ def main(argv=None) -> int:
         each.add_argument("--by", default="", help="the seat that writes; defaults to the harness's session")
         each.add_argument("--json", action="store_true")
     commands["scan"].add_argument("--owner", help="the seat responsible for a conflict first seen now; defaults to --by")
+    commands["scan"].add_argument("--read", action="append", default=[], help="the calendar read the reconcile before it took")
     commands["show"].add_argument("--all", action="store_true", help="the settled conflicts too")
     for name in ("propose", "step"):
         commands[name].add_argument("--conflict", required=True)
