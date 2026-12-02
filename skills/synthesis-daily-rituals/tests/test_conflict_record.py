@@ -89,9 +89,10 @@ class Seat:
                               env={**os.environ, "HOME": str(self.home), "TZ": "America/New_York"})
 
     def reconcile(self, read: dict, now: str, trigger: str = "day-start") -> Path:
+        """A read saved with the time it was made, as the rituals save one, then reconciled."""
         self.reads += 1
         path = self.tmp / f"read-{self.reads}.json"
-        path.write_text(json.dumps(read), encoding="utf-8")
+        path.write_text(json.dumps({"read_at": f"{now}:00-05:00", **read}), encoding="utf-8")
         done = self.run(OCCURRENCES, "reconcile", "--store", self.store, "--read", path, "--trigger", trigger, "--now", now)
         assert done.returncode == 0, done.stderr
         return path

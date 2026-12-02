@@ -320,8 +320,11 @@ def test_a_read_unchanged_since_the_morning_proves_the_miss_only_when_the_scan_i
     assert stale["state"] == "open" and stale["stale"] is True and "made after 10:30" in stale["waits"]
     early = desk.save(week(window=(WED, THU), read_at=f"{WED}T10:00:00-05:00"))  # a read from before the start proves nothing
     assert desk.json("scan", "--now", f"{WED}T11:07", "--read", early, codes=(2,))["conflicts"][0]["stale"] is True
-    missed = only(desk.scan(f"{WED}T11:08", "--read", later))
-    assert missed["id"] == cid and missed["state"] == "missed" and missed["missed"]["read_at"] == f"{WED}T11:08:00-05:00"
+    # Should-fix G (probe G): a read saved with no read_at may be the morning's, passed again: it proves nothing after a start
+    assert desk.json("scan", "--now", f"{WED}T11:08", "--read", later, codes=(2,))["conflicts"][0]["stale"] is True
+    timed = desk.save(week(window=(WED, THU), read_at=f"{WED}T11:05:00-05:00"))  # the same read, saved with when it was made
+    missed = only(desk.scan(f"{WED}T11:09", "--read", timed))
+    assert missed["id"] == cid and missed["state"] == "missed" and missed["missed"]["read_at"] == f"{WED}T11:05:00-05:00"
 
 
 def test_a_conflict_first_seen_inside_the_notice_is_due_at_once_and_one_over_before_it_is_seen_is_history(tmp_path):
