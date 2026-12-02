@@ -3563,6 +3563,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # says it only reads); _file_targets 2 (an MCP tool's paths, read in the session's folder); _check 2 fewer (the file
 # tools' branch through _file_checks); check_file_write, check_settings_write and check_hook_writes pass the folder in
 # their lines, and _check's MCP line the session. synthesis/hook.py 1: the unreadable-config branch's comment.
+# Guard hardening H1-F6 (a finding of synthesis-ecosystem-engineering's A54 work: from Codex 0.173.0-alpha.3 a hook
+# that times out lets its call through unless it says onFailure block), each 2 more: synthesis/sandbox.py's
+# managed_hooks docstring 2 (the guard's onFailure block, which Codex 0.171 ignores, and why); the key itself in its line.
+# H1-F6's review round 1 (F5, 2026-12-02: an older release's requirements, installed until the principal installs this
+# release's, read as no managed hooks, so the doctor's Codex trust line judged hooks Codex does not run), each 23 more:
+# synthesis/sandbox.py 22: GUARD_HANDLER 3 with its 2 blank lines (the guard's command in a PreToolUse handler's table);
+# managed_hooks_hold 7 (its docstring 2; the installed file read, an administrator's, outranked by none and holding the
+# keys, 6 lines for 1); _runs_guard_only 12, new with its 2 blank lines (its line and docstring 3; the file read whole,
+# as Codex refuses one it cannot, and each command a PreToolUse handler gives 5; hooks on, managed hooks only and the
+# guard among them 2). synthesis/doctor.py 1: check_codex_managed_hooks names an older release's copy.
 # BACKLOG A48 and A49 (2026-12-01, setting up a second Claude Code folder for the principal's work account: setup's
 # runtime step asked a code to install the runtime over itself, and the release left each folder in claude_homes a
 # release behind), the core 41 more and the plugin 127, no guard decision changed. synthesis/install.py 41: _would_change
@@ -3840,8 +3850,129 @@ ROOT = Path(__file__).resolve().parents[1]
 # words); _osa_judge 4 (a readable script that names Calendar or iCal and writes, on a channel of its own); _own_hold 1
 # (a create up to a second past the place's date, its comment; placed + 1 in its line); check_outgoing 1 (its hold leads
 # with the script's words; no send window for them, in its line).
-CORE_BUDGET = 30010
-PLUGIN_BUDGET = 62788
+# Guard hardening H1-F8 (the guard git audit of 2026-12-02: the guard's own git started a program a checkout's or the
+# user's git configuration names while it judged a call, in the PR gate's tag check and object reads, the deploy date
+# check and the session-start snapshot), each 279 more. synthesis/gitrun.py 110, new: the one way the judging path starts
+# git (its docstring 23; its two imports with their blank lines 4; SWITCHES, KEPT, QUIET, NO_CONFIG, ASKED, GIVEN on two
+# lines, READS, OWN, CONFIG_READS, CONFIG_WRITES, GREP_SHUT, GREP_VALUES and TAG_OPTIONS 14; OFFLINE 3 with the 2 blank
+# lines after it; Refused 4; refused 37, each subcommand's reading forms, the network call's and a git directory of its
+# own's; environment 12; run 13). synthesis/checkout.py 153: its docstring 3 and two imports 2; SETTINGS 3 and DAY 3,
+# less the 2 blank lines that followed INTEGRATION; _ask 11, _plain 13, _journal 7, _age 8, _store 31 (a store per
+# checkout, begun anew each turn, with what has run out swept), _stores 6, _quoted 4, _own 41 (a git directory of its
+# own: the checkout's settings, HEAD, its index with its times, its excludes and a split index's other half), _status 10
+# and _forget_old 14, each new with its 2 blank lines; _kept 47, new, the snapshot's work moved out of snapshot, 38 fewer,
+# with the store and the ref written there; _changes 3 fewer, _run 1, _staged_commit 5 fewer and _tree_commit 5 fewer (the
+# look's index and folder in place of copies and a temporary folder), index_set 2 fewer (its git through _plain), show 4
+# (every store, read in a look of its own). synthesis/guards.py 12: _run_git 3 and release_checkout 2 (a docstring line
+# each and gitrun's import), TAGS_ASKED 3, new with its 2 blank lines, _remote_tags 1 and _gated_push 1 (each gated
+# repository the push reaches asked on GitHub), and the comment above GIT_PROGRAMS 2; SYNTHESIS_WRITES names the
+# checkout's, the doctor's and the CLI's writers anew in its lines. synthesis/review.py 4: _offline keeps the tag check
+# offline (gitrun.OFFLINE). synthesis/sends.py and synthesis/doctor.py none: _origin through gitrun, and the doctor's
+# reads of a claimed checkout through checkout._plain, in their lines. Core 29,775 + 279 = 30,054, plugin 62,553 + 279
+# = 62,832, measured the same.
+# H1-F6 merged with main 5.41.0, each 1 more: check_codex_managed_hooks' docstring keeps A47's wording (the user-level
+# declaration setup writes runs nowhere beside the managed hooks) with H1-F6's sentence on an older release's copy.
+# H1-F6's review round 1, F2, each 1 more: check_claude_fail_closed's docstring names the managed hooks in Codex's
+# requirements beside setup's declaration. With H1-F6's two paragraphs above 5.40.0's (2, then 23): core
+# 29,775 + 2 + 23 + 1 + 1 = 29,802, plugin 62,553 + 2 + 23 + 1 + 1 = 62,580.
+# Then the plugin 217 more, for the operations seat's request of 2026-12-02 (A60): its real close and day-start could not be
+# registered, since the travel check took a walk block's end for the arrival its Arrive line put 15 minutes before it, had
+# no way to record the principal's own walk to a host's lunch, read only a host's venue-only location while the street
+# stood in the principal's own return block, and could pass an elapsed day only by writing past events again; the core is
+# as it was (29,775). synthesis-chief-of-staff's travel_check.py 179: the docstring 10 (the Arrive line's cushion, the
+# venue's address, the `local` walks, `--now` and the elapsed registration); the fnmatch import 1; CUSHION 2 and ROUGHLY 1;
+# plain 3, out of place, whose own count is the same; clock 6 and arrives 28 (the Arrive line read as the planned arrival
+# only where it states its cushion, held to its block: one exact time, inside the block, the cushion coming to the start
+# or the block's end, a block whose line arrives before the start ending by it, or none read and why), with the three
+# functions' 6 blank lines; arranged 16 (the `local` list beside
+# `arranged` 4; each walk held to its words, its start read as a time, 12); judge 100: the clock 9 (`--now`, read as a
+# date and time, its day against `--today`, and the start of `--today` or the clock without it); principal 1, me 3 and
+# busy 4 (the principal by the read's flag or an address or pattern, as slot_check reads them, and the entries that hold
+# the principal's time); spans 1; a block's title and organizer 1; addressed 24 (a venue's street from the principal's own
+# block for the event, the venue's name followed by its street, two streets settling nothing, each block not taken said);
+# leg 7 and close 13 (each planned fact with its evidence, and an event whose travel is over registered as planned, its
+# gaps not established, no arrival or attendance claimed); the 5 blank lines between the five; the address said first,
+# the day's end and the event's walk 1; the travel said twice 3; the walk 16 (each way's local minutes and its fit beside
+# every entry that holds the principal's time, each said, and its registration); the other paths' close 1; the venue's
+# address 4; the arrival from the block's Arrive line, and `arrive`, 5; the blocks' close 1; the unmatched walks 1. main 6
+# (`--now` 1; the elapsed events, their gaps and `ahead` in the summary 5; the ELAPSED label and each `not established`
+# line in their lines). synthesis-daily-rituals' ritual_state.py 38: the docstring 3; now 2 and _past 9 (an elapsed event
+# read as the check writes one: no lacks, its moment, each planned fact with its evidence, each gap in words), with their
+# 4 blank lines; travel 20 (its docstring 2; _past asked of each event 1; a claimed arrival or attendance and a trip still
+# ahead of the registrar's clock each refused, by name, 9; a clean outcome over facts not established refused 6; `ahead`
+# and the elapsed count said 2; the counts kept, and the outcome handed in, in their lines). Measured: core 29,775, plugin
+# 62,553 + 217 = 62,770.
+# Then the plugin 42 more, all in travel_check.py, for A60's review round 1 (2026-12-02), item by item; the core is as it
+# was. Item 1, 5: SPAN 2 (a cushion, a duration or a distance, never part of a street); addressed 3 (its docstring 1; the
+# venue's name read as words 1; the street read only after that name and its comma, in place of any number after it, 1).
+# Item 2, 2: TIMED 1 (a clock time with a word after it, which CLOCK, the guard's, does not read); arrives 1 (its
+# docstring 1; the end kept where no cushion is stated, no time is given or the time is the end, a line fewer; the rule
+# said in its refusal 1). Item 3, 1: RANGE (a span of times); ROUGHLY's new words and the whole line searched in their
+# lines. Item 4, 5: a walk measured to a place the event has left, covering nothing and said, 4; its place in `local` 1.
+# Item 5, 3: close's docstring 1 (the morning a finding is about) and the two mornings kept as `pending` 2; close's
+# `until` in its lines. Item 6, 6: two walks for one event and start, and two rides for one way, each refused 3.
+# Item 7, 19: confirmation 9 with its 2 blank lines (a real day written YYYY-MM-DD, no later than the day the check
+# runs, and words of where); the day the check runs 1; a ride's confirmed line held to it 1; a walk's `confirmed` and
+# `measured` held 1, and its refusal's words 1; the walk's evidence naming them 2; the docstring's two record forms 2.
+# Item 8, 1: the docstring's exit codes. Measured: core 29,775, plugin 62,770 + 42 = 62,812.
+# Then the plugin 9 more, all in travel_check.py, for A60's review round 2 (2026-12-02), item by item; the core is as it
+# was. Item 1, 1: the line's times read with any that is the meeting's start left out, on a line of their own. Item 2,
+# 1: clock's docstring (a time with no am or pm read as the morning's and the evening's); the readings that fall inside
+# the block found in 2 lines, in place of the 3 that found one hour's. Item 3, 1: OR_SO (an approximate word right after
+# the time); ROUGHLY read only before it, and RANGE with nothing but the dash, in their lines. Item 4, 5: TYPES 3 (a
+# street's type words); ROAD 2 (a house number, its name and its type); SPAN's street-type lookahead and the street
+# held to ROAD, in their lines. A ride's refused confirmation named in its refusal 1. Measured: core 29,775, plugin
+# 62,812 + 9 = 62,821.
+# Guard hardening H1-F4 (2026-11-29: a scheduled catch-all purge waited three days on one IMAP connection that had gone
+# silent, since the engine opened it with no timeout; each run also opened rules.yaml, which a purge never uses, and took
+# its fallback password from a path of its own), core 7 more and plugin 63 more, on main 5.42.0 at core 30,010 and
+# plugin 62,788: core 30,017, plugin 62,851. synthesis/sandbox.py 7: SEALED_FILES 4 (its comment 3: the files beside the synthesis home that a
+# program run with full access reads, a list F5b-4 extends); sealed() 2 (its docstring 1, its list built from
+# SEALED_FILES 1); probes 1, each such file opened to write with nothing written. The inbox engine's scripts/_lib.py 53:
+# its docstring 1 (rules.yaml read on first use); SECRET_PATH 2, the fallback password beside the loaded config;
+# _load_yaml 7 (its docstring 2, a file that cannot be read 2, one that holds no mapping 2, the mapping returned, {} for
+# an empty file, 1); RULES and CLASS 1 fewer, the manifest kept by rules(); rules() 10, new with its 2 blank lines;
+# IMAP_TIMEOUT 6 (its comment 3 and 2 blank lines); _Bounded 19, new with its 2 blank lines, imaplib's TLS connection
+# whose open, read, readline and send end the run with one line on a timeout; _answered 9, new with its 2 blank lines.
+# icloud_plan.py, icloud_apply.py and icloud_tail.py 1 each, the manifest read before they connect; icloud_census.py
+# moves its read there in its lines.
+# H1-F4's fix round 1 (its review round 1: R1, a sealed file's folder could be moved under this repository's own Seatbelt
+# model and no probe tried it, taken with H1-F7's F7-4; R2, a connect macOS gives up on at 75 s ended in a traceback on
+# Python 3.9; R4, a named pipe as the fallback password held the run; R7, the password file a probe made stayed until the
+# probes ended), core 7 more and plugin 16 more: core 30,017 + 7 = 30,024, plugin 62,851 + 16 = 62,867.
+# synthesis/sandbox.py 7: probes 6 (its docstring 1, naming the folder moves; each sealed file's folder moved aside and
+# back where approvals hold, never the home folder, one not there skipped, 3; what the password-file probes made removed
+# at once 2); writable() 1, its docstring naming the probe that checks its premise. The inbox engine's scripts/_lib.py 9:
+# get_password 6 (the file opened without waiting 2, the open on a line of its own in a try; one that cannot be opened 2;
+# one that is no regular file 2); IMAP_TIMEOUT's comment 1 (a whole TLS record must arrive within it); _answered 2 (its
+# docstring 1, and the system's give-up told apart from IMAP_TIMEOUT 1); errno and stat imported in their line.
+# A61 (a calendar write by Zapier's write action, or by a curl, wget or HTTPie write to a calendar's web API, went under a
+# send window or a batch, and none was recorded), each 50 more: guards.py 36, sends.py 14. guards.py: CALENDAR_WORDS 2
+# and _zapier_calendar 11, new with their 2 blank lines each, 17 (a Zapier write whose app names a calendar, or whose
+# names name an event, meeting, attendee, booking or appointment); _judged_send 11 (its own kind, kept from a batch and a
+# window, recorded when let through, its label and its words); WEB_CALENDAR 4 (the web write's words, as the AppleScript's
+# are said); check_outgoing 4 (a calendar web write said as what it does, and every calendar write it lets through
+# recorded). sends.py: CALENDAR_PATH 5 with its comment, and _calendar_url 4, new with their 2 blank lines each, 13 (a
+# web call that names a calendar's API, made the calendar channel in command_send's own line); _unspendable 1 (a batch
+# refuses a Zapier calendar write).
+# A61's review round 1 (a post to an address a variable of the line holds, and curl's short options run together, were
+# read as no send at all; a write to an address the guard cannot read; a line held for a time let its calendar write
+# through unrecorded), each 54 more: sends.py 49, guards.py 5. sends.py: the client tables 13 (their comment 3, TAKES 1,
+# LONG_TAKES 8, HTTPIE 1: each client's options that take an argument); _web_parts 35 and _web_call 15, new with their 2
+# blank lines each, 54 (each option's argument set aside as its client reads it, the addresses it names, and the call's
+# kind: none, web or calendar); _web_write 10 and _calendar_url 4 gone with their 2 blank lines each, 18 fewer.
+# guards.py: check_outgoing 5 (the line's own variables 1; each reading, curl's -K file read with it, judged and the
+# worst kept 1 more; on the send-time path the calendar write recorded 2 and named 1); _zapier_calendar's label from its
+# tool name, in its line.
+# A61's review round 2 (a token the line takes from a command refused the message; --form-string no body; an HTTPie or xh
+# option the tables missed hid the method; a filled-in address on a written host, this machine's included, held as a
+# calendar's), each 15 more: sends.py 14, guards.py 1. sends.py: LONG_TAKES 4 (curl's options 2, HTTPie's and xh's 2);
+# CALENDAR_HOST 2 (the hosts whose unread path may be a calendar's); _web_parts 2 (any --data… or --form… option a body
+# 1; a method word read before the first word that parses as an address 1); _web_call 6 (each address judged by what of
+# it the shell leaves written: its host kept, this machine's MCP server left to its own judge). guards.py: check_outgoing
+# 1 (the message read from the words as written, its comment).
+CORE_BUDGET = 30449
+PLUGIN_BUDGET = 63560
 
 
 def _lines(files):

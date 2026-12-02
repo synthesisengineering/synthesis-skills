@@ -115,7 +115,7 @@ class _Recorded:
 @pytest.mark.parametrize("script", ["connect", "icloud_census"])
 def test_every_connection_the_engine_opens_verifies(lib, monkeypatch, script):
     _Recorded.opened = []
-    monkeypatch.setattr(lib.imaplib, "IMAP4_SSL", _Recorded)
+    monkeypatch.setattr(lib, "_Bounded", _Recorded)  # imaplib's TLS connection, its socket bounded (H1-F4)
     if script == "connect":
         lib.connect(readonly=True)
     else:
@@ -127,8 +127,10 @@ def test_every_connection_the_engine_opens_verifies(lib, monkeypatch, script):
 
 
 def test_no_script_opens_its_own_imap_connection():
-    """The one place a connection is opened is `_lib.connect`, with the verifying context: imaplib's own default
-    verifies nothing."""
-    opened = {p.name: p.read_text(encoding="utf-8").count("IMAP4_SSL(") for p in sorted(SCRIPTS.glob("*.py"))}
+    """The one place a connection is opened is `_lib.connect`, with the verifying context and a bounded socket: imaplib's
+    own default verifies nothing, and with no timeout a read on a dead connection never returns (H1-F4)."""
+    opened = {p.name: p.read_text(encoding="utf-8").count("IMAP4_SSL") for p in sorted(SCRIPTS.glob("*.py"))}
     assert {name: n for name, n in opened.items() if n} == {"_lib.py": 1}, opened
-    assert "IMAP4_SSL(HOST, ssl_context=_ssl_context())" in (SCRIPTS / "_lib.py").read_text(encoding="utf-8")
+    text = (SCRIPTS / "_lib.py").read_text(encoding="utf-8")
+    assert "class _Bounded(imaplib.IMAP4_SSL):" in text
+    assert text.count("_Bounded(HOST, ssl_context=_ssl_context(), timeout=IMAP_TIMEOUT)") == 1

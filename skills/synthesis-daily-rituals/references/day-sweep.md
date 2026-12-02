@@ -84,7 +84,8 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
      since the last read whose work starts past tomorrow is read through its horizon before the plan is trusted.
    - **Travel**, where the workspace checks it: `travel_check.py` over today and the next six days, as the mid-day sync
      runs it ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)), with
-     `--inventory <store>` so travel follows the principal's actual attendance.
+     `--inventory <store>` so travel follows the principal's actual attendance; an event whose travel is already over
+     is registered as planned, and a sweep over its gaps is recorded partial ("An elapsed day" there; A60).
    - **Quiet hours.** Keep the read's busy times for the alerts of the evening: `synthesis audio busy --read <this read>`
      (times only, never a title; [mid-day-and-modes.md](mid-day-and-modes.md), "Autonomous Work and Audio Alerts").
 4. **The inbox cleanup, dry run first,** where `~/.synthesis/inbox-cleanup/scopes.yaml` exists:

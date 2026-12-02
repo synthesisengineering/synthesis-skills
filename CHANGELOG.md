@@ -4,6 +4,126 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.43.0] - 2026-12-02
+
+- **Upgrading: a calendar write by Zapier or by a shell's web call waits for a code of its own that no window or batch
+  covers, and is recorded** (A61). Zapier's write action and a curl, wget or HTTPie write to a calendar's web API were
+  held for a code but judged as any send, so a send window covered one signed as the window asks, and a batch could
+  hold Zapier's: a change that took guests off a meeting, a delete or a meeting put on today went through with no code
+  of its own, against the principal's rulings of 2026-12-02 and the same-day rule. Now Zapier's write action to a
+  calendar app (one whose app names a calendar, or whose app, action or tool name names an event, meeting, attendee,
+  booking or appointment) and a web write to a calendar's API (a host or path that names a calendar or CalDAV, or a
+  path step naming events, meetings, bookings, appointments or attendees, as Google Calendar, Microsoft Graph, CalDAV
+  and Calendly name theirs) are calendar writes the guard cannot judge as it judges a calendar connector's call: each
+  waits for the principal's code for that exact call or command, which no send window covers, and a batch that holds a
+  Zapier calendar write is refused as it is read. Once let through, each, and an approved AppleScript write to the
+  Calendar app, is recorded as giving guests to an event the guard cannot name, so no hold placed before it stays the
+  agent's own: its move to today or its delete waits for the code. Review round 1 found two older holes in how the
+  guard reads a shell's web call, each letting any post go with no code at all, calendar or not: an address a variable
+  of the same line holds (`G=…; curl -X DELETE "$G/me/events/…"`) and curl's short options run together (`-sX DELETE`,
+  `-sd '{…}'`). Each client's options are now read as it reads them, the line's own variables put where its command uses
+  them (the message itself read from the words as written), curl's `-K` file read, the scheme and the method in any
+  case, and `xhs` known; a write to an address whose host the guard cannot read (a variable the line does not set), or
+  whose path the shell fills in on a host that serves calendars, may be a calendar's and waits as one, while a host
+  written out keeps its reading, so a write to this machine stays this machine's; and a line held for a time in a
+  message names its calendar write and records it when its code lets it through. The same names cost a window elsewhere:
+  a repository or path named for a calendar, an `events` or `meetings` step of a service that is no calendar, a Zapier
+  action naming an event in any app and a read sent as a POST each wait for their own code. Message guard 2.20.0.
+- **No program a git configuration names runs while the guard judges a call** (H1-F8). The guard runs git as it judges:
+  the PR gate asks which version tags a gated repository holds and reads the branch a switch leaves current and the
+  tags a push carries, the deploy date check reads dates at the published commit, and a session's start snapshots the
+  checkout's uncommitted work. Those reads used the checkout's and the user's git configuration, which an agent can write
+  and which names programs git starts (a file-system monitor, hooks, filters, a transport, a credential helper, a
+  promisor remote's fetch), so such a program could run inside the guard's own call. Now every git the judging path
+  starts goes through one runner: the monitor and hooks off on git's own line, git's inherited variables left out but
+  the two naming the agent's configuration files, no lazy fetch, transport or prompt, and only reads that start no
+  program; any other is held. The tag check asks the gated repository's https URL on GitHub with no configuration,
+  credential helper or askpass, so a private gated repository, which GitHub does not answer anonymously, cannot be
+  asked, and its version-tag pushes wait for the principal's code. The snapshot, at a session start and at a claim,
+  release and commit, reads the checkout through a git directory of synthesis's own and keeps its commit and ref in a
+  store of its own that borrows the checkout's objects, at least 14 days; a file whose attributes name a filter is kept
+  as its bytes, a submodule's own changes are no longer listed, and `synthesis journal --show <sha>^2 <path>` shows what
+  the index held. Unchanged: every other verdict (30 days of recorded commands judged alike), the checkout's own index,
+  refs and stash, which the snapshot no longer writes, and the journal's commands; snapshot refs earlier releases kept in
+  a checkout go once 14 days old.
+- **Codex's managed guard holds a call when the guard fails, and the doctor reads an older copy's managed hooks as
+  running** (H1-F6). The guard's hooks in Codex's requirements file, which `setup.py sandbox` writes for the principal
+  to install in `/etc/codex`, said nothing of failure, and from Codex 0.173 a PreToolUse hook that times out or cannot
+  start lets its call through unless its handler says `onFailure = "block"`. The managed PreToolUse guard now says so,
+  as setup's declaration does, and no other managed hook does: from 0.173 Codex refuses block on the other events.
+  Codex 0.171 ignores the key. While a copy of the requirements other than this release's is installed (a release that
+  changes the file, or a second Claude home named), Codex still runs only the managed hooks that copy holds, so the
+  doctor's Codex trust line stays Codex's policy, names the copy, and asks no approval that would change nothing, where
+  before it judged the plugin's hooks Codex does not run; a copy that no longer makes the guard's hooks the only ones
+  Codex runs, or that is not the administrator's, or that a profile outranks, is judged as before. Nothing installed
+  changes: no requirements file is installed until the principal runs the sandbox's setup.
+- **The inbox engine never waits for ever on a dead mail connection, and a run reads only what it needs** (H1-F4). A
+  catch-all purge that launchd runs every ten minutes waited three days on one IMAP connection that had gone silent:
+  `_lib.connect` opened imaplib's TLS connection with no timeout, so a read on a connection that died without a reset
+  never returned, and launchd starts no run of a job while one still runs. Each run also opened rules.yaml as the engine
+  loaded, though a purge uses none of it, and took its fallback password from a fixed path under HOME. Now the
+  connection's socket carries `IMAP_TIMEOUT`, 120 s, which its connect, TLS handshake and every read and write keep. An
+  operation the server leaves unanswered that long, or a connect the system gives up on first (macOS does at 75 s), ends
+  the run with one line that says which, on Apple's Python 3.9 as on later ones. rules.yaml is read on first use, and
+  plan, apply, tail and the census read it before they connect, so a missing, unreadable, malformed or non-mapping
+  manifest still stops them before any mail is read, in one line. The fallback `imap.secret` is read beside the config
+  the engine loaded, and only if it is a regular file. The guard's sandbox seals `~/.synthesis/inbox-cleanup/config.yaml`
+  and `imap.secret` where they lie: Claude Code's managed settings deny both to the file tools and the shell, the seal
+  read stops counting them writable, and `synthesis doctor --seal` tries to open each to write and moves each sealed
+  file's folder aside and straight back (`~/.claude`, `~/.codex` and the inbox folder, never the home folder), which both
+  harnesses' own profiles refuse. The staged managed settings change, so the sandbox's rollout installs this release's
+  file. Unchanged: every disposition and its resolver, TLS verification, the Keychain first with the fallback refused
+  when group- or other-readable, and Codex's profile, which already kept `~/.synthesis` read-only. In Muse, which has no
+  sandbox, nothing holds a write to the two files yet.
+- **Agent guardrails 2.12.0, inbox cleanup 2.1.0, onboarding 3.12.0, project management 3.8.0 and agent conformance
+  2.7.2:** their references say what the guard's git now runs with, how the snapshot is kept, that Codex's managed guard
+  says `onFailure = "block"`, how the inbox engine bounds a mail connection, and which files the seal keeps where they
+  lie; message guard's is in A61's entry above.
+- **The travel check takes the evidence the principal's own records hold, and an elapsed day is registered as what it
+  was** (A60). An operations seat could not register a real close or day-start on 5.40.0: the check took a walk block's
+  end for the arrival though its Arrive line put the arrival 15 minutes before it; a host's lunch a short walk from a
+  meeting day already reserved could be passed only by editing the host's invitation; a host's dinner that named only its
+  restaurant was refused though its street stood in the principal's own return block; and an elapsed day could be passed
+  only by writing past events again. Now:
+  - A block's Arrive line that states the cushion its end holds (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the
+    meeting`, or `a 15-minute cushion`) gives the planned arrival, which `arrive_early_minutes` is held against and
+    `--json` gives as `arrive`. The line is held to its block: its one exact time is the arrival only where it and its
+    cushion come to the block's end, no later than the start; a time that is the meeting's start is never the arrival,
+    and a time with no am or pm is the hour inside the block. A line with an approximate word that qualifies the time
+    (`approximately 08:45`, `08:45, give or take`, `08:45ish`), a second time or a range with nothing but the dash
+    between (`08:45-50`), a time outside the block, or a cushion that does not fill the block to its end (a block moved
+    later or past the start) is flagged, and no arrival is read from it. A line whose time is the block's end, or that
+    gives no other time than the start or none, leaves the end as the arrival, whatever minutes it mentions, and without
+    a stated cushion the block's end is the arrival, as before.
+  - The principal's private cross-reference (`--arranged`) takes a `local` list: a walk there and back for an event whose
+    invitation is another's, measured to the event's `place`, each way's whole minutes and other end, where the minutes
+    come from (`measured`), and the principal's confirmation (`confirmed`: `on`, a real day no later than the day the
+    check runs, and `source`, where it was given), all printed in `--json`. The event then needs no line of its own; each
+    way must be within `local_minutes` and clear of every entry that holds the principal's time (a cancelled, free or
+    declined one holds none), and a location the host has since changed leaves the walk covering nothing. A record with no
+    minutes, start, place, source or confirmation is not read, nor are two for one event and start; a walk beside the
+    event's own line or a host's ride is flagged as said twice. A host's ride's confirmation is held the same way: a real
+    day no later than the check's, words of where beside it, and one ride for an event, start and way; its refusal says
+    when the confirmation is what fails.
+  - A location that names only a venue takes its street address from the principal's own block for the event (its
+    `organizer` the principal, a `For:` line naming it, every line written, within half a day), whose Arrive or Leave line
+    gives the venue's name, a comma, and its house number and street, ending in a street-type word (`19 Wharf Rd`, `19
+    Mile Rd`). The host's location is kept as given and the event carries `address`. Another's block, an unnamed or
+    incomplete one, one for another day, a time, cushion, duration, distance or count after the venue's name (`3 doors
+    down`), a street with no type word, a street beside the venue's name, or two blocks that disagree leave it
+    unresolved, and the event's line says why.
+  - An event whose travel is over by `--now` (the clock, or the start of `--today` where that is given) is registered as
+    planned under `elapsed`: each fact with its evidence, the check's findings as `not_established`, and `actual` always
+    `null`, since a calendar read holds the plan and never the arrival or the attendance. It is never flagged and shows as
+    `ELAPSED`; every event still ahead is judged as before, in the same run, and so is one whose short night before a
+    commitment not yet begun can still be settled. Exit 0 means no event lacks travel that can still be worked out.
+    `ritual_state.py record` refuses a clean outcome over facts not established and records a partial one with their
+    counts, and refuses a result that claims an actual arrival or attendance, calls a trip still ahead of its own clock
+    elapsed, or gives a planned fact no evidence.
+
+  Chief of staff 2.8.0, daily rituals 3.24.0. The guard's in-person travel check reads the same four functions of the
+  check, unchanged in what they decide. The plugin's line budget rises by the 268 lines, itemized; the core's is as it was.
+
 ## [5.42.0] - 2026-12-02
 
 - **Upgrading: deleting a calendar event waits for the principal's code, notifications on or off, but for a hold the

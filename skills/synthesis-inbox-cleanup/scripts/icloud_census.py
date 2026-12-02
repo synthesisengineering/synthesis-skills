@@ -6,8 +6,8 @@ inbox-cleanup rules manifest to show what existing rules already cover vs. what
 is still unclassified (the work-list for triage decisions).
 
 Credential: app-specific password read at runtime from macOS Keychain
-(service from config.yaml, default 'inbox-cleanup-imap') or fallback file
-~/.synthesis/inbox-cleanup/imap.secret.
+(service from config.yaml, default 'inbox-cleanup-imap') or the fallback file
+imap.secret beside config.yaml.
 This script NEVER writes, prints, or logs the password.
 
 Read-only: INBOX is opened readonly=True. Makes no changes to the mailbox.
@@ -51,11 +51,11 @@ def classify(name, addr, domain, rules):
 
 
 def main():
+    rules = _load_yaml(MANIFEST_PATH, "rules manifest")  # before connecting: a broken manifest stops the census first
     M, user = connect(readonly=True)  # INBOX selected read-only, over a verified connection
     typ, data = M.search(None, "ALL")
     ids = data[0].split()
     total = len(ids)
-    rules = _load_yaml(MANIFEST_PATH, "rules manifest")
 
     vol = collections.Counter()
     meta = {}

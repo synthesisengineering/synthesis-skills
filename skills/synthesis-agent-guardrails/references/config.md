@@ -36,24 +36,24 @@ settings tools (H14). How the guard reads each route: the plugin's
 
 **When a guard cannot answer** (5.21.0). In Claude Code the plugin's PreToolUse hook sets
 `"onFailure": "block"`, so from Claude Code 2.1.295 a guarded call (a shell command, a file
-write, a send, an account-routed or browser call) is held when the guard times out (5
-seconds), crashes, prints output Claude Code cannot read, or cannot start because the stable
-hook is missing. Before 2.1.295 the setting is ignored and the call goes through; `synthesis
-doctor` warns then, and fails a plugin whose hook lacks the setting. Codex honors the same
-setting from 0.173.0-alpha.3, and setup's declaration in its own hooks.json says `block`, so a
-timed-out guard is held there too; Codex before that version and Muse (1.4.20) have no such
-setting and let a call through when the hook exits with an error, but block on exit 2 with a
-reason, so the guard's own command (in `hooks/hooks.json`, Muse's
-`pre-tool-use.sh` and the user-level declaration) turns a stable hook that cannot start or
-crashes into exit 2 with one line of reason, and a deny keeps its own (Muse's hook test and
+write, a send, an account-routed or browser call) is held when the guard times out (5 seconds),
+crashes, prints output Claude Code cannot read, or cannot start because the stable hook is
+missing. Before 2.1.295 the setting is ignored and the call goes through; `synthesis doctor`
+warns then, and fails a plugin whose hook lacks the setting. Codex honors the same setting from
+0.173.0-alpha.3, and setup's declaration in its own hooks.json says `block`, and so do the
+managed hooks in Codex's requirements, so a timed-out guard is held there too; Codex before that
+version and Muse (1.4.20) have no such setting and let a call through when the hook exits with
+an error, but block on exit 2 with a reason, so the guard's own command (in `hooks/hooks.json`,
+Muse's `pre-tool-use.sh`, the user-level declaration and the managed hook in Codex's requirements)
+turns a stable hook that cannot start or crashes into exit 2 with one line of reason, and a deny keeps its own (Muse's hook test and
 Codex's reading of all four, run on 2026-11-14). The guard also keeps a deadline of its own, 4
 seconds from when the hook starts judging the call (5.21.1): past it the call is held with the
-reason, and git or any other process the guard started is stopped, so a slow repository read or a
-lock answers closed in every harness inside its 5-second limit. What still lets a call through in
-Muse, and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its
-deadline is set: Python itself
-slow to start by more than about a second, under heavy load or on a stalled disk. In every harness
-an unreadable config and an error inside a guard still block, since the guard catches those itself.
+reason, and git or any other process the guard started is stopped, so a slow repository read or
+a lock answers closed in every harness inside its 5-second limit. What still lets a call through
+in Muse, and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its
+deadline is set: Python itself slow to start by more than about a second, under heavy load or on
+a stalled disk. In every harness an unreadable config and an error inside a guard still block,
+since the guard catches those itself.
 
 **Programs a command runs** (5.24.0). The shell guard reads a shell script a command runs (by a shell, by its path or
 sourced) as the command lines it holds, three scripts deep, and reads a Python script run by its path, `ipython`, and
@@ -108,7 +108,7 @@ conftest where a `testpaths` setting may send it), for what they run outside a t
 | `deploy_catalogs` | none | Globs of JSON catalogs whose `articles` list gives each article's `id` and `published` time, and, where one is documented, the `publishedInstantOverride` instant that replaces it (for example `astro-site/content/catalog.json`). The date rules read each article as `<catalog>#<id>`, at the commit or working tree where they read front matter, so an instant kept only in the catalog cannot move or go live early unseen. A catalog that cannot be read, or a value that is not a list of strings: deploys block. |
 | `deploy_also_renders` | none | Map from a site repository to the other repositories its build renders from their working trees (for example a personal site that pulls in other sites' articles). Deploying the site also applies the date rules to those repositories, so a future-dated article there cannot go live early through it. An entry `{"variable": "NAME", "default": "<path>"}` stands for the checkout holding the path the deploy command hands the build in `NAME` (`NAME=/abs/path/catalog.json bash build.sh ...`), else `<path>`: the tree a build reads from another worktree is the one checked. `<path>` is used as the checkout itself, so it must be the repository's top folder, never the catalog file in it: a file there blocks every deploy that does not hand the build `NAME`. A value the guard cannot follow to a checkout (a variable or a relative path in it, or no checkout around it), or an entry of another shape: deploys block. |
 | `sheet_hosts` | none | Cloudflare Pages projects that serve the principal's action sheets privately. An upload by the action sheet's own `publish_sheet.py` to a listed project goes through without an approval: the script uploads only the generator's page, rebuilt from the filed spec, and only while the host and a fresh subdomain send a request with no sign-in to a Cloudflare Access sign-in. A direct `wrangler pages deploy` to the project, or the script's upload to an unlisted one, still waits for approval. The principal's setting, never an agent's. |
-| `pr_gated` | none (no gate) | `{"<owner>/<repo>": {"since": "YYYY-MM-DD", "direct_ok": ["<commit>"], "branch": "<default branch>"}}` (`branch`: the default branch; without it the guard uses the one the checkout records for the remote, and holds every branch push from a checkout that records none): repositories that take changes only through a pull request. A `git push` that would move a listed repository's default branch is refused, from any checkout or linked worktree with a remote on it, unless the principal types a code for that one push. `since` is the day the gate began; `synthesis doctor`'s `pr gate` check lists commits on the default branch from that day that came through no pull request, less those in `direct_ok`. Not this shape: pushes block. See deploys.md, "The pull-request gate". |
+| `pr_gated` | none (no gate) | `{"<owner>/<repo>": {"since": "YYYY-MM-DD", "direct_ok": ["<commit>"], "branch": "<default branch>"}}` (`branch`: the default branch; without it the guard uses the one the checkout records for the remote, and holds every branch push from a checkout that records none): repositories that take changes only through a pull request. A `git push` that would move a listed repository's default branch is refused, from any checkout or linked worktree with a remote on it, unless the principal types a code for that one push. So is one that makes, moves or deletes a version tag there, which the guard asks of the repository's https URL on GitHub with no configuration of the checkout's or the user's: a private repository, which GitHub does not answer anonymously, cannot be asked, so its version-tag pushes always wait. `since` is the day the gate began; `synthesis doctor`'s `pr gate` check lists commits on the default branch from that day that came through no pull request, less those in `direct_ok`. Not this shape: pushes block. See deploys.md, "The pull-request gate". |
 | `record_times` | none (no check) | `{}` turns on the commit check's reading of the time an entry gives for itself in a Markdown record: a stamp that stands 1 to 30 minutes after the commit, or that rounds the present, is refused. `{"skip": ["<folder or pattern>", ...]}` names what it does not read beside folders of transcripts: a folder from the repository's root (`daily-plans`, `projects/alpha/drafts`) or a pattern (`*/drafts/*`), matched with the case as written. It takes no other key, and any other shape blocks the commit until it is fixed: `{"enabled": false}` and `null` do not turn it off; leaving the key out, or `false`, does. It applies in every repository the commit check guards. What it reads and lets pass: the git hooks' [scanning reference](../../synthesis-git-hooks/references/scanning.md#an-entrys-own-time). |
 | `status_evidence` | none (no check) | `{}` turns on the commit check's reading of status tables in Markdown records: a row added to a table that has a column headed Status and a column for evidence is refused when it gives a status and no evidence and does not say `unverified`; in a table with a Status column and no column for evidence, a row that says a thing works and points at nothing gets a note. `{"skip": ["<folder or pattern>", ...]}` names what it does not read, as for `record_times`. It takes no other key, and any other shape blocks the commit until it is fixed; leaving the key out, or `false`, turns it off. What it reads: the git hooks' [scanning reference](../../synthesis-git-hooks/references/scanning.md#a-status-and-its-evidence). |
 | `unsaved_hours` | 24 | How long a file under a live seat's claim may stay uncommitted, or in a commit on the checkout's own branch that no remote holds, before `synthesis doctor` warns, counting per repository, and the weekday evening job shows a banner that names nothing. False turns both off; a value that is not a number above 0 is read as 24, and the doctor's line says so. |

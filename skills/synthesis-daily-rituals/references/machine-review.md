@@ -71,8 +71,9 @@ It is a command of the core CLI, `synthesis/review.py`, beside `synthesis doctor
   deciders (`guards._targets`, `_push`, `_gated_push`), never by its check, which records a request for a code. Git runs
   inside with `GIT_ALLOW_PROTOCOL` naming no protocol git has, so it reaches no remote, one at a local path included,
   and runs no program a transport would start from the repository's own configuration (`remote.<name>.uploadpack`,
-  which the screen above does not read, since the scanner's subcommands reach no remote). A push the deciders could
-  settle only by asking a remote which version tags it holds is classed as one the guard holds.
+  which the screen above does not read, since the scanner's subcommands reach no remote). The push decider's tag check,
+  which asks the gated repository on GitHub, is kept offline as well, so a push the deciders could settle only by
+  asking which version tags it holds is classed as one the guard holds.
 - **It starts no harness's program and not the hook.** A harness's own listing writes its housekeeping (on 2026-11-18,
   `claude plugin list` rewrote marker files in Claude Code's plugin cache), and the hook writes what it saw. So the
   doctor's checks that start a harness's program, run the hook, try writes or ask a model are not run, and the review

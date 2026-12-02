@@ -15,16 +15,16 @@ limit is 5 seconds), crashes, prints output Claude Code cannot read, or cannot s
 stable hook is missing; Claude Code names the hook and says `failed` or `timed out`. An older
 Claude Code ignores the setting and lets the send through, and `synthesis doctor` warns. Codex
 honors the same setting from 0.173.0-alpha.3 (setup's declaration in its own hooks.json says
-`block`), so a timed-out guard holds the send there too; Codex before that version and Muse
-(1.4.20) have no such setting, but block on exit 2 with a reason, so the guard's
-own command turns a stable hook that cannot start or crashes into exit 2 with one line of reason,
-and a send is held there too (Muse's hook test, run on 2026-11-14). The guard keeps a deadline of
-its own, 4 seconds from when the hook starts judging the send (5.21.1): past it the send is held,
-and any process the guard started is stopped, so a slow guard answers closed in every harness
-inside its 5-second limit. What still lets a send through in Muse, and in Codex before
-0.173.0-alpha.3, is a hook that uses up their 5 seconds before its deadline is set: Python itself slow to start by more than about a second.
-An unreadable config and an error inside a guard still block in all three, since the guard catches
-those itself.
+`block`, and so do the managed hooks in Codex's requirements), so a timed-out guard holds the send
+there too; Codex before that version and Muse (1.4.20) have no such setting, but block on exit 2
+with a reason, so the guard's own command turns a stable hook that cannot start or crashes into
+exit 2 with one line of reason, and a send is held there too (Muse's hook test, run on 2026-11-14).
+The guard keeps a deadline of its own, 4 seconds from when the hook starts judging the send
+(5.21.1): past it the send is held, and any process the guard started is stopped, so a slow guard
+answers closed in every harness inside its 5-second limit. What still lets a send through in Muse,
+and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its deadline is
+set: Python itself slow to start by more than about a second. An unreadable config and an error
+inside a guard still block in all three, since the guard catches those itself.
 
 ## Keys
 
@@ -168,13 +168,32 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   call, not only at its top level, is never the quiet kind that needs no approval.
 - **What it cannot see:** an update that sets no start (adding a guest to a meeting already on
   today), an RSVP, a start written in a form this cannot read (it reads ISO and day, month and
-  year in words), and a meeting placed through a browser or computer use. Guests a hold gets
-  by a write the guard holds for the principal's code but cannot tie to an event are not in
-  its record: Zapier's write action and a shell's own request to a calendar's web API (curl
-  and the like) wait for the code and leave the hold the agent's own. An AppleScript that
-  writes to the Calendar app waits for the principal's code (A59's review round 2; "Deleting a
-  calendar event", below) but names no event the record can hold, and the calendar's own app
-  or site and another Mac or account, whose guard keeps its own record, are out of its sight.
+  year in words), and a meeting placed through a browser or computer use. A calendar write the
+  guard cannot judge as it judges a calendar connector's call waits for the principal's code
+  for that exact call or command, which no send window or batch covers, and once let through
+  is recorded as giving guests to an event it cannot name, so no hold placed before it stays
+  the agent's own (A61): Zapier's write action to a calendar app (one whose app names a
+  calendar, or whose app, action or tool name names an event, meeting, attendee, booking or
+  appointment), a curl, wget, HTTPie or xh write to a calendar's web API (a host or path that
+  names a calendar or CalDAV, or a path step naming events, meetings, bookings, appointments or
+  attendees: Google Calendar, Microsoft Graph, CalDAV, Calendly), to an address whose host the
+  guard cannot read (a variable the line does not set, a config file it cannot read), or to one
+  whose path the shell fills in on a host that serves calendars (Google's APIs, Microsoft Graph
+  and Outlook, iCloud, Calendly, Cal.com, Zoom), and an
+  AppleScript that writes to the Calendar app (A59's review round 2; "Deleting a calendar
+  event", below). Each client's options are read as it reads them: curl's short options run
+  together (`-sX DELETE`, `-sd '{…}'`), a variable the line sets put where its command uses it,
+  curl's `-K` file, any case of the scheme and the method; a host written out keeps its reading
+  whatever the shell fills in after it, so a write to this machine stays this machine's. The
+  same names cost a window
+  elsewhere: a repository or path named for a calendar, an `events` or `meetings` step of a
+  service that is no calendar, a Zapier action naming an event in any app, and a read sent as a
+  POST (Google's freeBusy, Graph's getSchedule) each wait for their own code. What it never
+  reads: a script file the line runs (`bash del.sh`, as with every shell send), a program's own
+  requests (Python's `requests`), calendar command-line tools (`gcalcli`, `az rest`, `mgc`), a
+  host written with no scheme to curl, and Zapier's Webhooks or Code steps. The calendar's own
+  app or site and another Mac or account, whose guard keeps its own record, are out of its
+  sight.
   Nor does it catch a hold made with guests whose ledger window is not the window the create
   named (moved, or placed with other times), whose create's window it could not read (a date
   in words, a zone it does not know) or read in another zone than the calendar's (Google's
@@ -585,7 +604,10 @@ itself, and `synthesis sends close` ends it at once with no code. Every session 
 send it covers still passes the register scan and format rules, must carry a `send_window_signatures`
 signature, and is written to the day's ledger with the sends approved by code; `synthesis sends log
 [--date]` prints it for the daily plan's "On your behalf". Exact-text sends (the principal's own words) are
-outside every window: list only the signatures of lanes the principal allows.
+outside every window: list only the signatures of lanes the principal allows. No window covers a calendar write
+that puts a meeting on today, takes people off one or deletes one, nor one the guard cannot judge as it judges a
+calendar connector's call (Zapier's write action to a calendar app, a web write to a calendar's API, an AppleScript
+to the Calendar app: A61), even in a window opened for `all` or `calendar`.
 
 ## Batches (2026-11-14)
 

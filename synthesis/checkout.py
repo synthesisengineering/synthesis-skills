@@ -5,13 +5,18 @@ reading it). Another session's uncommitted edit in that file, covered by no clai
 could restore it. A snapshot here is a commit of the uncommitted changes written through a temporary index, so
 the files, the index and the stash list are untouched, kept reachable by a ref under refs/synthesis/journal/ for
 KEEP_DAYS. Since 5.19.0 (the audit of 2026-11-11, §3.2) a claim's, a release's and a commit's snapshot keep
-untracked files too, and none keeps a credential. The claims log records who claimed what, so a warning can name
-the last claimant.
+untracked files too, and none keeps a credential. Since H1-F8 (the guard git audit of 2026-12-02) git reads the
+checkout only through a git directory of synthesis's own, by the judging path's one way of starting git (gitrun.py), so
+no configuration, attributes file, hook or promisor of the checkout's or the user's starts a program, and a snapshot's
+commit and its ref are kept in a store of synthesis's own that borrows the checkout's objects, never in the checkout.
+The claims log records who claimed what, so a warning can name the last claimant.
 """
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -31,24 +36,53 @@ UNTRACKED_FILES = 1000  # folder nobody ignored is never copied whole at every c
 LEFT_NAMED = 50  # the journal names this many of the other files it did not keep, every one under the claim, and counts them all
 JUNK = re.compile(r"(?:^|/)(?:\.DS_Store|\._[^/]*|Icon\r)$")  # what Finder writes beside a record is not one
 INTEGRATION = "synthesis-integrate-"  # a temporary checkout a handoff publishes from (integrate.py): it holds no one's work
+SETTINGS = (r"^(core\.(ignorecase|precomposeunicode|filemode|symlinks|trustctime|checkstat|autocrlf|eol|safecrlf|excludesfile|attributesfile)"
+            r"|extensions\.objectformat)$")  # how a checkout's files are named, read and converted, and which it ignores: values
+# only, which a git directory of synthesis's own copies so that its git reads the files as the checkout's own git does
+DAY = re.compile(r"\d{8}")  # a store's name: the day it was begun
 
 
 class Unreadable(ValueError):
     """git could not read a checkout's status: nothing about its work can be said, so nothing passes on it."""
 
 
-def _run(repo: str, *args: str, env: dict | None = None, data: bytes | None = None) -> subprocess.CompletedProcess:
+def _ask(repo: str, *args: str) -> tuple[int, str]:
+    """A read of the checkout itself (its top, its git folders and HEAD, a setting), started the judging path's one way
+    (gitrun): no program its configuration names starts."""
+    from synthesis import gitrun
     try:
-        return subprocess.run(["git", "-C", repo, *args], capture_output=True, timeout=30, input=data,
-                              env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", **(env or {})})
+        done = gitrun.run(repo, *args, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+    return done.returncode, done.stdout.decode("utf-8", "surrogateescape")
+
+
+def _run(own: dict, *args: str, env: dict | None = None, data: bytes | None = None) -> subprocess.CompletedProcess:
+    """git in the checkout through a git directory of synthesis's own (`_own`)."""
+    from synthesis import gitrun
+    try:
+        return gitrun.run(own["tree"], *args, timeout=30, own=own["dir"], env={**own["env"], **(env or {})}, given=data)
     except (OSError, subprocess.SubprocessError) as exc:
         return subprocess.CompletedProcess(args, 1, b"", str(exc).encode())
 
 
-def _git(repo: str, *args: str, env: dict | None = None, text_in: str | None = None) -> tuple[int, str]:
+def _git(own: dict, *args: str, env: dict | None = None) -> tuple[int, str]:
     """git's status and output, decoded with no newline translation, so a name holding a carriage return survives."""
-    done = _run(repo, *args, env=env, data=None if text_in is None else text_in.encode("utf-8", "surrogateescape"))
+    done = _run(own, *args, env=env)
     return done.returncode, done.stdout.decode("utf-8", "surrogateescape")
+
+
+def _plain(repo: str, *args: str, env: dict | None = None, text_in: str | None = None, timeout: float | None = 30) -> tuple:
+    """(status, output, what git said) of git in the checkout as a command's own git runs, its configuration and commit
+    hooks as they are: `synthesis index set`'s commit, the removal of the refs earlier releases kept there, and the
+    doctor's reads of a claimed checkout's own commits. Never on the hook's path, whose git starts no program a
+    configuration names (H1-F8; the source lint names it)."""
+    try:
+        done = subprocess.run(["git", "-C", repo, *args], capture_output=True, timeout=timeout, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", **(env or {})},
+                              input=None if text_in is None else text_in.encode("utf-8", "surrogateescape"))
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, "", str(exc)
+    return done.returncode, done.stdout.decode("utf-8", "surrogateescape"), done.stderr.decode("utf-8", "surrogateescape")
 
 
 def repo_of(path: str) -> str:
@@ -56,8 +90,105 @@ def repo_of(path: str) -> str:
     d = path if os.path.isdir(path) else os.path.dirname(path) or "."
     while d and not os.path.isdir(d):
         d = os.path.dirname(d)
-    code, out = _git(d or ".", "rev-parse", "--show-toplevel")
+    code, out = _ask(d or ".", "rev-parse", "--show-toplevel")
     return out.strip() if code == 0 else ""
+
+
+def _journal() -> str:
+    """Where this process keeps snapshot stores: in the state, which no agent's shell writes, when the hook takes the
+    snapshot (a session start); else in the board, which a sandboxed agent's own claim, release and commit write."""
+    from synthesis import approvals
+    return os.path.join(str(paths.state() if approvals.IN_HOOK else paths.board()), "journal")
+
+
+def _age(day: str) -> float:
+    """Seconds since the day a store was begun; a name that is no day is as old as can be."""
+    try:
+        return time.time() - time.mktime(time.strptime(day, "%Y%m%d"))
+    except (ValueError, OverflowError):
+        return float("inf")
+
+
+def _store(common: str, objects: str = "") -> str:
+    """The bare repository of synthesis's own that keeps a checkout's snapshots now, by the checkout's git directory
+    `common`, borrowing its objects. One is begun anew once the newest is KEEP_DAYS old, so each holds KEEP_DAYS of
+    snapshots at most; one more than twice that old goes, in every checkout's stores, so every snapshot is kept KEEP_DAYS
+    at least, and so does what a stopped look left. `objects` is the checkout's object format where it is not git's
+    first (sha256), which a reader of the store needs."""
+    base = _journal()
+    root = os.path.join(base, hashlib.sha256(os.fsencode(common)).hexdigest()[:16])
+    made = sorted(n for n in (os.listdir(root) if os.path.isdir(root) else ()) if DAY.fullmatch(n))
+    if made and _age(made[-1]) <= KEEP_DAYS * 86400:
+        return os.path.join(root, made[-1])
+    store = os.path.join(root, time.strftime("%Y%m%d"))
+    for part in (("refs", "synthesis", "journal"), ("objects", "info")):
+        os.makedirs(os.path.join(store, *part), exist_ok=True)
+    config = f"[core]\n\trepositoryformatversion = {int(bool(objects))}\n\tbare = true\n" + (f"[extensions]\n\tobjectformat = {objects}\n" * bool(objects))
+    for name, text in (("HEAD", "ref: refs/heads/journal\n"), ("config", config), ("objects/info/alternates", os.path.join(common, "objects") + "\n")):
+        with open(os.path.join(store, name), "w", encoding="utf-8", errors="surrogateescape") as handle:
+            handle.write(text)
+    for name in os.listdir(base):  # a new store begun: what has run out goes, in every checkout's
+        here = os.path.join(base, name)
+        with contextlib.suppress(OSError):  # another process's look or store, gone or begun meanwhile, is its own
+            if name.startswith(".look-") and time.time() - os.path.getmtime(here) > 86400:
+                shutil.rmtree(here)
+            elif not name.startswith(".") and os.path.isdir(here):
+                for day in [d for d in os.listdir(here) if DAY.fullmatch(d) and _age(d) > 2 * KEEP_DAYS * 86400]:
+                    shutil.rmtree(os.path.join(here, day))
+                if not os.listdir(here):
+                    os.rmdir(here)
+    return store
+
+
+def _stores() -> list:
+    """The objects of every snapshot store, the hook's and the commands' alike."""
+    import glob
+    return [p for base in (paths.state(), paths.board()) for p in sorted(glob.glob(os.path.join(str(base), "journal", "*", "[0-9]" * 8, "objects")))]
+
+
+def _quoted(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+@contextlib.contextmanager
+def _own(repo: str, every: bool = False):
+    """A git directory of synthesis's own for one look at the checkout `repo` (F3 of the guard git audit): its own config,
+    holding only the checkout's settings for how its files are named and read (SETTINGS), an empty hooks folder, the
+    checkout's HEAD, and copies of its index and its excludes. Its objects are the checkout's, and with `every` every
+    snapshot store's too. Through it, git reads no configuration, attributes file, hook or promisor of the checkout's or
+    the user's; a snapshot sends what git writes to the checkout's store (`_store`). Made where this process keeps its
+    stores, and gone after. Yields None where git cannot tell what the checkout is."""
+    code, out = _ask(repo, "rev-parse", "--absolute-git-dir", "--git-common-dir", "--git-path", "index", "--verify", "-q", "HEAD")
+    found = out.split("\n")
+    if len(found) < 3 or not found[0]:
+        yield None
+        return
+    common = os.path.realpath(os.path.join(repo, found[1]))
+    head, index = (found[3].strip() if code == 0 and len(found) > 3 else ""), os.path.join(repo, found[2])
+    said = _ask(repo, "config", "--type=path", "--get-regexp", SETTINGS)[1]
+    settings = {key.lower(): value for key, _, value in (line.partition(" ") for line in said.splitlines()) if key}
+    objects = settings.pop("extensions.objectformat", "")
+    os.makedirs(_journal(), exist_ok=True)
+    folder = tempfile.mkdtemp(prefix=".look-", dir=_journal())
+    try:
+        for part in ("refs", "hooks", "info", os.path.join("objects", "info")):
+            os.makedirs(os.path.join(folder, part))
+        config = (f"[core]\n\trepositoryformatversion = {int(bool(objects))}\n\tbare = false\n" + "".join(
+            f"\t{key[5:]} = {_quoted(value)}\n" for key, value in sorted(settings.items())) + (f"[extensions]\n\tobjectformat = {_quoted(objects)}\n" * bool(objects)))
+        alternates = [os.path.join(common, "objects")] + (_stores() if every else [])
+        for name, text in (("config", config), ("HEAD", (head or "ref: refs/heads/unborn") + "\n"),
+                           ("objects/info/alternates", "".join(a + "\n" for a in alternates))):
+            with open(os.path.join(folder, name), "w", encoding="utf-8", errors="surrogateescape") as handle:
+                handle.write(text)
+        for source, name in ((index, "index"), (os.path.join(common, "info", "exclude"), os.path.join("info", "exclude"))):
+            with contextlib.suppress(FileNotFoundError, IsADirectoryError, NotADirectoryError):  # its times too: git reads an
+                shutil.copy2(source, os.path.join(folder, name))  # entry as clean by its stat alone only once the index is newer
+        with contextlib.suppress(OSError):  # a split index's other half, which the index names in the checkout's git folder
+            for name in [n for n in os.listdir(found[0]) if n.startswith("sharedindex.")]:
+                os.symlink(os.path.join(found[0], name), os.path.join(folder, name))
+        yield {"dir": folder, "tree": repo, "head": head, "common": common, "objects": objects, "store": "", "env": {"GIT_WORK_TREE": repo}}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _literal(claim: str) -> str:
@@ -71,13 +202,20 @@ def _literal(claim: str) -> str:
     return os.sep.join(keep) or os.sep
 
 
-def _changes(repo: str, untracked: bool, *spec: str) -> list[str] | None:
-    """`git status` rows ("XY path"), or None when git cannot read the checkout. Untracked files .gitignore does not
-    exclude are among them when asked, never what Finder writes; a folder git lists as untracked ends in "/": a
-    repository inside this one, whose own status holds its work."""
-    code, out = _git(repo, "status", "--porcelain=v1", "-z", f"--untracked-files={'all' if untracked else 'no'}",
-                     "--no-renames", *spec)
+def _status(own: dict | None, untracked: bool, *spec: str) -> list[str] | None:
+    """`git status` rows ("XY path") through a look of synthesis's own (`_own`), or None when git cannot read the
+    checkout. Untracked files .gitignore does not exclude are among them when asked, never what Finder writes; a folder
+    git lists as untracked ends in "/": a repository inside this one, whose own status holds its work, as a submodule's
+    does (git reads none of a submodule's own configuration)."""
+    code, out = _git(own, "status", "--porcelain=v1", "-z", f"--untracked-files={'all' if untracked else 'no'}", "--no-renames",
+                     "--ignore-submodules=all", *spec) if own else (1, "")
     return None if code else [r for r in out.split("\0") if len(r) > 3 and not (r.startswith("??") and JUNK.search(r[3:]))]
+
+
+def _changes(repo: str, untracked: bool, *spec: str) -> list[str] | None:
+    """`_status` of the checkout `repo`, in a look of its own."""
+    with _own(repo) as own:
+        return _status(own, untracked, *spec)
 
 
 def dirty_by_repo(claims: list[str]) -> dict:
@@ -113,55 +251,45 @@ def _stamp() -> dict:
             "GIT_COMMITTER_NAME": "synthesis journal", "GIT_COMMITTER_EMAIL": "journal@synthesis", "GIT_COMMITTER_DATE": when}
 
 
-def _commit(repo: str, tree: str, parents: list, reason: str) -> str:
-    code, sha = _git(repo, "commit-tree", "--no-gpg-sign", tree, *[a for p in parents for a in ("-p", p)], "-m",
+def _commit(own: dict, tree: str, parents: list, reason: str) -> str:
+    code, sha = _git(own, "commit-tree", "--no-gpg-sign", tree, *[a for p in parents for a in ("-p", p)], "-m",
                      f"synthesis journal: {reason}", env=_stamp())
     return sha.strip() if code == 0 else ""
 
 
-def _staged_commit(repo: str, index: str, head: str, folder: str) -> str:
-    """What the index holds, as a commit on HEAD, read from a copy so the index itself is never written: the state
-    `git stash create` kept as its second parent. "" when nothing can be written: a merge in progress, or a staged
+def _staged_commit(own: dict, head: str) -> str:
+    """What the index holds, as a commit on HEAD, read from the look's copy so the index itself is never written: the
+    state `git stash create` kept as its second parent. "" when nothing can be written: a merge in progress, or a staged
     change holding a credential (the commit check's built-in patterns), which a snapshot never keeps."""
     from synthesis import credentials
-    copy = os.path.join(folder, "staged")
-    try:
-        shutil.copyfile(index, copy)
-    except OSError:
-        return ""
-    diff = _run(repo, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", env={"GIT_INDEX_FILE": copy})
+    diff = _run(own, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "-U0")
     if diff.returncode or any(credentials.held("", line[1:]) for line in diff.stdout.splitlines() if line.startswith(b"+")):
         return ""
-    code, tree = _git(repo, "write-tree", env={"GIT_INDEX_FILE": copy})
-    return _commit(repo, tree.strip(), [head] if head else [], "the index") if code == 0 and tree.strip() else ""
+    code, tree = _git(own, "write-tree")
+    return _commit(own, tree.strip(), [head] if head else [], "the index") if code == 0 and tree.strip() else ""
 
 
-def _tree_commit(repo: str, files: list[str], reason: str, staged: bool, left: list) -> str:
-    """A commit of HEAD with these files as the working tree holds them, written through a temporary index, with the
-    index's own state as its last parent when something is staged. A file git refuses to read is moved to `left`
-    and the rest kept."""
-    code, out = _git(repo, "rev-parse", "--git-path", "index", "HEAD")
-    index, _, head = out.partition("\n")
-    head = head.strip() if code == 0 else ""  # a checkout with no commit yet gets a snapshot with no parent
-    with tempfile.TemporaryDirectory() as folder:
-        env, extra = {"GIT_INDEX_FILE": os.path.join(folder, "index")}, []
-        if staged:
-            extra = [s for s in [_staged_commit(repo, os.path.join(repo, index.strip()), head, folder)] if s]
-        if _git(repo, "read-tree", head or "--empty", env=env)[0]:
+def _tree_commit(own: dict, files: list[str], reason: str, staged: bool, left: list) -> str:
+    """A commit of HEAD with these files as the working tree holds them, written through an index of the look's own,
+    with the index's own state as its last parent when something is staged. A file git refuses to read is moved to
+    `left` and the rest kept. A checkout with no commit yet gets a snapshot with no parent."""
+    head, env = own["head"], {"GIT_INDEX_FILE": os.path.join(own["dir"], "snapshot")}
+    extra = [s for s in [_staged_commit(own, head)] if s] if staged else []
+    if _git(own, "read-tree", head or "--empty", env=env)[0]:
+        return ""
+    for _ in range(len(files) + 1):
+        done = _run(own, "update-index", "--add", "--remove", "-z", "--stdin", env=env,
+                    data="".join(f + "\0" for f in files).encode("utf-8", "surrogateescape"))
+        if done.returncode == 0:
+            break
+        said = done.stderr.decode("utf-8", "surrogateescape")  # git names the file it could not read: leave it out
+        refused = [f for f in files if f"fatal: {f}:" in said or f"path {f}" in said or f"open(\"{f}\")" in said]
+        if not refused:
             return ""
-        for _ in range(len(files) + 1):
-            done = _run(repo, "update-index", "--add", "--remove", "-z", "--stdin", env=env,
-                        data="".join(f + "\0" for f in files).encode("utf-8", "surrogateescape"))
-            if done.returncode == 0:
-                break
-            said = done.stderr.decode("utf-8", "surrogateescape")  # git names the file it could not read: leave it out
-            refused = [f for f in files if f"fatal: {f}:" in said or f"path {f}" in said or f"open(\"{f}\")" in said]
-            if not refused:
-                return ""
-            files = [f for f in files if f not in refused]
-            left += refused
-        code, tree = _git(repo, "write-tree", env=env)
-    return _commit(repo, tree.strip(), ([head] if head else []) + extra, reason) if code == 0 and tree.strip() else ""
+        files = [f for f in files if f not in refused]
+        left += refused
+    code, tree = _git(own, "write-tree", env=env)
+    return _commit(own, tree.strip(), ([head] if head else []) + extra, reason) if code == 0 and tree.strip() else ""
 
 
 def _holds(repo: str, rel: str) -> bool:
@@ -185,9 +313,35 @@ def snapshot(repo: str, reason: str, session: str = "", untracked: bool = True, 
     file past a limit, one git cannot read and one holding a credential are named in the journal and not kept (a
     tracked one is kept as HEAD has it). When something is staged, the index's own state is the snapshot's last
     parent. The session start, inside the hook's budget, keeps tracked changes alone, and its journal line says so.
-    The real index, the working tree and the stash list are untouched."""
+    The checkout is read through a look of synthesis's own, and the commit and its ref are kept in the checkout's store
+    (`_own`, `_store`): the checkout's index, refs, objects, working tree and stash list are untouched."""
+    from synthesis import approvals
+    if not repo or os.path.basename(repo).startswith(INTEGRATION):
+        return ""
+    if not approvals.IN_HOOK:
+        _forget_old(repo)
+    with _own(repo) as own:
+        return _kept(own, repo, reason, session, untracked, first)
+
+
+def _forget_old(repo: str) -> None:
+    """The snapshot refs earlier releases kept in the checkout itself, removed once KEEP_DAYS old, as those releases
+    removed them: by a command's own git in its own process (a claim's, a release's or a commit's snapshot), never the
+    hook's."""
+    code, refs, _ = _plain(repo, "for-each-ref", "--format=%(refname)", "refs/synthesis/journal/")
+    for name in refs.splitlines() if code == 0 else []:  # by the time their name gives: a commit's own date can be set
+        try:
+            made = time.mktime(time.strptime(name.rsplit("/", 1)[-1].split("-")[0], "%Y%m%dT%H%M%S"))
+        except ValueError:
+            continue
+        if made < time.time() - KEEP_DAYS * 86400:
+            _plain(repo, "update-ref", "-d", name)
+
+
+def _kept(own: dict | None, repo: str, reason: str, session: str, untracked: bool, first: tuple) -> str:
+    """`snapshot`'s work in a look of its own: the commit, its ref in the store and its journal line."""
     from synthesis import board
-    rows = _changes(repo, untracked) if repo and not os.path.basename(repo).startswith(INTEGRATION) else None
+    rows = _status(own, untracked)
     if not rows:
         return ""
     files = list(dict.fromkeys(r[3:] for r in rows if not r.startswith("??")))
@@ -211,7 +365,10 @@ def snapshot(repo: str, reason: str, session: str = "", untracked: bool = True, 
     for rel in [f for f in files if _holds(repo, f)]:
         files.remove(rel)
         left.append(rel)
-    sha = _tree_commit(repo, files + kept, reason, any(r[0] not in " ?" for r in rows), left) if files or kept else ""
+    if files or kept:  # what git writes now goes to the checkout's store, never into the checkout
+        own["store"] = _store(own["common"], own["objects"])
+        own["env"]["GIT_OBJECT_DIRECTORY"] = os.path.join(own["store"], "objects")
+    sha = _tree_commit(own, files + kept, reason, any(r[0] not in " ?" for r in rows), left) if files or kept else ""
     if not sha:  # git wrote nothing: every file it would have kept is named
         left += [f for f in files + kept if f not in left]
     named = [f for f in left if claimed(f)] + [f for f in left if not claimed(f)][:LEFT_NAMED]
@@ -221,16 +378,10 @@ def snapshot(repo: str, reason: str, session: str = "", untracked: bool = True, 
         if left:  # nothing could be kept, and the journal says what was not
             _append("journal.jsonl", {**entry, "sha": "", "files": []})
         return ""
-    _git(repo, "update-ref", f"refs/synthesis/journal/{time.strftime('%Y%m%dT%H%M%S')}-{sha[:10]}", sha)
+    with open(os.path.join(own["store"], "refs", "synthesis", "journal", f"{time.strftime('%Y%m%dT%H%M%S')}-{sha[:10]}"), "w",
+              encoding="utf-8") as ref:  # the snapshot's ref in its store, where `git for-each-ref` lists it
+        ref.write(sha + "\n")
     _append("journal.jsonl", {**entry, "sha": sha, "files": [f for f in files + kept if f not in left]})
-    code, refs = _git(repo, "for-each-ref", "--format=%(refname)", "refs/synthesis/journal/")
-    for name in refs.splitlines():  # older snapshots go, by the time their name gives: a commit's own date can be set
-        try:
-            made = time.mktime(time.strptime(name.rsplit("/", 1)[-1].split("-")[0], "%Y%m%dT%H%M%S"))
-        except ValueError:
-            continue
-        if made < time.time() - KEEP_DAYS * 86400:
-            _git(repo, "update-ref", "-d", name)
     return sha
 
 
@@ -278,9 +429,13 @@ def journal(path: str = "") -> list[dict]:
 
 
 def show(sha: str, path: str) -> bytes:
-    """The file as a snapshot kept it, byte for byte: a binary file, or one with CRLF line ends, comes back as kept."""
-    repo = repo_of(path)
-    done = _run(repo, "show", f"{sha}:{os.path.relpath(os.path.realpath(path), repo)}") if repo else None
+    """The file as a snapshot kept it, byte for byte: a binary file, or one with CRLF line ends, comes back as kept. Read
+    in a look of its own from every snapshot store (a checkout moved since keeps its snapshots under its old place's)
+    and the checkout's own objects."""
+    repo, done = repo_of(path), None
+    if repo:
+        with _own(repo, every=True) as own:
+            done = _run(own, "show", f"{sha}:{os.path.relpath(os.path.realpath(path), repo)}") if own else None
     if done is None or done.returncode:
         raise ValueError(f"no snapshot {sha} of {path}")
     return done.stdout
@@ -346,26 +501,24 @@ def index_set(project: str, field: str, value: str, session: str = "") -> str:
     snapshot(repo, f"index set {project} {field}", session)
     before = index.read_text(encoding="utf-8")
     after = _edit(before, project, field, value)
-    code, head = _git(repo, "show", f"HEAD:{rel}")
+    code, head, _ = _plain(repo, "show", f"HEAD:{rel}")
     committed = ""
     if code == 0 and f"- id: {project}\n" in head:  # commit this change alone, against HEAD, through the commit hooks
         new_head = _edit(head, project, field, value)
-        _, blob = _git(repo, "hash-object", "-w", "--stdin", text_in=new_head)
-        _, old_blob = _git(repo, "rev-parse", f"HEAD:{rel}")
-        _, staged = _git(repo, "ls-files", "-s", "--", rel)
+        blob, old_blob, staged = (_plain(repo, *args, text_in=given)[1] for args, given in (
+            (("hash-object", "-w", "--stdin"), new_head), (("rev-parse", f"HEAD:{rel}"), None), (("ls-files", "-s", "--", rel), None)))
         with tempfile.TemporaryDirectory() as folder:
             env = {"GIT_INDEX_FILE": os.path.join(folder, "index")}
-            _git(repo, "read-tree", "HEAD", env=env)
-            _git(repo, "update-index", "--cacheinfo", f"100644,{blob.strip()},{rel}", env=env)
+            _plain(repo, "read-tree", "HEAD", env=env)
+            _plain(repo, "update-index", "--cacheinfo", f"100644,{blob.strip()},{rel}", env=env)
             # a commit message names neither the project nor the field: the principal's commit-message rule (2026-10-27)
-            done = subprocess.run(["git", "-C", repo, "commit", "-q", "-m", "Update docs"],
-                                  capture_output=True, text=True, env={**os.environ, **env})
-        if done.returncode:
-            raise ValueError("the commit was refused: " + (done.stderr or done.stdout).strip()[-400:])
+            code, out, said = _plain(repo, "commit", "-q", "-m", "Update docs", env=env, timeout=None)
+        if code:
+            raise ValueError("the commit was refused: " + (said or out).strip()[-400:])
         if old_blob.strip() and old_blob.strip() in staged:  # the real index held HEAD's version: move it along
-            _git(repo, "update-index", "--cacheinfo", f"100644,{blob.strip()},{rel}")
-        _append("commits.jsonl", {"session": session, "repo": repo, "sha": _git(repo, "rev-parse", "HEAD")[1].strip()})  # its handoff publishes it
-        committed = _git(repo, "rev-parse", "--short", "HEAD")[1].strip()
+            _plain(repo, "update-index", "--cacheinfo", f"100644,{blob.strip()},{rel}")
+        _append("commits.jsonl", {"session": session, "repo": repo, "sha": _plain(repo, "rev-parse", "HEAD")[1].strip()})  # its handoff publishes it
+        committed = _plain(repo, "rev-parse", "--short", "HEAD")[1].strip()
     if index.read_text(encoding="utf-8") != before:
         raise ValueError(f"{index} changed while this command ran; nothing in the working tree was written")
     handle, temp = tempfile.mkstemp(dir=str(index.parent), prefix=".index.", suffix=".yaml")
