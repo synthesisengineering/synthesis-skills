@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.44.0] - 2026-12-02
 
 - **A release declares Codex's hooks with the setup of the runtime it installed** (A56). The release tool runs from the
   installed runtime, the release before's, and declared the guard's hooks in Codex's own `hooks.json` with that copy's
