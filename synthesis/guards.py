@@ -7504,7 +7504,7 @@ def _reached(command: str, cwd: str, said: str = "", everything: bool = True) ->
     home = os.path.realpath(os.path.expanduser("~"))
     named = [p for w in re.findall(r"(?<![\w$])[~/][^\s'\";|&<>()`]*", command)[:64]
              for p in [_real(os.path.join(cwd, os.path.expanduser(w)))] if p not in ("/", home)]
-    for group in (landed, named):
+    for group in (landed, named) if everything else (landed,):  # a harness's own command: where it writes, not each path it names
         found = [s for s in _settings() if any(paths.inside(t, _real(s)) or paths.inside(_real(s), t) for t in group)]
         if found:
             return found
