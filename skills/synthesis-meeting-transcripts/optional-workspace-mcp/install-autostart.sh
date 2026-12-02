@@ -69,13 +69,14 @@ done
 # no runtime copy, this copy's start.sh is named only where no sandboxed shell may write it, as synthesis's own seal
 # read beside this kit judges (synthesis/sandbox.py, the one `synthesis doctor --seal` runs); a copy that read cannot
 # judge counts as one a shell may write. Either refusal names the line that installs the runtime and runs its copy.
+# The read writes no compiled file beside the core it imports (-B): a plugin's own copy stays its release's bytes.
 RUNTIME_HOME="${SYN_HOME:-$HOME/.synthesis/v5}"
 RUNTIME_KIT="${RUNTIME_HOME%/}/current/skills/synthesis-meeting-transcripts/optional-workspace-mcp"
 if [ -x "$RUNTIME_KIT/start.sh" ]; then
   START_SCRIPT="$RUNTIME_KIT/start.sh"
 else
   judged=0
-  python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); from synthesis import sandbox; sys.exit(0 if sandbox.writable(sys.argv[2]) else 3)' \
+  python3 -I -S -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from synthesis import sandbox; sys.exit(0 if sandbox.writable(sys.argv[2]) else 3)' \
     "${SCRIPT_DIR%/*/*/*}" "$START_SCRIPT" >/dev/null 2>&1 || judged=$?
   if [ "$judged" -ne 3 ]; then
     why="a sandboxed shell may write it"
