@@ -3497,8 +3497,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
 # target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
 # and identity take paths.real, in their lines.
-CORE_BUDGET = 28337
-PLUGIN_BUDGET = 60844
+# Guard hardening H3 and H4 (review round 1 of 5.25.1, 2026-11-18: a message's own invite block under a rule, dated
+# ahead, lost its proposed time to the quoted-header rule, so it went with no calendar read; and Outlook's reply header,
+# under a top border with no <hr> and no marker, kept its Sent time, so the reply waited for one), each 14 more, all in
+# guards.py. _sent_by_now 10, new, with its 2 blank lines (its line and docstring 5; the years, the day, the first clock
+# time and now 1; the first moment the line can name 1; the answer, a date it cannot read judged by its year, 1).
+# DRAWN_RULE 1 (<hr>, or a div or p whose style draws a solid top border, its value read for 40 characters at most). The
+# quoted-header section's comment 3 (H3 and H4). _quoted_headers_out asks DRAWN_RULE for a rule, and _sent_by_now for a
+# dated header and for a reply's attribution, in its lines.
+CORE_BUDGET = 28351
+PLUGIN_BUDGET = 60858
 
 
 def _lines(files):
