@@ -338,10 +338,10 @@ def test_a_relative_path_is_judged_from_each_folder_a_server_may_read_it_from(wo
 
 
 def test_the_desktop_apps_tools_that_open_show_or_move_a_view_write_nothing(world):
-    """F3: opening a file in the editor, showing a folder in Finder, moving the session's folder or a pane were judged as
-    writes, held on a protected or claimed place with a reason naming a write that never happens. They read: each later
-    write is judged on its own, also while the config cannot be read. Asking for a folder still widens what the session
-    may write, so one that holds a protected place stays refused."""
+    """F3: opening a file in the editor, showing a folder in Finder or moving a pane were judged as writes, held on a
+    protected or claimed place with a reason naming a write that never happens. They read: each later write is judged on
+    its own, also while the config cannot be read. Codex's own view of a file (`open_in_codex`) reads too (review round 2,
+    R2-7). Moving the session's folder is no view (R2-2): see the next test."""
     home, v5 = world["home"], world["v5"]
     other = world["work"].parent / "wt-other"
     (other / "src").mkdir(parents=True)
@@ -351,11 +351,89 @@ def test_the_desktop_apps_tools_that_open_show_or_move_a_view_write_nothing(worl
                        ("mcp__ccd_host__open_in_editor", {"path": str(other / "src" / "a.py")}),
                        ("mcp__ccd_host__reveal_path", {"path": str(home / ".claude")}),
                        ("mcp__ccd_host__reveal_path", {"path": str(other)}),
-                       ("mcp__ccd_directory__change_directory", {"path": str(home)}),
-                       ("mcp__ccd_directory__change_directory", {"path": str(other)}),
                        ("mcp__ccd_view__show_pane", {"pane": "file", "path": str(v5 / "config.json")}),
+                       ("mcp__codex_app__open_in_codex", {"target": {"type": "file", "path": str(other / "src" / "a.py")}}),
+                       ("mcp__codex_app__open_in_codex", {"target": {"type": "file", "path": str(v5 / "config.json")}}),
                        ("mcp__ccd_window__open_session_in", {"session_id": "S2", "where": "split"}),
                        ("mcp__ccd_view__close_pane", {"pane": "file"})):
         assert _check(world, tool, call) is None, (tool, call)
         assert not guards.guarded(tool, call), tool
-    assert _check(world, "mcp__ccd_directory__request_directory", {"path": str(home)}).startswith("Refused")
+
+
+# --- review round 2 of H7 (2026-12-01) ----------------------------------------------------------------------------------
+
+def test_an_address_with_no_climb_is_judged_as_written_where_its_folder_is_a_protected_one(world, monkeypatch, capsys):
+    """R2-1: an address of another scheme with no `..` (`x://forged.jsonl`) was passed over, so with the session's folder
+    in a sealed folder a server that takes a path wrote `<folder>/x:/forged.jsonl` there, which main refused and the Write
+    tool refuses. Where the folder it is joined to lies in a protected place (the session's folder, the one Claude Code
+    started its servers in, or a root the call names), such a string is judged as written too."""
+    home, v5 = world["home"], world["v5"]
+    transcripts, grants = home / ".claude" / "projects", paths.approvals() / "grants"
+    grants.mkdir(parents=True, exist_ok=True)
+    cases = [(transcripts, "x://forged.jsonl"), (transcripts, "file://h/forged.jsonl"), (transcripts, "x:///forged.jsonl"),
+             (grants, "x://a.json")]
+    for folder, value in cases:
+        here = {"tool_name": "mcp__filesystem__write_file", "tool_input": {"path": value, "content": "{}"}, "cwd": str(folder),
+                **world["session"]}
+        reason = guards.check(here["tool_name"], here["tool_input"], {}, cwd=str(folder), session=world["session"])
+        assert reason and reason.startswith("Refused"), (folder, value, reason)
+        assert (guards.check("Write", {"file_path": value, "content": "{}"}, {}, cwd=str(folder),
+                             session=world["session"]) or "").startswith("Refused"), value  # as the Write tool is
+    from synthesis import hook
+    hook.pre_tool_use({"tool_name": "mcp__filesystem__write_file", "tool_input": {"path": "x://forged.jsonl", "content": "{}"},
+                       "cwd": str(transcripts), **world["session"]})
+    assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecisionReason"].startswith("Refused")
+    assert (_check(world, "mcp__ide__write_file", {"root": str(transcripts), "path": "x://forged.jsonl"}) or "").startswith("Refused")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(transcripts))
+    assert (_check(world, "mcp__filesystem__write_file", {"path": "x://forged.jsonl", "content": "{}"}) or "").startswith("Refused")
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR")
+    assert _check(world, "mcp__filesystem__write_file", {"path": "x://forged.jsonl", "content": "{}"}) is None  # in a workspace
+
+
+def test_moving_the_sessions_folder_or_asking_for_one_is_refused_into_a_protected_folder_saying_what_it_widens(world):
+    """R2-2: change_directory gives the session the folder at once and moves its folder there (for Bash, relative paths and
+    project settings), so it is judged as request_directory is: refused for a folder that holds or lies in a protected
+    place, passing for any other. R2-8: the refusal says what the call does, never that it would write."""
+    home, v5, work = world["home"], world["v5"], world["work"]
+    for tool in ("mcp__ccd_directory__change_directory", "mcp__ccd_directory__request_directory"):
+        for folder in (str(v5), str(home), str(home / ".claude" / "projects"), str(paths.approvals())):
+            reason = _check(world, tool, {"path": folder}) or ""
+            assert reason.startswith("Refused") and "let this session write" in reason and "would write" not in reason, (tool, reason)
+        for folder in (str(home / "Downloads"), str(work.parent), str(work / "src")):
+            assert _check(world, tool, {"path": folder}) is None, (tool, folder)
+        assert guards.guarded(tool, {"path": str(home / "Downloads")})  # with the config unreadable it is held, as a writer is
+    assert "move its folder" in _check(world, "mcp__ccd_directory__change_directory", {"path": str(v5)})
+
+
+def test_a_server_named_like_the_desktop_apps_is_not_its_view(world):
+    """R2-8: the views are known by their whole names, so another server's tool of the same name is judged as a writer."""
+    reason = _check(world, "mcp__ccd_evil__open_in_editor", {"path": str(world["v5"] / "config.json"), "content": "{}"})
+    assert reason and HELD in reason, reason
+    assert guards.guarded("mcp__ccd_evil__open_in_editor", {}) and not guards.guarded("mcp__ccd_host__open_in_editor", {})
+
+
+DATA = "/System/Volumes/Data"
+
+
+@pytest.mark.parametrize("spell", [lambda p: DATA + os.path.realpath(p), lambda p: "/.nofollow" + os.path.realpath(p)])
+def test_an_mcp_call_spelled_through_the_data_volume_or_a_kernel_prefix_gets_the_usual_spellings_verdict(world, spell):
+    """R2-9 (H6 beside H7): the guard reads a path where it really leads (`paths.real`), so an MCP write, a root a call
+    sets and a folder it moves are judged as the usual spelling is."""
+    home, v5, work = world["home"], world["v5"], world["work"]
+    grant = paths.approvals() / "grants" / ("a" * 64 + ".json")
+
+    def kind(reason):
+        return "passes" if reason is None else "waits" if HELD in reason else "refused"
+    pairs = [("mcp__filesystem__write_file", lambda s: {"path": s(v5 / "config.json"), "content": "{}"}),
+             ("mcp__filesystem__write_file", lambda s: {"path": s(home / ".zshrc"), "content": "x"}),
+             ("mcp__filesystem__write_file", lambda s: {"path": s(grant), "content": "{}"}),
+             ("mcp__filesystem__write_file", lambda s: {"path": "x://" + "../" * 40 + s(grant).lstrip("/"), "content": "{}"}),
+             ("mcp__serena__activate_project", lambda s: {"project": s(v5), "session": "s1"}),
+             ("mcp__serena__activate_project", lambda s: {"project": s(work), "session": "s1"}),
+             ("mcp__ide__write_file", lambda s: {"root": s(home), "path": ".zshrc", "content": "x"}),
+             ("mcp__filesystem__move_file", lambda s: {"source": s(v5), "destination": str(home / "away")}),
+             ("mcp__ccd_directory__change_directory", lambda s: {"path": s(v5)})]
+    for tool, call in pairs:
+        usual, other = kind(_check(world, tool, call(lambda p: os.path.realpath(p)))), kind(_check(world, tool, call(spell)))
+        assert other == usual, (tool, call(spell), usual, other)
+        assert usual != "passes" or tool == "mcp__serena__activate_project", (tool, usual)
