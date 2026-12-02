@@ -3,7 +3,7 @@ name: CI
 # The only release gate (R7.3): core tests, every skill's tests (collected from all of
 # skills/, beside scripts or in tests/) and the source lint, within the 10-minute budget,
 # on Linux and macOS, including the Python 3.9 Apple ships as /usr/bin/python3. The suite
-# runs in six jobs for each system and Python, tests/ in four parts and skills/ in two, so no
+# runs in nine jobs for each system and Python, tests/ in six parts and skills/ in three, so no
 # job nears the limit even on a slow runner.
 # tests/test_source_lint.py fails if any test_*.py under skills/ would not be collected.
 #
@@ -47,14 +47,18 @@ jobs:
         # plugin runs on: four interpreters, 24 jobs, 12 of them on macOS, where GitHub's runners are scarcest (A5,
         # 2026-11-17). The installer pins nothing newer than the newest here (install.TESTED, which a test reads here).
         python: ["3.12", "3.15", "apple"]
-        # What `python3 -m pytest -q tests/ skills/` runs, in six jobs: the core's tests in four parts by file name,
-        # and the skills' in two by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner
+        # What `python3 -m pytest -q tests/ skills/` runs, in nine jobs: the core's tests in six parts by file name,
+        # and the skills' in three by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner
         # and one job was cancelled at the ten-minute limit with no test failing; as two jobs, the core's tests took 6
         # minutes on one macOS runner and over 10 on a slower one beside it. On 2026-11-17 the second half of 5.24.0's
         # core tests (361 of their 530 seconds on the principal's Mac) was cancelled at the limit on every macOS runner,
-        # and the skills' (203 seconds there) on Apple's Python once; macOS runners take about twice a Mac's time. Each
-        # part here is at most 169 seconds on that Mac. A lint test holds that each test file runs in exactly one job.
-        part: ["tests/test_[a-g]*.py", "tests/test_[h-p]*.py", "tests/test_[q-r]*.py", "tests/test_[s-z]*.py", "skills/synthesis-[a-l]*", "skills/synthesis-[m-z]*"]
+        # and the skills' (203 seconds there) on Apple's Python once; macOS runners take about twice a Mac's time. On
+        # 2026-12-02 main's run of 5.39.0 had Apple's Python cancelled at the limit on tests/test_[a-g]*.py (10.1 minutes
+        # on GitHub's runner, 6.7 for 5.38.0's), its other hosted jobs 5 to 9.5 minutes; timed the same day with the six
+        # old parts run side by side on the principal's Mac, they took 213 to 402 seconds. Each part here took at most
+        # 245 seconds that way (a-c 204, d-h 203, i-o 217, p-r before u 212, p-r from u 209, s-z 241; skills a-l 205,
+        # m-o 245, p-z 153). A lint test holds that each test file runs in exactly one job.
+        part: ["tests/test_[a-c]*.py", "tests/test_[d-h]*.py", "tests/test_[i-o]*.py", "tests/test_[p-r][a-t]*.py", "tests/test_[p-r][u-z]*.py", "tests/test_[s-z]*.py", "skills/synthesis-[a-l]*", "skills/synthesis-[m-o]*", "skills/synthesis-[p-z]*"]
         exclude:
           # Apple's own /usr/bin/python3 (3.9). Until 2026-11-11 a Linux job on setup-python's 3.9 stood in for it. That day
           # apt on the two images that still have a 3.9 build (ubuntu-22.04 and ubuntu-24.04) could resolve no mirror, so

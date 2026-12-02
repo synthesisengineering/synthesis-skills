@@ -350,12 +350,13 @@ def unrun_skill_tests(root: Path, parts: list) -> list:
 
 
 def test_ci_runs_the_local_command_in_jobs_that_together_run_each_test_once():
-    """The suite is run in six jobs for each system and Python: the core's tests in four parts by file name, and the
-    skills' in two by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner and one job was
-    cancelled at the ten-minute limit with no test failing; run as two jobs, the core's tests took 6 minutes on one
+    """The suite is run in nine jobs for each system and Python: the core's tests in six parts by file name, and the
+    skills' in three by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner and one job
+    was cancelled at the ten-minute limit with no test failing; run as two jobs, the core's tests took 6 minutes on one
     macOS runner and over 10 on a slower one beside it. On 2026-11-17 the second of two halves of 5.24.0's core tests
-    was cancelled at the limit on every macOS runner, and the skills' job once. Together the jobs run what
-    `python3 -m pytest -q tests/ skills/` runs, each test file once."""
+    was cancelled at the limit on every macOS runner, and the skills' job once; on 2026-12-02 one of four parts was,
+    on Apple's Python on GitHub's runner. Together the jobs run what `python3 -m pytest -q tests/ skills/` runs, each
+    test file once."""
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     parts = re.findall(r'"([^"]+)"', re.search(r"^\s+part: \[(.+)\]$", workflow, re.M).group(1))
     core, skills = [p for p in parts if p.startswith("tests/")], [p for p in parts if p.startswith("skills/")]
