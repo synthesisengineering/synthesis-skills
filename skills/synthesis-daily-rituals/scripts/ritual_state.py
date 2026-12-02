@@ -32,8 +32,8 @@ ritual is not recorded (the invitation to that evening had been put as a bare ac
 A workspace that turns the conflict check on (`"conflict_check": {"store": "<its readiness folder>"}`) has every
 ritual but the weekly review read the calendar conflicts the Chief of Staff's `conflicts.py` keeps: none is recorded
 while the last scan predates the inventory's latest read, or an unsettled conflict is missing from the day's plan,
-lacks its recommended disposition, is past its start with its day read only before it, or was missed with a side left
-without its disposition (A62, 2026-12-02: an overlap a Monday plan named in prose was missed on Wednesday).
+lacks its recommended disposition or is past its start with its day read only before it, and none clean while one was
+missed with a side left without its disposition (A62, 2026-12-02: a Monday plan's overlap was missed on Wednesday).
 For a workspace that turns prompt reconciliation on (`"prompt_reconcile": {"records": ["<folder>"]}`,
 with `"from": "YYYY-MM-DD"` for the first day it applies) a day-end record runs
 `synthesis sessions prompts` itself over that day and those folders: a clean outcome is refused while
@@ -539,11 +539,11 @@ def choices(workspace: str, day: str, direction: str = "day-start", pointer: str
 def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=None) -> str:
     """The line `record` prints about calendar conflicts, or a refusal, for a workspace that turns the check on
     (`"conflict_check": {"store": "<its readiness folder>"}`): the ledger's last scan covers the inventory's latest read,
-    made on the record's day; each unsettled conflict is named in the day's plan, has a recommended disposition, is read
-    again once its start has passed, and, missed, has each side's disposition under way; a clean outcome is refused past a
-    decision deadline nobody met, or over a calendar not read (A62, 2026-12-02: an overlap a Monday plan named in prose
-    was missed on Wednesday, and that day's brief showed nothing open). Only a missing key or `false` turns it off, and a
-    weekly review, which writes no day's plan, is not held to it."""
+    made on the record's day; each unsettled conflict is named in the day's plan, has a recommended disposition and is read
+    again once its start has passed; a clean outcome is refused past a decision deadline nobody met, while a side of a
+    missed overlap waits on its disposition, or over a calendar not read (A62, 2026-12-02: a Monday plan's overlap was
+    missed on Wednesday, its brief showing nothing open). Only a missing key or `false` turns it off; a weekly review,
+    which writes no day's plan, is not held to it."""
     wanted = rituals.settings(rituals.config(), workspace).get("conflict_check", False)
     if wanted is False or direction == "weekly-review":
         return ""
@@ -574,20 +574,21 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
         lacks += [f"  {c['id']}: no recommended disposition; conflicts.py propose"] if c["state"] == "open" and not c["proposal"] else []
         lacks += [f"  {c['id']}: past its start, its day read only before it; read {c['overlap']['start'][:10]} again, reconcile it and "
                   f"run {again}"] if c["stale"] else []
-        lacks += [f"  {c['id']}: missed, and {s['title']} has no disposition; propose its replacement (conflicts.py propose), or record "
-                  "it attended or let go in the principal's words (conflicts.py step)" for s in c["sides"]
-                  if c["state"] == "missed" and s["disposition"]["state"] == "owed"]
     if lacks:
         refuse(f"{len(unsettled)} unsettled conflict(s), and what carries them is not whole, so this ritual is not recorded:\n"
                + "\n".join(lacks) + "\nA conflict stays in each brief until it is settled: on the calendar, read back, with the consent "
                "of each person a move asks, or in the principal's own words (synthesis-chief-of-staff, references/forward-inventory.md)")
     late = [c for c in unsettled if c["late"]]
-    if (late or found["gaps"]) and outcome in CLEAN:
+    owed = [(c, s) for c in unsettled if c["state"] == "missed" for s in c["sides"] if s["disposition"]["state"] == "owed"]
+    if (late or owed or found["gaps"]) and outcome in CLEAN:  # what only the principal can settle holds back a clean record alone
         refuse(f"outcome {outcome!r} would claim the conflicts are all in hand:\n" + "\n".join(
             [f"  {c['id']}: past its decision deadline, {c['deadline'][:16]}, with no decision from the principal" for c in late]
+            + [f"  {c['id']}: missed, and {s['title']} has no disposition; propose its replacement (conflicts.py propose), or record it "
+               "attended or let go in the principal's words (conflicts.py step)" for c, s in owed]
             + [f"  {g}" for g in found["gaps"]]) + "\nAsk the principal now, and record --outcome partial, which names them")
     return (f"\nconflicts: {len(unsettled)} unsettled, each carried in today's plan" if unsettled else "\nconflicts: none unsettled") + (
-        f"; {len(late)} past its decision deadline with no decision from the principal" if late else "")
+        f"; {len(late)} past its decision deadline with no decision from the principal" if late else "") + (
+        f"; owed a disposition: {', '.join(s['title'] for _, s in owed)}" if owed else "")
 
 
 def commitments(workspace: str, day: str, outcome: str, sweep=None) -> str:
