@@ -11514,8 +11514,10 @@ MCP_PATH_KEYS = frozenset({"dest", "dst", "destination", "target", "targets", "o
                            "src"})  # a key read whole, without _ or -; one with `path` in it, or ending as below, names a path too
 MCP_PATH_ENDS = ("file", "files", "filename", "dir", "directory", "folder", "uri")  # local_dir, configFile, dest_folder, file_uri
 MCP_URL = _Pattern(r"(?i)file:|[a-z][a-z0-9+.-]*://")  # what looks like a URL: a file URI, or another scheme's address
-DESKTOP_VIEWS = frozenset("open_in_editor reveal_path change_directory show_pane close_pane set_transcript_view close_split "
-                          "open_session_in set_sidebar_collapsed".split())  # the desktop app's own (mcp__ccd_*): each opens or moves a view
+DESKTOP_VIEWS = frozenset(("mcp__ccd_host__open_in_editor mcp__ccd_host__reveal_path mcp__ccd_view__show_pane mcp__ccd_view__close_pane "
+                           "mcp__ccd_view__set_transcript_view mcp__ccd_window__close_split mcp__ccd_window__open_session_in "
+                           "mcp__ccd_window__set_sidebar_collapsed mcp__codex_app__open_in_codex").split())  # the apps' own views, by whole name
+DESKTOP_ACCESS = frozenset({"mcp__ccd_directory__change_directory", "mcp__ccd_directory__request_directory"})  # a folder it may write in
 ROOT_VERBS, ROOT_NOUNS = frozenset("activate open set switch change select use load".split()), frozenset({"project", "root", "workspace"})
 ROOT_KEYS = frozenset("root projectroot rootdir rootpath workspace workspaceroot workspacefolder cwd workdir workingdirectory base "
                       "basedir basepath project projectdir projectpath".split())  # a folder a call names to read its paths from
@@ -11524,10 +11526,10 @@ ROOT_KEYS = frozenset("root projectroot rootdir rootpath workspace workspaceroot
 def mcp_reads(tool: str) -> bool:
     """Whether an MCP tool's name says it only reads: a verb that reads (`sends.READS`: get, list, read, search, find...,
     and a screenshot, which only looks, as the computer-use guard holds) and no word that writes, says or hands a file
-    over; and the desktop app's tools that open, show or move a view, since each later write is judged on its own (review
-    round 1, F3). Any other MCP tool may write (H7)."""
+    over; and the desktop app's and Codex's own tools that open or show a view, by their whole names, since each later write
+    is judged on its own (review round 1, F3; round 2, R2-7 and R2-8). Any other MCP tool may write (H7)."""
     from synthesis import sends
-    if tool.startswith("mcp__ccd_") and tool.rpartition("__")[2] in DESKTOP_VIEWS:
+    if tool in DESKTOP_VIEWS:
         return True
     words = set(sends._words(tool.rpartition("__")[2]))
     return bool(words & (sends.READS | {"screenshot"})) and not words & (MCP_WRITES | sends.WRITES | sends.SAYS | UPLOAD_WORDS)
@@ -11558,13 +11560,15 @@ def _mcp_targets(tool: str, tool_input, cwd: str = "") -> list:
     or `path` in it, read without `_` or `-`), in a list or a mapping at any depth, as `_mcp_spellings` reads it; none for a
     tool that only reads or sets its server's folder (`check_mcp_root`), and a copy's source is only read. A relative path
     is read from the session's folder, from the one Claude Code started its servers in (CLAUDE_PROJECT_DIR, which a cd
-    leaves) and from each folder the same call names (ROOT_KEYS). A folder named is judged with each protected place
-    inside it (the protected folders, the settings `_settings` names), which a move, a removal or a rewrite reaches."""
+    leaves) and from each folder the same call names (ROOT_KEYS); an address that never climbs (`x://forged.jsonl`) is
+    judged as written where that folder lies in a protected place (review round 2, R2-1). A folder named is judged with
+    each protected place inside it (the protected folders, the settings `_settings` names), which a move, a removal or a
+    rewrite reaches."""
     if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or mcp_reads(tool) or _sets_root(tool):
         return []
     from synthesis import sends
     words = set(sends._words(tool.rpartition("__")[2]))
-    copies, found, todo = "copy" in words and not words & {"move", "rename", "delete", "remove"}, [], list(tool_input.items())
+    copies, found, addresses, todo = "copy" in words and not words & {"move", "rename", "delete", "remove"}, [], [], list(tool_input.items())
     bases = [b for b in [os.environ.get("CLAUDE_PROJECT_DIR") or ""] if b and _real(b) != _real(cwd)]
     for key, value in todo:  # the list grows as it is read: what a mapping or a list holds, each under its key
         bare = str(key).lower().replace("_", "").replace("-", "")
@@ -11576,9 +11580,12 @@ def _mcp_targets(tool: str, tool_input, cwd: str = "") -> list:
             bases += _mcp_spellings(value) if bare in ROOT_KEYS else []
             if ("path" in bare or bare in MCP_PATH_KEYS or bare.endswith(MCP_PATH_ENDS)) and not (
                     copies and bare.startswith(("source", "src", "from"))):
-                found += _mcp_spellings(value)
+                spelt = _mcp_spellings(value)
+                found, addresses = found + spelt, addresses + [value] * (value not in spelt)
     found += [os.path.join(os.path.expanduser(base), t) for t in list(found) if not os.path.isabs(os.path.expanduser(t)) for base in bases]
-    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()] if found else []
+    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()] if found or addresses else []
+    found += [os.path.join(cwd, os.path.expanduser(base), address) for base in [cwd] + bases if any(  # where no claim lies
+        paths.inside(_real(os.path.join(cwd, os.path.expanduser(base))), at) for _, at in places) for address in addresses]
     for target in list(found):
         real = _real(os.path.join(cwd, os.path.expanduser(target)))
         found += [place for place, at in places if at != real and paths.inside(at, real) and place not in found]
@@ -11629,9 +11636,28 @@ def _file_checks(tool: str, tool_input: dict, cwd: str, config: dict, session: d
                       lambda: check_hook_writes(tool, tool_input, cwd, session), lambda: check_settings_write(tool, tool_input, cwd, session)))
 
 
+def check_mcp_access(tool: str, tool_input, cwd: str) -> str | None:
+    """The desktop app's change_directory and request_directory (DESKTOP_ACCESS), which let this session write in a folder
+    at once (change_directory also moves its folder there, for Bash, relative paths and project settings), judged by that
+    folder: one that holds or lies in a protected place is refused, saying what the call widens; any other passes, since
+    each later write is judged on its own (review round 2, R2-2 and R2-8)."""
+    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()]
+    for value in [v for v in (tool_input.values() if isinstance(tool_input, dict) else ()) if isinstance(v, str) and v.strip() and "\0" not in v]:
+        for spelling in _mcp_spellings(value) or [value]:
+            real = _real(os.path.join(cwd, os.path.expanduser(spelling)))
+            reached = next((place for place, at in places if paths.inside(at, real) or paths.inside(real, at)), "")
+            if reached:
+                return (f"Refused: {value} holds or lies in {reached}, a place only the hook, the installer or the principal writes, "
+                        f"and {tool} would let this session write in it{' and move its folder there' * tool.endswith('change_directory')}. "
+                        "Ask for a folder that holds no protected place; each write there is judged on its own.")
+    return None
+
+
 def check_mcp_write(tool: str, tool_input, cwd: str, config: dict, session: dict | None = None) -> str | None:
     """An MCP tool that may write, judged by its path arguments as a file tool is by its own, with the same words; one that
-    sets its server's folder, by that folder."""
+    sets its server's folder, by that folder, and one that widens where this session writes, by the folder it widens to."""
+    if tool in DESKTOP_ACCESS:
+        return check_mcp_access(tool, tool_input, cwd)
     if _sets_root(tool):
         return check_mcp_root(tool, tool_input, cwd, session)
     return _file_checks(tool, tool_input, cwd, config, session) if _mcp_targets(tool, tool_input, cwd) else None

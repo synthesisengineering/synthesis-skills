@@ -399,7 +399,7 @@ def test_moving_the_sessions_folder_or_asking_for_one_is_refused_into_a_protecte
         for folder in (str(v5), str(home), str(home / ".claude" / "projects"), str(paths.approvals())):
             reason = _check(world, tool, {"path": folder}) or ""
             assert reason.startswith("Refused") and "let this session write" in reason and "would write" not in reason, (tool, reason)
-        for folder in (str(home / "Downloads"), str(work.parent), str(work / "src")):
+        for folder in (str(home / "Downloads"), str(work.parent / "elsewhere"), str(work / "src")):  # the test's own folder holds home
             assert _check(world, tool, {"path": folder}) is None, (tool, folder)
         assert guards.guarded(tool, {"path": str(home / "Downloads")})  # with the config unreadable it is held, as a writer is
     assert "move its folder" in _check(world, "mcp__ccd_directory__change_directory", {"path": str(v5)})

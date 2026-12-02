@@ -206,22 +206,27 @@ when granted, and never granted under a code the hook filed), the close mark of
   a shell's startup file waits for the principal's code of that call, and one into another
   session's claimed file is refused. Any MCP tool but one whose name says it only reads (a verb
   that reads, or a screenshot, and no word that writes, says or uploads) is taken to write; the
-  desktop app's tools that only open, show or move a view (`open_in_editor`, `reveal_path`,
-  `change_directory`, a pane's) read, since each later write is judged on its own. Its paths are
+  desktop app's and Codex's own tools that open or show a view (`open_in_editor`, `reveal_path`,
+  a pane's, Codex's `open_in_codex`), known by their whole names, read, since each later write is
+  judged on its own. The desktop app's `change_directory` and `request_directory` let the session
+  write in a folder at once, and the first moves its folder there: each is refused for a folder
+  that holds or lies in a protected place, saying so, and passes for any other. Its paths are
   the strings under a key that names one (`path`, `relative_path`, `file`, `source`,
   `destination`, `uri` and the like), in a list or a mapping at any depth. Each is read as a
   server that takes a path reads it, joined to its folder (so `x://../..` and `file:../..` climb
-  as written; an address of another scheme whose path never climbs names no file), and a file
-  URI as its decoded path too; a copy's source is only read. A relative path is read from the
+  as written; an address of another scheme whose path never climbs names no file, unless the
+  folder it joins lies in a protected place), and a file URI as its decoded path too; a copy's
+  source is only read. A relative path is read from the
   session's folder, from the folder Claude Code started its servers in (`CLAUDE_PROJECT_DIR`,
   which a `cd` leaves) and from each folder the same call names (`root`, `workspace`, `cwd`,
   `project` and the like). A folder it names is judged with each protected place inside it,
   since moving the synthesis home away and back, or removing `~/.claude`, reaches every sealed
   folder there. A call that sets the folder its server reads relative paths from (Serena's
-  `activate_project`; a project, root or workspace opened, set, switched, selected or loaded)
-  is judged by that folder: the session's own changes nothing, one that holds or lies in a
-  protected place is refused, and any other, or a registered project's name that only the
-  server can place, waits for the principal's code of that call.
+  `activate_project`; a project, root or workspace activated, opened, set, switched, changed,
+  selected, used or loaded) is judged by that folder: the session's own, or the one Claude Code
+  started its servers in, changes nothing, one that holds or lies in a protected place is
+  refused, and any other, or a registered project's name that only the server can place, waits
+  for the principal's code of that call.
 - **The installer** refuses, naming the folder, where it cannot write the sealed runtime,
   rather than install half of it.
 - **A Muse session gets no approval** until Muse's sandbox is shown to seal the folders:
