@@ -11452,8 +11452,9 @@ def _config_apply(command: str, cwd: str, session: dict | None) -> bool:
 MCP_WRITES = frozenset("write create edit replace insert delete remove move rename save append update put patch copy mkdir touch "
                        "download export extract unzip overwrite rewrite modify apply prepend truncate unlink rmdir trash purge "
                        "restore chmod symlink".split())
-MCP_PATH_KEYS = frozenset({"file", "filename", "files", "dest", "dst", "destination", "target", "targets", "output", "out", "outfile",
-                           "outputfile", "saveto", "saveas", "directory", "dir", "folder", "source", "sources", "src", "uri"})  # no _ or -
+MCP_PATH_KEYS = frozenset({"dest", "dst", "destination", "target", "targets", "output", "out", "saveto", "saveas", "source", "sources",
+                           "src"})  # a key read whole, without _ or -; one with `path` in it, or ending as below, names a path too
+MCP_PATH_ENDS = ("file", "files", "filename", "dir", "directory", "folder", "uri")  # local_dir, configFile, dest_folder, file_uri
 MCP_URL = _Pattern(r"(?i)file:|[a-z][a-z0-9+.-]*://")  # a file URI, read as its path; a URL of any other scheme names no file here
 
 
@@ -11467,8 +11468,8 @@ def mcp_reads(tool: str) -> bool:
 
 
 def _mcp_targets(tool: str, tool_input, cwd: str = "") -> list:
-    """The paths an MCP tool's call may write: each string under a key that names a path (MCP_PATH_KEYS, or one with
-    `path` in it, read without `_` or `-`), in a list or a mapping at any depth, a file URI as its path; none for a tool
+    """The paths an MCP tool's call may write: each string under a key that names a path (MCP_PATH_KEYS, MCP_PATH_ENDS,
+    or `path` in it, read without `_` or `-`), in a list or a mapping at any depth, a file URI as its path; none for a tool
     that only reads, and a copy's source is only read. A folder named is judged with each protected place inside it (the
     protected folders, the settings `_settings` names), which a move, a removal or a rewrite of the folder reaches."""
     if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or mcp_reads(tool):
@@ -11483,7 +11484,8 @@ def _mcp_targets(tool: str, tool_input, cwd: str = "") -> list:
             todo += value.items()
         elif isinstance(value, list):
             todo += [(key, item) for item in value]
-        elif (isinstance(value, str) and value.strip() and "\0" not in value and ("path" in bare or bare in MCP_PATH_KEYS)
+        elif (isinstance(value, str) and value.strip() and "\0" not in value and ("path" in bare or bare in MCP_PATH_KEYS
+                                                                                  or bare.endswith(MCP_PATH_ENDS))
               and not (copies and bare.startswith(("source", "src", "from")))):
             try:
                 url = urlsplit(value) if MCP_URL.match(value) else None
