@@ -1282,7 +1282,7 @@ def _zapier_calendar(tool: str, tool_input) -> str:
         return ""
     named = [str(tool_input.get(key) or "") for key in ("selected_api", "action", "tool_name")]
     words = [w for name in named for w in sends._words(name)]
-    return " ".join(filter(None, named[:2])) if any(w.startswith("calend") or w in CALENDAR_WORDS for w in words) else ""
+    return (" ".join(filter(None, named[:2])) or named[2]) if any(w.startswith("calend") or w in CALENDAR_WORDS for w in words) else ""
 
 
 def _removes(tool: str, tool_input) -> str | None:
@@ -12120,11 +12120,13 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
     found = _acts_in_line(command, cwd, written, "\n".join(f for f in feeds if f.strip()), (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
     posts += [(a[0], a[2], where) for _, where, a in found]
+    values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)
     for words, where in commands:
         _CALL.setdefault("senders", []).extend(_sender_runs(words, where))  # check() files a ticket for each
         if any(words == w and where == h for w, h, _ in found):
             continue
-        chan = sends.command_send(words, where, config)
+        read = [w + (_curl_config(w, where) if os.path.basename(w[0]) == "curl" else []) for w in (_filled(words, values) if values else [words])]
+        chan, words = max(((sends.command_send(w, where, config), w) for w in read), key=lambda c: (c[0] == "calendar", bool(c[0])))
         if chan == "calendar":  # a calendar's web API, or a Calendar app script read here (A61): said as what it does
             acts.append(WEB_CALENDAR if os.path.basename(words[0]) in sends.WEB else OSA_CALENDAR_SAYS["writes"])
         if chan:
@@ -12152,10 +12154,13 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if timed is not None and approvals.consume("send-time", subject, session):
             _void("send", subject)
             [_logged(c, "shell", summary, "approval", session) for c in chans]
+            if "calendar" in chans:  # its calendar write, let through on the same code, recorded (review round 1, S2)
+                _after(lambda: _note_guests([{}]))
             return None
         if timed:
             code = approvals.request("send-time", subject, f"a time in its words and no calendar read: {summary[:120]}")
-            return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code))
+            return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code)) + (
+                f" This command also {'; '.join(dict.fromkeys(acts))}." if "calendar" in chans else "")
         if "calendar" not in chans and all(sends.covered(c, [text], _project(session), config) for c in chans):
             marks = [sends.log(c, "shell", summary, "window", session) for c in chans]  # counted at once, under the lock
             _after(lambda: [sends.settle(m) for m in marks], lambda: [sends.undo(m) for m in marks])

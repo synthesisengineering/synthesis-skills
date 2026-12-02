@@ -53,7 +53,7 @@ COMMANDS = [
     ("jira", r"(?:jira|acli)\b.*\b(?:comment|create|edit)\b"),
 ]  # an osascript send is read by the guard's reading of its script (`guards.osa_send`), across its lines
 API = {"gh": "github", "bkt": "bitbucket", "glab": "gitlab"}
-WEB = {"curl", "wget", "http", "https", "xh"}
+WEB = {"curl", "wget", "http", "https", "xh", "xhs"}
 LOCAL = re.compile(r"(?:localhost|127\.0\.0\.1|\[?::1\]?|[\w.-]+\.localhost|[\w.-]+\.test)\.?$", re.I)  # any case, a trailing dot
 
 
@@ -123,29 +123,78 @@ def _origin(cwd: str) -> str:
     return found.group(1) if found else ""
 
 
-def _web_write(words: list) -> bool:
-    """A curl, wget or HTTPie call that writes to a host other than this machine."""
-    hosts = [urllib.parse.urlsplit(w).hostname or "" for w in words if re.match(r"https?://", w)]
-    if not hosts or all(LOCAL.match(h) for h in hosts):
-        return False
-    rest = " " + " ".join(words[1:])
-    if os.path.basename(words[0]) in ("http", "https", "xh"):
-        return bool(re.search(r"\s(?:POST|PUT|PATCH|DELETE)\s|\s[\w.-]+:?=", rest))
-    return bool(re.search(r"\s(?:-X|--request|--method)[=\s]*(?:POST|PUT|PATCH|DELETE)\b|\s(?:-d|-F|-T|--data[\w-]*|--form"
-                          r"|--json|--upload-file|--post-data|--post-file|--body-data|--body-file)\b", rest))
-
-
 # A61 (2026-12-02): a write to a calendar's web API may take people off a meeting, delete one or put one on today, which
 # the principal's rulings of 2026-12-02 and the same-day rule keep for a code of its own; as the "web" channel a send
 # window covered it. A host or path that names a calendar or CalDAV, or a path step that names events, meetings,
 # bookings, appointments or attendees, as Google Calendar, Microsoft Graph, CalDAV and Calendly name theirs, is a calendar.
 CALENDAR_PATH = re.compile(r"calend|caldav|(?:^|/)(?:[\w.-]*_)?(?:events?|meetings?|bookings?|appointments?|attendees?)(?:/|$)", re.I)
+# A61's review round 1: curl's short options run together (`-sX DELETE`, `-sd '{…}'`) went unread, and so did a post to
+# an address the shell fills in, so either went with no code. Each client's options that take an argument are set aside
+# as it reads them: a short one ends its cluster, the rest of the cluster or the next word its argument.
+TAKES = {"curl": frozenset("AbcCdDeEFhHKmoPQrtTuUwxXyYz"), "wget": frozenset("OoaeitTwUPQlARDXIB"), "http": frozenset("aAopsP")}
+LONG_TAKES = {"curl": {"--url", "--config", "--oauth2-bearer", "--aws-sigv4", "--proxy", "--proxy-user", "--cert", "--key",
+                       "--pass", "--cacert", "--capath", "--connect-timeout", "--max-time", "--retry", "--retry-delay",
+                       "--limit-rate", "--resolve", "--connect-to", "--interface", "--unix-socket", "--variable"},
+              "wget": {"--method", "--post-data", "--post-file", "--body-data", "--body-file", "--header", "--user", "--password",
+                       "--output-document", "--output-file", "--user-agent", "--referer", "--input-file", "--directory-prefix"},
+              "http": {"--auth", "--auth-type", "--output", "--print", "--style", "--session", "--session-read-only", "--cert",
+                       "--cert-key", "--verify", "--proxy", "--timeout", "--max-redirects", "--pretty", "--format-options",
+                       "--history-print", "--default-scheme", "--boundary", "--ssl", "--ciphers", "--raw"}}
+HTTPIE = ("http", "https", "xh", "xhs")
 
 
-def _calendar_url(words: list) -> bool:
-    """Whether a web call names a calendar's web API, by any url it names."""
-    return any(re.search(r"calend|caldav", parts.hostname or "", re.I) or CALENDAR_PATH.search(parts.path)
-               for parts in (urllib.parse.urlsplit(w) for w in words if re.match(r"https?://", w)))
+def _web_parts(words: list) -> tuple:
+    """(method, whether it hands over a body, the addresses it names) of a curl, wget, HTTPie or xh call: a word with a
+    scheme, an HTTPie address on this machine (`:3000/x`), HTTPie's or xh's first word after its method, and any word the
+    shell fills in that is no option's argument and no field. curl's -G sends its data in the address, as a read."""
+    from synthesis import guards
+    head = os.path.basename(words[0])
+    kind = "http" if head in HTTPIE else head
+    long_takes = LONG_TAKES.get(kind, set()) | (guards.ADDRESSLESS if kind != "http" else set())
+    method, body, get, aims, i = "", False, False, [], 1
+    while i < len(words):
+        word, after = words[i], words[i + 1] if i + 1 < len(words) else ""
+        if re.match(r"-[^-]", word):
+            for j, letter in enumerate(word[1:], 2):
+                get = get or kind == "curl" and letter == "G"
+                if letter in TAKES.get(kind, ()):
+                    value, i = (word[j:], i) if word[j:] else (after, i + 1)
+                    method = value if kind == "curl" and letter == "X" else method
+                    body = body or kind == "curl" and letter in "dFT"
+                    break
+        elif word.startswith("--"):
+            name, eq, value = word.partition("=")
+            if name in long_takes and not eq:
+                value, i = after, i + 1
+            method = value if name in ("--request", "--method") else method
+            body = body or name in guards.BODIES - {"--json"} or name == "--json" and kind == "curl" or name == "--raw" and kind == "http"
+            get = get or name == "--get"
+            aims += [value] if name == "--url" else []
+        elif kind == "http" and not method and not aims and word.upper() in ("GET", "HEAD", "OPTIONS") + guards.WRITE_METHODS:
+            method = word
+        elif kind == "http" and aims and re.match(r"[\w.\[\]-]+(?::=|==|=|:|@)", word):  # a field, a header or a query
+            body = body or not re.match(r"[\w.\[\]-]+(?:==|:(?!=))", word)
+        elif re.match(r"(?i)[a-z][\w+.-]*://", word) or re.search(r"[$`]", word) or kind == "http" and not aims:
+            aims.append(word)
+        i += 1
+    return (method or ("GET" if get else "")), body and not (get and not method), aims
+
+
+def _web_call(words: list) -> str:
+    """'calendar', 'web' or '' for a curl, wget, HTTPie or xh call: '' when it writes nothing, or writes only to this
+    machine; 'calendar' when an address it writes to names a calendar's web API, or is one the guard cannot read (a
+    variable the line does not set, a config file it cannot read), which may be a calendar's (A61)."""
+    from synthesis import guards
+    method, body, aims = _web_parts(words)
+    if not (body or method.upper() in guards.WRITE_METHODS):
+        return ""
+    unread = [a for a in aims if re.search(r"[$`]", a)]
+    parts = [urllib.parse.urlsplit(a if re.match(r"(?i)[a-z][\w+.-]*://", a) else "http://" + ("localhost" if a[:1] == ":" else "") + a)
+             for a in aims if a not in unread]
+    if not unread and all(LOCAL.match(p.hostname or "") for p in parts):
+        return ""
+    return "calendar" if unread or any(re.search(r"calend|caldav", p.hostname or "", re.I) or CALENDAR_PATH.search(p.path)
+                                       for p in parts) else "web"
 
 
 def command_send(words: list, cwd: str, config: dict) -> str | None:
@@ -155,7 +204,7 @@ def command_send(words: list, cwd: str, config: dict) -> str | None:
     if {"-h", "--help"} & set(words[1:]):
         return None  # help prints and posts nothing (2026-10-13: `bkt pr edit --help` asked for a code)
     if head in WEB:
-        return ("calendar" if _calendar_url(words) else "web") if _web_write(words) else None
+        return _web_call(words) or None
     if head in ("osascript", "osacompile"):
         from synthesis import guards
         return guards.osa_send(words, cwd)
