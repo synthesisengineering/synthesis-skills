@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-onboarding"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.9.0"
+  version: "3.9.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -59,9 +59,10 @@ to its source, resolving drift by synthesis merge in source rather than by overw
 
    It prints a line per stage: preflight, the push read back from the remote (with the five
    collections, built from a fresh clone of GitHub's commit and checked, as the `collections`
-   branch), then per harness `verified, the installed files at <folder> equal vX.Y.Z` or
-   `NOT verified:` with each missing, differing or extra file, then `synthesis doctor`, and
-   finally `release complete: vX.Y.Z` (exit 0) or `release NOT complete` (exit 1).
+   branch), then per harness, and per other Claude folder the config names, `verified, the
+   installed files at <folder> equal vX.Y.Z` or `NOT verified:` with each missing, differing
+   or extra file, then `synthesis doctor`, and finally `release complete: vX.Y.Z` (exit 0)
+   or `release NOT complete` (exit 1).
 4. On `NOT verified`, fix the cause and run `--install-only --tag vX.Y.Z`, which installs
    and verifies that tag from a fresh clone without publishing again (also the new-Mac path).
 5. Relay doctor's hook-trust lines to the person if a hook definition changed, and tell

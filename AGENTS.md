@@ -143,11 +143,16 @@ can rewrite it. So, with any login that can act on this repository:
   with `git ls-remote`, creates the GitHub release for the tag (its CHANGELOG entry as the notes, read back as latest),
   opens the Homebrew tap's pull request that points the `synthesis` formula at the tag's archive (it merges itself
   when the tap's install tests pass), installs into Claude Code, Codex and Muse with each harness's own commands (Muse
-  from the clone), verifies each harness's installed files equal the clone's tag at the folder it reports loading,
-  installs the stable runtime from the clone (its staged copy must hold the tag's listing before `current` moves) and
-  runs `synthesis doctor`, then waits for the tap's pull request to merge and reads the formula back from the tap's
-  `main`. A GitHub server error runs its stage again, up to three times, since each stage reads what is already
-  published first, and a tap job GitHub never gave a runner is run again. A release is not complete until the script
+  from the clone), and into each other Claude folder the doctor checks (each the config names in `claude_homes` or as a
+  workspace's `claude_home`, and `~/.claude` from another account's seat) with Claude Code's own commands run with
+  `CLAUDE_CONFIG_DIR` naming it, verifies each harness's and each folder's installed files equal the clone's tag at the
+  folder it reports loading (a folder that is not there, not signed in or whose install fails is named, and the release
+  is not complete; from the release after the one that ships this, since a release runs the installed runtime's tool),
+  installs the stable runtime from the clone (its staged copy must hold the tag's listing before `current` moves; an
+  install that would change nothing asks nothing) and runs `synthesis doctor`, then waits for the tap's pull request to
+  merge and reads the formula back from the tap's `main`. A GitHub server error runs its stage again, up to three
+  times, since each stage reads what is already published first, and a tap job GitHub never gave a runner is run
+  again. A release is not complete until the script
   exits 0; a hook approval only the person can give in a harness (Codex asks again after every release) is named as
   waiting, not counted.
 - `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>` installs a released tag from a fresh clone of

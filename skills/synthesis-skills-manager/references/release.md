@@ -200,6 +200,27 @@ Installation calls onboarding's `scripts/setup.py`, so release and setup cannot 
   path must be absolute), then `muse plugins update synthesis-skills`. A first install
   uses `muse plugins install <bundle>`; Muse refuses a second install from another path.
 
+**Every Claude folder the doctor checks.** Another Claude account's seat runs Claude Code
+from a folder of its own (`CLAUDE_CONFIG_DIR`), listed in the config's `claude_homes` or
+bound by a `browser_routing` workspace's `claude_home` (the guardrails'
+references/config.md), and the doctor checks each such folder as it checks the default one
+(its `claude <folder> plugin`, `package` and `hooks` lines). So the release runs the same
+Claude Code commands for each folder the doctor checks beside its own process's, with
+`CLAUDE_CONFIG_DIR` naming the folder (unset for `~/.claude`, which a release run from
+another account's seat counts among them), and verifies the files there against the tag
+as it does the default folder's, each folder on a line of its own (`claude ~/.claude-team:
+verified, …`). It asks `claude auth status --json` there first. A folder that is not there
+(it is never made), whose Claude Code is not signed in or does not say, or whose install
+or verification fails is named with the step that finishes it, and the release is not
+complete; so is every such folder when Claude Code is not on the Mac, and a config whose
+Claude folders cannot be read. Before this (A49), the release installed only into the
+folder its own process names, each other folder fell a release behind, and the release
+stayed not complete until setup ran there by hand, `CLAUDE_CONFIG_DIR` naming it, on the
+principal's code. A release runs the installed runtime's release tool, so this takes
+effect from the release after the one that ships it: once that one has installed the new
+runtime, `--install-only --tag vX.Y.Z`, run then by the new tool, installs into the other
+folders.
+
 A harness that is not on the Mac is skipped, not failed. Codex hook trust and Muse hook
 approval stay the person's decisions: when a hook definition changed, doctor names
 what to approve in Codex's `/hooks` and with `muse plugins approve synthesis-skills`.
@@ -276,7 +297,10 @@ v5 has two stable paths, both outside the harnesses' caches:
   which the guard does not protect (the release launcher installs from a clone of GitHub it
   verified, on the grant the hook writes for its line; the CLI's `synthesis install
   <folder>`, in any spelling, waits for the principal's code wherever a runtime is
-  installed, and only a first install into a home no runtime has been in needs none): a
+  installed, and only a first install into a home no runtime has been in needs none;
+  an install that would change nothing, `current` already the release it takes, its
+  hash computed from the staged copy and every file, launcher and day-end copy as the
+  install writes them, says so and spends neither a code nor a grant, A48): a
   session start on a newer plugin says so once and names
   `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>`, and the
   doctor warns while the two differ. Nothing older than the running runtime installs, and
