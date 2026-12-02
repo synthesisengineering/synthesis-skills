@@ -1347,16 +1347,22 @@ def _last_selection(transcript: str, ident: str) -> tuple[str, bool] | None:
     """(device, succeeded) for the select_browser call `ident`, the latest selection the guard let through, in a Claude
     Code record's last 8 MB: that call's own result alone (review round 1 of A42: the newest call the record held was
     read, so an older success confirmed a newest call whose line was not yet written in full). A call with no result yet
-    has not succeeded. None when the record holds no such call, no id is given, or the file cannot be read. Read back from
-    the end, where the call just made lies: its result first, then the call."""
-    result = None
-    for line in reversed(_tail(transcript)) if ident else ():
-        for block in _blocks(line) if ident in line else ():
-            if block.get("type") == "tool_result" and block.get("tool_use_id") == ident:
-                result = block
-            elif block.get("type") == "tool_use" and block.get("id") == ident and block.get("name") == BROWSER + "select_browser":
-                return (str((block.get("input") or {}).get("deviceId") or ""),
-                        result is not None and not result.get("is_error") and _said(result).strip().startswith('Selected browser "'))
+    has not succeeded. None when the record holds no such call, no id is given, or the file cannot be read. Only lines that
+    name select_browser are searched for the id, from the end, so a record without the call costs what the newest-call
+    read did (a long id is slower to find in a line than that name)."""
+    lines = _tail(transcript) if ident else []
+    for i in range(len(lines) - 1, -1, -1):
+        if "select_browser" not in lines[i] or ident not in lines[i]:
+            continue
+        call = next((b for b in _blocks(lines[i]) if b.get("type") == "tool_use" and b.get("id") == ident), None)
+        if call is None or call.get("name") != BROWSER + "select_browser":
+            continue
+        device = str((call.get("input") or {}).get("deviceId") or "")
+        for later in lines[i + 1:]:
+            for result in (_blocks(later) if ident in later else []):
+                if result.get("type") == "tool_result" and result.get("tool_use_id") == ident:
+                    return device, not result.get("is_error") and _said(result).strip().startswith('Selected browser "')
+        return device, False
     return None
 
 

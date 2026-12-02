@@ -27,7 +27,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   an older success confirmed it. The selection now keeps its hook payload's `tool_use_id`, and only that call's own
   result, in the record of the agent that made it, confirms it, for every session's main thread as for a sub-agent; a
   selection judged with no call id never confirms. Agent guardrails 2.9.4 describes both and the README the sub-agent's
-  rule; the line budget rises by the measured 45, itemized.
+  rule; the line budget rises by the measured 51, itemized.
 
 ## [5.36.0] - 2026-12-01
 
