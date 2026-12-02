@@ -163,6 +163,19 @@ def test_a_time_that_is_the_meetings_start_is_never_its_arrival(tmp_path):
     assert code == 0 and found(report, REVIEW)["arrive"] == "08:45", report
 
 
+@pytest.mark.parametrize("start, arrival", [("18:10", "18:45"), ("18:20", "18:45")])
+def test_a_time_with_no_am_or_pm_is_the_hour_inside_its_block(tmp_path, start, arrival):
+    """Review round 2, item 2: "6:45" with no am or pm, in a block on the way to a 19:00 talk, was read as 06:45 and refused;
+    main passed it. The hour that falls inside the block is the one meant: here the block's own end (18:10 to 18:45), or
+    with its cushion the block's end (18:20 to 19:00)."""
+    talk = dict(REVIEW, start=at(DAY, "19:00"), end=at(DAY, "20:00"))
+    going = dict(arrive("Arrive: 6:45 at Bell House, 58 Orchard Rd; 15 minutes before the meeting"), start=at(DAY, start),
+                 end=at(DAY, "18:45" if start == "18:10" else "19:00"))
+    home = dict(WALK_BACK, start=at(DAY, "20:00"), end=at(DAY, "20:25"))
+    code, report = check(tmp_path, [going, talk, home])
+    assert code == 0 and found(report, talk)["arrive"] == arrival, report
+
+
 def test_a_cushion_with_no_time_leaves_the_blocks_end_as_its_arrival(tmp_path):
     vague = arrive("Arrive: at Bell House, 15 minutes before the meeting")
     code, report = check(tmp_path, [dict(vague, end=at(DAY, "08:45")), REVIEW, WALK_BACK])
