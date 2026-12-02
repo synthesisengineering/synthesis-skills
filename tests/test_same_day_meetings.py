@@ -537,3 +537,18 @@ def test_a_process_that_cannot_begin_the_record_shows_no_hold_has_no_guests(isol
     finally:
         sealed.chmod(0o755)
     assert not isolated_home.joinpath(*RECORD).exists()
+
+
+# --- review round 1 of A59 (2026-12-02) -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("field", [None, ""])
+def test_a_guest_field_that_holds_no_list_sets_no_guest_list(isolated_home, monkeypatch, field):
+    """Finding 1: a guest field that is null leaves the event's guests where they are (workspace-mcp's `attendees`
+    defaults to null, and an update leaves the guests in place when it is), so it is no guest list: a move to today still
+    waits for the same-day code, for a hold given guests and for any meeting."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    _given(MANAGE, {**INVITE, "event_id": "hold-1"})
+    for event_id in ("hold-1", "meeting-1"):
+        reason = guards.check(MANAGE, {**MOVE, "event_id": event_id, "attendees": field}, CONFIG, cwd="/tmp")
+        assert same_day(reason) and "moves" in reason, event_id
