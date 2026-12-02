@@ -260,7 +260,12 @@ class Records:
         for root in project.roots():
             if root.is_dir():
                 self.roots.setdefault(sessions.workspace_of(str(root)), []).append(root)
-        self.units = {root.name: root for found in self.roots.values() for root in found}
+        self.units = {}  # a unit is named by its root's folder: two roots of one name would be one unit
+        for root in (root for found in self.roots.values() for root in found):
+            if root.name in self.units and self.units[root.name].resolve() != root.resolve():
+                raise Refused(f"knowledge roots {self.units[root.name]} and {root} share the folder name {root.name}, which "
+                              "names a deletion unit, so a point of one could be written into the other")
+            self.units[root.name] = root
         if personal and len(self.roots.get(personal, [])) != 1:
             raise Refused(f"--personal names {personal}, which holds {len(self.roots.get(personal, []))} knowledge roots; "
                           "it must hold exactly one")
