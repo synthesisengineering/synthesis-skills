@@ -3838,7 +3838,7 @@ def _granting_text(script: str, head: str) -> str:
 HOOK_RUN = _Pattern(r"(?:^|/)(?:synthesis-hook|synthesis/hook\.py)$|^synthesis\.hook$")
 ASSIGNED = _Pattern(r"(?:^|(?<=[\s;&|({'\"]))([A-Za-z_]\w*)(\+?)=(\"[^\"\n]*\"|'[^'\n]*'|\$\([^()\n]*\)[^\s;&|()<>\"']*|[^\s;&|()<>\"']*)")
 LOOPED = _Pattern(r"\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)")
-USED = _Pattern(r"\$\{([A-Za-z_]\w*)(?:(%%?|##?|:?[-=?+])([^{}$`'\"]*))?\}|\$([A-Za-z_]\w*)")
+USED = _Pattern(r"\$\{[=~^]?([A-Za-z_]\w*)(?:(%%?|##?|:?[-=?+])([^{}$`'\"]*))?\}|\$([A-Za-z_]\w*)")  # zsh's ${=name} too (H14 R2-1)
 READINGS = 32  # past this many, a variable the command gives several values stays as written
 
 
@@ -3931,7 +3931,10 @@ def _resolved(text: str, whole: bool = True) -> list[str]:
         for before in (list(found.get(m[1], {})) or [os.environ.get(m[1], "")]) if m[2] else [""]:  # `D+=…` adds to each value D had
             found.setdefault(m[1], {})[before + m[3].strip("'\"")] = None
     for m in LOOPED.finditer(text):  # a list a command prints cannot be read: `$` stands for it
-        listed = ["$"] if re.search(r"\$\(|`", m[2]) else [word.strip("'\"") for word in m[2].split()]
+        try:  # each item as the shell splits the list, a quoted one whole (H14 R2-1: a JSON fixture with a space)
+            listed = ["$"] if re.search(r"\$\(|`", m[2]) else shlex.split(m[2])
+        except ValueError:
+            listed = [word.strip("'\"") for word in m[2].split()]
         found.setdefault(m[1], {}).update(dict.fromkeys(listed))
     used = {m[1] or m[4] for m in USED.finditer(text)}
     found = {name: list(values) for name, values in found.items() if name in used}
@@ -3942,13 +3945,15 @@ def _resolved(text: str, whole: bool = True) -> list[str]:
         name, [os.environ.get(name)])) or any(spaced(m[3]) for m in USED.finditer(text))) else set()  # its value or its default
     readings = {}
 
-    def kept(use, values: dict) -> str:  # zsh's reading of a use it keeps whole: the value built in full, each character escaped
-        value = _put(use, values)
-        for _ in range(3):  # a value built from another
+    def kept(use, values: dict) -> str:  # zsh's reading of a use it keeps whole, the value built in full, each character escaped,
+        value = _put(use, values)        # where that can change what a check sees: a value that is a path, as a program or a file
+        for _ in range(3):  # a value built from another; a line of words kept in one (`E="env -i HOME=…"`) adds none (H14 R2-3, R2-8)
             value, before = USED.sub(lambda inner: _put(inner, values), value), value
             if value == before:
                 break
-        return re.sub(r"([^\w./:@%+,=~-])", r"\\\1", value) if use.start() in bare and value != use[0] and spaced(value) else use[0]
+        whole = use.start() in bare and value != use[0] and spaced(value) and use[0][:3] != "${=" and value[:1] in "/~." and not re.search(
+            r"\s(?:-|[A-Za-z_]\w*=)", value)
+        return re.sub(r"([^\w./:@%+,=~-])", r"\\\1", value) if whole else use[0]
     for choice in itertools.product(*found.values()):
         values = dict(zip(found, choice))
         for put in (text, USED.sub(lambda use: kept(use, values), text)) if bare else (text,):  # as bash and sh split it, then as zsh keeps it
@@ -7425,8 +7430,10 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
     homeless = MOVES_HOME.search(command) and USES_HOME.search(command) and _moves_home(command)  # HOME given a value it does not read, then used
     if homeless:  # $HOME and ~ stay as written: what they lead to is not known (review round 2, R2-2)
         readings = [command]
-    elif re.search(r"(?:^|[\s;&|(])(?:export\s+)?HOME=", command):  # a command that gives HOME its own value: `~` is that value too
+    elif re.search(r"(?:^|[\s;&|(])(?:export\s+)?HOME=", command):  # a command that gives HOME its own value: `~` is that value too,
         readings = _resolved(re.sub(r"(?<![\w$~./-])~(?=/|\s|$)", "$HOME", command), hold or bool(_CALL.get("zsh")))
+        readings += [] if HOME_SET.search(command) else [r for r in _resolved(command.replace("${HOME}", home).replace("$HOME", home), hold or bool(
+            _CALL.get("zsh"))) if r not in readings]  # and where only a command is given it, `~` and $HOME stay the real home's (H14 R2-4)
     else:
         readings = _resolved(command.replace("${HOME}", home).replace("$HOME", home), hold or bool(_CALL.get("zsh")))  # zsh's reading too (H14 F4)
     if hold:  # a call of its own: its script texts, their marks and its proofs start over, under its own deadline
@@ -7652,10 +7659,15 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         said = [w for at, w in enumerate(words[1:], 1) if head not in PROMPTED and not MESSAGE.fullmatch(words[at - 1]) and not (
             w[:1] == "-" and MESSAGE.fullmatch(w.split("=", 1)[0])) and not any(f(_real(os.path.join(where, os.path.expanduser(w)))) for f in (_own, lambda x: _own(x, True), _material))]
         kept = [r for r in raw if _settings_map().get(r, ("",))[0] != "program"] if ran and "program" in _kinds_at(ran) else raw  # a launcher names where its program is (22.26)
-        named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
-            [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked)
-                 or (where if any(paths.inside(_real(where), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir())) else "")
-                 or ("the files xargs hands it" if HANDED in words and names else "")) if label else ""  # standing where no session works, or what xargs hands it
+        while True:  # a protected file a program's own Python text names only to read it is none it must be proven against (H14 R2-2)
+            named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
+                [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked)
+                     or (where if any(paths.inside(_real(where), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir())) else "")
+                     or ("the files xargs hands it" if HANDED in words and names else "")) if label else ""  # standing where no session works, or what xargs hands it
+            texts = [t for t in (fed, *([t for _, t in files] or [code])) if t] if python and program and os.path.isfile(named) else []
+            if not texts or any(os.path.basename(named) in w for w in words[1:]) or not _reads_only(texts, named):
+                break
+            kept = [r for r in kept if named not in (os.path.normpath(r), _real(r))]
         if SCRIPT.match(head) and re.search(r"\bsynthesis\b", script + code) and (SELF_GRANT_CALLS.search(_granting_text(script, head)) or (
                 RUNS_STRINGS.search(script) and WINDOW_CLI.search(script))):  # a program that starts `synthesis sends open`
             said = "runs synthesis's approval or send-window code, which only the guard and the principal's prompt use"
@@ -7749,8 +7761,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             waits = Unproven(f"runs {ran_as} which {shows}, and names {named}{then}" if shows else
                              f"runs `{label}`, which its reader proves only reads, but {bare}, or with -I, and it needs no code). It names "
                              f"{named}" if bare and hit is False and not alike else f"runs {ran_as} which this guard cannot prove only reads, and names {named}")
-        started = _shows(files, words, where, names, raw, env, config) if python and ran and not source and not shipped and not named and not waits and any(
-            HARNESS_NAMED.search(t) for _, t in files) else ""  # a file's own commands, read as `-c`'s are, when it names a harness (H14 F2)
+        started = _shows(files, words, where, names, raw, env, config) if python and ran and not source and not shipped and not named and not waits and (
+            _starts_harness([t for _, t in files])) else ""  # a file's own commands, read as `-c`'s are, when it starts a harness by name (H14 F2, R2-2)
         waits = waits or (Unproven(f"runs `{label}` on {ran}, which {started}") if started.startswith("starts a command") else None)
         waits = waits or (Unproven(f"runs `{head}`, which starts a command that {inner}") if inner else None)
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
@@ -10040,6 +10052,10 @@ CLAUDE_VARIABLES = {  # Claude Code 2.1.334's own variables that do what a held 
 GH_PROGRAMS = ("GH_BROWSER", "BROWSER", "GH_PAGER", "PAGER", "GH_EDITOR", "VISUAL", "EDITOR")  # what gh starts, by its environment
 HARNESS_NAMED = _Pattern(r"(?:[\"'/]|(?:&&|\|\||[;|])\s*)(?:claude|codex|muse|gh)(?=[\"'\s])")  # a Python file that starts one as a word
 # of a string, an argv or a shell line has the commands it starts read (F2): a name in its prose or comments is no command
+CALL_WORD = _Pattern(r"\$(?:[@*1-9]|\{[@*1-9]\})")  # a function's own words, which each call of it hands it (H14 R2-1)
+HOME_SET = _Pattern(r"(?:^|[;&|(\n])\s*(?:(?:export|readonly|declare|typeset|local)(?:\s+-\w+)*\s+)?(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s;&|()]*)\s+)*"
+                    r"HOME=(?:\"[^\"]*\"|'[^']*'|[^\s;&|()]*)(?:\s+\w+=(?:\"[^\"]*\"|'[^']*'|[^\s;&|()]*))*\s*(?:$|[;&|)\n])")  # HOME set for the
+# shell itself, by an assignment that stands as its own command: `~` is that value after it; given to one command, it is not (R2-4)
 PLAIN_PROGRAMS = frozenset(("", "cat", "less", "more", "most", "head", "true", ":"))
 
 
@@ -10179,11 +10195,12 @@ def _moved_home(home: tuple, words, where: str, line: str) -> tuple:
 
 def _real_homes(home: tuple) -> set:
     """The folders a harness's sessions of the principal's take one kind of their settings from: each Claude home the guard
-    keeps, the Codex home, Muse's settings and data folders, as this guard's own environment names them."""
+    keeps, the Codex home, Muse's settings and data folders, as this guard's own environment names them, each as the file
+    system compares it, so the home spelled in capitals is the home (H14 R2-5)."""
     var, tail, below = home
     if var == "CLAUDE_CONFIG_DIR":
-        return {_real(h) for h in _homes()}
-    return {_real(os.path.join(os.environ[var], tail) if os.environ.get(var) else os.path.join(os.path.expanduser("~"), below))}
+        return {paths.spelled(_real(h)) for h in _homes()}
+    return {paths.spelled(_real(os.path.join(os.environ[var], tail) if os.environ.get(var) else os.path.join(os.path.expanduser("~"), below)))}
 
 
 def _settings_elsewhere(name: str, place: str, words, where: str, line: str) -> bool:
@@ -10192,7 +10209,7 @@ def _settings_elsewhere(name: str, place: str, words, where: str, line: str) -> 
     its data folder beside its settings; a change to a workspace's own files lands there."""
     homes = () if place == "workspace" else HARNESS_HOMES[name][:1] if place in ("settings", "auth") else HARNESS_HOMES[name]
     found = [(home, _moved_home(home, words, where, line)) for home in homes]
-    return bool(found) and all(moved and folder is not None and _real(folder) not in _real_homes(home) for home, (moved, folder) in found)
+    return bool(found) and all(moved and folder is not None and paths.spelled(_real(folder)) not in _real_homes(home) for home, (moved, folder) in found)
 
 
 def _toml_scalar(text: str) -> str:
@@ -10201,6 +10218,86 @@ def _toml_scalar(text: str) -> str:
     text = text.strip()
     end = text.find(text[:1], 1) if text[:1] in ("'", '"') else -1
     return (text[1:end] if end > 0 else text.split("#", 1)[0]).strip().lower()
+
+
+def _function_calls(words, line: str) -> list:
+    """A command as each call of a function the line defines runs it: its "$@", "$*" and $1 to $9 put as that call's words
+    (H14 R2-1: `c() { HOME=<test home> claude "$@"; }; c plugin list`). None where the line defines no function, calls one
+    only with its own function's words, or cannot be read."""
+    try:
+        items = [(i[0], i[6]) for i in _simple(_lex(line)) if not isinstance(i, str) and i[0]]
+    except (Unreadable, StopIteration, IndexError, RecursionError):
+        return []
+    defined = {m[1] or m[2] for m in re.finditer(r"(?:^|[\s;&|(])(?:function\s+([\w.:-]+)|([\w.:-]+)\s*\(\s*\))", line)}
+    calls = [w[1:] for w, after in items if w[0] in defined and after != "(" and not any(CALL_WORD.fullmatch(x) for x in w[1:])]
+    put = [[x for w in words for x in ((c if w.strip("${}\"") in "@*" else c[int(w.strip("${}\"")) - 1:][:1]) if CALL_WORD.fullmatch(w) else [w])]
+           for c in calls]
+    return [Run(p, getattr(words, "wrapped", False), getattr(words, "clean", False), getattr(words, "given", None)) for p in put]
+
+
+def _reads_only(texts: list, root: str) -> bool:
+    """Whether a protected file is named in a Python program's own texts only to be read: each string that holds its name
+    builds a path that is read where it stands (`read_text`, `open` to read, `exists`, `stat` and their like), or that is
+    given to a name used only so; a docstring says nothing. Any other use, a text that is not Python, or a folder leaves
+    it named, for the program to be proven only to read (H14 R2-2: the eval tool's skill_usage reads ~/.claude.json)."""
+    import ast
+    base, reads = os.path.basename(root.rstrip(os.sep)), {"read_text", "read_bytes", "exists", "is_file", "is_dir", "stat", "lstat",
+                                                          "isfile", "isdir", "getsize", "getmtime", "open"}
+
+    def reading(node, up: dict) -> bool:  # a path read where it stands: called to read, or handed to what only reads
+        call, name = up.get(id(node)), ""
+        if isinstance(call, ast.Attribute) and call.value is node:
+            call, name = up.get(id(call)), call.attr
+        elif isinstance(call, ast.Call) and call.args[:1] == [node]:
+            name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+        modes = (call.args[1:2] if call.args[:1] == [node] else call.args[:1]) + [k.value for k in call.keywords if k.arg == "mode"] if isinstance(call, ast.Call) else []
+        return isinstance(call, ast.Call) and name in reads and (name != "open" or all(isinstance(m, ast.Constant) and isinstance(
+            m.value, str) and not set(m.value) & set("wax+") for m in modes))
+    for text in (t for t in texts if base and base in t):
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError):
+            return False
+        up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+        for node in (n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and base in n.value):
+            while isinstance(up.get(id(node)), (ast.BinOp, ast.JoinedStr, ast.FormattedValue)) or (isinstance(up.get(id(node)), ast.Call) and getattr(
+                    up[id(node)].func, "attr", getattr(up[id(node)].func, "id", "")) in ("Path", "PurePath", "join", "expanduser")):
+                node = up[id(node)]  # the path the string builds
+            holder = up.get(id(node))
+            holder = up.get(id(holder)) if isinstance(holder, (ast.BoolOp, ast.IfExp)) else holder  # `path or <the file>`
+            name = holder.targets[0].id if isinstance(holder, ast.Assign) and len(holder.targets) == 1 and isinstance(holder.targets[0], ast.Name) else ""
+            scope = holder
+            while scope is not None and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+                scope = up.get(id(scope))
+            mine = {id(n) for n in ast.walk(holder)} if name else set()
+            if not (isinstance(holder, ast.Expr) or reading(node, up) or (name and scope is not None and all(reading(n, up) for n in ast.walk(scope) if (
+                    isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load) and id(n) not in mine)))):
+                return False
+    return True
+
+
+def _starts_harness(texts: list) -> bool:
+    """Whether a Python program's own text starts a harness by its name, so that the commands it starts are read (H14 F2): a
+    list, a tuple or a call whose first item is `claude`, `codex`, `muse` or `gh`, a string that starts with one and a space
+    (but a keyword's value or a docstring), or a name given one. A parameter's default is not (R2-2: the eval tool's
+    `claude="claude"`, whose command is built where the reader cannot spell it); a text that is not Python is read."""
+    import ast
+    for text in (t for t in texts if t and HARNESS_NAMED.search(t)):
+        if re.search(r"[\[(]\s*[\"'](?:claude|codex|muse|gh)[\"'\s]", text):  # a list, a tuple or a call that starts with one: read at once
+            return True
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError):
+            return True
+        up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+        for n in ast.walk(tree):
+            first = n.elts[:1] if isinstance(n, (ast.List, ast.Tuple)) else n.args[:1] if isinstance(n, ast.Call) else [n.value] if isinstance(
+                n, (ast.Assign, ast.AnnAssign)) else []
+            if any(isinstance(f, ast.Constant) and isinstance(f.value, str) and re.fullmatch(r"(?:claude|codex|muse|gh)(?:\s[\s\S]*)?", f.value)
+                   for f in first) or (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.match(r"(?:claude|codex|muse|gh)\s", n.value)
+                                       and not isinstance(up.get(id(n)), (ast.keyword, ast.Expr))):
+                return True
+    return False
 
 
 def _settings_given(value: str, where: str, written: set):
@@ -10223,7 +10320,7 @@ def _harness_session(name: str, rest: list, words, where: str, line: str, writte
     a harness command starts runs without the guard or with code no guard reads (H14)."""
     found, label = [], {"claude": "Claude Code", "codex": "Codex", "muse": "Muse"}[name]
     moves = [(moved, folder, home) for home in HARNESS_HOMES[name] for moved, folder in [_moved_home(home, words, where, line)]]
-    moved = next((m for m, folder, home in moves if m and (folder is None or _real(folder) not in _real_homes(home))), "")
+    moved = next((m for m, folder, home in moves if m and (folder is None or paths.spelled(_real(folder)) not in _real_homes(home))), "")
     if moved:
         found.append((f"starts a {label} session that takes its settings from elsewhere (`{moved}`), where synthesis's guard is not set up", UNGUARDED, True))
     tools, strict, read_only, own_config = None, False, False, True
@@ -10329,6 +10426,9 @@ def _harness_change(words: list, where: str, line: str, written: set) -> tuple:
     name, rest = _harness(words, where) if words else ("", [])
     if name in ("", "say"):
         return "", "", False
+    handed = _function_calls(words, line) if any(CALL_WORD.fullmatch(w) for w in words) else []  # a function's own words (H14 R2-1)
+    if handed:
+        return next((said for said in (_harness_change(w, where, line, written) for w in handed) if said[0]), ("", "", False))
     if name == "gh":
         said = _gh_change(rest, words, line)
         return (said, "a program set so runs where no guard reads it", False) if said else ("", "", False)
