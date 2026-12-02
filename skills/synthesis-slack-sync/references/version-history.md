@@ -1,13 +1,43 @@
 # Slack sync — version history and rationale
 
 Contents:
-- Releases, newest first: v4.0.0, v3.14.0, v3.13.0, v3.11.0, v3.10.0, v3.9.0, v3.8.0, v3.7.0, v3.6.0, v3.5.0, v3.4.0, v3.3.1, v3.3.0, v3.2.0, v3.1.0, v3.0.0
+- Releases, newest first: v4.2.0, v4.1.0, v4.0.0, v3.14.0, v3.13.0, v3.11.0, v3.10.0, v3.9.0, v3.8.0, v3.7.0, v3.6.0, v3.5.0, v3.4.0, v3.3.1, v3.3.0, v3.2.0, v3.1.0, v3.0.0
 - Why Each Step Matters
 
 The sync protocol lives in [SKILL.md](../SKILL.md). This file keeps the
 release-by-release record of why each rule exists — the incidents and the
 design choices — so the main document stays within the repository's
 500-line budget without losing the reasoning. Newest first.
+
+## v4.2.0 — Rewritten to the skill-writing standard
+
+v4.2.0 (2026-12-01): SKILL.md is rewritten to the repository's rewrite standard,
+`docs/skill-writing.md`. Every binding rule keeps its number and meaning and now
+says when it applies and why; rule 15 states the member-id rule of v4.1.0, which
+lived in the step outline. The step outline, the search-API section and the
+provenance summary leave SKILL.md: sync-protocol.md, lookups-and-absence.md and
+provenance-and-errors.md hold each in full, and two facts only the outline gave
+(preflight's exit 1 without `principal_user_id`, and the workspace map's command
+before any sync) move into sync-protocol.md word for word. The 4.1.0 SKILL.md is
+word for word in `preserved.md`, and `coverage-map.md` places every rule.
+
+Two findings of the B1 evaluation (2026-11-18) are fixed. Given a full direct read
+of a thread that the user reported with its bounds, answers on both models still
+asked for more searching or a re-run of the watermark gate before recording the
+absence; rules 2 and 7 now say that such a read settles absence within its bounds.
+And the two templates showed the message body's fence as spaced backticks inside a
+three-backtick block, which answers copied into drafts, leaving the body unfenced;
+each schema now sits in a four-backtick block, with the body's fence as written.
+
+Its first gate kept 4.1.0: rule 13 fell on both models (12 of 12 to 11 on Opus, to 10 on
+Sonnet), each a coverage line that counted against the resolved targets or named the unread
+ones only below the line. The one revision the gate allows: the coverage line counts against
+every declared target and names each target not read, incomplete or unknown in that line.
+Re-gated at six repetitions against the pinned earlier text, nothing weaker and something
+better on both models: Opus 94% (135 of 144) against 90% (130 of 144), the blind comparison
+won 47 to 23 with 14 ties; Sonnet 90% (130 of 144) against 86% (124 of 144), won 31 to 20 with
+33 ties; rule 13 at 12 of 12 on both. Two falls stayed inside the noise, each on one model
+only: Opus's rule 9, 4 of 6 against 6, and Sonnet's rule 1, 8 of 12 against 10.
 
 ## v4.1.0 — The principal's own messages are searched by member id
 

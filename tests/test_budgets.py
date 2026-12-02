@@ -3470,8 +3470,35 @@ ROOT = Path(__file__).resolve().parents[1]
 # (three options, and the call on two lines). synthesis-daily-rituals' meeting_briefs.py 39: the docstring 5 (--store);
 # subprocess 1; packs_of 2 (a room's pack passed over); evidence 25 with its 2 blank lines (brief.py status: a changed
 # brief refreshed, an early one named, a meeting moved to another day matched by its id); judge 2; report 3; main 1.
-CORE_BUDGET = 28249
-PLUGIN_BUDGET = 60756
+# BACKLOG A42 (2026-11-19: a sub-agent's select_browser succeeded and the guard refused its next browser call three
+# times, reading its session's transcript), each 32 more, all in guards.py. _own_record 24 with its 2 blank lines: its
+# docstring 7; the session's main thread as before 3; the session's transcript past links 1; Claude Code's folder of
+# records, the Claude home `_seat` found or the environment's, 1; the sub-agent's record by `_record`, past links, for an
+# id that names one file 1; its folder and whether the transcript lies in Claude Code's 1; the record kept 2; the hold
+# 5. check_browser 7: its docstring 1; the record of the agent making the call and its hold 3; the selection's record
+# names the sub-agent, over 2 lines 1; the record is the calling agent's, and whose it names in the refusal 2; the
+# confirmation reads that record in its line. The section's comment 1 (the agent making the call, the incident).
+# A42's review round 1, each 19 more, all in guards.py. _agent_file 15, new, with its 2 blank lines (its line and
+# docstring 5; the record in one folder, past links, 3; the direct record, then each run folder of workflows/ by one
+# listing, 3; a folder that cannot be listed 2), which _own_record asks in place of `_record`, in as many lines.
+# _last_selection 4: its docstring 4 more (that call's own result alone; only lines that name select_browser searched
+# for its id, so a record without the call costs what the newest-call read did); its body 14 as before, the call matched
+# by the id the selection kept. check_browser keeps the payload's tool_use_id with the selection and asks for that call,
+# each in its line.
+# Guard hardening H6 (P1 of C2's second review, 2026-11-20, and F1 and F2 of H6's own first review: a file tool's write or
+# a shell redirect to /System/Volumes/Data, /.nofollow or /.resolve/<flags> followed by a protected path, or through
+# /.vol by inode, passed every protection, and a link made on the line to / let a redirect through), each 37 more.
+# synthesis/paths.py 30: spelled 1 (its docstring; it compares what firmlinked names, in its line); firmlinked 23 with its
+# 2 blank lines (its docstring 7, its body 13: every second spelling the kernel resolves taken off the front, as many as
+# lead); real 5 with its 2 blank lines; _named_homes' docstring 1 (each value as its firmlink names it, in its line).
+# synthesis/guards.py 7: BY_INODE 3 with its 2 blank lines; _cli_owned 3 (its docstring 1, the refusal of a path by inode
+# 2); _real's docstring 1; _protected_roots names BY_INODE in its lines; _real, _checkout, check_deploy, check_pr_gate,
+# _unread, _spells, _osa_source, _acts_outside, _http_body, _mcp_calls, _posted_bodies, check_outgoing and _hook_folder
+# take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
+# target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
+# and identity take paths.real, in their lines.
+CORE_BUDGET = 28337
+PLUGIN_BUDGET = 60844
 
 
 def _lines(files):

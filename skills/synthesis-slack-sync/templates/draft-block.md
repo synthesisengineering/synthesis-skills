@@ -11,16 +11,16 @@ summary every glance, the detail only when verifying before sending.
 
 ## Schema
 
-```markdown
+````markdown
 ### Draft N: <action> <recipient/topic>
 
 **Send to:** #channel · <thread or new>
 
 [Optional one-line context paragraph if helpful framing.]
 
-` ` `
+```
 [Message text — ready to copy and paste exactly as-is]
-` ` `
+```
 
 <details><summary>Grounding (N facts verified)</summary>
 
@@ -29,7 +29,7 @@ summary every glance, the detail only when verifying before sending.
 - [Any staleness risk — e.g., "No new replies in thread since 11:23 AM"]
 
 </details>
-```
+````
 
 After sending (per `templates/sent-marker.md`), append a `**Sent:**`
 paragraph between the body and the `<details>` block, and wrap the H3 title

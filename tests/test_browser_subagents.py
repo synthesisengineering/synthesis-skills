@@ -1,0 +1,368 @@
+"""A42: a sub-agent's browser call is judged by its own selection, in its own record.
+
+Claude Code hands a sub-agent's hook its session's id and its session's transcript, with the sub-agent's id beside
+them as `agent_id` (`agent_type` names its kind; the main thread of an `--agent` session has a type and no id). It
+keeps the sub-agent's calls in a record of its own, below the session's: <session>/subagents/agent-<id>.jsonl, a
+workflow's agents a folder deeper (subagents/workflows/<run>/). On 2026-11-19 at 20:37 a sub-agent selected its
+workspace's browser, was told 'Selected browser', and the guard refused its next browser call three times: it read the
+session's record, where that selection is not. Read so, a sub-agent that never selected could also pass on its
+session's selection. Every record here is a made-up file in a temporary Claude home: no browser, login or secret."""
+
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from synthesis import board, guards, paths
+
+PERSONAL, TEAM = "DEV-PERSONAL-0001", "DEV-TEAM-0002"
+PAGE = {"url": "https://example.com/next"}
+OK = 'Selected browser "Browser 1".'
+HANDED_BACK = "hand the browser step back to the session that started it"
+
+
+def _write(record: Path, *calls, agent: str = "") -> Path:
+    """A Claude Code record with select_browser calls: (id, device, the result's text or None). A sub-agent's lines carry
+    its id and its session's, marked as a side chain, as Claude Code writes them."""
+    marks = {"isSidechain": True, "agentId": agent, "sessionId": "S1"} if agent else {"isSidechain": False, "sessionId": "S1"}
+    lines = []
+    for ident, device, text in calls:
+        lines.append({**marks, "type": "assistant", "message": {"content": [{"type": "tool_use", "id": ident,
+                      "name": guards.BROWSER + "select_browser", "input": {"deviceId": device}}]}})
+        if text is not None:
+            lines.append({**marks, "type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": ident,
+                          "content": [{"type": "text", "text": text}]}]}})
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return record
+
+
+def _main(folder: Path, started: Path, sid: str) -> Path:
+    """Where Claude Code keeps a session's record in a configuration folder: projects/<its start folder>/<id>.jsonl."""
+    return folder / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(started)) / f"{sid}.jsonl"
+
+
+def _own(main: Path, agent: str, *below: str) -> Path:
+    """Where Claude Code keeps a sub-agent's record: beside its session's, in <session>/subagents/, `below` for a
+    workflow's agents."""
+    return main.with_suffix("").joinpath("subagents", *below, f"agent-{agent}.jsonl")
+
+
+def _sub(main: Path, agent: str, sid: str = "S1", call: str = "") -> dict:
+    """The hook payload of a sub-agent's call: its session's id and record, its own id and kind, and the call's id."""
+    return {"session_id": sid, "transcript_path": str(main), "agent_id": agent, "agent_type": "general-purpose",
+            **({"tool_use_id": call} if call else {})}
+
+
+def _call(tool: str, given: dict, config: dict, cwd: Path, session: dict):
+    return guards.check(guards.BROWSER + tool, given, config, cwd=str(cwd), session=session)
+
+
+@pytest.fixture
+def space(tmp_path):
+    """A workspace mapped to its browser, session S1 started there, and S1's record where Claude Code keeps it, in the
+    Claude home the conftest names."""
+    personal = tmp_path / "personal"
+    personal.mkdir()
+    config = {"browser_routing": {"workspaces": {str(personal): {"device": PERSONAL, "label": "personal"}}}}
+    board.touch("S1", cwd=str(personal))
+    return personal, config, _write(_main(Path(os.environ["CLAUDE_CONFIG_DIR"]), personal, "S1"))
+
+
+@pytest.mark.parametrize("below", [(), ("workflows", "wf_1")], ids=["sub-agent", "workflow-agent"])
+def test_a_subagent_that_selects_its_device_then_calls_the_browser_is_let_through(space, below):
+    """The incident: the sub-agent's own record shows its selection succeeded, so its next call passes; until it shows
+    the result, the call waits, as the session's own does."""
+    personal, config, main = space
+    mine = _sub(main, "a1")
+    _write(_own(main, "a1", *below), ("toolu_9", PERSONAL, None), agent="a1")  # its select_browser, no result yet
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**mine, "tool_use_id": "toolu_9"}) is None
+    waits = _call("navigate", PAGE, config, personal, mine) or ""
+    assert "has not reported success" in waits, waits
+    _write(_own(main, "a1", *below), ("toolu_9", PERSONAL, OK), agent="a1")
+    assert _call("navigate", PAGE, config, personal, mine) is None  # refused here on 2026-11-19
+    assert _call("computer", {"action": "screenshot"}, config, personal, mine) is None
+    kept = paths.read_json(paths.approvals() / "browser.json")
+    assert (kept["session"], kept["agent"], kept["device"], kept["call"], kept["confirmed"]) == ("S1", "a1", PERSONAL, "toolu_9", True)
+    assert waits.startswith("This sub-agent's last select_browser"), waits
+
+
+def test_a_subagent_that_never_selected_is_held_even_when_its_parent_selected(space):
+    """The other way round: the session's own selection, or another sub-agent's, never lets a sub-agent through. A
+    selection in the sub-agent's record from before the latest one counts for nothing."""
+    personal, config, main = space
+    parent = {"session_id": "S1", "transcript_path": str(main)}
+    _write(main, ("toolu_1", PERSONAL, OK))
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**parent, "tool_use_id": "toolu_1"}) is None
+    assert _call("navigate", PAGE, config, personal, parent) is None
+    _write(_own(main, "a1"), agent="a1")  # a sub-agent that never selected
+    said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
+    assert "made by session S1, at" in said and "not by this sub-agent" in said and f"deviceId {PERSONAL}" in said, said
+    _write(_own(main, "a2"), ("toolu_5", PERSONAL, OK), agent="a2")  # its selection, made before its session's
+    assert "made by session S1, at" in (_call("navigate", PAGE, config, personal, _sub(main, "a2")) or "")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a2", call="toolu_5")) is None
+    assert _call("navigate", PAGE, config, personal, _sub(main, "a2")) is None
+    said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
+    assert "made by sub-agent a2 of session S1, at" in said and "not by this sub-agent" in said, said
+
+
+def test_a_parents_own_selection_still_works_as_before(space):
+    """The session's main thread keeps today's rule in today's words, and its record keeps today's keys; the main thread
+    of an `--agent` session, which names its type and no id, is the session. A sub-agent's selection moves the shared
+    extension, so it re-arms the session, as another session's does."""
+    personal, config, main = space
+    parent = {"session_id": "S1", "transcript_path": str(main)}
+    _write(main, ("toolu_1", PERSONAL, None))
+    assert _call("navigate", PAGE, config, personal, parent) == (
+        "No browser is selected for this session; the extension is shared, so its browser or tab group may have changed. Call "
+        f"list_connected_browsers, then select_browser with deviceId {PERSONAL} (personal), before any other browser call.")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**parent, "tool_use_id": "toolu_1"}) is None
+    assert "This session's last select_browser" in (_call("navigate", PAGE, config, personal, parent) or "")
+    _write(main, ("toolu_1", PERSONAL, OK))
+    assert _call("navigate", PAGE, config, personal, parent) is None
+    assert _call("navigate", PAGE, config, personal, {**parent, "agent_type": "reviewer"}) is None
+    assert set(paths.read_json(paths.approvals() / "browser.json")) == {"device", "session", "call", "at", "confirmed"}
+    _write(_own(main, "a1"), ("toolu_7", PERSONAL, OK), agent="a1")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a1", call="toolu_7")) is None
+    assert _call("navigate", PAGE, config, personal, _sub(main, "a1")) is None
+    said = _call("navigate", PAGE, config, personal, parent) or ""
+    assert "made by sub-agent a1 of session S1, at" in said and "not by this one" in said, said
+    _write(main, ("toolu_1", PERSONAL, OK), ("toolu_2", PERSONAL, OK))
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**parent, "tool_use_id": "toolu_2"}) is None
+    assert _call("navigate", PAGE, config, personal, parent) is None
+    paths.write_json(paths.approvals() / "browser.json", {"device": PERSONAL, "at": 0, "confirmed": True})  # names no one
+    assert "No browser is selected for this session" in (_call("navigate", PAGE, config, personal, parent) or "")
+    assert "No browser is selected for this sub-agent" in (_call("navigate", PAGE, config, personal, _sub(main, "a1")) or "")
+
+
+@pytest.mark.parametrize("agent", ["", "a1"], ids=["session", "sub-agent"])
+def test_a_selection_is_confirmed_by_its_own_result_alone(space, agent):
+    """Review round 1 of A42: the newest select_browser the record held confirmed a selection, so while the newest call's
+    line was not yet written, or cut short, an older success confirmed it; Claude Code writes its records as it goes. The
+    selection keeps its hook payload's tool_use_id, and only that call's own result, in the record of the agent that made
+    it, confirms it: the session's main thread and a sub-agent alike."""
+    personal, config, main = space
+    record, payload = (_own(main, agent), _sub(main, agent)) if agent else (main, {"session_id": "S1", "transcript_path": str(main)})
+    older = ("toolu_1", PERSONAL, OK)
+    _write(record, older, agent=agent)
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**payload, "tool_use_id": "toolu_2"}) is None
+    assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or "")  # its line not yet written
+    with record.open("a", encoding="utf-8") as handle:  # its line cut short
+        handle.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_2",
+                     "name": guards.BROWSER + "select_browser", "input": {"deviceId": PERSONAL}}]}})[:-20])
+    assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or "")
+    for later in [("toolu_2", PERSONAL, None)], [("toolu_2", PERSONAL, "Browser not connected"), ("toolu_3", PERSONAL, OK)]:
+        _write(record, older, *later, agent=agent)  # its call with no result yet; its error, though another call succeeded
+        assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or ""), later
+    _write(record, older, ("toolu_2", PERSONAL, OK), agent=agent)
+    assert _call("navigate", PAGE, config, personal, payload) is None
+
+
+def _layout(case: str, main: Path, tmp_path: Path) -> dict:
+    """A sub-agent's payload whose record the guard must not take for its own; each one shows a selection that succeeded."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if case == "missing":  # no record of it at all
+        return _sub(main, "a1")
+    if case == "elsewhere":  # a session record outside Claude Code's folder, its sub-agent's beside it
+        elsewhere = _main(tmp_path / "copy-of-a-claude-home", tmp_path / "personal", "S1")
+        _write(_own(_write(elsewhere), "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
+        return _sub(elsewhere, "a1")
+    if case == "linked-folder":  # its session's subagents/ folder leads outside
+        _write(outside / "agent-a1.jsonl", ("toolu_9", PERSONAL, OK), agent="a1")
+        main.with_suffix("").mkdir(parents=True)
+        main.with_suffix("").joinpath("subagents").symlink_to(outside, target_is_directory=True)
+        return _sub(main, "a1")
+    if case == "linked-record":  # the record itself leads outside
+        _write(outside / "agent-a1.jsonl", ("toolu_9", PERSONAL, OK), agent="a1")
+        _own(main, "a1").parent.mkdir(parents=True)
+        _own(main, "a1").symlink_to(outside / "agent-a1.jsonl")
+        return _sub(main, "a1")
+    if case == "linked-session":  # the session's record leads outside, its sub-agent's beside where it leads
+        real = _write(outside / "S1.jsonl")
+        _write(_own(real, "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
+        main.unlink()
+        main.symlink_to(real)
+        return _sub(main, "a1")
+    if case == "no-transcript":  # the payload names no record of the session
+        return {"session_id": "S1", "agent_id": "a1", "agent_type": "general-purpose"}
+    _write(main.with_suffix("").joinpath("subagents", "agent-a1", "x.jsonl"), ("toolu_9", PERSONAL, OK), agent="a1")
+    return _sub(main, "a1/x")  # "id": an id no record is named by
+
+
+@pytest.mark.parametrize("case", ["missing", "elsewhere", "linked-folder", "linked-record", "linked-session", "no-transcript", "id"])
+def test_a_subagent_whose_record_is_not_found_in_claude_codes_own_folder_is_held(space, tmp_path, case):
+    """Fail closed: a sub-agent's record is read only where Claude Code keeps it, read past any link, as the session's
+    is. One that is not there, or a path that only looks like one, is held, saying why, before it selects and after;
+    listing still passes."""
+    personal, config, main = space
+    payload = _layout(case, main, tmp_path)
+    for tool, given in (("select_browser", {"deviceId": PERSONAL}), ("navigate", PAGE), ("computer", {"action": "screenshot"})):
+        said = _call(tool, given, config, personal, payload) or ""
+        assert "sub-agent a1" in said and HANDED_BACK in said, (case, tool, said)
+    assert _call("list_connected_browsers", {}, config, personal, payload) is None
+    assert not (paths.approvals() / "browser.json").exists()
+
+
+def test_a_sub_agents_record_is_found_with_one_listing_at_most(space, monkeypatch):
+    """Review round 1 of A42: the record was looked for by a walk of every folder below subagents/ that read the age of
+    every agent's record, 72 ms at 30,000 of them, past the hook's 50 ms. It is looked for at subagents/agent-<id>.jsonl,
+    then at agent-<id>.jsonl in each run folder of subagents/workflows/: no walk, no file's age, one listing of the runs
+    at most and none for a record directly in subagents/, however many other agents' records there are."""
+    personal, config, main = space
+    for run in range(3):
+        for n in range(300):
+            _write(_own(main, f"w{run}{n:03}", "workflows", f"wf_{run}"))
+    _write(_own(main, "a1", "workflows", "wf_2"), ("toolu_9", PERSONAL, OK), agent="a1")
+    _write(_own(main, "d1"), ("toolu_8", PERSONAL, OK), agent="d1")
+    listed, listing, scanning = [], os.listdir, os.scandir
+    monkeypatch.setattr(os, "listdir", lambda path=".": listed.append(path) or listing(path))
+    monkeypatch.setattr(os, "scandir", lambda path=".": listed.append(path) or scanning(path))
+    monkeypatch.setattr(os, "walk", lambda *args, **kwargs: pytest.fail("the lookup walked the folders below subagents/"))
+    monkeypatch.setattr(os.path, "getmtime", lambda *args: pytest.fail("the lookup read a record's age"))
+    own, held = guards._own_record(_sub(main, "d1"), "")
+    assert os.path.realpath(own) == os.path.realpath(_own(main, "d1")) and not held and listed == [], (own, held, listed)
+    own, held = guards._own_record(_sub(main, "a1"), "")
+    assert os.path.realpath(own) == os.path.realpath(_own(main, "a1", "workflows", "wf_2")) and not held, (own, held)
+    assert len(listed) == 1, listed
+
+
+@pytest.mark.parametrize("below", [("workflows", "wf_1", "deeper"), ("other",), ("workflows",)])
+def test_a_sub_agents_record_counts_only_where_claude_code_keeps_it(space, below):
+    """Nowhere deeper than a run folder of subagents/workflows/, and in no other folder below subagents/: a record that
+    shows a selection that succeeded anywhere else is held."""
+    personal, config, main = space
+    _write(_own(main, "a1", *below), ("toolu_9", PERSONAL, OK), agent="a1")
+    said = _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**_sub(main, "a1"), "tool_use_id": "toolu_9"}) or ""
+    assert "sub-agent a1" in said and HANDED_BACK in said, (below, said)
+
+
+def test_a_record_reached_through_a_link_to_claude_codes_own_folder_counts(space, tmp_path):
+    """Read past links both ways: the session's record named through a link to the Claude home is where it leads, so its
+    sub-agent's record there counts."""
+    personal, config, main = space
+    linked = tmp_path / "linked-claude-home"
+    linked.symlink_to(os.environ["CLAUDE_CONFIG_DIR"], target_is_directory=True)
+    named = _main(linked, personal, "S1")
+    _write(_own(main, "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(named, "a1", call="toolu_9")) is None
+    assert _call("navigate", PAGE, config, personal, _sub(named, "a1")) is None
+
+
+def test_a_seats_subagent_drives_its_seats_browser(tmp_path):
+    """A seat's sub-agent (C2: a Claude home of its own, bound to a workspace's browser) is read in that home's own
+    records, where the hook payload's record lies, whichever folder the environment names."""
+    team, home = tmp_path / "team", tmp_path / "claude-team"
+    team.mkdir()
+    config = {"browser_routing": {"workspaces": {str(team): {"device": TEAM, "label": "team", "claude_home": str(home)}}}}
+    board.touch("T1", cwd=str(team))
+    main = _write(_main(home, team, "T1"))
+    _write(_own(main, "a1"), ("toolu_1", TEAM, OK), agent="a1")
+    assert _call("select_browser", {"deviceId": TEAM}, config, team, _sub(main, "a1", "T1", "toolu_1")) is None
+    assert _call("navigate", PAGE, config, team, _sub(main, "a1", "T1")) is None
+    kept, = (paths.approvals() / "browser-homes").glob("*.json")
+    assert paths.read_json(kept)["agent"] == "a1"
+    assert "not by this one" in (_call("navigate", PAGE, config, team, {"session_id": "T1", "transcript_path": str(main)}) or "")
+
+
+@pytest.mark.parametrize("agent", ["", "a1"], ids=["session", "sub-agent"])
+def test_only_the_calling_agents_own_record_confirms_its_selection(space, agent):
+    """Neither record stands in for the other: a selection whose call shows its success only in another agent's record of
+    the same session (a sub-agent's in its session's, a session's in a sub-agent's) waits until its own record shows it."""
+    personal, config, main = space
+    mine, other = (_own(main, agent), main) if agent else (main, _own(main, "a1"))
+    payload = _sub(main, agent) if agent else {"session_id": "S1", "transcript_path": str(main)}
+    _write(mine, ("toolu_6", PERSONAL, None), agent=agent)  # its own record: the call, no result yet
+    _write(other, ("toolu_6", PERSONAL, OK), agent="" if agent else "a1")  # the other record: that call, succeeded
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**payload, "tool_use_id": "toolu_6"}) is None
+    assert "has not reported success" in (_call("navigate", PAGE, config, personal, payload) or "")
+    _write(mine, ("toolu_6", PERSONAL, OK), agent=agent)
+    assert _call("navigate", PAGE, config, personal, payload) is None
+
+
+def test_another_sessions_sub_agent_of_the_same_id_is_not_this_one(space):
+    """A sub-agent's id names it within its session alone: a selection another session's sub-agent of the same id made,
+    the same call id succeeding in this sub-agent's own record too, never lets this one through."""
+    personal, config, main = space
+    board.touch("S2", cwd=str(personal))
+    other = _write(_main(Path(os.environ["CLAUDE_CONFIG_DIR"]), personal, "S2"))
+    for record in (_own(other, "a1"), _own(main, "a1")):
+        _write(record, ("toolu_4", PERSONAL, OK), agent="a1")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(other, "a1", "S2", "toolu_4")) is None
+    assert _call("navigate", PAGE, config, personal, _sub(other, "a1", "S2")) is None
+    said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
+    assert "made by sub-agent a1 of session S2, at" in said and "not by this sub-agent" in said, said
+
+
+@pytest.mark.parametrize("damage", ["cut short", "no JSON", "unreadable"])
+def test_a_sub_agents_own_record_that_cannot_be_read_holds_it(space, damage):
+    """Fail closed: an own record whose lines do not read as JSON, or that cannot be opened, shows no result, so the
+    selection waits; it is never taken for a success."""
+    personal, config, main = space
+    own = _write(_own(main, "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
+    assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, _sub(main, "a1", call="toolu_9")) is None
+    if damage == "cut short":
+        own.write_text("".join(line[:-9] + "\n" for line in own.read_text(encoding="utf-8").splitlines()), encoding="utf-8")
+    elif damage == "no JSON":
+        own.write_text('toolu_9 select_browser Selected browser "Browser 1".\n', encoding="utf-8")
+    else:
+        own.chmod(0)
+        if os.access(own, os.R_OK):
+            pytest.skip("this user reads a file whatever its permissions")
+    said = _call("navigate", PAGE, config, personal, _sub(main, "a1")) or ""
+    assert said.startswith("This sub-agent's last select_browser") and "has not reported success" in said, said
+
+
+@pytest.mark.parametrize("harness", ["codex", "muse", "muse-record"])
+def test_a_codex_or_muse_payload_that_names_an_agent_is_held(space, harness, monkeypatch):
+    """Claude Code's sub-agent layout read only in Claude Code's own folder: a Codex payload naming an agent, with a
+    copy of that layout beside its rollout, and a Muse payload naming one, with no transcript (Muse hands its hooks none)
+    or one in Muse's folder, are held before they select and after."""
+    personal, config, main = space
+    roots = paths.transcript_roots()
+    if harness == "muse":
+        monkeypatch.setenv("MUSE_SESSION_ID", "S1")
+        payload = {"session_id": "S1", "agent_id": "a1", "agent_type": "worker", "tool_use_id": "toolu_9"}
+    else:
+        record = (roots["codex"] / "2026" / "12" / "01" / "rollout-2026-12-01T09-00-00-t1.jsonl" if harness == "codex"
+                  else roots["muse"] / "S1" / "S1.jsonl")
+        _write(_own(_write(record), "a1"), ("toolu_9", PERSONAL, OK), agent="a1")
+        payload = {"session_id": "S1", "transcript_path": str(record), "agent_id": "a1", "agent_type": "worker", "tool_use_id": "toolu_9"}
+    for tool, given in (("select_browser", {"deviceId": PERSONAL}), ("navigate", PAGE)):
+        said = _call(tool, given, config, personal, payload) or ""
+        assert "sub-agent a1" in said and HANDED_BACK in said, (harness, tool, said)
+
+
+def test_with_claude_homes_configured_the_seat_check_refuses_a_payload_naming_no_transcript_first(space, tmp_path):
+    """Where a Claude home is configured, the seat check needs the payload's transcript to tell which Claude account a call
+    runs from, so a sub-agent's payload that names none is refused there first, in the seat check's words, as any
+    session's is; with none configured, the sub-agent rule holds it and says to hand the step back."""
+    personal, config, main = space
+    bare = {"session_id": "S1", "agent_id": "a1", "agent_type": "general-purpose", "tool_use_id": "toolu_9"}
+    assert HANDED_BACK in (_call("select_browser", {"deviceId": PERSONAL}, config, personal, bare) or "")
+    seats = {**config, "claude_homes": [str(tmp_path / "claude-team")]}
+    said = _call("select_browser", {"deviceId": PERSONAL}, seats, personal, bare) or ""
+    assert "cannot tell which Claude home" in said and HANDED_BACK not in said, said
+
+
+def test_a_selection_whose_call_is_not_yet_in_the_record_is_searched_for_where_the_newest_call_read_looked(space, monkeypatch):
+    """A long call id is slower to find in a line than select_browser, the name the newest-call read looked for (a
+    30-character id took 19 ms over 4,000 lines of 2 KB where that name took 2), and a call made beside the next one is
+    not yet in the record when that one is judged. So the id is looked for only in lines that name select_browser."""
+    personal, config, main = space
+    _write(main, ("toolu_1", PERSONAL, OK))
+    with main.open("a", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": f"line {n}"}]}}) + "\n"
+                             for n in range(500)))
+    searched = []
+
+    class Line(str):
+        def __contains__(self, part):
+            searched.append(part)
+            return str.__contains__(self, part)
+    lines = [Line(line) for line in guards._tail(str(main))]
+    monkeypatch.setattr(guards, "_tail", lambda transcript: lines)
+    assert guards._last_selection(str(main), "toolu_2") is None  # its line not yet written
+    assert searched.count("toolu_2") <= 1, searched.count("toolu_2")

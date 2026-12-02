@@ -70,7 +70,7 @@ def _call(tool: str, given: dict, config: dict, cwd: Path, session: dict):
 
 def _drives(session: dict, device: str, config: dict, cwd: Path, ident: str = "toolu_1") -> None:
     """The session selects its device, its record shows that selection succeeded, and a page call passes."""
-    assert _call("select_browser", {"deviceId": device}, config, cwd, session) is None
+    assert _call("select_browser", {"deviceId": device}, config, cwd, {**session, "tool_use_id": ident}) is None
     _write(Path(session["transcript_path"]), [(ident, device, 'Selected browser "Browser 1".', False)])
     assert _call("navigate", PAGE, config, cwd, session) is None
 
@@ -98,7 +98,7 @@ def test_only_the_seats_sessions_drive_its_workspaces_browser_and_any_other_is_t
         assert _call("list_connected_browsers", {}, config, team, other) is None
     assert not (paths.approvals() / "browser.json").exists() and not _homes_records()  # refused before any selected
     mine = _session("SEAT", team, _in(homes["team"], team, "SEAT"), ("toolu_1", TEAM, None, False))
-    assert _call("select_browser", {"deviceId": TEAM}, config, team, mine) is None
+    assert _call("select_browser", {"deviceId": TEAM}, config, team, {**mine, "tool_use_id": "toolu_1"}) is None
     assert "has not reported success" in _call("navigate", PAGE, config, team, mine)  # today's rules hold for the seat
     _write(Path(mine["transcript_path"]), [("toolu_1", TEAM, 'Selected browser "Browser 2".', False)])
     assert _call("navigate", PAGE, config, team, mine) is None
@@ -186,12 +186,12 @@ def test_entries_without_the_key_keep_todays_rules(seat):
             f"This session's browser is the personal Chrome profile ({PERSONAL}), set for the workspace it started in; selecting "
             "DEV-ELSE-0003 would act as another profile. Select DEV-PERSONAL-0001 instead.")
         assert f"deviceId {PERSONAL}" in _call("switch_browser", {}, config, personal, me)
-        assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, me) is None
+        assert _call("select_browser", {"deviceId": PERSONAL}, config, personal, {**me, "tool_use_id": "toolu_1"}) is None
         assert "has not reported success" in _call("navigate", PAGE, config, personal, me)
         _write(Path(me["transcript_path"]), [("toolu_1", PERSONAL, 'Selected browser "Browser 1".', False)])
         assert _call("navigate", PAGE, config, personal, me) is None
     kept = paths.read_json(paths.approvals() / "browser.json")
-    assert set(kept) == {"device", "session", "at", "confirmed"} and kept["session"] == "PERS1"
+    assert set(kept) == {"device", "session", "call", "at", "confirmed"} and (kept["session"], kept["call"]) == ("PERS1", "toolu_1")
     held, = _homes_records()
     assert held["session"] == "SPARE1" and held["home"] == os.path.realpath(homes["spare"])
     plain = {"browser_routing": {"workspaces": {"~/workspaces/personal": {"device": PERSONAL, "label": "the personal Chrome profile"}}}}

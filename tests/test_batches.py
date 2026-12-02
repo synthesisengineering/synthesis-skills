@@ -12,6 +12,7 @@ back to the code per call.
 import copy
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1791,14 +1792,29 @@ def test_a_script_after_a_move_onto_or_on_a_messenger_page_is_given_that_pages_r
 
 
 # The process a sender's guard call runs in, as `ps` shows it (#4): the sender's direct run of TO_A unless a test says
-# otherwise; each test's own process is the harness's, as the hook's is.
+# otherwise; each test's own process is the harness's, as the hook's is. The process tree above each test stands in too
+# (A44): this run's parent a shell, under one harness process of the session's own. Read from the system, it was
+# whatever started the run, and a run started with `&` from a shell that then exited has no harness above it: seven
+# tests failed in such runs. A test of what a process reads of itself from the system asks for the system's own
+# (`system_processes`).
 PROCESS = {"line": ""}
+SHELL, HARNESS = 4300, 4200  # this run's parent and the harness above it; their rows as sends._table() reads `ps`:
+TREE = {SHELL: (HARNESS, "Tue Dec 1 09:00:01 2026", "zsh"), HARNESS: (1, "Tue Dec 1 09:00:00 2026", "claude")}
+
+
+@pytest.fixture
+def system_processes():
+    """The system's own process table and this run's own parent, for a test of what a process reads of itself: such a
+    test skips in a run with no harness process above it, as it says."""
 
 
 @pytest.fixture(autouse=True)
-def _sender_process(monkeypatch):
+def _sender_process(monkeypatch, request):
     PROCESS["line"] = f"/usr/bin/python3 -s {SENDER} {' '.join(TO_A)}"
     monkeypatch.setattr(sends, "_own_line", lambda: PROCESS["line"], raising=False)
+    if "system_processes" not in request.fixturenames:
+        monkeypatch.setattr(os, "getppid", lambda: SHELL)
+        monkeypatch.setattr(sends, "_table", lambda: dict(TREE))
 
 
 def test_a_ticket_is_taken_only_by_the_process_whose_command_filed_it():
@@ -1825,7 +1841,7 @@ def test_a_ticket_filed_under_another_harness_is_taken_by_no_process_of_this_one
     assert not today()
 
 
-def test_a_process_reads_its_own_command_line_and_its_harness_from_the_system():
+def test_a_process_reads_its_own_command_line_and_its_harness_from_the_system(system_processes):
     """What a sender's process reads of itself is the system's: its command line as `ps` shows it, and an ancestor its
     hook's harness is; a run that sets sys.argv changes neither."""
     if not sends._harness():  # a terminal's login above this run, or none: the binding files no ticket here
@@ -1901,7 +1917,7 @@ def test_open_a_move_the_page_script_reader_does_not_see(name):
     assert sent(_then_send(("javascript_tool", {"action": "javascript_exec", "text": CRAFTED_MOVERS[name]}))), name
 
 
-def test_a_real_process_of_the_command_takes_its_ticket_and_another_process_does_not():
+def test_a_real_process_of_the_command_takes_its_ticket_and_another_process_does_not(system_processes):
     """Round 5, #4, with nothing standing in for the system: the guard files the ticket here, and a process this test
     starts takes it only when its own command line, as the system shows it, is the run's, under this harness."""
     if not sends._harness():  # a terminal's login above this run, or none: the binding files no ticket here
@@ -2349,3 +2365,21 @@ def test_codexs_hook_spends_a_slack_entry_on_its_exact_recipient_and_arguments_a
     assert judged(SAID) == "" and "0 of 1 entries left" in left()
     assert today()[-1]["how"] == f"batch:{sends.batch_digest(batch)[:12]}:0" and today()[-1]["tool"] == WIRE
     assert held(json.loads(judged(SAID))["hookSpecificOutput"]["permissionDecisionReason"])  # once
+
+
+# --- A44 (2026-12-01): the process tree above a test ---------------------------------------------------------------
+
+
+def test_no_test_here_depends_on_how_its_run_was_started(tmp_path, request):
+    """A44: seven ticket tests failed in every run started with `&` from a shell that then exited (one of `tests/` on
+    2026-11-18 and two of the whole suite on 2026-11-19; the load beside them was not the cause). Such a run has the
+    system's first process above it and no harness: those tests read the system's own process table, so the guard filed
+    each ticket with no harness and every approved send waited. The file runs so here; only its tests of the system's
+    own reading skip, as they say."""
+    run = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", "--basetemp", str(tmp_path / "run"),
+           "--deselect", request.node.nodeid, "tests/test_batches.py"]  # every test of the file but this one
+    left = ["/bin/sh", "-c", '"$@" &', "sh", *run]  # the shell leaves it behind; the system's first process takes it in
+    done = subprocess.run(left, capture_output=True, text=True, cwd=ROOT, timeout=300, stdin=subprocess.DEVNULL)
+    summary = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-600:]
+    assert "no harness process of this run's own above it" in done.stdout, done.stdout[-1500:]  # it had none above it
+    assert " passed" in summary and not re.search(r"\b(failed|errors?)\b", summary), done.stdout[-3000:]

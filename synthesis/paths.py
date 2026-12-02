@@ -210,14 +210,43 @@ SPELLED: dict = {}  # each path as compared, kept: the guard compares the same f
 
 def spelled(path: str) -> str:
     """A path as a Mac's file system compares it: neither the case of a letter nor the form an accent is written in
-    makes it another file (2026-11-11: a protected file named in capitals was written)."""
+    makes it another file (2026-11-11: a protected file named in capitals was written), nor a second spelling the kernel
+    resolves to it (`firmlinked`)."""
     key = str(path)
     found = SPELLED.get(key)
     if found is None:
         if len(SPELLED) > 1 << 16:
             SPELLED.clear()
-        found = SPELLED[key] = unicodedata.normalize("NFD", key).casefold()
+        found = SPELLED[key] = unicodedata.normalize("NFD", firmlinked(key)).casefold()
     return found
+
+
+def firmlinked(path: str) -> str:
+    """A path as the kernel names it, the rest as written: each second spelling it resolves taken off the front, as many as
+    lead it (H6, 2026-12-01: a protected file written through one passed every protection). They are macOS's Data volume
+    (/System/Volumes/Data/Users is /Users through its firmlink, as is each folder a person can write in there), the kernel's
+    /.nofollow/<path> and /.resolve/<flags>/<path>, and a doubled slash. Their words decide, in any case and on any system,
+    never this Mac's /usr/share/firmlinks: nothing the guard protects lies on the system volume, so a path this names wrongly
+    is one only root can make or one the kernel refuses, held as the path it names. A path by inode (/.vol) names no path:
+    the guard holds every write through it (`guards.BY_INODE`)."""
+    fields = str(path).split(os.sep)
+    while len(fields) > 1 and not fields[0]:
+        lead = [unicodedata.normalize("NFD", field).casefold() for field in fields[1:4]]
+        if lead[0] == ".nofollow" or (lead[0] == "" and len(fields) > 2):
+            cut = 1
+        elif lead[0] == ".resolve" and len(fields) > 2:
+            cut = 2
+        elif lead == ["system", "volumes", "data"]:
+            cut = 3
+        else:
+            break
+        fields = [""] + fields[1 + cut:]
+    return os.sep.join(fields) or str(path)[:1]
+
+
+def real(path) -> str:
+    """Where a path really leads (os.path.realpath), `firmlinked`: the one spelling the guard keeps, compares and cuts."""
+    return firmlinked(os.path.realpath(path))
 
 
 def inside(path: str, root: str) -> bool:
@@ -315,7 +344,8 @@ def resolved(path) -> str:
 def _named_homes(config: dict, base: Path | None = None) -> tuple:
     """(the folders, why each other value names none, whether the config names any) of what the config gives as other
     Claude accounts' folders: each value of `claude_homes` and each `browser_routing` workspace's `claude_home`, each read
-    on its own, `~/` read as `base` (default: this home), once each as `resolved` compares them."""
+    on its own, `~/` read as `base` (default: this home) and a Data-volume spelling as its firmlink names it (H6), once
+    each as `resolved` compares them."""
     listed, routing = config.get("claude_homes", []), config.get("browser_routing")
     spaces = routing.get("workspaces") if isinstance(routing, dict) else None
     values = (listed if isinstance(listed, list) else [listed]) + [
@@ -323,7 +353,7 @@ def _named_homes(config: dict, base: Path | None = None) -> tuple:
     found, problems, home = {}, [] if isinstance(listed, list) else ["claude_homes must be a list of folders"], str(base or Path.home())
     for value in values:
         text = value.strip() if isinstance(value, str) else ""
-        folder = Path(os.path.normpath(home + text[1:] if text[:2] == "~/" else text)) if text.startswith(("/", "~/")) else None
+        folder = Path(firmlinked(os.path.normpath(home + text[1:] if text[:2] == "~/" else text))) if text.startswith(("/", "~/")) else None
         if folder is None:
             problems.append(f"it names {value!r}, which is no absolute or ~/ path")
         elif resolved(folder) == resolved(Path(home) / ".claude"):
