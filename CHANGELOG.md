@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.42.0] - 2026-12-02
 
 - **Upgrading: deleting a calendar event waits for the principal's code, notifications on or off, but for a hold the
   agent placed that the guard can show has no guests** (the principal's ruling of 2026-12-02: deleting a meeting that
