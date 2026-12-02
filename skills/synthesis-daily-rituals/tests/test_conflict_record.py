@@ -216,20 +216,30 @@ def test_a_conflict_past_its_start_whose_day_was_read_only_before_it_is_refused_
     assert code != 0 and cid in refusal and "read" in refusal and "again" in refusal
 
 
-def test_a_missed_overlap_is_recorded_only_once_each_side_has_its_disposition_under_way(seat):
+def test_a_missed_overlap_keeps_a_clean_record_waiting_on_each_sides_disposition_and_a_partial_one_names_them(seat, capsys):
+    """Review round 1, blocker 3 (probes B, B2): with the principal still in the workshop nothing true can be said of it
+    yet, and a partial mid-day sync or day-end was refused as well. A clean record waits for each side's disposition; a
+    partial one stands and names each side still owed."""
     cid = seat.monday()
     sweep = seat.reconcile(week(WED, THU), f"{WED}T11:05", trigger="sweep")
     assert seat.scan(f"{WED}T11:06", sweep)[0]["state"] == "missed"
     seat.plan(WED, cid)
     code, refusal = seat.record(WED, f"{WED}T11:10", direction="day-sweep")
     assert code != 0 and "Pat / Casey weekly" in refusal and "Pricing workshop" in refusal and "let go" in refusal
-    seat.conflicts("step", "--conflict", cid, "--step", "attended", "--side", WORKSHOP_KEY, "--now", f"{WED}T12:40",
-                   "--evidence", "Pat, Wed 12:40: 'I was in the workshop the whole time.'")
-    code, refusal = seat.record(WED, f"{WED}T12:41", direction="day-sweep")
-    assert code != 0 and "Pat / Casey weekly" in refusal and "Pricing workshop" not in refusal
+    assert "--outcome partial" in refusal
     seat.conflicts("propose", "--conflict", cid, "--side", WEEKLY_KEY, "--action", "move", "--start", f"{THU}T10:00",
-                   "--end", f"{THU}T10:30", "--read", sweep, "--why", "the replacement Pat promised Casey", "--now", f"{WED}T12:45")
-    code, refusal = seat.record(WED, f"{WED}T12:46", direction="day-sweep")
+                   "--end", f"{THU}T10:30", "--read", sweep, "--why", "the replacement Pat promised Casey", "--now", f"{WED}T11:20")
+    capsys.readouterr()
+    code, refusal = seat.record(WED, f"{WED}T15:00", "--outcome", "partial", direction="midday")  # the workshop's fate unknown
+    assert code == 0, refusal
+    assert "owed a disposition: Pricing workshop" in capsys.readouterr().out
+    code, refusal = seat.record(WED, f"{WED}T18:10", "--outcome", "partial", direction="day-end")
+    assert code == 0, refusal
+    code, refusal = seat.record(WED, f"{WED}T18:11", direction="day-end")
+    assert code != 0 and "Pricing workshop" in refusal and "Pat / Casey weekly" not in refusal  # only the side still owed
+    seat.conflicts("step", "--conflict", cid, "--step", "attended", "--side", WORKSHOP_KEY, "--now", f"{WED}T18:20",
+                   "--evidence", "Pat, Wed 18:20: 'I was in the workshop the whole time.'")
+    code, refusal = seat.record(WED, f"{WED}T18:21", direction="day-end")
     assert code == 0, refusal  # the replacement is under way and still carried: it is open until Casey confirms it
 
 
