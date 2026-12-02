@@ -506,15 +506,21 @@ def step(args) -> dict:
         stop(f"--step reads {args.step!r}: one of {', '.join(STEPS)}")
     with inv.held(ctx["store"], "conflicts") as append:
         ep, c = chosen(ctx, args.conflict)
-        proposal = ep["proposal"][-1] if ep["proposal"] else None
-        side = who = None
+        keys, who = ", ".join(s["key"] for s in c["sides"]), None
+        side = args.side and (next((s["work_key"] for s in c["sides"] if args.side in (s["work_key"], s["key"], *s["keys"])), None)
+                              or stop(f"--side names neither side of {args.conflict} ({keys})"))
         if args.step in ("attended", "let-go"):
             if c["state"] != "missed":
                 stop(f"{args.step} is said of a side of a missed overlap, and {args.conflict} is {c['state']}")
-            side = next((s["work_key"] for s in c["sides"] if args.side in (s["work_key"], s["key"], *s["keys"])), None) or stop(
-                f"--side names neither side of {args.conflict} ({', '.join(s['key'] for s in c['sides'])})")
+            side or stop(f"--side names the meeting {args.step} is said of ({keys})")
+        standing = {p["side"] for p in ep["proposal"] if c["missed"] and inv.moment(p["at"], ctx["zone"]) >= inv.moment(
+            c["missed"]["at"], ctx["zone"])}  # a replacement for each side stands at once only after a missed overlap
+        if args.step in ("approved", "offered", "sent", "confirmed") and not side and len(standing) > 1:
+            stop(f"a replacement is proposed for each meeting of {args.conflict}: name the one this step is for with --side ({keys})")
+        mine = [p for p in ep["proposal"] if not side or p["side"] == side]
+        proposal = mine[-1] if mine else None
         if args.step == "approved" and not proposal:
-            stop(f"{args.conflict} has no proposal to approve: conflicts.py propose first")
+            stop(f"{args.conflict} has no proposal{' for that meeting' if side else ''} to approve: conflicts.py propose first")
         if args.step == "confirmed":
             who = str(args.who or "").strip().lower() or stop("--who names the person whose reply confirms the new time")
             asked = set((proposal or {}).get("affected") or []) | {x["email"] for x in c["consent"]} | {
