@@ -832,6 +832,24 @@ def test_the_doctor_passes_beside_the_switches_an_older_setup_left_for_the_plugi
     assert "5 of synthesis's entries for the plugin's own copies" in line and "setup.py plugin takes them out" in line
 
 
+def test_where_setups_last_cleanup_was_refused_the_ok_line_says_why_and_what_clears_them(machine, capsys):
+    """Review round 2 of A47, open item 4: a config.toml setup cannot edit without changing anything else refuses every
+    run's cleanup the same way, so "the next setup.py plugin takes them out" was not so. Setup keeps the note's reason in
+    its record, and the ok line names it with what clears the entries: taking them out by hand, or setup again once that
+    no longer holds."""
+    home, _, _ = machine
+    config = home / ".codex" / "config.toml"
+    config.write_text(config.read_text() + SWITCHED)
+    why = f"setup could not take synthesis's entries for the plugin's copies out of {config} without changing anything else"
+    key = doctor.codex_hooks_key(home / ".codex")
+    record = paths.read_json(paths.codex_hooks_record())
+    paths.write_json(paths.codex_hooks_record(), {**record, key: {**record.get(key, {"groups": {}}), "cleanup": why}})
+    assert doctor.main([]) == 0
+    line = codex_lines(capsys)["codex hook"]
+    assert line.split()[0] == "ok" and "4 of synthesis's entries for the plugin's own copies" in line
+    assert why in line and "by hand" in line and "the next setup.py plugin takes them out" not in line
+
+
 @pytest.mark.parametrize("text", ["[a\nx = 1\n", "x = 1\nnot a key\n", 'x = [1,\n2\n', "[a]\nx = 1\n[a]\ny = 2\n", "x =\n",
                                   "[a] y = 1\n"])
 def test_the_strict_toml_reader_refuses_a_line_it_cannot_place(text):

@@ -1257,6 +1257,26 @@ def test_setup_declares_nothing_from_a_plugin_that_still_ships_codex_its_copies_
         setup.codex_hooks(old)
     assert files(home) == before and backups() == []
     assert '"hooks": {}' in str(refused.value) and "5.40.0" in str(refused.value)
+    assert "--ref stable" in str(refused.value)
+
+
+@pytest.mark.parametrize("ref", ["stable", "main", None])
+def test_a_plugin_that_predates_this_release_on_stable_or_main_is_named_with_the_step_that_brings_it_current(
+        tmp_path, monkeypatch, ref):
+    """Review round 2 of A47, open item 2: on stable or main, where a run from a checkout ahead of stable or an upgrade
+    that did not take leaves the older plugin, "pinned to stable: run this again with --ref stable" told the person to do
+    what they had done. There the plugin predates this release, and the step that brings it current is named."""
+    config = (f'[marketplaces.synthesis-engineering]\nsource = "https://github.com/synthesisengineering/synthesis-skills"\n'
+              f'ref = "{ref}"\n\n' if ref else "") + switched(plugin_keys())
+    home = codex_home(tmp_path, monkeypatch, config=config)
+    old = plugin_folder(home / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.40.0", PLUGIN_HOOKS,
+                        {"name": "synthesis-skills", "version": "5.40.0"})
+    before = files(home)
+    with pytest.raises(setup.SetupError) as refused:
+        setup.codex_hooks(old)
+    said = str(refused.value)
+    assert files(home) == before and "predates this release" in said and "--ref" not in said and "pinned" not in said
+    assert "codex plugin marketplace upgrade synthesis-engineering" in said and "codex plugin add synthesis-skills@synthesis-engineering" in said
 
 
 def test_setup_takes_the_fingerprint_codex_pinned_for_the_plugins_copies_to_the_backups(tmp_path, monkeypatch):
@@ -1338,6 +1358,35 @@ def test_the_plugin_command_declares_them_for_every_codex_install_with_no_option
         with pytest.raises(SystemExit):
             setup.main(["plugin", "--no-input", "--clients", "codex", gone])
     assert setup.install_plugin("codex", binary) == "codex: updated synthesis-skills 5.0.0"   # the release script's update
+
+
+WAITS = ("This changes the synthesis runtime from 5.40.0 to 5.41.0. That runtime is what the guard runs, so it changes "
+         "only on the principal's word: show them this exact install and ask them to type approve 1a2b3c")
+
+
+@pytest.mark.parametrize("runs", [True, False])
+def test_where_the_runtimes_move_waits_for_the_code_the_guard_is_declared_on_the_runtime_that_runs(tmp_path, monkeypatch,
+                                                                                                     capsys, runs):
+    """Review round 2 of A47, open item 1: over an installed runtime the install waits for the principal's code, and the
+    stop it raised skipped the Codex declaration, so a Codex install made before this release ran no guard until the
+    person typed the code and ran the step again. Where the installed runtime's stable hook is in place, the four are
+    declared from the plugin Codex holds and run that runtime meanwhile, and the wait is said as before; with none in
+    place (a home no runtime has run in), nothing is declared."""
+    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
+    if not runs:
+        (Path.home() / ".synthesis" / "v5" / "bin" / "synthesis-hook").unlink()
+    _codex_cli(tmp_path, monkeypatch)
+
+    def waiting(git_hooks, session=None):
+        raise setup.install.Unapproved(WAITS)
+    monkeypatch.setattr(setup, "install_runtime", waiting)
+    assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 1
+    out = capsys.readouterr().out
+    assert f"stopped: {WAITS}" in out
+    if runs:
+        assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and out.index("codex hooks: declare") < out.index("stopped:")
+    else:
+        assert not (home / "hooks.json").exists() and "codex hooks: declare" not in out
 
 
 def test_a_file_the_command_cannot_parse_stops_the_step_and_the_step_changes_nothing(tmp_path, monkeypatch, capsys):
@@ -1515,6 +1564,23 @@ def test_setup_writes_no_edit_of_config_toml_that_would_change_more_than_the_plu
         lines = setup.codex_hooks(setup.REPO)
         assert (home / "config.toml").read_text() == config and set(declared(home)) == set(PLUGIN_HOOKS["hooks"])
         assert any("without changing anything else" in line for line in lines)
+
+
+
+def test_setup_keeps_why_its_cleanup_left_config_toml_for_the_doctor_and_forgets_it_once_one_goes_through(tmp_path,
+                                                                                                         monkeypatch):
+    """Review round 2 of A47, open item 4: the doctor's ok line names what clears the entries setup could not take out,
+    so setup keeps the refusal's reason in its record of the declaration, and drops it once a cleanup goes through."""
+    config = f'model = "gpt-5"\n{switched(plugin_keys())}'
+    home = codex_home(tmp_path, monkeypatch, config=config)
+    real, key = setup._without_plugin_state, setup.doctor.codex_hooks_key(home)
+    monkeypatch.setattr(setup, "_without_plugin_state", lambda text: ('model = "gpt-4"\n', plugin_keys()))
+    setup.codex_hooks(setup.REPO)
+    assert "without changing anything else" in setup.paths.read_json(setup.paths.codex_hooks_record())[key]["cleanup"]
+    monkeypatch.setattr(setup, "_without_plugin_state", real)
+    setup.codex_hooks(setup.REPO)
+    record = setup.paths.read_json(setup.paths.codex_hooks_record())[key]
+    assert "cleanup" not in record and record["groups"] and MARK not in (home / "config.toml").read_text()
 
 
 def test_a_line_that_only_names_the_stable_hook_is_not_a_declaration(tmp_path, monkeypatch):
