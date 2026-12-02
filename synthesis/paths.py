@@ -206,31 +206,42 @@ def note_wait(name: str, change, home_: Path | None = None, wait: bool = True) -
 
 
 SPELLED: dict = {}  # each path as compared, kept: the guard compares the same few protected paths many times a call (22.26)
-DATA_VOLUME = "/system/volumes/data"  # macOS's Data volume as `spelled` writes it: what lies below it is firmlinked to / (H6)
 
 
 def spelled(path: str) -> str:
     """A path as a Mac's file system compares it: neither the case of a letter nor the form an accent is written in
-    makes it another file (2026-11-11: a protected file named in capitals was written), nor its second spelling through
-    macOS's Data volume (`firmlinked`)."""
+    makes it another file (2026-11-11: a protected file named in capitals was written), nor a second spelling the kernel
+    resolves to it (`firmlinked`)."""
     key = str(path)
     found = SPELLED.get(key)
     if found is None:
         if len(SPELLED) > 1 << 16:
             SPELLED.clear()
-        found = unicodedata.normalize("NFD", key).casefold()
-        found = SPELLED[key] = (found[len(DATA_VOLUME):] or os.sep) if found[:len(DATA_VOLUME) + 1] in (DATA_VOLUME, DATA_VOLUME + os.sep) else found
+        found = SPELLED[key] = unicodedata.normalize("NFD", firmlinked(key)).casefold()
     return found
 
 
 def firmlinked(path: str) -> str:
-    """A path spelled through macOS's Data volume, as its firmlink names it, the rest as written: /System/Volumes/Data/Users
-    is /Users (H6, 2026-12-01: a protected file written through that spelling passed every protection). Its words decide,
-    in any case and on any system, never this Mac's /usr/share/firmlinks: each folder a person can write in there is
-    firmlinked to / (/Users, /private, /Library, /Applications, /opt, /usr/local) and nothing the guard protects lies on
-    the system volume, so a path this names wrongly is one only root can make, held as the path it names, never let through."""
-    parts = str(path).split(os.sep, 4)
-    return os.sep + "".join(parts[4:]) if len(parts) > 3 and not parts[0] and spelled(os.sep.join(parts[:4])) == os.sep else str(path)
+    """A path as the kernel names it, the rest as written: each second spelling it resolves taken off the front, as many as
+    lead it (H6, 2026-12-01: a protected file written through one passed every protection). They are macOS's Data volume
+    (/System/Volumes/Data/Users is /Users through its firmlink, as is each folder a person can write in there), the kernel's
+    /.nofollow/<path> and /.resolve/<flags>/<path>, and a doubled slash. Their words decide, in any case and on any system,
+    never this Mac's /usr/share/firmlinks: nothing the guard protects lies on the system volume, so a path this names wrongly
+    is one only root can make or one the kernel refuses, held as the path it names. A path by inode (/.vol) names no path:
+    the guard holds every write through it (`guards.BY_INODE`)."""
+    fields = str(path).split(os.sep)
+    while len(fields) > 1 and not fields[0]:
+        lead = [unicodedata.normalize("NFD", field).casefold() for field in fields[1:4]]
+        if lead[0] == ".nofollow" or (lead[0] == "" and len(fields) > 2):
+            cut = 1
+        elif lead[0] == ".resolve" and len(fields) > 2:
+            cut = 2
+        elif lead == ["system", "volumes", "data"]:
+            cut = 3
+        else:
+            break
+        fields = [""] + fields[1 + cut:]
+    return os.sep.join(fields) or str(path)[:1]
 
 
 def real(path) -> str:

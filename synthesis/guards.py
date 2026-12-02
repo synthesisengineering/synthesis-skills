@@ -4043,10 +4043,13 @@ def _reaches(target: str, root: str, whole: bool = False, hidden: bool = False) 
     return met and (cut < len(have) or whole or len(have) >= len(want))
 
 
+BY_INODE = "/.vol"  # macOS's paths by inode, /.vol/<device>/<inode>[/...]: which file one names, only the kernel knows (H6)
+
+
 def _protected_roots(config: dict | None) -> list[str]:
     """Where only the guard, the harness and the synthesis CLI write: synthesis state, the board, the transcript
     archive, the installed runtime (its releases, `current`, `bin` and `git-hooks`), the sealed approvals and install
-    folders, harness transcripts, approved commit lines.
+    folders, harness transcripts, approved commit lines; and every path by inode, which no rule of words can place.
     While a shell command is judged for the guard's own settings (`_CALL["settings"]`, set by check_self_grant), those
     are among them too, or alone ("only")."""
     store, mode = paths.line_allowances(), _CALL.get("settings")
@@ -4060,7 +4063,7 @@ def _protected_roots(config: dict | None) -> list[str]:
                                             *(os.path.join(h, "projects") for h in _homes()),  # every Claude home's records (C2)
                                             paths.codex_home() / "archived_sessions",  # Codex's archived rollouts, where a note may point (5.24.1)
                                             paths.desktop_dir() / "local-agent-mode-sessions",  # the desktop app's agent-mode transcripts, one path
-                                            *([store] if store else [])]] + (_settings() if mode else [])
+                                            BY_INODE, *([store] if store else [])]] + (_settings() if mode else [])
     return list(ROOTS_MEMO[key])
 
 
@@ -4302,7 +4305,10 @@ SESSIONS_WAY = "Only `synthesis sessions export` writes it, so it stays a faithf
 
 
 def _cli_owned(real: str) -> str:
-    """Where a write lands when it is in a folder only the synthesis CLI writes, with the way to change it; else ''."""
+    """Where a write lands when it is in a folder only the synthesis CLI writes, with the way to change it, or when it
+    names a file by its inode (H6); else ''."""
+    if paths.inside(real, BY_INODE):
+        return f"a file named by its inode ({BY_INODE}/<device>/<inode>), which this guard cannot place: name it by its path."
     for root, what, way in ((paths.board(), "the synthesis board", BOARD_WAY),
                             (paths.sessions(), "the session transcript archive", SESSIONS_WAY)):
         if paths.inside(real, os.path.realpath(root)):
@@ -7288,7 +7294,7 @@ def _spells(texts: list, words: list, where: str, env: dict, raw: list, linked: 
         if "/" in pick or pick[:1] == "~" or (handed and os.path.lexists(os.path.join(where, pick))):  # a bare name: a file that is there
             for full in _globbed(os.path.join(where, os.path.expanduser(pick))) if handed else [os.path.join(where, os.path.expanduser(pick))]:
                 forms = {paths.firmlinked(os.path.normpath(full)), _real(full)}
-                for form in forms | {aim + f[len(link):] for f in forms for link, aim in linked if paths.inside(f, link)}:
+                for form in forms | {aim.rstrip(os.sep) + f[len(link):] or os.sep for f in forms for link, aim in linked if paths.inside(f, link)}:
                     low = paths.spelled(form)
                     if not (_own(form) or _own(form, True) or _material(form)) and ((handed and low in gates) or any(low == r or low.startswith(r + os.sep) for r in spelled)):
                         return form
@@ -7674,7 +7680,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
                "does not set) while it names the synthesis state folder, its board or a harness's transcripts")
     targets = [os.path.join(w, t) for t, w in asked]
     real = [_real(m) for t in targets for w in wheres for m in _globbed(os.path.join(w, os.path.expanduser(t)), True)]  # as the shell expands a pattern
-    real += [aim + t[len(link):] for t in real for link, aim in linked if t not in links and paths.inside(t, link)]  # through a link made here
+    real += [aim.rstrip(os.sep) + t[len(link):] or os.sep for t in real for link, aim in linked if t not in links and paths.inside(t, link)]  # through a link made here
     real += [os.path.join(t, store.name) for t in real] if mine else []  # a copy into its folder
     owned = next((o for o in map(_cli_owned, real) if o), "") if not why else ""
     if owned:
