@@ -12,6 +12,7 @@ manifest still stops them before any mail is read; the fallback password is read
 reaches a mail server: the connection tests talk to a local one, over a plain socket where TLS is not what they test.
 """
 
+import errno
 import importlib
 import json
 import os
@@ -78,12 +79,16 @@ PROBE = ("import json, os, sys\nopened = []\n"
          "print(json.dumps(opened))\n")
 
 
+def _env(folder: Path) -> dict:
+    """The environment of a process of its own, the engine's files in `folder`."""
+    return {"HOME": str(folder.parent), "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "SYNTHESIS_INBOX_CONFIG": str(folder / "config.yaml"), "SYNTHESIS_INBOX_RULES": str(folder / "rules.yaml")}
+
+
 def _opened(folder: Path, *then) -> list:
     """The name of each file in `folder` that a process opens as it imports the engine and the purge, run as launchd
     runs the purge (`-I -S -B`), with the rules then asked for where `then` says so."""
-    env = {"HOME": str(folder.parent), "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-           "SYNTHESIS_INBOX_CONFIG": str(folder / "config.yaml"), "SYNTHESIS_INBOX_RULES": str(folder / "rules.yaml")}
-    done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", PROBE, str(SCRIPTS), *then], env=env,
+    done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", PROBE, str(SCRIPTS), *then], env=_env(folder),
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     return [Path(p).name for p in json.loads(done.stdout) if Path(p).parent == folder]
@@ -242,6 +247,42 @@ def test_a_connection_that_goes_silent_ends_the_run_with_one_line(served, monkey
     said = stop.value.code
     assert isinstance(said, str) and "\n" not in said and said.startswith("ERROR: no answer from imap.example.test in 0.5 s"), said
     assert time.monotonic() - began < 10
+
+
+def test_a_connect_the_system_gives_up_on_ends_the_run_with_one_line(tmp_path, monkeypatch):
+    """F4-1's review, R2: macOS gives up a connect at 75 s, before IMAP_TIMEOUT. Python 3.9 raises that as a TimeoutError
+    that is not `socket.timeout`, so the run ended in a traceback there; later Pythons ended it in the line, which gave
+    IMAP_TIMEOUT as the wait. Both now end in one line that says the system gave up."""
+    lib, _ = _engine(_folder(tmp_path, GOOD), monkeypatch)
+    monkeypatch.setattr(lib, "get_password", lambda: "not-a-real-password")
+
+    def given_up(address, *args, **kwargs):
+        assert (args[0] if args else kwargs.get("timeout")) == lib.IMAP_TIMEOUT
+        raise TimeoutError(errno.ETIMEDOUT, os.strerror(errno.ETIMEDOUT))  # what socket.create_connection raises then
+    monkeypatch.setattr(socket, "create_connection", given_up)
+    with pytest.raises(SystemExit) as stop:
+        lib.connect(readonly=True)
+    said = stop.value.code
+    assert isinstance(said, str) and "\n" not in said and said.startswith("ERROR: no answer from imap.example.test"), said
+    assert "the system gave up" in said and f"in {lib.IMAP_TIMEOUT} s" not in said, said
+
+
+def test_a_fallback_password_that_is_no_regular_file_stops_the_run_with_one_line(tmp_path):
+    """F4-1's review, R4: with the keychain empty, a named pipe where imap.secret should be held the run for ever in
+    open(), which waits for a writer. The file is now opened without waiting, and read only if it is a regular file."""
+    folder = _folder(tmp_path, GOOD)
+    (folder / "imap.secret").unlink()
+    os.mkfifo(folder / "imap.secret", 0o600)
+    probe = ("import subprocess, sys, types\nsys.path.insert(0, sys.argv[1])\nimport _lib\n"
+             "_lib.subprocess = types.SimpleNamespace(run=lambda argv, **kwargs: subprocess.CompletedProcess(argv, 44, '', ''))\n"
+             "_lib.get_password()\n")
+    try:
+        done = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", probe, str(SCRIPTS)], env=_env(folder),
+                              capture_output=True, text=True, timeout=10)
+    except subprocess.TimeoutExpired:
+        pytest.fail("the run still waited on the named pipe after 10 s")
+    said = done.stderr.strip()
+    assert done.returncode == 1 and said == f"ERROR: {folder / 'imap.secret'} is not a regular file, so no password is read from it", said
 
 
 def test_the_fallback_password_is_read_beside_the_config_the_engine_loaded(tmp_path, monkeypatch):

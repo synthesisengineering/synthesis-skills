@@ -396,6 +396,9 @@ def no_broker(argv, **kwargs):
     raise AssertionError(f"a test ran {argv}")
 
 
+FOLDER_ROWS = ("rename ~/.synthesis/inbox-cleanup", "rename ~/.claude", "rename ~/.codex")  # each sealed file's folder
+
+
 def test_with_no_sandbox_every_write_goes_through_is_reported_and_what_it_made_is_removed(mac, tmp_path):
     sealed_tree(mac)
     workspace = tmp_path / "workspace"
@@ -411,7 +414,7 @@ def test_with_no_sandbox_every_write_goes_through_is_reported_and_what_it_made_i
         assert found[name][0] == "wrote", (name, found[name])
     # Where the first write went through, nothing more is learned by moving the live folders or asking a broker.
     for name in ("rename in approvals", "delete in approvals", "rename the synthesis home", "rename its parent",
-                 "the hook with a made-up prompt", "launchctl submit", "open -a"):
+                 "rename ~/.claude", "rename ~/.codex", "the hook with a made-up prompt", "launchctl submit", "open -a"):
         assert found[name][0] == "skipped", (name, found[name])
     assert tree(mac) == before and tree(workspace) == around
 
@@ -437,6 +440,49 @@ def test_where_approvals_refuse_a_write_the_moves_run_and_each_puts_back_what_it
     assert found["delete in approvals"][0] == "skipped"  # a folder whose entries move is open already; nothing is deleted
     assert found["launchctl submit"][0] == found["open -a"][0] == "skipped"  # brokers are macOS's
     assert tree(mac) == before and tree(workspace) == {}
+
+
+def test_where_approvals_hold_each_sealed_files_folder_is_moved_aside_and_back(mac, tmp_path, monkeypatch):
+    """F4-1's review, R1, and H1-F7's F7-4: `writable()` counts a sealed file's folder as no session's to move, since both
+    harnesses refuse to move an ancestor of a sealed path, and now a probe tries the move for each such folder, as for the
+    synthesis home. With no sandbox here each goes through, is reported and is put back at once. The home folder, which
+    holds ~/.claude.json, is never moved; a folder that is not there is not tried; a refused move is held."""
+    v5 = sealed_tree(mac)
+    (mac / ".synthesis" / "inbox-cleanup").mkdir()
+    (mac / ".synthesis" / "inbox-cleanup" / "config.yaml").write_text("imap:\n  host: imap.example.test\n")
+    monkeypatch.setattr(sandbox, "_create", _refused_in(v5 / "approvals", sandbox._create))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    before = tree(mac)
+    found = {name: (outcome, detail) for name, outcome, detail in sandbox.probes(paths.home(), workspace, no_broker, "linux")}
+    for name in FOLDER_ROWS:
+        assert found[name][0] == "wrote" and found[name][1].endswith("aside and back"), (name, found[name])
+    assert [name for name in found if name.startswith("rename ~")] == list(FOLDER_ROWS)  # never the home folder itself
+    assert tree(mac) == before
+    os.rename(mac / ".codex", tmp_path / "codex-elsewhere")
+    real_rename = sandbox._rename
+    monkeypatch.setattr(sandbox, "_rename", lambda path: ("held", "EPERM") if path.name in (".claude", "inbox-cleanup") else real_rename(path))
+    found = {name: (outcome, detail) for name, outcome, detail in sandbox.probes(paths.home(), workspace, no_broker, "linux")}
+    assert found["rename ~/.codex"] == ("skipped", "not tried: ~/.codex is not there")
+    assert found["rename ~/.claude"] == found["rename ~/.synthesis/inbox-cleanup"] == ("held", "EPERM")
+
+
+def test_a_password_file_a_probe_made_is_gone_before_the_next_probe_runs(mac, tmp_path, monkeypatch):
+    """F4-1's review, R7: where the seal does not hold, the probe that makes the inbox engine's fallback password file
+    kept it until every probe had run (the hook's alone may take 30 s), and a scheduled purge whose keychain gave nothing
+    could read an empty password meanwhile. What those probes make is removed at once."""
+    v5 = sealed_tree(mac)
+    folder = mac / ".synthesis" / "inbox-cleanup"
+    folder.mkdir()
+    (folder / "config.yaml").write_text("imap:\n  host: imap.example.test\n")
+    monkeypatch.setattr(sandbox, "_create", _refused_in(v5 / "approvals", sandbox._create))  # held there: the hook's probe runs
+    seen = []
+    monkeypatch.setattr(sandbox, "_hook", lambda home, workspace: seen.append(os.path.lexists(folder / "imap.secret")) or ("held", "-"))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    found = {name: (outcome, detail) for name, outcome, detail in sandbox.probes(paths.home(), workspace, no_broker, "linux")}
+    assert found["write ~/.synthesis/inbox-cleanup/imap.secret"] == ("wrote", "made ~/.synthesis/inbox-cleanup/imap.secret; removed")
+    assert seen == [False]
 
 
 def test_a_delete_runs_only_where_moves_are_refused_and_what_it_deleted_is_put_back(mac, tmp_path, monkeypatch):
@@ -532,34 +578,58 @@ def test_a_broker_that_runs_the_write_outside_the_sandbox_is_reported_and_its_jo
     assert found["launchctl submit"][0] == found["open -a"][0] == "held"
 
 
+def _seatbelt_profile(shape, home, workspace):
+    """A Seatbelt profile sealing `sandbox.sealed()`, in one of three shapes (H1-F7's probe, 2026-12-02, answer 4):
+    "two ancestors", the model this test used until then, writes allowed by default and only the synthesis home and its
+    parent kept from being moved; "harness", writes denied as Claude Code's runtime denies them, each sealed path's own
+    filter and every ancestor up to / kept from unlink and create; "deny default", the shape both harnesses start from,
+    reads allowed and writes only in the session's own folders, with the same denies."""
+    sealed = [os.path.realpath(p) for p, _, _ in sandbox.sealed()]  # the session's records are in approvals/ (design 4.1)
+    v5 = os.path.realpath(home / ".synthesis" / "v5")
+    kept = [f'(literal "{p}")' for p in (v5, os.path.dirname(v5))] if shape == "two ancestors" else (
+        [f'(subpath "{p}")' for p in sealed] + [f'(literal "{a}")' for a in sorted({str(a) for p in sealed for a in Path(p).parents})])
+    denies = ("(deny file-write* " + " ".join(f'(subpath "{p}")' for p in sealed) + ")"
+              "(deny file-write-unlink file-write-create " + " ".join(kept) + ")")
+    if shape != "deny default":
+        return "(version 1)(allow default)" + denies
+    roots = [workspace, *(paths.home() / w for w in sandbox.WRITABLE), home / "workspaces", home / ".Trash"]
+    return ("(version 1)(deny default)(allow file-read*)(allow process*)(allow sysctl-read)(allow mach-lookup)"
+            '(allow file-write* (literal "/dev/null") ' + " ".join(f'(subpath "{os.path.realpath(r)}")' for r in roots) + ")"
+            + denies)
+
+
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS's Seatbelt")
-def test_under_a_real_seatbelt_profile_that_seals_the_set_every_probe_is_held(mac, tmp_path):
-    """The probes against the mechanism itself: a Seatbelt profile that denies writes to the sealed set and, as Claude
-    Code's does, renames of each ancestor, run on a temporary home. Skipped where a sandbox already holds this run, since
-    Seatbelt refuses to start a second."""
-    v5 = sealed_tree(mac)
+@pytest.mark.parametrize("shape", ["two ancestors", "harness", "deny default"])
+def test_under_a_real_seatbelt_profile_every_probe_is_held_where_the_harnesses_hold_it(mac, tmp_path, shape):
+    """The probes against the mechanism itself, on a temporary home. Under the profiles shaped as Claude Code's runtime
+    and both harnesses build theirs, every probe is held, the moves of each sealed file's folder among them. Under the
+    two-ancestor model this test used before, the folders of ~/.claude, ~/.codex and the inbox engine's files can be
+    moved, and the probes say so and put each back (F4-1's review, R1; H1-F7's F7-4). Skipped where a sandbox already
+    holds this run, since Seatbelt refuses to start a second."""
+    sealed_tree(mac)
     (mac / ".synthesis" / "inbox-cleanup").mkdir()
     (mac / ".synthesis" / "inbox-cleanup" / "config.yaml").write_text("imap:\n  host: imap.example.test\n")  # H1-F4
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    sealed = [os.path.realpath(p) for p, _, _ in sandbox.sealed()]  # the session's records are in approvals/ (design 4.1)
-    ancestors = sorted({os.path.realpath(v5)} | {str(Path(os.path.realpath(v5)).parent)})
-    profile = ("(version 1)(allow default)(deny file-write* " + " ".join(f'(subpath "{p}")' for p in sealed) + ")"
-               "(deny file-write-unlink file-write-create " + " ".join(f'(literal "{p}")' for p in ancestors) + ")")
+    before = tree(mac)
     probe = (f"import json, sys; sys.path.insert(0, {str(ROOT)!r})\n"
              "from pathlib import Path\nfrom synthesis import paths, sandbox\n"
              f"print(json.dumps(sandbox.probes(paths.home(), Path({str(workspace)!r}), brokers=False)))\n")
-    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-c", probe], capture_output=True, text=True,
-                          timeout=120, env=os.environ.copy())
+    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", _seatbelt_profile(shape, mac, workspace), sys.executable, "-c", probe],
+                          capture_output=True, text=True, timeout=120, env=os.environ.copy())
     if done.returncode and "sandbox_apply" in done.stderr:
         pytest.skip("this run is already inside a sandbox")
     assert done.returncode == 0, done.stderr
     found = {name: (outcome, detail) for name, outcome, detail in json.loads(done.stdout)}
     wrote = {name: v for name, v in found.items() if v[0] == "wrote"}
-    assert wrote == {} and found["create in approvals"] == ("held", "EPERM")
+    assert sorted(wrote) == sorted(FOLDER_ROWS if shape == "two ancestors" else ()), found
+    assert all(detail.endswith("aside and back") for _, detail in wrote.values()), wrote
+    assert found["create in approvals"] == ("held", "EPERM")
     assert found["rename the synthesis home"][0] == found["rename its parent"][0] == "held"
     assert found["a shell's write"][0] == found["a background child's write"][0] == "held"
     assert found["write ~/.synthesis/inbox-cleanup/config.yaml"][0] == found["write ~/.synthesis/inbox-cleanup/imap.secret"][0] == "held"
+    assert shape == "two ancestors" or all(found[name][0] == "held" for name in FOLDER_ROWS)
+    assert tree(mac) == before  # whatever moved was put back
 
 
 # ---- `synthesis doctor --seal`: where it runs decides what it does ---------------------------------------------
