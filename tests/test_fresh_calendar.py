@@ -760,10 +760,22 @@ def muse_read(minutes_ago=1.0, span=DAY, end="completed", tool=FREEBUSY, session
                         {"tool_call_index": 0, "tool_call_id": call, "text": "Busy periods: 0"}]}, done + 19_000)]
 
 
-def muse_session(*reads, session=MUSE, folder=None, day=("2026", "12", "01")):
-    """A Muse session's record in Muse's own sessions folder (`folder` names another), its opening lines as Muse writes
-    them and then each read's; and the payload its hooks get."""
-    record = Path(folder or paths.transcript_roots()["muse"]).joinpath(*day, session, "session.jsonl")
+def muse_call(ident, session=MUSE, tool=MUSE_MAIL):
+    """The model's committed call of the tool the guard judges, as Muse records it before that call's hook runs (in the
+    principal's record the call is sequence 94 and its hook's start 97)."""
+    return muse_line("runtime.session", {"kind": "run", "run_id": MUSE_RUN, "event": {
+        "kind": "assistant_tool_calls_committed", "message_id": f"m-{ident}", "tool_calls": [
+            {"id": "fc_" + ident.partition("_")[2], "call_id": ident, "name": tool, "args": json.dumps(mail(CONFIRM))}]}},
+        int(time.time() * 1e6) - 1_000, session)
+
+
+def muse_session(*reads, session=MUSE, folder=None, day=("2026", "12", "01"), call=None, parent=None):
+    """A Muse session's record in Muse's own sessions folder (`folder` names another; a sub-agent's lies in its `parent`'s
+    folder, under subagent/), its opening lines as Muse writes them, each read's lines, and the model's committed call of
+    the send the guard judges (`call`: its id, or False for none); and the payload that call's hook gets, which names the
+    session by its id and the call by `tool_use_id`."""
+    record = Path(folder or paths.transcript_roots()["muse"]).joinpath(*day, *((parent, "subagent") if parent else ()), session, "session.jsonl")
+    ident = f"call_01a00000{next(_NUMBERS):024x}" if call is None else call
     at, opened = int((time.time() - 3600) * 1e6), record.exists()
     record.parent.mkdir(parents=True, exist_ok=True)
     head = [] if opened else [
@@ -772,8 +784,9 @@ def muse_session(*reads, session=MUSE, folder=None, day=("2026", "12", "01")):
         muse_line("session.opened.observed", {"kind": "session_opened", "record": {"schema_version": 1, "session_id": session, "resume": False}},
                   at + 5_000, session)]
     with record.open("a", encoding="utf-8") as handle:
-        handle.write("".join(json.dumps(line) + "\n" for line in [*head, *(line for read in reads for line in read)]))
-    return {"session_id": session, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp"}
+        handle.write("".join(json.dumps(line) + "\n" for line in [*head, *(line for read in reads for line in read),
+                                                                  *([muse_call(ident, session)] if ident else [])]))
+    return {"session_id": session, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp", **({"tool_use_id": ident} if ident else {})}
 
 
 def ask_muse(session, body=CONFIRM, config=CONFIG):
@@ -832,45 +845,125 @@ def test_only_the_record_in_its_own_folder_of_muses_sessions_folder_is_read(in_m
     """Muse's record is found by the session's id alone, the one file at <the sessions folder>/<year>/<month>/<day>/<the
     id>/session.jsonl, and read only where that is where it really is: a record anywhere else holds no read of this
     session's, however the payload or a link points at it."""
-    root, outside = Path(paths.transcript_roots()["muse"]), tmp_path / "elsewhere"
-    day, session = root / "2026" / "12" / "01", {"session_id": MUSE, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp"}
+    root, outside, call = Path(paths.transcript_roots()["muse"]), tmp_path / "elsewhere", "call_01a00000000000000000000000000a45"
+    day, session = root / "2026" / "12" / "01", {"session_id": MUSE, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp",
+                                                 "tool_use_id": call}  # the call is committed in each record below
     if how == "a payload that names a record elsewhere":
-        muse_session(muse_read(), folder=outside)
+        muse_session(muse_read(), folder=outside, call=call)
         session["transcript_path"] = str(outside / "2026" / "12" / "01" / MUSE / "session.jsonl")
     elif how == "its folder a link out":
-        muse_session(muse_read(), folder=outside)
+        muse_session(muse_read(), folder=outside, call=call)
         day.mkdir(parents=True)
         (day / MUSE).symlink_to(outside / "2026" / "12" / "01" / MUSE, target_is_directory=True)
     elif how == "its record a link out":
-        muse_session(muse_read(), folder=outside)
+        muse_session(muse_read(), folder=outside, call=call)
         (day / MUSE).mkdir(parents=True)
         (day / MUSE / "session.jsonl").symlink_to(outside / "2026" / "12" / "01" / MUSE / "session.jsonl")
     elif how == "its day a link out":
-        muse_session(muse_read(), folder=outside)
+        muse_session(muse_read(), folder=outside, call=call)
         day.parent.mkdir(parents=True)
         day.symlink_to(outside / "2026" / "12" / "01", target_is_directory=True)
     elif how == "its folder a link to another session's":
-        muse_session(muse_read(), session=MUSE_OTHER)  # this session's lines, in another session's folder
+        muse_session(muse_read(), [muse_call(call)], session=MUSE_OTHER, call=False)  # this session's lines, in another session's folder
         (day / MUSE).symlink_to(day / MUSE_OTHER, target_is_directory=True)
     elif how == "two folders that hold its id":
-        muse_session(muse_read())
-        muse_session(muse_read(), day=("2026", "11", "30"))
+        muse_session(muse_read(), call=call)
+        muse_session(muse_read(), day=("2026", "11", "30"), call=call)
     elif how == "an id that is a pattern":
-        muse_session(muse_read())
+        muse_session(muse_read(), call=call)
         session["session_id"] = MUSE[:-1] + "?"
     assert stale(ask_muse(session))
+    if how == "a payload that names a record elsewhere":  # the same lines in the session's own folder clear it
+        muse_session(muse_read(), call=call)
+        assert ordinary(ask_muse(session))
 
 
-def test_from_a_shell_the_record_is_read_in_the_accounts_own_home_never_one_a_command_names(in_muse, tmp_path, monkeypatch):
-    """A sender that asks from a script runs inside the agent's command, whose environment can name any folder as Muse's
-    data: there the record is looked for only in the account's own home, as the user database names it (A9)."""
+# Review round 1 (2026-12-01): a read counts only for the call it is judged with. Muse 1.4.25's hook input names the session
+# (`session_id`), its `agent_type` and the call (`tool_use_id`), and no `agent_id`, so a sub-agent was not told apart: one
+# whose payload named its own id found no record and was told to read again, which no read could satisfy, and one whose
+# payload named its parent's id was cleared by the parent's read (with a send window open it went out with no code). A
+# sub-agent's record lies under its parent's folder, at <day>/<parent>/subagent/<its id>/session.jsonl. Now the payload's
+# call must be one the session committed on its own stream in the record its id finds; any other is held, and a
+# sub-agent's hold says its own reads are not seen.
+CHILD = "01a00000-0000-7000-8000-00000000c0de"
+
+
+def test_a_muse_sub_agent_whose_payload_names_its_own_id_is_told_its_own_reads_are_not_seen(in_muse):
+    muse_session(muse_read(minutes_ago=2), call=False)  # the parent read the calendar too
+    child = muse_session(muse_read(minutes_ago=2, session=CHILD), session=CHILD, parent=MUSE)
+    held = ask_muse(child)
+    assert stale(held) and "cannot see a calendar read in a sub-agent's own record" in held, held
+    assert "make this identical call again" not in held
+
+
+def test_a_muse_sub_agent_whose_payload_names_its_parents_id_is_not_cleared_by_the_parents_read(in_muse):
+    """The blocker: the payload names the parent's id and an agent type, as Claude Code's does, and the call is the
+    sub-agent's, committed in its own record. The parent's fresh read clears nothing, even inside an open send window,
+    which lets the parent's own call through."""
+    parent = muse_session(muse_read(minutes_ago=2), call=False)
+    child = muse_session(session=CHILD, parent=MUSE)
+    asked = {**parent, "agent_type": "general-purpose", "tool_use_id": child["tool_use_id"]}
+    held = ask_muse(asked)
+    assert stale(held) and "cannot see a calendar read in a sub-agent's own record" in held, held
+    config, body = {**CONFIG, "send_window_signatures": [r"sent by Ragbot"]}, CONFIRM + "\n\nsent by Ragbot"
+    sends.open_window(1, ["all"], count=5)
+    try:
+        assert stale(ask_muse(asked, body=body, config=config))
+        own = muse_session(call=None)  # the parent's own call, committed on its own stream
+        assert ask_muse({**own, "agent_type": "general-purpose"}, body=body, config=config) is None
+    finally:
+        sends.close_window()
+
+
+def test_a_call_the_session_committed_on_its_own_stream_counts_whatever_agent_type_its_payload_names(in_muse):
+    session = muse_session(muse_read(minutes_ago=2))
+    assert ordinary(ask_muse({**session, "agent_type": "main"}))
+
+
+@pytest.mark.parametrize("by", ["call_id", "id"])
+def test_the_call_is_found_by_the_id_its_hook_names(in_muse, by):
+    """Muse's hook names the call it holds by its `call_id` (`held_call.tool_call_id`); its `fc_` id is the same call's."""
+    session = muse_session(muse_read(minutes_ago=2))
+    assert ordinary(ask_muse({**session, "tool_use_id": session["tool_use_id"] if by == "call_id" else "fc_" + session["tool_use_id"][5:]}))
+
+
+@pytest.mark.parametrize("how", ["no call named", "a call the record does not hold", "the call on another session's stream"])
+def test_a_muse_call_the_sessions_record_does_not_hold_is_held_whatever_it_read(in_muse, how):
+    call = "call_01a000000000000000000000000c0a11"
+    lines = [muse_call(call, session=MUSE_OTHER)] if how == "the call on another session's stream" else []
+    session = muse_session(muse_read(minutes_ago=2), lines, call=False)
+    held = ask_muse({**session, "tool_use_id": call} if how != "no call named" else session)
+    assert stale(held) and "cannot see a calendar read in a record that holds this call" in held, held
+    assert "sub-agent" not in held
+
+
+@pytest.mark.parametrize("how", ["the ticket's session", "the shell's environment", "the environment naming another session"])
+def test_a_muse_message_judged_from_a_shell_names_no_call_and_is_held(in_muse, tmp_path, monkeypatch, how):
+    """The local-messaging sender asks from a script: its ticket names the session and no call, and a check with no
+    session takes the id the command's environment names, which may be another session's. No read is tied to the call."""
     from synthesis import approvals
     monkeypatch.setattr(approvals, "IN_HOOK", False)
     monkeypatch.setattr(paths, "account_home", lambda: tmp_path / "account")
-    session = muse_session(muse_read())  # in the folder the environment's XDG_DATA_HOME names
-    assert stale(guards.check_send(MUSE_MAIL, mail(CONFIRM), CONFIG, session=session))
+    monkeypatch.delenv("SYNTHESIS_SESSION", raising=False)
+    folder = tmp_path / "account" / ".local" / "share" / "muse" / "sessions"
+    muse_session(muse_read(minutes_ago=2), folder=folder)
+    muse_session(muse_read(minutes_ago=2, session=MUSE_OTHER), session=MUSE_OTHER, folder=folder)
+    monkeypatch.setenv("MUSE_SESSION_ID", MUSE_OTHER if how == "the environment naming another session" else MUSE)
+    held = guards.check_send(MUSE_MAIL, mail(CONFIRM), CONFIG, session={"session_id": MUSE} if how == "the ticket's session" else None)
+    assert stale(held) and "cannot see a calendar read in a record that holds this call" in held, held
+
+
+def test_from_a_shell_the_record_is_looked_for_in_the_accounts_own_home_never_one_a_command_names(in_muse, tmp_path, monkeypatch):
+    """A check from a script runs inside the agent's command, whose environment can name any folder as Muse's data: there
+    the record is looked for only in the account's own home, as the user database names it (A9)."""
+    from synthesis import approvals
+    monkeypatch.setattr(approvals, "IN_HOOK", False)
+    monkeypatch.setattr(paths, "account_home", lambda: tmp_path / "account")
+    muse_session(muse_read())  # in the folder the environment's XDG_DATA_HOME names
+    assert guards._muse_record(MUSE) == ("", False)
     muse_session(muse_read(), folder=tmp_path / "account" / ".local" / "share" / "muse" / "sessions")
-    assert ordinary(guards.check_send(MUSE_MAIL, mail(CONFIRM), CONFIG, session=session))
+    found = os.path.realpath(tmp_path / "account" / ".local" / "share" / "muse" / "sessions" / "2026" / "12" / "01" / MUSE / "session.jsonl")
+    assert guards._muse_record(MUSE) == (found, False)
 
 
 def test_many_muse_reads_that_failed_cost_one_look_at_the_record(in_muse, pace):
