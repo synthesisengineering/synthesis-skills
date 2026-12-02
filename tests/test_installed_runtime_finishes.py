@@ -109,7 +109,7 @@ def test_the_launchers_are_written_as_the_release_installed_writes_them(home, tm
         install.install(ROOT)  # the runtime the release tool runs from
         asked = _code_given(monkeypatch)
     said = install.install(_release(tmp_path, "next-release"))
-    assert said.startswith("synthesis runtime ") and "unchanged" not in said, said
+    assert said.startswith("synthesis runtime ") and "unchanged" not in said and "installer's" not in said, said
     assert not over or asked == ["install"]
     assert _holds(home, marked=True) == []
     assert install._compiled(home / "current" / "synthesis")  # the release's own run wrote no compiled code of its own
@@ -147,11 +147,18 @@ def _timed_out(monkeypatch) -> None:
     monkeypatch.setattr(subprocess, "run", run)
 
 
+WHY = {"no refresh_launchers": "has no attribute 'refresh_launchers'",  # the child's last line on stderr
+       "a refresh that fails after it wrote": "the release could not finish writing its launchers",
+       "a refresh that does not end": "did not end within 300 s"}
+
+
 @pytest.mark.parametrize("cannot", ["no refresh_launchers", "a refresh that fails after it wrote", "a refresh that does not end"])
 @pytest.mark.parametrize("over", [False, True], ids=["a first install", "over an installed runtime"])
 def test_a_release_whose_code_cannot_write_its_launchers_gets_the_installers_own(home, tmp_path, monkeypatch, cannot, over):
     """Each launcher holds the running installer's text, as every install wrote it before, never a mixture: what the
-    release's run wrote before it failed or was given up on is written over."""
+    release's run wrote before it failed or was given up on is written over. And the install's line says so, why, and
+    the step that writes the release's own with no code (review round 1 of A55, finding 1: the release ended not complete
+    on the doctor's `hook script ... run install`, and `synthesis install` asks a code)."""
     if over:
         install.install(ROOT)
         _code_given(monkeypatch)
@@ -159,7 +166,12 @@ def test_a_release_whose_code_cannot_write_its_launchers_gets_the_installers_own
                "a refresh that does not end": []}[cannot]
     if cannot == "a refresh that does not end":
         _timed_out(monkeypatch)
-    install.install(_release(tmp_path, "next-release", *changes))
+    said = install.install(_release(tmp_path, "next-release", *changes))
+    tag = ".".join(map(str, install.version(home / "current")))
+    assert said.startswith(f"synthesis runtime {Path(os.path.realpath(home / 'current')).name} at {home / 'current'}; "), said
+    assert "its launchers are this installer's, not the release's own" in said and WHY[cannot] in said, said
+    assert "a session start writes the release's own with no code" in said, said
+    assert f"`{home / 'bin' / 'synthesis-release'} --install-only --tag v{tag}`" in said and tag, said
     assert _holds(home, marked=False) == []
     for path, _ in _launchers(home):
         found = os.lstat(path)
