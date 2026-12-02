@@ -10,7 +10,8 @@ it only into a home no runtime has been in (the first install), and never replac
 or reinstalls one (the principal's sandbox rulings of 2026-11-15). An explicit
 install (setup, release, `synthesis install`, which waits for the principal's
 code) installs whatever it is given, beside the old one, and `current` switches
-atomically.
+atomically; one that would change nothing, `current` already that release to the
+byte with everything install writes beside it, says so and asks for no code (A48).
 
 Run: python3 -S <plugin>/synthesis/install.py [plugin root] [--git-hooks]   (the bootstrap: a first install only)
      python3 -S <plugin>/synthesis/install.py uninstall [--dry-run]
@@ -189,7 +190,7 @@ def refresh_launchers(home: Path) -> list:
     for name in (*ENTRY_POINTS, *GIT_HOOKS):
         path = Path(home) / ("git-hooks" if name in GIT_HOOKS else "bin") / name
         text = launcher(home, python, name)
-        if not path.is_file() or path.read_text(encoding="utf-8") != text:
+        if not _written(path, text):  # its text, and a regular file of its own that runs (review round 1 of A48, finding 3)
             _write_exec(path, text)
             stale.append(name)
     if stale:
@@ -424,11 +425,24 @@ def current_hash() -> str:
         return ""
 
 
+def _written(path: Path, text: str) -> bool:
+    """Whether `path` is what `_write_exec` leaves there: a regular file of its own, no link, executable as written (0755),
+    holding `text` (review round 1 of A48, finding 3: a hook launcher with its exec bit gone, or a link to a file of the
+    same text elsewhere, read as written, while every tool call it guards was held)."""
+    try:
+        found = os.lstat(path)
+        return stat.S_ISREG(found.st_mode) and stat.S_IMODE(found.st_mode) == 0o755 and _read(path) == text.encode("utf-8")
+    except OSError:
+        return False
+
+
 def _write_exec(path: Path, text: str) -> None:
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    if _written(path, text):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
+    if os.path.lexists(tmp):
+        tmp.unlink()  # a leftover, never written through
     tmp.write_text(text, encoding="utf-8")
     tmp.chmod(0o755)
     os.replace(tmp, path)
@@ -490,11 +504,32 @@ def _blob(path: Path) -> str:
 
 
 def _differences(folder: Path, expected: dict) -> list:
-    """Each file of a staged or installed release that is not the expected blob, missing or extra."""
-    found = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts
-             and p.relative_to(folder).as_posix() not in ("HASH", "SOURCE")}
-    return ([f"differs {rel}" for rel in sorted(set(found) & set(expected)) if _blob(found[rel]) != expected[rel]]
+    """Each file of a staged or installed release that is not the expected blob, missing or extra. A link, to a file or to
+    a folder, and anything else that is no folder count among its files (review round 1 of A48, finding 3: a link to a
+    folder was passed over, and so was all it led to); only a regular file is read, and nothing else is the blob expected."""
+    found = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if (p.is_symlink() or not p.is_dir())
+             and "__pycache__" not in p.parts and p.relative_to(folder).as_posix() not in ("HASH", "SOURCE")}
+    return ([f"differs {rel}" for rel in sorted(set(found) & set(expected)) if (_blob(found[rel]) if found[rel].is_symlink() or
+             stat.S_ISREG(found[rel].lstat().st_mode) else None) != expected[rel]]
             + [f"missing {rel}" for rel in sorted(set(expected) - set(found))] + [f"extra {rel}" for rel in sorted(set(found) - set(expected))])
+
+
+def _unlike(release: Path, wanted: str, listing: dict) -> list:
+    """What makes `release`, the folder of the release named `wanted`, other than the staged copy `listing` describes (each
+    file's blob id): a link, or anything but a folder, in its name; a HASH that names another release; a file missing,
+    extra or different. [] where it is that copy; OSError where a file in it cannot be read."""
+    if release.is_symlink() or not release.is_dir():
+        return [f"{release} is no folder of its own"]
+    named = _read(release / "HASH").decode("utf-8", "replace").strip() if os.path.lexists(release / "HASH") else ""
+    return [f"{release / 'HASH'} does not name {wanted}"] * (named != wanted) + _differences(release, listing)
+
+
+def _leads(home: Path, release: Path) -> bool:
+    """Whether `current` is the link an install makes to `release`: one that names that folder itself."""
+    try:
+        return (home / "current").is_symlink() and os.readlink(home / "current") == str(release)
+    except OSError:
+        return False
 
 
 @contextlib.contextmanager
@@ -566,8 +601,10 @@ def install(plugin_root: Path, first_only: bool = False, git_hooks: bool = False
     or one that was removed, is never replaced from it (the principal's sandbox rulings of 2026-11-15). A home that
     shows a runtime but has none whole is refused (RuntimeError), loudly, rather than kept. Into a home that shows a
     runtime, every other install spends the principal's code for exactly the staged copy, or raises Unapproved and
-    nothing moves, whoever calls it (review round 4 of 5.23.1, Q4). The release launcher's install needs none: it spends
-    the one grant the hook wrote for its line, of that tag's fresh clone (`_spend_release`; review round 2 of 22.18, K1).
+    nothing moves, whoever calls it (review round 4 of 5.23.1, Q4); one that would change nothing there
+    (`_would_change`) returns saying so, with no code, writing only compiled code a cleaning took away (A48). The release
+    launcher's install needs no code: it spends the one grant the hook wrote for its line, of that tag's fresh clone
+    (`_spend_release`; review round 2 of 22.18, K1).
     A release older than the running one is a rollback, which always needs the code (round 1, A1). One install at a
     time in a home, from that check to the switch of
     `current` (round 3, M2). `expected` ({path: blob id}, every file the runtime takes, as the release read it from its
@@ -595,8 +632,10 @@ def install(plugin_root: Path, first_only: bool = False, git_hooks: bool = False
     if not python:  # nothing could run the guard: install nothing (review round 3 of 5.23.1, M3)
         raise Refused(NO_PYTHON)
     with _install_lock(home):
-        wanted = _install_locked(plugin_root, home, python, found, git_hooks, session, expected)
-    _compile(home / "current" / "synthesis")
+        wanted, changed = _install_locked(plugin_root, home, python, found, git_hooks, session, expected)
+    _compile(home / "current" / "synthesis")  # compiled code a cleaning took away is put back, as a session start puts it back
+    if not changed:
+        return f"synthesis runtime {wanted} unchanged, and no code asked: the release this installs is already at {home / 'current'}"
     copies = {}
     for name in DAY_END:  # from the release as installed, never from the folder after its check
         source = Path(os.path.realpath(home / "current")) / "skills" / "synthesis-daily-rituals" / "scripts" / name
@@ -627,41 +666,97 @@ def _unwritable(home: Path) -> str:
     return ""
 
 
-def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git_hooks: bool, session, expected) -> str:
+def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git_hooks: bool, session, expected) -> tuple:
     """The install under its lock: stage, check the copy against `expected`, spend the principal's code where it is
     needed (the change is read against the runtime running now, which no other install can move meanwhile), switch
-    `current`, and write the launchers. Returns the release's name."""
-    staging = _stage(plugin_root, home)
+    `current`, and write the launchers. Returns (the release's name, whether anything was to change): over an installed
+    runtime that the install would leave exactly as it is, nothing is spent and nothing written (A48). A folder of the
+    release's name that is not the staged copy is never reused: it goes to the archive and the staged copy takes its name,
+    `current` leading to a whole copy of the release at every step (review round 1 of A48, finding 2)."""
+    staging, bridge = _stage(plugin_root, home), None
     try:
         wrong = _differences(staging, expected) if expected is not None else []
         if wrong:
             raise Refused(f"the staged runtime is not the release's bytes ({'; '.join(wrong[:4])}), so current did not move")
         digest = package_digest(staging)
         wanted = digest[:16]
+        listing = {p.relative_to(staging).as_posix(): _blob(p) for p in staging.rglob("*") if p.is_file()}
+        if found and not _would_change(home, listing, wanted, python, git_hooks):
+            return wanted, False
         if found:
             wanted_change, said = change(home, staging, plugin_root, digest, git_hooks)
             if wanted_change["action"] == "rollback" or not _released(home, wanted_change["to"], plugin_root, staging):
                 _approve(wanted_change, said, session or {"session_id": paths.session_id()})
         release = home / "releases" / wanted
-        if wanted != current_hash():
-            if not release.is_dir():
-                (staging / "HASH").write_text(wanted + "\n", encoding="utf-8")
-                (staging / "SOURCE").write_text(f"{plugin_root}\n{time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n", encoding="utf-8")
-                os.replace(staging, release)
-            elif expected is not None and _differences(release, expected):
-                raise Refused(f"{release} is not the release's bytes ({'; '.join(_differences(release, expected)[:4])}), "
-                              "so current did not move")
+        (staging / "HASH").write_text(wanted + "\n", encoding="utf-8")
+        (staging / "SOURCE").write_text(f"{plugin_root}\n{time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n", encoding="utf-8")
+        try:
+            unlike = _unlike(release, wanted, listing) if os.path.lexists(release) else []
+        except OSError as exc:
+            unlike = [f"{release} cannot be read ({exc})"]
+        if unlike:  # reused as it was, the code bought nothing: the folder is kept in the archive, and the copy takes its name
+            if os.path.realpath(home / "current") == os.path.realpath(release):  # first `current` leads to a whole copy
+                bridge = home / "releases" / f".bridge.{os.getpid()}.{os.urandom(4).hex()}"
+                shutil.copytree(staging, bridge)
+                if _differences(bridge, listing):
+                    raise Refused(f"the copy of the staged runtime at {bridge} is not its bytes, so current did not move")
+                link = home / f".current.{os.getpid()}"
+                link.symlink_to(bridge)
+                os.replace(link, home / "current")
+            aside = home / "archive" / f"release-{wanted}-{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}-{os.urandom(3).hex()}"
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(release, aside)
+        if not os.path.lexists(release):
+            os.replace(staging, release)
+        if not _leads(home, release):
             link = home / f".current.{os.getpid()}"
             link.symlink_to(release)
             _move_records(home)
             os.replace(link, home / "current")  # atomic switch: a running hook sees old or new, never neither
         else:
             _move_records(home)  # this release runs already: they belong where it reads them
+        if bridge:  # `current` leads to the release now
+            shutil.rmtree(bridge, ignore_errors=True)
+    except BaseException:
+        if bridge and os.path.realpath(home / "current") != os.path.realpath(bridge):
+            shutil.rmtree(bridge, ignore_errors=True)  # a copy `current` never came to lead to; one it leads to stays
+        raise
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     for name in (*ENTRY_POINTS, *GIT_HOOKS):  # before compiling: the compile runs the interpreter the hook launcher names
         _write_exec(home / ("git-hooks" if name in GIT_HOOKS else "bin") / name, launcher(home, python, name))
-    return wanted
+    return wanted, True
+
+
+def _would_change(home: Path, listing: dict, wanted: str, python: str, git_hooks: bool) -> list:
+    """What installing the staged copy (`listing`, each file's blob id) would change in `home`, [] for nothing (A48: setup
+    run from the installed runtime asked a code to install that runtime over itself). `wanted` is the copy's digest,
+    computed from its own bytes, never a hash its source names. Nothing changes only where `current` is the link to
+    `releases/<wanted>`, a folder of its own whose HASH names it and whose files are exactly the staged copy's (`_unlike`);
+    every launcher and day-end copy is already what install writes, a regular executable file of its own holding the
+    text for the interpreter `python` it would pin (`_written`), and the copies' record says so; no record waits to move;
+    the config is there; and, where git's hooks are asked for, git's global hooks path is the commit check's folder. What
+    cannot be read is a change, so that install asks as before."""
+    release = home / "releases" / wanted
+    try:
+        if not _leads(home, release):
+            return [f"current is not the link to {release}"]
+        found = _unlike(release, wanted, listing)
+        scripts = release / "skills" / "synthesis-daily-rituals" / "scripts"
+        copies = {name: (scripts / name).read_text(encoding="utf-8") for name in DAY_END if (scripts / name).is_file()}
+        writes = {**{home / ("git-hooks" if name in GIT_HOOKS else "bin") / name: launcher(home, python, name)
+                     for name in (*ENTRY_POINTS, *GIT_HOOKS)}, **{home / "bin" / name: text for name, text in copies.items()}}
+        found += [f"{path} is not what install writes" for path, text in writes.items() if not _written(path, text)]
+        found += ["the record of the day-end copies differs"] * bool(
+            copies and _registrations(home).get("copies") != {name: _sha(text) for name, text in copies.items()})
+        found += [f"{home / 'state' / name} waits to move to the board" for name in paths.old_board()]
+        found += [f"the sealed records wait to move into {home / 'approvals'}"] * (not paths.moved(home))
+        found += [f"{home / 'config.json'} is not there"] * (not (home / "config.json").exists())
+        if git_hooks and hooks_path_values() != [str(home / "git-hooks")]:
+            found.append(f"git's global hooks path is not {home / 'git-hooks'}")
+    except (OSError, UnicodeDecodeError, RuntimeError, subprocess.SubprocessError) as exc:
+        return [f"what {home} holds cannot be read ({exc})"]
+    return found
 
 
 def _move_records(home: Path) -> None:
