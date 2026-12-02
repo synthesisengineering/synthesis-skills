@@ -1902,3 +1902,23 @@ def test_the_setup_reference_says_what_covers_the_plugins_guard():
     text = " ".join((Path(setup.__file__).resolve().parents[1] / "references" / "harness-install.md").read_text(encoding="utf-8").split())
     assert "the same group and command" in text and "the same matcher and timeout" not in text
 
+
+
+def test_codex_hooks_declares_the_named_plugin_folders_hooks_and_nothing_else(monkeypatch, capsys, tmp_path):
+    """A56: a release declares Codex's hooks with the setup of the runtime it installed, run as `setup.py codex-hooks
+    --plugin-root <the Codex plugin folder it verified>` in a process of its own; the command does that alone, and a
+    refusal exits 1 with setup's reason, for the release to name."""
+    called = []
+    monkeypatch.setattr(setup, "codex_hooks", lambda root, dry_run=False, version="", cleanup=True: called.append((root, dry_run))
+                        or ["codex hooks: declared in ~/.codex/hooks.json"])
+    monkeypatch.setattr(setup, "collections_wanted", lambda *a, **k: pytest.fail("codex-hooks asked for collections"))
+    assert setup.main(["codex-hooks", "--plugin-root", str(tmp_path)]) == 0
+    assert called == [(tmp_path, False)] and capsys.readouterr().out == "codex hooks: declared in ~/.codex/hooks.json\n"
+
+    def refused(root, dry_run=False, version="", cleanup=True):
+        raise setup.SetupError("codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed")
+    monkeypatch.setattr(setup, "codex_hooks", refused)
+    assert setup.main(["codex-hooks", "--plugin-root", str(tmp_path)]) == 1
+    assert capsys.readouterr().out == "codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed\n"
+    with pytest.raises(SystemExit):
+        setup.main(["codex-hooks"])  # it names the folder it declares; there is no default

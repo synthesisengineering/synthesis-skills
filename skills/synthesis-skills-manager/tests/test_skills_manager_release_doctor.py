@@ -208,8 +208,7 @@ def staged(tmp_path, home, monkeypatch):
     monkeypatch.setattr(release.install, "install", lambda source, **k: "synthesis runtime 0123456789abcdef at current")
     # Since A47 the release declares Codex's hooks after the runtime's install, from the folder it verified (here a
     # stand-in with no hooks.json); this test is the closing check's, so that step is stood in for as declared
-    monkeypatch.setattr(release.setup, "codex_hooks", lambda root, dry_run=False, version="", cleanup=True: [
-        "codex hooks: already declared"])
+    monkeypatch.setattr(release, "installed_codex_hooks", lambda home, root: (True, ["codex hooks: already declared"]))
     monkeypatch.setattr(release.doctor, "run_checks", lambda *a, **k: pytest.fail("the release ran its own doctor in its own process"))
     return tmp_path
 
