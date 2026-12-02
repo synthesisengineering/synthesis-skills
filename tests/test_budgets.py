@@ -3946,8 +3946,33 @@ ROOT = Path(__file__).resolve().parents[1]
 # get_password 6 (the file opened without waiting 2, the open on a line of its own in a try; one that cannot be opened 2;
 # one that is no regular file 2); IMAP_TIMEOUT's comment 1 (a whole TLS record must arrive within it); _answered 2 (its
 # docstring 1, and the system's give-up told apart from IMAP_TIMEOUT 1); errno and stat imported in their line.
-CORE_BUDGET = 30330
-PLUGIN_BUDGET = 63441
+# A61 (a calendar write by Zapier's write action, or by a curl, wget or HTTPie write to a calendar's web API, went under a
+# send window or a batch, and none was recorded), each 50 more: guards.py 36, sends.py 14. guards.py: CALENDAR_WORDS 2
+# and _zapier_calendar 11, new with their 2 blank lines each, 17 (a Zapier write whose app names a calendar, or whose
+# names name an event, meeting, attendee, booking or appointment); _judged_send 11 (its own kind, kept from a batch and a
+# window, recorded when let through, its label and its words); WEB_CALENDAR 4 (the web write's words, as the AppleScript's
+# are said); check_outgoing 4 (a calendar web write said as what it does, and every calendar write it lets through
+# recorded). sends.py: CALENDAR_PATH 5 with its comment, and _calendar_url 4, new with their 2 blank lines each, 13 (a
+# web call that names a calendar's API, made the calendar channel in command_send's own line); _unspendable 1 (a batch
+# refuses a Zapier calendar write).
+# A61's review round 1 (a post to an address a variable of the line holds, and curl's short options run together, were
+# read as no send at all; a write to an address the guard cannot read; a line held for a time let its calendar write
+# through unrecorded), each 54 more: sends.py 49, guards.py 5. sends.py: the client tables 13 (their comment 3, TAKES 1,
+# LONG_TAKES 8, HTTPIE 1: each client's options that take an argument); _web_parts 35 and _web_call 15, new with their 2
+# blank lines each, 54 (each option's argument set aside as its client reads it, the addresses it names, and the call's
+# kind: none, web or calendar); _web_write 10 and _calendar_url 4 gone with their 2 blank lines each, 18 fewer.
+# guards.py: check_outgoing 5 (the line's own variables 1; each reading, curl's -K file read with it, judged and the
+# worst kept 1 more; on the send-time path the calendar write recorded 2 and named 1); _zapier_calendar's label from its
+# tool name, in its line.
+# A61's review round 2 (a token the line takes from a command refused the message; --form-string no body; an HTTPie or xh
+# option the tables missed hid the method; a filled-in address on a written host, this machine's included, held as a
+# calendar's), each 15 more: sends.py 14, guards.py 1. sends.py: LONG_TAKES 4 (curl's options 2, HTTPie's and xh's 2);
+# CALENDAR_HOST 2 (the hosts whose unread path may be a calendar's); _web_parts 2 (any --data… or --form… option a body
+# 1; a method word read before the first word that parses as an address 1); _web_call 6 (each address judged by what of
+# it the shell leaves written: its host kept, this machine's MCP server left to its own judge). guards.py: check_outgoing
+# 1 (the message read from the words as written, its comment).
+CORE_BUDGET = 30449
+PLUGIN_BUDGET = 63560
 
 
 def _lines(files):

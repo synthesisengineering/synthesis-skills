@@ -6,6 +6,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.43.0] - 2026-12-02
 
+- **Upgrading: a calendar write by Zapier or by a shell's web call waits for a code of its own that no window or batch
+  covers, and is recorded** (A61). Zapier's write action and a curl, wget or HTTPie write to a calendar's web API were
+  held for a code but judged as any send, so a send window covered one signed as the window asks, and a batch could
+  hold Zapier's: a change that took guests off a meeting, a delete or a meeting put on today went through with no code
+  of its own, against the principal's rulings of 2026-12-02 and the same-day rule. Now Zapier's write action to a
+  calendar app (one whose app names a calendar, or whose app, action or tool name names an event, meeting, attendee,
+  booking or appointment) and a web write to a calendar's API (a host or path that names a calendar or CalDAV, or a
+  path step naming events, meetings, bookings, appointments or attendees, as Google Calendar, Microsoft Graph, CalDAV
+  and Calendly name theirs) are calendar writes the guard cannot judge as it judges a calendar connector's call: each
+  waits for the principal's code for that exact call or command, which no send window covers, and a batch that holds a
+  Zapier calendar write is refused as it is read. Once let through, each, and an approved AppleScript write to the
+  Calendar app, is recorded as giving guests to an event the guard cannot name, so no hold placed before it stays the
+  agent's own: its move to today or its delete waits for the code. Review round 1 found two older holes in how the
+  guard reads a shell's web call, each letting any post go with no code at all, calendar or not: an address a variable
+  of the same line holds (`G=…; curl -X DELETE "$G/me/events/…"`) and curl's short options run together (`-sX DELETE`,
+  `-sd '{…}'`). Each client's options are now read as it reads them, the line's own variables put where its command uses
+  them (the message itself read from the words as written), curl's `-K` file read, the scheme and the method in any
+  case, and `xhs` known; a write to an address whose host the guard cannot read (a variable the line does not set), or
+  whose path the shell fills in on a host that serves calendars, may be a calendar's and waits as one, while a host
+  written out keeps its reading, so a write to this machine stays this machine's; and a line held for a time in a
+  message names its calendar write and records it when its code lets it through. The same names cost a window elsewhere:
+  a repository or path named for a calendar, an `events` or `meetings` step of a service that is no calendar, a Zapier
+  action naming an event in any app and a read sent as a POST each wait for their own code. Message guard 2.20.0.
 - **No program a git configuration names runs while the guard judges a call** (H1-F8). The guard runs git as it judges:
   the PR gate asks which version tags a gated repository holds and reads the branch a switch leaves current and the
   tags a push carries, the deploy date check reads dates at the published commit, and a session's start snapshots the
@@ -52,10 +75,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   file. Unchanged: every disposition and its resolver, TLS verification, the Keychain first with the fallback refused
   when group- or other-readable, and Codex's profile, which already kept `~/.synthesis` read-only. In Muse, which has no
   sandbox, nothing holds a write to the two files yet.
-- **Agent guardrails 2.12.0, inbox cleanup 2.1.0, onboarding 3.12.0, project management 3.8.0, agent conformance 2.7.2
-  and message guard 2.19.1:** their references say what the guard's git now runs with, how the snapshot is kept, that
-  Codex's managed guard says `onFailure = "block"`, how the inbox engine bounds a mail connection, and which files the
-  seal keeps where they lie.
+- **Agent guardrails 2.12.0, inbox cleanup 2.1.0, onboarding 3.12.0, project management 3.8.0 and agent conformance
+  2.7.2:** their references say what the guard's git now runs with, how the snapshot is kept, that Codex's managed guard
+  says `onFailure = "block"`, how the inbox engine bounds a mail connection, and which files the seal keeps where they
+  lie; message guard's is in A61's entry above.
 - **The travel check takes the evidence the principal's own records hold, and an elapsed day is registered as what it
   was** (A60). An operations seat could not register a real close or day-start on 5.40.0: the check took a walk block's
   end for the arrival though its Arrive line put the arrival 15 minutes before it; a host's lunch a short walk from a

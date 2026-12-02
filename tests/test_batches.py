@@ -2406,6 +2406,17 @@ def test_a_guest_write_a_batch_lets_through_is_recorded_for_the_same_day_rule():
     assert lines[0].get("begun") is True and lines[-1]["id"] == "hold-1"
 
 
+def test_a_batch_never_holds_a_zapier_calendar_write():
+    """A61: Zapier's write action to a calendar app is a calendar write the guard cannot judge as it judges a calendar
+    connector's, so it waits for its own code and a batch that holds one is refused as it is read; another app's stays."""
+    zapier = "mcp__552d__execute_zapier_write_action"
+    update = {"selected_api": "GoogleCalendarCLIAPI", "action": "update_event", "params": {"eventid": "e1", "attendees": []}}
+    with pytest.raises(ValueError, match="entry 1 writes to a calendar through Zapier"):
+        sends.read_batch(str(batch_file([{"tool": zapier, "input": update}])))
+    slack = {"selected_api": "SlackCLIAPI", "action": "channel_message", "params": {"channel": "C1", "text": "Hello."}}
+    assert sends.read_batch(str(batch_file([{"tool": zapier, "input": slack}])))
+
+
 def test_a_batch_never_holds_a_delete():
     """The principal's ruling of 2026-12-02: deleting a meeting that has guests waits for his code for that call, so a
     batch that holds a delete is refused as it is read."""

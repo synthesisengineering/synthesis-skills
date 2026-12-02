@@ -715,13 +715,15 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     if isinstance(others, str):
         return others
     taken, gone = _removes(tool, tool_input), _deletes(tool, tool_input)  # people off a meeting, a meeting deleted: each
-    kind = "send-same-day" if others else "send-deletes-event" if gone else "send-removes-guests" if taken else "send"  # its own
+    zap = _zapier_calendar(tool, tool_input)  # and a calendar written through Zapier, which the guard cannot judge (A61)
+    kind = ("send-same-day" if others else "send-deletes-event" if gone else "send-removes-guests" if taken else
+            "send-calendar" if zap else "send")  # its own
     timed = _time_without_calendar([t for _, t in _strings(tool_input)], config, session) if to_a_person(tool, tool_input, config) else None
     if timed and timed.startswith("fresh_calendar"):
         return timed
     # What a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a
     # path or a url holds then), no meeting on today, nothing that takes people off a meeting and no delete.
-    entry = None if files or others or taken or gone or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
+    entry = None if files or others or taken or gone or zap or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
     if timed is not None and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
         _void("send", subject)  # one message, one release: a second copy asks again
         if entry:  # and a batch's entry for it is spent with it, given back if the call is held
@@ -737,7 +739,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         _void("send", subject)
         _void("send-time", subject)
         return None
-    if not (others or taken or gone) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
+    if not (others or taken or gone or zap) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
         mark = sends.log(chan, tool, summary, "window", session)  # counted at once, so no other call takes the same send
         _after(lambda: sends.settle(mark), lambda: sends.undo(mark))
         if timed is not None:
@@ -747,14 +749,17 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         _logged(chan, tool, summary, "approval", session)
         if timed is not None:
             _void("send-time", subject)
+        if zap:  # whatever it gives guests to the guard cannot say, so no hold placed before it is the agent's own (A61)
+            _after(lambda: _note_guests([{}]))
         return None
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
     handed = ((", ".join(dict.fromkeys([*_file_refs(tool_input), *(t for k, t in _strings(tool_input) if FETCHES.search(k))])) or "a file") + "".join(
         f" to {k} {t}" for k, t in _strings(tool_input) if k.lower().endswith("id") and not FETCHES.search(k)))[:200]
-    said = "SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else tool
+    said = ("SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else
+            "WRITES TO A CALENDAR through Zapier" if zap else tool)
     code = approvals.request(kind, subject, f"{said}: {'uploads ' + handed if upload else text[:120]}")
     reshape = RESHAPE if _reshapes_calendar(tool, tool_input) else ""
-    if upload and not others and not taken and not gone:
+    if upload and not others and not taken and not gone and not zap:
         return (f"This call uploads {handed} by {tool}, handing it to that tool's service. It needs the principal's approval of this "
                 f"exact call: show them the file and where it goes, with this code, in one message, and ask them to type "
                 f"{approvals.how(code)}. Then make this identical call again." + reshape + (" The approval covers each file as it "
@@ -777,6 +782,12 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
                 "the principal's approval of this exact call, notifications on or off (the principal's ruling of 2026-12-02): "
                 f"show them the exact event and who goes, and ask them to type {approvals.how(code)}. Then make this identical "
                 "call again." + reshape)
+    if zap:
+        return (f"This writes to a calendar through Zapier ({zap}): it may take people off a meeting, delete one or put one on "
+                "today, and the guard cannot judge it as it judges a calendar connector's call, so it waits for the principal's "
+                "approval of this exact call, which no send window or batch covers (the principal's rulings of 2026-12-02 and "
+                f"the same-day rule). Show them the exact call and what it changes, and ask them to type {approvals.how(code)}. "
+                "Then make this identical call again." + reshape)
     return ("Sending needs the principal's approval of this exact message. Show them the exact text and recipient with this code, "
             f"in one message, and ask them to type {approvals.how(code)}: it is their only approval, so ask them for no other "
             "go-ahead (2026-11-17). Then make this identical call again." + reshape
@@ -1255,6 +1266,23 @@ def _deletes(tool: str, tool_input) -> str | None:
     if not (CALENDAR_DELETE.search(tool) or CALENDAR_WRITE.search(tool) and action in ("delete", "cancel")):
         return None
     return None if _own_hold(tool_input, deleting=True) else "it cancels it for everyone on it, and who is the guard cannot read"
+
+
+CALENDAR_WORDS = frozenset({"event", "events", "meeting", "meetings", "attendee", "attendees", "booking", "bookings",
+                            "appointment", "appointments"})
+
+
+def _zapier_calendar(tool: str, tool_input) -> str:
+    """The app and action of a Zapier write to a calendar, or "": one whose app names a calendar, or whose app, action or
+    tool name names an event, meeting, attendee, booking or appointment (A61). Zapier's action sets what it changes from
+    its params, which the guard cannot judge as it judges a calendar connector's call: whom it takes off a meeting,
+    whether it deletes one, the day it puts one on."""
+    from synthesis import sends
+    if not isinstance(tool_input, dict) or not sends.matches(tool, ["mcp__*execute_zapier_write_action*"]):
+        return ""
+    named = [str(tool_input.get(key) or "") for key in ("selected_api", "action", "tool_name")]
+    words = [w for name in named for w in sends._words(name)]
+    return (" ".join(filter(None, named[:2])) or named[2]) if any(w.startswith("calend") or w in CALENDAR_WORDS for w in words) else ""
 
 
 def _removes(tool: str, tool_input) -> str | None:
@@ -9365,6 +9393,10 @@ OSA_CALENDAR_SAYS = {
     "writes": "makes or changes events through the Calendar app (one moved to today or given a guest among them), which the "
               "guard cannot judge as it judges a calendar connector's write, so it waits for the principal's approval of this "
               "exact command"}
+WEB_CALENDAR = ("writes to a calendar through its web API, which may take people off a meeting, delete one or put one on "
+                "today: the guard cannot judge it as it judges a calendar connector's call, so it waits for the principal's "
+                "approval of this exact command, which no send window covers (the principal's rulings of 2026-12-02 and the "
+                "same-day rule)")
 OSA_KEYS = _Pattern(r"\bkeystroke\b|\bkey\s+code\b|\bkey\s+(?:down|up)\b|\bkey(?:Code|Down|Up)\b", re.I)
 SE_VERBS = _Pattern(r"\bclick\b|\bperform\b|\bselect\b|\bset\s+(?:the\s+)?(?:value|focused|selected)\b|\bconfirm\b|\bpick\b"
                       r"|\b(?:in|de)crement\b|\.value\s*=(?!=)|\bAX(?:Press|Confirm)\b", re.I)  # System Events' UI verbs, where it is named
@@ -12098,11 +12130,16 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
     found = _acts_in_line(command, cwd, written, "\n".join(f for f in feeds if f.strip()), (commands, feeds, readable))  # keys, clicks, apps
     acts = [a[1] for _, _, a in found]
     posts += [(a[0], a[2], where) for _, where, a in found]
+    values = _line_values(command)  # a variable the line sets, put where its commands use it (A61's review round 1, B1)
     for words, where in commands:
         _CALL.setdefault("senders", []).extend(_sender_runs(words, where))  # check() files a ticket for each
         if any(words == w and where == h for w, h, _ in found):
             continue
-        chan = sends.command_send(words, where, config)
+        read = [w + (_curl_config(w, where) if os.path.basename(w[0]) == "curl" else []) for w in (_filled(words, values) if values else [words])]
+        chan = max((sends.command_send(w, where, config) for w in read), key=lambda c: (c == "calendar", bool(c)))  # the message
+        # is read from the words as written: a token the line takes from a command is no part of it (review round 2, R2-B1)
+        if chan == "calendar":  # a calendar's web API, or a Calendar app script read here (A61): said as what it does
+            acts.append(WEB_CALENDAR if os.path.basename(words[0]) in sends.WEB else OSA_CALENDAR_SAYS["writes"])
         if chan:
             text, problem = sends.message_text(words, where, written)
             if problem:
@@ -12128,10 +12165,13 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if timed is not None and approvals.consume("send-time", subject, session):
             _void("send", subject)
             [_logged(c, "shell", summary, "approval", session) for c in chans]
+            if "calendar" in chans:  # its calendar write, let through on the same code, recorded (review round 1, S2)
+                _after(lambda: _note_guests([{}]))
             return None
         if timed:
             code = approvals.request("send-time", subject, f"a time in its words and no calendar read: {summary[:120]}")
-            return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code))
+            return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code)) + (
+                f" This command also {'; '.join(dict.fromkeys(acts))}." if "calendar" in chans else "")
         if "calendar" not in chans and all(sends.covered(c, [text], _project(session), config) for c in chans):
             marks = [sends.log(c, "shell", summary, "window", session) for c in chans]  # counted at once, under the lock
             _after(lambda: [sends.settle(m) for m in marks], lambda: [sends.undo(m) for m in marks])
@@ -12142,6 +12182,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
             [_logged(c, "shell", summary, "approval", session) for c in chans]
             if timed is not None:
                 _void("send-time", subject)
+            if "calendar" in chans:  # what a script or a web call gives guests to the guard cannot say (A61)
+                _after(lambda: _note_guests([{}]))
             return None
         code = approvals.request("send", subject, summary)
     lead = (f"This command {'; '.join(dict.fromkeys(acts))}; it runs in {', '.join(dirs)}" + (". A key, a click or code run in "
