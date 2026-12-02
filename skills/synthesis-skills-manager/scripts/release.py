@@ -737,8 +737,9 @@ def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS)
     launcher its install wrote (`<home>/bin/synthesis doctor --json`) in a process of its own, never this copy's doctor,
     the release before, whose rules are older (A55: a release carrying a fix to the doctor, as A54's to the Codex trust
     hash, was judged by the doctor without it). Its checks are printed with this copy's `doctor.report`, then each that
-    waits on the person; healthy is no failing check but those. Fails closed: a doctor that cannot start, does not finish
-    or prints no report this copy can read gives no verdict, and the release is not complete, on one line."""
+    waits on the person; healthy is no failing check but those. Fails closed: a doctor that cannot start, does not finish,
+    prints no report this copy can read, or exits otherwise than its report says (1 with a failing check, 0 with none:
+    A55's review round 1) gives no verdict, and the release is not complete, on one line."""
     command, verdict = f"{doctor._short(Path(home) / 'bin' / 'synthesis')} doctor --json", "with no verdict the release is not complete"
     began = time.perf_counter()
     done = run([str(Path(home) / "bin" / "synthesis"), "doctor", "--json"], seconds)
@@ -750,6 +751,10 @@ def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS)
     except ValueError as exc:
         return False, [f"doctor: {command} exited {done.returncode}, and the release finds {exc} in what it printed "
                        f"({setup._tail(done)[:200]}); {verdict}"]
+    failing = sum(check.status == "fail" for check, _ in found)
+    if done.returncode != (1 if failing else 0):  # the doctor exits 1 where a check fails, 0 where none does
+        return False, [f"doctor: {command} exited {done.returncode} with a report of {failing} failing check"
+                       f"{'s' * (failing != 1)}, where the doctor exits {1 if failing else 0}; {verdict}"]
     lines = doctor.report([check for check, _ in found], (time.perf_counter() - began) * 1000).splitlines()
     lines += [f"waiting on your approval ({check.name}): {check.detail}" for check, waits in found if waits]  # the person's to give
     return not any(check.status == "fail" and not waits for check, waits in found), lines
