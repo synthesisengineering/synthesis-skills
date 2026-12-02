@@ -10,15 +10,19 @@ side, a line of a block, an arrival before the start, and the cases that are the
 decide (a return that leaves early or gets home late, a car on a personal trip). It plans no trip
 and reads no timetable: an agent does that from a live source. It reads the files it is given and writes nothing.
 
-    travel_check.py --events read.json [--from YYYY-MM-DD] [--days 7] [--today YYYY-MM-DD]
+    travel_check.py --events read.json [--from YYYY-MM-DD] [--days 7] [--today YYYY-MM-DD] [--now YYYY-MM-DDTHH:MM]
         [--config ~/.synthesis/chief-of-staff/preferences.json] [--arranged FILE] [--json]
 
 `read.json` is the calendar read `slot_check.py` takes, each event with its `location` and
 `description` as well. A travel block is an event whose title starts with the policy's
 `block_title`, with labeled lines in its description: `For:`, `Paid by:`, `Leave:`, `Route:`,
 `Arrive:`, `Backup:`, `Fare:`, `Ticket:`, and `Decision:` where the principal decided something.
+A block's end is its arrival, unless its Arrive line states the cushion that end holds (`Arrive: 08:45 at
+58 Orchard Rd; 15 minutes before the meeting`): that line's one time is then the arrival, held to the block.
 The commitment's own description says where its travel stands on a `Travel:` line: blocks, or
-`local, N min walk`, or `none, <why>`. Exit 0 when every in-person event is whole, 1 when one is
+`local, N min walk`, or `none, <why>`. A location that names only a venue takes its street address from the
+principal's own block for it, by the read's `organizer`, whose Arrive or Leave line names the venue with one.
+Exit 0 when every in-person event is whole, 1 when one is
 flagged, 2 when it was not shown enough to judge (no policy, a read that does not cover the days).
 
 `--arranged` is the principal's private cross-reference of transport an outside host arranges and the
@@ -28,7 +32,13 @@ passed only by editing a colleague's events): {"arranged": [{"event", "start", "
 confirmation with the date it was given, and, for a way there, `arrive_buffer_minutes` with its `buffer_reason`
 where arriving that close to the start is accepted, or for a way back the principal's `decision` and `overnight`
 where the host arranges a night away. The host's ride, as read, is then that way: the event needs no line of the
-principal's, and nothing of the host's is edited.
+principal's, and nothing of the host's is edited. Its `local` list is the walks the principal keeps privately for an
+event whose invitation is another's (A60, 2026-12-02): {"event", "start", "there": {"from", "minutes"}, "back": {"to",
+"minutes"}, "confirmed"}, each way within the policy's local minutes and clear of the meetings around it.
+
+An event whose travel is over by `--now` (the clock, or the start of `--today` where that is given) is registered as
+planned: each fact with the entry or record it was read from, what is missing named as not established, and no actual
+arrival or attendance, which no calendar read holds.
 
 `--inventory` is the workspace's readiness folder, whose forward inventory (occurrences.py) says how the principal
 attends (R13, 2026-11-30: a vendor's phone room stood on the calendar while the host said everyone joins remotely). An
@@ -38,11 +48,12 @@ said, is no trip: it is listed under `not_in_person` with why, its location left
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import html
 import json
 import re
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -64,6 +75,9 @@ NEAR = timedelta(hours=12)  # farther than this from every commitment, a block w
 BESIDE = timedelta(hours=1)  # an entry this close to a commitment, titled like a trip, is its travel in another form
 TRIP = re.compile(r"(?i)\b(?:travel|return|commute)\b")
 ASK = "the principal's decision, written on a `Decision:` line of that block"
+CUSHION = re.compile(r"(?i)\b(\d{1,3})[ -]?min(?:ute)?s?\b\s+(?:of\s+)?(?:(?:arrival\s+)?(?:cushion|buffer|margin)\b|before\b|"
+                     r"ahead\b|early\b)|\b(?:cushion|buffer|margin)\b\D{0,15}?\b(\d{1,3})[ -]?min")  # what an Arrive line says its block's end holds
+ROUGHLY = re.compile(r"(?i)\b(?:about|around|approx\w*|roughly|circa|or so)\b|~|(?<=\d)-?ish\b")  # a time given as near enough
 
 
 def stop(message: str):
@@ -119,12 +133,17 @@ def exact(location: str) -> bool:
     return bool(street(location) or (numbered and (len(numbered) < len(parts) or CJK.search(text))))
 
 
+def plain(text) -> str:
+    """Words as words, without their punctuation or case."""
+    return " ".join(re.sub(r"[^\w\s]", " ", str(text).lower()).split())
+
+
 def place(location: str, policy: dict) -> str:
     """'' for no place (empty, a link, a number to call, an online meeting), 'base' for the home or a named
     place with a standing route, 'away' for anywhere else. A location that holds a street address is a place
     whatever else it says: a venue called Zoom Hall, a map link beside it, a number to call as well."""
     text = tidy(location)
-    low, plain = text.lower(), lambda s: " ".join(re.sub(r"[^\w\s]", " ", str(s).lower()).split())  # without its punctuation
+    low = text.lower()
     online = [str(w).lower() for w in policy.get("online") or []]
     if not text or (not street(text) and ("://" in low or low.startswith("www.") or re.fullmatch(r"[\d\s()+.-]{7,}", text)
                                           or any(re.search(rf"\b{re.escape(w)}\b", low) for w in online))):
@@ -157,15 +176,54 @@ def norm(title) -> str:
     return " ".join(str(title).lower().split())
 
 
-def arranged(path: Path, zone) -> list:
-    """The arrangements of the principal's cross-reference, each held to its words; any that cannot be stops the check."""
+def clock(text: str):
+    """The time of day a clock time gives as written (`08:45`, `8:45 am`, `9 pm`), or None."""
+    found = re.match(r"(?i)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?", text)
+    hour, minute = int(found[1]), int(found[2] or 0)
+    hour = hour % 12 + 12 * (found[3].lower() == "p") if found[3] else hour
+    return time(hour, minute) if hour < 24 and minute < 60 else None
+
+
+def arrives(block: dict, start: datetime) -> tuple:
+    """When a block before an event plans to arrive: its end, or, where its Arrive line states the cushion that end holds
+    (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the meeting`), the time that line gives, held to its block: one
+    time, given exactly, inside the block, the cushion coming to the start or to the block's end. (the moment, '') or
+    (None, why the line cannot be read): a line that cannot be held to its block gives no arrival at all (A60, 2026-12-02:
+    a walk block's end was read as the arrival its Arrive line put 15 minutes before it)."""
+    line, end = block["said"].get("arrive", ""), block["end"]
+    stated = CUSHION.search(line)
+    if not stated:
+        return end, ""
+    minutes, times, said = int(stated[1] or stated[2]), list(CLOCK.finditer(line)), line.replace("\n", " / ")
+    first = times[0] if times else None
+    if not first or ROUGHLY.search(line[max(0, first.start() - 12):first.end() + 12]) or any(
+            clock(t[0]) not in (start.time(), end.time()) for t in times[1:]):  # a second time may name only the start
+        return None, (f'the block before states a {minutes}-minute cushion and its Arrive line gives no one time of arrival ("{said}"): '
+                      f"write it as `Arrive: HH:MM at <address>; {minutes} minutes before the start`")
+    hour = clock(first[0])
+    moment = next((m for m in (datetime.combine(d, hour, end.tzinfo) for d in sorted({block["start"].date(), end.date()}))
+                   if block["start"] <= m <= end), None) if hour else None
+    if moment is None:
+        return None, (f"the block before's Arrive line says {first[0].strip()}, outside the block's own {slot.hm(block['start'])} "
+                      f"to {slot.hm(end)}: the line and the block disagree")
+    if moment + timedelta(minutes=minutes) not in (start, end):
+        return None, (f"the block before's Arrive line says {first[0].strip()} and a {minutes}-minute cushion, which comes to "
+                      f"{slot.hm(moment + timedelta(minutes=minutes))}, neither the {slot.hm(start)} start nor the block's "
+                      f"{slot.hm(end)} end: the line and the block disagree")
+    return moment, ""
+
+
+def arranged(path: Path, zone) -> tuple:
+    """The principal's cross-reference: the ways a host arranges and the walks the principal keeps privately, each held
+    to its words; any that cannot be stops the check."""
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         stop(f"the cross-reference {path} cannot be read ({exc})")
-    entries = found.get("arranged") if isinstance(found, dict) else None
-    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-        stop(f'the cross-reference {path} holds no list of arrangements: {{"arranged": [{{"event": ..., "start": ...}}]}}')
+    entries, walks = (found.get(key, []) if isinstance(found, dict) else None for key in ("arranged", "local"))
+    if not (isinstance(found, dict) and {"arranged", "local"} & set(found)) or not all(
+            isinstance(given, list) and all(isinstance(e, dict) for e in given) for given in (entries, walks)):
+        stop(f'the cross-reference {path} holds no list of arrangements: {{"arranged": [{{"event": ..., "start": ...}}], "local": [...]}}')
     for e in entries:
         what = f'the cross-reference\'s arrangement for "{e.get("event") or "an event"}"'
         if not all(isinstance(e.get(k), str) and e[k].strip() for k in ("event", "start", "way", "host", "ride", "ride_start", "confirmed")):
@@ -182,7 +240,21 @@ def arranged(path: Path, zone) -> list:
             e["key"] = None
         if e["key"] is None or None in (e["key"][1], e["ride_key"][1]):
             stop(f"{what} gives a start or a ride's start that is no date and time")
-    return entries
+    for w in walks:  # a walk the principal keeps for an event whose invitation is another's (A60, 2026-12-02)
+        what = f'the cross-reference\'s walk for "{w.get("event") or "an event"}"'
+        if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "confirmed"))
+                and re.search(r"\d{4}-\d{2}-\d{2}", w["confirmed"]) and all(
+                    isinstance(way, dict) and type(way.get("minutes")) is int and way["minutes"] > 0 and isinstance(way.get(end), str)
+                    and way[end].strip() for way, end in ((w.get("there"), "from"), (w.get("back"), "to")))):
+            stop(f"{what} is a walk there and back, each way with its whole minutes and its place (`there`: `from`, `back`: "
+                 "`to`), and the principal's confirmation with the date it was given")
+        try:
+            w["key"] = (norm(w["event"]), slot.moment(w["start"], zone))
+        except SystemExit:
+            w["key"] = (None, None)
+        if w["key"][1] is None:
+            stop(f"{what} gives a start that is no date and time")
+    return entries, walks
 
 
 def absences(store: Path, config: dict, zone):
@@ -218,7 +290,16 @@ def judge(args, config: dict, read: dict) -> dict:
     if not policy:
         stop("the preferences hold no travel_policy: no policy, no check")
     zone = ZoneInfo(str(config.get("timezone") or "UTC"))
-    today = date.fromisoformat(args.today) if args.today else datetime.now(zone).date()
+    try:
+        now = slot.moment(args.now, zone) if args.now else None
+    except SystemExit:
+        now = None
+    if args.now and not now:
+        stop(f"--now {args.now!r} is no date and time: write YYYY-MM-DDTHH:MM")
+    if now and args.today and now.date() != date.fromisoformat(args.today):
+        stop(f"--now {args.now} and --today {args.today} name two days: give one, or the same day in both")
+    today = date.fromisoformat(args.today) if args.today else now.date() if now else datetime.now(zone).date()
+    now = now or (datetime.combine(today, time.min, zone) if args.today else datetime.now(zone))  # what is over by then has elapsed
     first = date.fromisoformat(args.start) if args.start else today
     last = first + timedelta(days=args.days - 1)
     try:
@@ -229,9 +310,19 @@ def judge(args, config: dict, read: dict) -> dict:
         stop(f"the calendar read does not cover {first} through {last} (it covers {covered[0]} through {covered[1]}); "
              "read the calendar for those days first")
     title = str(policy.get("block_title") or "Travel").lower()
-    cross = arranged(args.arranged, zone) if args.arranged else []
+    cross, walks = arranged(args.arranged, zone) if args.arranged else ([], [])
     away = absences(args.inventory, config, zone) if args.inventory else None
-    blocks, commitments, others, loose, untimed, rides, remote = [], [], [], [], [], {}, []
+    blocks, commitments, others, loose, untimed, rides, remote, spans = [], [], [], [], [], {}, [], []
+    principal = [str(a).strip().lower() for a in config.get("principal_addresses") or [] if str(a).strip()]
+
+    def me(person) -> bool:  # the principal, by the read's own flag or an address or pattern the preferences give, as slot_check reads them
+        email = str(person.get("email") or "").strip().lower() if isinstance(person, dict) else ""
+        return isinstance(person, dict) and (person.get("self") is True or bool(email) and any(fnmatch.fnmatchcase(email, a) for a in principal))
+
+    def busy(entry: dict) -> bool:  # an entry that holds the principal's time: not cancelled, not free, not declined by the principal
+        said = [p for p in entry.get("attendees") or [] if me(p)]
+        return (str(entry.get("status") or "").lower() != "cancelled" and str(entry.get("transparency") or "").lower() != "transparent"
+                and not (said and all(str(p.get("responseStatus") or "").lower() == "declined" for p in said)))
     entries = read.get("events")
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         stop('the calendar read\'s "events" is not a list of entries, so it cannot be judged: save the read again')
@@ -242,12 +333,14 @@ def judge(args, config: dict, read: dict) -> dict:
         except SystemExit as exc:
             stop(f'the start or end of "{summary}": ' + str(exc.code).split(": ", 1)[-1])
         others += [(a, summary, id(entry))] if a else []  # every timed entry, a trip included: what a night runs into the next morning
+        spans += [(a, b, summary, id(entry))] if a and b and busy(entry) else []  # what a walk beside an event must fit between
         if a and b and any(x["ride_key"] == (norm(summary), a) for x in cross):  # the host's ride: a way, never an event to reach
             rides[(norm(summary), a)] = {"start": a, "end": b, "entry": id(entry)}
             continue
         if is_block(summary, said, title):  # with clock times or without: a block all day is a block, a workshop all day is an event
             names = [" ".join(name.lower().split()).strip("\"'“”‘’ .:;,!") for name in said.get("for", "").splitlines()]
-            blocks += [{"start": a, "end": b, "said": said, "names": names, "entry": id(entry)}] if a and b else []
+            blocks += [{"start": a, "end": b, "said": said, "names": names, "entry": id(entry), "summary": summary,
+                        "own": me(entry.get("organizer"))}] if a and b else []
             continue
         loose += [(a, b, summary)] if a and b and (TRIP.search(summary) or title in summary.lower()) else []
         span, spot = days(entry, a, b), tidy(entry.get("location"))
@@ -277,15 +370,66 @@ def judge(args, config: dict, read: dict) -> dict:
     early, local = int(policy.get("arrive_early_minutes", 15)), int(policy.get("local_minutes", 15))
     latest = slot.hour(policy, "latest_return")
     events = []
+
+    def addressed(c, sides) -> tuple:
+        """The street address of an event whose location names only its venue, from the principal's own block for that
+        event (its organizer the principal, a `For:` line naming the event, every line written, within half a day of it)
+        whose line at the venue, Arrive on the way there or Leave on the way back, gives the venue as the location names it
+        followed by its street address (`from The Copper Pot, 19 Wharf Rd`) and the location's other parts besides (A60,
+        2026-12-02: a host's dinner named its restaurant alone, and the address stood in the principal's own return block).
+        Two that give two streets settle nothing. (the address, '') or (None, why no block gave it)."""
+        venue, given, why = [plain(part) for part in re.split(r"[,;]", c["location"]) if plain(part)], [], ""
+        for side, block in sides:
+            said = block["said"].get("arrive" if side == "before" else "leave", "") if block and not block.get("host") else ""
+            text = plain(CLOCK.sub("", said))
+            number = venue and re.search(rf"(?<!\w){re.escape(venue[0])} (\d+ \w+)", text)  # its house number and street
+            if not (number and exact(said) and all(re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text) for v in venue[1:])):
+                continue
+            fault = ("its organizer is not the principal in the read" if not block["own"] else
+                     "it names the event on no `For:` line" if not (block["names"] and any(s is c for s in block["serves"])) else
+                     "it lacks a line" if any(not block["said"].get(line.lower()) for line in LINES) else
+                     "it stands more than half a day from the event" if apart(block, c) > NEAR else "")
+            why = f'; the block {side} gives "{said}", and {fault}, so it is not taken' if fault else why
+            given += [] if fault else [(side, said, block, number[1])]
+        if len({street for *_, street in given}) > 1:
+            return None, "; the principal's blocks give it two addresses: " + " and ".join(f'"{said}"' for _, said, *_ in given)
+        return ({"reads": given[0][1], "line": "Arrive" if given[0][0] == "before" else "Leave", "block": given[0][2]["summary"],
+                 "at": given[0][2]["start"].isoformat()}, "") if given else (None, why)
+
+    def leg(way: str, block: dict, arrival=None) -> dict:  # a way as planned, with the entry it was read from
+        if block.get("host"):
+            return {"fact": f"{way}: the host's ride, leave {slot.hm(block['start'])}, arrive {slot.hm(block['end'])}",
+                    "evidence": f'the host\'s entry "{block["host"]["ride"]}", and the principal\'s confirmation: {block["host"]["confirmed"]}'}
+        return {"fact": f"{way}: leave {slot.hm(block['start'])}" + (f", arrive {slot.hm(arrival)}" if arrival else ""),
+                "evidence": f'the travel block "{block["summary"]}" from {slot.hm(block["start"])} to {slot.hm(block["end"])}'
+                            + ", its Arrive line" * bool(arrival and arrival != block["end"])}
+
+    def close(c, found: dict, lacks: list, unplaced, through: datetime, planned: list) -> None:
+        """The event as judged. One whose travel is over by now is registered as planned (A60, 2026-12-02: an elapsed day
+        could be registered only by writing past events again): each fact with the entry or record it was read from, what
+        the check found missing named as not established, and no actual arrival or attendance, which no calendar read
+        holds. Nothing in it is left to act on. Any other keeps what it lacks."""
+        lacks[:0] = [unplaced] if unplaced else []  # the address first, where it has always been said
+        address = found.get("address")
+        planned += ([{"fact": f"the address: {address['reads']}", "evidence": f'the travel block "{address["block"]}" at '
+                      f'{address["at"][11:16]}, its {address["line"]} line'}] if address else
+                    [] if unplaced else [{"fact": f"the address: {c['location']}", "evidence": "the event's location"}])
+        if through <= now:
+            found["elapsed"], lacks = {"through": through.isoformat(), "planned": planned, "not_established": lacks, "actual": None}, []
+        events.append({**found, "lacks": lacks})
     for c in sorted(commitments, key=lambda c: (c["days"][0], c["start"] or datetime.min.replace(tzinfo=zone))):
         lacks, found = [], {"summary": c["summary"], "start": c["start"].isoformat() if c["start"] else c["days"][0].isoformat(),
                             "end": c["end"].isoformat() if c["end"] else c["days"][-1].isoformat(), "location": c["location"]}
-        if not exact(c["location"]):
-            lacks.append(f'no exact address: the location reads "{c["location"]}"')
+        unplaced = None if exact(c["location"]) else f'no exact address: the location reads "{c["location"]}"'
+        dusk = datetime.combine(c["days"][1] + timedelta(days=1), time.min, zone)  # a way back no entry gives is over when the day is
         hosted = {x["way"]: x for x in cross if x["key"] == (c["title"], c["start"])}  # what the principal's cross-reference says
+        walked = next((w for w in walks if w["key"] == (c["title"], c["start"])), None)
         travel = c["said"].get("travel", "").split("\n")[0]
         stands, bare = form(travel), re.match(r"(?i)local\b", travel)  # bare: it says local and gives no minutes
-        if hosted:
+        if walked and (hosted or travel):
+            twice = "the host's ride" if hosted else "its own travel line"
+            lacks.append(f"its travel is said twice, by {twice} and by the principal's private walk: keep one")
+        if hosted or walked:
             pass  # the host's event carries no line of the principal's: the cross-reference stands for it
         elif not travel:
             lacks.append("no travel line in the event: `Travel: blocks before and after`, or `Travel: local, N min walk`")
@@ -294,12 +438,29 @@ def judge(args, config: dict, read: dict) -> dict:
                          f'the travel line reads "{travel[:60]}": it begins `blocks`, `local, N min` or `none, <why>`')
         elif stands[2] and int(stands[2]) > local:
             lacks.append(f"{stands[2]} minutes is over the {local} the policy calls local: it needs travel blocks")
+        if walked:  # each way within the local minutes and clear of every entry that holds the principal's time
+            walked["used"], ours = True, {b["entry"] for b in blocks if any(s is c for s in b["serves"])}
+            there, back = walked["there"], walked["back"]
+            planned = [{"fact": f"{way}: a {w['minutes']}-minute walk {end} {w[end]}", "evidence": f"the principal's private record, "
+                        f"confirmed {walked['confirmed']}"} for way, w, end in (("there", there, "from"), ("back", back, "to"))]
+            for way, w, lo, hi in (("there", there, c["start"] - timedelta(minutes=there["minutes"]), c["start"]),
+                                   ("back", back, c["end"], c["end"] + timedelta(minutes=back["minutes"]))):
+                lacks += [f"the private walk {way} is {w['minutes']} minutes, over the {local} the policy calls local: it needs travel "
+                          "blocks"] if w["minutes"] > local else []
+                hit = min(((a, b, s) for a, b, s, i in spans if i not in ours and a < hi and b > lo
+                           and (a, b, norm(s)) != (c["start"], c["end"], c["title"])), default=None)
+                lacks += [f'the walk {way} ({w["minutes"]} min) does not fit: "{hit[2]}" runs {slot.hm(hit[0])} to {slot.hm(hit[1])}, '
+                          f"and the walk {'leaves' if way == 'there' else 'ends'} {slot.hm(lo if way == 'there' else hi)}"] if hit else []
+            found["local"] = {"there": there, "back": back, "confirmed": walked["confirmed"], "cross_reference": str(args.arranged)}
+            close(c, found, lacks, unplaced, c["end"] + timedelta(minutes=back["minutes"]), planned)
+            continue
         if not hosted and (bare or (stands and not stands[1])):  # local or none: no blocks to check
-            events.append({**found, "lacks": lacks})
+            close(c, found, lacks, unplaced, (c["end"] + timedelta(minutes=int(stands[2] or 0))) if stands and c["start"] else dusk,
+                  [{"fact": f"there and back: {travel}", "evidence": "the event's own travel line"}] if stands else [])
             continue
         if not c["start"]:
             lacks += ["the event holds no clock times, so its blocks cannot be checked: give it times"] if travel else []
-            events.append({**found, "lacks": lacks})
+            close(c, found, lacks, unplaced, dusk, [])
             continue
         mine = [b for b in blocks if any(served is c for served in b["serves"])]
         before = max((b for b in mine if b["start"] < c["start"]), key=lambda b: b["start"], default=None)
@@ -310,6 +471,10 @@ def judge(args, config: dict, read: dict) -> dict:
             lacks += [] if ride else [f'the host\'s ride "{x["ride"]}" at {slot.hm(x["ride_key"][1])}, which the cross-reference '
                                       "names, is not in the read: read the calendar again, since the host may have moved it"]
             before, after = (ride, after) if way == "there" else (before, ride)
+        if unplaced:  # a venue named alone: the principal's own block for the event may give its street
+            address, why = addressed(c, [("before", before), ("after", after)])
+            unplaced = None if address else unplaced + why
+            found.update({"address": address} if address else {})
         # A side that lies outside the read is not judged from it: the way to an event already under way when the
         # read begins, the way back from one that outlasts it.
         for side, block in [("before", before)] * (c["days"][0] >= covered[0]) + [("after", after)] * (c["days"][1] <= covered[1]):
@@ -335,15 +500,20 @@ def judge(args, config: dict, read: dict) -> dict:
             if (CAR.search(block["said"].get("route", "")) and "personal" in block["said"].get("paid by", "").lower()
                     and not block["said"].get("decision")):
                 lacks.append(f"a car on a personal trip (the block {side}): {ASK}")
+        arrival = None
         if before:
-            gap, host = int((c["start"] - before["end"]).total_seconds() // 60), before.get("host") or {}
+            host = before.get("host") or {}
+            arrival, unread = (before["end"], "") if host else arrives(before, c["start"])  # a line that cannot be held gives none
+            lacks += [unread] if unread else []
+            gap = arrival and int((c["start"] - arrival).total_seconds() // 60)
             what, need = ("the host's ride", host.get("arrive_buffer_minutes", early)) if host else ("the block before", early)
-            if gap < 0:
-                lacks.append(f"{what} arrives {slot.hm(before['end'])}, after the {slot.hm(c['start'])} start")
-            elif gap < need:
-                lacks.append(f"{what} arrives {slot.hm(before['end'])}, {gap} minutes before the start; the policy asks for {early}"
+            if arrival and gap < 0:
+                lacks.append(f"{what} arrives {slot.hm(arrival)}, after the {slot.hm(c['start'])} start")
+            elif arrival and gap < need:
+                lacks.append(f"{what} arrives {slot.hm(arrival)}, {gap} minutes before the start; the policy asks for {early}"
                              + ", and the cross-reference gives no exception" * bool(host))
-            found.update(leave=slot.hm(before["start"]), paid_by=f"arranged by {host['host']}" if host else before["said"].get("paid by", ""))
+            found.update(leave=slot.hm(before["start"]), paid_by=f"arranged by {host['host']}" if host else before["said"].get("paid by", ""),
+                         **({"arrive": slot.hm(arrival)} if arrival else {}))
         if after:
             decided, word = bool(after["said"].get("decision")), "the host's ride back" if after.get("host") else "the block after"
             ask = "the principal's decision, written as the cross-reference's `decision`" if after.get("host") else ASK
@@ -376,11 +546,13 @@ def judge(args, config: dict, read: dict) -> dict:
                                   "buffer": {"minutes": x["arrive_buffer_minutes"], "reason": x["buffer_reason"].strip()}
                                   if x.get("arrive_buffer_minutes") is not None else None, "overnight": x.get("overnight"),
                                   "cross_reference": str(args.arranged)} for way, x in hosted.items() if x.get("used")]
-        events.append({**found, "lacks": lacks})
+        close(c, found, lacks, unplaced, after["end"] if after else dusk,
+              ([leg("there", before, arrival)] if before else []) + ([leg("back", after, after["end"])] if after else []))
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,
             "verdict": "REFUSE" if flagged else "OK", "events": events, **({"not_in_person": remote} if args.inventory else {}),
-            **({"unmatched": [{"event": x["event"], "start": x["start"], "way": x["way"]} for x in cross if "used" not in x]} if cross else {})}
+            **({"unmatched": [{"event": x["event"], "start": x["start"], "way": x["way"]} for x in cross if "used" not in x]
+                + [{"event": w["event"], "start": w["start"], "way": "walk"} for w in walks if "used" not in w]} if cross or walks else {})}
 
 
 def main(argv=None) -> int:
@@ -389,8 +561,9 @@ def main(argv=None) -> int:
     parser.add_argument("--from", dest="start", help="the first day to judge, YYYY-MM-DD; defaults to today")
     parser.add_argument("--days", type=int, default=7, help="how many days to judge, the first included")
     parser.add_argument("--today", help="YYYY-MM-DD; defaults to today in the principal's zone")
+    parser.add_argument("--now", help="YYYY-MM-DDTHH:MM, by which an event's travel is over or not; defaults to the clock, or the start of --today")
     parser.add_argument("--config", type=Path, default=Path.home() / ".synthesis" / "chief-of-staff" / "preferences.json")
-    parser.add_argument("--arranged", type=Path, help="the principal's private cross-reference of transport a host arranges")
+    parser.add_argument("--arranged", type=Path, help="the principal's private cross-reference: a host's rides and the principal's walks")
     parser.add_argument("--inventory", type=Path, help="the workspace's readiness folder, whose inventory says how the principal attends")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -407,14 +580,19 @@ def main(argv=None) -> int:
         print(json.dumps(result, indent=2))
         return 1 if result["flagged"] else 0
     count, flagged = result["in_person"], result["flagged"]
+    past = [e["elapsed"] for e in result["events"] if e.get("elapsed")]
+    gaps = sum(len(x["not_established"]) for x in past)
+    ahead = " ahead" * bool(gaps)  # an elapsed event whose travel was never worked out lacked it, and nothing can be done now
     print(f"travel: {count} in-person event{'s' * (count != 1)} from {result['window']['from']} through {result['window']['through']}; "
-          + ("none lacks its travel" if not flagged else "1 lacks its travel" if flagged == 1 else f"{flagged} lack their travel"))
+          + (f"none{ahead} lacks its travel" if not flagged else f"1{ahead} lacks its travel" if flagged == 1 else f"{flagged}{ahead} lack their travel")
+          + (f"; {len(past)} elapsed, registered as planned (no actual arrival or attendance established)"
+             + f", {gaps} fact{'s' * (gaps != 1)} not established" * bool(gaps)) * bool(past))
     for e in result["events"]:
         at = datetime.fromisoformat(e["start"]) if "T" in e["start"] else date.fromisoformat(e["start"])
         when = at.strftime("%a %Y-%m-%d %H:%M") if isinstance(at, datetime) else at.strftime("%a %Y-%m-%d") + " all day"
-        print(f"  {'REFUSE' if e['lacks'] else 'OK':<7} {when} {e['summary']}"
+        print(f"  {'REFUSE' if e['lacks'] else 'ELAPSED' if e.get('elapsed') else 'OK':<7} {when} {e['summary']}"
               + (f" (leave {e['leave']}, home {e['home']})" if e.get("leave") and e.get("home") and not e["lacks"] else ""))
-        for item in e["lacks"]:
+        for item in e["lacks"] + [f"not established: {gap}" for gap in (e.get("elapsed") or {}).get("not_established", [])]:
             print(f"          - {item}")
     for x in result.get("unmatched", []):
         print(f"  CROSS-REFERENCE {x['start']} {x['event']}: matches no event in the days judged; the host may have moved it")

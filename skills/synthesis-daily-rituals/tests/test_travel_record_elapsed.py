@@ -80,7 +80,8 @@ def test_facts_not_established_close_the_day_as_partial_never_clean(tmp_path, re
     assert GAPS[0] in refusal
     code, out, refusal, rows = record("--outcome", "partial", "--travel", result(tmp_path, UNPLANNED))
     assert code == 0, refusal
-    assert "1 elapsed, registered as planned (no actual arrival or attendance established), 2 facts not established" in out
+    assert ("travel: 1 in-person event through 2026-12-13, each ahead with its travel; 1 elapsed, registered as planned (no actual "
+            "arrival or attendance established), 2 facts not established") in out
     assert rows[-1]["outcome"] == "partial" and rows[-1]["travel"]["elapsed"] == 1 and rows[-1]["travel"]["not_established"] == 2
     assert "Bell House" not in json.dumps(rows[-1])                       # the record keeps counts, never a name or a place
 

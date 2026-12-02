@@ -325,7 +325,7 @@ def test_the_text_report_says_what_elapsed_and_what_is_not_established(tmp_path)
                            "--today", NEXT], capture_output=True, text=True)
     lines = done.stdout.splitlines()
     assert done.returncode == 0, done.stdout + done.stderr
-    assert lines[0] == ("travel: 1 in-person event from 2026-12-07 through 2026-12-07; none lacks its travel; 1 elapsed, registered "
-                        "as planned (no actual arrival or attendance established), 4 facts not established")
+    assert lines[0] == ("travel: 1 in-person event from 2026-12-07 through 2026-12-07; none ahead lacks its travel; 1 elapsed, "
+                        "registered as planned (no actual arrival or attendance established), 4 facts not established")
     assert lines[1] == "  ELAPSED Mon 2026-12-07 09:00 Review with the design board"
     assert lines[2].startswith('          - not established: no exact address: the location reads "Bell House"')
