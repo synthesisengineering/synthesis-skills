@@ -11326,12 +11326,13 @@ def _git_line(words: list, where: str, given: dict) -> tuple:
     return entries, unread, cwd, gitdir, exec_path, i, look
 
 
-def _own_command(name) -> bool:
+def _own_command(name, given=None) -> bool:
     """Whether git runs a command of its own under this name, never an alias of it: one of its built-ins, or a program of
-    its own GIT_COMMANDS names (git-lfs) where it is on PATH (review round 1 of H13, F3: where it is not, git runs an alias
-    named lfs)."""
-    return name in GIT_COMMANDS and (name != "lfs" or any(os.access(os.path.join(d, "git-lfs"), os.X_OK) for d in os.environ.get(
-        "PATH", "").split(os.pathsep) if d))
+    its own GIT_COMMANDS names (git-lfs) where it is on the PATH git gets, the one the line gives it if any, the system's
+    default if the line unsets it (review round 1 of H13, F3: where it is not, git runs an alias named lfs)."""
+    path = (given or {}).get("PATH", os.environ.get("PATH", ""))
+    return name in GIT_COMMANDS and (name != "lfs" or any(os.access(os.path.join(os.path.expanduser(d), "git-lfs"), os.X_OK)
+                                                          for d in ("/usr/bin:/bin" if path is None else path).split(os.pathsep) if d))
 
 
 def _git_programs(words: list, where: str, line: str) -> list:
@@ -11343,7 +11344,7 @@ def _git_programs(words: list, where: str, line: str) -> list:
     given = {m[1]: m[3].strip("'\"") for m in ASSIGNED.finditer(_own_text(line))}  # every variable the line sets (--config-env names any)
     env = {k: v for k, v in given.items() if k.startswith(("GIT_", "SSH_", "XDG_")) or k == "HOME"}
     entries, unread, cwd, gitdir, exec_path, i, look = _git_line(words, where, given)
-    sub, builtin = (words[i].lower() if i < len(words) else ""), i < len(words) and _own_command(words[i])
+    sub, builtin = (words[i].lower() if i < len(words) else ""), i < len(words) and _own_command(words[i], given)
     user, local, subs, gitdir, top, common = _git_scopes(cwd, look, os.path.normpath(os.path.join(cwd, _home(gitdir))) if gitdir else None,
                                                          sub not in GIT_QUIET)
     found, own = [(f"the file {k} names, which the guard cannot read", None, top, "user") for k in unread], os.path.realpath(
@@ -11664,7 +11665,7 @@ def _hook_skips(command: str, cwd: str, depth: int = 0, texts: list | None = Non
                 continue
             words = ["git", head[4:], *run[1:]] if head[4:] in COMMIT_HOOKS and head.startswith("git-") else list(run)  # git's dashed
             first = _git(words, where)[0] if words and os.path.basename(words[0]) == "git" else ""  # command, from its exec path
-            if not first or (first not in COMMIT_HOOKS and _own_command(first)):
+            if not first:
                 continue
             try:  # the line's bare assignments and exports, read once, as the line is written
                 line = line if line != () else dict(w.split("=", 1) for w in [w for item in _simple(_lex(command)) if isinstance(item, tuple) and item[0] and all(
@@ -11674,11 +11675,13 @@ def _hook_skips(command: str, cwd: str, depth: int = 0, texts: list | None = Non
                 line = None
             front = getattr(run, "given", None)
             given = _applied(front, line, command)
+            if first not in COMMIT_HOOKS and _own_command(first, given):  # git's own command, on the PATH git gets: no commit
+                continue
             entries, unread, here, gitdir, _, i, look = _git_line(words, where, given)
             gitdir = os.path.normpath(os.path.join(here, _home(gitdir))) if gitdir else None
             user, local, _, _, top, common = _git_scopes(here, look, gitdir)
             seen, shell, named = set(), None, []
-            while i < len(words) and not _own_command(words[i]) and words[i].lower() not in seen:  # an alias as git expands it:
+            while i < len(words) and not _own_command(words[i], given) and words[i].lower() not in seen:  # an alias as git expands it:
                 values = [v for k, v in user + local + entries if k == f"alias.{words[i].lower()}"]  # never a command of git's own;
                 if not values:  # a loop runs nothing
                     break
