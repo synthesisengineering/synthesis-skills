@@ -432,6 +432,19 @@ def test_round1_pathspecs_from_an_array_or_a_split_word_run_as_before(tmp_path, 
     assert shell(form, r) == "", form
 
 
+def test_round2_a_name_value_word_another_command_takes_leaves_a_literal_subcommand_as_written(tmp_path):
+    """Review round 2, R2-1 (a recorded read-only line of 2026-10-05): awk's `-v r="$r $ref"` read as a shell assignment
+    put `$ref` where git reads its subcommand, and the line was held as a commit with the check off, though it spells
+    `reflog` and git makes no commit. A reading's unreadable subcommand counts only where the line as written has one."""
+    install_check(tmp_path)
+    r = make_repo(tmp_path)
+    form = (f"W={tmp_path}; for r in {r.name}; do for ref in $(git -C $W/$r for-each-ref --format='%(refname)' refs/heads); "
+            "do git -C $W/$r reflog show --date=iso --format=\"%gd %h %gs\" $ref 2>/dev/null | awk -v r=\"$r $ref\" "
+            "'{print r, $0}'; done; done")
+    assert shell(form, r) == "", form
+    assert skipped(shell("S=commit; git $S -n -m x", r))  # a subcommand the line as written cannot spell still waits
+
+
 @pytest.mark.parametrize("count", ["1", "+1", " 1"])
 def test_round1_the_program_check_reads_the_count_as_git_does(tmp_path, count):
     install_check(tmp_path)
