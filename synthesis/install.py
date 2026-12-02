@@ -28,7 +28,6 @@ import contextlib
 import fcntl
 import glob
 import hashlib
-import json
 import os
 import re
 import shlex
@@ -454,14 +453,16 @@ COMPILED = ("import importlib.util as u, pathlib, sys\n"  # run by the pinned in
             "sys.exit(0 if all(ok(s) for s in pathlib.Path(sys.argv[1]).glob('*.py')) else 1)")
 COMPILE = ("import compileall, py_compile, sys\ncompileall.compile_dir(sys.argv[1], maxlevels=0, quiet=2, "
            "invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)")
+REFRESH = ("import pathlib, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, str(pathlib.Path(sys.argv[1]).parent))\n"
+           "from synthesis import install\ninstall.refresh_launchers(pathlib.Path(sys.argv[2]))")  # the package's own, for that home
 
 
-def _pinned_run(package: Path, code: str) -> bool:
-    """Run `code` on the runtime package with the interpreter its launchers pin, as they run it (-I -S, where no
-    folder of compiled code but the package's own applies); False when there is none or it fails."""
+def _pinned_run(package: Path, code: str, *args: str) -> bool:
+    """Run `code` on the runtime package, and `args`, with the interpreter its launchers pin, as they run it (-I -S, where
+    no folder of compiled code but the package's own applies); False when there is none or it fails."""
     python = pinned(Path(package).parent.parent)
     try:
-        return bool(python) and subprocess.run([python, "-I", "-S", "-c", code, str(package)], env={}, capture_output=True,
+        return bool(python) and subprocess.run([python, "-I", "-S", "-c", code, str(package), *args], env={}, capture_output=True,
                                                timeout=300).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
@@ -672,7 +673,11 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
     `current`, and write the launchers. Returns (the release's name, whether anything was to change): over an installed
     runtime that the install would leave exactly as it is, nothing is spent and nothing written (A48). A folder of the
     release's name that is not the staged copy is never reused: it goes to the archive and the staged copy takes its name,
-    `current` leading to a whole copy of the release at every step (review round 1 of A48, finding 2)."""
+    `current` leading to a whole copy of the release at every step (review round 1 of A48, finding 2). The launchers are
+    then the release's own: written with this module's text for the interpreter it pins, then by the release's own
+    `refresh_launchers`, run for this home in a process of its own (`REFRESH`), which keeps that interpreter (A55: the
+    release tool is the release before the one it installs, so its text stayed until a session start, and the new
+    doctor failed the launchers meanwhile). Where that run fails, this module's text is written over what it wrote."""
     staging, bridge = _stage(plugin_root, home), None
     try:
         wrong = _differences(staging, expected) if expected is not None else []
@@ -725,6 +730,8 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
         shutil.rmtree(staging, ignore_errors=True)
     for name in (*ENTRY_POINTS, *GIT_HOOKS):  # before compiling: the compile runs the interpreter the hook launcher names
         _write_exec(home / ("git-hooks" if name in GIT_HOOKS else "bin") / name, launcher(home, python, name))
+    if not _pinned_run(home / "current" / "synthesis", REFRESH, str(home)):  # then as the release itself writes them (A55)
+        refresh_launchers(home)  # it cannot (before 5.24.0; a run that failed or did not end): ours, over whatever it wrote
     return wanted, True
 
 
