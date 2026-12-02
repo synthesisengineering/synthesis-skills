@@ -134,12 +134,18 @@ CALENDAR_PATH = re.compile(r"calend|caldav|(?:^|/)(?:[\w.-]*_)?(?:events?|meetin
 TAKES = {"curl": frozenset("AbcCdDeEFhHKmoPQrtTuUwxXyYz"), "wget": frozenset("OoaeitTwUPQlARDXIB"), "http": frozenset("aAopsP")}
 LONG_TAKES = {"curl": {"--url", "--config", "--oauth2-bearer", "--aws-sigv4", "--proxy", "--proxy-user", "--cert", "--key",
                        "--pass", "--cacert", "--capath", "--connect-timeout", "--max-time", "--retry", "--retry-delay",
-                       "--limit-rate", "--resolve", "--connect-to", "--interface", "--unix-socket", "--variable"},
+                       "--limit-rate", "--resolve", "--connect-to", "--interface", "--unix-socket", "--variable",
+                       "--dump-header", "--trace", "--trace-ascii", "--netrc-file", "--url-query", "--proxy-header",
+                       "--output-dir", "--stderr", "--form-string"},
               "wget": {"--method", "--post-data", "--post-file", "--body-data", "--body-file", "--header", "--user", "--password",
                        "--output-document", "--output-file", "--user-agent", "--referer", "--input-file", "--directory-prefix"},
               "http": {"--auth", "--auth-type", "--output", "--print", "--style", "--session", "--session-read-only", "--cert",
                        "--cert-key", "--verify", "--proxy", "--timeout", "--max-redirects", "--pretty", "--format-options",
-                       "--history-print", "--default-scheme", "--boundary", "--ssl", "--ciphers", "--raw"}}
+                       "--history-print", "--default-scheme", "--boundary", "--ssl", "--ciphers", "--raw", "--bearer",
+                       "--http-version", "--resolve", "--interface", "--unix-socket", "--max-headers", "--response-charset",
+                       "--response-mime", "--cert-key-pass"}}
+CALENDAR_HOST = re.compile(r"calend|caldav|(?:^|\.)(?:googleapis\.com|graph\.microsoft\.com|outlook\.office(?:365)?\.com|"
+                           r"calendly\.com|cal\.com|icloud\.com|zoom\.us)$", re.I)  # a host whose unread path may be a calendar's
 HTTPIE = ("http", "https", "xh", "xhs")
 
 
@@ -167,11 +173,13 @@ def _web_parts(words: list) -> tuple:
             if name in long_takes and not eq:
                 value, i = after, i + 1
             method = value if name in ("--request", "--method") else method
-            body = body or name in guards.BODIES - {"--json"} or name == "--json" and kind == "curl" or name == "--raw" and kind == "http"
+            body = body or kind != "http" and (name in guards.BODIES - {"--json"} or re.match(r"--(?:data|form)", name) is not None
+                                                or name == "--json" and kind == "curl") or name == "--raw" and kind == "http"
             get = get or name == "--get"
             aims += [value] if name == "--url" else []
-        elif kind == "http" and not method and not aims and word.upper() in ("GET", "HEAD", "OPTIONS") + guards.WRITE_METHODS:
-            method = word
+        elif kind == "http" and not method and word.upper() in ("GET", "HEAD", "OPTIONS") + guards.WRITE_METHODS and not any(
+                re.match(r"(?i)[a-z][\w+.-]*://|:", a) or "$" not in a and re.search(r"/|[A-Za-z].*\.|\.[A-Za-z]", a) for a in aims):
+            method, aims = word, []  # what came before it was an option's argument the tables do not name
         elif kind == "http" and aims and re.match(r"[\w.\[\]-]+(?::=|==|=|:|@)", word):  # a field, a header or a query
             body = body or not re.match(r"[\w.\[\]-]+(?:==|:(?!=))", word)
         elif re.match(r"(?i)[a-z][\w+.-]*://", word) or re.search(r"[$`]", word) or kind == "http" and not aims:
@@ -188,9 +196,15 @@ def _web_call(words: list) -> str:
     method, body, aims = _web_parts(words)
     if not (body or method.upper() in guards.WRITE_METHODS):
         return ""
-    unread = [a for a in aims if re.search(r"[$`]", a)]
-    parts = [urllib.parse.urlsplit(a if re.match(r"(?i)[a-z][\w+.-]*://", a) else "http://" + ("localhost" if a[:1] == ":" else "") + a)
-             for a in aims if a not in unread]
+    parts, unread = [], False
+    for aim in aims:
+        part = urllib.parse.urlsplit(aim if re.match(r"(?i)[a-z][\w+.-]*://", aim) else "http://" + ("localhost" if aim[:1] == ":" else "") + aim)
+        host = re.split(r"[$`]", part.netloc)[0].rsplit("@", 1)[-1]
+        if not re.search(r"[$`]", aim) or host and not re.search(r"[$`]", part.netloc.split(":")[0]):
+            parts.append(part)  # its host written out, whatever the shell fills in after it
+            unread = unread or bool(re.search(r"[$`]", aim)) and bool(CALENDAR_HOST.search(part.hostname or ""))
+        elif "WORKSPACE_MCP" not in aim:  # this machine's MCP server is judged by its calls (_check_mcp)
+            unread = True
     if not unread and all(LOCAL.match(p.hostname or "") for p in parts):
         return ""
     return "calendar" if unread or any(re.search(r"calend|caldav", p.hostname or "", re.I) or CALENDAR_PATH.search(p.path)

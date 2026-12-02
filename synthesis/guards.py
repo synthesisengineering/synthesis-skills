@@ -12126,7 +12126,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if any(words == w and where == h for w, h, _ in found):
             continue
         read = [w + (_curl_config(w, where) if os.path.basename(w[0]) == "curl" else []) for w in (_filled(words, values) if values else [words])]
-        chan, words = max(((sends.command_send(w, where, config), w) for w in read), key=lambda c: (c[0] == "calendar", bool(c[0])))
+        chan = max((sends.command_send(w, where, config) for w in read), key=lambda c: (c == "calendar", bool(c)))  # the message
+        # is read from the words as written: a token the line takes from a command is no part of it (review round 2, R2-B1)
         if chan == "calendar":  # a calendar's web API, or a Calendar app script read here (A61): said as what it does
             acts.append(WEB_CALENDAR if os.path.basename(words[0]) in sends.WEB else OSA_CALENDAR_SAYS["writes"])
         if chan:
