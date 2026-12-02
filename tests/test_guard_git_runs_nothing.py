@@ -450,6 +450,31 @@ def test_a_snapshot_keeps_out_what_the_checkout_and_the_user_ignore(world):
     assert checkout.journal()[0]["files"] == ["kept.md"] and checkout.show(sha, str(world.repo / "kept.md")) == b"kept.md\n"
 
 
+@pytest.mark.parametrize("event, route", [("session-start", "fsmonitor-include"), ("session-start", "hooks-config"),
+                                          ("pre-tool-use", "partial-clone-ext")])
+def test_the_installed_hook_starts_no_program_a_configuration_names(world, write_config, isolated_home, event, route):
+    """The same through the hook as a harness runs it: the installed launcher, which starts its pinned interpreter
+    isolated, with only the variables it keeps and the real git first on PATH (the audit's end-to-end runs)."""
+    from synthesis import install
+    if not install.pinned_python():
+        pytest.skip("no interpreter owned by root on this machine to pin")
+    install.install(ROOT)
+    _changed(world)
+    _plant(world, route)
+    write_config({})
+    payload = {"session_id": "S-probe", "cwd": str(world.repo), **({"source": "compact"} if event == "session-start" else {
+        "tool_name": "Bash", "tool_input": {"command": "npx wrangler pages deploy dist"}})}
+    done = subprocess.run([str(isolated_home / "bin" / "synthesis-hook"), event], input=json.dumps(payload), capture_output=True,
+                          text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert world.fired() == "", f"the installed hook's {event} started a program by {route}"
+    if event == "pre-tool-use":
+        assert json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    else:
+        assert checkout.show(checkout.journal()[0]["sha"], str(world.repo / "a.txt")) == b"one\ntwo\n"
+    _live(world, route)
+
+
 # --- the one way git starts on the judging path ---------------------------------------------------------------------------
 
 def test_the_one_way_refuses_a_git_that_may_start_a_program(tmp_path):
