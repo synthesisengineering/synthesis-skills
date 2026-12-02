@@ -658,7 +658,12 @@ def test_a_test_home_given_as_the_working_folder_or_for_muse_needs_no_code(world
 
 
 def test_a_harness_hold_names_no_harness_program_its_command_does_not_change(world):
-    """F13: the hold said the command may change the harness program, from the name it spells."""
+    """F13: the hold said the command may change the harness program, from the name it spells or the path it runs it by;
+    a write that lands on the program is still named."""
     reason = _shell(world, f"claude plugin disable {PLUGIN}")
     assert _held(reason, "plugin") and "harness program" not in reason
     assert "harness program" not in _shell(world, 'claude --bare -p "x"')
+    for line in (f"{world['local_bin']}/claude plugin disable {PLUGIN}", f"ls -la {world['local_bin']}/codex; codex plugin add x@y"):
+        reason = _shell(world, line)
+        assert _held(reason, "plugin") and "harness program" not in reason, line
+    assert _held(_shell(world, f"claude plugin disable {PLUGIN} > {world['local_bin']}/codex"), "plugin", "harness program")
