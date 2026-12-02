@@ -345,3 +345,24 @@ def test_with_claude_homes_configured_the_seat_check_refuses_a_payload_naming_no
     seats = {**config, "claude_homes": [str(tmp_path / "claude-team")]}
     said = _call("select_browser", {"deviceId": PERSONAL}, seats, personal, bare) or ""
     assert "cannot tell which Claude home" in said and HANDED_BACK not in said, said
+
+
+def test_a_selection_whose_call_is_not_yet_in_the_record_is_searched_for_where_the_newest_call_read_looked(space, monkeypatch):
+    """A long call id is slower to find in a line than select_browser, the name the newest-call read looked for (a
+    30-character id took 19 ms over 4,000 lines of 2 KB where that name took 2), and a call made beside the next one is
+    not yet in the record when that one is judged. So the id is looked for only in lines that name select_browser."""
+    personal, config, main = space
+    _write(main, ("toolu_1", PERSONAL, OK))
+    with main.open("a", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": f"line {n}"}]}}) + "\n"
+                             for n in range(500)))
+    searched = []
+
+    class Line(str):
+        def __contains__(self, part):
+            searched.append(part)
+            return str.__contains__(self, part)
+    lines = [Line(line) for line in guards._tail(str(main))]
+    monkeypatch.setattr(guards, "_tail", lambda transcript: lines)
+    assert guards._last_selection(str(main), "toolu_2") is None  # its line not yet written
+    assert searched.count("toolu_2") <= 1, searched.count("toolu_2")
