@@ -692,3 +692,60 @@ def test_a_guest_write_a_send_window_lets_through_is_recorded(isolated_home, mon
     signed = {**ADDED, "description": "Agenda attached. Helperbot, sent under standing direction"}
     assert guards.check("mcp__gcal__update_event", signed, {**CONFIG, "send_window_signatures": ["Helperbot"]}, cwd="/tmp") is None
     assert same_day(_moves("hold-1"))
+
+
+# --- the principal's ruling of 2026-12-02: deleting a meeting that has guests waits for his code, notifications on or
+# off. A quiet delete, and any delete by a tool the guard took for no send (the Google connector's delete_event, whose
+# default notifies every guest), cancelled a meeting for everyone with no code. Whether an event has guests the guard
+# cannot read, so every delete waits, but one of a hold the agent placed that the guard can show has none.
+
+
+def deletes(reason) -> bool:
+    return bool(reason) and "Deleting a meeting that has guests" in reason and "approve followed by the code" in reason
+
+
+NOTION_CANCEL = "mcp__planner__planner-calendar-cancel-events"
+
+
+def _cancel(*ids) -> dict:
+    return {"events": [{"calendar": {"accountId": "acct-1", "calendarId": "cal-1"}, "eventId": i} for i in ids]}
+
+
+@pytest.mark.parametrize("tool, call", [
+    (MANAGE, {"action": "delete", "event_id": "e1", "send_updates": "none"}),  # notifications off
+    (MANAGE, {"action": "delete", "event_id": "e1"}),  # notifications on
+    ("mcp__gcal__delete_event", {"eventId": "e1", "notificationLevel": "NONE"}),  # a tool the guard took for no send
+    (NOTION_CANCEL, _cancel("e1")),
+    ("mcp__apple_calendar__delete_event", {"summary": "Follow-up"}),  # by its title: no id to show it is a hold
+])
+def test_a_delete_waits_for_the_code_whatever_its_notifications_and_tool(tool, call):
+    call = {**call, "user_google_email": "me@example.com"}
+    reason = guards.check(tool, call, CONFIG, cwd="/tmp")
+    assert deletes(reason), tool
+    _approve(reason)
+    assert guards.check(tool, call, CONFIG, cwd="/tmp") is None
+    assert deletes(guards.check(tool, call, CONFIG, cwd="/tmp"))  # one code, one delete
+
+
+def test_a_send_window_never_covers_a_delete():
+    sends.open_window(1, ["calendar"], count=5)
+    signed = {"eventId": "e1", "description": "Helperbot, sent under standing direction", "user_google_email": "me@example.com"}
+    assert deletes(guards.check("mcp__gcal__delete_event", signed, {**CONFIG, "send_window_signatures": ["Helperbot"]}, cwd="/tmp"))
+
+
+def test_a_hold_the_agent_placed_that_the_guard_shows_has_no_guests_is_deleted_as_before(isolated_home, monkeypatch):
+    """The exception the ruling leaves: a hold the ledger still holds, past its day or not, named by its own id or one
+    day's, that the guard can show has no guests (as _own_hold shows it) goes as before. Every other delete waits: a hold
+    given a guest, one the ledger released, an event that is no hold, and a call that deletes a hold with anything else."""
+    past = {"start": "2026-11-06T14:00:00-05:00", "end": "2026-11-06T15:00:00-05:00", "expires": "end-of-day"}
+    _ledger(isolated_home, monkeypatch, _places("hold-1", "hold-2", "hold-3") + _places("old", **past)
+            + _places("weekly", recurring=True) + json.dumps({"event": "release", "id": "hold-3", "ts": PLACED}).encode() + b"\n")
+    _given(MANAGE, {**INVITE, "event_id": "hold-2"})  # hold-2 has a guest now
+    quiet = {"action": "delete", "send_updates": "none", "user_google_email": "me@example.com"}
+    for event_id in ("hold-1", "old", "weekly_20261116T160000Z"):
+        assert guards.check(MANAGE, {**quiet, "event_id": event_id}, CONFIG, cwd="/tmp") is None, event_id
+    assert guards.check("mcp__gcal__delete_event", {"eventId": "hold-1", "user_google_email": "me@example.com"}, CONFIG, cwd="/tmp") is None
+    for event_id in ("hold-2", "hold-3", "meeting-1"):
+        assert deletes(guards.check(MANAGE, {**quiet, "event_id": event_id}, CONFIG, cwd="/tmp")), event_id
+    assert deletes(guards.check(NOTION_CANCEL, _cancel("hold-1", "meeting-1"), CONFIG, cwd="/tmp"))
+    assert guards.check(NOTION_CANCEL, _cancel("hold-1"), CONFIG, cwd="/tmp") is None

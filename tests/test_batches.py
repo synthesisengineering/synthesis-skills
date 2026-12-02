@@ -2404,3 +2404,10 @@ def test_a_guest_write_a_batch_lets_through_is_recorded_for_the_same_day_rule():
     assert guards.check(gcal, added, CONFIG, session=SESSION) is None
     lines = [json.loads(line) for line in (paths.approvals() / "calendar-guests.jsonl").read_text(encoding="utf-8").splitlines()]
     assert lines[0].get("begun") is True and lines[-1]["id"] == "hold-1"
+
+
+def test_a_batch_never_holds_a_delete():
+    """The principal's ruling of 2026-12-02: deleting a meeting that has guests waits for his code for that call, so a
+    batch that holds a delete is refused as it is read."""
+    with pytest.raises(ValueError, match="entry 1 deletes an event"):
+        sends.read_batch(str(batch_file([{"tool": "mcp__gcal__delete_event", "input": {"eventId": "e1"}}])))
