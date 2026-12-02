@@ -121,6 +121,16 @@ makes the policy mechanical:
   for that id, so the agent did not create it: leave the event alone and ask
   the principal. This is the whole invariant, answered mechanically rather
   than from an agent's recollection of what it did earlier.
+- **A hold that gets guests is a meeting** (A59, 2026-12-02). The ledger records
+  a hold as guest-less for good: a hold an approved update gave a guest later
+  moved to today with notifications off and no code. So the send guard keeps
+  its own sealed record of each calendar write it lets through that names a
+  guest, and with `same_day_meetings` in the synthesis config it moves a hold
+  to today with no code only while that record shows the hold has none. A hold
+  given guests, one placed before the guard began its record, and one whose
+  `place` carries no date the guard can read wait for the principal's code for
+  that same-day meeting, like any meeting with people on it
+  (synthesis-message-guard, `references/config.md`, "Same-day meetings").
 - **The ledger is an append-only event log** (`holds/events.jsonl`), because
   more than one seat runs the principal's rituals against one calendar. Its
   predecessor was a single JSON array that every seat read, modified and

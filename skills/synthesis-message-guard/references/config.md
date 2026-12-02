@@ -124,9 +124,21 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   write the quiet kind that needs no approval, except when it moves an existing event to
   today: its guests' calendars change all the same. The one exception is an event the
   chief-of-staff skill's holds ledger has as a hold the agent placed that is in force today
-  (not released, not past its expiry, its instance for today not released), which has no
-  guests by construction. The guard asks the ledger's own reader, `holds_state.py`, which
-  every install keeps in the runtime; a ledger or a reader it cannot read exempts nothing.
+  (not released, not past its expiry, its instance for today not released) and that the guard
+  can show has no guests. The guard asks the ledger's own reader, `holds_state.py`, which
+  every install keeps in the runtime. The ledger records a hold as guest-less for good, so the
+  guard keeps its own record too (A59, 2026-12-02: a hold an approved update gave a guest then
+  moved to today with notifications off and no code): `calendar-guests.jsonl` in the sealed
+  approvals folder, which only the hook writes, holds each event id a calendar write it let
+  through named along with a guest, whichever rule let it through and whether or not this
+  rule is set, and the moment of each such write that named no event it can read and made
+  no new one, and of each approved shell command whose call to a local server's calendar tool
+  it could not read. A hold is exempt only while no such write named it or one day of it
+  (`<id>_<day's start>`, a recurring hold's day in Google's form), and its first place in the
+  ledger is dated after the record began (the first time the guard looked a hold up in it, or
+  the first write it holds) and after every write whose event the guard could not name. A
+  ledger, a reader or a record it cannot read, a record it cannot begin (a shell cannot write
+  the sealed folder), and a place with no date it can read exempt nothing.
 - **What it leaves alone:** a meeting on any other day; a write with no attendees (a hold,
   a focus block), including an update that sets an empty guest list; a meeting whose guests
   include an `exempt` address or pattern (`chief@example.test`, `*@board.example.test`),
@@ -143,8 +155,10 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   (moving a meeting notifies its guests), and a calendar write with guests anywhere in the
   call, not only at its top level, is never the quiet kind that needs no approval.
 - **What it cannot see:** an update that sets no start (adding a guest to a meeting already
-  on today), an RSVP, a start written in a form this cannot read (it reads ISO and day, month and year in words), and a
-  meeting placed through a browser or computer use. The
+  on today), an RSVP, a start written in a form this cannot read (it reads ISO and day, month and year in words), a
+  meeting placed through a browser or computer use, and guests a hold gets where this machine's guard never sees the
+  write (the calendar's own app or site, a browser, a shell's own request to a calendar's web API, another Mac, whose
+  guard keeps its own record), which leave the hold the agent's own. The
   chief-of-staff skill's slot check covers the decision before any call is made.
 
 ## A time in the words (2026-11-12)

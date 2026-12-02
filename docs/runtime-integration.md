@@ -174,6 +174,8 @@ record, as the prompt hook names it), `sends/` (the window, the day's ledger, ba
 their spends and code records, the sender's tickets), `deploys/`, `desktop/`, `typed/`,
 `imessage-sends/`, `stop/`, `release-grants/`, `browser.json` (the latest browser selection), `browser-homes/` (that of
 each other Claude account's folder the config names), `browser-accounts.json`,
+`calendar-guests.jsonl` (each event id a calendar write the guard let through named with a guest, and the moments it
+could not name one: the same-day rule's record of which holds the agent placed still have no guests, A59),
 `lock` and `line-allowances.json`. `install/` holds `codex-user-hooks.json`, `registrations.json`
 (what install replaced, which uninstall restores, and setup's record of its DeepSeek Harness install) and `dsh/`
 (the adapter's tarball, where dsh's profiles find it). What a shell
