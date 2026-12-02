@@ -3,6 +3,7 @@ prompts that reach the terminal, and uninstall. Every harness here is a fake CLI
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -424,6 +425,26 @@ def test_claude_keeps_transcripts_ten_years_unless_the_person_chose_a_period(tmp
     assert list((setup.install._home() / "backups").glob("claude-settings.json.*"))
     settings.write_text('{"cleanupPeriodDays": 14}')
     assert setup.configure_claude() == ["claude settings: transcripts kept 14 days, as set"]
+
+
+def test_a_dry_run_of_codexs_config_says_what_it_would_do_in_the_base_form(tmp_path, monkeypatch):
+    """Review round 1 of H1-F6, F6: the dry run put "would" before each note as the real run words it, past tense, so it
+    read "would enabled [features] hooks" and "would made ... read-only"; a note that is no action ("lacks CLAUDE.md")
+    took a "would" too. A dry run now says what it would do in each verb's base form, and a note of no action as it is."""
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    (codex / "config.toml").write_text('project_doc_max_bytes = 1000\nproject_doc_fallback_filenames = ["README.md"]\n')
+    dry = setup.configure_codex(dry_run=True)
+    assert "codex config: would raise project_doc_max_bytes from 1,000 to 98,304" in dry, dry
+    assert "codex config: would enable [features] hooks" in dry, dry
+    assert "codex config: project_doc_fallback_filenames lacks CLAUDE.md (left as you set it)" in dry, dry
+    assert not [line for line in dry if re.search(r"\bwould (\w+ed|made|set\b.*lacks|project_doc)", line)], dry
+    assert (codex / "config.toml").read_text().startswith("project_doc_max_bytes = 1000\n")  # a dry run writes nothing
+    done = setup.configure_codex()
+    assert "codex config: raised project_doc_max_bytes from 1,000 to 98,304" in done, done
+    assert "codex config: enabled [features] hooks" in done, done
+    assert not [line for line in done if "would" in line], done
 
 
 def test_configure_codex_backs_up_before_writing(tmp_path, monkeypatch):
