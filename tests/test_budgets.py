@@ -3828,8 +3828,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # _starts 1 (the ends); for the ruling, REMOVES 1, _taken 13 and _removes 17, new with their 2 blank lines, _sends 2 and
 # _judged_send 8 (a code of its own, which no window or batch covers, and its words). sends.py: _unspendable 2 (a batch
 # refuses a write that takes people off a meeting).
-CORE_BUDGET = 29965
-PLUGIN_BUDGET = 62743
+# The principal's ruling of 2026-12-02 on deletes (deleting a meeting that has guests waits for his code), each 23 more:
+# guards.py 22, sends.py 1. guards.py: CALENDAR_DELETE 1 with its 2 blank lines, 3, and _deletes 9, new with its 2, 11
+# (a delete or cancel of an existing event, whatever its notifications and tool); _own_hold 3 (asked for a delete: the
+# holds the ledger still holds, named by their id or one day's, every event the call names among them; its docstring 2);
+# _judged_send 5 (the delete's words; its code, kept from a window and a batch, in its lines). sends.py: _unspendable 1
+# (a batch refuses a delete).
+CORE_BUDGET = 29988
+PLUGIN_BUDGET = 62766
 
 
 def _lines(files):
