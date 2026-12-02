@@ -371,6 +371,20 @@ def test_with_no_runtime_copy_one_a_sandboxed_shell_may_write_is_refused_with_th
     assert not unit_file(home, platform).exists() and not loaded.exists()
 
 
+def test_the_installer_writes_no_bytecode_beside_the_copy_it_judges(tmp_path: Path) -> None:
+    """The judgment imports the core beside the copy: from a plugin's own copy, compiled files left there would make the
+    installed plugin differ from its release, which the doctor and Muse hold it to. Apple's /usr/bin/python3 writes
+    none of its own accord; python.org's and Linux's do, so the run here is the test's own Python."""
+    root = tmp_path / "home" / "workspaces" / "checkout"
+    copy = Path(shutil.copytree(SCRIPTS, root / KIT_PATH)) / "install-autostart.sh"
+    shutil.copytree(REPO / "synthesis", root / "synthesis", ignore=shutil.ignore_patterns("__pycache__"))
+    executable(tmp_path / "bin" / "python3", f'exec "{sys.executable}" "$@"\n')
+    result, home, loaded = installed(tmp_path, "Linux", copy)
+    assert result.returncode == 1 and "a sandboxed shell may write it" in result.stderr, result.stdout + result.stderr
+    assert "did not answer" not in result.stderr, result.stderr  # the judgment answered
+    assert not list(root.rglob("__pycache__")), sorted(str(p) for p in root.rglob("*.pyc"))
+
+
 def test_the_write_area_is_the_guards_own_and_a_copy_it_cannot_judge_counts_as_writable(tmp_path: Path) -> None:
     """The installer asks synthesis's own judgment beside it, the one the doctor's seal read makes: a folder Claude Code
     adds to the write area counts, not only ~/workspaces; where no judgment can be had, the copy counts as writable;
