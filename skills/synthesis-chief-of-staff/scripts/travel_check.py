@@ -78,6 +78,8 @@ ASK = "the principal's decision, written on a `Decision:` line of that block"
 CUSHION = re.compile(r"(?i)\b(\d{1,3})[ -]?min(?:ute)?s?\b\s+(?:of\s+)?(?:(?:arrival\s+)?(?:cushion|buffer|margin)\b|before\b|"
                      r"ahead\b|early\b)|\b(?:cushion|buffer|margin)\b\D{0,15}?\b(\d{1,3})[ -]?min")  # what an Arrive line says its block's end holds
 ROUGHLY = re.compile(r"(?i)\b(?:about|around|approx\w*|roughly|circa|or so)\b|~|(?<=\d)-?ish\b")  # a time given as near enough
+SPAN = re.compile(r"(?i)\b\d+(?:\.\d+)?\s*-?\s*(?:min(?:ute)?s?|hrs?|hours?|blocks?|miles?|km|kilomet(?:er|re)s?|met(?:er|re)s?|"
+                  r"f(?:ee)?t|yards?|steps?)\b[^,;()]*")  # a cushion, a duration or a distance: never part of a street
 
 
 def stop(message: str):
@@ -375,23 +377,26 @@ def judge(args, config: dict, read: dict) -> dict:
     def addressed(c, sides) -> tuple:
         """The street address of an event whose location names only its venue, from the principal's own block for that
         event (its organizer the principal, a `For:` line naming the event, every line written, within half a day of it)
-        whose line at the venue, Arrive on the way there or Leave on the way back, gives the venue as the location names it
-        followed by its street address (`from The Copper Pot, 19 Wharf Rd`) and the location's other parts besides (A60,
-        2026-12-02: a host's dinner named its restaurant alone, and the address stood in the principal's own return block).
-        Two that give two streets settle nothing. (the address, '') or (None, why no block gave it)."""
-        venue, given, why = [plain(part) for part in re.split(r"[,;]", c["location"]) if plain(part)], [], ""
+        whose line at the venue, Arrive on the way there or Leave on the way back, gives the venue as the location names it,
+        a comma and its house number and street (`from The Copper Pot, 19 Wharf Rd`), and the location's other parts
+        besides; a time, a cushion, a duration or a distance is no street (A60, 2026-12-02: a host's dinner named its
+        restaurant alone, and the address stood in the principal's own return block). Two that give two streets settle
+        nothing. (the address, '') or (None, why no block gave it)."""
+        parts, given, why = [part for part in re.split(r"[,;]", c["location"]) if plain(part)], [], ""
+        name = r"\W+".join(map(re.escape, re.findall(r"\w+", parts[0]))) if parts else ""  # the venue as the location names it
         for side, block in sides:
             said = block["said"].get("arrive" if side == "before" else "leave", "") if block and not block.get("host") else ""
-            text = plain(CLOCK.sub("", said))
-            number = venue and re.search(rf"(?<!\w){re.escape(venue[0])} (\d+ \w+)", text)  # its house number and street
-            if not (number and exact(said) and all(re.search(rf"(?<!\w){re.escape(v)}(?!\w)", text) for v in venue[1:])):
+            line = SPAN.sub("", CLOCK.sub("", said))
+            road = (re.search(rf"(?i)(?<!\w){name}\W*?,\s*([^,;()]+)", line) or [None, ""])[1].strip() if name else ""
+            if not (road[:1].isdigit() and street(road) and all(re.search(rf"(?<!\w){re.escape(plain(v))}(?!\w)", plain(line))
+                                                                for v in parts[1:])):
                 continue
             fault = ("its organizer is not the principal in the read" if not block["own"] else
                      "it names the event on no `For:` line" if not (block["names"] and any(s is c for s in block["serves"])) else
                      "it lacks a line" if any(not block["said"].get(line.lower()) for line in LINES) else
                      "it stands more than half a day from the event" if apart(block, c) > NEAR else "")
             why = f'; the block {side} gives "{said}", and {fault}, so it is not taken' if fault else why
-            given += [] if fault else [(side, said, block, number[1])]
+            given += [] if fault else [(side, said, block, " ".join(plain(road).split()[:2]))]  # its house number and street
         if len({street for *_, street in given}) > 1:
             return None, "; the principal's blocks give it two addresses: " + " and ".join(f'"{said}"' for _, said, *_ in given)
         return ({"reads": given[0][1], "line": "Arrive" if given[0][0] == "before" else "Leave", "block": given[0][2]["summary"],
