@@ -391,6 +391,28 @@ def test_a_historic_registration_resolves_no_trip_still_ahead(tmp_path):
     assert found(report, ahead)["lacks"] and not found(report, dict(REVIEW, description=""))["lacks"]
 
 
+def test_a_short_night_before_a_commitment_still_ahead_stays_flagged_after_the_trip_home(tmp_path):
+    """Review round 1, item 5: home from a supper at 00:30 with a breakfast at 06:30. At 01:00 the trip home is over, and
+    the short night was filed as history while the breakfast could still be moved; it stays flagged until that morning."""
+    rested = {**CONFIG, "travel_policy": {**CONFIG["travel_policy"], "sleep_hours": 8, "latest_return": "23:30"}}
+    lines = ("For: Supper with the review board\nPaid by: personal\nLeave: {leave}\nRoute: Line 1, then the Harbor line\n"
+             "Arrive: {arrive}\nBackup: the next train\nFare: $9.00\nTicket: the rail app")
+    events = [entry("going", "Travel", "18:00", "18:40", own=True, description=lines.format(leave="18:00 from home", arrive="18:40 at 31 Quay St")),
+              entry("supper", "Supper with the review board", "19:00", "23:00", "Quay Room, 31 Quay St, Harbor Town",
+                    "Travel: blocks before and after"),
+              dict(entry("home", "Travel", "23:00", "23:59", own=True, description=lines.format(leave="23:00 from 31 Quay St",
+                                                                                               arrive="00:30 at home")), end=at(NEXT, "00:30")),
+              entry("breakfast", "Breakfast with the editors", "06:30", "07:30", "Office, 200 Market St, Example City", day=NEXT)]
+    supper = events[1]
+    code, report = check(tmp_path, events, "--now", f"{NEXT}T01:00", days=2, today=NEXT, config=rested)
+    trip = found(report, supper)
+    assert code == 1 and "elapsed" not in trip, report
+    assert any('"Breakfast with the editors" starts 06:30 the next morning' in item for item in trip["lacks"]), trip["lacks"]
+    code, report = check(tmp_path, events, "--now", f"{NEXT}T07:00", days=2, today=NEXT, config=rested)
+    past = found(report, supper)["elapsed"]                                  # that morning has come: history now
+    assert code == 0 and any('"Breakfast with the editors" starts 06:30' in gap for gap in past["not_established"]), report
+
+
 def test_now_decides_within_the_day_and_a_way_back_never_written_waits_for_the_day_to_end(tmp_path):
     code, report = check(tmp_path, [WALK_IN, REVIEW, WALK_BACK], "--now", f"{DAY}T10:30")
     assert code == 0 and found(report, REVIEW)["elapsed"]["through"] == at(DAY, "10:25")
