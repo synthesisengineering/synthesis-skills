@@ -4,6 +4,54 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.40.0] - 2026-12-02
+
+- **CI installs Chrome's headless shell with one exact version of its installer**, @puppeteer/browsers 3.2.7,
+  the same as AGENTS.md's local command, a lint test holding both: unnamed, npx ran 3.3.1 eighty-eight seconds after
+  npm published it, before npm served its tarball, and three skills jobs failed on the 404 (2026-12-02).
+
+- **The context doctor's tests pass across midnight** (A52). Two helpers in its test file took a date as a default
+  argument, fixed when the module loaded, so a suite collected before midnight and run past it failed 11 tests. They
+  now read the clock at each call, as the file's `today()` already did; a test moves the clock a day on and checks
+  both. Tests only.
+
+- **An install of the runtime already installed asks no code** (A48). Setting up a second Claude Code folder, `setup.py
+  plugin`, run from the installed runtime with `CLAUDE_CONFIG_DIR` naming the new folder, stopped at its runtime step for
+  the principal's code, though the runtime it would install was the one installed: a second code, for nothing. Over an
+  installed runtime the install now reads first, under its lock, what it would change: the staged copy's digest, computed
+  from its own bytes and never taken from a hash the source names; `current` the link to the release of that name, a
+  folder of its own whose HASH names it and whose files are exactly the staged copy's, none missing, extra or different
+  (a link to a folder inside it counts); every launcher and day-end copy a regular executable file of its own, no link,
+  holding what the install writes, and their record; no record waiting to move; the config there; and git's hooks
+  already pointed where `--git-hooks` asks for them. Where nothing differs, the runtime step prints `synthesis runtime
+  <hash> unchanged, and no code asked` and writes nothing but compiled code a cleaning took away, spending neither a code
+  nor the release launcher's grant. Anything that differs, or cannot be read, asks as before, and a first install is as
+  it was; and the code now buys the change. A folder of the release's name that differs (a file changed, missing or
+  extra, a Finder file, a wrong HASH, a link in its place) was reused as it was, so the code changed nothing; it now goes
+  to `~/.synthesis/v5/archive` and the staged copy takes its name, under the lock, `current` leading first to a checked
+  copy of the release where it led into that folder, so it leads to a whole runtime at every step. A `current` leading to
+  a copy is pointed at the release, and a launcher with its exec bit gone, or a link in its place, is written again as a
+  regular file, by the install, by a session start, and named by the doctor's `hook script` line. The same holds for
+  `synthesis install` and the release's own install step (where the release refused a differing folder, it rebuilds
+  it); the guard's hold of the CLI's install spelled in a session is unchanged. Review round 1's four findings on A48
+  fixed, tests first. Onboarding 3.10.1.
+- **A release installs into every Claude folder the doctor checks** (A49). A folder listed in the config's
+  `claude_homes` (5.30.0), or bound as a `browser_routing` workspace's `claude_home`, fell a release behind: the release
+  installed only into the folder its own process names, the doctor then failed that folder's `claude <folder> package`
+  line, and `release complete` waited until setup ran there by hand, on the principal's code. The release now runs
+  Claude Code's own commands for each such folder with `CLAUDE_CONFIG_DIR` naming it (unset for `~/.claude`, which a
+  release run from another account's seat counts among them), after asking `claude auth status --json` there, and
+  verifies each folder's installed files against the tag as it does the default folder's, on a line of its own. A folder
+  whose Claude Code is not signed in, or does not say, is installed all the same, with a `note:` line, since the config
+  and the doctor say to install before a seat signs in. A folder that is not there (it is never made), or whose install or
+  verification fails, is named with the step that finishes it, an install of the release for Claude Code alone, and the
+  release is not complete; so is each such folder where Claude Code is not on the Mac, and a config whose folders cannot
+  be read. A changed clone found inside a folder's commands stops the release, `CLAUDE_CONFIG_DIR` put back. With no such
+  folder, the release is as it was. A release runs the installed runtime's release tool, so this takes effect from the
+  release after the one that ships it; after that one, `--install-only --tag v<version> --clients claude` installs into
+  the other folders. Review round 1's findings on A49 fixed, tests first. Skills manager 3.9.1; the line budget rises by
+  the measured growth, itemized.
+
 ## [5.39.0] - 2026-12-02
 
 - **A Muse session's own calendar read counts as calendar evidence** (A45). The check that a message's stated time was

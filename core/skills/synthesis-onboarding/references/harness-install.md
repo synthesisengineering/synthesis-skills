@@ -128,8 +128,16 @@ then act on that folder, its marketplace read from that folder, and `cleanupPeri
 `synthesis doctor` checks it as it checks ~/.claude, before anyone signs in there. Listing it adds it to the sealed
 set, so the doctor's sandbox line asks for Claude Code's managed settings and Codex's requirements again
 (`setup.py sandbox`, then the command it prints); staged from that seat's process or any other, they are the same
-files, and nothing is staged while a Claude folder the config names cannot be read. A release installs into the folder its own process names: after one, run setup that way again for each other
-folder, or the doctor's `claude <folder> package` line says its plugin differs from the runtime.
+files, and nothing is staged while a Claude folder the config names cannot be read. Setup run for such a folder from
+the installed runtime asks no code at its runtime step, since the runtime is already the release it installs (below).
+A release installs into each such folder too, with Claude Code's own commands run with `CLAUDE_CONFIG_DIR` naming it,
+and verifies its files against the tag. A folder whose Claude Code is not signed in is installed all the same, with a
+note, so a folder listed before its first sign-in is ready for it; one that is not there, or whose install fails, is
+named with the step that finishes it, and the release is not complete (the skills manager's references/release.md).
+That holds from the release after the one that ships it, since a release runs the installed runtime's tool. After the
+release that ships it, run `~/.synthesis/v5/bin/synthesis-release --install-only --tag vX.Y.Z --clients claude` once (by
+then the new tool), or setup as above for each other folder; until one of them runs, the doctor's `claude <folder>
+package` line says that folder's plugin differs from the runtime.
 
 ## Claude Code setting setup owns
 
@@ -247,9 +255,17 @@ whether that file runs or is read or written.
 ## The runtime, the commit check and the CLI
 
 Setup installs the runtime from the checkout to `~/.synthesis/v5/current`, with the
-stable hook at `~/.synthesis/v5/bin/synthesis-hook` (each harness's SessionStart moves it
-forward when the plugin it loaded is a newer release, never back). It links `~/.local/bin/synthesis` to
-`~/.synthesis/v5/bin/synthesis` only when that name is free; another install's launcher
+stable hook at `~/.synthesis/v5/bin/synthesis-hook` (a harness's SessionStart installs it
+only into a home no runtime has been in, and never moves an installed one, since 5.24.0).
+Over an installed runtime the install waits for the principal's code (`--session` names the
+session he types it in, from his own terminal), unless it would change nothing: where
+`current` is already the release setup installs (its hash computed from the staged copy,
+never one the folder names, and every file, its HASH record, each launcher and day-end copy
+a regular executable file of its own as install writes it, and git's hooks already pointed
+where `--git-hooks` asks for them), the step prints `synthesis runtime <hash> unchanged, and
+no code asked: …` and moves nothing (A48). On the code, a release folder that differs is
+rebuilt from the staged copy, the old one kept in `~/.synthesis/v5/archive`. It links
+`~/.local/bin/synthesis` to `~/.synthesis/v5/bin/synthesis` only when that name is free; another install's launcher
 is left alone and setup says to put `~/.synthesis/v5/bin` first on PATH.
 
 The commit check (secrets, unapproved disclosures, other sessions' claims) runs for every
