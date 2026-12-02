@@ -3508,6 +3508,15 @@ def test_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
                 input=payload, cwd=str(tmp_path))
 
 
+def test_mcp_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
+    """H7: what a session pays on every edit an MCP editor makes (Serena's, a filesystem server's): the guard judges its
+    path arguments as it judges a file tool's, beside the connector rules every MCP call meets, within the same budget."""
+    payload = json.dumps({"tool_name": "mcp__serena__replace_content", "cwd": str(tmp_path),
+                          "tool_input": {"relative_path": "notes.md", "needle": "a", "repl": "b", "mode": "literal"}})
+    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], HOOK_NEEDS,
+                input=payload, cwd=str(tmp_path))
+
+
 def test_the_plugins_copy_naming_its_folder_costs_claude_code_nothing(compiled_runtime, tmp_path, hook_budget):
     """A41: the plugin's own copy of each hook names its folder after its event, so that in Codex it knows itself. In
     Claude Code, with its own record, that costs a look at the record's name: the guard loads what it loaded."""
