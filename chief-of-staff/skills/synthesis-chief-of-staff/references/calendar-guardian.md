@@ -121,6 +121,30 @@ makes the policy mechanical:
   for that id, so the agent did not create it: leave the event alone and ask
   the principal. This is the whole invariant, answered mechanically rather
   than from an agent's recollection of what it did earlier.
+- **A hold that gets guests is a meeting** (A59). The ledger records a hold as
+  guest-less for good, so on the ledger alone a hold an approved update gave a
+  guest would move to today with notifications off and no code. So the send
+  guard keeps its own sealed record of each calendar write it lets through
+  that names a guest, and with `same_day_meetings` in the synthesis config it
+  moves a hold to today with no code only while that record shows the hold has
+  none. A hold given guests, one whose window a create with guests named, one
+  placed before the guard began its record (at the first calendar write it saw
+  after the upgrade), and one whose `place` carries no date the guard can read
+  wait for the principal's code for that same-day meeting, like any meeting
+  with people on it, each time they move to today; placing such a hold again
+  changes nothing, and releasing it and placing a new hold ends it. Never
+  record a place for an event made with guests: it is a meeting, not a hold
+  (synthesis-message-guard, `references/config.md`, "Same-day meetings").
+- **Delete a hold before recording its release** (2026-12-02). The principal's
+  ruling has deleting a meeting that has guests wait for his code, and the
+  send guard cannot read guests, so it holds every calendar delete but one of
+  holds the ledger still holds that its record shows have none. Delete the
+  hold's event first, while `is-releasable` still answers yes, then record the
+  release. A hold given guests, one whose window a create with guests named,
+  one placed before the guard began its record, and a call that deletes
+  anything else besides wait for the principal's code
+  (synthesis-message-guard, `references/config.md`, "Deleting a calendar
+  event").
 - **The ledger is an append-only event log** (`holds/events.jsonl`), because
   more than one seat runs the principal's rituals against one calendar. Its
   predecessor was a single JSON array that every seat read, modified and
