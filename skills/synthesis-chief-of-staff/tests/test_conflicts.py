@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -103,10 +104,10 @@ class Desk:
         path.write_text(json.dumps(read), encoding="utf-8")
         return path
 
-    def run(self, script: Path, command: str, *args, by: str = "seat-claude") -> subprocess.CompletedProcess:
+    def run(self, script: Path, command: str, *args, by: str = "seat-claude", env=None) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(script), command, "--store", str(self.store), "--config", str(self.config),
                                "--by", by, *map(str, args)], capture_output=True, text=True,
-                              env={**os.environ, "HOME": str(self.tmp / "home"), "TZ": "America/New_York"})
+                              env={**os.environ, "HOME": str(self.tmp / "home"), "TZ": "America/New_York", **(env or {})})
 
     def reconcile(self, read: dict, now: str, trigger: str = "day-start") -> Path:
         path = self.save(read)
@@ -114,8 +115,8 @@ class Desk:
         assert done.returncode == 0, (done.stdout, done.stderr)
         return path
 
-    def json(self, command: str, *args, codes=(0, 1), by: str = "seat-claude") -> dict:
-        done = self.run(CONFLICTS, command, *args, "--json", by=by)
+    def json(self, command: str, *args, codes=(0, 1), by: str = "seat-claude", env=None) -> dict:
+        done = self.run(CONFLICTS, command, *args, "--json", by=by, env=env)
         assert done.returncode in codes and done.stdout.startswith("{"), (done.returncode, done.stdout, done.stderr)
         return json.loads(done.stdout)
 
@@ -201,7 +202,7 @@ def test_the_seats_week_the_overlap_is_carried_from_monday_missed_on_wednesday_a
     assert offered["state"] == "open" and offered["stage"] == "offered" and offered["applied"] is None  # an offer moves nothing
     late = only(desk.show(f"{TUE}T11:00"))
     assert late["late"] is True and "past its decision deadline" in late["waits"]  # no approval, no decision by 10:30
-    told = desk.step(cid, "told", f"{WED}T10:29", "Pat to Casey, Wed 10:29: 'I have a conflict and will reschedule our meeting.'")
+    told = desk.step(cid, "told", f"{WED}T10:29", "Pat to Casey, Wed 10:29: 'Something clashes with ours; I will find us another time.'")
     assert told["state"] == "open" and told["stage"] == "offered"  # a heads-up is no reschedule either
 
     # Wednesday 11:05: a read after the start still holds both. The overlap was missed, and nothing about it is closed.
@@ -275,6 +276,23 @@ def test_before_the_overlap_a_change_closes_it_only_once_the_calendar_shows_it_a
     settled = desk.scan(f"{MON}T12:21")
     assert settled["conflicts"] == [] and settled["settled_now"][0]["stage"] == "confirmed"
     assert "Casey" in settled["settled_now"][0]["settled"]["how"]
+
+
+def test_two_macs_that_each_saw_the_conflict_before_their_records_met_keep_one_record_of_it(tmp_path):
+    """Each Mac appends to its own file, and a reader takes every Mac's: a conflict the other Mac also found before the
+    two journals met is the same conflict, still open, and what this Mac recorded for it stands."""
+    desk = Desk(tmp_path)
+    monday = desk.reconcile(week(), f"{MON}T09:05")
+    other = Desk(tmp_path / "the-other-mac")
+    shutil.copytree(desk.store, other.store)  # the records as both Macs had them before either scanned
+    cid = only(desk.scan(f"{MON}T09:06"))["id"]
+    desk.propose(cid, WEEKLY_KEY, "move", f"{MON}T09:06", "--start", f"{THU}T10:00", "--end", f"{THU}T10:30", "--read", monday)
+    assert only(other.scan(f"{MON}T09:07", env={"SYNTHESIS_HOST": "the-other-mac"}))["id"] == cid
+    for path in (other.store / "conflicts").glob("the-other-mac-*.jsonl"):
+        shutil.copy(path, desk.store / "conflicts" / path.name)  # the journals meet
+    found = only(desk.show(f"{MON}T09:10"))
+    assert found["state"] == "open" and found["proposal"]["slot"]["start"] == f"{THU}T10:00:00-05:00"
+    assert found["first_seen"] == f"{MON}T09:06:00-05:00"
 
 
 def test_the_principals_own_words_close_it_and_a_side_missing_from_a_read_never_does(tmp_path):
