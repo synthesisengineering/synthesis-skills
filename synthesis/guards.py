@@ -11739,6 +11739,7 @@ def _hook_skips(command: str, cwd: str, depth: int = 0, texts: list | None = Non
     if found and texts is None and command not in readings:  # the same git command as written: its words, or its only reason
         plain = [(s, w, c) for s, w, c, _ in _hook_skips(command, cwd, depth, [command])]
         found = [(s, w, next((c2 for s2, w2, c2 in plain if w2 == w and (s2 == s or [x[1] for x in plain].count(w) == 1)), c), h) for s, w, c, h in found]
+        found = [f for f in found if "its subcommand" not in f[1] or any("its subcommand" in w for _, w, _ in plain)]  # R2-1: awk -v r=..
     return found
 
 
