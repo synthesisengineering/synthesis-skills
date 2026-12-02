@@ -240,7 +240,9 @@ an MDM profile that outranks a file, or a Claude Code drop-in that merges over i
 Each problem names its one step. `synthesis doctor --seal`, run from a session's shell,
 tries each write the seal must refuse and fails loudly on any that goes through, removing
 what it made; run outside a sandbox, it reads this configuration and every command that
-runs outside the sandbox from where a session writes.
+runs outside the sandbox from where a session writes, one level into each script such a
+command runs, naming each file a sandboxed shell may write with the chain that reaches it and
+whether that file runs or is read or written.
 
 ## The runtime, the commit check and the CLI
 
