@@ -156,7 +156,8 @@ can rewrite it. So, with any login that can act on this repository:
   install that would change nothing asks nothing; the launchers are then the installed runtime's own, written by its
   `refresh_launchers` in a process of its own, or by the running installer where that code cannot, its line then
   saying so and that a session start writes the release's own with no code), declares the guard's hooks in Codex's own
-  `hooks.json` from the Codex folder it verified, which run that runtime, and runs the
+  `hooks.json` from the Codex folder it verified, which run that runtime, with that runtime's own setup in a process of
+  its own (`setup.py codex-hooks`, A56; from the release after the one that ships it), and runs the
   installed runtime's doctor, never its own older one: `~/.synthesis/v5/bin/synthesis doctor --json` in a process of
   its own, what waits on the person being what that doctor says waits, and a doctor that cannot run, does not finish,
   prints no report the release can read or exits otherwise than that report says leaving the release not complete

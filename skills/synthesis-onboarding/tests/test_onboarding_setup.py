@@ -1048,7 +1048,7 @@ def test_a_schedule_this_install_wrote_is_its_own_whatever_homes_it_carries_and_
         monkeypatch.setenv(name, str(tmp_path / "custom" / folder))
     setup.register_sessions_export(load=False)
     for name in HOMES[1:]:                                             # uninstall runs in a shell that sets none of them
-        monkeypatch.delenv(name)
+        monkeypatch.delenv(name, raising=False)
     assert any("removed the export schedule" in said for said in setup.unregister_sessions_export())
     assert not setup._export_plist().exists()
 
@@ -1902,3 +1902,59 @@ def test_the_setup_reference_says_what_covers_the_plugins_guard():
     text = " ".join((Path(setup.__file__).resolve().parents[1] / "references" / "harness-install.md").read_text(encoding="utf-8").split())
     assert "the same group and command" in text and "the same matcher and timeout" not in text
 
+
+
+def test_codex_hooks_declares_the_named_plugin_folders_hooks_and_nothing_else(monkeypatch, capsys, tmp_path):
+    """A56: a release declares Codex's hooks with the setup of the runtime it installed, run as `setup.py codex-hooks
+    --plugin-root <the Codex plugin folder it verified>` in a process of its own; the command does that alone, and a
+    refusal exits 1 with setup's reason, for the release to name."""
+    called = []
+    monkeypatch.setattr(setup, "codex_hooks", lambda root, dry_run=False, version="", cleanup=True: called.append((root, dry_run))
+                        or ["codex hooks: declared in ~/.codex/hooks.json"])
+    monkeypatch.setattr(setup, "collections_wanted", lambda *a, **k: pytest.fail("codex-hooks asked for collections"))
+    assert setup.main(["codex-hooks", "--plugin-root", str(tmp_path)]) == 0
+    assert called == [(tmp_path, False)] and capsys.readouterr().out == "codex hooks: declared in ~/.codex/hooks.json\n"
+
+    def refused(root, dry_run=False, version="", cleanup=True):
+        raise setup.SetupError("codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed")
+    monkeypatch.setattr(setup, "codex_hooks", refused)
+    assert setup.main(["codex-hooks", "--plugin-root", str(tmp_path)]) == 1
+    assert capsys.readouterr().out == "codex hooks: Codex would not read ~/.codex/hooks.json (x), so nothing was changed\n"
+    with pytest.raises(SystemExit):
+        setup.main(["codex-hooks"])  # it names the folder it declares; there is no default
+
+
+@pytest.mark.parametrize("error", [OSError("hooks.json: Permission denied"), ValueError("'utf-8' codec can't decode byte 0xff")])
+def test_codex_hooks_names_a_file_it_cannot_read_as_its_refusal(monkeypatch, capsys, tmp_path, error):
+    """A56's review round 1, S3: a Codex hooks.json that cannot be read or decoded ended setup with a traceback, which
+    the release named as a setup that could not start; it is a refusal like any other, said on one line."""
+    def fails(root, dry_run=False, version="", cleanup=True):
+        raise error
+    monkeypatch.setattr(setup, "codex_hooks", fails)
+    assert setup.main(["codex-hooks", "--plugin-root", str(tmp_path)]) == 1
+    assert capsys.readouterr().out == f"codex hooks: {error}\n"
+
+
+def test_the_tests_reach_no_harness_folder_the_shell_names(tmp_path):
+    """A56's review round 2: the isolation fixture left CLAUDE_CONFIG_DIR as the shell set it, so these tests, run from a
+    seat whose Claude folder is named that way, wrote the transcripts setting into that real folder's settings.json. Run
+    one test that writes the setting with the shell naming a folder of its own: that folder stays empty."""
+    real = tmp_path / "a-seats-claude-folder"
+    real.mkdir()
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(real), "XDG_DATA_HOME": str(tmp_path / "data"),
+           "SYNTHESIS_CLAUDE_DESKTOP_DIR": str(tmp_path / "desktop")}
+    here = Path(__file__).resolve().parent
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(here / "test_onboarding_collections.py")
+                           + "::test_core_alone_is_a_choice_and_installs_the_guard"], env=env, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout[-1500:]
+    assert list(real.iterdir()) == [] and not (tmp_path / "data").exists() and not (tmp_path / "desktop").exists()
+
+
+def test_a_hooks_file_that_is_no_utf8_is_refused_naming_it(tmp_path, monkeypatch):
+    """A56's review round 2: a Codex hooks.json that is no UTF-8 was refused on one line that did not name the file."""
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    (codex / "hooks.json").write_bytes(b"\xff\xfe not json")
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    with pytest.raises(setup.SetupError, match=r"Codex would not read .*hooks\.json"):
+        setup.codex_hooks(setup.REPO)

@@ -3971,8 +3971,19 @@ ROOT = Path(__file__).resolve().parents[1]
 # 1; a method word read before the first word that parses as an address 1); _web_call 6 (each address judged by what of
 # it the shell leaves written: its host kept, this machine's MCP server left to its own judge). guards.py: check_outgoing
 # 1 (the message read from the words as written, its comment).
+# A56 (a release declared Codex's hooks with its own copy's setup, the release before's, so a change to the declaration
+# landed one release late), the plugin's 25 more, none in the core: release.py 14, setup.py 11. release.py:
+# installed_codex_hooks 15, new with its 2 blank lines, 17 (the installed runtime's setup run in a process of its own, and
+# what it declares or why it could not); main 3 fewer (the declaration asked of it, in place of the old try). setup.py:
+# main 11 (the codex-hooks command and its --plugin-root, 2, and its dispatch before anything else is asked, 9).
+# A56's review round 1 (a child that started and failed named as one that could not start, one that printed nothing
+# counted as declared, a hooks.json setup could not read ending in a traceback), the plugin's 8 more: release.py 4,
+# setup.py 4. release.py: installed_codex_hooks 2 (each failure named as it failed, and an empty answer declaring
+# nothing); its stage in the module docstring 1; DOCTOR_SECONDS's comment 1 (the declaration held to the same bound).
+# setup.py: main 3 (an unreadable or undecodable hooks.json a refusal on one line); the usage block 1 (codex-hooks).
+# 5.44.0 carries A56 onto 5.43.0: the core as 5.43.0 left it, 30,449, and the plugin 63,560 + 33 = 63,593.
 CORE_BUDGET = 30449
-PLUGIN_BUDGET = 63560
+PLUGIN_BUDGET = 63593
 
 
 def _lines(files):

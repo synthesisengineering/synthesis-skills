@@ -41,7 +41,8 @@ Stages, each gating the next:
      CLAUDE_CONFIG_DIR naming that folder (A49).
   6. Install the stable runtime from the clone, its staged copy checked against the tag's listing before `current`
      moves and its launchers written by its own code; then, where Codex verified, declare the guard's hooks in Codex's
-     own hooks.json from the verified folder, the only copy Codex runs (A47), which runs that runtime; then run its
+     own hooks.json from the verified folder, the only copy Codex runs (A47), which runs that runtime, with that
+     runtime's own setup in a process of its own (`setup.py codex-hooks`, A56); then run its
      doctor through the launcher the install wrote, in a process of its own: the installed runtime's rules judge it,
      never this copy's, the release before (A55).
   7. Wait for the tap's pull request to merge and read the formula back from the tap's main.
@@ -711,7 +712,8 @@ def install_seats(binary, repo: Path, version: str, dry_run: bool, check, verifi
     return lines, found
 
 
-DOCTOR_SECONDS = 600  # the doctor bounds each question it asks (45 s for a harness's listing): ten minutes is a stuck one
+DOCTOR_SECONDS = 600  # the doctor bounds each question it asks (45 s for a harness's listing): ten minutes is a stuck
+# one; the installed setup's Codex declaration (A56) is held to the same bound
 STATUSES = ("fail", "unknown", "warn", "info", "ok")  # every status the doctor reports, in the order doctor.report sorts them
 
 
@@ -759,6 +761,25 @@ def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS)
     lines = doctor.report([check for check, _ in found], (time.perf_counter() - began) * 1000).splitlines()
     lines += [f"waiting on your approval ({check.name}): {check.detail}" for check, waits in found if waits]  # the person's to give
     return not any(check.status == "fail" and not waits for check, waits in found), lines
+
+
+def installed_codex_hooks(home: Path, plugin_root, run=setup.run, seconds: float = DOCTOR_SECONDS) -> tuple:
+    """(declared, lines): the guard's hooks declared in Codex's own hooks.json by the setup of the runtime the release
+    installed, `setup.py codex-hooks --plugin-root <the folder verified>`, in a process of its own (A56). This copy's setup
+    is the release before's: 5.36.0's install declared with it, copied the new plugin commands' folder argument into
+    ~/.codex/hooks.json, and Codex dropped its approval of three hooks. A setup that cannot start, does not finish, exits
+    otherwise than 0 or prints nothing declares nothing the release counts, and each is named as it failed."""
+    script = Path(home) / "current" / "skills" / "synthesis-onboarding" / "scripts" / "setup.py"
+    done = run([sys.executable, "-I", "-S", str(script), "codex-hooks", "--plugin-root", str(plugin_root)], seconds)
+    said = [line for line in (done.stdout or "").splitlines() if line.strip()]
+    if done.returncode == 0 and said:
+        return True, said
+    why = (f"the installed runtime's setup did not finish within {seconds:g} s" if done.returncode == 124 else
+           f"the installed runtime's setup could not start ({setup._tail(done)})" if done.returncode == 127 else
+           "the installed runtime's setup printed nothing, so what it declared cannot be read" if done.returncode == 0 else
+           f"the installed runtime's setup exited {done.returncode} ({setup._tail(done)})" if not said else
+           said[-1][len("codex hooks: "):] if said[-1].startswith("codex hooks: ") else said[-1])
+    return False, said[:-1] + [f"codex hooks: NOT declared: {why}"]
 
 
 def main(argv=None) -> int:
@@ -818,12 +839,9 @@ def main(argv=None) -> int:
         if not args.dry_run:  # the stable runtime from the clone, its staged copy checked against the verified commit's listing
             held_to(clone, sha, version, "a command the release ran")
             lines.append(install.install(clone, expected=listing))
-            if "codex" in verified:  # Codex runs the guard from its own hooks.json alone, which runs that runtime (A47);
-                try:                     # the doctor below judges its approvals by each Codex's own version (A54)
-                    lines += setup.codex_hooks(verified["codex"])
-                except setup.SetupError as exc:
-                    said = str(exc)[len("codex hooks: "):] if str(exc).startswith("codex hooks: ") else str(exc)
-                    lines, unfinished = lines + [f"codex hooks: NOT declared: {said}"], True
+            if "codex" in verified:  # Codex runs the guard from its own hooks.json alone, which runs that runtime (A47),
+                declared, said = installed_codex_hooks(paths.home(), verified["codex"])  # declared by its setup (A56);
+                lines, unfinished = lines + said, unfinished or not declared  # the doctor judges approvals by each Codex's own version
         if args.dsh:  # DeepSeek Harness only when asked: the adapter from the clone, on the principal's own code (C9)
             try:
                 lines += setup.install_dsh(clone, args.dry_run, {"session_id": args.session or paths.session_id()})
