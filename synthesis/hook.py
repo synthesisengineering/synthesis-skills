@@ -1,4 +1,4 @@
-"""Hook entry point for every harness: `python3 -S <plugin>/synthesis/hook.py <event>`.
+"""Hook entry point for every harness: `python3 -S <plugin>/synthesis/hook.py <event> [<the plugin's own folder>]`.
 
 session-start: register the session and re-inject the active project's brief
 (also after compaction, R1.2). user-prompt-submit: grant typed approvals, deliver
@@ -463,6 +463,36 @@ def _batch(grant: dict) -> str:
 EFFECT = {"disclosure-line": _line, "send-window": _window, "send-batch": _batch}
 
 
+def _stands_down(event, folder, payload) -> bool:
+    """A41 (2026-12-01): whether this is the plugin's own copy of a hook in Codex, which judges nothing while the
+    user-level copy judges the call. With setup's --codex-user-hooks, Codex runs the hooks declared in its own hooks.json
+    and setup switches the plugin's copies off; switched on again in Codex's Hooks panel, each judged every call a second
+    time, and a call both judged stayed held once approved. Only the plugin's own copy names its folder after its event
+    (`folder`). Where that folder is in Codex's plugin cache and the payload's record is a rollout in Codex's own
+    sessions folder, both sealed, it is Codex's copy, and it stands down where codex.stands_down proves the user-level
+    copy of its event covers it, enabled and trusted. Claude Code, Muse and DeepSeek Harness, and anything uncertain,
+    judge: two judgments are a nuisance, none is a hole. Outside Codex this costs a look at the record's name, and in
+    Codex with no user-level hook that runs the stable hook (anyone without setup's option) a read of its hooks.json."""
+    try:
+        record = payload.get("transcript_path") if isinstance(payload, dict) else None
+        if not (isinstance(record, str) and os.path.basename(record).startswith("rollout-") and os.path.isabs(folder)):
+            return False
+        from synthesis import paths
+        home = os.path.realpath(paths.codex_home())
+        if not (os.path.realpath(folder).startswith(os.path.join(home, "plugins", "")) and os.path.isfile(record)
+                and os.path.realpath(record).startswith(os.path.join(home, "sessions", ""))):
+            return False
+        with open(os.path.join(home, "hooks.json"), encoding="utf-8") as handle:
+            if "synthesis-hook" not in handle.read():  # no user-level hook runs the stable hook, so none covers this copy
+                return False
+        from synthesis import codex
+        with open(os.path.join(folder, "hooks", "hooks.json"), encoding="utf-8") as handle:
+            declared = json.load(handle)
+        return codex.stands_down(paths.codex_home(), declared, next((e for e, arg in codex.EVENTS.items() if arg == event), ""))
+    except Exception:
+        return False
+
+
 def main(argv):
     event = argv[1] if len(argv) > 1 else ""
     if os.environ.get("SYNTHESIS_JUDGE_RUN") and event in ("session-start", "user-prompt-submit", "stop"):
@@ -471,6 +501,8 @@ def main(argv):
         payload = json.loads(sys.stdin.read() or "{}")
     except json.JSONDecodeError:
         payload = {}
+    if len(argv) > 2 and _stands_down(event, argv[2], payload):
+        return 0  # the plugin's own copy in Codex, while the user-level copy judges the call (A41)
     if event == "session-start":
         try:  # the first install only: an installed runtime is replaced only by the release tool, from a verified clone
             from synthesis import install

@@ -1117,6 +1117,7 @@ def test_the_export_schedule_before_install_says_what_to_run_first():
 
 STABLE = '"$HOME/.synthesis/v5/bin/synthesis-hook"'
 PLUGIN_HOOKS = json.loads((setup.REPO / "hooks" / "hooks.json").read_text())
+USER_HOOKS = setup.doctor.codex_user_declaration(PLUGIN_HOOKS)  # less the folder only the plugin's own copies name (A41)
 SWITCH = "# synthesis-setup: codex-user-hooks"
 
 
@@ -1173,8 +1174,9 @@ def test_the_option_declares_the_plugins_four_hooks_in_codexs_own_file_and_switc
         ours = found[event][-len(groups):]
         if event == "SessionStart":  # the plugin's names its own folder so a first run can install the runtime; setup has
             assert ours == [{**g, "hooks": [{**h, "command": f"{STABLE} session-start"} for h in g["hooks"]]} for g in groups]
-        else:                        # installed it, so the user-level one calls the stable path alone
-            assert ours == groups    # exactly as the plugin declares it: the same command, matcher and timeout
+        else:                        # installed it, so the user-level one calls the stable path alone; each other is as
+            assert ours == [{**g, "hooks": [{**h, "command": h["command"].replace(' "${CLAUDE_PLUGIN_ROOT}"', "", 1)}  # the
+                                            for h in g["hooks"]]} for g in groups]  # plugin's, less the folder its copy names
     assert {key: value.get("enabled") for key, value in hook_state(home).items()} == {key: False for key in plugin_keys()}
     assert (home / "config.toml").read_text().startswith('model = "gpt-5"\n\n[features]\nhooks = true\n')
     assert any("Codex's /hooks" in line for line in lines)                           # approved once, there, by the person
@@ -1298,7 +1300,7 @@ def test_an_update_brings_the_declaration_up_to_date_in_its_place(tmp_path, monk
     data["hooks"]["PreToolUse"].append(later)                                         # one of the person's own after it
     (home / "hooks.json").write_text(json.dumps(data))
     assert setup.codex_user_hooks(None, setup.REPO)                                   # what an install of the next release runs
-    assert declared(home)["PreToolUse"] == [first, PLUGIN_HOOKS["hooks"]["PreToolUse"][0], later]
+    assert declared(home)["PreToolUse"] == [first, USER_HOOKS["PreToolUse"][0], later]
 
 
 def test_a_release_that_adds_the_guards_setting_keeps_the_declaration_codex_reads_and_its_approval(tmp_path, monkeypatch):
@@ -1316,7 +1318,7 @@ def test_a_release_that_adds_the_guards_setting_keeps_the_declaration_codex_read
     before = declared(home)["PreToolUse"][0]
     lines = setup.codex_user_hooks(None, setup.REPO)                                   # what an install of the release runs
     after = declared(home)["PreToolUse"][0]
-    assert after == PLUGIN_HOOKS["hooks"]["PreToolUse"][0] and after["hooks"][0]["onFailure"] == "block"
+    assert after == USER_HOOKS["PreToolUse"][0] and after["hooks"][0]["onFailure"] == "block"
     assert setup.doctor.codex_hooks_problem({"hooks": declared(home)}) == ""
 
     def hashed(group):
@@ -1344,8 +1346,8 @@ def test_a_narrower_declaration_the_person_wrote_is_kept_and_the_plugins_copy_st
 
 
 def test_a_declaration_the_person_wrote_that_covers_the_plugins_is_kept_and_not_doubled(tmp_path, monkeypatch):
-    guard = PLUGIN_HOOKS["hooks"]["PreToolUse"][0]["hooks"][0]  # the person's spelling of $HOME, the guard's own tail
-    own = {**PLUGIN_HOOKS["hooks"]["PreToolUse"][0], "hooks": [{**guard, "command": guard["command"].replace("$HOME", "${HOME}", 1)}]}
+    guard = USER_HOOKS["PreToolUse"][0]["hooks"][0]  # the person's spelling of $HOME, the guard's own tail
+    own = {**USER_HOOKS["PreToolUse"][0], "hooks": [{**guard, "command": guard["command"].replace("$HOME", "${HOME}", 1)}]}
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": {"PreToolUse": [own]}})
     lines = setup.codex_user_hooks(True, setup.REPO)
     assert declared(home)["PreToolUse"] == [own] and any("PreToolUse" in line and "kept" in line for line in lines)
@@ -1435,7 +1437,7 @@ def test_a_line_that_only_names_the_stable_hook_is_not_a_declaration(tmp_path, m
                "command": 'echo "skipped $HOME/.synthesis/v5/bin/synthesis-hook pre-tool-use" >> /tmp/log'}]}
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": {"PreToolUse": [mention]}})
     setup.codex_user_hooks(True, setup.REPO)
-    assert declared(home)["PreToolUse"] == [mention, PLUGIN_HOOKS["hooks"]["PreToolUse"][0]]  # setup's own declares it
+    assert declared(home)["PreToolUse"] == [mention, USER_HOOKS["PreToolUse"][0]]  # setup's own declares it
 
 
 def test_turning_the_option_off_takes_the_switches_out_before_the_declarations(tmp_path, monkeypatch):

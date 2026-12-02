@@ -7,7 +7,7 @@ Harness has an adapter whose live run has not passed, so synthesis claims no
 protection there ([DeepSeek Harness](#deepseek-harness)). The M5
 sandbox run of 2026-10-05 (Claude Code 2.1.288, Codex 0.160.0, Muse 1.4.3) is the
 evidence for what this page says about each harness. The code it describes is `hooks/hooks.json`,
-`.muse-plugin/`, `.dsh-plugin/`, `synthesis/hook.py`, `synthesis/install.py` and `synthesis/dsh.py`.
+`.muse-plugin/`, `.dsh-plugin/`, `synthesis/hook.py`, `synthesis/codex.py`, `synthesis/install.py` and `synthesis/dsh.py`.
 
 ## Skills
 
@@ -48,9 +48,12 @@ that differs from what the running runtime writes. `current` is a symlink
 switched atomically, so a running hook sees the old release or the new one,
 never neither.
 
-The SessionStart registration also passes the plugin folder the harness loaded
-(Claude Code's `${CLAUDE_PLUGIN_ROOT}`; Muse's `MUSE_PLUGIN_ROOT`, or the
-script's own location). That folder is the harness's own plugin cache, which the
+Each registration in `hooks/hooks.json` also passes the plugin folder the harness
+loaded, after its event (`${CLAUDE_PLUGIN_ROOT}`, which Claude Code and Codex set for a
+plugin's hooks), and Muse's session start passes `MUSE_PLUGIN_ROOT` or the script's own
+location. A hook declared in Codex's own `hooks.json` passes none, so a copy knows
+whether it is the plugin's ([Hook trust](#hook-trust), A41); only the session start
+installs from that folder. That folder is the harness's own plugin cache, which the
 guard does not protect, so since 5.24.0 a session start installs from it only into
 a synthesis home that no runtime has been in: the first install. The bootstrap that
 runs while the stable hook is missing (`install.py`, which passes `synthesis install
@@ -1461,6 +1464,21 @@ of a plugin whose files changed, which every release does. Doctor computes that
 fingerprint the way Codex does (and the baseline Codex pins for approvals made
 before it stored one), so a stale approval fails the check instead of passing
 while Codex runs none of the hooks.
+
+With setup's `--codex-user-hooks`, Codex runs the four hooks declared in its own
+`hooks.json`, trusted by their declaration, and setup switches the plugin's copies off.
+Codex's Hooks panel shows those copies as something to turn on, and turned on there each
+hook ran twice: a call both copies judged stayed held once approved, since one spent the
+approval and the other asked again (A41, 2026-12-01). The plugin's own copy now names its
+folder after its event, which a user-level declaration never does, and
+`synthesis/codex.py`'s `stands_down` decides whether it stands down. In Codex (its folder
+in Codex's plugin cache and the payload's record a rollout in Codex's sessions folder,
+both sealed by the guard's sandbox), while each of its hooks names the folder and the
+user-level copy of the event is declared as the plugin declares it, enabled, and trusted
+under the hash Codex computes now in a `config.toml` read strictly, it exits 0 with no
+output. Anything else, or anything uncertain, judges: two judgments are a nuisance, none
+is a hole. The doctor proves it the same way: copies switched on are a warning while they
+stand down and a failure where that cannot be proven.
 
 ## Adding another harness
 

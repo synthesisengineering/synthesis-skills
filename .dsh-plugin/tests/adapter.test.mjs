@@ -170,20 +170,22 @@ test('every tool call runs pre-tool-use, and a deny is both the call\'s denial a
   assert.match(h.guards[0](read), /did not judge/)  // a verdict lets one call through, once
 })
 
-for (const [what, answer, said] of [
-  ['answers past its limit', { sleep: 4000 }, /did not answer within 0\.5 seconds/],
-  ['crashes', { code: 3, stdout: '' }, /exited with status 3/],
-  ['prints what is no JSON', { stdout: 'Traceback (most recent call last):' }, /no JSON/],
-  ['prints JSON that is no object', { stdout: '[]' }, /no object/],
+// Only the case about the limit runs with a short one: on a loaded runner a stub hook can take longer than half a second
+// to start, and the others would then be held for the limit, not for what they test (CI, 2026-12-01).
+for (const [what, answer, said, limit] of [
+  ['answers past its limit', { sleep: 4000 }, /did not answer within 0\.5 seconds/, 500],
+  ['crashes', { code: 3, stdout: '' }, /exited with status 3/, LIMITS['pre-tool-use']],
+  ['prints what is no JSON', { stdout: 'Traceback (most recent call last):' }, /no JSON/, LIMITS['pre-tool-use']],
+  ['prints JSON that is no object', { stdout: '[]' }, /no object/, LIMITS['pre-tool-use']],
 ]) {
   test(`a hook that ${what} holds the call`, async () => {
     const stub = stubHook({ 'pre-tool-use': answer })
     const h = harness()
-    createAdapter(h.ctx, { hook: stub.hook, limits: { ...LIMITS, 'pre-tool-use': 500 } })
+    createAdapter(h.ctx, { hook: stub.hook, limits: { ...LIMITS, 'pre-tool-use': limit } })
     const call = { name: 'bash', arguments: { command: 'ls' }, callId: 'c', token: Symbol('c'), agent: agent() }
     const began = Date.now()
     const decision = await h.emit('tools/pre-execute', call, async () => ({ kind: 'allow' }))
-    assert.ok(Date.now() - began < 3000, 'a hook past its limit is stopped, not waited for')
+    if (limit === 500) assert.ok(Date.now() - began < 3000, 'a hook past its limit is stopped, not waited for')
     assert.equal(decision.kind, 'deny')
     assert.match(decision.reason, said)
     assert.match(decision.reason, /held/)
