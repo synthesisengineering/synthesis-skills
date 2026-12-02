@@ -140,8 +140,9 @@ makes the policy mechanical:
   send guard cannot read guests, so it holds every calendar delete but one of
   holds the ledger still holds that its record shows have none. Delete the
   hold's event first, while `is-releasable` still answers yes, then record the
-  release. A hold given guests, one placed before the guard began its record,
-  and a call that deletes anything else besides wait for the principal's code
+  release. A hold given guests, one whose window a create with guests named,
+  one placed before the guard began its record, and a call that deletes
+  anything else besides wait for the principal's code
   (synthesis-message-guard, `references/config.md`, "Deleting a calendar
   event").
 - **The ledger is an append-only event log** (`holds/events.jsonl`), because

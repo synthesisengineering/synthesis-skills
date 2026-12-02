@@ -172,14 +172,16 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   by a write the guard holds for the principal's code but cannot tie to an event are not in
   its record: Zapier's write action and a shell's own request to a calendar's web API (curl
   and the like) wait for the code and leave the hold the agent's own. An AppleScript that
-  writes to the Calendar app runs with no code (the guard holds an osascript run only when it
-  presses keys, clicks, sends, or runs a script it cannot read), and the calendar's own app or
-  site and another Mac or account, whose guard keeps its own record, are out of its sight. Nor
-  does it catch a hold made with guests whose ledger window is not the window the create named
-  (moved, or placed with other times), whose create's window it could not read (a date in
-  words, a zone it does not know), or that was made before the record began. The
-  chief-of-staff skill's slot check covers the decision before any call is made, and its
-  calendar guardian never places a hold for an event made with guests.
+  writes to the Calendar app waits for the principal's code (A59's review round 2; "Deleting a
+  calendar event", below) but names no event the record can hold, and the calendar's own app
+  or site and another Mac or account, whose guard keeps its own record, are out of its sight.
+  Nor does it catch a hold made with guests whose ledger window is not the window the create
+  named (moved, or placed with other times), whose create's window it could not read (a date
+  in words, a zone it does not know) or read in another zone than the calendar's (Google's
+  create with no `timeZone`, whose times the server places in the calendar's zone and the
+  guard in this Mac's), or that was made before the record began. The chief-of-staff skill's
+  slot check covers the decision before any call is made, and its calendar guardian never
+  places a hold for an event made with guests.
 
 ## A change that takes guests off a meeting (2026-12-02)
 
@@ -195,7 +197,8 @@ on; no key sets it.
   whose name says it removes and that is a guest field or lies under one (Google's
   `removedAttendeeEmails`, `removed_attendees`, `"attendees": {"remove": [...]}`), read
   wherever the guard reads guests. A Notion calendar update sets the event's attendees whole,
-  so it counts as setting the list.
+  so it counts as setting the list. An AppleScript that names Calendar or iCal and deletes
+  attendees waits for the code too, in this ruling's words (A59's review round 2).
 - **What it says:** `This may take people off an existing meeting: ...`, naming who goes where
   the call names them, or that the list replaces the event's and whoever is on it now and not
   in the list goes, which the agent reads from the event and names; then the ruling and the
@@ -219,7 +222,11 @@ holds. It is always on; no key sets it.
   `cancel_event` or `remove_event` (with `_` or `-`, singular or plural: Notion's cancel among
   them), and a calendar write whose action is `delete` or `cancel` (workspace-mcp's
   `manage_event`). A delete that names its event by title alone (Apple's) always waits: no id
-  shows it is a hold.
+  shows it is a hold. So does a script osascript runs that names Calendar or iCal and deletes
+  events, in this ruling's words; one that makes or sets anything there waits too, as a write
+  the guard cannot judge as it judges a connector's (A59's review round 2). A delete made in a
+  browser on the calendar's own site is outside the ruling: the guard cannot read what a
+  page's click deletes.
 - **What it says:** `This deletes an existing event: it cancels it for everyone on it, and who
   is the guard cannot read`, then the ruling and a code of its own, which the ordinary
   invitation's does not stand for; no send window covers it, and a batch that holds a delete
