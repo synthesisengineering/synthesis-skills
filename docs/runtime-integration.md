@@ -754,6 +754,23 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    every protected file, since they can link as well as copy. The installer's own route
    (`synthesis install`, `synthesis update`, the release script's install stage) writes the
    hooks from the runtime it installs, which the guard trusts as it trusts itself.
+   A commit made with those hooks turned off waits for the person's code of exactly that
+   command, where it runs (H13): commit's `-n` or `--no-verify`, alone, in a bundle (`-anm`),
+   anywhere among its words and as git abbreviates it, and merge's and pull's `--no-verify`,
+   each read as git's own option parser reads it (the last of a pair wins, an option's value
+   is no option), through git's options before the subcommand, a wrapper, a shell, an alias
+   as git expands it or a shell alias with the words after it; and, for a commit, merge,
+   pull or rebase, a hooks folder the line itself gives git that is neither the one git would
+   use without it nor the runtime's own (`-c` or `--config-env` of `core.hooksPath`,
+   `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`, an include, or the files `GIT_CONFIG_GLOBAL`,
+   `HOME` and `env -i` or `-u` select; an assignment in front of another program on the line
+   is that program's alone). A value it cannot read waits. The hold names the rule and the
+   same command without what turned the hooks off. None waits that turns off no hook of the
+   commit check or makes no commit: rebase's and am's `--no-verify`, cherry-pick's and
+   revert's `-n`, merge's and pull's `-n` (no diffstat), push's `--no-verify` (a pre-push hook,
+   which the commit check does not install), a dry run, a squash, a merge stopped before its
+   commit, a pull that only fast-forwards or rebases, and `-n` on `git clean`, `git add` or
+   `git log`.
 4. **A shell's startup files, Claude Code's shell snapshots and the harness programs take
    the person's code the same way.** Claude Code runs every command through zsh, which
    reads `~/.zshenv` and sources a snapshot of the shell from `shell-snapshots` in Claude
@@ -947,9 +964,15 @@ stay open, and no hook running as that same user can close them:
 - The routes above that the guard cannot read reach the runtime under `~/.synthesis/v5`,
   its config and its git hooks as they reach the protected folders, and so does a write
   through a hard link to one of them made by such a route. Git can also be told to skip
-  the commit check without touching its entry points (`git commit --no-verify`, `git -c
-  core.hooksPath=…`, or the global `core.hooksPath` changed with `git config --global`);
-  the guard holds none of these.
+  the commit check for every later command rather than one, and the guard holds none of
+  these: `core.hooksPath` unset, or set to `/dev/null` or nothing, with `git config` (one
+  that points it at another folder of hooks waits as a hook it plants), a commit in a
+  repository whose own config already sets it (`synthesis doctor --seal` reports such a
+  workspace repository), or a git config file edited directly. A git command that runs
+  other programs with the line's settings
+  (`git submodule foreach`, `git bisect run`, an installed `git-<name>` program) is held for
+  none of the commits they make; the guard holds the ways to skip it for one command
+  (layer 3).
 - A compiled look-alike: a compiled program under the name of a command the guard judges by
   name (`bash`, `python3`, `ls`, `cat` and their like), one the agent built, copied or linked
   to, is judged by that name, since the guard reads only that it is compiled (crafted; 22.32
