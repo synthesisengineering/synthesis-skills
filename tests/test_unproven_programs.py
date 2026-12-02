@@ -882,7 +882,8 @@ def _writers_in(root: Path) -> set:
     return writers
 
 
-GUARD_WRITERS = {"guards._record_deploys", "guards._swap", "guards._void", "guards.answered", "guards.settle"}
+GUARD_WRITERS = {"guards._record_deploys", "guards._swap", "guards._void", "guards.answered", "guards.settle",
+                 "guards._note_guests"}  # A59: the same-day rule's record of events given guests
 
 
 def test_the_writers_the_guard_knows_are_the_ones_synthesis_has():

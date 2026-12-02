@@ -4,6 +4,66 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **Upgrading: deleting a calendar event waits for the principal's code, notifications on or off, but for a hold the
+  agent placed that the guard can show has no guests** (the principal's ruling of 2026-12-02: deleting a meeting that
+  has guests waits for his code). A delete with notifications off went with no code, and so did any delete by a tool
+  the guard took for no send (the Google connector's `delete_event`, whose default notifies every guest): either
+  cancelled a meeting for everyone. Whether an event has guests the guard cannot read, so every calendar call that
+  deletes or cancels an existing event (a tool named `delete_event`, `cancel_event` or `remove_event`, with `_` or
+  `-`, singular or plural; a calendar write whose action is `delete` or `cancel`) now waits for a code of its own,
+  which the ordinary invitation's does not stand for and no send window or batch covers; a batch that holds one is
+  refused as it is read, and the hold names the ruling. A delete whose every event is, or is one day of, a hold the
+  chief of staff's ledger still holds, past its day or not, that the guard's record (A59) shows has no guests goes as
+  before, so the shield clears its holds with no code when it deletes each before recording its release; a hold placed
+  before the record began, one given guests or released, a delete by title (Apple's) and a call that deletes anything
+  else besides wait. A script osascript runs that names Calendar or iCal and deletes events waits too, in the ruling's
+  words, and one that makes or sets anything there as a write the guard cannot judge (A59's review round 2); a delete
+  made in a browser on the calendar's own site is outside the ruling, since the guard cannot read what a page's click
+  deletes. Message guard 2.19.0 and chief of staff 2.7.0.
+- **Upgrading: a calendar write that may take people off a meeting waits for the principal's code, notifications on or
+  off** (the principal's ruling of 2026-12-02: any change that removes guests from a meeting waits for his code).
+  Before it a calendar write that named no attendees and turned notifications off needed no code, so an update that
+  set `attendees: []`, or named people to remove, took them off and no one was told. Now a write to an existing event
+  that sets a guest list (any list, empty or not: an update's list replaces the event's, and who is on the event now
+  the guard cannot read) or names people to remove (Google's `removedAttendeeEmails`, `removed_attendees`, a removal
+  inside a guest field) is a send whatever its notifications or its tool's name, and waits for a code of its own,
+  which the ordinary invitation's does not stand for and no send window or batch covers; a batch that holds one is
+  refused as it is read. Its hold names the ruling and who goes, where the call names them. A Notion calendar update
+  sets its attendees whole, so any Notion update that names the attendees, changed or not, now waits for this code. An
+  AppleScript that names Calendar or iCal and deletes attendees waits too. A field that only adds (`addedAttendees`),
+  a null guest field and a create are untouched. Message guard 2.19.0.
+- **A hold that a write gave guests is a meeting to the same-day rule** (A59, found by the guard-hardening project's
+  design read, with its review round 1). With `same_day_meetings` set, a calendar write that moves an event to today
+  with notifications off went with no code when the chief of staff's holds ledger had the event as the agent's own
+  hold in force today, and the ledger records a hold as guest-less for good: a hold that an update the principal
+  approved later gave a guest, then moved to today naming no guests and sending no update, would go with no code,
+  people on it. The guard now keeps its own record, `calendar-guests.jsonl` in the sealed approvals folder, which only
+  the hook writes. A start line begins it at the first calendar write the guard sees. It then takes each calendar
+  write the guard lets through that names a guest, whichever rule lets it through and whether or not the rule is set
+  (written as the call is let through, or the call is held): each event id the write names; for a create, which names
+  no id, the window of each event it makes with guests; and the moment of a write that names no event it can read and
+  makes no new one, and of an approved shell command whose call to a local calendar tool it cannot read. A hold now
+  moves to today with no code only while no recorded id is it, one day of it (`<id>_<day's start>`, Google's form) or
+  the series of a hold kept under one day's id; its first place in the ledger is dated after the record's latest start
+  line and every write whose event the guard could not name; and no create with guests recorded before it, or in the
+  second its place is dated, named a window the ledger gives it, nor, while one exists, does it carry no window the
+  guard can read. A guest field counts as setting the guest list only when it holds a list, so `"attendees": null`,
+  which workspace-mcp reads as leaving the guests in place, no longer makes a move to today of any meeting quiet. A
+  record it cannot read, one with no start line, one it cannot begin (a shell's) and a place with no date it can read
+  exempt nothing; a hold never given guests moves as before, unless a create with guests recorded before it named its
+  window. After upgrading, a hold placed before the first calendar write the guard sees waits for the principal's
+  same-day code each time it is moved to today, and placing it again does not change that, since its first place
+  decides: releasing it and placing a new hold ends it. A torn or corrupt record exempts no hold until the principal
+  removes the file in his own terminal, and the next calendar write begins it afresh. The guard asks the ledger only
+  of a move that may land on today, which changes no verdict. Writes the guard holds for a code but cannot tie to an
+  event (Zapier's write action, a shell's request to a calendar's web API), an AppleScript to the Calendar app, which
+  now waits for the code but names no event, a create whose window it reads in another zone than the calendar's
+  (Google's with no `timeZone`), and writes it never sees (the calendar's own app, a browser, another Mac) stay out of
+  the record, as the rule's references say; the chief of staff never places a hold for an event made with guests.
+  Message guard 2.19.0 and chief of staff 2.7.0; the line budgets, itemized.
+
 ## [5.41.0] - 2026-12-02
 
 - **Upgrading from 5.40.0 or earlier: every Codex install runs the plugin step once** (A47). Codex reinstalls the

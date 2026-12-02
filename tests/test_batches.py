@@ -2383,3 +2383,31 @@ def test_no_test_here_depends_on_how_its_run_was_started(tmp_path, request):
     summary = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else done.stderr[-600:]
     assert "no harness process of this run's own above it" in done.stdout, done.stdout[-1500:]  # it had none above it
     assert " passed" in summary and not re.search(r"\b(failed|errors?)\b", summary), done.stdout[-3000:]
+
+
+def test_a_batch_never_holds_a_write_that_takes_people_off_a_meeting():
+    """The principal's ruling of 2026-12-02: a change that removes guests from a meeting waits for his code for that
+    call, so a batch that holds one is refused as it is read, as a meeting on today is; adding a guest is a batch's."""
+    gcal = "mcp__gcal__update_event"
+    with pytest.raises(ValueError, match="entry 1 may take people off a meeting"):
+        sends.read_batch(str(batch_file([{"tool": gcal, "input": {"eventId": "e1", "removedAttendeeEmails": ["a@example.com"]}}])))
+    with pytest.raises(ValueError, match="entry 1 may take people off a meeting"):
+        sends.read_batch(str(batch_file([{"tool": EVENT.replace("create", "update"), "input": {"event_id": "e1", "attendees": []}}])))
+    assert sends.read_batch(str(batch_file([{"tool": gcal, "input": {"eventId": "e1", "addedAttendees": [{"email": "a@example.com"}]}}])))
+
+
+def test_a_guest_write_a_batch_lets_through_is_recorded_for_the_same_day_rule():
+    """A59 review round 1, finding 9: the guard's record of the events calendar writes gave guests takes a write whatever
+    lets it through, a batch's entry among them."""
+    gcal, added = "mcp__gcal__update_event", {"eventId": "hold-1", "addedAttendees": [{"email": "a@example.com"}]}
+    granted([{"tool": gcal, "input": added}])
+    assert guards.check(gcal, added, CONFIG, session=SESSION) is None
+    lines = [json.loads(line) for line in (paths.approvals() / "calendar-guests.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert lines[0].get("begun") is True and lines[-1]["id"] == "hold-1"
+
+
+def test_a_batch_never_holds_a_delete():
+    """The principal's ruling of 2026-12-02: deleting a meeting that has guests waits for his code for that call, so a
+    batch that holds a delete is refused as it is read."""
+    with pytest.raises(ValueError, match="entry 1 deletes an event"):
+        sends.read_batch(str(batch_file([{"tool": "mcp__gcal__delete_event", "input": {"eventId": "e1"}}])))
