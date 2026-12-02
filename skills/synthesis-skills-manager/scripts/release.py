@@ -735,10 +735,10 @@ def doctor_checks(text: str) -> list:
 def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS) -> tuple:
     """(healthy, lines) of the release's closing check: the doctor of the runtime the release installed, run through the
     launcher its install wrote (`<home>/bin/synthesis doctor --json`) in a process of its own, never this copy's doctor,
-    which is the release before and judges by its rules (A55: 5.41.0's release, run by 5.40.0's tool, would have reported
-    the Codex guard trusted while Codex skipped it). Its checks are printed with this copy's `doctor.report`, then each
-    that waits on the person; healthy is no failing check but those. Fails closed: a doctor that cannot start, does not
-    finish or prints no report this copy can read gives no verdict, and the release is not complete, on one line."""
+    the release before, whose rules are older (A55: a release carrying a fix to the doctor, as A54's to the Codex trust
+    hash, was judged by the doctor without it). Its checks are printed with this copy's `doctor.report`, then each that
+    waits on the person; healthy is no failing check but those. Fails closed: a doctor that cannot start, does not finish
+    or prints no report this copy can read gives no verdict, and the release is not complete, on one line."""
     command, verdict = f"{doctor._short(Path(home) / 'bin' / 'synthesis')} doctor --json", "with no verdict the release is not complete"
     began = time.perf_counter()
     done = run([str(Path(home) / "bin" / "synthesis"), "doctor", "--json"], seconds)
