@@ -13,10 +13,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   `<year>/<month>/<day>/<id>/session.jsonl` in Muse's own sessions folder (from a shell, the account's own, never one a
   command's environment names), read only where that path is its real one. A read there is the model's call to a
   calendar tool and the end of the tool Muse ran for it, both naming the session; it counts when the tool ended
-  completed with its task complete, by when it ended. Another session's read, a tool that failed, timed out, was
-  cancelled, ended in an error or has not ended, a stale read, one that does not cover the stated time, and a record
-  reached through a link still hold the message; DeepSeek Harness and a sub-agent are unchanged. Message guard 2.17.0;
-  the line budget rises by the measured 70, itemized.
+  completed with its task complete, by when it ended, and only for the call being judged: the payload's `tool_use_id`
+  must be a call the session committed on its own stream in that record. Muse's hook names no `agent_id`, so that is
+  how a sub-agent is told apart: its call, whose id is found only under its parent's folder or whose payload names an
+  agent type, gets the hold that says its own reads are not seen, and a check from a shell, which names no call, is
+  held too. Another session's read, a tool that failed, timed out, was cancelled, ended in an error, is still pending
+  or has not ended, a stale read, one that does not cover the stated time, a read whose call id a later call reused,
+  and a record reached through a link still hold the message; DeepSeek Harness is unchanged. The runtime integration
+  document no longer says the approval check finds a Muse session's log by its id. Message guard 2.17.0; the line
+  budget rises by the measured 96, itemized.
 
 ## [5.37.0] - 2026-12-01
 

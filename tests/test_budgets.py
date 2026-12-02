@@ -3480,8 +3480,21 @@ ROOT = Path(__file__).resolve().parents[1]
 # them. _calendar_reads 3 more (its docstring 1, a Muse record handed to _muse_reads 2; its signature in its line);
 # _time_without_calendar 2 more (its docstring 1, the Muse session's id 1; the harness read once in the line with the
 # release, and the hold that says no read is seen kept for DeepSeek Harness and a sub-agent in its line).
-CORE_BUDGET = 28319
-PLUGIN_BUDGET = 60826
+# A45's first review round (2026-12-01: Muse's hook names no agent_id, so a sub-agent was not told apart; a reused call
+# id brought a failed or stale read back; a time too large to read raised), each 26 more, all in guards.py. _muse_reads 10
+# more: its docstring 5 (a read bound to the call the guard judges; an id spent at its first end and taken over when a
+# later call reuses it); mine 1 (a time too large to read is a malformed line); the committed calls read for the call
+# judged and for any id still asked 1, the call judged found by either of its ids 1, and an id a later call reuses
+# dropped 2; an end spends its id 1, and the test of how it ended in one line, 1 fewer; None for a record that holds no
+# such call in its return line. _muse_record 6 more: its docstring 2 (a sub-agent's record under its parent's folder),
+# the id's shape checked first 2, the date folders both searches share 1, and the answer, the record and whether the id
+# is found only as a sub-agent's, 1. _calendar_reads 2 more (a Muse record that holds no call judged answers None; its
+# signature and docstring in their lines). _time_without_calendar 8 more: its docstring 3 (a read bound to the session's
+# own call; a sub-agent's call and a shell's held) and the Muse branch 5 (the session's id, its record and whether it is
+# a sub-agent's, its reads for the call the payload names, and the hold for a call the record does not hold, all before
+# the holds return; the other harnesses' record in a branch of its own).
+CORE_BUDGET = 28345
+PLUGIN_BUDGET = 60852
 
 
 def _lines(files):
