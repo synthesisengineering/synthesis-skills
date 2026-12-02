@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.38.0] - 2026-12-01
 
 - **synthesis-slack-sync 4.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule keeps its
   number and meaning and says when it applies and why; rule 15 states the member-id rule of 4.1.0. The step outline,
