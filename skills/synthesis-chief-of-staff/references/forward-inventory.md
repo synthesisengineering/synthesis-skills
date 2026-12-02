@@ -201,7 +201,7 @@ open). Every ritual that reconciles runs the scan right after the reconcile, giv
 
 ```bash
 python3 -s <cos>/scripts/conflicts.py scan --store <store> --read <the read> --owner <the seat responsible for the calendar>
-python3 -s <cos>/scripts/conflicts.py show --store <store> [--all] [--json]
+python3 -s <cos>/scripts/conflicts.py show --store <store> [--all] [--through YYYY-MM-DD] [--json]
 python3 -s <cos>/scripts/conflicts.py propose --store <store> --conflict <cf-id> --side "<account>|<id>" --action move|cancel|decline|ask [--start YYYY-MM-DDTHH:MM --end YYYY-MM-DDTHH:MM --read <the read>] --why "<why this side, and this>"
 python3 -s <cos>/scripts/conflicts.py step --store <store> --conflict <cf-id> --step approved|told|offered|sent|confirmed|attended|let-go|decided [--side "<account>|<id>"] [--who <email>] --evidence "<what shows it, quoted, with when>"
 ```
@@ -225,7 +225,9 @@ start, or the moment it was first seen when that is already past. A proposal (`p
 disposition: its side, its action, the people it affects and `--why`. A move or an ask carries the new time, which must
 be ahead and pass the slot check over the read given, with the moving meeting's own copies and what was declined or
 cancelled left out: a time the check refuses, one that runs into any entry (another meeting, a busy mirror, focus time)
-and one outside working hours is no alternative. A decline or a cancel takes no time. Another organizer's meeting is
+or stands at exactly its hours, and one outside working hours is no alternative. The slot check takes one entry at the
+slot's own hours for the slot checked again, as its other callers need; with the moving meeting's copies already out,
+`conflicts.py` refuses such an entry, naming it (review round 1). A decline or a cancel takes no time. Another organizer's meeting is
 never moved or cancelled by a proposal, nor the principal's own declined; a newer proposal replaces the last and needs
 its own approval.
 
@@ -239,7 +241,10 @@ message to an organizer goes out only on the send guard's own code for it, and a
 reschedule), `sent` (the change or the request went out: still no reschedule), `applied` (the calendar shows it, read
 back) and `confirmed` (each person a move of the principal's own meeting asks accepted it after the change, or said so in
 a reply, `step confirmed --who`, or in its change request; an acceptance the first read after the move finds may be from
-before it, and counts for nothing). `told` records a heads-up to the person and moves no stage.
+before it, and counts for nothing, and a reply counts only while the calendar shows the meeting at the proposal's time,
+the time the reply agreed to). `told` records a heads-up to the person and moves no stage. `approved`, `offered`, `sent`
+and `confirmed` bind to the latest proposal for the meeting `--side` names, or without it to the latest proposal; once
+a missed overlap has a replacement proposed for each side, a step without `--side` is refused.
 
 **What closes it, and nothing else.** A change the calendar shows, read back by a reconcile and the scan after it: a side
 moved, declined, cancelled or no longer a meeting. It is settled at once when no one's consent is needed (a decline, a
@@ -248,22 +253,27 @@ principal's own words (`step decided`). A side missing from a read of its days c
 message sent, an offer, a heads-up and a promise to reschedule close nothing.
 
 **Missed.** Once a read made after the overlap began still holds both meetings, the overlap is missed: a read given to
-the scan (`--read`, made at its `read_at`, or at the scan's own time when it gives none), or a whole read the inventory
-recorded since. The inventory records an unchanged read once a day, so the scan is always given the read it follows;
+the scan (`--read`) saved with its `read_at`, made after the start (one with no `read_at` may be an earlier read passed
+again, and proves nothing), or a whole read the inventory recorded since. The inventory records an unchanged read once a day, so the scan is always given the read it follows;
 until a read like that exists, a conflict past its start is a gap (`stale`), never missed and never closed. A missed
 conflict needs each side's disposition: `attended`, or `let-go` in the principal's words, each with `--side`; or a
 replacement, a move proposed after the overlap began, through its stages: `applied` when the calendar shows a meeting
 the principal plans to attend at that time with each person it owes (the missed occurrence moved there, or a new
-meeting, whose acceptances count at once), `confirmed` when each has accepted. It settles once every side has its
-disposition, or on the principal's own words.
+meeting, whose acceptances count at once), `confirmed` when each has accepted. A replacement whose time passes before
+the calendar shows it makes the conflict late, as an open conflict past its decision deadline is. It settles once every
+side has its disposition, or on the principal's own words.
 
 **What it prints.** `scan` and `show` give each conflict (`OPEN`, `APPLIED` or `MISSED`): both meetings with their people
 and options, the proposal, each step with its evidence, the decision deadline, the owner and what it waits for; `scan`
 adds a `SETTLED` line for each it closed. `--json` gives each conflict's `id`, `state` (open, applied, missed or
-settled), `stage`, `late` (open past its decision deadline with no approval), `stale`, `gone`, `overlap`, `deadline`,
-`owner`, `sides` (each with its `options` and, once missed, its `disposition`), `proposal`, `steps`, `consent`,
-`applied`, `missed`, `settled`, `waits` and `summary` (the one line a brief carries), and the report's `inventory`,
-`scanned`, `fresh` (the last scan covers the inventory as it stands) and `gaps`. Exit 0 when nothing is unsettled, 1 when
+settled), `stage`, `late` (open past its decision deadline with no approval, or missed with a replacement past its time
+off the calendar), `stale`, `gone`, `overlap`, `deadline`, `owner`, `sides` (each with its `options` and, once missed,
+its `disposition`), `proposal`, `steps`, `consent`, `applied`, `missed`, `settled`, `waits` and `summary` (the one line a
+brief carries: a conflict past its start, its day read only before it, says to read that day again; a missed one names
+whom each side owes and the owner), and the report's `inventory` (its mark, its latest whole read, and `attempted`, the
+latest tried, failed or not), `scanned`, `fresh` (the last scan covers the inventory as it stands) and `gaps`. `show
+--through YYYY-MM-DD` judges a past day by the conflicts and reads known by its end, as of then, for a close recorded
+after that day. Exit 0 when nothing is unsettled, 1 when
 something is, 2 for a gap or a conflict past its start whose day was read only before it (the report still prints), or
 a refusal in one line. A ritual is not recorded while an unsettled conflict is dropped (synthesis-daily-rituals,
 `references/scripts.md`), and the day-start briefs and each meeting's own brief carry it (`meeting_briefs.py --store`,

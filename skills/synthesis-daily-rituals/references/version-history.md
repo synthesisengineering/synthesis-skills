@@ -29,7 +29,10 @@ with each person's consent, or the principal decides it, and a missed one names 
 replacement promised is accepted. `meeting_briefs.py --store` carries each unsettled conflict, and meeting prep's brief
 (2.3.0) carries its own and never says nothing is open while one is. A workspace that sets `conflict_check` has
 `ritual_state.py record` refuse a ritual while a conflict is dropped from the day's plan or left without what carries it,
-and a clean one past a decision deadline nobody met.
+and a clean one past a decision deadline nobody met or while a side of a missed one waits on its disposition. Review
+round 1 kept the record possible on the days that need it most: a partial one stands while a side's fate is still
+unknown or the calendar could not be read, and a close written the next morning is judged by what was known by its
+day's end.
 
 ## v3.24.0 — An elapsed day's travel, registered as what it was
 

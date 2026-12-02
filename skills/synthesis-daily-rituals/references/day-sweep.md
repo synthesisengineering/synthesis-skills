@@ -85,7 +85,7 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
      since the last read whose work starts past tomorrow is read through its horizon before the plan is trusted. A new
      calendar conflict gets its recommended disposition (`conflicts.py propose`) and joins the plan's
      `## Calendar conflicts: needs your attention` by its id; one whose start has passed is `MISSED` only on a read
-     made after it, this one given to the scan, and then names what became of each side (A62).
+     made after it, this one given to the scan with its `read_at`, and then names what became of each side (A62).
    - **Travel**, where the workspace checks it: `travel_check.py` over today and the next six days, as the mid-day sync
      runs it ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)), with
      `--inventory <store>` so travel follows the principal's actual attendance; an event whose travel is already over

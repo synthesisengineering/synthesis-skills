@@ -9,9 +9,9 @@ reported that a Monday plan named an overlap between a Wednesday workshop and th
 both stayed on the calendar, the principal told the other person a minute before the start, and the Wednesday brief
 showed nothing open for the missed meeting. `scripts/conflicts.py` now records each overlap of two meetings, one of them
 accepted or organized by the principal, from the forward inventory: both meetings by id with their people, what each
-side allows, a recommended disposition whose new time the slot check passes, an owner and a decision deadline before the
-earlier start. It closes only on a change the calendar shows, read back, with the consent of each person a move asks,
-or on the principal's own words; offered, sent, applied and confirmed are each a stage of their own; and a missed
+side allows, a recommended disposition whose new time the slot check passes on no other entry's hours, an owner and a
+decision deadline before the earlier start. It closes only on a change the calendar shows, read back, with the consent
+of each person a move asks (a reply counting only at the time it agreed to), or on the principal's own words; offered, sent, applied and confirmed are each a stage of their own; and a missed
 overlap keeps each side open until it has its disposition: attended, replaced or let go, each with its evidence.
 [forward-inventory.md](forward-inventory.md) ("Conflicts, carried until settled") holds each.
 

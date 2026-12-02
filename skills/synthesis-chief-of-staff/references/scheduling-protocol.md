@@ -127,8 +127,9 @@ cover the slot's day.
 
 The new time for a meeting in a conflict is proposed with `conflicts.py propose`, which runs this
 check itself, with the moving meeting's own copies left out, and refuses a time it refuses, one
-that runs into any entry and one outside working hours ([forward-inventory.md](forward-inventory.md),
-"Conflicts, carried until settled").
+that runs into any entry or stands at exactly its hours, and one outside working hours
+([forward-inventory.md](forward-inventory.md), "Conflicts, carried until settled"). This check
+itself still reads one entry at the slot's own hours as the slot checked again.
 
 ## Staged meetings
 
