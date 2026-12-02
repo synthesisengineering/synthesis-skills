@@ -127,10 +127,14 @@ makes the policy mechanical:
   guard keeps its own sealed record of each calendar write it lets through
   that names a guest, and with `same_day_meetings` in the synthesis config it
   moves a hold to today with no code only while that record shows the hold has
-  none. A hold given guests, one placed before the guard began its record, and
-  one whose `place` carries no date the guard can read wait for the
-  principal's code for that same-day meeting, like any meeting with people on
-  it (synthesis-message-guard, `references/config.md`, "Same-day meetings").
+  none. A hold given guests, one whose window a create with guests named, one
+  placed before the guard began its record (at the first calendar write it saw
+  after the upgrade), and one whose `place` carries no date the guard can read
+  wait for the principal's code for that same-day meeting, like any meeting
+  with people on it, each time they move to today; placing such a hold again
+  changes nothing, and releasing it and placing a new hold ends it. Never
+  record a place for an event made with guests: it is a meeting, not a hold
+  (synthesis-message-guard, `references/config.md`, "Same-day meetings").
 - **The ledger is an append-only event log** (`holds/events.jsonl`), because
   more than one seat runs the principal's rituals against one calendar. Its
   predecessor was a single JSON array that every seat read, modified and
