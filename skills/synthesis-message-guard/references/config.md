@@ -211,7 +211,11 @@ when this session last read a calendar. With `fresh_calendar` in the config:
   call to an MCP tool, a script's and the model's own alike, is one `item_completed` event (`McpToolCall`: server,
   tool, arguments, status, result): it is read under the name Codex's hook gives the tool
   (`mcp__workspace_mcp__get_events`), by the time it completed, and one whose status is not `completed` or whose
-  result is an error is none.
+  result is an error is none. In Muse a read is the model's call (`assistant_tool_calls_committed`: the call's id, the
+  tool's name as Muse gives it, `mcp__workspace_mcp__query_freebusy`, and its arguments as a JSON text) and then the
+  end of the tool Muse ran for it (`tool_batch.effect.terminal`, naming the call): it is read by when that end was
+  recorded, and one that did not end `completed` with its task complete is none (a tool that failed, timed out or was
+  cancelled, one whose task ended in an error, one that has not ended, and a call whose arguments are no object).
 - **What a read holds** (R14's follow-up, 2026-12-01): only the times inside the range its call asked for, by
   `time_min` and `time_max` or another pair of the same kind (`timeMin`/`timeMax`, `start_time`/`end_time`,
   `startTime`/`endTime`, `start_date`/`end_date`, `startDate`/`endDate`, `start`/`end`). A time counts on a day
@@ -222,17 +226,22 @@ when this session last read a calendar. With `fresh_calendar` in the config:
   day, an end the call does not give or that cannot be read is open, and a read whose call asks for no range (an
   event by its id, a search) holds every time, as before: the guard cannot tell what it showed. A day named in words
   (`tomorrow`, `Thursday`) is not read, and a month in lower case with no year names none, since may is a word too.
-- **Whose record:** the guard reads the last 8 MB of the session's own record: a Claude Code transcript, or a
-  Codex rollout, where a read counts only in the rollout's own thread as its first line names it (R14's follow-up,
+- **Whose record:** the guard reads the last 8 MB of the session's own record: a Claude Code transcript; a Codex
+  rollout, where a read counts only in the rollout's own thread as its first line names it (R14's follow-up,
   2026-12-01: in Codex a detailed read through `workspace-mcp` in the same session cleared nothing, and an email
-  stating a time checked against it waited for the code of its own). A sender that asks from a script, as the
-  local-messaging skill's does, passes no record, and the guard finds the session's by its id. In Muse and DeepSeek
-  Harness (whose log the guard reads for approvals alone) it does not see a calendar read, and the hold says so:
-  there, reading the calendar cannot clear it, and the code of its own is the release, after the agent says when it
-  read. The same holds for a sub-agent, whose calls and results are
-  kept apart from its session's: its hold says its own reads are not seen. A session whose record cannot be read
-  has read no calendar. A sub-agent's read in the main record is not this session's, and neither is a read in
-  another session's record.
+  stating a time checked against it waited for the code of its own); or a Muse session's record, where a read counts
+  only on lines that name the session as their stream (A45, 2026-12-01: in Muse every message naming a time waited
+  for the code of its own). Muse hands its hooks the session's id and no transcript, and keeps each session's record
+  at `<its sessions folder>/<year>/<month>/<day>/<the id>/session.jsonl`: the guard finds it by the id, in the
+  sessions folder the hook's environment names (from a shell, the account's own `~/.local/share/muse/sessions`, never
+  one a command's environment names), and reads it only where that path is its real one, so a record reached through
+  a link, or an id two folders hold, is none. A sender that asks from a script, as the local-messaging skill's does,
+  passes no record, and the guard finds the session's by its id. In DeepSeek Harness (whose log the guard reads for
+  approvals alone) it does not see a calendar read, and the hold says so: there, reading the calendar cannot clear
+  it, and the code of its own is the release, after the agent says when it read. The same holds for a sub-agent,
+  whose calls and results are kept apart from its session's: its hold says its own reads are not seen. A session
+  whose record cannot be read has read no calendar. A sub-agent's read in the main record is not this session's, and
+  neither is a read in another session's record.
 - **What it cannot see:** whether the agent compared, and what a read that asked for no range showed: the read puts
   the calendar in front of the agent at the moment of sending, and the hold's words say what to check. A draft the
   principal sends himself is fresh when it is made, not when it leaves.
