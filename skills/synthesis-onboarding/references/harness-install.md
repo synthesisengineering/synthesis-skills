@@ -230,17 +230,21 @@ shasum -a 256 < ~/.synthesis/v5/install/requirements.toml | grep -qxF '<sha256> 
   the principal edits those files himself; `~/.claude.json`, which holds the user's and each
   project's MCP servers, is denied for the same reason. Managed values outrank every other settings file,
   and once they configure the sandbox's folders only managed settings can turn it off.
-- Codex's requirements, `/etc/codex/requirements.toml` (Codex's own documentation names
-  it for macOS and Linux): a profile of its own, `synthesis-sealed`, with the rules above,
+- Codex's requirements, `/etc/codex/requirements.toml` (Codex's own documentation names it
+  for macOS and Linux): a profile of its own, `synthesis-sealed`, with the rules above,
   pinned as `default_permissions` and allowed with `:read-only` alone by the table form of
   `[allowed_permission_profiles]` (Codex ignores an array there, and a profile the file
   defines may not share a name with one in `config.toml`); `allowed_sandbox_modes` without
   full access, so neither `--sandbox danger-full-access` nor the bypass flag widens it; and
   the guard's four hooks as managed hooks with `[features] hooks = true` pinned and
-  `allow_managed_hooks_only = true`. Managed hooks are trusted by policy, so no release asks
-  for an approval in Codex's Settings > Hooks again, and no session can switch them off; the
-  cost is that no other Codex hook runs (user, project, session or plugin), the user-level
-  declaration setup writes included, which is what keeps the guard from running twice.
+  `allow_managed_hooks_only = true`. The guard's PreToolUse hook says `onFailure = "block"`,
+  as the plugin's does: from Codex 0.173.0-alpha.3 a guard that times out, or prints output
+  Codex cannot read, holds its call; an earlier Codex ignores the key, and the command's own
+  ending still holds a guard that cannot start or crashes. Managed hooks are trusted by
+  policy, so no release asks for an approval in Codex's Settings > Hooks again, and no
+  session can switch them off; the cost is that no other Codex hook runs (user, project,
+  session or plugin), the user-level declaration setup writes included, which is what keeps
+  the guard from running twice.
 
 The doctor reads both back on every run in one `sandbox` line: off, staged, or installed
 and holding the keys (root's, with every folder above it, and the bytes this release stages;

@@ -36,24 +36,24 @@ settings tools (H14). How the guard reads each route: the plugin's
 
 **When a guard cannot answer** (5.21.0). In Claude Code the plugin's PreToolUse hook sets
 `"onFailure": "block"`, so from Claude Code 2.1.295 a guarded call (a shell command, a file
-write, a send, an account-routed or browser call) is held when the guard times out (5
-seconds), crashes, prints output Claude Code cannot read, or cannot start because the stable
-hook is missing. Before 2.1.295 the setting is ignored and the call goes through; `synthesis
-doctor` warns then, and fails a plugin whose hook lacks the setting. Codex honors the same
-setting from 0.173.0-alpha.3, and setup's declaration in its own hooks.json says `block`, so a
-timed-out guard is held there too; Codex before that version and Muse (1.4.20) have no such
-setting and let a call through when the hook exits with an error, but block on exit 2 with a
-reason, so the guard's own command (in `hooks/hooks.json`, Muse's
-`pre-tool-use.sh` and the user-level declaration) turns a stable hook that cannot start or
-crashes into exit 2 with one line of reason, and a deny keeps its own (Muse's hook test and
+write, a send, an account-routed or browser call) is held when the guard times out (5 seconds),
+crashes, prints output Claude Code cannot read, or cannot start because the stable hook is
+missing. Before 2.1.295 the setting is ignored and the call goes through; `synthesis doctor`
+warns then, and fails a plugin whose hook lacks the setting. Codex honors the same setting from
+0.173.0-alpha.3, and setup's declaration in its own hooks.json says `block`, and so do the
+managed hooks in Codex's requirements, so a timed-out guard is held there too; Codex before that
+version and Muse (1.4.20) have no such setting and let a call through when the hook exits with
+an error, but block on exit 2 with a reason, so the guard's own command (in `hooks/hooks.json`,
+Muse's `pre-tool-use.sh`, the user-level declaration and the managed hook in Codex's requirements)
+turns a stable hook that cannot start or crashes into exit 2 with one line of reason, and a deny keeps its own (Muse's hook test and
 Codex's reading of all four, run on 2026-11-14). The guard also keeps a deadline of its own, 4
 seconds from when the hook starts judging the call (5.21.1): past it the call is held with the
-reason, and git or any other process the guard started is stopped, so a slow repository read or a
-lock answers closed in every harness inside its 5-second limit. What still lets a call through in
-Muse, and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its
-deadline is set: Python itself
-slow to start by more than about a second, under heavy load or on a stalled disk. In every harness
-an unreadable config and an error inside a guard still block, since the guard catches those itself.
+reason, and git or any other process the guard started is stopped, so a slow repository read or
+a lock answers closed in every harness inside its 5-second limit. What still lets a call through
+in Muse, and in Codex before 0.173.0-alpha.3, is a hook that uses up their 5 seconds before its
+deadline is set: Python itself slow to start by more than about a second, under heavy load or on
+a stalled disk. In every harness an unreadable config and an error inside a guard still block,
+since the guard catches those itself.
 
 **Programs a command runs** (5.24.0). The shell guard reads a shell script a command runs (by a shell, by its path or
 sourced) as the command lines it holds, three scripts deep, and reads a Python script run by its path, `ipython`, and

@@ -3563,6 +3563,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # says it only reads); _file_targets 2 (an MCP tool's paths, read in the session's folder); _check 2 fewer (the file
 # tools' branch through _file_checks); check_file_write, check_settings_write and check_hook_writes pass the folder in
 # their lines, and _check's MCP line the session. synthesis/hook.py 1: the unreadable-config branch's comment.
+# Guard hardening H1-F6 (a finding of synthesis-ecosystem-engineering's A54 work: from Codex 0.173.0-alpha.3 a hook
+# that times out lets its call through unless it says onFailure block), each 2 more: synthesis/sandbox.py's
+# managed_hooks docstring 2 (the guard's onFailure block, which Codex 0.171 ignores, and why); the key itself in its line.
+# H1-F6's review round 1 (F5, 2026-12-02: an older release's requirements, installed until the principal installs this
+# release's, read as no managed hooks, so the doctor's Codex trust line judged hooks Codex does not run), each 23 more:
+# synthesis/sandbox.py 22: GUARD_HANDLER 3 with its 2 blank lines (the guard's command in a PreToolUse handler's table);
+# managed_hooks_hold 7 (its docstring 2; the installed file read, an administrator's, outranked by none and holding the
+# keys, 6 lines for 1); _runs_guard_only 12, new with its 2 blank lines (its line and docstring 3; the file read whole,
+# as Codex refuses one it cannot, and each command a PreToolUse handler gives 5; hooks on, managed hooks only and the
+# guard among them 2). synthesis/doctor.py 1: check_codex_managed_hooks names an older release's copy.
 # BACKLOG A48 and A49 (2026-12-01, setting up a second Claude Code folder for the principal's work account: setup's
 # runtime step asked a code to install the runtime over itself, and the release left each folder in claude_homes a
 # release behind), the core 41 more and the plugin 127, no guard decision changed. synthesis/install.py 41: _would_change
@@ -3860,8 +3870,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # offline (gitrun.OFFLINE). synthesis/sends.py and synthesis/doctor.py none: _origin through gitrun, and the doctor's
 # reads of a claimed checkout through checkout._plain, in their lines. Core 29,775 + 279 = 30,054, plugin 62,553 + 279
 # = 62,832, measured the same.
-CORE_BUDGET = 30289
-PLUGIN_BUDGET = 63067
+# H1-F6 merged with main 5.41.0, each 1 more: check_codex_managed_hooks' docstring keeps A47's wording (the user-level
+# declaration setup writes runs nowhere beside the managed hooks) with H1-F6's sentence on an older release's copy.
+# H1-F6's review round 1, F2, each 1 more: check_claude_fail_closed's docstring names the managed hooks in Codex's
+# requirements beside setup's declaration. With H1-F6's two paragraphs above 5.40.0's (2, then 23): core
+# 29,775 + 2 + 23 + 1 + 1 = 29,802, plugin 62,553 + 2 + 23 + 1 + 1 = 62,580.
+CORE_BUDGET = 30316
+PLUGIN_BUDGET = 63094
 
 
 def _lines(files):

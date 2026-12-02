@@ -500,8 +500,9 @@ def oldest_claude(claudes: list, version_of=None) -> tuple:
 def check_claude_fail_closed(hooks: dict, version: str, where: str = "") -> Check:
     """Claude Code lets a call through when its PreToolUse hook times out, crashes or cannot start, unless the handler
     says "onFailure": "block", which it honors from 2.1.295 (5.21.0). Codex honors it from 0.173.0-alpha.3, and setup's
-    declaration says "block" (A54); before that, and in Muse, which has no such setting, the guard's own command holds
-    a guard that cannot start or crashes, as exit 2 with a reason, and one that times out lets the call through."""
+    declaration and the managed hooks in Codex's requirements say "block" (A54, H1-F6); before that, and in Muse, which
+    has no such setting, the guard's own command holds a guard that cannot start or crashes, as exit 2 with a reason,
+    and one that times out lets the call through."""
     handlers = [handler for event, _, handler in hooks_json_entries(hooks or {}) if event == "PreToolUse"]
     if not handlers or any(handler.get("onFailure") != "block" for handler in handlers):
         return Check("fail", "claude fail closed", 'the installed plugin\'s PreToolUse hook lacks "onFailure": "block", so a '
@@ -1668,10 +1669,12 @@ def check_sandbox(found=HARNESSES) -> Check:
 def check_codex_managed_hooks() -> Check:
     """With Codex's requirements installed and holding the keys, the guard's hooks are Codex managed hooks, the only hooks
     Codex runs (allow_managed_hooks_only): trusted by policy, so they wait on no approval, and the user-level declaration
-    setup writes runs nowhere beside them."""
+    setup writes runs nowhere beside them. So too while a copy other than this release's is installed: Codex runs only
+    the hooks it holds."""
     from synthesis import sandbox
-    return Check("ok", "codex hook trust", f"the synthesis hooks are managed hooks in {sandbox.CODEX_REQUIREMENTS}, trusted by "
-                 "policy; no other Codex hook runs")
+    older = ", a copy other than this release's until the sandbox line's step installs that one" if sandbox.judge("codex")[1] else ""
+    return Check("ok", "codex hook trust", f"the synthesis hooks are managed hooks in {sandbox.CODEX_REQUIREMENTS}{older}, "
+                 "trusted by policy; no other Codex hook runs")
 
 
 _TELL = object()  # check_seal's `sandboxed` when the system is to be asked
