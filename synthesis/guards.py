@@ -935,9 +935,10 @@ def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> 
             entry = json.loads(line)
             stream, at, payload = entry["stream"], entry["recorded_at"], entry["payload"]
             ours = stream.get("kind") == "session" and stream.get("id") == own and type(at) is int and isinstance(payload, dict)
-        except (ValueError, KeyError, TypeError, AttributeError):
+            when = at / 1e6 if ours else 0.0  # a time too large to read is a malformed line, as any other
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             return "", 0, {}
-        return (entry.get("payload_type"), at / 1e6, payload) if ours else ("", 0, {})
+        return (entry.get("payload_type"), when, payload) if ours else ("", 0, {})
     for line in lines:
         if '"assistant_tool_calls_committed"' in line and (call and call in line or any(hint in line for hint in hints)
                                                             or asked and not asked.keys().isdisjoint(MUSE_CALL.findall(line))):
