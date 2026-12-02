@@ -3597,8 +3597,34 @@ ROOT = Path(__file__).resolve().parents[1]
 # release.py 4: install_harness 2 (`then` on a line of its own, its docstring 1; the step on the NOT verified line in its
 # line) and install_seats 2 (its docstring 2, `then` over 2 lines 1, the missing folder's line 1 more, the refusal of a
 # folder not signed in, 6, gone, and the note after its install 4).
-CORE_BUDGET = 28802
-PLUGIN_BUDGET = 61399
+# BACKLOG A54 and A47 (2026-12-02: Codex 0.173.0 hashes a hook's onFailure, so the doctor called the guard trusted while
+# Codex skipped it; and Codex's Hooks panel listed the plugin's copies of the hooks, whose approval every release broke),
+# the core 59 fewer and the plugin 5 fewer, no guard decision changed. synthesis/hook.py 32 fewer: _stands_down 28 and
+# its 2 blank lines gone; main 2 fewer (its call and comment). synthesis/doctor.py 25 fewer: _version_probe 25 in place of
+# _version_ok 21 (what the command prints kept, in a file); installs 12 in place of claude_installs 11 (the harness named);
+# codex_version 15, codex_versions 11 and codex_trust_version 17, new (each Codex on the Mac asked its version, by what it
+# prints or its package; one version all share, a fault where two straddle 0.173.0-alpha.3, unknown where one names
+# none); _trust_problem 15, new (disabled, untrusted, modified, or approved before the upgrade); PLUGIN_IDS and
+# PLUGIN_COPIES 2; check_codex_trust 39 fewer (58: the manifest's empty hooks, the four declared once, enabled and
+# trusted, the old copies' state named on the ok line; the plugin's copies, switches, fingerprint and baseline gone);
+# harness_checks 4 more (the versions and the manifest); _note_waits' docstring 1 fewer; gone: codex_plugin_hash 23,
+# codex_trust_baseline 6 (to codex.py), codex_switch_lines 16, check_codex_hooks_file 7, SETUP_MARK 1 and the struct
+# import 1; the spacing the same. synthesis/codex.py 2 fewer: version_key 8, hashes_on_failure 5 and VERSION,
+# ON_FAILURE_FROM and BEFORE_ON_FAILURE 3, new; codex_hook_hash 4 more (the version, onFailure in its hash);
+# codex_hooks_problem 4 more (an onFailure Codex refuses); codex_trust_baseline 7, moved from the doctor; the re and
+# struct imports 2; spacing 4 more; codex_user_declaration 2 fewer (no folder to strip); PLUGIN_FOLDER 1 and stands_down
+# 36 gone. synthesis/paths.py and review.py: docstrings and a check's call in their lines. Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 45: codex_hooks 88 and remove_codex_hooks 34 in place of codex_user_hooks
+# 96 and codex_user_hooks_on 6 (20 more); _without_plugin_state 44, _plugin_state_out 16, _pruned 5 and _text_of 6, new
+# (synthesis's state for the plugin's copies taken out of config.toml however spelled, the edit read back, the
+# fingerprint Codex pinned moved aside); _hashes 4 more (by the Codex's version, or both sides of 0.173.0-alpha.3);
+# guard_folder 5 in place of guard_plugin 7; _switches 34, _state_tables 10, SWITCH and USER_HOOKS 2 gone; setup_plugins
+# 4 fewer and main 3 fewer (no option); spacing 5 more. skills/synthesis-skills-manager/scripts/build_collections.py 3:
+# manifests 1 (the core's Codex manifest declares no hooks) and verify 2 (a core's that does not is refused).
+# skills/synthesis-skills-manager/scripts/release.py 6: main 6 more (the declaration after the runtime's install, a
+# refusal leaving the release not complete), install_harness 2 fewer (the step moved out), the docstring 2 more.
+CORE_BUDGET = 28743
+PLUGIN_BUDGET = 61394
 
 
 def _lines(files):
