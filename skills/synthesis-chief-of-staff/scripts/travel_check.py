@@ -80,8 +80,9 @@ TRIP = re.compile(r"(?i)\b(?:travel|return|commute)\b")
 ASK = "the principal's decision, written on a `Decision:` line of that block"
 CUSHION = re.compile(r"(?i)\b(\d{1,3})[ -]?min(?:ute)?s?\b\s+(?:of\s+)?(?:(?:arrival\s+)?(?:cushion|buffer|margin)\b|before\b|"
                      r"ahead\b|early\b)|\b(?:cushion|buffer|margin)\b\D{0,15}?\b(\d{1,3})[ -]?min")  # what an Arrive line says its block's end holds
-ROUGHLY = re.compile(r"(?i)\b(?:about|around|approx\w*|roughly|circa|or so|give or take|or thereabouts)\b|~|±|(?<=\d)-?ish\b")  # near enough
-RANGE = re.compile(r"(?i)\b\d{1,2}:\d{2}\s*(?:[-–—]|to\b)\s*\d{1,2}(?::\d{2})?(?!\d)")  # a span of times: 08:45-50, 8:45 to 9
+ROUGHLY = re.compile(r"(?i)(?:\b(?:about|around|approx(?:imately|\.)?|roughly|circa)|~|±)\s*$")  # near enough, said before a time
+OR_SO = re.compile(r"(?i)-?ish\b|\s*,?\s*(?:give or take|or so|or thereabouts)\b")  # or said right after it
+RANGE = re.compile(r"\b\d{1,2}:\d{2}[-–—](?:\d{1,2}:)?\d{2}(?!\d)")  # a span of times, nothing but the dash between: 08:45-50
 TIMED = re.compile(r"(?i)\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?|\b\d{1,2}:\d{2}(?!\d)")  # a clock time with a word after it too (08:45ish)
 SPAN = re.compile(r"(?i)\b\d+(?:\.\d+)?\s*-?\s*(?:min(?:ute)?s?|hrs?|hours?|blocks?|miles?|km|kilomet(?:er|re)s?|met(?:er|re)s?|"
                   r"f(?:ee)?t|yards?|steps?)\b[^,;()]*")  # a cushion, a duration or a distance: never part of a street
@@ -208,7 +209,7 @@ def arrives(block: dict, start: datetime) -> tuple:
     minutes, first, said = int(stated[1] or stated[2]), times[0], line.replace("\n", " / ")
     moments = sorted({m for hour in clock(first[0]) for day in {block["start"].date(), end.date()}  # the hour inside the block
                       for m in [datetime.combine(day, hour, end.tzinfo)] if block["start"] <= m <= end})
-    if ROUGHLY.search(line) or RANGE.search(line) or len(moments) > 1 or any(
+    if ROUGHLY.search(line[:first.start()]) or OR_SO.match(line, first.end()) or RANGE.search(line) or len(moments) > 1 or any(
             end.time() not in clock(t[0]) for t in times[1:]):  # a second time may be only the block's end
         return None, (f'the block before states a {minutes}-minute cushion and its Arrive line gives no one time of arrival ("{said}"): '
                       f"write it as `Arrive: HH:MM at <address>; {minutes} minutes before the start`")
