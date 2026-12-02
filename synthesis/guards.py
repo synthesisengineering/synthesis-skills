@@ -956,10 +956,24 @@ def _covers(given, times: list, days: set) -> bool:
 # dated Date or Sent, under a forward's or an original message's marker or a rule or behind quote marks, and a reply's
 # "On <date>, <sender> wrote:", are the earlier message's: a time there is when it was sent. They are read as the text
 # shows them, in plain text or HTML. The quoted message's own words, the new ones and a header with no mark still count.
+# No earlier message was sent after now, so a header or an attribution whose date names a later moment is the message's
+# own (H3, 5.25.1's review: an invite block under a rule lost its proposed time); and the top border Outlook draws over a
+# reply's header, with no <hr> and no marker, is a rule (H4: such a reply waited for a calendar read).
 QUOTE_MARK = _Pattern(r"(?i)-{2,}\s*(?:forwarded|original)\s+message\s*-{2,}|begin forwarded message:?|_{8,}")
 HEADER_LINE = _Pattern(r"(?i)(from|sent|date|to|cc|bcc|subject|reply-to)\s*:\s*\S")
 WROTE = _Pattern(r"(?is)on\s.{0,200}?\b(?:19|20)\d\d\b.{0,200}?\swrote:")  # a reply's attribution, dated
 LINE_END = _Pattern(r"(?i)\n|<br\s*/?>|</?(?:p|div|li|tr|td|table|blockquote|hr)\b[^>]*>")  # where a line ends, in text or HTML
+DRAWN_RULE = _Pattern(r"(?i)<hr\b|<(?:div|p)\b[^>]*?\bborder-top(?:-style)?\s*:[^;>\"']{0,40}?\bsolid\b")  # <hr>, or a solid top border, its value read for 40 characters at most
+
+
+def _sent_by_now(said: str) -> bool:
+    """Whether a quoted header's Date or Sent line, or a reply's attribution, can say when an earlier message was sent:
+    it names a year and a moment no later than now (H3), the day `_days` reads at the earliest reading of its first clock
+    time or at the day's start, in this Mac's zone (a zone it names is not read). With no day `_days` reads (11/18/2026),
+    only a year before this one is surely past: what the guard cannot read stays, and its time waits for a read."""
+    years, days, clock, now = re.findall(r"\b(?:19|20)\d\d\b", said), _days([said]), CLOCK.search(said), datetime.fromtimestamp(time.time())
+    first = datetime.combine(max(days), datetime.min.time()) + timedelta(minutes=min(_minutes(clock[0])) if clock else 0) if days else None
+    return bool(years) and (first <= now if first else max(map(int, years)) < now.year)
 
 
 def _quoted_headers_out(text: str) -> str:
@@ -976,12 +990,12 @@ def _quoted_headers_out(text: str) -> str:
     for run in filter(None, runs):
         above = next((k for k in range(run[0] - 1, -1, -1) if shown[k]), -1)  # the nearest line with words above it
         fields = {HEADER_LINE.match(shown[k])[1].lower(): shown[k] for k in run}
-        marked = (above >= 0 and QUOTE_MARK.fullmatch(shown[above])) or any(m[0][:3].lower() == "<hr" for m in breaks[max(above, 0):run[0]])
+        marked = (above >= 0 and QUOTE_MARK.fullmatch(shown[above])) or any(DRAWN_RULE.match(m[0]) for m in breaks[max(above, 0):run[0]])
         quoted = all(seen[k].lstrip().startswith(">") for k in run)
-        dated = "from" in fields and bool(re.search(r"\b(?:19|20)\d\d\b", fields.get("date", "") + " " + fields.get("sent", "")))
+        dated = "from" in fields and _sent_by_now(fields.get("date", "") + " " + fields.get("sent", ""))
         cut |= set(run) if dated and (marked or quoted) else set()
-    for at in range(len(shown)):
-        cut |= next((set(range(at, at + n)) for n in (1, 2, 3) if WROTE.fullmatch(" ".join(shown[at:at + n]))), set())  # wrapped too
+    for at in range(len(shown)):  # wrapped too
+        cut |= next((set(range(at, at + n)) for n in (1, 2, 3) for said in [" ".join(shown[at:at + n])] if WROTE.fullmatch(said) and _sent_by_now(said)), set())
     return "".join(text[a:b] * (k not in cut) + (breaks[k][0] if k < len(breaks) else "") for k, (a, b) in enumerate(spans))
 
 
