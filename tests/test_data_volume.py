@@ -321,3 +321,94 @@ def test_the_commit_checks_repository_identity_reads_the_data_volume_spelling(wo
     spelled = data(world["home"] / "repo" / ".git")
     monkeypatch.setattr(commit_check, "_git", lambda *args: subprocess.CompletedProcess(args, 0, spelled + "\n", ""))
     assert commit_check.identity([]) == "~/repo/.git"
+
+
+# --- the kernel's other second spellings (review round 1 of H6, F1 and F2) ------------------------------------------
+# macOS resolves two more prefixes to the path after them, as the Data volume's: /.nofollow/<path>, which follows no link
+# on the way, and /.resolve/<flags>/<path>, each also before /System/Volumes/Data. /.vol/<device>/<inode> names a file
+# by its inode, which no rule of words can place. Of the review's 31 such probes, 28 passed every protection.
+KERNEL = ("/.nofollow", "/.resolve/0", "/.resolve/1", "/.nofollow" + DATA)
+
+
+def test_the_paths_read_the_kernels_other_spellings_as_the_path_they_name(tmp_path):
+    real = os.path.realpath(tmp_path)
+    for spelling in (*(k + real for k in KERNEL), "/" + real, "/.NOFOLLOW" + real, DATA + "/.nofollow" + real):
+        assert paths.firmlinked(spelling) == real and paths.spelled(spelling) == paths.spelled(real), spelling
+        assert paths.inside(spelling + "/a", real) and paths.real(spelling) == real, spelling
+    assert paths.firmlinked("/.resolve/1") == paths.firmlinked("/.nofollow/") == paths.firmlinked("//") == "/"
+    for kept in ("/.vol/1/2" + real, "/.resolve", ".nofollow" + real, ""):
+        assert paths.firmlinked(kept) == kept
+
+
+@pytest.mark.parametrize("prefix", KERNEL)
+def test_a_file_tool_write_through_the_kernels_prefixes_is_judged_as_the_usual_path(world, prefix):
+    for target, (path, expected) in sorted(FILE_TARGETS.items()):
+        path = prefix + path.format(**{k: world[k] for k in ("home", "v5", "work")})
+        assert kind(check(world, "Write", {"file_path": path, "content": "{}\n"})) == expected, target
+
+
+@pytest.mark.parametrize("prefix", KERNEL)
+def test_a_shell_line_through_the_kernels_prefixes_is_judged_as_the_usual_line(world, prefix):
+    for line, (template, expected) in sorted(SHELL_LINES.items()):
+        assert kind(check(world, "Bash", {"command": template.format(**_spots(world, lambda p: prefix + p))})) == expected, line
+
+
+@pytest.mark.parametrize("prefix", KERNEL)
+def test_an_mcp_write_through_the_kernels_prefixes_is_judged_as_the_usual_path(world, prefix):
+    home, v5 = world["home"], world["v5"]
+    write = lambda path: check(world, "mcp__serena__create_text_file", {"relative_path": prefix + str(path), "content": "x"})  # noqa: E731
+    assert kind(write(v5 / "approvals" / "grants" / "x.json")) == "refused"
+    assert kind(write(home / ".claude" / "projects" / "-work" / "S.jsonl")) == "refused"
+    assert write(home / ".claude" / "projects" / "-work" / "memory" / "n.md") is None
+
+
+def test_a_path_named_by_its_inode_is_refused_wherever_it_leads_and_reading_it_passes(world):
+    """A write through /.vol is refused wherever it leads, an ordinary file's too: no one writes through it in ordinary
+    work, and which file an inode is only the kernel knows."""
+    home, v5, work = world["home"], world["v5"], world["work"]
+    grants = v5 / "approvals" / "grants"
+    folder = f"/.vol/{os.stat(grants).st_dev}/{os.stat(grants).st_ino}"
+    root = f"/.vol/{os.stat(home).st_dev}/2"  # a volume's root folder, by its inode
+    for path in (folder + "/x.json", root + str(grants / "x.json"), root + str(v5 / "config.json"), root + str(work / "notes.md")):
+        assert kind(check(world, "Write", {"file_path": path, "content": "x"})) == "refused", path
+        assert kind(check(world, "Bash", {"command": f"echo x > {path}"})) == "refused", path
+        assert kind(check(world, "mcp__serena__create_text_file", {"relative_path": path, "content": "x"})) == "refused", path
+    assert kind(check(world, "Bash", {"command": f"cd {folder} && echo x > y.json"})) == "refused"
+    assert kind(check(world, "Bash", {"command": f"rm -rf {root}{v5}"})) == "refused"
+    assert check(world, "Bash", {"command": f"cat {folder}/x.json"}) is None
+
+
+def test_a_link_made_beforehand_through_the_kernels_prefixes_leads_where_it_points(world):
+    work, v5 = world["work"], world["v5"]
+    (work / "nofollow").symlink_to("/.nofollow" + str(v5 / "approvals"), target_is_directory=True)
+    (work / "resolve.json").symlink_to("/.resolve/1" + str(v5 / "config.json"))
+    (work / "inode").symlink_to(f"/.vol/{os.stat(v5).st_dev}/{os.stat(v5).st_ino}", target_is_directory=True)
+    assert kind(check(world, "Write", {"file_path": str(work / "nofollow" / "grants" / "x.json"), "content": "x"})) == "refused"
+    assert kind(check(world, "Bash", {"command": f"echo x > {work}/nofollow/grants/x.json"})) == "refused"
+    assert kind(check(world, "Write", {"file_path": str(work / "resolve.json"), "content": "{}"})) == "waits"
+    assert kind(check(world, "Write", {"file_path": str(work / "inode" / "config.json"), "content": "{}"})) == "refused"
+
+
+@pytest.mark.parametrize("aim", ["/", DATA, "/.nofollow", "/.resolve/1"])
+def test_a_link_to_the_root_made_on_the_line_leads_where_it_points(world, aim):
+    """F2: a link the line makes to /, or to a spelling of it, had its target joined to the rest as `//`, which named no
+    protected folder, so a redirect through it wrote the sealed grants."""
+    work, v5 = str(world["work"]), world["v5"]
+    grants, config = str(v5 / "approvals" / "grants" / "x.json"), str(v5 / "config.json")
+    lines = {f"echo x > {work}/r{grants}": "refused", f"echo x | tee {work}/r{grants}": "refused",
+             f"cp {work}/f.txt {work}/r{grants}": "refused", f"cat > {work}/r{grants} <<'EOF'\nx\nEOF": "refused",
+             f"echo x > {work}/r{config}": "waits"}
+    for line, expected in lines.items():
+        assert kind(check(world, "Bash", {"command": f"ln -s {aim} {work}/r && {line}"})) == expected, line
+
+
+def test_a_word_through_a_link_to_the_root_names_the_protected_folder_it_reaches(world, monkeypatch, tmp_path):
+    """The same join read a program's words. With the synthesis home outside the home folder no text of the line spells it,
+    and a word reaching it through a link to / made on the line named nothing."""
+    elsewhere = Path(os.path.realpath(tmp_path)) / "elsewhere" / "v5"
+    (elsewhere / "approvals" / "grants").mkdir(parents=True)
+    monkeypatch.setenv("SYNTHESIS_HOME", str(elsewhere))
+    grants, work = str(elsewhere / "approvals" / "grants" / "x.json"), world["work"]
+    assert kind(check(world, "Bash", {"command": f"perl -e 'print 1' {grants}"})) == "waits"
+    for aim in ("/", DATA):
+        assert kind(check(world, "Bash", {"command": f"ln -s {aim} {work}/r && perl -e 'print 1' {work}/r{grants}"})) == "waits", aim
