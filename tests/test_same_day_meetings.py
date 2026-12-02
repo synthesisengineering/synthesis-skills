@@ -10,6 +10,7 @@ meeting with an exempt attendee, and every config without the key behave as befo
 
 import json
 import os
+import shlex
 import time
 from datetime import date, datetime
 
@@ -749,3 +750,47 @@ def test_a_hold_the_agent_placed_that_the_guard_shows_has_no_guests_is_deleted_a
         assert deletes(guards.check(MANAGE, {**quiet, "event_id": event_id}, CONFIG, cwd="/tmp")), event_id
     assert deletes(guards.check(NOTION_CANCEL, _cancel("hold-1", "meeting-1"), CONFIG, cwd="/tmp"))
     assert guards.check(NOTION_CANCEL, _cancel("hold-1"), CONFIG, cwd="/tmp") is None
+
+
+# --- review round 2 of A59 (2026-12-02): a calendar write made by an AppleScript ---------------------------------------
+# The guard reads the scripts osascript runs and held their key presses and sends, but a script that writes to the
+# Calendar app ran with no code: a delete, a new event, a start date set to today. So the principal's rulings and the
+# same-day rule never reached it. A readable script that names Calendar or iCal and deletes, makes or sets anything now
+# waits for the principal's code, in the delete ruling's words when it deletes and the removal ruling's where it takes
+# attendees off; one the guard cannot read was held already.
+
+
+def osa(script: str, jxa: bool = False) -> dict:
+    return {"command": f"osascript {'-l JavaScript ' if jxa else ''}-e {shlex.quote(script)}"}
+
+
+@pytest.mark.parametrize("script, jxa, words", [
+    ('tell application "Calendar" to delete (every event of calendar "Work" whose summary is "Standup")', False,
+     "deleting a meeting that has guests"),
+    ('tell application id "com.apple.iCal" to delete (every event of calendar "Work")', False, "deleting a meeting that has guests"),
+    ('tell application "Calendar"\n  set start date of (first event of calendar "Work" whose summary is "Standup") to (current date)\n'
+     'end tell', False, "through the calendar app"),
+    ('tell application "Calendar" to make new event at end of events of calendar "Work" with properties {summary:"Sync"}', False,
+     "through the calendar app"),
+    ('tell application "Calendar"\n  delete (every attendee of (first event of calendar "Work") whose email is "a@example.com")\n'
+     'end tell', False, "removes guests from a meeting"),
+    ('Application("Calendar").calendars.byName("Work").events.whose({summary: "Standup"})().forEach(e => e.delete())', True,
+     "deleting a meeting that has guests"),
+    ('var e = Application("Calendar").calendars.byName("Work").events[0]; e.startDate = new Date()', True, "through the calendar app"),
+])
+def test_an_applescript_that_writes_to_the_calendar_app_waits_for_the_code(script, jxa, words):
+    reason = guards.check("Bash", osa(script, jxa), CONFIG, cwd="/tmp")
+    assert reason and words in reason.lower() and "approve followed by the code" in reason, reason
+    _approve(reason)
+    assert guards.check("Bash", osa(script, jxa), CONFIG, cwd="/tmp") is None
+
+
+def test_an_applescript_that_only_reads_the_calendar_app_runs_as_before():
+    assert guards.check("Bash", osa('tell application "Calendar" to get name of every calendar'), CONFIG, cwd="/tmp") is None
+
+
+def test_a_send_window_never_covers_an_applescript_calendar_write():
+    sends.open_window(1, ["calendar", "messages", "desktop"], count=5)
+    script = 'tell application "Calendar" to delete (every event of calendar "Work" whose summary is "Helperbot, sent under standing direction")'
+    reason = guards.check("Bash", osa(script), {**CONFIG, "send_window_signatures": ["Helperbot"]}, cwd="/tmp")
+    assert reason and "deleting a meeting that has guests" in reason.lower()
