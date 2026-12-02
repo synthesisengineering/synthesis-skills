@@ -174,11 +174,21 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   is recorded as giving guests to an event it cannot name, so no hold placed before it stays
   the agent's own (A61): Zapier's write action to a calendar app (one whose app names a
   calendar, or whose app, action or tool name names an event, meeting, attendee, booking or
-  appointment), a curl, wget or HTTPie write to a calendar's web API (a host or path that names
-  a calendar or CalDAV, or a path step naming events, meetings, bookings, appointments or
-  attendees: Google Calendar, Microsoft Graph, CalDAV, Calendly), and an AppleScript that writes
-  to the Calendar app (A59's review round 2; "Deleting a calendar event", below). The calendar's
-  own app or site and another Mac or account, whose guard keeps its own record, are out of its
+  appointment), a curl, wget, HTTPie or xh write to a calendar's web API (a host or path that
+  names a calendar or CalDAV, or a path step naming events, meetings, bookings, appointments or
+  attendees: Google Calendar, Microsoft Graph, CalDAV, Calendly) or to an address the guard
+  cannot read (a variable the line does not set, a config file it cannot read), and an
+  AppleScript that writes to the Calendar app (A59's review round 2; "Deleting a calendar
+  event", below). Each client's options are read as it reads them: curl's short options run
+  together (`-sX DELETE`, `-sd '{…}'`), a variable the line sets put where its command uses it,
+  curl's `-K` file, any case of the scheme and the method. The same names cost a window
+  elsewhere: a repository or path named for a calendar, an `events` or `meetings` step of a
+  service that is no calendar, a Zapier action naming an event in any app, and a read sent as a
+  POST (Google's freeBusy, Graph's getSchedule) each wait for their own code. What it never
+  reads: a script file the line runs (`bash del.sh`, as with every shell send), a program's own
+  requests (Python's `requests`), calendar command-line tools (`gcalcli`, `az rest`, `mgc`), a
+  host written with no scheme to curl, and Zapier's Webhooks or Code steps. The calendar's own
+  app or site and another Mac or account, whose guard keeps its own record, are out of its
   sight.
   Nor does it catch a hold made with guests whose ledger window is not the window the create
   named (moved, or placed with other times), whose create's window it could not read (a date
