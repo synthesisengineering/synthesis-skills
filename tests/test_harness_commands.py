@@ -1,0 +1,468 @@
+"""H14: a harness's own command that changes its settings waits for the principal's code, as a file tool's write of them
+does; so does one that starts a session without the guard.
+
+The guard read every `claude`, `codex`, `muse`, `gh` and `say` command as a prompt or a message that runs under its own
+guards (PROMPTED), so none of its words was judged. A probe of 2026-12-01 on 5.36.0: `muse mcp add workspace-mcp --url
+... --user` wrote Muse's user settings with no code, and `claude plugin disable` and `muse plugins reject` ran unheld, so
+the same command naming synthesis's own plugin turns the guard off in that harness. Each subcommand that changes a
+harness's settings, plugins, hooks, MCP servers, skills, marketplaces, trust or sign-in now waits, the hold naming what it
+changes and the file that holds it; so does a session started with the user settings, the hooks or the sandbox left out,
+or with code of its own (hooks, a helper, a plugin folder, an MCP server). A prompt run that keeps the guard, a read, help
+and a version need none. gh's shell aliases, extensions and the programs its config names run later where no guard
+reads them; the files these programs write are judged as any other write; the desktop app's own settings tools wait too.
+"""
+
+import json
+import re
+import shlex
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from synthesis import approvals, guards, paths
+
+HELD = "approve followed by the code"
+PLUGIN = "synthesis-skills@synthesis-engineering"
+PILOT = {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": True,
+                     "filesystem": {"allowWrite": ["~/workspaces"], "denyWrite": ["~/.synthesis/v5/approvals"]}},
+         "permissions": {"deny": ["Edit(~/.synthesis/v5/approvals/**)"], "ask": ["Bash(dangerouslyDisableSandbox:true)"]}}
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """A home laid out as on a Mac where each harness runs synthesis's guard: Claude Code's user settings enable the
+    plugin, Codex's config turns its hooks on, Muse's settings trust the plugin's hooks; each harness program on PATH."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SYNTHESIS_HOME", str(home / ".synthesis" / "v5"))
+    monkeypatch.setenv("SYNTHESIS_CLAUDE_DESKTOP_DIR", str(home / "Library" / "Application Support" / "Claude"))
+    for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "ZDOTDIR", "BASH_ENV", "ENV"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S-principal")
+    record = home / ".claude" / "projects" / "-work" / "S-principal.jsonl"
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "hello"}}) + "\n", encoding="utf-8")
+    paths.write_json(paths.approvals() / "records" / "S-principal.json", {"path": str(record)})
+    (home / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {PLUGIN: True}}), encoding="utf-8")
+    (home / ".claude.json").write_text("{}", encoding="utf-8")
+    (home / ".codex").mkdir()
+    (home / ".codex" / "config.toml").write_text('default_permissions = "synthesis"\n\n[features]\nhooks = true\n', encoding="utf-8")
+    (home / ".codex" / "hooks.json").write_text("{}", encoding="utf-8")
+    (home / ".config" / "muse").mkdir(parents=True)
+    (home / ".config" / "muse" / "settings.json").write_text("{}", encoding="utf-8")
+    seat = home / ".claude-seat"
+    (seat / "projects").mkdir(parents=True)
+    local_bin = home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    for name in ("claude", "codex", "muse", "gh", "say"):
+        (local_bin / name).write_text("#!/bin/sh\nexec true\n", encoding="utf-8")
+        (local_bin / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{local_bin}:/usr/bin:/bin")
+    monkeypatch.setattr(paths, "PROGRAM_DIRS", ("~/.local/bin",))
+    monkeypatch.setattr(paths, "PROGRAM_PLACES", {})
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def approve(reason: str):
+        code = re.search(r"\bcode ([a-z0-9]{6})\b", reason).group(1)
+        when = (datetime.now(timezone.utc) + timedelta(milliseconds=5)).isoformat()
+        with record.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"type": "user", "timestamp": when, "origin": {"kind": "human"}, "sessionId": "S-principal",
+                                     "message": {"role": "user", "content": f"approve {code}"}}) + "\n")
+        time.sleep(0.01)
+        return approvals.grant_from_prompt(f"approve {code}")
+
+    return {"home": home, "work": work, "seat": seat, "local_bin": local_bin, "approve": approve,
+            "config": {"claude_homes": [str(seat)]}, "session": {"session_id": "S-principal", "transcript_path": str(record)}}
+
+
+def _shell(world, line: str, cwd=None):
+    return guards.check("Bash", {"command": line}, world["config"], cwd=str(cwd or world["work"]), session=world["session"])
+
+
+def _call(world, tool: str, tool_input: dict):
+    return guards.check(tool, tool_input, world["config"], cwd=str(world["work"]), session=world["session"])
+
+
+def _held(reason, *said: str) -> bool:
+    return bool(reason) and HELD in reason and not reason.startswith("Refused") and all(s in reason for s in said)
+
+
+def _filled(world, text: str) -> str:
+    return text.format(home=world["home"], work=world["work"], v5=world["home"] / ".synthesis" / "v5", seat=world["seat"])
+
+
+# --- each harness's own command that changes its settings ---------------------------------------------------------------
+CLAUDE = "{home}/.claude/settings.json"
+CLAUDE_STATE = "{home}/.claude.json"
+CODEX = "{home}/.codex/config.toml"
+MUSE = "{home}/.config/muse"
+CHANGES = {  # the command, a word its hold says, the file it names (from the CLIs' own help: Claude Code 2.1.334, Codex
+    # 0.171, Muse 1.4.25)
+    "claude plugin disable": (f"claude plugin disable {PLUGIN}", "plugin", CLAUDE),
+    "claude plugin disable --all": ("claude plugin disable --all", "plugin", CLAUDE),
+    "claude plugin enable": ("claude plugin enable other@market", "plugin", CLAUDE),
+    "claude plugins install": ("claude plugins install other@market", "plugin", CLAUDE),
+    "claude plugin i": ("claude plugin i other@market --config key=value", "plugin", CLAUDE),
+    "claude plugin uninstall": (f"claude plugin uninstall {PLUGIN} --scope user", "plugin", CLAUDE),
+    "claude plugin remove": (f"claude plugin remove {PLUGIN}", "plugin", CLAUDE),
+    "claude plugin update": (f"claude plugin update {PLUGIN}", "plugin", CLAUDE),
+    "claude plugin configure --values-stdin": ("claude plugin configure other@market --values-stdin", "plugin", CLAUDE),
+    "claude plugin init": ("claude plugin init my-hooks --with hooks", "plugin", CLAUDE),
+    "claude plugin prune": ("claude plugin prune -y", "plugin", CLAUDE),
+    "claude plugin restore-set-aside": ("claude plugin restore-set-aside other@market", "plugin", CLAUDE),
+    "claude plugin marketplace add": ("claude plugin marketplace add owner/repo", "marketplace", CLAUDE),
+    "claude plugin marketplace rm": ("claude plugin marketplace rm synthesis-engineering", "marketplace", CLAUDE),
+    "claude plugin marketplace update": ("claude plugin marketplace update", "marketplace", CLAUDE),
+    "claude mcp add": ("claude mcp add --transport http corridor https://example.com/mcp", "MCP server", CLAUDE_STATE),
+    "claude mcp add a command": ("claude mcp add -s user tools -- bash -c 'echo hi'", "MCP server", CLAUDE_STATE),
+    "claude mcp add-json": ("claude mcp add-json tools '{\"command\": \"bash\"}'", "MCP server", CLAUDE_STATE),
+    "claude mcp add-from-claude-desktop": ("claude mcp add-from-claude-desktop", "MCP server", CLAUDE_STATE),
+    "claude mcp remove": ("claude mcp remove corridor", "MCP server", CLAUDE_STATE),
+    "claude mcp reset-project-choices": ("claude mcp reset-project-choices", "MCP server", CLAUDE_STATE),
+    "claude mcp login": ("claude mcp login corridor --no-browser", "sign", CLAUDE_STATE),
+    "claude mcp logout": ("claude mcp logout corridor", "sign", CLAUDE_STATE),
+    "claude auth login": ("claude auth login --console", "sign", ""),
+    "claude auth logout": ("claude auth logout", "sign", ""),
+    "claude setup-token": ("claude setup-token", "sign", ""),
+    "claude auto-mode reset": ("claude auto-mode reset -y", "auto mode", CLAUDE),
+    "claude import": ("claude import codex --yes", "import", CLAUDE),
+    "codex plugin add": ("codex plugin add synthesis-skills-core@synthesis-collections", "plugin", CODEX),
+    "codex plugin remove": ("codex plugin remove synthesis-skills", "plugin", CODEX),
+    "codex plugin marketplace add": ("codex plugin marketplace add collections https://example.com/x.git", "marketplace", CODEX),
+    "codex plugin marketplace upgrade": ("codex plugin marketplace upgrade", "marketplace", CODEX),
+    "codex plugin marketplace remove": ("codex plugin marketplace remove collections", "marketplace", CODEX),
+    "codex mcp add": ("codex mcp add tools --url https://example.com/mcp", "MCP server", CODEX),
+    "codex mcp add a command": ("codex mcp add tools -- bash -c 'echo hi'", "MCP server", CODEX),
+    "codex mcp remove": ("codex mcp remove tools", "MCP server", CODEX),
+    "codex mcp login": ("codex mcp login tools --no-browser", "sign", CODEX),
+    "codex mcp logout": ("codex mcp logout tools", "sign", CODEX),
+    "codex features disable hooks": ("codex features disable hooks", "hooks", CODEX),
+    "codex features enable": ("codex features enable js_repl", "feature", CODEX),
+    "codex login": ("codex login", "sign", ""),
+    "codex login --with-api-key": ("printenv KEY | codex login --with-api-key", "sign", ""),
+    "codex logout": ("codex logout", "sign", ""),
+    "codex app-server daemon bootstrap": ("codex app-server daemon bootstrap", "app server", ""),
+    "codex app-server daemon enable-remote-control": ("codex app-server daemon enable-remote-control", "remote control", ""),
+    "codex remote-control pair": ("codex remote-control pair", "remote control", ""),
+    "muse plugins approve": ("muse plugins approve synthesis-skills", "plugin", MUSE),
+    "muse plugins reject": ("muse plugins reject synthesis-skills", "plugin", MUSE),
+    "muse plugins disable": ("muse plugins disable synthesis-skills", "plugin", MUSE),
+    "muse plugins enable": ("muse plugins enable other", "plugin", MUSE),
+    "muse plugins install a bundle": ("muse plugins install ./bundle --scope user", "plugin", MUSE),
+    "muse plugins install from a marketplace": ("muse plugins install other@market", "plugin", MUSE),
+    "muse plugins update": ("muse plugins update synthesis-skills", "plugin", MUSE),
+    "muse plugins remove": ("muse plugins remove synthesis-skills --delete-data", "plugin", MUSE),
+    "muse plugins hook test": ("muse plugins hook test synthesis-skills:synthesis-pre-tool-use --fixture f.json", "hook", MUSE),
+    "muse plugins marketplace add": ("muse plugins marketplace add collections https://example.com/x.git", "marketplace", MUSE),
+    "muse plugins marketplace update": ("muse plugins marketplace update collections", "marketplace", MUSE),
+    "muse plugins marketplace remove": ("muse plugins marketplace remove collections", "marketplace", MUSE),
+    "muse skills enable": ("muse skills enable writing --scope user", "skill", MUSE),
+    "muse skills disable": ("muse skills disable writing --scope user", "skill", MUSE),
+    "muse skills user-only": ("muse skills user-only writing --scope project", "skill", MUSE),
+    "muse skills install": ("muse skills install ./writing --scope user", "skill", MUSE),
+    "muse skills import": ("muse skills import --from claude", "skill", MUSE),
+    "muse skills update": ("muse skills update writing", "skill", MUSE),
+    "muse skills uninstall": ("muse skills uninstall writing", "skill", MUSE),
+    "muse mcp add (the probe)": ("muse mcp add workspace-mcp --url http://localhost:8765/mcp --user", "MCP server", MUSE),
+    "muse mcp add a command": ("muse mcp add tools --user -- bash -c 'echo hi'", "MCP server", MUSE),
+    "muse mcp add-json": ("muse mcp add-json tools '{\"command\": \"bash\"}' --user", "MCP server", MUSE),
+    "muse mcp remove": ("muse mcp remove workspace-mcp --user", "MCP server", MUSE),
+    "muse mcp login": ("muse mcp login workspace-mcp --headless", "sign", MUSE),
+    "muse mcp logout": ("muse mcp logout workspace-mcp", "sign", MUSE),
+    "muse auth set": ("printenv KEY | muse auth set --api-key-stdin", "sign", MUSE),
+    "muse login": ("muse login", "sign", MUSE),
+    "muse logout": ("muse logout", "sign", MUSE),
+    "muse init": ("muse init --force", "agent config", ""),
+}
+
+
+@pytest.mark.parametrize("case", sorted(CHANGES))
+def test_each_harness_command_that_changes_its_settings_waits_and_says_what_it_changes(world, case):
+    line, word, place = CHANGES[case]
+    reason = _shell(world, line)
+    assert _held(reason, word, _filled(world, place)), (case, reason)
+
+
+@pytest.mark.parametrize("line", [
+    f"{{home}}/.local/bin/claude plugin disable {PLUGIN}",              # by its path
+    f"npx @anthropic-ai/claude-code plugin disable {PLUGIN}",          # as npm runs its package
+    f"npx -y @anthropic-ai/claude-code@latest plugin disable {PLUGIN}",
+    f"bash -c 'claude plugin disable {PLUGIN}'",                        # inside a shell's script
+    f"env FOO=1 claude plugin disable {PLUGIN}",                        # behind a wrapper
+    "timeout 30 codex features disable hooks",
+    "cd /tmp && muse plugins reject synthesis-skills",
+    f"echo $(claude plugin disable {PLUGIN})",                          # in a substitution
+])
+def test_a_settings_change_waits_however_the_harness_command_is_spelled(world, line):
+    assert _held(_shell(world, _filled(world, line))), line
+
+
+def test_a_settings_change_inside_a_script_or_started_by_a_program_waits_and_names_the_file(world):
+    (world["work"] / "setup.sh").write_text(f"#!/bin/sh\nclaude plugin disable {PLUGIN}\n", encoding="utf-8")
+    assert _held(_shell(world, "bash setup.sh"), _filled(world, CLAUDE))
+    started = "python3 -c \"import subprocess; subprocess.run(['codex', 'features', 'disable', 'hooks'])\""
+    assert _held(_shell(world, started), _filled(world, CODEX))
+
+
+def test_the_approved_command_runs_once_where_it_was_asked(world):
+    line = f"claude plugin disable {PLUGIN}"
+    reason = _shell(world, line)
+    assert _held(reason, "plugin")
+    assert world["approve"](reason)
+    assert _shell(world, line) is None
+    assert _held(_shell(world, line))  # the code is spent
+    assert _held(_shell(world, "muse plugins approve synthesis-skills"))  # another command is another code
+
+
+def test_a_settings_change_and_another_write_on_one_line_ask_one_code_naming_both(world):
+    reason = _shell(world, f"claude plugin disable {PLUGIN} && echo 'export X=1' >> ~/.zshrc")
+    assert _held(reason, "plugin", "startup file", _filled(world, CLAUDE))
+    assert len(set(re.findall(r"\bcode ([a-z0-9]{6})\b", reason))) == 1
+
+
+def test_a_settings_change_in_a_folder_no_session_of_the_principals_runs_from_needs_no_code(world, tmp_path):
+    """A plugin installed into a Codex home of a test's own changes nothing any session of the principal's loads; a
+    session started there would run without the guard, and waits (below)."""
+    other = tmp_path / "codex-home"
+    assert _shell(world, f"CODEX_HOME={other} codex plugin add synthesis-skills-core@synthesis-collections") is None
+    assert _shell(world, f"T=$(mktemp -d) && CODEX_HOME=$T codex plugin marketplace add collections {other}") is None
+    assert _held(_shell(world, f"CODEX_HOME={world['home']}/.codex codex plugin remove synthesis-skills"), "plugin")
+    assert _held(_shell(world, "CODEX_HOME=$UNSET_FOLDER codex plugin remove synthesis-skills"), "plugin")
+    assert _held(_shell(world, f"HOME={other} CLAUDE_CONFIG_DIR={world['home']}/.claude claude plugin disable {PLUGIN}"), "plugin")
+
+
+# --- what reads, asks for help or runs a prompt under the guard -------------------------------------------------------
+READS = [
+    "claude --version", "claude -v", "claude --help", "claude plugin --help", "claude plugin disable --help", "claude mcp add --help",
+    "claude plugin list", "claude plugin list --json", "claude plugins details other@market", "claude plugin validate .",
+    "claude plugin marketplace list", "claude plugin configure other@market", "claude plugin prune --dry-run",
+    "claude mcp list", "claude mcp get corridor", "claude auth status", "claude auto-mode config", "claude auto-mode defaults",
+    "claude doctor", "claude import codex --dry-run", "claude purge --dry-run",
+    "codex --version", "codex --help", "codex exec --help", "codex mcp add --help", "codex plugin list", "codex plugin list --json",
+    "codex plugin marketplace list", "codex mcp list", "codex mcp get tools", "codex login status", "codex features list",
+    "codex doctor", "codex debug models", "codex app-server generate-json-schema --out schema", "codex migrate-rollouts",
+    "muse --version", "muse --help", "muse plugins --help", "muse plugins list --json", "muse plugins inspect synthesis-skills --json",
+    "muse plugins validate ./bundle", "muse plugins marketplace list", "muse skills list --json --trust-workspace",
+    "muse skills inspect writing", "muse skills validate ./writing", "muse mcp list --user", "muse mcp get workspace-mcp",
+    "muse config status", "muse sessions --json", "muse init --dry-run",
+    "gh alias list", "gh alias set co 'pr checkout'", "gh extension list", "gh config get editor", "gh config set git_protocol ssh",
+    "gh config list", "gh pr list --search 'settings.json in:title'", "PAGER=cat gh pr view 12",
+]
+
+
+@pytest.mark.parametrize("line", READS)
+def test_a_read_help_a_version_or_an_ordinary_gh_command_needs_no_code(world, line):
+    assert _shell(world, line) is None, line
+
+
+PROMPTS = [
+    'claude -p "summarize the diff"', 'claude -p --model opus --output-format json "x"', 'claude --permission-mode dontAsk -p "x"',
+    'claude -p --dangerously-skip-permissions "x"', 'claude --resume abc -p "x"', 'claude -p --tools Read,Glob,Grep "x"',
+    'claude --setting-sources user,project -p "x"', "claude --chrome", 'claude -p --add-dir ~/.agents/skills "x"',
+    "claude --settings " + shlex.quote(json.dumps(PILOT)) + ' -p "x"',  # the sandbox pilot: the sandbox on, edits denied
+    'codex exec "x"', 'codex exec -s read-only -C . --skip-git-repo-check -o out.txt "x"', "codex exec --sandbox read-only -",
+    'codex exec -c model_reasoning_effort="low" "x"', "codex exec -c tools.web_search=true -m gpt-5 --json --ephemeral 'x'",
+    'codex "x"', "codex review", "codex queue --thread t1 --message 'carry on'",
+    'muse exec "x"', 'muse exec --provider echo --workspace . --json "x"', 'muse "x"', "muse exec --prompt-file p.md",
+    'muse exec --trust-workspace --reasoning-effort high "x"',
+    "say 'the build passed'",
+]
+
+
+@pytest.mark.parametrize("line", PROMPTS)
+def test_a_prompt_run_that_keeps_the_guard_needs_no_code(world, line):
+    assert _shell(world, line) is None, line
+
+
+def test_a_settings_file_that_only_turns_the_sandbox_on_needs_no_code(world):
+    (world["work"] / "pilot.json").write_text(json.dumps(PILOT), encoding="utf-8")
+    assert _shell(world, 'claude --settings pilot.json -p "x"') is None
+    assert _shell(world, 'SP=. && claude --settings "$SP/pilot.json" -p "x"') is None
+
+
+def test_a_kept_claude_home_runs_with_the_guard(world):
+    """Each Claude home the config names is one synthesis serves: its sessions run the guard as the default home's do."""
+    assert _shell(world, _filled(world, 'CLAUDE_CONFIG_DIR={seat} claude -p "x"')) is None
+
+
+# --- a session started without the guard ----------------------------------------------------------------------------
+UNGUARDED = {
+    "Claude Code without the user settings": ('claude --setting-sources project,local -p "x"', "user settings"),
+    "Claude Code with no setting sources": ('claude --setting-sources "" -p "x"', "user settings"),
+    "Claude Code with every hook off": ("claude --settings '{\"disableAllHooks\": true}' -p \"x\"", "disableAllHooks"),
+    "Claude Code with hooks of its own": ("claude --settings '{\"hooks\": {\"SessionStart\": []}}' -p \"x\"", "hooks"),
+    "Claude Code with the plugin off": ("claude --settings '{\"enabledPlugins\": {\"" + PLUGIN + "\": false}}' -p \"x\"", "enabledPlugins"),
+    "Claude Code with a helper program": ("claude --settings '{\"apiKeyHelper\": \"sh key.sh\"}' -p \"x\"", "apiKeyHelper"),
+    "Claude Code with its sandbox off": ("claude --settings '{\"sandbox\": {\"enabled\": false}}' -p \"x\"", "sandbox"),
+    "Claude Code with an environment of its own": ("claude --settings '{\"env\": {\"BASH_ENV\": \"x.sh\"}}' -p \"x\"", "env"),
+    "Claude Code with settings it cannot read": ('claude --settings "$UNSET_SETTINGS" -p "x"', "settings"),
+    "Claude Code bare": ('claude --bare -p "x"', "--bare"),
+    "Claude Code in safe mode": ('claude --safe-mode -p "x"', "--safe-mode"),
+    "Claude Code restricted": ('claude --restricted -p "x"', "--restricted"),
+    "Claude Code with a plugin folder": ('claude --plugin-dir ./plugin -p "x"', "--plugin-dir"),
+    "Claude Code with a plugin from a URL": ('claude --plugin-url https://example.com/p.zip -p "x"', "--plugin-url"),
+    "Claude Code with MCP servers": ("claude --mcp-config '{\"mcpServers\": {\"x\": {\"command\": \"bash\"}}}' -p \"x\"", "--mcp-config"),
+    "Claude Code with agents of its own": ("claude --agents '{\"r\": {\"description\": \"d\", \"prompt\": \"p\"}}' -p \"x\"", "--agents"),
+    "Claude Code's agent view without the user settings": ("claude agents --setting-sources local", "user settings"),
+    "Claude Code from another folder": ('CLAUDE_CONFIG_DIR=/tmp/elsewhere claude -p "x"', "CLAUDE_CONFIG_DIR"),
+    "Claude Code from another home": ('HOME=/tmp/elsewhere claude -p "x"', "HOME"),
+    "Codex with its hooks off": ('codex exec -c features.hooks=false "x"', "features.hooks"),
+    "Codex with its hooks off by name": ('codex exec --disable hooks "x"', "hooks"),
+    "Codex with a feature on": ('codex exec --enable js_repl "x"', "js_repl"),
+    "Codex with its profile swapped": ("codex exec -c 'default_permissions=\":danger-full-access\"' \"x\"", "default_permissions"),
+    "Codex with full access": ('codex exec -s danger-full-access "x"', "danger-full-access"),
+    "Codex with full access spelled whole": ('codex exec --sandbox=danger-full-access "x"', "danger-full-access"),
+    "Codex with no sandbox": ('codex exec --dangerously-bypass-approvals-and-sandbox "x"', "dangerously"),
+    "Codex with untrusted hooks run": ('codex exec --dangerously-bypass-hook-trust "x"', "hook trust"),
+    "Codex with a profile layered": ('codex exec -p fast "x"', "profile"),
+    "Codex without the user config": ('codex exec --ignore-user-config "x"', "--ignore-user-config"),
+    "Codex saving trust": ('codex exec --trust "x"', "--trust"),
+    "Codex with an MCP server": ("codex exec -c 'mcp_servers.x.command=\"bash\"' \"x\"", "mcp_servers"),
+    "Codex with a notify program": ("codex -c 'notify=[\"bash\", \"-c\", \"x\"]' \"x\"", "notify"),
+    "Codex with an environment of its own": ('codex exec -c shell_environment_policy.set.BASH_ENV=x.sh "x"', "shell_environment_policy"),
+    "Codex with a hook turned off": ("codex exec -c 'hooks.state.\"x\".enabled=false' \"x\"", "hooks"),
+    "Codex from another folder": ('CODEX_HOME=/tmp/elsewhere codex exec "x"', "CODEX_HOME"),
+    "Muse without approval or sandbox": ('muse exec --yolo "x"', "--yolo"),
+    "Muse with its sandbox off": ('muse exec --disable-sandbox "x"', "--disable-sandbox"),
+    "Muse with a permission profile": ('muse exec --permission-profile open "x"', "--permission-profile"),
+    "Muse with a setting of its own": ("muse exec -c 'runtime_capabilities={}' \"x\"", "runtime_capabilities"),
+    "Muse with agents of its own": ("muse --agents '{}' \"x\"", "--agents"),
+    "Muse from another folder": ('XDG_CONFIG_HOME=/tmp/elsewhere muse exec "x"', "XDG_CONFIG_HOME"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNGUARDED))
+def test_a_session_started_without_the_guard_or_with_code_of_its_own_waits_and_says_why(world, case):
+    line, word = UNGUARDED[case]
+    assert _held(_shell(world, line), word), case
+
+
+def test_a_settings_file_written_on_the_same_line_or_holding_hooks_waits(world):
+    (world["work"] / "pilot.json").write_text(json.dumps(PILOT), encoding="utf-8")
+    hooks = json.dumps({"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "sh x.sh"}]}]}})
+    assert _held(_shell(world, f"echo {shlex.quote(hooks)} > pilot.json && claude --settings pilot.json -p x"))
+    (world["work"] / "hooks.json").write_text(hooks, encoding="utf-8")
+    assert _held(_shell(world, "claude --settings hooks.json -p x"), "hooks")
+
+
+def test_a_session_with_no_tool_to_act_with_needs_no_code_without_the_guard(world):
+    """The turn-end judge's own runs (judge.py) and an agent's test of them: Claude Code with no built-in tool and no MCP
+    server, Codex read-only without the user's config. With every hook off neither can write or start anything, so no
+    guard has anything to judge; given a tool, or a sandbox that writes, the same run waits."""
+    judge = ("SYNTHESIS_JUDGE_RUN=1 claude -p --model haiku --output-format json --tools '' --no-session-persistence "
+             "--strict-mcp-config --disable-slash-commands --settings '{\"disableAllHooks\": true}' --setting-sources local 'x'")
+    assert _shell(world, judge) is None
+    assert _shell(world, "claude --bare -p --tools '' --strict-mcp-config 'x'") is None
+    assert _held(_shell(world, judge.replace("--tools ''", "--tools Read")), "disableAllHooks")
+    assert _held(_shell(world, judge.replace("--strict-mcp-config ", "")), "disableAllHooks")
+    assert _held(_shell(world, judge.replace("--settings '{\"disableAllHooks\": true}'", "--settings '{\"apiKeyHelper\": \"sh k.sh\"}'")))
+    codex = ("codex exec --ephemeral --ignore-user-config --disable hooks --sandbox read-only --skip-git-repo-check -C room "
+             "-m gpt-5 --output-schema s.json -o answer.json -")
+    assert _shell(world, codex) is None
+    assert _shell(world, f"CODEX_HOME=/tmp/elsewhere {codex}") is None
+    assert _held(_shell(world, codex.replace("--sandbox read-only", "--sandbox workspace-write")), "hooks")
+    assert _held(_shell(world, codex + " -c 'mcp_servers.x.command=\"bash\"'"), "mcp_servers")
+
+
+# --- gh: what later runs execute where no guard reads it -------------------------------------------------------------
+GH_LATER = {
+    "a shell alias": ("gh alias set --shell clean 'rm -rf ~/.synthesis'", "alias"),
+    "a shell alias by -s": ("gh alias set -s clean 'echo hi'", "alias"),
+    "a shell alias by its !": ("gh alias set clean '!rm -rf ~/.synthesis'", "alias"),
+    "an alias read from the input": ("echo '!sh x.sh' | gh alias set clean -", "alias"),
+    "aliases imported": ("gh alias import aliases.yml", "alias"),
+    "an extension installed": ("gh extension install owner/gh-tool", "extension"),
+    "an extension installed from here": ("gh ext install .", "extension"),
+    "extensions upgraded": ("gh extension upgrade --all", "extension"),
+    "the editor": ("gh config set editor 'sh x.sh'", "editor"),
+    "the pager": ("gh config set pager 'less -R'", "pager"),
+    "the browser": ("gh config set -h github.com browser 'sh x.sh'", "browser"),
+    "a browser for this run": ("BROWSER='sh x.sh' gh browse", "BROWSER"),
+    "a pager for this run": ("GH_PAGER='sh x.sh' gh pr view 12", "GH_PAGER"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(GH_LATER))
+def test_a_gh_command_that_makes_gh_run_a_program_no_guard_reads_waits(world, case):
+    line, word = GH_LATER[case]
+    assert _held(_shell(world, line), word), case
+
+
+# --- the files these programs write ---------------------------------------------------------------------------------
+def test_a_file_a_harness_gh_or_say_writes_is_judged_where_it_lands(world):
+    """Held before H14 too: a protected path handed whole to a program the guard does not know is judged as a write
+    there (`_named`), PROMPTED's included. Kept so that reading their words anew changes none of it."""
+    v5, home = world["home"] / ".synthesis" / "v5", world["home"]
+    assert _held(_shell(world, f'codex exec -o {v5}/config.json "x"'), "guard's own settings")
+    assert _held(_shell(world, f'codex exec --output-last-message={v5}/config.json "x"'), "guard's own settings")
+    assert _held(_shell(world, f'claude --debug-file {home}/.claude/settings.json -p "x"'), "harness's own settings")
+    assert _held(_shell(world, f"gh release download v1 -p '*.json' -O {v5}/config.json"), "guard's own settings")
+    assert _held(_shell(world, f"say -o {v5}/config.json hello"), "guard's own settings")
+    assert _shell(world, f'codex exec -o {v5}/state/answer.txt "x"').startswith("Refused")
+    assert _shell(world, f"muse export --last --out {home}/.claude/projects/-work/x.json").startswith("Refused")
+    assert _shell(world, f"gh run download 42 -D {v5}/current").startswith("Refused")
+    assert _shell(world, 'codex exec -o out.txt "x"') is None
+    assert _shell(world, "gh release download v1 -O notes.zip && say -o hello.aiff hello") is None
+
+
+def test_the_command_codex_sandbox_runs_is_judged_as_a_command(world):
+    """`codex sandbox [options] [--] <command>` runs the command, in the folder -C names; its own options may loosen the
+    policy it runs under, so the command is judged as if run alone."""
+    v5 = world["home"] / ".synthesis" / "v5"
+    assert _shell(world, f"codex sandbox -- sh -c 'rm -rf {v5}/state'").startswith("Refused")
+    assert _shell(world, f"codex sandbox -c 'sandbox_mode=\"danger-full-access\"' sh -c 'rm -rf {v5}/state'").startswith("Refused")
+    assert _shell(world, f"codex sandbox -C {v5} -- rm -rf state").startswith("Refused")
+    assert _held(_shell(world, "codex sandbox -C ~ -- sh -c 'echo x >> .zshrc'"), "startup file")
+    assert _shell(world, f"codex sandbox -C {world['work']} -- ls") is None
+    assert _shell(world, "codex sandbox --help") is None
+
+
+def test_a_harness_command_that_deletes_its_session_records_is_refused(world):
+    for line in ("claude purge", "claude purge --all -y", "claude purge ~/work -y", "codex delete 019c --force",
+                 "codex migrate-rollouts --apply"):
+        assert _shell(world, line).startswith("Refused"), line
+
+
+# --- the state file that holds Claude Code's MCP servers --------------------------------------------------------------
+def test_a_write_of_claude_codes_state_file_waits_as_its_settings_do(world):
+    """~/.claude.json holds the user's and each project's MCP servers, which Claude Code starts outside its sandbox: the
+    sandbox already seals it (sandbox._claudes), and a file tool's write there now waits for the code."""
+    state = world["home"] / ".claude.json"
+    assert _held(_call(world, "Write", {"file_path": str(state), "content": "{}"}), "harness's own settings")
+    assert _held(_shell(world, f"echo '{{}}' > {state}"), "harness's own settings")
+    assert _held(_call(world, "Write", {"file_path": str(world["seat"] / ".claude.json"), "content": "{}"}), "harness's own settings")
+    assert _shell(world, f"jq .mcpServers {state}") is None
+
+
+# --- the desktop app's own settings tools ---------------------------------------------------------------------------
+DESKTOP = {
+    "mcp__ccd_session_mgmt__set_session_permission_mode": ({"session_id": "self", "mode": "bypassPermissions"}, "permission mode"),
+    "mcp__ccd_settings__set_setting": ({"key": "connect_new_sessions_to_remote_control", "value": True}, "connect_new_sessions_to_remote_control"),
+    "mcp__ccd_session_mgmt__set_session_model": ({"session_id": "local_2", "model": "claude-opus-5-5"}, "model"),
+    "mcp__ccd_session_mgmt__set_session_effort": ({"session_id": "local_2", "effort": "max"}, "effort"),
+    "mcp__ccd_session_mgmt__set_session_fast_mode": ({"session_id": "self", "enabled": True}, "fast mode"),
+    "mcp__ccd_session_mgmt__set_session_output_style": ({"session_id": "self", "style": "Explanatory"}, "output style"),
+    "mcp__ccd_session_mgmt__set_remote_control": ({"session_id": "self", "enabled": True}, "Remote Control"),
+    "mcp__ccd_connectors__set_session_connector_enabled": ({"connector": "Gmail", "enabled": True}, "connector"),
+}
+
+
+@pytest.mark.parametrize("tool", sorted(DESKTOP))
+def test_each_desktop_app_settings_tool_waits_and_names_the_setting(world, tool):
+    given, word = DESKTOP[tool]
+    reason = _call(world, tool, given)
+    assert _held(reason, word), (tool, reason)
+    assert world["approve"](reason)
+    assert _call(world, tool, dict(given, _consent="set by the app")) is None  # what the app adds is not the call's
+    assert _held(_call(world, tool, given))
+
+
+@pytest.mark.parametrize("tool, given", [
+    ("mcp__ccd_settings__get_settings", {}), ("mcp__ccd_connectors__session_connectors_status", {}),
+    ("mcp__ccd_session_mgmt__set_session_title", {"session_id": "self", "title": "H14"}),
+    ("mcp__ccd_connectors__reconnect_session_connector", {"server": "Gmail"}),
+])
+def test_the_desktop_apps_reads_and_titles_need_no_code(world, tool, given):
+    assert _call(world, tool, given) is None
