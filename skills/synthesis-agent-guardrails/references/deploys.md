@@ -154,14 +154,22 @@ merged pull requests (found 2026-11-09). `pr_gated` lists such repositories by `
 - **Passes:** a push that names a branch other than the default (`git push -u origin feature`,
   `feature:feature`, `HEAD:refs/heads/feature`); a bare `git push`, `git push origin` or
   `git push origin HEAD` while the current branch is not the default; a push whose
-  destination is a tag (`--tags`, `tag <name>`, `refs/tags/...`); a dry run; a push to a
-  remote on another repository. Whatever ran earlier on the line does not matter for these
-  (`npm test && git push -u origin feature`, `git rebase origin/main && git push`,
+  destination is a tag other than a version tag (`tag <name>`, `refs/tags/...`), or a version tag the repository
+  already holds at that object; a dry run; a push to a remote on another repository. Whatever ran earlier on the
+  line does not matter for these (`npm test && git push -u origin feature`, `git rebase origin/main && git push`,
   `git config --get ... && git push`), except as below.
 - **Held:** a push whose destination is the default branch (`git push origin main`,
   `HEAD:main`, `feature:main`, `refs/heads/main`, `refs/tags/v1:refs/heads/main`, `:main`,
   `--delete main`, a bare `git push` on the default branch), with the route in the refusal: push a branch, open the pull
   request, let its checks pass, merge it, install from the merged branch.
+- **Version tags:** a push that makes, moves or deletes a version tag (`v...`) in a listed repository waits for the
+  principal's code, whether it names the tag (`v1.2.0`, `refs/tags/v1.2.0`, `tag v1.2.0`, `:refs/tags/v1.2.0`) or
+  carries it along (`--tags`, `--follow-tags`, `push.followTags`). Whether the repository already holds a tag at that
+  object is asked of the repository's own https URL on GitHub (`https://github.com/<owner>/<repo>.git`), from the
+  root folder with no configuration file at all, no credential helper and no askpass, so nothing of the checkout's or
+  the user's configuration reaches that one network call. A repository GitHub does not answer anonymously (a private
+  one) cannot be asked, and neither can one hosted elsewhere, so every such push to it waits, as a push to a remote
+  that cannot be asked always has.
 - **Held because it cannot be read:** every branch at once (`--all`, `--mirror`, `--branches`,
   `:`, any wildcard refspec, a remote configured as a mirror); a branch or remote named
   through a variable or a substitution; an option git would not know; routing config on the

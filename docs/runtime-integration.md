@@ -1609,6 +1609,51 @@ only with `--dsh`, from its own clone, through the same path and the same code.
 | G12 | dsh loads `~/.agents/skills` by default, with no guard where no adapter is installed. | The doctor warns while the adapter is not installed. |
 | G13 | Every dsh release is a prerelease, and breaking changes are announced. | `engines.dsh` pins the line; setup refuses and the doctor warns outside it. |
 
+## The git the hook runs
+
+While it judges a call, the guard asks git: the top of a checkout, what a push would move and which version tags a
+gated repository holds, which dates a deploy publishes, the remote a `gh` command acts on, and at a session start what
+the checkout holds uncommitted. Git starts the programs its configuration names (a file-system monitor, hooks, filters,
+a transport, a credential helper, a promisor remote's fetch), and a repository's configuration, a file it includes, a
+worktree's own and the global one are within an agent's reach. Since the guard git audit of 2026-12-02 (H1-F8), none of
+them starts while the guard judges:
+
+- **One way to start git** (`synthesis/gitrun.py`). Every git the judging path starts runs
+  `git --no-replace-objects -c core.fsmonitor=false -c core.hooksPath=/dev/null -C <folder> <subcommand>`, with the
+  hook's environment less git's own variables (but `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`, which say which
+  configuration files the agent's own git reads) and less `SSH_ASKPASS`, plus `GIT_NO_LAZY_FETCH=1`, an empty
+  `GIT_ALLOW_PROTOCOL` (no transport at all), `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` and `LC_ALL=C`, and stdin
+  closed. It runs only reads that start no hook, filter or monitor: `rev-parse`, `config` and `remote` in their reading
+  forms, `symbolic-ref` of one ref, `show-ref`, `for-each-ref`, `grep` with `--untracked` or a revision, and
+  `show <rev>:<path>`; any other raises, and the call is held. It keeps the checkout's and the user's configuration,
+  since the PR gate reads aliases, push settings and `insteadOf` as the agent's own git will.
+  `tests/test_guard_git_runs_nothing.py` holds every module on the judging path to it (a source lint) and every process
+  the hook's events start (a census).
+- **The tag check asks GitHub, never the checkout.** Whether a push makes, moves or deletes a version tag of a
+  `pr_gated` repository is asked of `https://github.com/<owner>/<repo>.git` from the root folder, with no configuration
+  file at all, no credential helper and no askpass. A private gated repository cannot be asked anonymously, and neither
+  can one hosted elsewhere, so a version-tag push to it, or a push that carries a version tag along (`--tags`,
+  `--follow-tags`, `push.followTags`), waits for the person's code, as a push to a remote that cannot be asked always
+  has. A caller that must reach no network keeps that call offline too (`gitrun.OFFLINE`): the machine review classes
+  pushes so, and holds a push it could settle only by asking.
+- **The snapshot reads the checkout through a git directory of its own.** The snapshot of uncommitted work, at a
+  session start and at a claim, a release and a commit, runs git in a temporary git directory of synthesis's own: its own
+  config, holding only the checkout's settings for how its files are named, read and converted and which it ignores
+  (`core.ignoreCase`, `core.precomposeUnicode`, `core.fileMode`, `core.symlinks`, `core.trustCtime`, `core.checkStat`,
+  `core.autocrlf`, `core.eol`, `core.safecrlf`, `core.excludesFile`, `core.attributesFile` and the object format),
+  values only, an empty hooks folder, the checkout's HEAD and copies of its index (with its times, which git's check of
+  a file changed in the same second reads) and `info/exclude`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`,
+  and `status --ignore-submodules=all`. So git reads no configuration, attributes file of the git folder's, hook or
+  promisor of the checkout's or the user's, and a filter a `.gitattributes` names has no driver there: the file is
+  kept as its bytes. The commit and its journal ref go to a bare repository of synthesis's own for
+  that checkout, which borrows the checkout's objects: the hook's under `~/.synthesis/v5/state/journal/`, which no
+  agent's shell writes, and a command's own under `~/.synthesis/v5/board/journal/`, which the agent's sandbox lets it
+  write. A store is begun anew every 14 days and one more than 28 days old goes, so a snapshot is kept 14 days at
+  least. The
+  checkout's own index, refs, objects and stash list are untouched; a checkout whose objects are missing gives no
+  snapshot and asks no remote. Snapshot refs earlier releases kept in the checkout go once 14 days old, at a command's
+  own snapshot.
+
 ## Failure behavior
 
 - **PreToolUse fails closed** for the calls it guards: an unreadable

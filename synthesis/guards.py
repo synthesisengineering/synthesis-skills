@@ -11929,7 +11929,9 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
 # command is judged as running each program the configuration it reads names, as if the line ran it where git does: the
 # repository's own config (with the files it includes and its worktree's) and a file the line points git at, the line's
 # own (-c, --config-env, GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS), and the programs the line's environment gives git. A
-# value the guard cannot read waits, and an alias counts only when it is the command run.
+# value the guard cannot read waits, and an alias counts only when it is the command run. The rule covers the guard's own
+# git too: what it runs while it judges, the session start's snapshot among it, starts no program a configuration names
+# (synthesis/gitrun.py and checkout.py's git directory of its own, H1-F8).
 GIT_PROGRAMS = _Pattern(r"core\.(?:fsmonitor|hookspath|sshcommand|editor|pager|askpass|gitproxy|alternaterefscommand)|sequence\.editor"
                           r"|pager\..+|credential\.(?:.+\.)?helper|diff\.(?:external|.+\.(?:command|textconv))|filter\..+\.(?:clean|smudge|process)"
                           r"|merge\..+\.driver|gpg\.(?:.+\.)?program|gpg\.ssh\.defaultkeycommand|interactive\.difffilter|web\.browser"
