@@ -472,6 +472,25 @@ def test_round1_an_alias_named_lfs_is_judged_as_git_runs_it(tmp_path, monkeypatc
     assert run_git("git -c alias.lfs='commit -n' lfs -m x", r, ran)[2] is False  # git ran git-lfs, not the alias
 
 
+def test_round1_an_alias_named_lfs_is_judged_by_the_path_the_line_gives_git(tmp_path, monkeypatch):
+    """git looks for git-lfs on the PATH it gets: a line that gives it one without git-lfs runs an alias named lfs, though
+    the guard's own PATH has git-lfs; with the guard's PATH, which has it, git runs git-lfs."""
+    ran = install_check(tmp_path)
+    installed, bare = tmp_path / "installed", tmp_path / "bare"
+    for folder in (installed, bare):
+        folder.mkdir()
+        (folder / "git").symlink_to(os.path.realpath(shutil.which("git")))
+    (installed / "git-lfs").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (installed / "git-lfs").chmod(0o755)
+    monkeypatch.setenv("PATH", str(installed))
+    r = make_repo(tmp_path)
+    form = f"PATH={bare} git -c alias.lfs='commit -n' lfs -m x"
+    assert skipped(shell(form, r)), form
+    code, hooks, moved = run_git(form, r, ran)
+    assert code == 0 and moved and not set(hooks) & set(CHECK_HOOKS), (code, hooks)
+    assert "force push" in shell(f"PATH={bare} git -c alias.lfs='!git push -f origin main' lfs", r)
+    assert shell("git -c alias.lfs='commit -n' lfs -m x", r) == ""
+
 def test_round1_zshs_words_before_git_reach_the_force_push_refusal_too(tmp_path):
     install_check(tmp_path)
     r = make_repo(tmp_path)
