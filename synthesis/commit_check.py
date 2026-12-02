@@ -579,7 +579,7 @@ def identity(remotes: list[str]) -> str:
     if remotes:
         return " ".join(sorted({re.sub(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+(.*?)(?:\.git)?/*$", r"\1/\2", u.lower())
                                 for u in remotes}))
-    found, home = os.path.realpath(_git("rev-parse", "--git-common-dir").stdout.strip()), os.path.expanduser("~")
+    found, home = paths.real(_git("rev-parse", "--git-common-dir").stdout.strip()), os.path.expanduser("~")
     return "~" + found[len(home):] if paths.inside(found, home) else found
 
 

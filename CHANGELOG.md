@@ -50,6 +50,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   selection judged with no call id never confirms. Agent guardrails 2.9.4 describes both and the README the sub-agent's
   rule; the line budget rises by the measured 51, itemized.
 
+- **A path spelled a second way the macOS kernel resolves is judged as the path it names, and a write by inode is
+  refused** (H6). macOS reaches every folder a person writes in a second way, through `/System/Volumes/Data`
+  (`/System/Volumes/Data/Users/...` is `/Users/...`, one file), and its kernel resolves `/.nofollow/<path>` and
+  `/.resolve/<flags>/<path>` to `<path>`; the guard compared paths without reading any of them, so a review wrote the
+  sealed grants, the guard's own settings, Claude Code's settings and a transcript through them with no code, by a
+  file tool, a shell redirect, `rm -rf` and an MCP write, where the usual spelling is refused or waits for the
+  principal's code, and a link a command made to `/` on the same line let a redirect through it write the grants. The
+  guard now takes every such spelling, and a doubled slash, off the front of a path by its words, as many as lead it,
+  in any case and on any system, wherever it compares, keeps or cuts a path: the file tools and every shell write, a
+  link made beforehand or on the line, the self-grant reading, Python and MCP writes, the settings and hook-write
+  holds, the Claude-folders list (the default folder so spelled is refused as another account's), another session's
+  claim, a site's deploy, its rapid-redeploy brake and what its build renders, the pull-request gate's rerouted push,
+  the outgoing check's body file, routing by workspace, and the commit check's identity of a repository with no
+  remote. A path through `/.vol/<device>/<inode>` names a file by its inode, which no rule of words can place, so a
+  write through it is refused as a protected folder's is; `cat` and the other readers still read through it. One form
+  is not covered: a `..` written straight after one of the kernel's two prefixes, or climbing back out of `/.vol`, is
+  read before them. A path the rule names wrongly is one only root can make or one the kernel refuses, held as the
+  path it names. The usual spelling is judged as before; the release launcher's free line, an outbox attachment, the
+  runtime's own git-hooks folder in `core.hooksPath` and the folder an approval binds still want it, each in the
+  stricter direction. The runtime integration document says so; the line budget rises by the measured 37, itemized.
+
 ## [5.37.0] - 2026-12-01
 
 - **Meeting briefs: built from what was read, scoped to their readers, and each meeting's loop closed** (R13,

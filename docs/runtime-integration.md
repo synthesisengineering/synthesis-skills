@@ -327,7 +327,23 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      that writes. `NAME=value` inside a program handed to another interpreter (a keyword
      argument, a statement of that program) is that program's text, not a variable the
      command sets.
-     A path is compared the way a Mac's file system finds it, whatever its case.
+     A path is compared the way a Mac's file system finds it, whatever its case, and every
+     protection, the file tools' and the connectors' too, reads a second spelling the kernel
+     resolves as the path it names (H6): `/System/Volumes/Data` before a path (macOS's Data
+     volume, where every folder a person can write in is firmlinked to `/`), the kernel's
+     `/.nofollow/` and `/.resolve/<flags>/`, and a doubled slash, as many as lead the path; a
+     `..` written straight after one of the kernel's two prefixes is read before them, so that
+     one form is not covered. The words decide, in any case, so a path the rule names wrongly is
+     one only root can make or one the kernel refuses, held as the path it names. A path through
+     `/.vol/<device>/<inode>` names a file by its inode, which no rule of words can place: a
+     write through it is refused as a protected folder's is, unless a `..` climbs back out of it,
+     which this rule does not cover, and `cat` and the other readers may still read through it.
+     A few exact comparisons still want the usual spelling, each in the
+     stricter direction: the release launcher's line runs with no code only when it and its
+     checkout are spelled as usual, an attachment from the outbox and the runtime's own git-hooks
+     folder named in `core.hooksPath` are known only by the usual spelling, and an approval binds
+     the folder a command runs in as it is spelled, so the same command from a second spelling of
+     that folder waits again.
      A target outside a protected folder may still change one, and is judged so: a folder
      changed throughout that holds it (`rm -r`, a move, a recursive copy or sync onto it,
      `chmod -R`, a `find` that deletes or runs a changing command), and a pattern that may
@@ -732,12 +748,12 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    waits. A command that also reaches one of the protected folders above is refused, as
    before. The copy that installs the person's settings from a private repository waits like
    any other write. A path is judged where it really leads and in any case, so a link made
-   beforehand, `..`, `~`, `$HOME` or capitals change nothing. Reading needs no code (`cat`,
-   `head`, `grep`, `jq`, `diff`, git's reads, Python the guard proves only reads, and a
-   redirect of `cat` for a copy); `cp` and `ln` of them wait, as for every protected file,
-   since they can link as well as copy. The installer's own route (`synthesis install`,
-   `synthesis update`, the release script's install stage) writes the hooks from the runtime
-   it installs, which the guard trusts as it trusts itself.
+   beforehand, `..`, `~`, `$HOME`, capitals or the Data volume's spelling change nothing.
+   Reading needs no code (`cat`, `head`, `grep`, `jq`, `diff`, git's reads, Python the guard
+   proves only reads, and a redirect of `cat` for a copy); `cp` and `ln` of them wait, as for
+   every protected file, since they can link as well as copy. The installer's own route
+   (`synthesis install`, `synthesis update`, the release script's install stage) writes the
+   hooks from the runtime it installs, which the guard trusts as it trusts itself.
 4. **A shell's startup files, Claude Code's shell snapshots and the harness programs take
    the person's code the same way.** Claude Code runs every command through zsh, which
    reads `~/.zshenv` and sources a snapshot of the shell from `shell-snapshots` in Claude
