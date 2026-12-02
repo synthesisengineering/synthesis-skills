@@ -42,7 +42,8 @@ def isolated(tmp_path, monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
-def context(status="Active", phase="Build", last=recent(), body=""):
+def context(status="Active", phase="Build", last=None, body=""):
+    last = recent() if last is None else last  # taken at each call: a default is fixed when the module loads (A52)
     return f"# Project\n\n**Phase:** {phase}\n**Status:** {status}\n**Last session:** {last}\n\n## Current State\n\nWorking.\n{body}"
 
 
@@ -69,7 +70,8 @@ def write_index(root, entries):
     (root / "projects" / "index.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def add_project(root, pid, text, log=f"### {recent()}: work\n\nDone.\n"):
+def add_project(root, pid, text, log=None):
+    log = f"### {recent()}: work\n\nDone.\n" if log is None else log  # taken at each call (A52)
     project = root / "projects" / pid
     (project / "sessions").mkdir(parents=True, exist_ok=True)
     (project / "CONTEXT.md").write_text(text, encoding="utf-8")

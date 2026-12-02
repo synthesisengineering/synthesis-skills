@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **The context doctor's tests pass across midnight** (A52). Two helpers in its test file took a date as a default
+  argument, fixed when the module loaded, so a suite collected before midnight and run past it failed 11 tests. They
+  now read the clock at each call, as the file's `today()` already did; a test moves the clock a day on and checks
+  both. Tests only.
+
 ## [5.38.0] - 2026-12-01
 
 - **synthesis-slack-sync 4.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule keeps its
