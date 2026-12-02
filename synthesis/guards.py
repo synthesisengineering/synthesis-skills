@@ -1366,24 +1366,39 @@ def _own_record(session: dict | None, home: str) -> tuple:
     """(the record of the agent that makes a browser call, else ""; why it cannot be read, else ""): the payload's transcript
     for a session's main thread, as before; for a sub-agent, its own. Claude Code hands a sub-agent's hook its session's id
     and transcript with the sub-agent's id as `agent_id` (an `--agent` session's main thread names a type and no id), and
-    keeps its calls below that transcript, in <session>/subagents/agent-<id>.jsonl (a workflow's agents a folder deeper),
-    where `_record` finds them. Read past any link, the record counts only in that folder of the session's transcript,
-    which must lie in Claude Code's own folder of records: the Claude home `_seat` found, else the one the hook's
+    keeps its calls beside that transcript, in <session>/subagents/agent-<id>.jsonl, a workflow's agents in a run folder
+    of subagents/workflows/ (`_agent_file`). Read past any link, the record counts only there, and the session's
+    transcript only in Claude Code's own folder of records: the Claude home `_seat` found, else the one the hook's
     environment names, where the harness writes. Anything else is held, never read as no selection."""
     given, agent = str((session or {}).get("transcript_path") or ""), str((session or {}).get("agent_id") or "")
     if not agent:
         return given, ""
     main = os.path.realpath(given) if os.path.isabs(given) else ""
     folder = os.path.realpath(os.path.join(home, "projects") if home else paths.transcript_roots()["claude-code"])
-    own = os.path.realpath(_record(session)) if main and re.fullmatch(r"[\w-]+", agent) else ""  # an id names one file
     below, kept = os.path.join(os.path.splitext(main)[0], "subagents"), bool(main) and main != folder and paths.inside(main, folder)
-    if kept and own and paths.inside(own, below) and os.path.isfile(own):
+    own = _agent_file(below, f"agent-{agent}.jsonl") if kept and re.fullmatch(r"[\w-]+", agent) else ""  # an id names one file
+    if own:
         return own, ""
     why = f"no record of it lies in {below}, read past any link" if kept else (
         f"its session's transcript ({given or 'none named'}) is not in Claude Code's own folder of records, {folder}")
     return "", (f"This call comes from sub-agent {agent}, whose selection the guard reads in its own record, and {why}. Its "
                 "browser calls other than list_connected_browsers are held: hand the browser step back to the session that "
                 "started it, which selects and runs it.")
+
+
+def _agent_file(below: str, name: str) -> str:
+    """A sub-agent's record `name` in a session's subagents/ folder `below`, else in a run folder of its workflows/, where
+    Claude Code keeps them; "" unless it really lies just there, read past any link. One listing of the runs at most, no
+    walk and no file's age (review round 1 of A42: `_record`'s walk read the age of every agent's record, 72 ms at 30,000,
+    and took a record at any depth)."""
+    def there(place: str) -> str:
+        path = os.path.join(place, name)
+        return path if paths.spelled(os.path.realpath(path)) == paths.spelled(path) and os.path.isfile(path) else ""
+    try:
+        return there(below) or next(filter(None, (there(os.path.join(below, "workflows", run)) for run in
+                                                  sorted(os.listdir(os.path.join(below, "workflows"))))), "")
+    except OSError:  # no workflows/ folder, or one that cannot be listed: no record there
+        return ""
 
 
 def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: dict | None) -> str | None:
