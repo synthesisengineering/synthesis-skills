@@ -127,13 +127,15 @@ def codex_rules() -> list:
 
 
 def managed_hooks() -> dict:
-    """{event: groups}: the plugin's hooks as Codex runs them, its user-level declaration of hooks/hooks.json without
-    Claude Code's onFailure. Written here because the runtime carries no hooks.json; a test holds the two equal."""
+    """{event: groups}: the plugin's hooks as Codex runs them, its user-level declaration of hooks/hooks.json, the guard's
+    onFailure block with it (from Codex 0.173.0-alpha.3 a guard that times out lets its call through without it; 0.171
+    ignores the key, and the shell's tail still holds a guard that cannot start). Written here because the runtime
+    carries no hooks.json; a test holds the two equal."""
     def plain(arg, seconds):
         return [{"hooks": [{"type": "command", "command": f"{HOOK} {arg}", "timeout": seconds}]}]
     guard = f'{HOOK} pre-tool-use || {{ echo "synthesis guard could not run, so the call is held: run synthesis doctor" >&2; exit 2; }}'
     return {"SessionStart": plain("session-start", 10), "UserPromptSubmit": plain("user-prompt-submit", 5),
-            "PreToolUse": [{"matcher": MATCHER, "hooks": [{"type": "command", "command": guard, "timeout": 5}]}],
+            "PreToolUse": [{"matcher": MATCHER, "hooks": [{"type": "command", "command": guard, "timeout": 5, "onFailure": "block"}]}],
             "Stop": plain("stop", 10)}
 
 
