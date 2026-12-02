@@ -282,6 +282,50 @@ def test_a_day_whose_calendar_could_not_be_read_records_partial_and_never_clean(
     assert code == 0, refusal
 
 
+def test_a_close_written_the_next_morning_is_judged_by_the_conflicts_known_by_that_days_end(seat):
+    """Review round 1, should-fix D (probes D, D2): Wednesday's close written on Thursday morning was judged by the ledger
+    and the clock as they stood then, so a conflict Thursday's day-start first found had to be in Wednesday's plan before
+    even a partial close recorded. A past day is judged by what was known by its end."""
+    quiet = {"window": {"from": WED, "through": "2026-12-24"}, "calendars": [WORK], "events": [BUDGET]}
+    wednesday = seat.reconcile(quiet, f"{WED}T07:30")
+    seat.scan(f"{WED}T07:31", wednesday)
+    seat.plan(WED)
+    assert seat.record(WED, f"{WED}T07:40")[0] == 0
+    pitch = {**BUDGET, "id": "pp-1218", "summary": "Partner pitch", "start": at(FRI, "11:00"), "end": at(FRI, "12:00"),
+             "iCalUID": "pp-1218@example.com", "attendees": [ME, attendee("Ivy Chen", "ivy@partner.example")]}
+    board = {**BUDGET, "id": "bp-1218", "summary": "Board prep", "start": at(FRI, "11:30"), "end": at(FRI, "12:30"),
+             "iCalUID": "bp-1218@example.com", "attendees": [ME, attendee("Ari Shah", "ari@example.com")]}
+    thursday = seat.reconcile({**quiet, "window": {"from": THU, "through": "2026-12-24"}, "events": [BUDGET, pitch, board]}, f"{THU}T07:30")
+    assert seat.scan(f"{THU}T07:31", thursday)  # found this morning, after Wednesday ended
+    code, refusal = seat.record(WED, f"{THU}T08:00", direction="day-end")  # Wednesday's close, written Thursday morning
+    assert code == 0, refusal
+
+
+def test_a_close_written_the_next_morning_still_carries_a_conflict_known_by_that_days_end(seat):
+    cid = seat.monday()
+    tuesday = seat.reconcile(week(TUE), f"{TUE}T07:30")
+    seat.scan(f"{TUE}T07:31", tuesday)
+    seat.plan(TUE)  # Tuesday's plan drops the conflict known since Monday
+    wednesday = seat.reconcile(week(WED), f"{WED}T07:30")
+    seat.scan(f"{WED}T07:31", wednesday)
+    code, refusal = seat.record(TUE, f"{WED}T08:00", "--outcome", "partial", direction="day-end")
+    assert code != 0 and cid in refusal and "not carried" in refusal
+    seat.plan(TUE, cid)
+    code, refusal = seat.record(TUE, f"{WED}T08:00", "--outcome", "partial", direction="day-end")
+    assert code == 0, refusal
+
+
+def test_a_close_recorded_after_midnight_counts_the_read_of_its_own_day(seat):
+    """Review round 1, should-fix D (probe I): Wednesday's close recorded at 00:20 on Thursday, its last read Wednesday at
+    17:00, was refused clean for a calendar last read before today."""
+    quiet = {"window": {"from": WED, "through": "2026-12-24"}, "calendars": [WORK], "events": [BUDGET]}
+    wednesday = seat.reconcile(quiet, f"{WED}T17:00", trigger="day-close")
+    seat.scan(f"{WED}T17:01", wednesday)
+    seat.plan(WED)
+    code, refusal = seat.record(WED, f"{THU}T00:20", direction="day-end")
+    assert code == 0, refusal
+
+
 def test_the_wednesday_brief_carries_the_conflict_before_the_start_and_the_owed_replacement_after_it(seat):
     cid = seat.monday()
     morning = seat.reconcile(week(WED, THU), f"{WED}T07:30")
