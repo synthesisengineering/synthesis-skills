@@ -3567,8 +3567,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # Guard hardening H1-F6 (a finding of synthesis-ecosystem-engineering's A54 work: from Codex 0.173.0-alpha.3 a hook
 # that times out lets its call through unless it says onFailure block), each 2 more: synthesis/sandbox.py's
 # managed_hooks docstring 2 (the guard's onFailure block, which Codex 0.171 ignores, and why); the key itself in its line.
-CORE_BUDGET = 28713
-PLUGIN_BUDGET = 61220
+# H1-F6's review round 1 (F5, 2026-12-02: an older release's requirements, installed until the principal installs this
+# release's, read as no managed hooks, so the doctor's Codex trust line judged hooks Codex does not run), each 23 more:
+# synthesis/sandbox.py 22: GUARD_HANDLER 3 with its 2 blank lines (the guard's command in a PreToolUse handler's table);
+# managed_hooks_hold 7 (its docstring 2; the installed file read, an administrator's, outranked by none and holding the
+# keys, 6 lines for 1); _runs_guard_only 12, new with its 2 blank lines (its line and docstring 3; the file read whole,
+# as Codex refuses one it cannot, and each command a PreToolUse handler gives 5; hooks on, managed hooks only and the
+# guard among them 2). synthesis/doctor.py 1: check_codex_managed_hooks names an older release's copy.
+CORE_BUDGET = 28736
+PLUGIN_BUDGET = 61243
 
 
 def _lines(files):
