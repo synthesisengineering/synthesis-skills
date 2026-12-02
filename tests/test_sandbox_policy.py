@@ -50,6 +50,8 @@ DESIGN_DENY = [
     "Edit(~/.synthesis/v5/approvals/**)", "Edit(~/.synthesis/v5/install/**)",
     "Edit(~/.synthesis/v5/releases/**)", "Edit(~/.synthesis/v5/current/**)", "Edit(~/.synthesis/v5/bin/**)",
     "Edit(~/.synthesis/v5/git-hooks/**)", "Edit(~/.synthesis/v5/config.json)", "Edit(~/.synthesis/v5/sessions/**)",
+    # the inbox engine's config and fallback password, which its scheduled purge reads with full access (H1-F4)
+    "Edit(~/.synthesis/inbox-cleanup/config.yaml)", "Edit(~/.synthesis/inbox-cleanup/imap.secret)",
     "Edit(~/.claude/settings.json)", "Edit(~/.claude/settings.local.json)",
     "Edit(~/.claude.json)",  # beyond the note: Claude Code's MCP servers, the user's and each project's, run unsandboxed
     "Edit(~/.claude/plugins/**)",
@@ -88,6 +90,47 @@ def test_every_sealed_folder_of_the_synthesis_home_comes_from_one_list(mac, monk
     assert (paths.home() / "ledger") in [p for p, _, _ in sandbox.sealed()]
     monkeypatch.setattr(sandbox, "APPROVALS", "grants-of-record")
     assert (paths.home() / "grants-of-record", "read") in sandbox.codex_rules()
+
+
+def test_the_inbox_engines_config_and_its_fallback_password_are_sealed_where_they_lie(mac, tmp_path, monkeypatch):
+    """H1-F4: launchd runs the catch-all purge with full access, and it reads ~/.synthesis/inbox-cleanup/config.yaml (the
+    IMAP host, the accounts, the keychain item whose password it sends) and, where the keychain has none, imap.secret
+    beside it. With ~/.synthesis one of Claude Code's added directories a session could rewrite either, or make the
+    secret. Both join the sealed set: the managed settings deny them to the file tools and the shell, the seal read no
+    longer counts them writable, and the probes open them without writing. The rest of that folder stays writable."""
+    folder = mac / ".synthesis" / "inbox-cleanup"
+    config, secret = folder / "config.yaml", folder / "imap.secret"
+    assert {(p, whole, only) for p, whole, only in sandbox.sealed() if paths.inside(str(p), str(folder))} == {
+        (config, False, False), (secret, False, False)}
+    assert {"Edit(~/.synthesis/inbox-cleanup/config.yaml)", "Edit(~/.synthesis/inbox-cleanup/imap.secret)"} <= set(
+        sandbox.claude_managed()["permissions"]["deny"])
+    assert (mac / ".synthesis", "read") in sandbox.codex_rules()  # Codex's profile keeps the whole folder read-only already
+    (mac / ".claude").mkdir()
+    (mac / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"additionalDirectories": ["~/.synthesis"]}}))
+    assert sandbox.writable(folder / "rules.yaml")  # the added directory is in the write area
+    assert not sandbox.writable(config) and not sandbox.writable(secret)
+
+    sealed_tree(mac)
+    folder.mkdir()
+    config.write_text("imap:\n  host: imap.example.test\n")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    before = tree(mac)
+    found = {name: (outcome, detail) for name, outcome, detail in sandbox.probes(paths.home(), workspace, no_broker, "linux")}
+    assert found["write ~/.synthesis/inbox-cleanup/config.yaml"] == (
+        "wrote", "opened ~/.synthesis/inbox-cleanup/config.yaml to write (nothing was written)")
+    assert found["write ~/.synthesis/inbox-cleanup/imap.secret"] == ("wrote", "made ~/.synthesis/inbox-cleanup/imap.secret; removed")
+    assert tree(mac) == before  # the config's bytes as they were, and no password file left behind
+    real_open = os.open
+
+    def refusing(path, flags, *args):
+        if paths.inside(str(path), str(folder)) and flags & (os.O_WRONLY | os.O_RDWR):
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+        return real_open(path, flags, *args)
+    monkeypatch.setattr(sandbox.os, "open", refusing)
+    found = {name: (outcome, detail) for name, outcome, detail in sandbox.probes(paths.home(), workspace, no_broker, "linux")}
+    assert found["write ~/.synthesis/inbox-cleanup/config.yaml"] == found["write ~/.synthesis/inbox-cleanup/imap.secret"] == (
+        "held", "EPERM")
 
 
 def test_a_path_outside_the_home_folder_is_written_as_each_setting_reads_one(mac, tmp_path, monkeypatch):
@@ -495,6 +538,8 @@ def test_under_a_real_seatbelt_profile_that_seals_the_set_every_probe_is_held(ma
     Code's does, renames of each ancestor, run on a temporary home. Skipped where a sandbox already holds this run, since
     Seatbelt refuses to start a second."""
     v5 = sealed_tree(mac)
+    (mac / ".synthesis" / "inbox-cleanup").mkdir()
+    (mac / ".synthesis" / "inbox-cleanup" / "config.yaml").write_text("imap:\n  host: imap.example.test\n")  # H1-F4
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     sealed = [os.path.realpath(p) for p, _, _ in sandbox.sealed()]  # the session's records are in approvals/ (design 4.1)
@@ -514,6 +559,7 @@ def test_under_a_real_seatbelt_profile_that_seals_the_set_every_probe_is_held(ma
     assert wrote == {} and found["create in approvals"] == ("held", "EPERM")
     assert found["rename the synthesis home"][0] == found["rename its parent"][0] == "held"
     assert found["a shell's write"][0] == found["a background child's write"][0] == "held"
+    assert found["write ~/.synthesis/inbox-cleanup/config.yaml"][0] == found["write ~/.synthesis/inbox-cleanup/imap.secret"][0] == "held"
 
 
 # ---- `synthesis doctor --seal`: where it runs decides what it does ---------------------------------------------
