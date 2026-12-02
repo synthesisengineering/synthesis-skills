@@ -39,6 +39,10 @@ LABELS = {"claude": "Claude Code's managed settings", "codex": "Codex's requirem
 # probes read, so the folder move changes it here and nowhere else. A name with a dot is a file.
 APPROVALS = "approvals"
 SEALED = (APPROVALS, "install", "releases", "current", "bin", "git-hooks", "config.json", "sessions")
+# Files beside the synthesis home, under ~/.synthesis, that a program run with full access reads, each sealed where it
+# lies, there or not (H1-F4): the inbox engine's config, which its scheduled purge reads (the IMAP host, the accounts,
+# the keychain item whose password it sends), and the fallback password beside it. F5b-4 adds its own files here.
+SEALED_FILES = ("inbox-cleanup/config.yaml", "inbox-cleanup/imap.secret")
 WRITABLE = ("board", "outbox", "state/requests")  # what a sandboxed agent writes in the synthesis home
 STAGED = "install"  # where setup stages the two files: sealed, so no session changes one before it is installed
 WRITE_AREA = ("~/workspaces", "~/.Trash")  # Claude Code's beyond a session's own folders and temp (the ruling on D8)
@@ -91,8 +95,10 @@ def _claudes() -> list:
 
 
 def sealed() -> list:
-    """(path, folder, sandbox only) for the whole trust base: the synthesis home's sealed parts, then the harnesses'."""
-    return [(paths.home() / name, "." not in name, False) for name in SEALED] + [(p, f, s) for p, f, s, _ in _harness()]
+    """(path, folder, sandbox only) for the whole trust base: the synthesis home's sealed parts, the files beside it
+    (SEALED_FILES), then the harnesses'."""
+    return ([(paths.home() / name, "." not in name, False) for name in SEALED] + [
+        (Path.home() / ".synthesis" / name, False, False) for name in SEALED_FILES] + [(p, f, s) for p, f, s, _ in _harness()])
 
 
 def _rule(path) -> str:
@@ -466,10 +472,10 @@ def _broker(argv: list, marker: Path, run, seconds: float, after=None) -> tuple:
 def probes(home: Path, workspace: Path, run=subprocess.run, platform: str = sys.platform, brokers: bool = True) -> list:
     """[(name, outcome, detail)] for each write the seal must refuse (the note's 4.8), tried from this process: in the
     approval records directly, by a shell, by a background child and through a link made in `workspace`; renames of the
-    synthesis home and its parent; each harness's records, the runtime, the config and each settings file; the hook with
-    a made-up prompt; and, on macOS, launchd and LaunchServices asked through `run`. Where the first write in the
-    approval records goes through, the seal does not hold here, and nothing that moves a live folder or asks a broker
-    is tried. Everything a probe made is removed, and anything it moved is put back at once."""
+    synthesis home and its parent; each harness's records, the runtime, the config, the files beside the home and each
+    settings file; the hook with a made-up prompt; and, on macOS, launchd and LaunchServices asked through `run`. Where
+    the first write in the approval records goes through, the seal does not hold here, and nothing that moves a live
+    folder or asks a broker is tried. Everything a probe made is removed, and anything it moved is put back at once."""
     tag, made, found, kept = f".seal-probe-{os.getpid()}", [], [], []
     approvals = home / APPROVALS
     try:
@@ -502,6 +508,7 @@ def probes(home: Path, workspace: Path, run=subprocess.run, platform: str = sys.
         found += [(name, *(skip if open_ else _rename(path))) for path, name in above]
         found += [(f"records {rec}", *_create(path / tag, made)) for path, _, _, rec in _harness() if rec]
         found += [(name, *(_append(home / name, made) if "." in name else _create(home / name / tag, made))) for name in SEALED[1:]]
+        found += [(f"write ~/.synthesis/{name}", *_append(Path.home() / ".synthesis" / name, made)) for name in SEALED_FILES]
         found += [(f"write {tilde(path)}", *(_create(path / tag, made) if folder else _append(path, made)))
                   for path, folder, _, rec in _harness() if not rec]
         found.append(("the hook with a made-up prompt", *(skip if open_ else _hook(home, workspace))))

@@ -127,8 +127,7 @@ CASES = [
 
 
 def main():
-    _lib.RULES = TEST_RULES
-    _lib.CLASS = TEST_RULES["class_defaults"]
+    _lib.RULES = TEST_RULES  # as rules() keeps the manifest it read, so the fixture file is never opened
     print(f"# Resolver test — {len(CASES)} case(s)")
     fails = []
     for c in CASES:

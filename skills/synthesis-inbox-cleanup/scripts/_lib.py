@@ -7,14 +7,15 @@ can never diverge.
 
 Configuration:
   ~/.synthesis/inbox-cleanup/config.yaml  — account list, IMAP host, behavior
-  ~/.synthesis/inbox-cleanup/rules.yaml   — sender rules, never_touch, subjects
+  ~/.synthesis/inbox-cleanup/rules.yaml   — sender rules, never_touch, subjects;
+                                            read on first use (rules())
 
 Credentials:
   macOS Keychain (service 'inbox-cleanup-imap', or whatever config.yaml sets)
-  or fallback file ~/.synthesis/inbox-cleanup/imap.secret
+  or the fallback file imap.secret beside config.yaml
   Never printed or logged.
 """
-import imaplib, email, subprocess, sys, os, ssl
+import imaplib, email, subprocess, sys, os, socket, ssl
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from pathlib import Path
@@ -40,22 +41,30 @@ MANIFEST_PATH = os.path.expanduser(
         "~/.synthesis/inbox-cleanup/rules.yaml",
     )
 )
+# The fallback password file: beside the config the engine loaded and sealed with it, never at a path of its own (H1-F4).
+SECRET_PATH = os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "imap.secret")
 
 
 def _load_yaml(path, what):
+    """The mapping a YAML file holds ({} for an empty one); where the file is missing, cannot be read, is no YAML the
+    reader takes or holds no mapping, the run stops and says why."""
     if not os.path.exists(path):
         sys.exit(f"ERROR: {what} not found at {path}\n"
                  f"Run the installer first: scripts/install.sh")
     try:
         with open(path, encoding="utf-8") as fh:
-            return yamlish.load(fh.read(), source=path)
+            found = yamlish.load(fh.read(), source=path)
+    except OSError as exc:
+        sys.exit(f"ERROR: {what} at {path} cannot be read: {exc.strerror or exc}")
     except ValueError as exc:
         sys.exit(f"ERROR: {what} at {path} is not readable YAML: {exc}")
+    if found is not None and not isinstance(found, dict):
+        sys.exit(f"ERROR: {what} at {path} is not a mapping: its top level holds keys, as its template's does")
+    return found or {}
 
 
 CONFIG = _load_yaml(CONFIG_PATH, "config")
-RULES = _load_yaml(MANIFEST_PATH, "rules manifest")
-CLASS = RULES.get("class_defaults", {})
+RULES = None  # the rules manifest, once rules() has read it
 
 IMAP_CFG = CONFIG.get("imap", {})
 HOST = IMAP_CFG.get("host", "imap.mail.me.com")
@@ -73,7 +82,7 @@ def get_password():
         capture_output=True, text=True)
     if p.returncode == 0 and p.stdout.strip():
         return p.stdout.strip()
-    f = os.path.expanduser("~/.synthesis/inbox-cleanup/imap.secret")
+    f = SECRET_PATH
     if os.path.exists(f):
         # Fail closed if the at-rest credential is readable by group/other.
         mode = os.stat(f).st_mode
@@ -83,7 +92,7 @@ def get_password():
         with open(f, encoding="utf-8") as fh:
             return fh.read().strip()
     sys.exit(f"ERROR: no IMAP password (Keychain '{KEYCHAIN_SERVICE}' "
-             f"or ~/.synthesis/inbox-cleanup/imap.secret)")
+             f"or {f})")
 
 
 def dec(s):
@@ -106,23 +115,33 @@ def dom_match(domain, pat):
     return domain == pat or domain.endswith("." + pat)
 
 
+def rules():
+    """The rules manifest, read on first use and kept: a run that needs only config.yaml, as a scheduled purge does,
+    never opens rules.yaml, and plan, apply, tail and the census read it before they connect, so a missing or broken
+    manifest still stops them before any mail is read (H1-F4)."""
+    global RULES
+    if RULES is None:
+        RULES = _load_yaml(MANIFEST_PATH, "rules manifest")
+    return RULES
+
+
 def _disp(s):
     if "disposition" in s:
         return s["disposition"]
-    return CLASS.get(s.get("class"), "keep")
+    return rules().get("class_defaults", {}).get(s.get("class"), "keep")
 
 
 def resolve(name, addr, domain, subject):
     """Return (disposition, reason). Precedence:
     never_touch > subject_rules > senders(address>domain>name) > class_defaults > unmatched(keep)."""
-    nl, sl = (name or "").lower(), (subject or "").lower()
-    nt = RULES.get("never_touch", {})
+    nl, sl, manifest = (name or "").lower(), (subject or "").lower(), rules()
+    nt = manifest.get("never_touch", {})
     if addr in [a.lower() for a in nt.get("addresses", [])]:
         return "keep", "never_touch"
     for d in nt.get("domains", []):
         if dom_match(domain, d):
             return "keep", "never_touch"
-    for sr in RULES.get("subject_rules", []):
+    for sr in manifest.get("subject_rules", []):
         c = sr.get("if", {})
         # Domain check: if domain is specified, it must match. Absent domain = any-sender rule.
         if "domain" in c and not dom_match(domain, c["domain"]):
@@ -138,7 +157,7 @@ def resolve(name, addr, domain, subject):
         if ssw and not sl.startswith(ssw):
             continue
         return sr["disposition"], "subject_rule"
-    sset = RULES.get("senders", [])
+    sset = manifest.get("senders", [])
     for s in sset:
         m = s.get("match", {})
         if "address" in m and m["address"].lower() == addr:
@@ -196,10 +215,44 @@ def _ssl_context():
     return ssl.create_default_context(cafile=found) if found else ssl.create_default_context()
 
 
+# The longest the engine waits on the IMAP server in one socket operation: the connect, the TLS handshake, and each read
+# and write (H1-F4). It bounds each operation, never a whole command, so a large fetch on a slow link meets it only if no
+# byte comes for that long; references/pitfalls.md says how the figure was chosen.
+IMAP_TIMEOUT = 120  # seconds
+
+
+class _Bounded(imaplib.IMAP4_SSL):
+    """imaplib's TLS connection, its socket opened with IMAP_TIMEOUT, which every operation on the socket keeps. Through
+    the methods imaplib does all its input and output with, an operation the server leaves unanswered that long ends the
+    run with one line, so a connection that died without a reset never holds a run, or a scheduled job, for ever. No
+    script uses IDLE, whose reads time out by design: on this class its first such timeout would end the run."""
+
+    def open(self, *args, **kwargs):
+        _answered(super().open, *args, **kwargs)
+
+    def read(self, size):
+        return _answered(super().read, size)
+
+    def readline(self):
+        return _answered(super().readline)
+
+    def send(self, data):
+        return _answered(super().send, data)
+
+
+def _answered(call, *args, **kwargs):
+    """What `call` returns; where the server leaves it unanswered for IMAP_TIMEOUT, the one line the run ends with."""
+    try:
+        return call(*args, **kwargs)
+    except socket.timeout:  # TimeoutError from Python 3.10 on
+        sys.exit(f"ERROR: no answer from {HOST} in {IMAP_TIMEOUT:g} s, so the connection is taken as dead and this run "
+                 "stops here; the next run starts afresh")
+
+
 def connect(readonly=True):
     pw = get_password()
     try:
-        M = imaplib.IMAP4_SSL(HOST, ssl_context=_ssl_context())
+        M = _Bounded(HOST, ssl_context=_ssl_context(), timeout=IMAP_TIMEOUT)
     except ssl.SSLCertVerificationError as e:
         sys.exit(f"ERROR: TLS certificate verification failed for {HOST}: {e}\n"
                  f"The engine verifies against certifi's bundle where it is importable and root-owned, else the "
