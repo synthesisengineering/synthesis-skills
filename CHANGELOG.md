@@ -9,18 +9,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - **A sub-agent's browser selection is honoured** (A42). On 2026-11-19 a sub-agent selected its workspace's browser,
   was told `Selected browser`, and the guard refused its next browser call three times. Claude Code hands a sub-agent's
   hook its session's id and transcript, with the sub-agent's own id as `agent_id`, and keeps the sub-agent's calls in a
-  record of its own beside the session's (`<session>/subagents/agent-<id>.jsonl`, a workflow's agents a folder deeper);
-  the guard read the session's transcript, where that selection is not, so a sub-agent that never selected could also
-  pass on its session's selection. The latest selection now names the sub-agent that made it beside its session, each
-  sub-agent selects for itself, and its selection is read in its own record. That record counts only where it really
-  lies, read past any link: in its session's `subagents/` folder, with the session's transcript in Claude Code's own
-  folder of records (the Claude home the session runs from, else the one the harness's environment names). A payload
-  that names a sub-agent and no transcript, a transcript outside that folder, or a record not found there holds the
-  sub-agent's browser calls, before it selects and after, its listing apart, and tells it to hand the browser step
-  back to its session. A sub-agent's selection re-arms its session, as another session's does; the session's own
-  selection is judged as before. Codex is unchanged: a thread it spawns keeps its own rollout, and Claude in Chrome's
-  tools are Claude Code's. Agent guardrails 2.9.4 and the README describe it; the line budget rises by the measured
-  32, itemized.
+  record of its own beside the session's (`<session>/subagents/agent-<id>.jsonl`, a workflow's agents in a run folder
+  of `subagents/workflows/`); the guard read the session's transcript, where that selection is not, so a sub-agent that
+  never selected could also pass on its session's selection. The latest selection now names the sub-agent that made it
+  beside its session, each sub-agent selects for itself, and its selection is read in its own record, looked for in
+  those two places alone (one listing of the runs at most, no walk, nothing deeper) and counted only where it really
+  lies, with no link on the way and the session's transcript in Claude Code's own folder of records (the Claude home
+  the session runs from, else the one the harness's environment names). A transcript outside that folder, or a record
+  not found there, holds the sub-agent's browser calls, before it selects and after, its listing apart, and tells it to
+  hand the browser step back to its session; so does a payload that names a sub-agent and no transcript, except where a
+  Claude home is configured, where the seat check refuses it first, as it refuses any session's payload that names no
+  transcript, saying it cannot tell which Claude home the call runs from. A sub-agent's selection re-arms its session,
+  as another session's does. Codex is unchanged: a thread it spawns keeps its own rollout, and Claude in Chrome's tools
+  are Claude Code's.
+- **A browser selection is confirmed by its own call's result alone** (A42's review). The newest `select_browser` a
+  record held confirmed the latest selection, so while the newest call's line was not yet written, or was cut short,
+  an older success confirmed it. The selection now keeps its hook payload's `tool_use_id`, and only that call's own
+  result, in the record of the agent that made it, confirms it, for every session's main thread as for a sub-agent; a
+  selection judged with no call id never confirms. Agent guardrails 2.9.4 describes both and the README the sub-agent's
+  rule; the line budget rises by the measured 45, itemized.
 
 ## [5.36.0] - 2026-12-01
 

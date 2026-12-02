@@ -3440,8 +3440,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5. check_browser 7: its docstring 1; the record of the agent making the call and its hold 3; the selection's record
 # names the sub-agent, over 2 lines 1; the record is the calling agent's, and whose it names in the refusal 2; the
 # confirmation reads that record in its line. The section's comment 1 (the agent making the call, the incident).
-CORE_BUDGET = 28281
-PLUGIN_BUDGET = 59242
+# A42's review round 1, each 13 more, all in guards.py. _agent_file 15, new, with its 2 blank lines (its line and
+# docstring 5; the record in one folder, past links, 3; the direct record, then each run folder of workflows/ by one
+# listing, 3; a folder that cannot be listed 2), which _own_record asks in place of `_record`, in as many lines.
+# _last_selection 2 fewer: its docstring 3 more (that call alone, read back from the end); its body 9 for 14 (the call
+# by the id the selection kept and its own result, no longer the newest call and a scan after it). check_browser keeps
+# the payload's tool_use_id with the selection and asks for that call, each in its line.
+CORE_BUDGET = 28294
+PLUGIN_BUDGET = 59255
 
 
 def _lines(files):
