@@ -187,7 +187,8 @@ def clock(text: str):
 def arrives(block: dict, start: datetime) -> tuple:
     """When a block before an event plans to arrive: its end, or, where its Arrive line states the cushion that end holds
     (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the meeting`), the time that line gives, held to its block: one
-    time, given exactly, inside the block, the cushion coming to the start or to the block's end. (the moment, '') or
+    time, given exactly, inside the block, the cushion coming to the start or to the block's end, and a block whose line
+    arrives before the start ending by it (one moved past the start keeps a line left behind). (the moment, '') or
     (None, why the line cannot be read): a line that cannot be held to its block gives no arrival at all (A60, 2026-12-02:
     a walk block's end was read as the arrival its Arrive line put 15 minutes before it)."""
     line, end = block["said"].get("arrive", ""), block["end"]
@@ -206,10 +207,10 @@ def arrives(block: dict, start: datetime) -> tuple:
     if moment is None:
         return None, (f"the block before's Arrive line says {first[0].strip()}, outside the block's own {slot.hm(block['start'])} "
                       f"to {slot.hm(end)}: the line and the block disagree")
-    if moment + timedelta(minutes=minutes) not in (start, end):
+    if moment + timedelta(minutes=minutes) not in (start, end) or start < end and moment <= start:  # a cushion ends by the start
         return None, (f"the block before's Arrive line says {first[0].strip()} and a {minutes}-minute cushion, which comes to "
-                      f"{slot.hm(moment + timedelta(minutes=minutes))}, neither the {slot.hm(start)} start nor the block's "
-                      f"{slot.hm(end)} end: the line and the block disagree")
+                      f"{slot.hm(moment + timedelta(minutes=minutes))}, and the block runs {slot.hm(block['start'])} to "
+                      f"{slot.hm(end)} for the {slot.hm(start)} start: the line and the block disagree")
     return moment, ""
 
 

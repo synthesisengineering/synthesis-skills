@@ -15,8 +15,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   - A block's Arrive line that states the cushion its end holds (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the
     meeting`, or `a 15-minute cushion`) gives the planned arrival, which `arrive_early_minutes` is held against and
     `--json` gives as `arrive`. The line is held to its block: one exact time, inside the block, the cushion coming to the
-    start or to the block's end. One that is approximate, gives a second time, falls outside the block or does not add up
-    is flagged, and no arrival is read from it. Without a stated cushion the block's end is the arrival, as before.
+    start or to the block's end, and the block ending by the start where the line arrives before it. One that is
+    approximate, gives a second time, falls outside the block, does not add up or sits in a block moved past the start is
+    flagged, and no arrival is read from it. Without a stated cushion the block's end is the arrival, as before.
   - The principal's private cross-reference (`--arranged`) takes a `local` list: a walk there and back for an event whose
     invitation is another's, each way's whole minutes and place, and the principal's dated confirmation. The event then
     needs no line of its own; each way must be within `local_minutes` and clear of every entry that holds the principal's
@@ -35,7 +36,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
     actual arrival or attendance, calls a trip still ahead of its own clock elapsed, or gives a planned fact no evidence.
 
   Chief of staff 2.7.0, daily rituals 3.24.0. The guard's in-person travel check reads the same four functions of the
-  check, unchanged in what they decide. The plugin's line budget rises by the 216 lines, itemized; the core's is as it was.
+  check, unchanged in what they decide. The plugin's line budget rises by the 217 lines, itemized; the core's is as it was.
 
 ## [5.41.0] - 2026-12-02
 

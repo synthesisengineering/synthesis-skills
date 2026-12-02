@@ -3805,15 +3805,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.41.0 joins guard-hardening's set (H13, H3/H4 and H14, each itemized above, on main 5.39.0 at core 28,711 and
 # plugin 61,218: core 983 more, plugin 983 more) with A55 and A47/A54 on 5.40.0: core 28,792 + 983 = 29,775, plugin
 # 61,570 + 983 = 62,553, measured the same.
-# Then the plugin 216 more, for the operations seat's request of 2026-12-02 (A60): its real close and day-start could not be
+# Then the plugin 217 more, for the operations seat's request of 2026-12-02 (A60): its real close and day-start could not be
 # registered, since the travel check took a walk block's end for the arrival its Arrive line put 15 minutes before it, had
 # no way to record the principal's own walk to a host's lunch, read only a host's venue-only location while the street
 # stood in the principal's own return block, and could pass an elapsed day only by writing past events again; the core is
-# as it was (29,775). synthesis-chief-of-staff's travel_check.py 178: the docstring 10 (the Arrive line's cushion, the
+# as it was (29,775). synthesis-chief-of-staff's travel_check.py 179: the docstring 10 (the Arrive line's cushion, the
 # venue's address, the `local` walks, `--now` and the elapsed registration); the fnmatch import 1; CUSHION 2 and ROUGHLY 1;
-# plain 3, out of place, whose own count is the same; clock 6 and arrives 27 (the Arrive line read as the planned arrival
+# plain 3, out of place, whose own count is the same; clock 6 and arrives 28 (the Arrive line read as the planned arrival
 # only where it states its cushion, held to its block: one exact time, inside the block, the cushion coming to the start
-# or the block's end, or none read and why), with the three functions' 6 blank lines; arranged 16 (the `local` list beside
+# or the block's end, a block whose line arrives before the start ending by it, or none read and why), with the three
+# functions' 6 blank lines; arranged 16 (the `local` list beside
 # `arranged` 4; each walk held to its words, its start read as a time, 12); judge 100: the clock 9 (`--now`, read as a
 # date and time, its day against `--today`, and the start of `--today` or the clock without it); principal 1, me 3 and
 # busy 4 (the principal by the read's flag or an address or pattern, as slot_check reads them, and the entries that hold
@@ -3830,9 +3831,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # 4 blank lines; travel 20 (its docstring 2; _past asked of each event 1; a claimed arrival or attendance and a trip still
 # ahead of the registrar's clock each refused, by name, 9; a clean outcome over facts not established refused 6; `ahead`
 # and the elapsed count said 2; the counts kept, and the outcome handed in, in their lines). Measured: core 29,775, plugin
-# 62,553 + 216 = 62,769.
+# 62,553 + 217 = 62,770.
 CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62769
+PLUGIN_BUDGET = 62770
 
 
 def _lines(files):

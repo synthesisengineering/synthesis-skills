@@ -94,9 +94,10 @@ Arrive: 08:45 at 58 Orchard Rd, Example City (a 15-minute cushion)
 The time that line gives is then the planned arrival: `arrive_early_minutes` is held against it, and `--json` gives it as
 `arrive`. The line is held to its block, and one that cannot be is flagged with no arrival read from it at all: one time,
 written exactly (not `about 08:45`, `08:45ish`, `08:45 or 08:50` or a range; a second time may only name the start),
-inside the block's own times, and the cushion coming to the event's start or to the block's end. An arrival after the
-start is flagged whatever cushion it states. Without a stated cushion the end is the arrival, since an Arrive line can be
-left behind when a block is moved. This reads the way there; a block home is judged by its end.
+inside the block's own times, the cushion coming to the event's start or to the block's end, and a block whose line
+arrives before the start ending by it: a block moved past the start keeps a line that was left behind. An arrival after
+the start is flagged whatever cushion it states. Without a stated cushion the end is the arrival, since an Arrive line can
+be left behind when a block is moved. This reads the way there; a block home is judged by its end.
 
 The commitment's own description carries one line that says where its travel stands:
 
