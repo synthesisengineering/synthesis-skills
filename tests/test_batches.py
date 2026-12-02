@@ -12,6 +12,7 @@ back to the code per call.
 import copy
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -1791,14 +1792,28 @@ def test_a_script_after_a_move_onto_or_on_a_messenger_page_is_given_that_pages_r
 
 
 # The process a sender's guard call runs in, as `ps` shows it (#4): the sender's direct run of TO_A unless a test says
-# otherwise; each test's own process is the harness's, as the hook's is.
+# otherwise; each test's own process is the harness's, as the hook's is. So is the process tree above it (A44): this
+# run's parent a shell, under one harness process of the session's own. Read from the system, it was whatever started
+# the run, and a run started with `&` from a shell that then exited has no harness above it, so seven tests failed in
+# such runs. A test of what a process reads of itself from the system asks for the system's own (`system_processes`).
 PROCESS = {"line": ""}
+SHELL, HARNESS = 4300, 4200  # this run's parent and the harness above it, as process ids
+TREE = {SHELL: (HARNESS, "Tue Dec 1 09:00:01 2026", "zsh"), HARNESS: (1, "Tue Dec 1 09:00:00 2026", "claude")}  # as _table
+
+
+@pytest.fixture
+def system_processes():
+    """The system's own process table and this run's own parent, for a test of what a process reads of itself: such a
+    test skips in a run with no harness process above it, as it says."""
 
 
 @pytest.fixture(autouse=True)
-def _sender_process(monkeypatch):
+def _sender_process(monkeypatch, request):
     PROCESS["line"] = f"/usr/bin/python3 -s {SENDER} {' '.join(TO_A)}"
     monkeypatch.setattr(sends, "_own_line", lambda: PROCESS["line"], raising=False)
+    if "system_processes" not in request.fixturenames:
+        monkeypatch.setattr(os, "getppid", lambda: SHELL)
+        monkeypatch.setattr(sends, "_table", lambda: dict(TREE))
 
 
 def test_a_ticket_is_taken_only_by_the_process_whose_command_filed_it():
@@ -1825,7 +1840,7 @@ def test_a_ticket_filed_under_another_harness_is_taken_by_no_process_of_this_one
     assert not today()
 
 
-def test_a_process_reads_its_own_command_line_and_its_harness_from_the_system():
+def test_a_process_reads_its_own_command_line_and_its_harness_from_the_system(system_processes):
     """What a sender's process reads of itself is the system's: its command line as `ps` shows it, and an ancestor its
     hook's harness is; a run that sets sys.argv changes neither."""
     if not sends._harness():  # a terminal's login above this run, or none: the binding files no ticket here
@@ -1901,7 +1916,7 @@ def test_open_a_move_the_page_script_reader_does_not_see(name):
     assert sent(_then_send(("javascript_tool", {"action": "javascript_exec", "text": CRAFTED_MOVERS[name]}))), name
 
 
-def test_a_real_process_of_the_command_takes_its_ticket_and_another_process_does_not():
+def test_a_real_process_of_the_command_takes_its_ticket_and_another_process_does_not(system_processes):
     """Round 5, #4, with nothing standing in for the system: the guard files the ticket here, and a process this test
     starts takes it only when its own command line, as the system shows it, is the run's, under this harness."""
     if not sends._harness():  # a terminal's login above this run, or none: the binding files no ticket here
