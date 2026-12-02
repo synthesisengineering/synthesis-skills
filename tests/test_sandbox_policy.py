@@ -595,6 +595,367 @@ def test_a_command_run_outside_the_sandbox_from_the_write_area_fails_the_read(ma
     assert "com.example.fine" not in detail and "mcp_servers.fine" not in detail
 
 
+# H1-F1 (2026-12-01): what `synthesis doctor --seal` read outside a sandbox on the principal's Mac. It joined a launch
+# agent's ProgramArguments, and an MCP server's command and args, into one string and split it again at each space, so a
+# program under Application Support was named `~/Library/Application`; and it read only the command line, so a Python
+# program the catch-all purge's agent script ran, in the write area, was never named.
+
+def _agent(home, label, argv=None, **more):
+    """A launch agent in the home's own LaunchAgents folder, its ProgramArguments `argv`."""
+    folder = home / "Library" / "LaunchAgents"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{label}.plist").write_bytes(plistlib.dumps({"Label": label, **({"ProgramArguments": argv} if argv else {}), **more}))
+
+
+def _line():
+    """The configuration read's `commands` row, (status, detail), with no harness file judged."""
+    return {name: (status, detail) for name, status, detail in sandbox.config_read(())}["commands"]
+
+
+def test_a_launch_agents_program_under_a_folder_with_a_space_is_named_whole(mac):
+    """As the principal's Mac showed it: Codex trusts the home folder, and the doctor named the updater's launch agent as
+    running `~/Library/Application`. Each element of the list a plist gives is one word, spaces and all."""
+    updater = mac / "Library" / "Application Support" / "Vendor" / "Updater" / "Current" / "Updater"
+    (mac / ".codex").mkdir()
+    (mac / ".codex" / "config.toml").write_text(f'[projects."{mac}"]\ntrust_level = "trusted"\n')
+    _agent(mac, "com.example.updater.wake", [str(updater), "--wake-all", "--vmodule=*/update_client/*=2,*/updater/*=2"])
+    status, detail = _line()
+    assert status == "fail" and f"com.example.updater.wake.plist runs {sandbox.tilde(updater)}. Move each" in detail, detail
+    assert sandbox.loose_commands() == ([("~/Library/LaunchAgents/com.example.updater.wake.plist", (str(updater),), "runs")], [])
+
+
+def test_a_path_with_a_space_in_a_list_is_judged_whole_inside_and_outside_the_write_area(mac):
+    """Cut at its space, a path was judged as another one: a program inside a write-area folder whose name holds a space
+    went unnamed, and one beside a write-area folder named like its first word was named. A launch agent's
+    ProgramArguments, an MCP server's command and args and Codex's mcp_servers command and args are each read whole."""
+    vendor = "/Library/Application Support/Vendor"  # outside the home and every temporary folder
+    (mac / ".claude").mkdir()
+    settings = mac / ".claude" / "settings.json"
+    _agent(mac, "com.example.updater", [f"{vendor}/Updater", "--wake"])
+    _agent(mac, "com.example.flagged", ["/usr/local/bin/agent", "-config", f"{vendor}/agent config.json"])  # Go's flags
+    _agent(mac, "com.example.shell", ["/bin/sh", "-c", f"{mac}/workspaces/project/run.sh --verbose"])  # a shell's text
+    (mac / ".claude.json").write_text(json.dumps({"mcpServers": {"tool": {"command": f"{vendor}/server",
+                                                                          "args": ["--config", f"{vendor}/My Config.json"]}}}))
+    (mac / ".codex").mkdir()
+    (mac / ".codex" / "config.toml").write_text(f'[mcp_servers.tool]\ncommand = "{vendor}/codex-server"\n'
+                                                f'args = ["{vendor}/codex config.toml"]\n')
+    settings.write_text(json.dumps({"permissions": {"additionalDirectories": [vendor]}}))
+    status, detail = _line()
+    assert status == "fail", detail
+    named = "reads or writes"  # a file a command names but does not run (H1-F1 round 1, F10)
+    for where, verb, name in (("com.example.updater.plist", "runs", "Updater"), (".claude.json mcpServers.tool", "runs", "server"),
+                              (".claude.json mcpServers.tool", named, "My Config.json"),
+                              ("config.toml mcp_servers.tool", "runs", "codex-server"),
+                              ("config.toml mcp_servers.tool", named, "codex config.toml"),
+                              ("com.example.flagged.plist", named, "agent config.json")):
+        assert f"{where} {verb} {vendor}/{name}" in detail, (where, verb, name, detail)
+    assert "com.example.shell.plist runs ~/workspaces/project/run.sh" in detail and "--verbose" not in detail
+    (mac / "Library" / "LaunchAgents" / "com.example.shell.plist").unlink()
+    settings.write_text(json.dumps({"permissions": {"additionalDirectories": ["/Library/Application"]}}))
+    assert _line()[0] == "ok"  # /Library/Application Support is not inside /Library/Application
+
+
+def test_a_launch_agent_that_names_its_program_apart_is_read_as_launchd_runs_it(mac):
+    """launchd runs `Program` when a plist sets it, with ProgramArguments as the argv, whose first element is then only the
+    name the program sees. The read took ProgramArguments for the command, so it missed the program and named the name."""
+    work = mac / "workspaces" / "project"
+    _agent(mac, "com.example.named", ["updater-name", "--flag"], Program=str(work / "real-program"))
+    _agent(mac, "com.example.alias", [str(work / "only-a-name"), "--flag"], Program="/usr/bin/true")
+    status, detail = _line()
+    assert status == "fail" and f"com.example.named.plist runs {sandbox.tilde(work / 'real-program')}" in detail, detail
+    assert "only-a-name" not in detail and "com.example.alias" not in detail
+
+
+def test_a_launch_agent_file_that_does_not_parse_is_passed_over(mac):
+    """launchd loads no plist that does not parse, so nothing runs from it; a malformed XML plist (expat's error, which is
+    no ValueError) stopped the whole read."""
+    _agent(mac, "com.example.fine", ["/usr/bin/true"])
+    (mac / "Library" / "LaunchAgents" / "com.example.broken.plist").write_text(
+        '<?xml version="1.0"?><plist><dict><key>Label</key></plist>')
+    _agent(mac, "com.example.agent", [str(mac / "workspaces" / "project" / "run")])
+    status, detail = _line()
+    assert status == "fail" and "com.example.agent.plist runs ~/workspaces/project/run" in detail and "broken" not in detail
+
+
+def test_a_script_a_launch_agent_runs_is_read_one_level_for_the_files_it_names(mac):
+    """The catch-all purge's agent ran `/bin/zsh <script>`, and the script ran a Python program in the write area. A
+    script, a text file starting with #! or a file handed to a shell or an interpreter, is read one level deep for the
+    absolute paths it names, $HOME and ~ expanded, and each one in the write area is named with its chain. Here the
+    script itself is sealed (in ~/.local/bin), so only what it runs is named; a script in the write area is named too."""
+    work = mac / "workspaces" / "project"
+    work.mkdir(parents=True)
+    agent = mac / ".local" / "bin" / "purge-agent.sh"
+    agent.parent.mkdir(parents=True)
+    agent.write_text("# no #! line: zsh is handed it\n# the notes are in ~/workspaces/project/notes.md.\n"  # a comment: not read
+                     'echo "allowlist: ~/workspaces/project/config.yaml."\n'
+                     'export PATH="$HOME/workspaces/bin:$PATH"\nPY=/usr/bin/python3\n'
+                     'SCRIPT=~/workspaces/project/purge.py\n"$PY" "$SCRIPT" --log "$HOME/workspaces/project/purge.log" > /dev/null\n')
+    _agent(mac, "com.example.purge", ["/bin/zsh", str(agent)])
+    starter = work / "starter.sh"  # in the write area itself, and run by its #! line, whose interpreter is there too
+    starter.write_text(f"#!{work}/venv/bin/sh\nexec {work}/second.py\n")
+    (work / "second.py").write_text(f"open('{work}/deeper/third.sh')\n")  # read no further: one level
+    _agent(mac, "com.example.starter", [str(starter)])
+    status, detail = _line()
+    purge, start = "~/Library/LaunchAgents/com.example.purge.plist", "~/Library/LaunchAgents/com.example.starter.plist"
+    assert status == "fail" and f"{purge} runs ~/.local/bin/purge-agent.sh, which runs ~/workspaces/project/purge.py" in detail, detail
+    loose, unread = sandbox.loose_commands()
+    named = "reads or writes"  # a file the script names without running it (F10)
+    assert loose == [(purge, (str(agent), str(mac / "workspaces" / "project" / "config.yaml")), named),  # the period left out
+                     (purge, (str(agent), str(mac / "workspaces" / "bin")), named),  # one entry of PATH's list, not the list
+                     (purge, (str(agent), str(work / "purge.py")), "runs"),  # a Python program, run by way of a variable
+                     (purge, (str(agent), str(work / "purge.log")), named),
+                     (start, (str(starter),), "runs"),
+                     (start, (str(starter), str(work / "venv" / "bin" / "sh")), "runs"),  # its #! line
+                     (start, (str(starter), str(work / "second.py")), "runs")], loose
+    assert unread == [] and "third.sh" not in detail and "python3" not in detail and "notes.md" not in detail
+
+
+def test_a_script_a_hook_or_an_mcp_server_hands_an_interpreter_is_read_too(mac):
+    """A hook's command is shell text and an MCP server's an argv: the file each hands python3 or node is a script, read
+    one level deep with the folders the harness names for it. A binary program, or a text file nothing hands an
+    interpreter and that starts with no #!, is not read."""
+    work = mac / "workspaces" / "project"
+    hooks, local = mac / ".claude" / "hooks", mac / ".local" / "bin"
+    hooks.mkdir(parents=True)
+    local.mkdir(parents=True)
+    (hooks / "notify.py").write_text("import subprocess\nsubprocess.run(['~/workspaces/project/notify-helper.sh'])\n")
+    (local / "server.js").write_text(f'require("{work}/plugins.js")\n')
+    (local / "data.txt").write_text(f"{work}/never-read\n")  # handed to nothing, no #!: data
+    (local / "tool").write_bytes(b"\xcf\xfa\xed\xfe" + f" {work}/never-read-either\n".encode())  # a binary's bytes
+    (mac / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [
+        {"type": "command", "command": 'python3 "$HOME/.claude/hooks/notify.py"'},
+        {"type": "command", "command": f"{local}/tool --data {local}/data.txt"}]}]}}))
+    (mac / ".claude.json").write_text(json.dumps({"mcpServers": {"local": {"command": "node", "args": [str(local / "server.js")]}}}))
+    status, detail = _line()
+    assert status == "fail" and ("settings.json Stop runs ~/.claude/hooks/notify.py, which runs ~/workspaces/project/notify-helper.sh"
+                                 in detail), detail
+    assert ".claude.json mcpServers.local runs ~/.local/bin/server.js, which runs ~/workspaces/project/plugins.js" in detail
+    assert "never-read" not in detail
+
+
+def test_a_script_that_cannot_be_read_whole_is_passed_over_and_named(mac, monkeypatch):
+    """Bound: one level, files no larger than SCRIPT_LIMIT. A script over it, or one this user cannot read, is skipped
+    and named with why; with nothing else found the line cannot tell, so it is unknown, never ok."""
+    local = mac / ".local" / "bin"
+    local.mkdir(parents=True)
+    big = local / "big.sh"
+    big.write_text("#!/bin/sh\n" + "# padding\n" * 500 + f"exec {mac}/workspaces/project/hidden\n")
+    monkeypatch.setattr(sandbox, "SCRIPT_LIMIT", 4096)
+    _agent(mac, "com.example.big", [str(big)])
+    status, detail = _line()
+    assert status == "unknown" and "could not be read" in detail, (status, detail)
+    assert f"com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
+    assert sandbox.loose_commands()[1] == [("~/Library/LaunchAgents/com.example.big.plist", str(big),
+                                            "larger than 4096 bytes, the most read")]
+    _agent(mac, "com.example.agent", [str(mac / "workspaces" / "project" / "run")])
+    status, detail = _line()
+    assert status == "fail" and "com.example.agent.plist runs ~/workspaces/project/run" in detail and "big.sh (larger" in detail
+    if os.geteuid() != 0:  # root reads a file of any mode
+        locked = local / "locked.sh"
+        locked.write_text("exit 0\n")
+        locked.chmod(0)
+        _agent(mac, "com.example.locked", ["/bin/sh", str(locked)])
+        try:
+            assert "com.example.locked.plist runs ~/.local/bin/locked.sh (permission denied)" in _line()[1]
+        finally:
+            locked.chmod(0o644)
+
+
+def test_every_file_found_is_named_in_the_line(mac):
+    """`--seal` reads the configuration in full, and a script's chain adds to what it finds: the line named the first six
+    files and only counted the rest."""
+    for n in range(9):
+        _agent(mac, f"com.example.agent-{n}", [str(mac / "workspaces" / "project" / f"program-{n}")])
+    status, detail = _line()
+    assert status == "fail" and detail.startswith("9 file(s)"), detail
+    assert all(f"com.example.agent-{n}.plist runs ~/workspaces/project/program-{n}" in detail for n in range(9)), detail
+
+
+def test_a_link_in_the_write_area_is_writable_and_a_sealed_path_through_its_link_is_not(mac):
+    """A sandboxed shell may point a link in the write area anywhere, so a program named through one is writable whatever
+    it points at now. A path in the sealed set is not, through the runtime's `current` link too, and neither is a folder
+    that holds part of it: the sandbox refuses to move one, even where ~/.synthesis is an added directory, as on the
+    principal's Mac."""
+    work = mac / "workspaces" / "tools"
+    work.mkdir(parents=True)
+    (work / "run").symlink_to("/usr/bin/true")
+    v5 = mac / ".synthesis" / "v5"
+    (v5 / "releases" / "r1" / "skills" / "kit").mkdir(parents=True)
+    (v5 / "current").symlink_to(v5 / "releases" / "r1")
+    kit = v5 / "current" / "skills" / "kit" / "start.sh"
+    kit.write_text('#!/bin/sh\ncd "$HOME/.synthesis/v5" && exec "$HOME/.synthesis/v5/current/skills/kit/serve"\n')
+    (mac / ".claude").mkdir()
+    (mac / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"additionalDirectories": ["~/.synthesis"]}}))
+    _agent(mac, "com.example.linked", [str(work / "run")])
+    _agent(mac, "com.example.sealed", [str(kit)])
+    status, detail = _line()
+    assert status == "fail" and f"com.example.linked.plist runs {sandbox.tilde(work / 'run')}" in detail, detail
+    assert "com.example.sealed" not in detail
+    assert sandbox.writable(str(work / "run")) and sandbox.writable(str(v5 / "board" / "note"))
+    assert not sandbox.writable(str(kit)) and not sandbox.writable(str(v5)) and not sandbox.writable("/usr/bin/true")
+
+
+# H1 review, round 1 (2026-12-01): what the read still got wrong in its own class.
+
+def test_a_full_line_comment_in_a_script_is_passed_over(mac):
+    """F1: a comment that names a file was read as a file the script runs, so the line failed over prose, on the
+    principal's Mac after the H1 decisions too. A line whose first character past its indent is # (the #! line apart) or
+    // is passed over; a # later in a line may be no comment (a URL's fragment, a string), so the rest is still read."""
+    script = mac / ".local" / "bin" / "commented.sh"  # sealed: only what it names could be named
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/sh\n# the notes for this job are in ~/workspaces/project/job.md.\n"
+                      "    # an indented one names ~/workspaces/project/two.md\n// so does ~/workspaces/project/three.js\n"
+                      "exit 0\n")
+    _agent(mac, "com.example.commented", ["/bin/sh", str(script)])
+    assert _line()[0] == "ok"
+    script.write_text(script.read_text() + "echo done >> ~/workspaces/project/four.log  # a trailing note\n")
+    status, detail = _line()
+    assert status == "fail" and "four.log" in detail and not any(n in detail for n in ("job.md", "two.md", "three.js")), detail
+
+
+def test_a_shells_command_text_reached_through_a_wrapper_is_read_as_text(mac):
+    """F3: a -c string was read as shell text only where the shell was the program, so `env bash -c "<script> args"` and
+    `arch -arm64 /bin/zsh -c ...` named one path, its arguments and all, and read no script. It is text wherever a shell
+    or Python comes before the -c."""
+    local, work = mac / ".local" / "bin", mac / "workspaces" / "project"
+    local.mkdir(parents=True)
+    work.mkdir(parents=True)
+    (local / "sealed.sh").write_text('#!/bin/sh\nexec python3 "$HOME/workspaces/project/inner.py"\n')
+    (work / "run.sh").write_text("#!/bin/sh\nexec ~/workspaces/project/inner2.sh\n")
+    _agent(mac, "com.example.env", ["/usr/bin/env", "bash", "-c", f"{local}/sealed.sh --flag"])
+    _agent(mac, "com.example.arch", ["/usr/bin/arch", "-arm64", "/bin/zsh", "-c", f"{local}/sealed.sh arg"])
+    _agent(mac, "com.example.envw", ["/usr/bin/env", "bash", "-c", f"{work}/run.sh --flag"])
+    status, detail = _line()
+    for label in ("env", "arch"):
+        assert f"com.example.{label}.plist runs ~/.local/bin/sealed.sh, which runs ~/workspaces/project/inner.py" in detail, detail
+    envw = "~/Library/LaunchAgents/com.example.envw.plist"
+    loose = sandbox.loose_commands()[0]
+    assert (envw, (str(work / "run.sh"),), "runs") in loose and (envw, (str(work / "run.sh"), str(work / "inner2.sh")), "runs") in loose
+    assert "--flag" not in detail
+
+
+def test_a_folder_link_in_the_write_area_that_points_out_of_it_is_writable(mac):
+    """F4: only a path's last entry was judged where it lies, so a program named through a folder link in the write area
+    that points out of it went unnamed, though a sandboxed shell may put a folder of its own in the link's place. The
+    entry at each depth is judged; the connector's installer asks the same question of the copy it would name."""
+    (mac / "workspaces").mkdir()
+    (mac / "workspaces" / "tools").symlink_to("/usr")  # out of the write area: the system's own folder
+    named = mac / "workspaces" / "tools" / "bin" / "true"
+    _agent(mac, "com.example.through", [str(named)])
+    status, detail = _line()
+    assert status == "fail" and f"com.example.through.plist runs {sandbox.tilde(named)}" in detail, detail
+    assert sandbox.writable(str(named)) and sandbox.writable(str(mac / "workspaces" / "tools"))
+    assert not sandbox.writable("/usr/bin/true")
+
+
+def test_a_relative_program_path_is_read_where_its_command_starts(mac):
+    """F5: a relative program path was never read. A repository's own MCP server and hooks start in the repository, a
+    project's MCP server in ~/.claude.json in that project, and a launch agent in its WorkingDirectory, or / when it sets
+    none: a relative program (a path with a slash, or one written ./), or a relative file an interpreter is handed, is
+    read there. A relative word that is neither (a package name) is not guessed at, nor is one whose start folder cannot
+    be known (a user-level server)."""
+    repo = mac / "workspaces" / "space" / "repo"
+    (repo / ".claude").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".mcp.json").write_text(json.dumps({"mcpServers": {"rel": {"command": "node", "args": ["dist/index.js"]},
+                                                               "pkg": {"command": "npx", "args": ["-y", "@scope/server"]}}}))
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [
+        {"type": "command", "command": "node scripts/hook.js"}, {"type": "command", "command": "./bin/check --fast"}]}]}}))
+    _agent(mac, "com.example.wd", ["/usr/bin/python3", "server.py"], WorkingDirectory=str(mac / "workspaces" / "project"))
+    _agent(mac, "com.example.root", ["/usr/bin/python3", "server.py"])  # launchd starts it in /
+    (mac / ".claude.json").write_text(json.dumps({"mcpServers": {"user": {"command": "node", "args": ["user.js"]}}, "projects": {
+        str(repo): {"mcpServers": {"proj": {"command": "python3", "args": ["local.py"]}}}}}))
+    status, detail = _line()
+    rel = sandbox.tilde(repo)
+    for said in (f".mcp.json mcpServers.rel runs {rel}/dist/index.js", f"settings.json Stop runs {rel}/scripts/hook.js",
+                 f"settings.json Stop runs {rel}/bin/check", f".claude.json mcpServers.proj runs {rel}/local.py",
+                 "com.example.wd.plist runs ~/workspaces/project/server.py"):
+        assert said in detail, (said, detail)
+    assert "@scope" not in detail and "user.js" not in detail and "com.example.root" not in detail
+
+
+def test_an_interpreters_inline_code_is_code_and_not_a_script_it_is_handed(mac):
+    """Review round 2, R2-1: an interpreter's inline-code flag (osascript's, perl's and node's -e, node's -p and --eval,
+    php's -r) was read as handing it a script, so a repository's own notification hook named `<repo>/display`, a file
+    that does not exist, and failed the line. The code is text, read for the absolute paths it names; a script an
+    interpreter is handed beside it is still read, and so is a path the code itself names. A shell's -e is no code."""
+    repo = mac / "workspaces" / "space" / "repo"
+    (repo / ".claude").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"Notification": [{"hooks": [
+        {"type": "command", "command": "osascript -e 'display notification \"Claude needs your input\" with title \"Claude Code\"'"}]}]}}))
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+        {"type": "command", "command": "node -e \"const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); process.exit(0)\""},
+        {"type": "command", "command": "perl -e 'exit 0'"}, {"type": "command", "command": "php -r 'exit(0);'"}]}]}}))
+    (repo / ".mcp.json").write_text(json.dumps({"mcpServers": {"node": {"command": "node", "args": ["-e", "require('x').start()"]},
+                                                               "osa": {"command": "/usr/bin/osascript", "args": ["-e", "display notification \"x\""]}}}))
+    status, detail = _line()
+    assert status == "ok", detail
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+        {"type": "command", "command": "osascript -e 'display notification \"x\"'; python3 scripts/notify.py"},
+        {"type": "command", "command": "node -e \"require('$HOME/workspaces/project/hook.js')\""},
+        {"type": "command", "command": "bash -e scripts/check.sh"}]}]}}))
+    status, detail = _line()
+    rel = sandbox.tilde(repo)
+    for said in (f"settings.json PreToolUse runs {rel}/scripts/notify.py", "settings.json PreToolUse runs ~/workspaces/project/hook.js",
+                 f"settings.json PreToolUse runs {rel}/scripts/check.sh"):
+        assert said in detail, (said, detail)
+    assert "display" not in detail and "require" not in detail, detail
+
+
+def test_a_program_run_in_backticks_or_handed_to_another_interpreter_is_read(mac):
+    """F7, the parts that run a program: a command substitution in backticks, an interpreter after a quote in a shell's
+    text, and interpreters beyond the first list (bun here; deno, php, lua and fish besides)."""
+    local = mac / ".local" / "bin"
+    local.mkdir(parents=True)
+    (local / "b.sh").write_text("#!/bin/sh\nX=`~/workspaces/project/bt.sh`\n")
+    _agent(mac, "com.example.bt", [str(local / "b.sh")])
+    (local / "h.py").write_text("import os\nos.system('~/workspaces/project/hpy.sh')\n")  # no #! line
+    (mac / ".claude").mkdir()
+    (mac / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [
+        {"type": "command", "command": f"bash -c 'python3 {local}/h.py'"}]}]}}))
+    (local / "server.ts").write_text('import x from "~/workspaces/project/x.ts";\n')  # no #! line
+    (mac / ".claude.json").write_text(json.dumps({"mcpServers": {"bun": {"command": "/usr/bin/env", "args": ["bun", str(local / "server.ts")]}}}))
+    status, detail = _line()
+    for said in ("com.example.bt.plist runs ~/.local/bin/b.sh, which runs ~/workspaces/project/bt.sh",
+                 "settings.json Stop runs ~/.local/bin/h.py, which runs ~/workspaces/project/hpy.sh",
+                 ".claude.json mcpServers.bun runs ~/.local/bin/server.ts, which runs ~/workspaces/project/x.ts"):
+        assert said in detail, (said, detail)
+
+
+def test_a_launch_agent_file_this_user_cannot_read_leaves_the_line_unknown(mac):
+    """F9: launchd, which runs as root, loads a plist this user cannot read, and the read passed it over in silence, so
+    the line said ok. It is named with why, and the line is unknown, never ok. One that does not parse is still passed
+    over: launchd loads none."""
+    if os.geteuid() == 0:
+        pytest.skip("root reads a file of any mode")
+    _agent(mac, "com.example.locked", [str(mac / "workspaces" / "project" / "run.sh")])
+    plist = mac / "Library" / "LaunchAgents" / "com.example.locked.plist"
+    plist.chmod(0)
+    try:
+        status, detail = _line()
+    finally:
+        plist.chmod(0o644)
+    assert status == "unknown" and "~/Library/LaunchAgents/com.example.locked.plist (permission denied)" in detail, (status, detail)
+
+
+def test_a_file_a_command_only_names_is_said_to_be_read_or_written(mac):
+    """F10: every file a script names was said to run, a lock file and a folder it lists among them. A file runs where the
+    read sees it run (a command's program, a file handed to an interpreter, a #! line) or where it is a program by its
+    kind (a script's suffix, an executable file); any other is read or written. Each is still named: a file a
+    full-access process writes can be swapped for a link."""
+    local = mac / ".local" / "bin"
+    local.mkdir(parents=True)
+    (local / "job.sh").write_text("#!/bin/sh\nLOCK=/var/tmp/job.lock\nmktemp /var/tmp/job.XXXXXX\n"
+                                  "find ~/workspaces -maxdepth 1\n~/workspaces/project/step\n")
+    _agent(mac, "com.example.job", [str(local / "job.sh")])
+    status, detail = _line()
+    assert status == "fail" and "4 file(s) a hook, MCP server or launch agent runs, reads or writes" in detail, detail
+    assert {chain[-1]: verb for _, chain, verb in sandbox.loose_commands()[0]} == {
+        "/var/tmp/job.lock": "reads or writes", "/var/tmp/job.XXXXXX": "reads or writes", str(mac / "workspaces"): "reads or writes",
+        str(mac / "workspaces" / "project" / "step"): "runs"}
+
+
 def test_a_repositorys_own_claude_settings_and_mcp_servers_are_read_and_an_excluded_command_fails(mac, monkeypatch):
     """A session can no longer write a repository's Claude Code settings or .mcp.json (the managed deny rules above), and
     the read finds what one already holds: a hook or MCP server that runs a file a sandboxed shell may write, and any

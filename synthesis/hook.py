@@ -338,7 +338,8 @@ def pre_tool_use(payload, began=None):
                 paths.keep_homes(config)  # the Claude folders it names, for a call judged while it cannot be read (C2)
             except (OSError, ValueError) as exc:
                 config, unreadable = paths.homes_unread(), exc
-            if unreadable is not None and not guards.file_tool(tool):
+            if unreadable is not None and not guards.file_tool(tool):  # held: a shell, a send, a browser, and every MCP tool
+                # but one whose name says it only reads, whose server writes past every sandbox (H7); anything else passes
                 reason = (f"synthesis guard config is unreadable ({unreadable}); fix {paths.config_file()}"
                           if guards.guarded(tool, tool_input) else "")
             else:  # a file tool is judged without the config it cannot read: the folders and settings it guards need none (22.20),

@@ -4,6 +4,68 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.39.0] - 2026-12-02
+
+- **A Muse session's own calendar read counts as calendar evidence** (A45). The check that a message's stated time was
+  verified against the calendar read a Claude Code transcript and a Codex rollout, and in Muse its hold said it could
+  not see a read, so every Muse message naming a time waited for the hold's own code. Muse hands its hooks the
+  session's id and no transcript; the guard now finds the session's record by that id, the one
+  `<year>/<month>/<day>/<id>/session.jsonl` in Muse's own sessions folder (from a shell, the account's own, never one a
+  command's environment names), read only where that path is its real one. A read there is the model's call to a
+  calendar tool and the end of the tool Muse ran for it, both naming the session; it counts when the tool ended
+  completed with its task complete, by when it ended, and only for the call being judged: the payload's `tool_use_id`
+  must be a call the session committed on its own stream in that record. Muse's hook names no `agent_id`, so that is
+  how a sub-agent is told apart: its call, whose id is found only under its parent's folder or whose payload names an
+  agent type, gets the hold that says its own reads are not seen, and a check from a shell, which names no call, is
+  held too. Another session's read, a tool that failed, timed out, was cancelled, ended in an error, is still pending
+  or has not ended, a stale read, one that does not cover the stated time, a read whose call id a later call reused,
+  and a record reached through a link still hold the message; DeepSeek Harness is unchanged. The runtime integration
+  document no longer says the approval check finds a Muse session's log by its id. Message guard 2.17.0; the line
+  budget rises by the measured 96, itemized.
+
+- **An MCP tool's write is judged as a file tool's, and while the guard's config cannot be read every MCP tool that
+  may write is held** (H7). An MCP server runs outside every sandbox, so where its tools write the guard is the only
+  layer, and it judged them only against the sealed and protected folders: Serena's `replace_content` rewrote
+  `~/.synthesis/v5/config.json` with no code, as it could a harness's settings, a git hook or a shell's startup file. A
+  writer was known by a verb on a list, a path by a few key names, and while the config could not be read an MCP tool
+  that was no send, browser or account-routed call went unjudged, so one MCP write could break the config and the next
+  reach the sealed approvals and a transcript. Now an MCP tool's path arguments meet the file tools' own checks, in
+  their words: the sealed folders refused, the guard's and the harnesses' settings, a git hook and a shell's startup
+  files waiting for the principal's code, another session's claimed file refused, the memory notes beside a transcript
+  excepted. Any MCP tool but one whose name says it only reads is taken to write; its paths are read at any depth and
+  in lists, each as a server that takes a path reads it (`x://../..` and `file:../..` climb as written, and an address
+  that never climbs is judged as written where its folder is a protected one) and as a file URI's path, and a folder
+  it names is judged with each protected place inside it, through the Data volume's spelling too. A relative path is
+  read from the session's folder, from the folder Claude Code started its servers in and from each folder the same
+  call names. A call that sets the folder its server reads paths from, as Serena's `activate_project` does, is refused
+  for a folder that holds or lies in a protected place, and waits for the principal's code for any folder but the
+  session's own. The desktop app's `change_directory` and `request_directory` are refused into a protected folder,
+  saying what they would widen. While the config cannot be read, every MCP tool but one that only reads is held, as a
+  shell is. MCP reads, the desktop app's and Codex's own views, and MCP writes into a workspace pass as before. Agent
+  guardrails 2.10.0 and onboarding 3.10.0 say so; the line budget rises by the measured 144, itemized.
+
+- **The doctor's seal read names a program whose path holds a space whole, and what each script it runs names**
+  (H1-F1). Run outside a sandbox, `synthesis doctor --seal` joined launch-agent and MCP-server arguments and split
+  them at each space, so a program under Application Support was named `~/Library/Application`; it read only the
+  command line, so a write-area program run by a launch agent's script went unnamed; it ignored launchd's `Program`,
+  and one malformed plist stopped the read. Each argument is now one word, and a `-c` string after a shell or Python,
+  behind `env` or `arch` too, is read as shell text, as an interpreter's inline code (`-e`, `--eval`, php's `-r`) is
+  read as code, never as a script it is handed. launchd's `Program` and `WorkingDirectory` are honored, and a relative
+  program is read where its command starts. Each script is read one level deep, up to 1 MiB, with its full-line
+  comments passed over, and every file in it a sandboxed shell may write is named with its chain, as run or as read or
+  written. A link anywhere along a path counts as writable. An unreadable script or plist makes the line unknown,
+  never ok, and every file found is named. The guard's verdicts are unchanged. Agent conformance 2.6.0 and onboarding
+  3.10.0 describe it; the line budget rises by the measured 134.
+
+- **workspace-mcp's autostart runs the runtime's sealed copy of `start.sh`** (H1-F3). Run from a checkout under
+  `~/workspaces`, the installer had launchd run, with full access, a file every sandboxed shell may write. The unit now
+  names the runtime's copy whenever it is installed. With none, the installer refuses a copy the guard's own seal read
+  judges writable, or cannot judge, writes no compiled file while judging, and names both ways out. `doctor.sh` fails a
+  unit on another copy, including a release's own folder; with no runtime copy, it fails a unit on a writable copy, and
+  says unknown where that cannot be judged. The control-character checks, the plist parse and what the unit carries
+  are unchanged. A launch agent installed earlier keeps its copy until it is reinstalled from the runtime. Meeting
+  transcripts 1.4.0, with its release note.
+
 ## [5.38.0] - 2026-12-01
 
 - **synthesis-slack-sync 4.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule keeps its
