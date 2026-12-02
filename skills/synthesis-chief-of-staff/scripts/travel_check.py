@@ -413,17 +413,18 @@ def judge(args, config: dict, read: dict) -> dict:
                 "evidence": f'the travel block "{block["summary"]}" from {slot.hm(block["start"])} to {slot.hm(block["end"])}'
                             + ", its Arrive line" * bool(arrival and arrival != block["end"])}
 
-    def close(c, found: dict, lacks: list, unplaced, through: datetime, planned: list) -> None:
+    def close(c, found: dict, lacks: list, unplaced, through: datetime, planned: list, until=None) -> None:
         """The event as judged. One whose travel is over by now is registered as planned (A60, 2026-12-02: an elapsed day
         could be registered only by writing past events again): each fact with the entry or record it was read from, what
         the check found missing named as not established, and no actual arrival or attendance, which no calendar read
-        holds. Nothing in it is left to act on. Any other keeps what it lacks."""
+        holds. Nothing in it is left to act on. Any other keeps what it lacks, and so does one whose finding about the next
+        morning still has that morning ahead (`until`): a short night can still be settled before its commitment begins."""
         lacks[:0] = [unplaced] if unplaced else []  # the address first, where it has always been said
         address = found.get("address")
         planned += ([{"fact": f"the address: {address['reads']}", "evidence": f'the travel block "{address["block"]}" at '
                       f'{address["at"][11:16]}, its {address["line"]} line'}] if address else
                     [] if unplaced else [{"fact": f"the address: {c['location']}", "evidence": "the event's location"}])
-        if through <= now:
+        if through <= now and not (until and until > now):
             found["elapsed"], lacks = {"through": through.isoformat(), "planned": planned, "not_established": lacks, "actual": None}, []
         events.append({**found, "lacks": lacks})
     for c in sorted(commitments, key=lambda c: (c["days"][0], c["start"] or datetime.min.replace(tzinfo=zone))):
@@ -514,7 +515,7 @@ def judge(args, config: dict, read: dict) -> dict:
             if (CAR.search(block["said"].get("route", "")) and "personal" in block["said"].get("paid by", "").lower()
                     and not block["said"].get("decision")):
                 lacks.append(f"a car on a personal trip (the block {side}): {ASK}")
-        arrival = None
+        arrival = pending = None  # pending: the next morning a finding of this event is about, while it can still be settled
         if before:
             host = before.get("host") or {}
             arrival, unread = (before["end"], "") if host else arrives(before, c["start"])  # a line that cannot be held gives none
@@ -550,9 +551,11 @@ def judge(args, config: dict, read: dict) -> dict:
             blank = next((u["summary"] for u in untimed if u is not c and u["days"][0] <= morning <= u["days"][1]), None)
             if short and not decided:
                 lacks.append(f"home at {slot.hm(after['end'])} and {slot.first_thing(short, policy['sleep_hours'])}: {ask}")
+                pending = short[0]
             elif blank and policy.get("sleep_hours") and not decided:  # a commitment that holds that day and gives no hour
                 lacks.append(f'home at {slot.hm(after["end"])} and "{blank}" the next morning is all day, with no hour this can read, '
                              f"so the night cannot be judged: give it its times, or {ask}")
+                pending = datetime.combine(morning + timedelta(days=1), time.min, zone)  # an all-day commitment: until that day ends
             found.update(home=slot.hm(after["end"]))
         if hosted:  # each way the host arranges, with its real times and the principal's confirmation, for the record
             found["arranged"] = [{"way": way, "host": x["host"], "ride": x["ride"], "leave": f"{x['used']['start']:%Y-%m-%dT%H:%M}",
@@ -561,7 +564,7 @@ def judge(args, config: dict, read: dict) -> dict:
                                   if x.get("arrive_buffer_minutes") is not None else None, "overnight": x.get("overnight"),
                                   "cross_reference": str(args.arranged)} for way, x in hosted.items() if x.get("used")]
         close(c, found, lacks, unplaced, after["end"] if after else dusk,
-              ([leg("there", before, arrival)] if before else []) + ([leg("back", after, after["end"])] if after else []))
+              ([leg("there", before, arrival)] if before else []) + ([leg("back", after, after["end"])] if after else []), pending)
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,
             "verdict": "REFUSE" if flagged else "OK", "events": events, **({"not_in_person": remote} if args.inventory else {}),
