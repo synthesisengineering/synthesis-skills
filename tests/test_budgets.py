@@ -3832,8 +3832,21 @@ ROOT = Path(__file__).resolve().parents[1]
 # ahead of the registrar's clock each refused, by name, 9; a clean outcome over facts not established refused 6; `ahead`
 # and the elapsed count said 2; the counts kept, and the outcome handed in, in their lines). Measured: core 29,775, plugin
 # 62,553 + 217 = 62,770.
+# Then the plugin 42 more, all in travel_check.py, for A60's review round 1 (2026-12-02), item by item; the core is as it
+# was. Item 1, 5: SPAN 2 (a cushion, a duration or a distance, never part of a street); addressed 3 (its docstring 1; the
+# venue's name read as words 1; the street read only after that name and its comma, in place of any number after it, 1).
+# Item 2, 2: TIMED 1 (a clock time with a word after it, which CLOCK, the guard's, does not read); arrives 1 (its
+# docstring 1; the end kept where no cushion is stated, no time is given or the time is the end, a line fewer; the rule
+# said in its refusal 1). Item 3, 1: RANGE (a span of times); ROUGHLY's new words and the whole line searched in their
+# lines. Item 4, 5: a walk measured to a place the event has left, covering nothing and said, 4; its place in `local` 1.
+# Item 5, 3: close's docstring 1 (the morning a finding is about) and the two mornings kept as `pending` 2; close's
+# `until` in its lines. Item 6, 6: two walks for one event and start, and two rides for one way, each refused 3.
+# Item 7, 19: confirmation 9 with its 2 blank lines (a real day written YYYY-MM-DD, no later than the day the check
+# runs, and words of where); the day the check runs 1; a ride's confirmed line held to it 1; a walk's `confirmed` and
+# `measured` held 1, and its refusal's words 1; the walk's evidence naming them 2; the docstring's two record forms 2.
+# Item 8, 1: the docstring's exit codes. Measured: core 29,775, plugin 62,770 + 42 = 62,812.
 CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62770
+PLUGIN_BUDGET = 62812
 
 
 def _lines(files):
