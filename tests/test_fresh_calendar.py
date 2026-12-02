@@ -549,6 +549,243 @@ def test_a_new_message_that_proposes_a_time_is_still_held(name):
     assert stale(held) and "2:30" in held, (name, held)
 
 
+# --- H3 and H4: a header dated ahead of now, and Outlook's top border (guard hardening, from 5.25.1's review) ----------
+# Review round 1 of 5.25.1 (2026-11-18) found the A10 rule misreading two headers. A message's own invite block under a
+# rule, From then a Date naming a day ahead, lost its proposed time, so the message went with no calendar read (H3).
+# Outlook writes a reply's header under a block whose top border it draws, with no <hr> and no marker, so the header kept
+# its Sent time and the reply waited for a read (H4). When an earlier message was sent is never ahead of now: a header
+# whose Date or Sent names a later moment is the message's own. A top border drawn over a dated header is its rule.
+
+REVIEWED = datetime(2026, 11, 18, 17, 1)  # when the review ran, in this machine's zone: the guard's clock for the cases below
+INVITE = ("From: A Sender", "Date: Thursday, November 20, 2026 3:00 PM", "Subject: Quarterly review")
+BORDER = '<div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in">'  # Outlook's, as it writes it
+
+
+@pytest.fixture
+def at_review(monkeypatch):
+    monkeypatch.setattr(guards, "_today", lambda: REVIEWED.date())
+    monkeypatch.setattr(guards.time, "time", lambda: REVIEWED.timestamp())
+
+
+REVIEW_CASES = {  # the review's probe, its names and addresses replaced, and the times each keeps for the calendar rule
+    "an invite block of the message's own under a rule": (
+        "Here is the slot I propose:\n________________________________\nFrom: A Sender\n"
+        "Date: Thursday, November 20, 2026 3:00 PM\nSubject: Quarterly review\n", ["3:00 PM"]),
+    "Outlook's HTML reply header": (
+        '<div>Sounds good.</div><div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in">'
+        '<p><b>From:</b> A Sender &lt;a@example.com&gt;<br><b>Sent:</b> Tuesday, November 18, 2026 9:05 AM<br>'
+        '<b>To:</b> B Reader<br><b>Subject:</b> Plan</p></div><p>See you.</p>', []),
+}
+
+
+@pytest.mark.parametrize("name", list(REVIEW_CASES))
+def test_the_reviews_two_cases_keep_the_invites_time_and_cut_outlooks_header(name, at_review):
+    text, kept = REVIEW_CASES[name]
+    assert [found.group(0) for found in guards.CLOCK.finditer(guards._quoted_headers_out(text))] == kept, name
+
+
+MARKS = {  # each mark the A10 rule reads a quoted header under, over a block dated ahead of the review: the message's own
+    "a line of underscores": "Here is the slot I propose:\n________________________________\n" + "\n".join(INVITE),
+    "a rule in HTML": "<p>Here is the slot I propose:</p><hr>" + "".join(f"<p>{line}</p>" for line in INVITE),
+    "a forward's marker": "Here is the slot.\n\n---------- Forwarded message ---------\n" + "\n".join(INVITE),
+    "an original message's marker": "Here is the slot.\n\n-----Original Message-----\n" + "\n".join(INVITE).replace("Date:", "Sent:"),
+    "Apple Mail's marker": "Here is the slot.\n\nBegin forwarded message:\n\n" + "\n".join(INVITE),
+    "Outlook's top border": f"<div>Here is the slot I propose:</div>{BORDER}<p>{'<br>'.join(INVITE)}</p></div>",
+    "quote marks": "Here is the slot.\n\n" + "\n".join(f"> {line}" for line in INVITE),
+    "a reply's attribution": "Here is the slot.\n\nOn Thursday, November 20, 2026 at 3:00 PM, A Sender wrote:\n> the agenda",
+}
+
+
+@pytest.mark.parametrize("name", list(MARKS))
+def test_a_block_dated_ahead_of_now_under_any_mark_is_the_messages_own_and_its_time_is_held(name, at_review):
+    held = guards._time_without_calendar([MARKS[name]], CONFIG, SESSION)
+    assert stale(held) and "`3:00 PM`" in held, (name, held)
+
+
+def test_a_mail_whose_own_invite_block_names_a_day_ahead_waits_for_a_calendar_read():
+    """End to end, on this machine's own clock: the day after tomorrow, under a line of underscores."""
+    from datetime import date
+    day = date.today() + timedelta(days=2)
+    held = ask(given=mail(f"Here is the slot I propose:</p><p>{'_' * 32}</p><p>From: A Sender</p><p>Date: {day:%A, %B} {day.day}, "
+                          f"{day.year} 3:00 PM"))
+    assert stale(held) and "`3:00 PM`" in held, held
+
+
+WHEN = {  # at the review's moment, whether a dated header under a marker is the message's own (held) or an earlier one's
+    "later today": ("Date: Wednesday, November 18, 2026 6:30 PM", True),
+    "earlier today": ("Date: Wednesday, November 18, 2026 9:05 AM", False),
+    "earlier today, in 24 hours with no am or pm (its earliest reading)": ("Sent: 18 November 2026 09:05", False),
+    "earlier today, with the seconds Apple Mail writes (the day's start)": ("Date: November 18, 2026 at 9:05:12 AM EST", False),
+    "tomorrow, with no time": ("Date: Thursday, November 19, 2026", True),
+    "tomorrow by this machine's clock, as a header written in a zone ahead is": ("Date: Thu, Nov 19, 2026 at 7:01 AM", True),
+    "a numeric date, month first": ("Sent: 11/18/2026 9:05 AM", False),
+    "a numeric date, day first": ("Sent: 18/11/2026 09:05", False),
+    "a numeric date whose other reading is ahead (the later counts)": ("Sent: 12/11/2026 9:05 AM", True),
+    "a date the guard cannot read, of this year": ("Sent: 18-Nov-2026 09:05", True),
+    "a date the guard cannot read, of a year before": ("Sent: 18-Nov-2025 09:05", False),
+    "a day of a year before": ("Date: Tue, Nov 18, 2025 at 9:05 AM", False),
+}
+
+
+@pytest.mark.parametrize("name", list(WHEN))
+def test_a_header_is_an_earlier_messages_only_where_the_moment_it_names_can_be_past(name, at_review):
+    line, held = WHEN[name]
+    text = f"See below.\n\n-----Original Message-----\nFrom: A Sender\n{line}\nTo: B Reader\nSubject: Moved to 4 pm\n\nThe notes."
+    reason = guards._time_without_calendar([text], CONFIG, SESSION)
+    assert stale(reason) is held, (name, reason)
+
+
+def outlook_reply(new="Thanks, Pat. Tuesday works for me.", quoted="Here are the notes. Could you share a few days that suit you?"):
+    """A reply as Outlook for Windows writes it in HTML (a fixture, with no real name or address): the new words, then
+    the earlier message's header in a block whose top border draws the rule, then that message's words."""
+    return ('<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><style><!--\n'
+            'p.MsoNormal, li.MsoNormal, div.MsoNormal {margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif;}\n'
+            '--></style></head>\n<body lang="EN-US" link="#0563C1" vlink="#954F72" style="word-wrap:break-word">\n'
+            f'<div class="WordSection1">\n<p class="MsoNormal">{new}<o:p></o:p></p>\n<p class="MsoNormal"><o:p>&nbsp;</o:p></p>\n'
+            f'<div>\n{BORDER}\n<p class="MsoNormal"><b>From:</b> A Sender &lt;a@example.com&gt; <br>\n'
+            '<b>Sent:</b> Tuesday, November 17, 2026 2:33 PM<br>\n<b>To:</b> B Reader &lt;b@example.com&gt;<br>\n'
+            '<b>Subject:</b> Notes from the review<o:p></o:p></p>\n</div>\n</div>\n<p class="MsoNormal"><o:p>&nbsp;</o:p></p>\n'
+            f'<p class="MsoNormal">{quoted}<o:p></o:p></p>\n</div>\n</body>\n</html>\n')
+
+
+OUTLOOK_REPLY = "mcp__outlook__reply_to_message"  # a mail connector the HTML rules for Gmail's tools do not read
+
+
+def test_an_outlook_reply_whose_only_time_is_in_its_quoted_header_waits_only_for_the_ordinary_approval():
+    reason = ask(OUTLOOK_REPLY, {"message_id": "m1", "body": outlook_reply()})
+    assert ordinary(reason), reason
+    _approve(reason)
+    assert ask(OUTLOOK_REPLY, {"message_id": "m1", "body": outlook_reply()}) is None
+
+
+def test_an_outlook_replys_new_words_and_its_quoted_words_still_name_their_times():
+    held = ask(OUTLOOK_REPLY, {"message_id": "m1", "body": outlook_reply(new="Thanks, Pat. Could we talk it over on Thursday at 4 pm?")})
+    assert stale(held) and "`4 pm`" in held and "2:33" not in held, held
+    held = ask(OUTLOOK_REPLY, {"message_id": "m1", "body": outlook_reply(quoted="Would Friday at 3 pm suit you?")})
+    assert stale(held) and "`3 pm`" in held and "2:33" not in held, held
+
+
+HEADER = ("<b>From:</b> A Sender &lt;a@example.com&gt;<br><b>Sent:</b> Tuesday, November 17, 2026 2:33 PM<br>"
+          "<b>To:</b> B Reader<br><b>Subject:</b> Notes")
+TOP_BORDERS = {  # the top border Outlook draws over a reply's header, in its common forms
+    "Outlook's own, in a div": BORDER,
+    "an older Outlook's, its style in single quotes": "<div style='border:none;border-top:solid #B5C4DF 1.0pt;padding:3.0pt 0in 0in 0in'>",
+    "as a browser writes it back": ('<div style="border-right: none; border-bottom: none; border-left: none; '
+                                    'border-top: 1pt solid rgb(225, 225, 225); padding: 3pt 0in 0in;">'),
+    "in capitals, as Outlook 2003 wrote it": '<DIV style="BORDER-RIGHT: medium none; BORDER-TOP: #b5c4df 1pt solid; PADDING-TOP: 3pt">',
+    "on the header's own paragraph": '<p class="MsoNormal" style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in">',
+}
+
+
+@pytest.mark.parametrize("name", list(TOP_BORDERS))
+def test_a_dated_header_under_a_top_border_outlook_draws_is_the_earlier_messages(name):
+    opened = TOP_BORDERS[name]
+    text = f"<p>Thanks, that works.</p>{opened}{HEADER}{'</p>' if opened.startswith('<p') else '</div>'}<p>The notes.</p>"
+    assert guards._time_without_calendar([text], CONFIG, SESSION) is None, name
+    assert stale(guards._time_without_calendar([text + "<p>Could we talk at 4 pm?</p>"], CONFIG, SESSION)), name
+
+
+NO_RULE = {  # a border that draws no rule over the header, or a header that a rule alone does not make an earlier message's
+    "a left border, Outlook's quoting": ('<div style="border:none;border-left:solid #1F497D 1.5pt;padding:0in 0in 0in 4.0pt">', HEADER),
+    "a top border set to none": ('<div style="border-top:none;padding:3.0pt 0in 0in 0in">', HEADER),
+    "words between the border and the header": (BORDER + "<p>Agenda for Tuesday</p>", HEADER),
+    "a header with no year": (BORDER, HEADER.replace("Tuesday, November 17, 2026 2:33 PM", "Tuesday at 2:33 PM")),
+    "a header with no sender": (BORDER, HEADER.replace("<b>From:</b> A Sender &lt;a@example.com&gt;<br>", "")),
+}
+
+
+@pytest.mark.parametrize("name", list(NO_RULE))
+def test_a_border_alone_cuts_no_header_it_draws_no_rule_over_and_no_header_that_is_not_dated(name):
+    opened, header = NO_RULE[name]
+    held = guards._time_without_calendar([f"<p>Thanks.</p>{opened}{header}</div><p>The notes.</p>"], CONFIG, SESSION)
+    assert stale(held) and "2:33" in held, (name, held)
+
+
+def test_a_style_as_long_as_the_message_is_read_for_a_bounded_stretch(pace):
+    """A block's opening tag can be as long as the message: about a megabyte of declarations over a dated header."""
+    text = f"<p>See below.</p><div style=\"{'border-top: ' * 90000}\"><p>From: A Sender</p><p>Sent: Tuesday, November 17, 2026 2:33 PM</p></div>"
+    began = time.perf_counter()
+    assert "2:33" in guards._quoted_headers_out(text)
+    assert time.perf_counter() - began < 0.5 * pace
+
+
+# --- H3 and H4, review round 1 (2026-12-02) ---------------------------------------------------------------------------
+# A numeric date (02/12/2026) was a date the guard could not read, so a real reply's attribution or header written so
+# waited for a calendar read all year (F1): it is read both ways, day or month first, and the later reading counts,
+# which is never earlier than the date meant. A whole attribution dated ahead, or with no day read, was joined to the
+# next line, read three times a line and cut where the joined pair named a past day (F2): the first whole one decides.
+# An invite block and a real quoted header after it, with only space between, are one run, which was judged by its last
+# Date line alone (F3): each Date and Sent line now is judged by its own moment.
+
+NUMERIC = {  # a real reply's or forward's header with its date in numbers, at the review's moment: the only time in each
+    "Thunderbird's British attribution": "Thanks, that works.\n\nOn 18/11/2026 08:05, A Sender wrote:\n> The notes.",
+    "the same, from last week": "Thanks, that works.\n\nOn 11/11/2026 14:05, A Sender wrote:\n> The notes.",
+    "month first, with a four-digit year": "Thanks, that works.\n\nOn 11/17/2026 2:05 PM, A Sender wrote:\n> The notes.",
+    "an Android forward in British English": ("FYI.\n\n-------- Original message --------\nFrom: A Sender <a@example.com>\n"
+                                              "Date: 18/11/2026 08:05 (GMT-05:00)\nTo: B Reader\n\nThe notes."),
+    "Outlook's short date": "See below.\n\n-----Original Message-----\nFrom: A Sender\nSent: 11/17/2026 4:45 PM\nTo: B Reader\n\nThe notes.",
+}
+
+
+@pytest.mark.parametrize("name", list(NUMERIC))
+def test_a_numeric_date_is_read_both_ways_so_a_real_header_written_so_is_cut(name, at_review):
+    assert guards._time_without_calendar([NUMERIC[name]], CONFIG, SESSION) is None, name
+    assert stale(guards._time_without_calendar([NUMERIC[name] + "\n\nCould we talk at 4 pm?"], CONFIG, SESSION)), name
+
+
+@pytest.mark.parametrize("name", list(MARKS))
+def test_an_invite_whose_numeric_date_is_ahead_keeps_its_time_whatever_past_day_its_line_also_names(name, at_review):
+    held = guards._time_without_calendar([MARKS[name].replace("Thursday, November 20, 2026", "Thursday 11/19/2026 (moved from Nov 17)")],
+                                         CONFIG, SESSION)
+    assert stale(held) and "`3:00 PM`" in held, (name, held)
+
+
+JOINED = {  # a whole attribution the rule keeps, over a real one: it decides alone, never joined to the line after it
+    "dated ahead in numbers": ("On 11/19/2026 at 3:00 PM, A Sender wrote:\n"
+                               "On Tue, Nov 17, 2026 at 9:05 AM B Reader <b@example.com> wrote:\n> the agenda"),
+    "with a year and no day": ("On Thursday at 3:00 PM for the 2026 plan, A Sender wrote:\n"
+                               "On Tue, Nov 17, 2026 at 9:05 AM B Reader <b@example.com> wrote:\n> the agenda"),
+}
+
+
+@pytest.mark.parametrize("name", list(JOINED))
+def test_the_first_whole_attribution_decides_and_is_never_joined_to_the_next(name, at_review):
+    held = guards._time_without_calendar([JOINED[name]], CONFIG, SESSION)
+    assert stale(held) and "`3:00 PM`" in held and "9:05" not in held, (name, held)
+
+
+def test_each_whole_attribution_is_read_once(at_review, monkeypatch):
+    """Two megabytes of attributions dated ahead took 2.35 s, each read three times with the lines after it."""
+    reads, real = [], guards._sent_by_now
+    monkeypatch.setattr(guards, "_sent_by_now", lambda said: reads.append(said) or real(said))
+    guards._quoted_headers_out("\n".join(["On Thu, Nov 19, 2026 at 3:00 PM A Sender wrote:"] * 100))
+    assert len(reads) == 100
+
+
+SHARED = {  # an invite block of the message's own and a real quoted header after it, only space between: one run
+    "in plain text": ("Here is the slot I propose:\n________________________________\nFrom: A Sender\n"
+                      "Date: Thursday, November 19, 2026 3:00 PM\nSubject: Review\n\nFrom: B Reader\n"
+                      "Date: Tue, Nov 17, 2026 at 9:05 AM\nSubject: Notes"),
+    "in HTML, over Outlook for Mac's header": ("<p>Here is the slot I propose:</p><hr><p>From: A Sender</p><p>Date: Thursday, "
+                                               f"November 19, 2026 3:00 PM</p><p>Subject: Review</p>{BORDER}<p><b>From:</b> B Reader"
+                                               "<br><b>Date:</b> Tuesday, November 17, 2026 at 9:05 AM<br><b>Subject:</b> Notes</p></div>"),
+}
+
+
+@pytest.mark.parametrize("name", list(SHARED))
+def test_an_invite_block_keeps_its_time_when_a_real_header_follows_it_in_one_run(name, at_review):
+    """The run is kept where any Date or Sent line in it names a moment ahead, the quoted header's time with it: the
+    error holds rather than passes."""
+    held = guards._time_without_calendar([SHARED[name]], CONFIG, SESSION)
+    assert stale(held) and "`3:00 PM`" in held, (name, held)
+
+
+def test_a_forward_of_a_forward_is_still_cut_whole():
+    text = ("FYI.\n\n---------- Forwarded message ---------\nFrom: A Sender <a@example.com>\nDate: Tue, Nov 17, 2026 at 2:33 PM\n"
+            "Subject: Fwd: Notes\n\nFrom: B Reader <b@example.com>\nDate: Mon, Nov 16, 2026 at 4:00 PM\nSubject: Notes\n\nThe notes.")
+    assert guards._time_without_calendar([text], CONFIG, SESSION) is None
+
+
 # --- R14's follow-up (2026-12-01): a Codex session's own calendar read counts ----------------------------------------
 # In a Codex session a detailed calendar read through the workspace server did not count, so an email stating a time
 # already checked against it drew the code of its own. The rule read only a Claude Code transcript, and in Codex and Muse

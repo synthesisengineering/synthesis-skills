@@ -3621,8 +3621,21 @@ ROOT = Path(__file__).resolve().parents[1]
 # Its review round 2 (R2-1, a recorded read-only line: awk's -v r="$r $ref" read as a shell assignment left `$ref` where
 # git reads its subcommand), each 1 more: _hook_skips keeps a reading's unreadable subcommand only where the line as
 # written has one too.
-CORE_BUDGET = 28988
-PLUGIN_BUDGET = 61495
+# Guard hardening H3 and H4 (review round 1 of 5.25.1, 2026-11-18: a message's own invite block under a rule, dated
+# ahead, lost its proposed time to the quoted-header rule, so it went with no calendar read; and Outlook's reply header,
+# under a top border with no <hr> and no marker, kept its Sent time, so the reply waited for one), each 14 more, all in
+# guards.py. _sent_by_now 10, new, with its 2 blank lines (its line and docstring 5; the years, the day, the first clock
+# time and now 1; the first moment the line can name 1; the answer, a date it cannot read judged by its year, 1).
+# DRAWN_RULE 1 (<hr>, or a div or p whose style draws a solid top border, its value read for 40 characters at most). The
+# quoted-header section's comment 3 (H3 and H4). _quoted_headers_out asks DRAWN_RULE for a rule, and _sent_by_now for a
+# dated header and for a reply's attribution, in its lines.
+# H3 and H4's review round 1 (2026-12-02: a real header whose date is in numbers waited for a calendar read all year, an
+# attribution dated ahead was joined to the next line, and an invite block shared a run with a real header after it),
+# each 2 more, all in guards.py. _sent_by_now 2: its docstring 1 (the latest day, a numeric date read both ways), and a
+# numeric date's two readings, written as dates _days reads, 1. _quoted_headers_out judges each Date and Sent line of a
+# run, and lets the first whole attribution decide, in its lines.
+CORE_BUDGET = 29004
+PLUGIN_BUDGET = 61511
 
 
 def _lines(files):
