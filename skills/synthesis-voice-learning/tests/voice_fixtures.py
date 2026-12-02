@@ -263,6 +263,14 @@ Sam, are we still on for dinner Friday? I can book the place on the corner.
 """)
 
 
+def synced_channels(world: World, root: Path, *channels: str) -> Path:
+    """A synced Slack transcript in `root` that holds each channel: the sync's link to a message in it, and no message
+    of anyone's."""
+    lines = ["# Slack channels \u2014 Monday, November 16, 2026", ""]
+    lines += [f"- #{c.lower()}: https://{SLACK_DOMAIN}/archives/{c}/p1763300000000100" for c in channels]
+    return world.file(root, f"transcripts/slack/2026-11-16/{'-'.join(channels).lower()}.md", "\n".join(lines) + "\n")
+
+
 def launch_transcript(world: World) -> Path:
     """The client's synced Slack transcript of that thread: Dana's question and the principal's reply as he sent it."""
     return world.file(world.client, "transcripts/slack/2026-11-16/launch.md", f"""# Slack #launch — Monday, November 16, 2026

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from voice_fixtures import (CLIENT_ACCOUNT, CODEX_GMAIL, GMAIL_DRAFT, GMAIL_SEND, PERSONAL_ACCOUNT, SLACK_SEND, Claude, Codex, World,
-                            batch, email, git, granted, hold, launch_transcript, ledger, load, slack)
+                            batch, email, git, granted, hold, launch_transcript, ledger, load, slack, synced_channels)
 from test_voice_gmail import DRAFT, HIS, IN_SENT, THREAD, Connector
 
 from synthesis import approvals, guards
@@ -46,10 +46,10 @@ def by_code(points: list) -> dict:
     return {p["shown"]["code"]: p for p in points}
 
 
-def sent_slack(world: World, space: str, text: str, code: str, at: str = "2026-11-16T16:00") -> Claude:
+def sent_slack(world: World, space: str, text: str, code: str, at: str = "2026-11-16T16:00", channel: str = "C0LAUNCH01") -> Claude:
     """A session that showed one Slack message, which he approved and which went."""
     s = Claude(world, space)
-    given = slack(text)
+    given = slack(text, channel=channel)
     s.held("t1", SLACK_SEND, given, f"{at}:00.000Z", code)
     s.prompt(f"approve {code}", f"{at}:30.000Z")
     s.went("t2", SLACK_SEND, given, f"{at}:40.000Z")
@@ -61,16 +61,16 @@ def sent_slack(world: World, space: str, text: str, code: str, at: str = "2026-1
 # --- probe 1, blocker 3: a point routed elsewhere leaves the unit it was written to ---------------------------------
 
 
-def test_a_point_routed_elsewhere_leaves_the_unit_it_was_written_to_and_the_write_says_so(world, capsys):
+def test_a_slack_channel_no_root_holds_is_written_nowhere_until_a_units_transcripts_hold_it(world, capsys):
+    """Reshaped in review round 2: the session's unit is never the fallback, so nothing is written on the first run
+    and the point goes to the client on the second. A move between units has its test in round 2's file."""
     sent_slack(world, "personal", "Personal session, a client channel, sent before the sync wrote its transcript.", "6a7b8c")
     world.export()
     assert harvest.main(["--write"]) == 0
-    assert len(ids(world.personal)) == 1 and not ids(world.client)
-    capsys.readouterr()
+    assert not ids(world.personal) and not ids(world.client)
     launch_transcript(world)  # the day-end Slack sync: the client's transcripts now hold the channel
     assert harvest.main(["--write"]) == 0
     assert not ids(world.personal) and len(ids(world.client)) == 1
-    assert "moved between units: 1" in capsys.readouterr().out
 
 
 # --- probe 2, blocker 2: a version with no text of its own takes only the send its grant names ----------------------
@@ -290,8 +290,10 @@ def test_the_write_refuses_unless_the_config_names_the_units(world, monkeypatch,
 
 
 def test_a_unit_whose_files_cannot_be_read_stops_the_write_before_any_unit_is_written(world, capsys):
+    launch_transcript(world)
+    synced_channels(world, world.personal, "C0HOME0001")
     sent_slack(world, "client", "A client note.", "3a3a3a")
-    sent_slack(world, "personal", "A personal note.", "4b4b4b", at="2026-11-16T17:00")
+    sent_slack(world, "personal", "A personal note.", "4b4b4b", at="2026-11-16T17:00", channel="C0HOME0001")
     world.export()
     assert harvest.main(["--write"]) == 0
     month = world.personal / "voice-learning" / "decision-points" / "2026-11.jsonl"
@@ -397,8 +399,10 @@ def test_a_rule_origins_file_that_is_no_json_is_named_with_its_line(world, capsy
 
 
 def test_a_write_that_stops_partway_says_how_far_it_got_and_the_same_command_finishes_it(world, monkeypatch, capsys):
+    launch_transcript(world)
+    synced_channels(world, world.personal, "C0HOME0001")
     sent_slack(world, "client", "A client note.", "3a3a3a")
-    sent_slack(world, "personal", "A personal note.", "4b4b4b", at="2026-11-16T17:00")
+    sent_slack(world, "personal", "A personal note.", "4b4b4b", at="2026-11-16T17:00", channel="C0HOME0001")
     world.export()
     real, done = harvest.os.replace, []
 

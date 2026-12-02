@@ -54,6 +54,7 @@ def edit_request_chain(world: World) -> Claude:
     s.went("t3", SLACK_SEND, slack(V2, thread="1763301720.000100"), "2026-11-16T10:05:10.000Z")
     s.write()
     ledger("2026-11-16T10:05:10Z", SLACK_SEND, slack(V2, thread="1763301720.000100"), "approval", s.sid)
+    launch_transcript(world)  # the thread is in the client's synced transcripts
     return s
 
 
@@ -140,8 +141,9 @@ def test_a_drop_is_a_version_nothing_followed(world):
     world.export()
     dropped = one(harvest.harvest()["points"], "Running ten minutes late")
     assert (dropped["response"], dropped["sent"], dropped["next"]) == ("dropped", None, None)
-    assert [w["text"] for w in dropped["his_words"]] == ["Leave that one; I'll call instead."]
-    assert dropped["unit"] == world.personal.name
+    # nothing followed the prompt, so nothing shows it answers this message: a pointer, as for one about another matter
+    assert [(w["text"], w["reason"]) for w in dropped["his_words"]] == [(None, "nothing followed it")]
+    assert (dropped["unit"], dropped["routed_by"]) == (None, "unrouted")  # a Slack channel no root's transcripts hold
 
 
 def test_a_send_he_edited_himself_pairs_the_plans_draft_with_his_message_in_the_conversations_unit(world):
@@ -178,7 +180,9 @@ def routed_sessions(world: World) -> dict:
     """One send of each routing case, each approved and sent."""
     made = {}
     for name, space, tool, given in (
-            ("client", "client", SLACK_SEND, slack("Client session, client channel.", channel="C0OTHER001")),
+            ("client", "client", GMAIL_SEND, {"to": "jordan@client.example", "subject": "Status",
+                                              "body": "<p>Client session, a mail that names no account.</p>"}),
+            ("unheld", "client", SLACK_SEND, slack("Client session, a channel no root's transcripts hold.", channel="C0OTHER001")),
             ("account", "personal", GMAIL_SEND, email("<p>Personal session, sent as the client account.</p>", account=CLIENT_ACCOUNT)),
             ("channel", "personal", SLACK_SEND, slack("Personal session, a channel the client's transcripts hold.")),
             ("personal", "personal", GMAIL_SEND, email("<p>Personal session, personal account.</p>", to="sam@friends.example",
@@ -203,8 +207,9 @@ def test_each_point_goes_to_the_deletion_unit_of_its_conversation(world, tmp_pat
     keep.write_text(json.dumps(["thread-kept-1"]), encoding="utf-8")
     points = harvest.harvest(preserve=str(keep), personal="personal")["points"]
     table = {p["shown"]["input"].get("body") or p["shown"]["input"]["message"]: (p["unit"], p["routed_by"]) for p in points}
-    assert len(table) == len(points) == 6
-    assert table["Client session, client channel."] == (world.client.name, "session")
+    assert len(table) == len(points) == 7
+    assert table["<p>Client session, a mail that names no account.</p>"] == (world.client.name, "session")
+    assert table["Client session, a channel no root's transcripts hold."] == (None, "unrouted")  # never the session's unit
     assert table["<p>Personal session, sent as the client account.</p>"] == (world.client.name, "account")
     assert table["Personal session, a channel the client's transcripts hold."] == (world.client.name, "slack-channel")
     assert table["<p>Personal session, personal account.</p>"] == (world.personal.name, "session")
