@@ -3497,6 +3497,73 @@ ROOT = Path(__file__).resolve().parents[1]
 # take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
 # target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
 # and identity take paths.real, in their lines.
+# Guard-hardening H1-F1 with its review's round 1 (2026-12-01: `synthesis doctor --seal`, read outside a sandbox on the
+# principal's Mac, named a launch agent's program under Application Support as `~/Library/Application`, having joined
+# its argv with spaces and split it again, and never named the Python program the catch-all purge's agent script ran
+# from the write area; round 1 found a comment read as a file run, and the read's misses in its own class), each 134
+# more, all in synthesis/sandbox.py. _commands 13 more (its docstring 4: the argv kept a list, each command's start
+# folder, an unreadable plist; the MCP tables 3, each project's own start folder and the argv a list; the plist 6, one
+# this user cannot read unread, one that does not parse passed over, ProgramArguments as text, launchd's Program and
+# WorkingDirectory); _expand 6, new, its name and base lines moved word for word from _paths_in; _paths_in 22 more (its
+# docstring 4; the argv's flag 1; read 11 with its blank line, each path with how it is used, run, handed or named, and
+# a relative one read where its command starts; the loop 6, an element whole, a -c string after a shell or Python as
+# text wherever that stands, a relative program or handed file, a flag's value); _script 20, new (a script's text, a #!
+# file or one handed to an interpreter, read whole up to SCRIPT_LIMIT with its full-line comments left blank; a folder,
+# a device or a pipe never opened, nor a pipe swapped in since left to hold the read; one that cannot be read named with
+# why); _forms 5 and writable 12, new (the file, and the entry at each depth of the path, so a link anywhere along it in
+# the write area is writable, a folder link among them; nothing in the sealed set, nor a folder that holds part of it;
+# the connector's installer and doctor ask it of a copy); loose_commands 33 more (its docstring 6; each path judged
+# once a read, the verb runs or reads or writes, each script read one level deep for the distinct paths it names, each
+# in the write area named with its chain, each unread file named with why; 2 blank lines); config_read 6 more (every
+# file named, no longer the first six; the chain and its verb; the unread, a plist among them; unknown, never ok, when
+# nothing else is found). The constants WHOLE, HANDED over 2 lines, COMMANDED, RELATIVE, SHELLS, RUNS and SCRIPT_LIMIT
+# 8, and PATHLIKE in its line (a path after #! or a backtick, and a colon ends one, so PATH's entries come apart); the
+# import of expat's error 1; 8 blank lines. H1-F3 adds none: the connector's installer and doctor are shell.
+# BACKLOG A45 (the principal's ruling of 2026-12-01 20:15: in Muse every message naming a time waited for the code of its
+# own, since the calendar rule read no Muse record), each 70 more, all in guards.py. _muse_record 15, new: its signature 1,
+# its docstring 6, the glob import 1, the sessions folder (the hook's environment's, or from a shell the account's own
+# home's) 5, the search by the session's id 1 and the answer (the one such file whose path is its real one) 1.
+# _muse_reads 42, new: its signature, its start, its loop and its return 4; its docstring 8; mine 8 (a line read only where
+# it names the session) and the blank line before it 1; the calls to a tool that reads a calendar 11; the tool's ends that
+# name one of them 10. MUSE_SESSION and MUSE_CALL 2, and 6 blank lines, 2 before each new function and the comment after
+# them. _calendar_reads 3 more (its docstring 1, a Muse record handed to _muse_reads 2; its signature in its line);
+# _time_without_calendar 2 more (its docstring 1, the Muse session's id 1; the harness read once in the line with the
+# release, and the hold that says no read is seen kept for DeepSeek Harness and a sub-agent in its line).
+# A45's first review round (2026-12-01: Muse's hook names no agent_id, so a sub-agent was not told apart; a reused call
+# id brought a failed or stale read back; a time too large to read raised), each 26 more, all in guards.py. _muse_reads 10
+# more: its docstring 5 (a read bound to the call the guard judges; an id spent at its first end and taken over when a
+# later call reuses it); mine 1 (a time too large to read is a malformed line); the committed calls read for the call
+# judged and for any id still asked 1, the call judged found by either of its ids 1, and an id a later call reuses
+# dropped 2; an end spends its id 1, and the test of how it ended in one line, 1 fewer; None for a record that holds no
+# such call in its return line. _muse_record 6 more: its docstring 2 (a sub-agent's record under its parent's folder),
+# the id's shape checked first 2, the date folders both searches share 1, and the answer, the record and whether the id
+# is found only as a sub-agent's, 1. _calendar_reads 2 more (a Muse record that holds no call judged answers None; its
+# signature and docstring in their lines). _time_without_calendar 8 more: its docstring 3 (a read bound to the session's
+# own call; a sub-agent's call and a shell's held) and the Muse branch 5 (the session's id, its record and whether it is
+# a sub-agent's, its reads for the call the payload names, and the hold for a call the record does not hold, all before
+# the holds return; the other harnesses' record in a branch of its own).
+# BACKLOG H7 (guard hardening; review round 2 of the C2 seat change, P2: an MCP server's file tools rewrote the guard's
+# settings with no code, and while the config could not be read reached the sealed approvals and a transcript unjudged;
+# then H7's reviews: round 1, a path written as a URL, a server's own folder, the desktop app's views; round 2, an address
+# with no climb in a protected folder, change_directory, the views by whole name), each 144 more. synthesis/guards.py 143:
+# the MCP section's comment 6 more; MCP_WRITES 1 more (the words that make a name a writer beside a verb that reads);
+# MCP_PATH_ENDS 1 (a key ending in file, dir, folder or uri names a path, its whole keys beside it in MCP_PATH_KEYS's two
+# lines); MCP_URL 1; DESKTOP_VIEWS 3 (the desktop app's and Codex's own views, by whole name) and DESKTOP_ACCESS 1 (its
+# change_directory and request_directory); ROOT_VERBS and ROOT_NOUNS 1 and ROOT_KEYS 2 (a call that sets its server's
+# folder, and a folder a call names); mcp_reads 12 with its 2 blank lines (a name that only reads: a verb of sends.READS or
+# a screenshot, and no word that writes, says or uploads; the views); _sets_root 8 with its 2 blank lines; _mcp_spellings
+# 12 with its 2 blank lines (a path string as written, joined to its folder, unless an address whose path never climbs, and
+# a file URI as its decoded path); _mcp_targets 37 with its 2 blank lines (the path arguments at any depth and in lists, a
+# copy's source only read, a relative path also from CLAUDE_PROJECT_DIR and from each folder the call names, an address
+# that never climbs as written where that folder lies in a protected place, a folder judged with each protected place
+# inside it); check_mcp_root 36 with its 2 blank lines (the session's folder passes, one that holds or lies in a protected
+# place is refused, any other waits for the principal's code); check_mcp_access 17 with its 2 blank lines (a folder the
+# session would write in, refused for one that holds or lies in a protected place, saying so); _file_checks 8 with its 2
+# blank lines (the file tools' four checks, which an MCP tool's write meets too); check_mcp_write 5 fewer (it routes
+# through them, check_mcp_root or check_mcp_access); guarded 2 more (its docstring, and every MCP tool but one whose name
+# says it only reads); _file_targets 2 (an MCP tool's paths, read in the session's folder); _check 2 fewer (the file
+# tools' branch through _file_checks); check_file_write, check_settings_write and check_hook_writes pass the folder in
+# their lines, and _check's MCP line the session. synthesis/hook.py 1: the unreadable-config branch's comment.
 # Guard hardening H3 and H4 (review round 1 of 5.25.1, 2026-11-18: a message's own invite block under a rule, dated
 # ahead, lost its proposed time to the quoted-header rule, so it went with no calendar read; and Outlook's reply header,
 # under a top border with no <hr> and no marker, kept its Sent time, so the reply waited for one), each 14 more, all in
@@ -3505,8 +3572,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # DRAWN_RULE 1 (<hr>, or a div or p whose style draws a solid top border, its value read for 40 characters at most). The
 # quoted-header section's comment 3 (H3 and H4). _quoted_headers_out asks DRAWN_RULE for a rule, and _sent_by_now for a
 # dated header and for a reply's attribution, in its lines.
-CORE_BUDGET = 28351
-PLUGIN_BUDGET = 60858
+CORE_BUDGET = 28725
+PLUGIN_BUDGET = 61232
 
 
 def _lines(files):
@@ -3578,6 +3645,15 @@ def test_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
     guard's own settings or a git hook, beside the protected folders and the board's claims, within the same budget."""
     payload = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "notes.md"), "content": "x\n"}})
     hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], FILE_HOOK_NEEDS,
+                input=payload, cwd=str(tmp_path))
+
+
+def test_mcp_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
+    """H7: what a session pays on every edit an MCP editor makes (Serena's, a filesystem server's): the guard judges its
+    path arguments as it judges a file tool's, beside the connector rules every MCP call meets, within the same budget."""
+    payload = json.dumps({"tool_name": "mcp__serena__replace_content", "cwd": str(tmp_path),
+                          "tool_input": {"relative_path": "notes.md", "needle": "a", "repl": "b", "mode": "literal"}})
+    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], HOOK_NEEDS,
                 input=payload, cwd=str(tmp_path))
 
 

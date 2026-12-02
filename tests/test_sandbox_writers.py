@@ -82,10 +82,12 @@ def test_the_launchers_settings_line_outside_the_sandbox_needs_only_the_code_of_
                                        ("mcp__serena__replace_content", "relative_path"), ("mcp__fs__move_file", "destination"),
                                        ("mcp__workspace-mcp__download_gmail_attachment", "save_path")])
 def test_an_mcp_tool_that_writes_into_a_sealed_folder_is_refused(tool, key, tmp_path):
+    """In the file tools' own words since H7 (tests/test_mcp_writes.py holds every place a file tool is held from)."""
     for target in (paths.approvals() / "grants" / ("a" * 64 + ".json"), paths.home() / "current" / "synthesis" / "approvals.py",
                    paths.transcript_roots()["claude-code"] / "-work" / "s.jsonl"):
         reason = guards.check(tool, {key: str(target), "content": "{}"}, {}, cwd=str(tmp_path))
-        assert reason and reason.startswith("Refused") and "MCP" in reason, (tool, target)
+        written = guards.check("Write", {"file_path": str(target), "content": "{}"}, {}, cwd=str(tmp_path))
+        assert reason and reason.startswith("Refused") and reason == written.replace("Write", tool, 1), (tool, target)
 
 
 def test_an_mcp_tool_that_reads_there_or_writes_elsewhere_passes(tmp_path):

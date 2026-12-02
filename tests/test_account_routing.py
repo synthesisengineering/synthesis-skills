@@ -154,8 +154,8 @@ def test_no_routing_config_routes_nothing(ws):
 def test_routed_calls_fail_closed_when_the_config_is_unreadable():
     assert guards.guarded("mcp__gcal__create_event")
     assert guards.guarded("mcp__0a1b2c3d__send_message", {"to": ["a@example.com"]})
-    assert not guards.guarded("mcp__ccd_session_mgmt__send_message", {"session_id": "x"})
-    assert not guards.guarded("mcp__gcal__list_events")
+    assert not guards.routed("mcp__ccd_session_mgmt__send_message", {"session_id": "x"})  # no account; since H7 it fails
+    assert not guards.guarded("mcp__gcal__list_events")                                  # closed as an MCP tool that may write
 
 
 def test_the_hook_routes_by_the_directory_it_runs_in(ws, isolated_home):

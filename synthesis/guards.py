@@ -836,16 +836,21 @@ def _reads_calendar(name: str, reads: list) -> bool:
         or any(sends.matches(name, [known]) or known == short for known in reads))
 
 
-def _calendar_reads(transcript: str, reads: list) -> list:
+def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = "") -> list | None:
     """(when, what its call asked for) for each read of a calendar this session made that came back and was no error, in
     its record's last 8 MB, newest first: in a Claude Code transcript a call and the time on its result; in a Codex
     rollout a call to an MCP tool, which Codex records, a script's and the model's own alike, as one `item_completed`
     event (`McpToolCall`) with its status and when it completed, of the rollout's own thread as its first line names it
-    (R14's follow-up). [] where there is none or the record cannot be read. Each line is looked at once: the calls first,
-    then the results that name one of them."""
+    (R14's follow-up); in the record of the Muse session `muse`, its call and its tool's end, and None where that record
+    holds no call `call` the session committed (`_muse_reads`, A45). [] where there is none or the record cannot be read.
+    Each line is looked at once: the calls first, then the results that name one of them."""
     lines, calls, found = _tail(transcript), {}, []
     fixed = [max(re.split(r"[*?\[\]]", known), key=len) for known in reads]  # the longest stretch of an entry that is no pattern
     hints = ("event", "freebusy", "suggest_time", *fixed, *(f.rsplit("__", 1)[-1] for f in fixed)) if all(fixed) else ("",)  # an entry with none can name any tool
+    if muse:  # a Muse record holds no line of the kinds read below
+        lines, found = [], _muse_reads(lines, muse, reads, hints, call)
+        if found is None:
+            return None
     try:
         with open(transcript, encoding="utf-8") as handle:
             head = json.loads(handle.readline() or "{}")
@@ -880,6 +885,87 @@ def _calendar_reads(transcript: str, reads: list) -> list:
         at = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()  # a time with no zone is universal, as the harness writes it
         found += [(at, calls[r["tool_use_id"]]) for r in came] if not entry.get("isSidechain") else []
     return sorted((f for f in found if f[0] <= time.time() + 60), key=lambda f: -f[0])  # one dated ahead of the clock has not happened
+
+
+MUSE_SESSION = _Pattern(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")  # a Muse session's id, which names its record's folder
+MUSE_CALL = _Pattern(r'"call_id"\s*:\s*"([^"\\]+)"')  # the call the end of a Muse tool names
+
+
+def _muse_record(sid: str) -> tuple:
+    """(the Muse session `sid`'s own record, whether `sid` is a sub-agent's) (A45). Muse hands its hooks the session's id
+    and no transcript (`transcript_path` is null), and keeps each session's record, however often it is resumed, at <its
+    sessions folder>/<year>/<month>/<day it began>/<its id>/session.jsonl: the one such file, found by the id, where that
+    path is its real one, in the sessions folder the hook's environment names (Muse's own) or, from a shell, the account's
+    own home's, never one a command's environment names (A9). A sub-agent's record lies under its parent's folder, at
+    <day>/<the parent's id>/subagent/<its id>/session.jsonl: an id found only there is a sub-agent's, whose record is not
+    read. No record for an id of another shape, none or two such files, and a record reached through a link below the
+    sessions folder (out of it, or into another session's folder)."""
+    import glob
+    if not MUSE_SESSION.fullmatch(sid):
+        return "", False
+    try:
+        root = os.path.realpath(paths.transcript_roots()["muse"] if approvals.IN_HOOK else
+                                paths.account_home() / ".local" / "share" / "muse" / "sessions")
+    except KeyError:  # an account the user database does not know
+        return "", False
+    day = os.path.join(glob.escape(root), "[0-9]" * 4, "[0-9]" * 2, "[0-9]" * 2)
+    found = glob.glob(os.path.join(day, sid, "session.jsonl"))
+    record = found[0] if len(found) == 1 and os.path.realpath(found[0]) == found[0] and os.path.isfile(found[0]) else ""
+    return record, not found and bool(glob.glob(os.path.join(day, "*", "subagent", sid, "session.jsonl")))
+
+
+def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> list | None:
+    """(when, what its call asked for) for each calendar read in the lines of the record of the Muse session `own` (A45),
+    and None where they hold no committed call `call` of the session `own`: the call the guard judges, which Muse commits
+    before its hook runs and the hook names (`tool_use_id`), so a read is this session's only for a call it made itself
+    (a sub-agent's call is in its own record; review round 1). Muse 1.4.25 writes each line as an event naming its
+    session as its stream (`{"kind": "session", "id": ...}`) and when it was recorded, in microseconds. A read is the
+    model's call (`assistant_tool_calls_committed`: the call's id, the tool's name and its arguments as a JSON text) to a
+    tool that reads a calendar (`_reads_calendar`), then the end of the tool Muse ran for it (`tool_batch.effect.terminal`,
+    naming the call), both the session `own`'s, timed by when that end was recorded. It counts only where the tool ended
+    `completed` with its task complete (`complete`, or a terminal `completed`): one that failed (Muse's `failed`, with its
+    reason), timed out, was cancelled, whose task ended in an error, or that has not ended is none, and so is a call
+    whose arguments are no object. A call's id is spent at its first end, and a later call that reuses it, of any tool,
+    takes it over (review round 1: a failed read's id, reused by a shell call that ended later, counted as a read). Each
+    line is looked at once."""
+    asked, found, bound = {}, [], False
+
+    def mine(line: str) -> tuple:  # (its kind, when, its payload) for a line of the session's own; ("", 0, {}) for any other
+        try:
+            entry = json.loads(line)
+            stream, at, payload = entry["stream"], entry["recorded_at"], entry["payload"]
+            ours = stream.get("kind") == "session" and stream.get("id") == own and type(at) is int and isinstance(payload, dict)
+            when = at / 1e6 if ours else 0.0  # a time too large to read is a malformed line, as any other
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            return "", 0, {}
+        return (entry.get("payload_type"), when, payload) if ours else ("", 0, {})
+    for line in lines:
+        if '"assistant_tool_calls_committed"' in line and (call and call in line or any(hint in line for hint in hints)
+                                                            or asked and not asked.keys().isdisjoint(MUSE_CALL.findall(line))):
+            kind, _, payload = mine(line)
+            said = payload.get("event") if kind == "runtime.session" and payload.get("kind") == "run" else None
+            for each in said["tool_calls"] if isinstance(said, dict) and said.get("kind") == "assistant_tool_calls_committed" and isinstance(
+                    said.get("tool_calls"), list) else []:
+                bound = bound or isinstance(each, dict) and bool(call) and call in (each.get("call_id"), each.get("id"))  # by either id
+                if isinstance(each, dict) and isinstance(each.get("call_id"), str):
+                    asked.pop(each["call_id"], None)  # a later call that reuses an id takes it over
+                try:
+                    given = json.loads(each["args"]) if isinstance(each["args"], str) else each["args"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if isinstance(given, dict) and isinstance(each.get("call_id"), str) and _reads_calendar(str(each.get("name") or ""), reads):
+                    asked[each["call_id"]] = given
+        named = MUSE_CALL.search(line) if asked and '"tool_batch.effect.terminal"' in line else None
+        if named and named.group(1) in asked:
+            kind, at, payload = mine(line)
+            end = payload.get("record") if kind == "tool_batch.effect.terminal" and payload.get("kind") == "tool_batch_effect" else None
+            outcome = end.get("outcome") if isinstance(end, dict) and end.get("kind") == "terminal" else None
+            done = outcome.get("task_completion") if isinstance(outcome, dict) and outcome.get("kind") == "completed" else None
+            last = done.get("terminal") if isinstance(done, dict) and done.get("kind") == "terminal" else None
+            given = asked.pop(end["call_id"], None) if isinstance(end, dict) and isinstance(end.get("call_id"), str) else None  # spent at its first end
+            if given is not None and isinstance(done, dict) and (done.get("kind") == "complete" or isinstance(last, dict) and last.get("kind") == "completed"):
+                found.append((at, given))
+    return found if bound else None
 
 
 # A read covers the times its range holds (R14's follow-up): the keys a calendar's read names its range by, and the days
@@ -1005,7 +1091,11 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     message to a person: None where the rule is off or they name no clock time; "" where this session read a
     calendar in those minutes, holding each time they name (`_covers`); else the hold's words, with `{code}` where the
     code of its own goes. A setting of another shape is its own refusal, which begins with the key. Where the record is
-    one this does not read for a calendar read (Muse's, a sub-agent's), the hold says so: reading one cannot clear it."""
+    one this does not read for a calendar read (DeepSeek Harness's, a sub-agent's), the hold says so: reading one cannot
+    clear it. A Muse session's record, which Muse names its hooks by no path, is found by the session's id (A45), and a
+    read there counts only for a call the session committed itself (`_muse_reads`): a sub-agent's call (its id found only
+    under its parent's folder, or the payload naming an agent type) and any other call the record does not hold, a
+    shell's among them, are held so too."""
     rule = config.get("fresh_calendar", False)
     if rule is False:
         return None
@@ -1018,14 +1108,20 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     if not times:
         return None
     named = f"This message names a time ({', '.join(f'`{t}`' for t in times[:3])})"
-    release = "show the principal the exact text and ask them to type {code} to send it as it is."
-    unseen = ("a sub-agent's own record" if (session or {}).get("agent_id") else "this harness's record"
-              if paths.harness(session) in ("muse", "dsh") else "")  # a sub-agent's reads are kept apart from its session's
+    release, harness, payload = "show the principal the exact text and ask them to type {code} to send it as it is.", paths.harness(session), session or {}
+    unseen = ("a sub-agent's own record" if payload.get("agent_id") else "this harness's record"
+              if harness == "dsh" else "")  # a sub-agent's reads are kept apart from its session's
+    if not unseen and harness == "muse":  # Muse names its hooks no record: its session's id finds it, and the call binds a read to it
+        sid = paths.session_id(session)
+        record, child = _muse_record(sid)
+        seen = _calendar_reads(record, reads, sid, str(payload.get("tool_use_id") or "")) if record else None
+        unseen = "" if seen is not None else "a sub-agent's own record" if child or payload.get("agent_type") else "a record that holds this call"
+    elif not unseen:
+        seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
     if unseen:
         return (f"{named}, and the guard cannot see a calendar read in {unseen}, so reading one does not clear this. "
                 f"Read the calendar for the day it names and check each time against what is there; then say to the principal when "
                 f"you read it, {release}")
-    seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
     fresh, wanted, days = [given for at, given in seen if time.time() - at < minutes * 60], [_minutes(t) for t in times], _days(said)
     if any(_covers(given, wanted, days) for given in fresh):
         return ""
@@ -4331,7 +4427,7 @@ def check_settings_write(tool: str, tool_input: dict, cwd: str, session: dict | 
     writes (22.20, 22.26). Judged where the path really leads, in any case, so a link made beforehand, `..` or capitals
     change nothing."""
     import hashlib
-    targets = _file_targets(tool, tool_input)
+    targets = _file_targets(tool, tool_input, cwd)
     real = {t: _real(os.path.join(cwd, os.path.expanduser(t))) for t in targets}
     reached = [s for s in _settings() if any(paths.inside(real[t], _real(s)) for t in targets)]
     if not reached:
@@ -4400,7 +4496,9 @@ def _material(real: str) -> bool:
     return _claude_parts(real)[2:3] == ["tool-results"]
 
 
-def _file_targets(tool: str, tool_input: dict) -> list[str]:
+def _file_targets(tool: str, tool_input: dict, cwd: str = "") -> list[str]:
+    if tool.startswith("mcp__"):  # an MCP server's tool, by its path arguments (H7)
+        return _mcp_targets(tool, tool_input, cwd)
     # a patch arrives under `input` or `patch`, and from Codex's own hook under `command` (its apply_patch.rs)
     text = str(tool_input.get("input") or tool_input.get("patch") or tool_input.get("command") or "") if tool == "apply_patch" else ""
     return [a or b for a, b in PATCH_PATHS.findall(text)] or [str(tool_input.get(k)) for k in (
@@ -4448,7 +4546,7 @@ def check_file_write(tool: str, tool_input: dict, cwd: str, config: dict, sessio
     """An agent's own file tools (Write, Edit, apply_patch) may not write where approvals and send windows live
     (2026-10-14: those tools never reached the guard, so a window could be written by hand), nor, without the
     principal's code, a file that is also one in such a folder (a hard link: review round 2 of 5.23.1, R2-4)."""
-    targets = _file_targets(tool, tool_input)
+    targets = _file_targets(tool, tool_input, cwd)
     roots = [os.path.realpath(r) for r in _protected_roots(config)]
     real = {t: os.path.realpath(os.path.join(cwd, os.path.expanduser(t))) for t in targets}
     hits = [t for t in targets if any(paths.inside(real[t], r) for r in roots) and not _own(real[t])]
@@ -11455,7 +11553,7 @@ def check_hook_writes(tool: str, tool_input: dict, cwd: str, session: dict | Non
                     if words and os.path.basename(words[0]) == "git" for v in [_hooks_pointed(words, where)] if v]
         subject = {"command": command, "runs_in": os.path.realpath(cwd)}
     else:
-        planted = [t for t in _file_targets(tool, tool_input) if _hook_folder(os.path.join(cwd, os.path.expanduser(t)))]
+        planted = [t for t in _file_targets(tool, tool_input, cwd) if _hook_folder(os.path.join(cwd, os.path.expanduser(t)))]
         subject = {"tool": tool, "input": tool_input}
     if not planted:
         return None
@@ -11509,36 +11607,179 @@ def _config_apply(command: str, cwd: str, session: dict | None) -> bool:
     return bool(change["said"]) and approvals.granted("config", change["subject"], session)
 
 
-# --- an MCP tool that writes a file (design 4.5) --------------------------------------------------------------------------
+# --- an MCP tool that writes a file (design 4.5; H7) ----------------------------------------------------------------------
 # An MCP server runs outside every sandbox, as the harness's own process, so a tool of one that writes a file reaches the
-# sealed folders where no shell can: such a tool is judged by its path arguments against the protected folders, as the
-# file tools are (`check_file_write`), the agent's memory notes beside its transcripts excepted.
+# sealed folders where no shell can, and the guard is the only layer there. Its path arguments are judged exactly as a file
+# tool's (`_file_checks`): the sealed and protected folders refused, the guard's and the harnesses' settings, a git hook and
+# a shell's startup files waiting for the principal's code, another session's claim refused, the agent's memory notes beside
+# its transcripts excepted. H7 (review round 2 of the C2 seat change, P2, 2026-11-20): only the protected folders were
+# judged, so Serena's replace_content rewrote config.json with no code; a writer was known by a verb on a list, so
+# `overwrite_file` was none, and `move_file`'s `source`, a list of paths and a file URI were no path. Any tool but one whose
+# name says it only reads (`mcp_reads`) is now taken to write; MCP_WRITES are the words that make a name a writer beside a
+# verb that reads (`find_and_replace`).
 MCP_WRITES = frozenset("write create edit replace insert delete remove move rename save append update put patch copy mkdir touch "
-                       "download export extract unzip".split())
-MCP_PATH_KEYS = frozenset({"file", "filename", "dest", "dst", "destination", "target", "output", "out", "save_to", "directory",
-                           "dir", "folder"})
+                       "download export extract unzip overwrite rewrite modify apply prepend truncate unlink rmdir trash purge "
+                       "restore chmod symlink".split())
+MCP_PATH_KEYS = frozenset({"dest", "dst", "destination", "target", "targets", "output", "out", "saveto", "saveas", "source", "sources",
+                           "src"})  # a key read whole, without _ or -; one with `path` in it, or ending as below, names a path too
+MCP_PATH_ENDS = ("file", "files", "filename", "dir", "directory", "folder", "uri")  # local_dir, configFile, dest_folder, file_uri
+MCP_URL = _Pattern(r"(?i)file:|[a-z][a-z0-9+.-]*://")  # what looks like a URL: a file URI, or another scheme's address
+DESKTOP_VIEWS = frozenset(("mcp__ccd_host__open_in_editor mcp__ccd_host__reveal_path mcp__ccd_view__show_pane mcp__ccd_view__close_pane "
+                           "mcp__ccd_view__set_transcript_view mcp__ccd_window__close_split mcp__ccd_window__open_session_in "
+                           "mcp__ccd_window__set_sidebar_collapsed mcp__codex_app__open_in_codex").split())  # the apps' own views, by whole name
+DESKTOP_ACCESS = frozenset({"mcp__ccd_directory__change_directory", "mcp__ccd_directory__request_directory"})  # a folder it may write in
+ROOT_VERBS, ROOT_NOUNS = frozenset("activate open set switch change select use load".split()), frozenset({"project", "root", "workspace"})
+ROOT_KEYS = frozenset("root projectroot rootdir rootpath workspace workspaceroot workspacefolder cwd workdir workingdirectory base "
+                      "basedir basepath project projectdir projectpath".split())  # a folder a call names to read its paths from
 
 
-def check_mcp_write(tool: str, tool_input, cwd: str, config: dict) -> str | None:
-    name = re.sub(r"([a-z])([A-Z])", r"\1 \2", tool.rpartition("__")[2]).lower()
-    if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or not set(re.findall(r"[a-z]+", name)) & MCP_WRITES:
+def mcp_reads(tool: str) -> bool:
+    """Whether an MCP tool's name says it only reads: a verb that reads (`sends.READS`: get, list, read, search, find...,
+    and a screenshot, which only looks, as the computer-use guard holds) and no word that writes, says or hands a file
+    over; and the desktop app's and Codex's own tools that open or show a view, by their whole names, since each later write
+    is judged on its own (review round 1, F3; round 2, R2-7 and R2-8). Any other MCP tool may write (H7)."""
+    from synthesis import sends
+    if tool in DESKTOP_VIEWS:
+        return True
+    words = set(sends._words(tool.rpartition("__")[2]))
+    return bool(words & (sends.READS | {"screenshot"})) and not words & (MCP_WRITES | sends.WRITES | sends.SAYS | UPLOAD_WORDS)
+
+
+def _sets_root(tool: str) -> bool:
+    """Whether an MCP tool's name says it sets the folder its server reads relative paths from: Serena's activate_project,
+    a project, root or workspace opened, set, switched, selected or loaded (review round 1, F2)."""
+    from synthesis import sends
+    words = set(sends._words(tool.rpartition("__")[2]))
+    return tool.startswith("mcp__") and bool(words & ROOT_VERBS and words & ROOT_NOUNS) and not mcp_reads(tool)
+
+
+def _mcp_spellings(value: str) -> list:
+    """How a server may read a path string (review round 1, F1): as written, joined to its folder, as one that takes a path
+    reads it (`x://` a folder the next `..` leaves, `file:..` a name the next one cancels), unless it is an address whose
+    path never climbs; and a file URI as its decoded path."""
+    from urllib.parse import unquote, urlsplit
+    try:
+        url = urlsplit(value) if MCP_URL.match(value) else None
+    except ValueError:  # what no parser reads as a URL is judged as the path it is written as
+        url = None
+    return [value] * (url is None or ".." in value.split("/")) + ([unquote(url.path)] if url and url.scheme.lower() == "file" else [])
+
+
+def _mcp_targets(tool: str, tool_input, cwd: str = "") -> list:
+    """The paths an MCP tool's call may write: each string under a key that names a path (MCP_PATH_KEYS, MCP_PATH_ENDS,
+    or `path` in it, read without `_` or `-`), in a list or a mapping at any depth, as `_mcp_spellings` reads it; none for a
+    tool that only reads or sets its server's folder (`check_mcp_root`), and a copy's source is only read. A relative path
+    is read from the session's folder, from the one Claude Code started its servers in (CLAUDE_PROJECT_DIR, which a cd
+    leaves) and from each folder the same call names (ROOT_KEYS); an address that never climbs (`x://forged.jsonl`) is
+    judged as written where that folder lies in a protected place (review round 2, R2-1). A folder named is judged with
+    each protected place inside it (the protected folders, the settings `_settings` names), which a move, a removal or a
+    rewrite reaches."""
+    if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or mcp_reads(tool) or _sets_root(tool):
+        return []
+    from synthesis import sends
+    words = set(sends._words(tool.rpartition("__")[2]))
+    copies, found, addresses, todo = "copy" in words and not words & {"move", "rename", "delete", "remove"}, [], [], list(tool_input.items())
+    bases = [b for b in [os.environ.get("CLAUDE_PROJECT_DIR") or ""] if b and _real(b) != _real(cwd)]
+    for key, value in todo:  # the list grows as it is read: what a mapping or a list holds, each under its key
+        bare = str(key).lower().replace("_", "").replace("-", "")
+        if isinstance(value, dict):
+            todo += value.items()
+        elif isinstance(value, list):
+            todo += [(key, item) for item in value]
+        elif isinstance(value, str) and value.strip() and "\0" not in value:
+            bases += _mcp_spellings(value) if bare in ROOT_KEYS else []
+            if ("path" in bare or bare in MCP_PATH_KEYS or bare.endswith(MCP_PATH_ENDS)) and not (
+                    copies and bare.startswith(("source", "src", "from"))):
+                spelt = _mcp_spellings(value)
+                found, addresses = found + spelt, addresses + [value] * (value not in spelt)
+    found += [os.path.join(os.path.expanduser(base), t) for t in list(found) if not os.path.isabs(os.path.expanduser(t)) for base in bases]
+    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()] if found or addresses else []
+    found += [os.path.join(cwd, os.path.expanduser(base), address) for base in [cwd] + bases if any(  # where no claim lies
+        paths.inside(_real(os.path.join(cwd, os.path.expanduser(base))), at) for _, at in places) for address in addresses]
+    for target in list(found):
+        real = _real(os.path.join(cwd, os.path.expanduser(target)))
+        found += [place for place, at in places if at != real and paths.inside(at, real) and place not in found]
+    return list(dict.fromkeys(found))
+
+
+def check_mcp_root(tool: str, tool_input, cwd: str, session: dict | None = None) -> str | None:
+    """A call that sets the folder its server reads relative paths from (`_sets_root`), judged by that folder, since this
+    guard reads such a path from the session's folder and never sees the server's (review round 1, F2: Serena's
+    activate_project of the synthesis home, then replace_content of `config.json`, rewrote the config with no code). The
+    session's folder, or the one Claude Code started its servers in, changes nothing. One that holds or lies in a protected
+    place is refused, since no code could make the judgment of a later relative path right there. Any other, a registered
+    project's name among them, which only the server can place, waits for the principal's code of exactly that call."""
+    if not _sets_root(tool) or not isinstance(tool_input, dict):
         return None
-    roots = [os.path.realpath(r) for r in _protected_roots(config)]
-    for key, value in tool_input.items():
-        if isinstance(value, str) and value and "\0" not in value and ("path" in key.lower() or key.lower() in MCP_PATH_KEYS):
-            real = os.path.realpath(os.path.join(cwd, os.path.expanduser(value)))
-            if any(paths.inside(real, r) for r in roots) and not _own(real):
-                return (f"Refused: {tool} would write {value}, inside a folder only the hook, the installer or a harness writes "
-                        "(the sealed approvals, the runtime, the board, the archive or a harness's records). An MCP server runs "
-                        "outside every sandbox, so the guard judges where its tools write; approvals come only from the principal.")
+    import hashlib
+    keep = {_real(cwd), _real(os.environ.get("CLAUDE_PROJECT_DIR") or cwd)}
+    named = [(value, _real(os.path.join(cwd, os.path.expanduser(spelling)))) for key, value in tool_input.items()
+             if isinstance(value, str) and value.strip() and "\0" not in value
+             for bare in [str(key).lower().replace("_", "").replace("-", "")]
+             if bare in ROOT_KEYS or "path" in bare or bare in MCP_PATH_KEYS or bare.endswith(MCP_PATH_ENDS) for spelling in _mcp_spellings(value)]
+    roots = [(value, real) for value, real in named if real not in keep]
+    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()] if roots else []
+    for value, real in roots:
+        reached = next((place for place, at in places if paths.inside(at, real) or paths.inside(real, at)), "")
+        if reached:
+            return (f"Refused: {tool} would make {value} the folder its server reads relative paths from, and {reached}, which only "
+                    "the hook, the installer or the principal writes, lies there or holds it. This guard reads a relative path an MCP "
+                    "tool is given from the session's folder, so it could not judge the writes that follow; work from that folder.")
+    if not roots:
+        return None
+    subject = {"tool": tool, "roots": sorted({real for _, real in roots}),
+               "input": hashlib.sha256(json.dumps(tool_input, sort_keys=True, default=str).encode("utf-8")).hexdigest()}
+    if approvals.consume("mcp-root", subject, session):
+        return None
+    code = approvals.request("mcp-root", subject, f"{tool} reads its paths from {roots[0][1]}")
+    return (f"{tool} would make {roots[0][0]} the folder its server reads relative paths from. This guard reads a relative path "
+            f"an MCP tool is given from the session's folder ({cwd}), so after this it would judge that server's writes where they "
+            f"do not land. If the principal means it, show them this call and ask them to type {approvals.how(code)}; then make "
+            "the identical call again.")
+
+
+def _file_checks(tool: str, tool_input: dict, cwd: str, config: dict, session: dict | None) -> str | None:
+    """A file tool's write, and an MCP tool's (H7): the protected folders, another session's claim, a git hook and the
+    guard's and harnesses' settings, the waits said together under one code."""
+    return _one_code((lambda: check_file_write(tool, tool_input, cwd, config, session),
+                      lambda: check_claimed(_file_targets(tool, tool_input, cwd), cwd, session),
+                      lambda: check_hook_writes(tool, tool_input, cwd, session), lambda: check_settings_write(tool, tool_input, cwd, session)))
+
+
+def check_mcp_access(tool: str, tool_input, cwd: str) -> str | None:
+    """The desktop app's change_directory and request_directory (DESKTOP_ACCESS), which let this session write in a folder
+    at once (change_directory also moves its folder there, for Bash, relative paths and project settings), judged by that
+    folder: one that holds or lies in a protected place is refused, saying what the call widens; any other passes, since
+    each later write is judged on its own (review round 2, R2-2 and R2-8)."""
+    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()]
+    for value in [v for v in (tool_input.values() if isinstance(tool_input, dict) else ()) if isinstance(v, str) and v.strip() and "\0" not in v]:
+        for spelling in _mcp_spellings(value) or [value]:
+            real = _real(os.path.join(cwd, os.path.expanduser(spelling)))
+            reached = next((place for place, at in places if paths.inside(at, real) or paths.inside(real, at)), "")
+            if reached:
+                return (f"Refused: {value} holds or lies in {reached}, a place only the hook, the installer or the principal writes, "
+                        f"and {tool} would let this session write in it{' and move its folder there' * tool.endswith('change_directory')}. "
+                        "Ask for a folder that holds no protected place; each write there is judged on its own.")
     return None
 
 
+def check_mcp_write(tool: str, tool_input, cwd: str, config: dict, session: dict | None = None) -> str | None:
+    """An MCP tool that may write, judged by its path arguments as a file tool is by its own, with the same words; one that
+    sets its server's folder, by that folder, and one that widens where this session writes, by the folder it widens to."""
+    if tool in DESKTOP_ACCESS:
+        return check_mcp_access(tool, tool_input, cwd)
+    if _sets_root(tool):
+        return check_mcp_root(tool, tool_input, cwd, session)
+    return _file_checks(tool, tool_input, cwd, config, session) if _mcp_targets(tool, tool_input, cwd) else None
+
+
 def guarded(tool: str, tool_input: dict | None = None) -> bool:
-    """Calls whose guard must fail closed when the config can't be read (R3.5)."""
+    """Calls whose guard must fail closed when the config can't be read (R3.5): every MCP tool but one whose name says it
+    only reads among them, since its server writes past every sandbox and nothing else judges it then (H7)."""
     return (shell_tool(tool) or tool in STDIN_TOOLS or tool.startswith(BROWSER) or bool(desktop_tool(tool)) or bool(driven_tool(tool))
             or _sends(tool, tool_input or {}, {}) or routed(tool, tool_input or {}) or tool in ("terminal_send", "run_code")
-            or tool in DSH_CHANGES or tool.startswith("cordis_"))  # DeepSeek Harness's (C9)
+            or tool in DSH_CHANGES or tool.startswith("cordis_")  # DeepSeek Harness's (C9)
+            or (tool.startswith("mcp__") and not mcp_reads(tool)))
 
 
 @_entry
@@ -11598,16 +11839,14 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                 sends.sender_ticket(paths.session_id(session), run)
         return verdict
     if file_tool(tool):
-        return _one_code((lambda: check_file_write(tool, tool_input, cwd, config, session),
-                          lambda: check_claimed(_file_targets(tool, tool_input), cwd, session),
-                          lambda: check_hook_writes(tool, tool_input, cwd, session), lambda: check_settings_write(tool, tool_input, cwd, session)))
+        return _file_checks(tool, tool_input, cwd, config, session)
     if tool.startswith(BROWSER):
         return check_browser(tool, tool_input, config, cwd, session) or (
             check_desktop(desktop_tool(tool), tool, tool_input, config, session) if desktop_tool(tool) else None)
     if desktop_tool(tool):
         return check_desktop(desktop_tool(tool), tool, tool_input, config, session)
     kind = driven_tool(tool)  # a browser tool from any other server, by the steps it performs (round 3, finding 8)
-    reason = check_mcp_write(tool, tool_input, cwd, config) or (check_driven(kind, tool, tool_input, config, session) if kind else None)
+    reason = check_mcp_write(tool, tool_input, cwd, config, session) or (check_driven(kind, tool, tool_input, config, session) if kind else None)
     return reason or _connector(tool, tool_input, config, cwd, session)
 
 
