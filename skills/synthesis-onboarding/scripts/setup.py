@@ -569,6 +569,16 @@ def _toml_problem(text: str) -> str:
     return ""
 
 
+DONE = {"raised": "raise", "set": "set", "kept": "keep", "enabled": "enable", "let": "let", "made": "make"}
+
+
+def _tense(note: str, dry_run: bool) -> str:
+    """A note of codex_overlay's in the run's tense: what was done, or for a dry run what would be done, its first verb in
+    the base form; a note that is no action as it is (review round 1 of H1-F6, F6: "would enabled", "would made")."""
+    verb, _, rest = note.partition(" ")
+    return f"would {DONE[verb]} {rest}" if dry_run and verb in DONE else note
+
+
 def configure_codex(dry_run: bool = False, seal: bool = False) -> list:
     path = paths.codex_home() / "config.toml"
     text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -579,7 +589,7 @@ def configure_codex(dry_run: bool = False, seal: bool = False) -> list:
     for folder in [f for f, access in sandbox.codex_rules() if access == "write"] if not dry_run else ():
         folder.mkdir(parents=True, exist_ok=True)  # Codex's sandbox may write inside it, never create it
     if new == (text if text.endswith("\n") else text + "\n") or dry_run:
-        return [f"codex config: {'would ' if dry_run else ''}{n}" for n in notes] or ["codex config: already set"]
+        return [f"codex config: {_tense(n, dry_run)}" for n in notes] or ["codex config: already set"]
     backup = _replace(path, new, "codex-config.toml")
     return [f"codex config: {n}" for n in notes + ([f"backed up the previous file to {backup}"] if backup else [])]
 

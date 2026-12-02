@@ -116,6 +116,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   each later release's package in its tests. Tests first, and review round 1's four findings fixed, tests first. The skills manager's
   and agent conformance's texts change too, in the versions named above; the line budget rises by the measured growth,
   itemized.
+- **A dry run of Codex's config says what it would do** (guard-hardening's review of its H1-F6, finding F6). Setup's
+  dry run put "would" before each note as the real run words it, so it read "would enabled [features] hooks" and
+  "would made ... read-only", and a note of no action took a "would" too; each note now takes the run's tense, the
+  first verb's base form for a dry run, and a note of no action stays as it is. A test first.
 
 ## [5.40.0] - 2026-12-02
 

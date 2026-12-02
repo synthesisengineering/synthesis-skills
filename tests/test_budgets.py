@@ -3678,8 +3678,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.41.0 joins A55 and A47/A54 on 5.40.0 (core 28,802, plugin 61,399): the core 28,792 (A55 25 more, A47/A54 35 fewer),
 # the plugin 61,560 (A55 72 more, A47/A54 88 more, and 1 more where the merge joined the two rewrites of release.py's
 # docstring: stage 6 names both the declaration in Codex's hooks.json and the installed runtime's doctor).
+# Review round 1 of H1-F6, F6 (a dry run of Codex's config said "would enabled"), the plugin 10 more:
+# skills/synthesis-onboarding/scripts/setup.py: DONE 1 and _tense 5, new, with their 4 blank lines (each note in the
+# run's tense, the first verb's base form for a dry run); configure_codex's return the same line.
 CORE_BUDGET = 28792
-PLUGIN_BUDGET = 61560
+PLUGIN_BUDGET = 61570
 
 
 def _lines(files):
