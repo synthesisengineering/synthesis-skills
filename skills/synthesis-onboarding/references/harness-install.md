@@ -128,14 +128,15 @@ then act on that folder, its marketplace read from that folder, and `cleanupPeri
 `synthesis doctor` checks it as it checks ~/.claude, before anyone signs in there. Listing it adds it to the sealed
 set, so the doctor's sandbox line asks for Claude Code's managed settings and Codex's requirements again
 (`setup.py sandbox`, then the command it prints); staged from that seat's process or any other, they are the same
-files, and nothing is staged while a Claude folder the config names cannot be read. Run from the installed runtime,
-setup's runtime step asks no code there: the runtime is already the release it installs (below). A release installs
-into each such folder too, with Claude Code's own commands run with `CLAUDE_CONFIG_DIR` naming it, and verifies its
-files against the tag; a folder that is not there, whose Claude Code is not signed in, or whose install fails is named,
-and the release is not complete (the skills manager's references/release.md). That holds from the release after the
-one that ships it, since a release runs the installed runtime's tool: after the one that ships it, run
-`~/.synthesis/v5/bin/synthesis-release --install-only --tag vX.Y.Z` once, or setup as above for each other folder, or
-the doctor's `claude <folder> package` line says its plugin differs from the runtime.
+files, and nothing is staged while a Claude folder the config names cannot be read. Setup run for such a folder from
+the installed runtime asks no code at its runtime step, since the runtime is already the release it installs (below).
+A release installs into each such folder too, with Claude Code's own commands run with `CLAUDE_CONFIG_DIR` naming it,
+and verifies its files against the tag; a folder that is not there, whose Claude Code is not signed in, or whose
+install fails is named, and the release is not complete (the skills manager's references/release.md). That holds from
+the release after the one that ships it, since a release runs the installed runtime's tool. After the release that
+ships it, run `~/.synthesis/v5/bin/synthesis-release --install-only --tag vX.Y.Z` once (by then the new tool), or setup
+as above for each other folder; until one of them runs, the doctor's `claude <folder> package` line says that folder's
+plugin differs from the runtime.
 
 ## Claude Code setting setup owns
 

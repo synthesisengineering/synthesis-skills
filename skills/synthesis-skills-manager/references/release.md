@@ -297,14 +297,14 @@ v5 has two stable paths, both outside the harnesses' caches:
   which the guard does not protect (the release launcher installs from a clone of GitHub it
   verified, on the grant the hook writes for its line; the CLI's `synthesis install
   <folder>`, in any spelling, waits for the principal's code wherever a runtime is
-  installed, and only a first install into a home no runtime has been in needs none;
-  an install that would change nothing, `current` already the release it takes, its
-  hash computed from the staged copy and every file, launcher and day-end copy as the
-  install writes them, says so and spends neither a code nor a grant, A48): a
+  installed, and only a first install into a home no runtime has been in needs none): a
   session start on a newer plugin says so once and names
   `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>`, and the
   doctor warns while the two differ. Nothing older than the running runtime installs, and
-  `synthesis doctor` fails when `current` is missing or its files changed.
+  `synthesis doctor` fails when `current` is missing or its files changed. An install
+  that would change nothing, `current` already the release it takes to the byte (by the
+  hash computed from its staged copy, never one the source names) with every launcher
+  and day-end copy as it writes them, says so and spends neither a code nor a grant (A48).
 
 Instruction files and scripts call `synthesis` (or `~/.synthesis/v5/bin/synthesis`),
 never a versioned folder.
