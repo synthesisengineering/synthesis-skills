@@ -422,7 +422,8 @@ def chosen(ctx: dict, cid: str) -> tuple:
 def checked(start, end, side: dict, people: list, reads: list, ctx: dict, recs: dict) -> tuple:
     """(the verdict, its notes) of the slot check on a proposed time, over the calendar reads given, with the moving
     meeting's own copies and what the principal declined or was cancelled left out. A time it refuses, one that runs
-    into another entry and one outside working hours are no alternative."""
+    into another entry or stands at exactly its hours (which slot_check, for its other callers, takes for the slot
+    itself), and one outside working hours are no alternative."""
     events, windows = [], []
     for path in reads:
         try:
@@ -437,6 +438,11 @@ def checked(start, end, side: dict, people: list, reads: list, ctx: dict, recs: 
                     events.append(e)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             stop(f"the calendar read {path} cannot be read ({exc!r}): a time is checked against the calendar as it was read")
+    there = next((e for e in events if str(e.get("summary") or "").strip().lower() != ctx["hold"].strip().lower() and (
+        slot_check.moment(e.get("start"), ctx["zone"]), slot_check.moment(e.get("end"), ctx["zone"])) == (start, end)), None)
+    if there:  # the slot check takes one entry at the slot's own hours for the slot itself; its copies gone, it is another's
+        stop(f"{start:%a %Y-%m-%d %H:%M}-{end:%H:%M} is no alternative: {there.get('summary') or 'an entry'} stands at exactly those "
+             "hours: propose a time the slot check passes")
     probe = argparse.Namespace(start=start.isoformat(), end=end.isoformat(), today=ctx["now"].date().isoformat(), attendee=people,
                                requester=None, deadline=None, in_person=False, travel_before=0, travel_after=0)
     try:
