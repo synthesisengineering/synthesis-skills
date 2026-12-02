@@ -165,7 +165,8 @@ def guard_paths(paths: set, install_text: str) -> set:
 def manifests(spec: dict, name: str, skills: list, whole: dict, guarded: bool = False, hooks: list = ()) -> dict:
     """{path: manifest} of one collection, at the whole set's version. `guarded`: the core carries the whole set's guard,
     which every description says; `hooks`, the core's alone: the whole set's Muse hooks, which its Muse manifest
-    registers (Claude Code and Codex read hooks/hooks.json by its place)."""
+    registers. Claude Code reads the core's hooks/hooks.json by its place; the core's Codex manifest declares no hooks,
+    an object with no events, so Codex loads none from it and runs the guard from its own hooks.json alone (A47)."""
     entry, version, core = spec["collections"][name], whole.get("version"), spec["collections"][spec["core"]]["name"]
     said = described(spec, name, guarded)
     shared = {key: whole[key] for key in SHARED if key in whole}
@@ -175,7 +176,7 @@ def manifests(spec: dict, name: str, skills: list, whole: dict, guarded: bool = 
                  "shortDescription": entry.get("shortDescription", ""), "longDescription": said}
     interface.pop("defaultPrompt", None)  # the whole set's prompts name skills a collection may not hold
     return {".claude-plugin/plugin.json": {**head, **({} if name == spec["core"] else {"dependencies": [core]})},
-            MANIFEST: {**head, "interface": interface},
+            MANIFEST: {**head, **({"hooks": {}} if guarded and name == spec["core"] else {}), "interface": interface},
             ".muse-plugin/plugin.json": {
                 "schemaVersion": 1, "name": entry["name"], "displayName": interface["displayName"], "version": version,
                 "description": said, "compat": {"source": "native", "manifestDir": ".muse-plugin"},
@@ -460,6 +461,8 @@ def verify(repo: Path, files: dict, commit: bool = False) -> list:
                     **registered, "hooks": []}})
             else:
                 found += [f"{name}/{path}: registers a hook"] * hooked(made[path])
+            found += [f"{name}/{path}: lets Codex load the core's own copy of the guard's hooks (its `hooks` is not {{}}), "
+                      "which waits for an approval every release breaks"] * (guarded and path == MANIFEST and made[path].get("hooks") != {})
         declared, wanted = made[MANIFESTS[0]].get("dependencies", []), [] if name == spec["core"] else [core]
         found += [f"{name}/{MANIFESTS[0]}: depends on {declared}, not on {wanted}"] * (declared != wanted)
         listed = (made[MANIFESTS[2]].get("capabilities") or {}).get("skills")

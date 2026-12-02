@@ -71,10 +71,12 @@ Share the behavior-producing code; adapt the hook configuration to each
 runtime’s events and output schema. In v5 every hook calls one stable path,
 `~/.synthesis/v5/bin/synthesis-hook <event>`, whose text never changes between
 releases, so a deleted plugin version folder never breaks a running task. An approval of
-the hook definitions does not survive upgrades in every harness: Codex ties it to the
-installed plugin's contents and asks again after each release, and runs no hook until
-the person approves; conformance checks the approval by running a real turn or by the
-doctor's own fingerprint, never by the harness's record alone.
+the hook definitions does not survive upgrades in every harness: Codex ties an approval of
+a plugin's own hooks to the installed plugin's contents and asks again after each release,
+so the plugin ships no hook to Codex and setup declares the four in Codex's own
+`hooks.json`, trusted by their declaration (below); conformance checks the approval by
+running a real turn or by the doctor's own reproduction of Codex's trust hash, never by
+the harness's record alone.
 
 Required properties:
 
@@ -90,30 +92,31 @@ Required properties:
 - Stop/SessionEnd checks durable state without silently mutating unrelated repos.
 
 Codex hook definitions outside managed policy require human hash review; Codex runs a
-changed hook only after the person approves it in `/hooks`. Doctor reproduces Codex's
-trust hash for each synthesis hook (pinned to hashes Codex itself stored) and reports
-untrusted, modified or disabled hooks; it never writes Codex's trust state. Muse holds
-the same decision behind `muse plugins approve`.
+changed hook only after the person approves it in its Settings > Hooks (`/hooks` in its
+terminal). Doctor reproduces Codex's trust hash for each synthesis hook as the installed
+Codex computes it (pinned to hashes Codex itself stored and listed; from 0.173.0-alpha.3 the
+hash covers a hook's `onFailure`) and reports untrusted, modified or disabled hooks, and an
+approval given before an upgrade that changed the hash; it never writes Codex's trust state.
+Muse holds the same decision behind `muse plugins approve`.
 
-Because Codex ties that approval to the plugin's files, every release leaves Codex with
-none of synthesis's hooks running until the person approves again. A hook declared in
-Codex's own `hooks.json` is trusted by its declaration alone, and all four synthesis
-hooks run one stable path, so `setup.py plugin --codex-user-hooks` declares them there
-and switches the plugin's own copy of each covered event off by its state key (`enabled =
-false`, each line marked as setup's; setup writes no approval); a narrower declaration of
-the person's keeps the plugin's copy on. The person approves the four once in `/hooks`,
-and a release asks again only when it changes a declaration. Setup's `plugin` command and
-the release script keep the declaration in step with the plugin, and
-`--no-codex-user-hooks` or `setup.py uninstall` takes out the groups setup recorded and
-the lines it marked, nothing of the person's; it refuses, writing nothing, any file it
-cannot edit into one Codex reads. What it
-gives up is Codex's second look at a hook whose code changed, which protects anyone
-installing someone else's plugin: the option is meant for a publisher's own machines and
-is off unless asked for. With it on, doctor judges the user-level hooks' trust and treats
-the plugin's switched-off copies as intended. Setup and its edge cases:
-`synthesis-onboarding`'s `references/harness-install.md`. A simulated hook event verifies a
-script contract, not client delivery: doctor's self-test runs the real stable hook, and
-a fresh session in each harness shows that SessionStart actually fired.
+Because Codex ties its approval of a plugin's own hooks to the plugin's files, every release
+left Codex with none of synthesis's hooks running until the person approved again. A hook
+declared in Codex's own `hooks.json` is trusted by its declaration alone, and all four
+synthesis hooks run one stable path, so the plugin ships no hook to Codex (its Codex manifest
+says `"hooks": {}`, as the collections' core's does) and setup declares the four in that
+`hooks.json` for every Codex install, the only copy Codex runs (A47). The person approves the
+four once in Settings > Hooks, and Codex asks again only when a release changes a declaration
+or an upgrade changes how it hashes one. Setup's `plugin` command and the release script keep
+the declaration in step with the plugin; setup takes out of `config.toml` what synthesis kept
+there for the plugin's old copies, and `setup.py uninstall` takes out the groups setup
+recorded, nothing of the person's; each refuses, writing nothing, any file it cannot edit into
+one Codex reads. What it gives up is Codex's second look at a hook whose code changed, which
+protects anyone installing someone else's plugin; the stable path changes only through the
+runtime's own install. Doctor judges the user-level hooks' trust and fails a Codex manifest
+that would load the plugin's copies. Setup and its edge cases: `synthesis-onboarding`'s
+`references/harness-install.md`. A simulated hook event verifies a script contract, not client
+delivery: doctor's self-test runs the real stable hook, and a fresh session in each harness
+shows that SessionStart actually fired.
 
 ## 5. Durable project handoff
 

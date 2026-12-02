@@ -3,6 +3,7 @@ prompts that reach the terminal, and uninstall. Every harness here is a fake CLI
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -328,9 +329,11 @@ def test_a_plugin_run_leaves_codexs_profile_unsealed_and_only_the_sandbox_comman
     monkeypatch.setattr(setup, "install_plugin", lambda *a, **k: "codex: plugin installed")  # the harness's own commands
     monkeypatch.setattr(setup, "install_runtime", lambda *a, **k: ["synthesis runtime: installed"])
     monkeypatch.setattr(setup, "first_config", lambda *a, **k: [])
+    monkeypatch.setattr(setup, "codex_hooks", lambda *a, **k: ["codex hooks: declared"])  # tested where it lives, with
+    monkeypatch.setattr(setup, "guard_folder", lambda *a, **k: None)                       # the listing it reads
     sealed, config = json.dumps(str(setup.paths.approvals())), setup.paths.codex_home() / "config.toml"
     for command in (["plugin"], ["all"]):
-        assert setup.main(command + ["--clients", "codex", "--no-input", "--no-codex-user-hooks"]) == 0
+        assert setup.main(command + ["--clients", "codex", "--no-input"]) == 0
         text = config.read_text(encoding="utf-8")
         assert sealed not in text and '= "read"' not in text, command
         assert json.dumps(str(setup.paths.board())) in text  # its ordinary grants are there
@@ -339,7 +342,7 @@ def test_a_plugin_run_leaves_codexs_profile_unsealed_and_only_the_sandbox_comman
     assert setup.sandbox.staged("codex").is_file()  # the administrator file is still staged for him
     assert setup.main(["sandbox", "--clients", "codex"]) == 0
     assert f'{sealed} = "read"' in config.read_text(encoding="utf-8") and "read-only to Codex" in capsys.readouterr().out
-    assert setup.main(["plugin", "--clients", "codex", "--no-input", "--no-codex-user-hooks"]) == 0
+    assert setup.main(["plugin", "--clients", "codex", "--no-input"]) == 0
     assert f'{sealed} = "read"' in config.read_text(encoding="utf-8")  # and a later release's install keeps the seal
 
 
@@ -422,6 +425,26 @@ def test_claude_keeps_transcripts_ten_years_unless_the_person_chose_a_period(tmp
     assert list((setup.install._home() / "backups").glob("claude-settings.json.*"))
     settings.write_text('{"cleanupPeriodDays": 14}')
     assert setup.configure_claude() == ["claude settings: transcripts kept 14 days, as set"]
+
+
+def test_a_dry_run_of_codexs_config_says_what_it_would_do_in_the_base_form(tmp_path, monkeypatch):
+    """Review round 1 of H1-F6, F6: the dry run put "would" before each note as the real run words it, past tense, so it
+    read "would enabled [features] hooks" and "would made ... read-only"; a note that is no action ("lacks CLAUDE.md")
+    took a "would" too. A dry run now says what it would do in each verb's base form, and a note of no action as it is."""
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+    (codex / "config.toml").write_text('project_doc_max_bytes = 1000\nproject_doc_fallback_filenames = ["README.md"]\n')
+    dry = setup.configure_codex(dry_run=True)
+    assert "codex config: would raise project_doc_max_bytes from 1,000 to 98,304" in dry, dry
+    assert "codex config: would enable [features] hooks" in dry, dry
+    assert "codex config: project_doc_fallback_filenames lacks CLAUDE.md (left as you set it)" in dry, dry
+    assert not [line for line in dry if re.search(r"\bwould (\w+ed|made|set\b.*lacks|project_doc)", line)], dry
+    assert (codex / "config.toml").read_text().startswith("project_doc_max_bytes = 1000\n")  # a dry run writes nothing
+    done = setup.configure_codex()
+    assert "codex config: raised project_doc_max_bytes from 1,000 to 98,304" in done, done
+    assert "codex config: enabled [features] hooks" in done, done
+    assert not [line for line in done if "would" in line], done
 
 
 def test_configure_codex_backs_up_before_writing(tmp_path, monkeypatch):
@@ -744,7 +767,7 @@ def test_onboard_sh_dry_run_runs_from_a_temporary_clone_and_leaves_the_source_al
                           env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     clone, run = log.read_text().splitlines()
-    assert clone.startswith(f"git clone --quiet --depth 1 --branch stable https://github.com/") and str(temp) in clone
+    assert clone.startswith("git clone --quiet --depth 1 --branch stable https://github.com/") and str(temp) in clone
     assert run.startswith(f"python3 {clone.split()[-1]}/skills/synthesis-onboarding/scripts/setup.py org --org-repo ")
     assert run.endswith(" --dry-run") and list(temp.iterdir()) == [] and not (tmp_path / "source").exists()
     log.unlink()
@@ -1110,15 +1133,18 @@ def test_the_export_schedule_before_install_says_what_to_run_first():
         setup.register_sessions_export()
 
 
-# ---- the plugin's hooks declared in Codex's own hooks file (--codex-user-hooks) ---------------------------------
-# Codex trusts a plugin's hook only while the plugin's files match what was approved, so it runs none of synthesis's
-# hooks after a release until they are approved again; a hook declared in its own hooks.json is trusted by its
-# declaration alone (codex-rs hooks discovery, probed on 0.167 on 2026-11-13 and 11-14).
+# ---- the guard's hooks in Codex's own hooks file, the only copy there (A47) ------------------------------------------
+# Codex ties its approval of a plugin's hooks to the plugin's files, so after every release it ran none of a plugin's
+# hooks until they were approved again; a hook declared in its own hooks.json is trusted by its declaration alone
+# (codex-rs hooks discovery, probed on 0.167 on 2026-11-13 and 11-14). The plugin's Codex manifest declares no hooks, so
+# setup declares the guard's four there for every Codex install, with no option, and takes out what synthesis left in
+# config.toml for the plugin's own copies.
 
 STABLE = '"$HOME/.synthesis/v5/bin/synthesis-hook"'
 PLUGIN_HOOKS = json.loads((setup.REPO / "hooks" / "hooks.json").read_text())
-USER_HOOKS = setup.doctor.codex_user_declaration(PLUGIN_HOOKS)  # less the folder only the plugin's own copies name (A41)
-SWITCH = "# synthesis-setup: codex-user-hooks"
+USER_HOOKS = setup.doctor.codex_user_declaration(PLUGIN_HOOKS)
+MARK = "# synthesis-setup: codex-user-hooks"  # what 5.40.0's setup wrote on each line it added to config.toml
+CORE_KEY = "synthesis-skills-core@synthesis-collections:hooks/hooks.json:pre_tool_use:0:0"
 
 
 def codex_home(tmp_path, monkeypatch, config="", hooks=None):
@@ -1139,10 +1165,27 @@ def codex_home(tmp_path, monkeypatch, config="", hooks=None):
     return home
 
 
-def plugin_keys(hooks=PLUGIN_HOOKS):
+def plugin_keys(hooks=PLUGIN_HOOKS, plugin=PLUGIN_ID):
     """Codex's state key for each of the plugin's own hooks: its id, the file, the event, the group and the hook."""
-    return [f"{PLUGIN_ID}:hooks/hooks.json:{setup.doctor._snake(event)}:{gi}:{hi}"
+    return [f"{plugin}:hooks/hooks.json:{setup.doctor._snake(event)}:{gi}:{hi}"
             for event, groups in hooks["hooks"].items() for gi, group in enumerate(groups) for hi, _ in enumerate(group["hooks"])]
+
+
+def switched(keys) -> str:
+    """config.toml's tables as 5.40.0's setup wrote them to switch the plugin's copies off: a header and a switch, each
+    line marked as setup's."""
+    return "".join(f'[hooks.state."{key}"]  {MARK}\nenabled = false  {MARK}\n\n' for key in keys)
+
+
+def plugin_folder(folder: Path, hooks: dict, manifest: dict = None) -> Path:
+    """A plugin folder as Codex holds it: its hooks/hooks.json and its Codex manifest, which declares no hooks (A47)
+    unless `manifest` says otherwise."""
+    (folder / "hooks").mkdir(parents=True)
+    (folder / ".codex-plugin").mkdir()
+    (folder / "hooks" / "hooks.json").write_text(json.dumps(hooks))
+    (folder / ".codex-plugin" / "plugin.json").write_text(json.dumps({"name": "synthesis-skills", "version": "5.41.0", "hooks": {}}
+                                                                      if manifest is None else manifest))
+    return folder
 
 
 def hook_state(home):
@@ -1154,7 +1197,7 @@ def declared(home):
 
 
 def files(home):
-    return {p.name: p.read_bytes() for p in home.iterdir()}
+    return {p.name: p.read_bytes() for p in home.iterdir() if p.is_file()}
 
 
 def backups():
@@ -1162,11 +1205,11 @@ def backups():
     return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
 
 
-def test_the_option_declares_the_plugins_four_hooks_in_codexs_own_file_and_switches_the_plugins_off(tmp_path, monkeypatch):
+def test_setup_declares_the_plugins_four_hooks_in_codexs_own_file(tmp_path, monkeypatch):
     mine = {"type": "command", "command": "/usr/local/bin/notify", "timeout": 3}
     home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n\n[features]\nhooks = true\n',
                       hooks={"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [mine]}], "Notification": [{"hooks": [mine]}]}})
-    lines = setup.codex_user_hooks(True, setup.REPO)
+    lines = setup.codex_hooks(setup.REPO)
     found = declared(home)
     assert found["PreToolUse"][0] == {"matcher": "Bash", "hooks": [mine]}            # the person's own, kept where they were
     assert found["Notification"] == [{"hooks": [mine]}]
@@ -1174,114 +1217,235 @@ def test_the_option_declares_the_plugins_four_hooks_in_codexs_own_file_and_switc
         ours = found[event][-len(groups):]
         if event == "SessionStart":  # the plugin's names its own folder so a first run can install the runtime; setup has
             assert ours == [{**g, "hooks": [{**h, "command": f"{STABLE} session-start"} for h in g["hooks"]]} for g in groups]
-        else:                        # installed it, so the user-level one calls the stable path alone; each other is as
-            assert ours == [{**g, "hooks": [{**h, "command": h["command"].replace(' "${CLAUDE_PLUGIN_ROOT}"', "", 1)}  # the
-                                            for h in g["hooks"]]} for g in groups]  # plugin's, less the folder its copy names
-    assert {key: value.get("enabled") for key, value in hook_state(home).items()} == {key: False for key in plugin_keys()}
-    assert (home / "config.toml").read_text().startswith('model = "gpt-5"\n\n[features]\nhooks = true\n')
-    assert any("Codex's /hooks" in line for line in lines)                           # approved once, there, by the person
+        else:                        # installed it, so the user-level one calls the stable path alone; each other is the
+            assert ours == groups    # plugin's own
+    assert (home / "config.toml").read_text() == 'model = "gpt-5"\n\n[features]\nhooks = true\n'  # no switch: nothing to switch
+    assert any("Codex's Settings > Hooks" in line for line in lines)                 # approved once, there, by the person
 
 
 def test_a_second_run_changes_nothing(tmp_path, monkeypatch):
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    setup.codex_user_hooks(True, setup.REPO)
+    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n" + switched(plugin_keys()))
+    setup.codex_hooks(setup.REPO)
     before, kept = files(home), backups()
-    lines = setup.codex_user_hooks(True, setup.REPO)
+    lines = setup.codex_hooks(setup.REPO)
     assert files(home) == before and backups() == kept
     assert lines and all("already" in line for line in lines)
 
 
-def test_a_plugin_hook_codex_holds_an_approval_for_gains_a_line_in_that_table_and_no_second_table(tmp_path, monkeypatch):
-    key = plugin_keys()[0]
-    home = codex_home(tmp_path, monkeypatch, config=f'[hooks.state."{key}"]\ntrusted_hash = "sha256:aa"\n'
-                                                    'trusted_content_hash = "sha256:bb"\n')
-    setup.codex_user_hooks(True, setup.REPO)
+def test_setup_takes_out_what_synthesis_left_for_the_plugins_copies_and_nothing_of_the_persons(tmp_path, monkeypatch):
+    """The plugin's Codex manifest declares no hooks, so nothing reads what config.toml keeps for its copies: the switches
+    5.40.0's setup wrote (its own tables, and its line in a table Codex had made), the approvals Codex recorded for them,
+    older ones of 4.x's, and the core's. Setup takes those out, header and keys, and leaves every other line as it was:
+    the person's settings and comments, their other plugins' hook state, each approval of a user-level hook, and a
+    string that only looks like such a table."""
+    user = f"{os.path.realpath(tmp_path / 'codex-home')}/hooks.json:pre_tool_use:0:0"
+    head = ('model = "gpt-5"\ninstructions = """\n[hooks.state."synthesis-skills@synthesis-engineering:hooks/hooks.json:stop:0:0"]\n'
+            'enabled = false\n"""\n\n[features]\nhooks = true\n\n[hooks.state]\n\n')
+    held = plugin_keys()[0]
+    leftovers = (switched(plugin_keys()[1:]) +
+                 f'[hooks.state."{held}"]\nenabled = false  {MARK}\ntrusted_hash = "sha256:aa"\n# the person\'s note in it\n'
+                 'trusted_content_hash = "sha256:bb"\n\n'
+                 f'[hooks.state."{PLUGIN_ID}:hooks/hooks.json:pre_tool_use:1:0"]\ntrusted_hash = "sha256:cc"\n\n'
+                 f'[hooks.state."{CORE_KEY}"]  {MARK}\nenabled = false  {MARK}\n\n')
+    theirs = (f'[hooks.state."{user}"]\ntrusted_hash = "sha256:dd"\n\n'
+              '[hooks.state."other@market:hooks/hooks.json:stop:0:0"]\nenabled = false\n\n[mcp_servers.x]\ncommand = "x"\n')
+    home = codex_home(tmp_path, monkeypatch, config=head + leftovers + theirs)
+    lines = setup.codex_hooks(setup.REPO)
     text = (home / "config.toml").read_text()
-    setup.doctor.read_toml(text, strict=True)                                         # Codex refuses a table defined twice
-    assert text.count(f'[hooks.state."{key}"]') == 1
-    assert hook_state(home)[key] == {"enabled": False, "trusted_hash": "sha256:aa", "trusted_content_hash": "sha256:bb"}
+    assert text == head + "# the person's note in it\n" + theirs                     # each table whole, its comment kept
+    assert set(hook_state(home)) == {user, "other@market:hooks/hooks.json:stop:0:0"}
+    assert any("6 of synthesis's" in line and "config.toml" in line for line in lines)
+    assert len(backups()) == 1 and backups()[0].startswith("codex-config.toml")   # the file as it was, kept
 
 
-@pytest.mark.parametrize("hooks,config", [
-    ("{not json", "[features]\nhooks = true\n"),
-    ('{"hooks": {}, "version": 1}', ""),                                     # Codex reads only hooks and description there
-    ('{"hooks": {"Stop": {"hooks": []}}}', ""),                              # an event holds a list of groups
-    ('{"hooks": {"Stop": [{"hooks": [{"type": "http", "url": "x"}]}]}}', ""),  # a type Codex does not know: it reads none
-    ('{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x", "timeout": "5"}]}]}}', ""),
-    (None, "[hooks.state\nenabled = false\n"),                               # a table header that never closes
-    (None, 'model = "gpt-5"\nthis is not toml\n'),
-    (None, "[a]\nx = 1\n[a]\ny = 2\n"),                                      # a table defined twice
-    (None, 'x = ["never closed",\n'),
+def test_setup_declares_nothing_from_a_plugin_that_still_ships_codex_its_copies_and_names_the_pinned_ref(tmp_path, monkeypatch):
+    """Review round 1 of A47, S2: install_plugin keeps a marketplace's pinned ref, so the plugin Codex holds can be an
+    older one whose Codex manifest still loads its copies. Declaring from it, and taking out the switches 5.40.0's setup
+    wrote for those copies, would have Codex list them for review again, and run each call twice once approved. So setup
+    declares nothing, keeps the copies' state as it is, and names the ref the marketplace is pinned to."""
+    earlier = json.loads(json.dumps(PLUGIN_HOOKS))
+    for event, arg in setup.doctor.EVENTS.items():  # 5.40.0's commands, which named the plugin's folder after the event
+        for handler in earlier["hooks"][event][0]["hooks"]:
+            if event != "SessionStart":
+                handler["command"] = handler["command"].replace(f" {arg}", f' {arg} "${{CLAUDE_PLUGIN_ROOT}}"', 1)
+    config = ('[marketplaces.synthesis-engineering]\nsource = "https://github.com/synthesisengineering/synthesis-skills"\n'
+              'ref = "v5.40.0"\n\n' + switched(plugin_keys()))
+    home = codex_home(tmp_path, monkeypatch, config=config, hooks={"hooks": USER_HOOKS})
+    old = plugin_folder(home / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.40.0", earlier,
+                        {"name": "synthesis-skills", "version": "5.40.0"})
+    before = files(home)
+    with pytest.raises(setup.SetupError, match="v5.40.0") as refused:
+        setup.codex_hooks(old)
+    assert files(home) == before and backups() == []
+    assert '"hooks": {}' in str(refused.value) and "5.40.0" in str(refused.value)
+    assert "--ref stable" in str(refused.value)
+
+
+@pytest.mark.parametrize("ref", ["stable", "main", None])
+def test_a_plugin_that_predates_this_release_on_stable_or_main_is_named_with_the_step_that_brings_it_current(
+        tmp_path, monkeypatch, ref):
+    """Review round 2 of A47, open item 2: on stable or main, where a run from a checkout ahead of stable or an upgrade
+    that did not take leaves the older plugin, "pinned to stable: run this again with --ref stable" told the person to do
+    what they had done. There the plugin predates this release, and the step that brings it current is named."""
+    config = (f'[marketplaces.synthesis-engineering]\nsource = "https://github.com/synthesisengineering/synthesis-skills"\n'
+              f'ref = "{ref}"\n\n' if ref else "") + switched(plugin_keys())
+    home = codex_home(tmp_path, monkeypatch, config=config)
+    old = plugin_folder(home / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.40.0", PLUGIN_HOOKS,
+                        {"name": "synthesis-skills", "version": "5.40.0"})
+    before = files(home)
+    with pytest.raises(setup.SetupError) as refused:
+        setup.codex_hooks(old)
+    said = str(refused.value)
+    assert files(home) == before and "predates this release" in said and "--ref" not in said and "pinned" not in said
+    assert "codex plugin marketplace upgrade synthesis-engineering" in said and "codex plugin add synthesis-skills@synthesis-engineering" in said
+
+
+def test_setup_takes_the_fingerprint_codex_pinned_for_the_plugins_copies_to_the_backups(tmp_path, monkeypatch):
+    home = codex_home(tmp_path, monkeypatch, config="")
+    pinned = {plugin: setup.codex.codex_trust_baseline(home, plugin) for plugin in (PLUGIN_ID, "synthesis-skills-core@synthesis-collections",
+                                                                                    "other@market")}
+    for path in pinned.values():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("sha256:" + "0" * 64)
+    lines = setup.codex_hooks(setup.REPO)
+    assert not pinned[PLUGIN_ID].exists() and not pinned["synthesis-skills-core@synthesis-collections"].exists()
+    assert pinned["other@market"].read_text() == "sha256:" + "0" * 64                # another plugin's, untouched
+    assert sum(name.startswith("codex-hook-trust") for name in backups()) == 2 and any(".hook-trust" in line for line in lines)
+
+
+@pytest.mark.parametrize("hooks", [
+    "{not json",
+    '{"hooks": {}, "version": 1}',                                     # Codex reads only hooks and description there
+    '{"hooks": {"Stop": {"hooks": []}}}',                              # an event holds a list of groups
+    '{"hooks": {"Stop": [{"hooks": [{"type": "http", "url": "x"}]}]}}',  # a type Codex does not know: it reads none
+    '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x", "timeout": "5"}]}]}}',
+    '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x", "onFailure": "stop"}]}]}}',  # 0.173 refuses it
 ])
-def test_a_file_that_cannot_be_parsed_is_refused_and_nothing_changes(tmp_path, monkeypatch, hooks, config):
-    home = codex_home(tmp_path, monkeypatch, config=config, hooks=hooks)
+def test_a_hooks_file_codex_would_not_read_is_refused_and_nothing_changes(tmp_path, monkeypatch, hooks):
+    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n" + switched(plugin_keys()), hooks=hooks)
     before = files(home)
     with pytest.raises(setup.SetupError, match="nothing was changed"):
-        setup.codex_user_hooks(True, setup.REPO)
+        setup.codex_hooks(setup.REPO)
     assert files(home) == before and backups() == []
 
 
-def _codex_cli(tmp_path, monkeypatch):
-    binary, log = fake_cli(tmp_path, "codex", {LIMITED: (0, {"installed": [CODEX_ENTRY], "available": []}), "plugin": (0, "{}")})
+@pytest.mark.parametrize("config", [
+    "[hooks.state\nenabled = false\n",                                       # a table header that never closes
+    'model = "gpt-5"\nthis is not toml\n',
+    "[a]\nx = 1\n[a]\ny = 2\n",                                              # a table defined twice
+    'x = ["never closed",\n',
+    '[hooks]\nstate = { "other@x:hooks/hooks.json:stop:0:0" = { enabled = false } }\n',  # R1-1 1: state inline under [hooks]
+    'model = "gpt-5"\nhooks = { state = {} }\n',                                       # R1-1 3: hooks itself inline
+    'hooks.state = { "other@x:hooks/hooks.json:stop:0:0" = { enabled = false } }\n',    # R1-1 1: inline through a dotted key
+])
+def test_a_config_toml_setup_cannot_edit_leaves_it_as_it_is_and_the_declaration_is_written_all_the_same(tmp_path, monkeypatch,
+                                                                                                         config):
+    """Review round 1 of A47, S3: the declaration waited on taking the plugin's old entries out of config.toml, so a
+    config.toml setup cannot read or edit (R1-1, R1-16 of 5.21.0) left Codex with no guard and every later release not
+    complete. The declaration is written on its own; config.toml is left as it is, and a note says why."""
+    home = codex_home(tmp_path, monkeypatch, config=config)
+    lines = setup.codex_hooks(setup.REPO)
+    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and (home / "config.toml").read_text() == config
+    assert any(str(home / "config.toml") in line and "stand" in line for line in lines)
+
+
+def test_a_config_toml_setup_cannot_read_as_text_is_left_as_it_is_and_said(tmp_path, monkeypatch):
+    """S3: a config.toml that is not UTF-8 text is no file setup can edit: it stays as it is, a note says so, and the
+    declaration is written all the same."""
+    home = codex_home(tmp_path, monkeypatch, config=None)
+    (home / "config.toml").write_bytes(b'model = "gpt-5"\n# \xff\xfe\n')
+    lines = setup.codex_hooks(setup.REPO)
+    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and (home / "config.toml").read_bytes().endswith(b"\xff\xfe\n")
+    assert any("cannot read" in line and str(home / "config.toml") in line and "stands" in line for line in lines)
+
+
+def _codex_cli(tmp_path, monkeypatch, version="codex-cli 0.171.0-alpha.13.2"):
+    binary, log = fake_cli(tmp_path, "codex", {"--version": (0, version + "\n"),
+                                               LIMITED: (0, {"installed": [CODEX_ENTRY], "available": []}), "plugin": (0, "{}")})
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == "codex" else None)
     monkeypatch.setattr(setup, "configured_ref", lambda client: "stable")
     return binary
 
 
-def test_the_option_is_off_unless_asked_for(tmp_path, monkeypatch, capsys):
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
+def test_the_plugin_command_declares_them_for_every_codex_install_with_no_option(tmp_path, monkeypatch, capsys):
+    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n" + switched(plugin_keys()))
     binary = _codex_cli(tmp_path, monkeypatch)
     assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 0
-    assert not (home / "hooks.json").exists() and SWITCH not in (home / "config.toml").read_text()
+    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and "Codex's Settings > Hooks" in capsys.readouterr().out
+    assert MARK not in (home / "config.toml").read_text()                             # the old switches gone with it
+    assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 0             # a run again keeps them
+    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"])
+    for gone in ("--codex-user-hooks", "--no-codex-user-hooks"):                      # no option to turn them on or off
+        with pytest.raises(SystemExit):
+            setup.main(["plugin", "--no-input", "--clients", "codex", gone])
     assert setup.install_plugin("codex", binary) == "codex: updated synthesis-skills 5.0.0"   # the release script's update
-    assert not (home / "hooks.json").exists()
 
 
-def test_the_plugin_command_turns_it_on_keeps_it_and_turns_it_off(tmp_path, monkeypatch, capsys):
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    _codex_cli(tmp_path, monkeypatch)
-    assert setup.main(["plugin", "--no-input", "--clients", "codex", "--codex-user-hooks"]) == 0
-    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and "Codex's /hooks" in capsys.readouterr().out
-    assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 0                   # a run without the flag keeps it
-    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and SWITCH in (home / "config.toml").read_text()
-    assert setup.main(["plugin", "--no-input", "--clients", "codex", "--no-codex-user-hooks"]) == 0
-    assert not (home / "hooks.json").exists() and SWITCH not in (home / "config.toml").read_text()
+WAITS = ("This changes the synthesis runtime from 5.40.0 to 5.41.0. That runtime is what the guard runs, so it changes "
+         "only on the principal's word: show them this exact install and ask them to type approve 1a2b3c")
 
 
-def test_a_file_the_command_cannot_parse_stops_the_option_and_the_option_changes_nothing(tmp_path, monkeypatch, capsys):
-    """The option's step leaves both files as it found them; Codex's own settings still run beside it (review round 1 of
+@pytest.mark.parametrize("state", ["runtime runs", "older plugin", "no runtime"])
+def test_where_the_runtimes_move_waits_for_the_code_only_codexs_guard_is_declared_on_the_runtime_that_runs(
+        tmp_path, monkeypatch, capsys, state):
+    """Review round 2 of A47, open item 1, as ruled: over an installed runtime the install waits for the principal's code,
+    and the stop it raised skipped the Codex declaration, so a Codex install made before this release ran no guard until
+    the person typed the code and ran the step again. Where the installed runtime's stable hook is in place, the four are
+    declared from the plugin Codex holds and run that runtime meanwhile, and nothing else is done: no plugin installed in
+    any harness (one newer than the runtime fails the doctor, and Muse would ask for its approval again before the code),
+    no other Codex setting, the old copies' entries left for the run after the code; then the wait is said as before. A
+    plugin that still loads its own hooks is refused as ever, its copies the guard; with no runtime in place, nothing."""
+    config = "[features]\nhooks = true\n" + switched(plugin_keys())
+    home = codex_home(tmp_path, monkeypatch, config=config)
+    if state == "no runtime":
+        (Path.home() / ".synthesis" / "v5" / "bin" / "synthesis-hook").unlink()
+    plugin_folder(home / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.0.0", PLUGIN_HOOKS,
+                  {"name": "synthesis-skills", "version": "5.0.0"} if state == "older plugin" else None)
+    codex, codex_log = fake_cli(tmp_path, "codex", {"--version": (0, "codex-cli 0.171.0-alpha.13.2\n"),
+                                                    LIMITED: (0, {"installed": [CODEX_ENTRY], "available": []}), "plugin": (0, "{}")})
+    claude, claude_log = fake_cli(tmp_path, "claude", {"plugin": (0, "[]")})
+    muse, muse_log = fake_cli(tmp_path, "muse", {"plugins": (0, "{}")})
+    monkeypatch.setattr(setup.doctor, "find_client", {"codex": codex, "claude": claude, "muse": muse}.get)
+    monkeypatch.setattr(setup, "configured_ref", lambda client: "stable")
+
+    def waiting(git_hooks, session=None):
+        raise setup.install.Unapproved(WAITS)
+    monkeypatch.setattr(setup, "install_runtime", waiting)
+    assert setup.main(["plugin", "--no-input", "--clients", "claude,codex,muse"]) == 1
+    out = capsys.readouterr().out
+    assert f"stopped: {WAITS}" in out and (home / "config.toml").read_text() == config
+    assert calls(claude_log) == [] and calls(muse_log) == []                     # no plugin installed beside the declaration
+    assert not [call for call in calls(codex_log) if call.startswith(("plugin add", "plugin marketplace", "plugin remove"))]
+    if state == "runtime runs":
+        assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and out.index("codex hooks: declare") < out.index("stopped:")
+    else:
+        assert not (home / "hooks.json").exists() and "codex hooks: declare" not in out
+        assert ('"hooks": {}' in out) == (state == "older plugin")
+
+
+def test_a_file_the_command_cannot_parse_stops_the_step_and_the_step_changes_nothing(tmp_path, monkeypatch, capsys):
+    """The step leaves both files as it found them; Codex's own settings still run beside it (review round 1 of
     5.21.0, R1-19: a refusal there had skipped them)."""
     home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n", hooks="{not json")
     _codex_cli(tmp_path, monkeypatch)
-    assert setup.main(["plugin", "--no-input", "--clients", "codex", "--codex-user-hooks"]) == 1
+    assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 1
     assert "nothing was changed" in capsys.readouterr().out
-    assert (home / "hooks.json").read_text() == "{not json" and SWITCH not in (home / "config.toml").read_text()
+    assert (home / "hooks.json").read_text() == "{not json"
 
 
-def test_uninstall_takes_out_exactly_what_the_option_added(tmp_path, monkeypatch, capsys):
-    """The declarations and switches setup added go; the person's own hooks and settings stay byte for byte, and an
-    approval Codex recorded under a table setup added keeps that table."""
-    held = plugin_keys()[2]
-    config = (f'model = "gpt-5"\n\n[features]\nhooks = true\n\n[hooks.state."{held}"]\ntrusted_hash = "sha256:aa"\n\n'
+def test_uninstall_takes_out_exactly_what_setup_declared(tmp_path, monkeypatch, capsys):
+    """The declarations setup added go; the person's own hooks and settings stay byte for byte."""
+    config = ('model = "gpt-5"\n\n[features]\nhooks = true\n\n[hooks.state."/x/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:aa"\n\n'
               '[projects."/x"]\ntrust_level = "trusted"\n')
     hooks = json.dumps({"description": "mine", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "/bin/echo bye"}]}]}},
                        indent=2) + "\n"
     home = codex_home(tmp_path, monkeypatch, config=config, hooks=hooks)
-    setup.codex_user_hooks(True, setup.REPO)
-    assert setup.codex_user_hooks(False) and files(home) == {"config.toml": config.encode(), "hooks.json": hooks.encode()}
-    setup.codex_user_hooks(True, setup.REPO)
-    approved = plugin_keys()[0]                       # Codex then records an approval beside a switch setup added a table for
-    lines = (home / "config.toml").read_text().splitlines()
-    at = next(i for i, line in enumerate(lines) if line.startswith(f'[hooks.state."{approved}"]'))
-    lines.insert(at + 2, 'trusted_hash = "sha256:cc"')
-    (home / "config.toml").write_text("\n".join(lines) + "\n")
+    setup.codex_hooks(setup.REPO)
+    assert setup.remove_codex_hooks() and files(home) == {"config.toml": config.encode(), "hooks.json": hooks.encode()}
+    setup.codex_hooks(setup.REPO)
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: None)
     assert setup.main(["uninstall", "--clients", "codex"]) == 0
-    assert json.loads((home / "hooks.json").read_text()) == json.loads(hooks)
-    expected = setup.doctor.read_toml(config)
-    expected["hooks"]["state"][approved] = {"trusted_hash": "sha256:cc"}
-    assert setup.doctor.read_toml((home / "config.toml").read_text(), strict=True) == expected
-    assert "enabled" not in (home / "config.toml").read_text()
+    assert files(home) == {"config.toml": config.encode(), "hooks.json": hooks.encode()}
 
 
 def test_an_update_brings_the_declaration_up_to_date_in_its_place(tmp_path, monkeypatch):
@@ -1289,59 +1453,74 @@ def test_an_update_brings_the_declaration_up_to_date_in_its_place(tmp_path, monk
     next install, where the old one was, so the keys of the person's own hooks after it do not move."""
     earlier = json.loads(json.dumps(PLUGIN_HOOKS))
     earlier["hooks"]["PreToolUse"][0]["matcher"] = "Bash|exec_command"
-    older = tmp_path / "older"
-    (older / "hooks").mkdir(parents=True)
-    (older / "hooks" / "hooks.json").write_text(json.dumps(earlier))
+    older = plugin_folder(tmp_path / "older", earlier)
     first = {"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/local/bin/notify"}]}
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": {"PreToolUse": [first]}})
-    setup.codex_user_hooks(True, older)
+    setup.codex_hooks(older)
     later = {"hooks": [{"type": "command", "command": "/usr/local/bin/audit"}]}
     data = json.loads((home / "hooks.json").read_text())
     data["hooks"]["PreToolUse"].append(later)                                         # one of the person's own after it
     (home / "hooks.json").write_text(json.dumps(data))
-    assert setup.codex_user_hooks(None, setup.REPO)                                   # what an install of the next release runs
+    lines = setup.codex_hooks(setup.REPO)                                             # what an install of the next release runs
     assert declared(home)["PreToolUse"] == [first, USER_HOOKS["PreToolUse"][0], later]
+    assert any("PreToolUse" in line and "approve" in line and "again" in line for line in lines)
 
 
-def test_a_release_that_adds_the_guards_setting_keeps_the_declaration_codex_reads_and_its_approval(tmp_path, monkeypatch):
-    """5.21.0 adds "onFailure": "block" to the guard for Claude Code. Its install brings the user-level copy in step;
-    Codex reads it and hashes the guard as before, so the approval given earlier holds and setup does not ask for it
-    again (Codex 0.167.0-alpha.4.1, 2026-11-14: the four trusted before that release and after it)."""
+@pytest.mark.parametrize("version,stays", [("0.171.0-alpha.13.2", True), ("0.173.0", False), ("", False)])
+def test_a_release_that_adds_the_guards_setting_keeps_an_approval_only_where_codex_hashes_the_guard_as_before(
+        tmp_path, monkeypatch, version, stays):
+    """5.21.0 adds "onFailure": "block" to the guard for Claude Code. Its install brings the user-level copy in step, and
+    Codex reads it. A Codex before 0.173.0-alpha.3 hashes the guard as before, so the approval given earlier holds and
+    setup does not ask for it again (Codex 0.167.0-alpha.4.1, 2026-11-14: the four trusted before that release and
+    after it). From 0.173.0-alpha.3 Codex's hash covers the field (A54), so setup asks for it again, as it does where
+    it cannot tell which Codex this is."""
     earlier = json.loads(json.dumps(PLUGIN_HOOKS))
     for handler in earlier["hooks"]["PreToolUse"][0]["hooks"]:
         handler.pop("onFailure", None)
-    older = tmp_path / "older"
-    (older / "hooks").mkdir(parents=True)
-    (older / "hooks" / "hooks.json").write_text(json.dumps(earlier))
+    older = plugin_folder(tmp_path / "older", earlier)
     home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    setup.codex_user_hooks(True, older)
+    setup.codex_hooks(older, version=version)
     before = declared(home)["PreToolUse"][0]
-    lines = setup.codex_user_hooks(None, setup.REPO)                                   # what an install of the release runs
+    lines = setup.codex_hooks(setup.REPO, version=version)                            # what an install of the release runs
     after = declared(home)["PreToolUse"][0]
     assert after == USER_HOOKS["PreToolUse"][0] and after["hooks"][0]["onFailure"] == "block"
     assert setup.doctor.codex_hooks_problem({"hooks": declared(home)}) == ""
 
-    def hashed(group):
-        return setup.doctor.codex_hook_hash("PreToolUse", group.get("matcher"), group["hooks"][0])
-    assert hashed(after) == hashed(before)
-    assert lines and not any("approve" in line for line in lines)                    # nothing to approve again,
-    assert any("in step" in line and "approval" in line and "stays" in line for line in lines)  # and it says so
+    def hashed(group, codex):
+        return setup.doctor.codex_hook_hash("PreToolUse", group.get("matcher"), group["hooks"][0], codex)
+    assert hashed(after, "0.171.0-alpha.13.2") == hashed(before, "0.171.0-alpha.13.2")
+    assert hashed(after, "0.173.0") != hashed(before, "0.173.0")
+    if stays:
+        assert lines and not any("approve" in line for line in lines)                # nothing to approve again,
+        assert any("in step" in line and "approval" in line and "stays" in line for line in lines)  # and it says so
+    else:
+        assert any("PreToolUse" in line and "approve" in line and "again" in line for line in lines)
+        assert not any("stays" in line for line in lines)
 
 
-def test_a_narrower_declaration_the_person_wrote_is_kept_and_the_plugins_copy_stays_on_beside_it(tmp_path, monkeypatch):
-    """Review round 1 of 5.21.0, R1-2: a PreToolUse of the person's that leaves out `mcp__.*` and the rest guards only
-    what it names, so the plugin's own copy must keep guarding the rest; switching it off left connector sends bare."""
+def test_setup_judges_whether_an_approval_stays_by_the_version_of_the_codex_it_installed_into(tmp_path, monkeypatch):
+    """A54: whether Codex keeps its approval of a changed declaration is its own version's to say, so setup asks the
+    Codex it installed into for its version, as the doctor does, and judges by it."""
+    codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
+    _codex_cli(tmp_path, monkeypatch, "codex-cli 0.173.0")
+    asked = []
+    monkeypatch.setattr(setup, "codex_hooks", lambda root, dry_run=False, version="": asked.append(version) or [])
+    setup.setup_plugins(["codex"], "", False)
+    assert asked == ["0.173.0"]
+
+
+def test_a_narrower_declaration_the_person_wrote_is_kept_and_setups_own_runs_beside_it(tmp_path, monkeypatch):
+    """Review round 1 of 5.21.0, R1-2: a PreToolUse of the person's that leaves out `mcp__.*` and the rest guards only what
+    it names. The plugin's own copy guarded the rest then; with no copy in Codex (A47) setup declares its own beside the
+    person's, which it never edits, and says what the two do to an approved call and how to end it."""
     own = {"matcher": "Bash|Write|Edit", "hooks": [{"type": "command", "timeout": 5,
                                                     "command": '"${HOME}/.synthesis/v5/bin/synthesis-hook" pre-tool-use'}]}
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": {"PreToolUse": [own]}})
-    lines = setup.codex_user_hooks(True, setup.REPO)
-    assert declared(home)["PreToolUse"] == [own]
-    pre = next(key for key in plugin_keys() if ":pre_tool_use:" in key)
-    assert hook_state(home).get(pre, {}).get("enabled") is not False                  # the plugin's guards what yours does not
-    assert all(hook_state(home)[key]["enabled"] is False for key in plugin_keys() if key != pre)
-    assert any("PreToolUse" in line and "stays on" in line and "edit" in line for line in lines)
+    lines = setup.codex_hooks(setup.REPO)
+    assert declared(home)["PreToolUse"] == [own, USER_HOOKS["PreToolUse"][0]]
+    assert any("PreToolUse" in line and "beside" in line and "edit" in line for line in lines)
     assert any("PreToolUse" in line and "held" in line and "approved" in line for line in lines)  # R2-8: what two copies do
-    setup.codex_user_hooks(False)
+    setup.remove_codex_hooks()
     assert declared(home)["PreToolUse"] == [own]                                      # never setup's to take out
 
 
@@ -1349,36 +1528,36 @@ def test_a_declaration_the_person_wrote_that_covers_the_plugins_is_kept_and_not_
     guard = USER_HOOKS["PreToolUse"][0]["hooks"][0]  # the person's spelling of $HOME, the guard's own tail
     own = {**USER_HOOKS["PreToolUse"][0], "hooks": [{**guard, "command": guard["command"].replace("$HOME", "${HOME}", 1)}]}
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": {"PreToolUse": [own]}})
-    lines = setup.codex_user_hooks(True, setup.REPO)
+    lines = setup.codex_hooks(setup.REPO)
     assert declared(home)["PreToolUse"] == [own] and any("PreToolUse" in line and "kept" in line for line in lines)
-    assert all(hook_state(home)[key]["enabled"] is False for key in plugin_keys())    # it covers the plugin's: no event twice
 
 
 def test_the_persons_own_text_in_codexs_hooks_file_comes_back_byte_for_byte(tmp_path, monkeypatch):
-    hooks = json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "/bin/echo 'caf\u00e9 \u2615'"}]}]}},
+    hooks = json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "/bin/echo 'café ☕'"}]}]}},
                        indent=2, ensure_ascii=False) + "\n"
     home = codex_home(tmp_path, monkeypatch)
     (home / "hooks.json").write_text(hooks, encoding="utf-8")
-    setup.codex_user_hooks(True, setup.REPO)
-    assert "caf\u00e9 \u2615" in (home / "hooks.json").read_text(encoding="utf-8")   # as written, not as escapes
-    setup.codex_user_hooks(False)
+    setup.codex_hooks(setup.REPO)
+    assert "café ☕" in (home / "hooks.json").read_text(encoding="utf-8")   # as written, not as escapes
+    setup.remove_codex_hooks()
     assert (home / "hooks.json").read_text(encoding="utf-8") == hooks
 
+
 def test_a_dry_run_says_what_it_would_do_and_writes_nothing(tmp_path, monkeypatch):
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
+    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n" + switched(plugin_keys()))
     before = files(home)
-    lines = setup.codex_user_hooks(True, setup.REPO, dry_run=True)
+    lines = setup.codex_hooks(setup.REPO, dry_run=True)
     assert lines and all("would" in line for line in lines)
     assert files(home) == before and backups() == []
 
 
-def test_the_references_say_what_the_option_does_how_to_turn_it_off_and_what_it_gives_up():
+def test_the_references_say_where_codex_runs_the_guard_and_what_that_gives_up():
     for reference in (Path(setup.__file__).resolve().parents[1] / "references" / "harness-install.md",
                       setup.REPO / "skills" / "synthesis-agent-conformance" / "references" / "architecture.md"):
         text = " ".join(reference.read_text(encoding="utf-8").split())
-        for said in ("--codex-user-hooks", "--no-codex-user-hooks", "/hooks", "someone else's plugin"):
+        for said in ('"hooks": {}', "Settings > Hooks", "someone else's plugin", "hooks.json"):
             assert said in text, (reference.name, said)
-
+        assert "--codex-user-hooks" not in text and "stands down" not in text, reference.name
 
 
 # ---- review round 1 of 5.21.0: each finding's case, from its probe ---------------------------------------------
@@ -1396,38 +1575,46 @@ def parses(text):
     return True
 
 
-@pytest.mark.parametrize("config", [
-    '[hooks]\nstate = { "other@x:hooks/hooks.json:stop:0:0" = { enabled = false } }\n',   # R1-1 1: state inline under [hooks]
-    'model = "gpt-5"\nhooks = { state = {} }\n',                                         # R1-1 3: hooks itself inline
-    'hooks.state = { "other@x:hooks/hooks.json:stop:0:0" = { enabled = false } }\n',      # R1-1 1: inline through a dotted key
-])
-def test_hook_state_held_as_an_inline_table_is_refused_and_nothing_changes(tmp_path, monkeypatch, config):
-    """R1-1, R1-16 (p01 B, C, E): setup appended tables after an inline table, a file Codex refuses whole, or crashed."""
+@pytest.mark.parametrize("spelled", [f'hooks.state."{PLUGIN_ID}:hooks/hooks.json:stop:0:0".enabled = false',
+                                     f'[hooks]\nstate."{PLUGIN_ID}:hooks/hooks.json:stop:0:0".enabled = false',
+                                     f'[hooks.state]\n"{PLUGIN_ID}:hooks/hooks.json:stop:0:0".enabled = false',
+                                     f"[hooks.state.'{PLUGIN_ID}:hooks/hooks.json:stop:0:0']\n'enabled' = false"])
+def test_the_plugins_copy_state_however_spelled_is_taken_out(tmp_path, monkeypatch, spelled):
+    """A dotted key, a key under [hooks] or [hooks.state], a literal string: each sets a copy's state as a table does."""
+    home = codex_home(tmp_path, monkeypatch, config=f'model = "gpt-5"\n{spelled}\n[projects."/x"]\ntrust_level = "trusted"\n')
+    setup.codex_hooks(setup.REPO)
+    text = (home / "config.toml").read_text()
+    assert parses(text) and PLUGIN_ID not in text and 'trust_level = "trusted"' in text and text.startswith('model = "gpt-5"\n')
+
+
+def test_setup_writes_no_edit_of_config_toml_that_would_change_more_than_the_plugins_copy_state(tmp_path, monkeypatch):
+    """What setup composes is read back before it is written: a misreading that would change any other line, or leave
+    the file unreadable, reaches no file (R1-1), and the declaration is written all the same (S3)."""
+    config = f'model = "gpt-5"\n{switched(plugin_keys())}[projects."/x"]\ntrust_level = "trusted"\n'
+    for case, wrong in enumerate(('model = "gpt-5"\n', "[a]\nx = 1\n[a]\n")):    # a line of the person's gone; unreadable
+        (tmp_path / str(case)).mkdir()
+        home = codex_home(tmp_path / str(case), monkeypatch, config=config)
+        monkeypatch.setattr(setup, "_without_plugin_state", lambda text, wrong=wrong: (wrong, plugin_keys()))
+        lines = setup.codex_hooks(setup.REPO)
+        assert (home / "config.toml").read_text() == config and set(declared(home)) == set(PLUGIN_HOOKS["hooks"])
+        assert any("without changing anything else" in line for line in lines)
+
+
+
+def test_setup_keeps_why_its_cleanup_left_config_toml_for_the_doctor_and_forgets_it_once_one_goes_through(tmp_path,
+                                                                                                         monkeypatch):
+    """Review round 2 of A47, open item 4: the doctor's ok line names what clears the entries setup could not take out,
+    so setup keeps the refusal's reason in its record of the declaration, and drops it once a cleanup goes through."""
+    config = f'model = "gpt-5"\n{switched(plugin_keys())}'
     home = codex_home(tmp_path, monkeypatch, config=config)
-    before = files(home)
-    with pytest.raises(setup.SetupError, match="inline table.*nothing was changed"):
-        setup.codex_user_hooks(True, setup.REPO)
-    assert files(home) == before and backups() == []
-
-
-@pytest.mark.parametrize("spelled", ['"enabled" = true', "'enabled' = true"])
-def test_a_quoted_enabled_key_is_found_and_switched_and_never_written_twice(tmp_path, monkeypatch, spelled):
-    """R1-1 2 (p07 Q1, Q2): the bare-word search missed `"enabled"`, and setup wrote a second one."""
-    key = plugin_keys()[2]
-    home = codex_home(tmp_path, monkeypatch, config=f'[hooks.state."{key}"]\n{spelled}\ntrusted_hash = "sha256:x"\n')
-    setup.codex_user_hooks(True, setup.REPO)
-    assert parses((home / "config.toml").read_text())
-    assert hook_state(home)[key] == {"enabled": False, "trusted_hash": "sha256:x"}
-
-
-def test_setup_refuses_an_edit_that_would_leave_config_toml_unreadable(tmp_path, monkeypatch):
-    """R1-1: what setup composes is read back before it is written, so no shape of the file it misjudges reaches Codex."""
-    home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n')
-    monkeypatch.setattr(setup, "_switches", lambda *a, **k: ["[a]", "x = 1", "[a]", ""])  # a table defined twice
-    before = files(home)
-    with pytest.raises(setup.SetupError, match="unreadable.*nothing was changed"):
-        setup.codex_user_hooks(True, setup.REPO)
-    assert files(home) == before
+    real, key = setup._without_plugin_state, setup.doctor.codex_hooks_key(home)
+    monkeypatch.setattr(setup, "_without_plugin_state", lambda text: ('model = "gpt-4"\n', plugin_keys()))
+    setup.codex_hooks(setup.REPO)
+    assert "without changing anything else" in setup.paths.read_json(setup.paths.codex_hooks_record())[key]["cleanup"]
+    monkeypatch.setattr(setup, "_without_plugin_state", real)
+    setup.codex_hooks(setup.REPO)
+    record = setup.paths.read_json(setup.paths.codex_hooks_record())[key]
+    assert "cleanup" not in record and record["groups"] and MARK not in (home / "config.toml").read_text()
 
 
 def test_a_line_that_only_names_the_stable_hook_is_not_a_declaration(tmp_path, monkeypatch):
@@ -1436,65 +1623,57 @@ def test_a_line_that_only_names_the_stable_hook_is_not_a_declaration(tmp_path, m
     mention = {"matcher": PLUGIN_HOOKS["hooks"]["PreToolUse"][0]["matcher"], "hooks": [{"type": "command", "timeout": 5,
                "command": 'echo "skipped $HOME/.synthesis/v5/bin/synthesis-hook pre-tool-use" >> /tmp/log'}]}
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": {"PreToolUse": [mention]}})
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     assert declared(home)["PreToolUse"] == [mention, USER_HOOKS["PreToolUse"][0]]  # setup's own declares it
 
 
-def test_turning_the_option_off_takes_the_switches_out_before_the_declarations(tmp_path, monkeypatch):
-    """R1-3 (p02 G): taking the declarations out first left the plugin's copies off with nothing in their place when
-    the second write failed."""
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    setup.codex_user_hooks(True, setup.REPO)
-    order, real = [], setup._replace
-    monkeypatch.setattr(setup, "_replace", lambda path, *a, **k: order.append(Path(path).name) or real(path, *a, **k))
-    setup.codex_user_hooks(False)
-    assert order[:2] == ["config.toml", "hooks.json"]
+@pytest.mark.parametrize("failing", ["hooks.json", "the record", "config.toml", "the fingerprint"])
+def test_a_write_that_fails_midway_puts_back_what_was_written_with_it(tmp_path, monkeypatch, failing):
+    """R1-3 (p02 F, G): an immutable config.toml left hooks.json changed and a traceback. The declaration is written
+    first, with setup's record of it, and the cleanup after it, config.toml and then the pinned fingerprint: a failure
+    in the declaration puts it back and refuses; one in the cleanup puts the cleanup back, says so, and leaves the
+    declaration written (S3)."""
+    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n" + switched(plugin_keys()))
+    pinned = setup.codex.codex_trust_baseline(home, PLUGIN_ID)
+    pinned.parent.mkdir(parents=True)
+    pinned.write_text("sha256:" + "0" * 64)
+    before, real, record = files(home), setup._replace, setup.paths.codex_hooks_record()
+    name = {"hooks.json": "hooks.json", "config.toml": "config.toml", "the fingerprint": pinned.name}.get(failing)
 
-
-@pytest.mark.parametrize("want,second", [(True, "config.toml"), (False, "hooks.json")])
-def test_a_write_that_fails_midway_puts_the_first_file_back_and_says_so(tmp_path, monkeypatch, want, second):
-    """R1-3 (p02 F, G): an immutable config.toml left hooks.json changed and a traceback."""
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    if not want:
-        setup.codex_user_hooks(True, setup.REPO)
-    before, real = files(home), setup._replace
-
-    def failing(path, *a, **k):
-        if Path(path).name == second:
+    def failing_replace(path, *a, **k):
+        if Path(path).name == name:
             raise OSError("Operation not permitted")
         return real(path, *a, **k)
-    monkeypatch.setattr(setup, "_replace", failing)
-    with pytest.raises(setup.SetupError, match="put back"):
-        setup.codex_user_hooks(want, setup.REPO)
-    assert files(home) == before
-
-
-def test_a_switch_respaced_by_a_formatter_is_still_setups_to_take_out(tmp_path, monkeypatch):
-    """R1-3 (p10): one space less before the comment, and removal took the declarations out and left every switch."""
-    home = codex_home(tmp_path, monkeypatch, config="")
-    setup.codex_user_hooks(True, setup.REPO)
-    cfg = home / "config.toml"
-    cfg.write_text(cfg.read_text().replace("enabled = false  #", "enabled=false #"))
-    setup.codex_user_hooks(False)
-    assert "enabled" not in cfg.read_text() and not (home / "hooks.json").exists()
+    monkeypatch.setattr(setup, "_replace", failing_replace)
+    if failing == "the record":
+        monkeypatch.setattr(setup.paths, "write_json", lambda *a, **k: (_ for _ in ()).throw(OSError("read-only")))
+    if failing in ("hooks.json", "the record"):
+        with pytest.raises(setup.SetupError, match="put back"):
+            setup.codex_hooks(setup.REPO)
+        assert files(home) == before and pinned.exists() and not record.exists()
+        return
+    lines = setup.codex_hooks(setup.REPO)
+    assert set(declared(home)) == set(PLUGIN_HOOKS["hooks"]) and record.exists()
+    assert (home / "config.toml").read_bytes() == before["config.toml"] and pinned.exists()
+    assert any("put back" in line and "stands" in line for line in lines)
 
 
 def test_uninstall_takes_codexs_user_level_declaration_out_with_the_runtime_whatever_clients_it_names(tmp_path, monkeypatch):
     """R1-4 (p08 U1): `uninstall --clients claude` removed the runtime and left Codex's declarations calling it."""
     home = codex_home(tmp_path, monkeypatch, config="")
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     gone = []
     monkeypatch.setattr(setup.install, "uninstall", lambda dry_run=False, codex_cleared=False, session=None: gone.append("runtime") or ["removed the runtime"])
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: None)
     assert setup.main(["uninstall", "--clients", "claude"]) == 0
-    assert gone and not (home / "hooks.json").exists() and SWITCH not in (home / "config.toml").read_text()
+    assert gone and not (home / "hooks.json").exists()
 
 
 def test_uninstall_keeps_the_runtime_and_fails_when_it_cannot_take_the_declaration_out(tmp_path, monkeypatch, capsys):
     """R1-4 (p08 U2): a refusal was one printed line; the runtime went anyway and the exit code was 0."""
     home = codex_home(tmp_path, monkeypatch, config="")
-    setup.codex_user_hooks(True, setup.REPO)
-    (home / "config.toml").write_text((home / "config.toml").read_text() + "this is not toml\n")
+    setup.codex_hooks(setup.REPO)
+    (home / "hooks.json").write_text((home / "hooks.json").read_text() + "not json\n")
     gone, before = [], files(home)
     monkeypatch.setattr(setup.install, "uninstall", lambda dry_run=False, codex_cleared=False, session=None: gone.append("runtime") or ["removed the runtime"])
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: None)
@@ -1504,10 +1683,10 @@ def test_uninstall_keeps_the_runtime_and_fails_when_it_cannot_take_the_declarati
 
 def test_setup_keeps_each_files_mode(tmp_path, monkeypatch):
     """R1-7 (p02 D): a 0600 config.toml, which holds connector tokens, came back 0644."""
-    home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n', hooks={"hooks": {}})
+    home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n' + switched(plugin_keys()), hooks={"hooks": {}})
     for name in ("config.toml", "hooks.json"):
         os.chmod(home / name, 0o600)
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     assert [oct((home / name).stat().st_mode & 0o777) for name in ("config.toml", "hooks.json")] == ["0o600", "0o600"]
 
 
@@ -1516,13 +1695,13 @@ def test_setup_writes_through_a_symlink_to_its_target(tmp_path, monkeypatch):
     home = codex_home(tmp_path, monkeypatch, config=None)
     dot = tmp_path / "dotfiles"
     dot.mkdir()
-    (dot / "config.toml").write_text('model = "gpt-5"\n')
+    (dot / "config.toml").write_text('model = "gpt-5"\n' + switched(plugin_keys()))
     (dot / "hooks.json").write_text('{"hooks": {}}\n')
     for name in ("config.toml", "hooks.json"):
         (home / name).symlink_to(dot / name)
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     assert (home / "config.toml").is_symlink() and (home / "hooks.json").is_symlink()
-    assert SWITCH in (dot / "config.toml").read_text() and "PreToolUse" in (dot / "hooks.json").read_text()
+    assert MARK not in (dot / "config.toml").read_text() and "PreToolUse" in (dot / "hooks.json").read_text()
 
 
 def test_a_failed_replace_leaves_no_temporary_file_and_the_file_as_it_was(tmp_path, monkeypatch):
@@ -1533,33 +1712,34 @@ def test_a_failed_replace_leaves_no_temporary_file_and_the_file_as_it_was(tmp_pa
         raise OSError("read-only file system")
     monkeypatch.setattr(setup.os, "replace", refuse)
     with pytest.raises(setup.SetupError):
-        setup.codex_user_hooks(True, setup.REPO)
+        setup.codex_hooks(setup.REPO)
     assert sorted(p.name for p in home.iterdir()) == ["config.toml"]
     assert (home / "config.toml").read_text() == 'model = "gpt-5"\n'
 
 
 def test_setup_splits_config_toml_at_line_feeds_alone_and_keeps_its_line_endings(tmp_path, monkeypatch):
     """R1-10 (p04 L3, L3b, L2): splitlines() broke a value at U+2029, refused a U+2028 in a comment, and made CRLF LF."""
-    value = 'developer_instructions = """\nfirst second third\n"""\n'
-    home = codex_home(tmp_path, monkeypatch, config=value)
-    setup.codex_user_hooks(True, setup.REPO)
+    value = 'developer_instructions = """\nfirst second third\n"""\n'
+    home = codex_home(tmp_path, monkeypatch, config=value + switched(plugin_keys()))
+    setup.codex_hooks(setup.REPO)
     assert (home / "config.toml").read_text(encoding="utf-8").startswith(value)
-    (home / "config.toml").write_text('# note more\nmodel = "a b"\n', encoding="utf-8")
-    setup.codex_user_hooks(True, setup.REPO)                                          # read, not refused
-    (home / "config.toml").write_bytes(b'model = "gpt-5"\r\n[features]\r\nhooks = true\r\n')
-    setup.codex_user_hooks(True, setup.REPO)
+    (home / "config.toml").write_text('# note more\nmodel = "a b"\n' + switched(plugin_keys()), encoding="utf-8")
+    setup.codex_hooks(setup.REPO)                                                     # read, not refused
+    (home / "config.toml").write_bytes(b'model = "gpt-5"\r\n[features]\r\nhooks = true\r\n' +
+                                       switched(plugin_keys()).replace("\n", "\r\n").encode())
+    setup.codex_hooks(setup.REPO)
     raw = (home / "config.toml").read_bytes()
     assert raw.startswith(b'model = "gpt-5"\r\n[features]\r\nhooks = true\r\n') and raw.count(b"\n") == raw.count(b"\r\n")
+    assert MARK.encode() not in raw
 
 
-def test_turning_the_option_off_keeps_a_comment_of_the_persons_beside_setups_lines(tmp_path, monkeypatch):
+def test_a_comment_of_the_persons_beside_the_plugins_copy_state_stays(tmp_path, monkeypatch):
     """R1-11 (p04 L1): a comment below setup's last table went out with it."""
-    home = codex_home(tmp_path, monkeypatch, config="")
-    setup.codex_user_hooks(True, setup.REPO)
-    cfg = home / "config.toml"
-    cfg.write_text(cfg.read_text() + "\n# --- my MCP servers: keep the token out of git ---\n[mcp_servers.x]\ncommand = \"x\"\n")
-    setup.codex_user_hooks(False)
-    assert "my MCP servers" in cfg.read_text() and parses(cfg.read_text())
+    home = codex_home(tmp_path, monkeypatch, config=switched(plugin_keys()) +
+                      "# --- my MCP servers: keep the token out of git ---\n[mcp_servers.x]\ncommand = \"x\"\n")
+    setup.codex_hooks(setup.REPO)
+    text = (home / "config.toml").read_text()
+    assert "my MCP servers" in text and parses(text) and PLUGIN_ID not in text
 
 
 def test_a_group_of_the_persons_in_setups_words_with_settings_of_its_own_stays_theirs(tmp_path, monkeypatch):
@@ -1567,52 +1747,31 @@ def test_a_group_of_the_persons_in_setups_words_with_settings_of_its_own_stays_t
     mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": '"$HOME/.synthesis/v5/bin/synthesis-hook" pre-tool-use',
                                           "timeout": 9, "statusMessage": "mine"}]}
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": {"PreToolUse": [mine]}})
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
+    assert declared(home)["PreToolUse"][0] == mine
+    setup.remove_codex_hooks()
     assert declared(home)["PreToolUse"] == [mine]
-    setup.codex_user_hooks(False)
-    assert declared(home)["PreToolUse"] == [mine]
 
 
-def test_a_write_codex_makes_while_setup_edits_survives_and_setup_refuses(tmp_path, monkeypatch):
-    """R1-13 (p04 L5): an approval Codex recorded between setup's read and its write was lost."""
-    home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n')
-    real = setup._switches
+def test_a_write_codex_makes_while_setup_edits_survives_and_setup_says_so(tmp_path, monkeypatch):
+    """R1-13 (p04 L5): an approval Codex recorded between setup's read and its write was lost. It stays; setup leaves
+    config.toml as Codex wrote it, says so, and the declaration is written all the same (S3)."""
+    home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n' + switched(plugin_keys()))
+    real = setup._without_plugin_state
 
-    def racing(*a, **k):
+    def racing(text):
         with open(home / "config.toml", "a") as handle:
             handle.write('[hooks.state."/x/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:approved-just-now"\n')
-        return real(*a, **k)
-    monkeypatch.setattr(setup, "_switches", racing)
-    with pytest.raises(setup.SetupError, match="changed while"):
-        setup.codex_user_hooks(True, setup.REPO)
-    assert "approved-just-now" in (home / "config.toml").read_text() and not (home / "hooks.json").exists()
+        return real(text)
+    monkeypatch.setattr(setup, "_without_plugin_state", racing)
+    lines = setup.codex_hooks(setup.REPO)
+    assert "approved-just-now" in (home / "config.toml").read_text() and set(declared(home)) == set(PLUGIN_HOOKS["hooks"])
+    assert any("changed while" in line for line in lines)
 
 
-def test_the_mark_named_in_a_comment_does_not_turn_the_option_on(tmp_path, monkeypatch):
-    """R1-14 (p04 L6): the mark's words in a comment turned the option on at the next plain update."""
-    home = codex_home(tmp_path, monkeypatch, config='# I removed the line "# synthesis-setup: codex-user-hooks" on purpose\n'
-                                                    'model = "gpt-5"\n')
-    before = files(home)
-    assert setup.codex_user_hooks(None, setup.REPO) == [] and files(home) == before
-
-
-def test_turning_the_option_off_needs_no_network(tmp_path, monkeypatch):
-    """R1-19 (p14 O1): offline, the install failed first and the option stayed on."""
-    home = codex_home(tmp_path, monkeypatch, config="")
-    setup.codex_user_hooks(True, setup.REPO)
-    binary, _ = fake_cli(tmp_path, "codex", {"plugin": (1, "error: could not reach github.com")})
-    monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == "codex" else None)
-    monkeypatch.setattr(setup, "plugin_entry", lambda client, b: {"enabled": True, "version": "5.0.0", "path": None, "id": PLUGIN_ID})
-    monkeypatch.setattr(setup, "configured_ref", lambda client: "stable")
-    lines, failed = setup.setup_plugins(["codex"], "", False, user_hooks=False)
-    assert failed and not (home / "hooks.json").exists() and SWITCH not in (home / "config.toml").read_text()
-
-
-def test_a_refusal_of_the_options_step_keeps_the_install_line_and_codexs_settings(tmp_path, monkeypatch):
+def test_a_refusal_of_the_step_keeps_the_install_line_and_codexs_settings(tmp_path, monkeypatch):
     """R1-19 (p14 O2): the step's refusal hid the install's own line and skipped Codex's settings for that run."""
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    setup.codex_user_hooks(True, setup.REPO)
-    (home / "config.toml").write_text((home / "config.toml").read_text() + "this is not toml\n")
+    codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n", hooks="{not json")
     _codex_cli(tmp_path, monkeypatch)
     ran = []
     monkeypatch.setattr(setup, "configure_codex", lambda dry_run=False: ran.append("configure_codex") or ["codex config: set"])
@@ -1622,18 +1781,15 @@ def test_a_refusal_of_the_options_step_keeps_the_install_line_and_codexs_setting
 
 def test_a_declaration_from_before_the_guards_failure_tail_is_brought_in_step_and_its_approval_asked_once_again(tmp_path, monkeypatch):
     """5.21.0's guard command ends so that a guard that cannot start or crashes is exit 2 with a reason, which Codex
-    hashes: a user-level PreToolUse written before it is brought in step, and setup asks for its approval once again,
-    the one a person gives when switching to the option in this release."""
+    hashes: a user-level PreToolUse written before it is brought in step, and setup asks for its approval once again."""
     earlier = json.loads(json.dumps(PLUGIN_HOOKS))
     for handler in earlier["hooks"]["PreToolUse"][0]["hooks"]:
         handler.pop("onFailure", None)
         handler["command"] = f"{STABLE} pre-tool-use"
-    older = tmp_path / "older"
-    (older / "hooks").mkdir(parents=True)
-    (older / "hooks" / "hooks.json").write_text(json.dumps(earlier))
+    older = plugin_folder(tmp_path / "older", earlier)
     home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    setup.codex_user_hooks(True, older)
-    lines = setup.codex_user_hooks(None, setup.REPO)
+    setup.codex_hooks(older)
+    lines = setup.codex_hooks(setup.REPO)
     guard = declared(home)["PreToolUse"]
     assert guard == setup.doctor.codex_user_declaration(PLUGIN_HOOKS)["PreToolUse"] and "exit 2" in guard[0]["hooks"][0]["command"]
     assert any("PreToolUse" in line and "approve" in line and "again" in line for line in lines)
@@ -1658,43 +1814,41 @@ def persons_copy(pre_tool_use=None):
     return own
 
 
-def pre_key():
-    return next(key for key in plugin_keys() if ":pre_tool_use:" in key)
-
-
 @pytest.mark.parametrize("command", CALLS_NOT_AS_THE_PLUGINS.values())
-def test_a_guard_of_the_persons_that_does_not_run_as_the_plugins_keeps_the_plugins_copy_on_and_says_so(tmp_path, monkeypatch, command):
+def test_a_guard_of_the_persons_that_does_not_run_as_the_plugins_gets_setups_beside_it_and_says_so(tmp_path, monkeypatch, command):
     """R2-1 (q02): equal to the plugin's group but for what follows `synthesis-hook pre-tool-use`, it was taken as
-    covering, the plugin's fail-closed copy went off, and its deny never reached Codex, or a crash let the call
-    through. R2-8: the two copies it leaves are named, with what they do to an approved call."""
+    covering, and its deny never reached Codex, or a crash let the call through. Kept as written, with setup's own beside
+    it (A47: no plugin copy guards the rest now). R2-8: the two it leaves are named, with what they do to an approved
+    call."""
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": persons_copy(command)})
-    lines = setup.codex_user_hooks(True, setup.REPO)
+    lines = setup.codex_hooks(setup.REPO)
     assert declared(home)["PreToolUse"][0]["hooks"][0]["command"] == command          # kept as written
-    assert hook_state(home).get(pre_key(), {}).get("enabled") is not False
-    assert any("PreToolUse" in line and "stays on" in line and "held" in line for line in lines)
+    assert declared(home)["PreToolUse"][1:] == USER_HOOKS["PreToolUse"]
+    assert any("PreToolUse" in line and "beside" in line and "held" in line for line in lines)
 
 
 @pytest.mark.parametrize("command", NO_CALL.values())
 def test_a_guard_of_the_persons_that_sh_never_finds_is_no_declaration_and_setup_declares_its_own(tmp_path, monkeypatch, command):
     """R2-1 (q02): `"~/..."` and `'$HOME/...'` were taken for a call, though sh expands neither and finds no hook."""
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": persons_copy(command)})
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     guard = declared(home)["PreToolUse"]
-    assert guard[0]["hooks"][0]["command"] == command and guard[1:] == setup.doctor.codex_user_declaration(PLUGIN_HOOKS)["PreToolUse"]
+    assert guard[0]["hooks"][0]["command"] == command and guard[1:] == USER_HOOKS["PreToolUse"]
 
 
-def test_the_option_is_declared_only_once_the_runtime_it_runs_is_in_place(tmp_path, monkeypatch):
+def test_the_hooks_are_declared_only_once_the_runtime_they_run_is_in_place(tmp_path, monkeypatch):
     """R2-2 (q13): declared before the runtime, a declaration that runs a missing hook holds every guarded Codex call."""
-    home = codex_home(tmp_path, monkeypatch, config="")
+    home = codex_home(tmp_path, monkeypatch, config=switched(plugin_keys()))
     (Path.home() / ".synthesis" / "v5" / "bin" / "synthesis-hook").unlink()
+    before = files(home)
     with pytest.raises(setup.SetupError, match="runtime.*nothing was changed"):
-        setup.codex_user_hooks(True, setup.REPO)
-    assert not (home / "hooks.json").exists() and SWITCH not in (home / "config.toml").read_text()
+        setup.codex_hooks(setup.REPO)
+    assert files(home) == before
 
 
 def test_a_runtime_install_that_fails_leaves_no_declaration_behind(tmp_path, monkeypatch, capsys):
     """R2-2 (q13): on a new Mac the plugin command declared first, then the runtime's install failed, and every guarded
-    call in Codex was held, its plugin's own session start, which installs a missing runtime, switched off."""
+    call in Codex was held."""
     home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
     (Path.home() / ".synthesis" / "v5" / "bin" / "synthesis-hook").unlink()
     _codex_cli(tmp_path, monkeypatch)
@@ -1702,15 +1856,15 @@ def test_a_runtime_install_that_fails_leaves_no_declaration_behind(tmp_path, mon
     def failing(git_hooks, session=None):
         raise OSError("[Errno 28] No space left on device")
     monkeypatch.setattr(setup, "install_runtime", failing)
-    assert setup.main(["plugin", "--no-input", "--clients", "codex", "--codex-user-hooks"]) == 1
-    assert not (home / "hooks.json").exists() and SWITCH not in (home / "config.toml").read_text()
+    assert setup.main(["plugin", "--no-input", "--clients", "codex"]) == 1
+    assert not (home / "hooks.json").exists()
 
 
 def test_uninstall_keeps_the_runtime_while_a_declaration_of_the_persons_still_runs_it(tmp_path, monkeypatch, capsys):
     """R2-2 (q10): setup kept the person's declarations, which call the stable hook, and the runtime went under them."""
     own = persons_copy()
     home = codex_home(tmp_path, monkeypatch, hooks={"hooks": own})
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     gone, before = [], files(home)
     monkeypatch.setattr(setup.install, "uninstall", lambda dry_run=False, codex_cleared=False, session=None: gone.append("runtime") or ["removed the runtime"])
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: None)
@@ -1722,21 +1876,12 @@ def test_setup_names_a_declaration_of_the_persons_beside_its_own_and_what_it_doe
     """R2-8 (q01 D1): setup's Stop and a covering one of the person's; the next run said "already declared" while Stop ran
     twice, each copy spending or asking a code of its own."""
     home = codex_home(tmp_path, monkeypatch, config="")
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     data = json.loads((home / "hooks.json").read_text())
     data["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": '"${HOME}/.synthesis/v5/bin/synthesis-hook" stop', "timeout": 5}]})
     (home / "hooks.json").write_text(json.dumps(data, indent=2))
-    lines = setup.codex_user_hooks(None, setup.REPO)
+    lines = setup.codex_hooks(setup.REPO)
     assert any("Stop" in line and "twice" in line and "held" in line for line in lines)
-
-
-def test_turning_the_option_off_names_the_persons_declarations_that_now_run_beside_the_plugins(tmp_path, monkeypatch):
-    """R2-8 (q01 K1): turned off over the person's own declarations, the plugin's copies ran beside them, and setup said
-    only that the plugin's own run once approved."""
-    home = codex_home(tmp_path, monkeypatch, hooks={"hooks": persons_copy()})
-    setup.codex_user_hooks(True, setup.REPO)
-    lines = setup.codex_user_hooks(False)
-    assert any(all(event in line for event in setup.doctor.EVENTS) and "beside" in line and "held" in line for line in lines)
 
 
 def test_a_crlf_hooks_file_keeps_its_line_endings(tmp_path, monkeypatch):
@@ -1745,10 +1890,10 @@ def test_a_crlf_hooks_file_keeps_its_line_endings(tmp_path, monkeypatch):
                       indent=2).replace("\n", "\r\n") + "\r\n"
     home = codex_home(tmp_path, monkeypatch)
     (home / "hooks.json").write_bytes(text.encode())
-    setup.codex_user_hooks(True, setup.REPO)
+    setup.codex_hooks(setup.REPO)
     raw = (home / "hooks.json").read_bytes()
     assert raw.count(b"\n") == raw.count(b"\r\n")
-    setup.codex_user_hooks(False)
+    setup.remove_codex_hooks()
     assert (home / "hooks.json").read_bytes() == text.encode()
 
 

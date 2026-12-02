@@ -48,7 +48,7 @@ DEFAULT_DEPLOY_PATTERNS = [
 ]
 SHEET_SCRIPT = os.path.join("skills", "synthesis-action-sheet", "scripts", "publish_sheet.py")
 SEPARATORS = _Pattern(r"\s*(?:&&|\|\||;|\||\n)\s*")
-GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix", "--attr-source"}
 
 # --- sends (R3.1) -------------------------------------------------------------------------------
 # The approval binds the whole call (recipients, subject, thread headers, every body part and attachment) and is
@@ -1042,10 +1042,26 @@ def _covers(given, times: list, days: set) -> bool:
 # dated Date or Sent, under a forward's or an original message's marker or a rule or behind quote marks, and a reply's
 # "On <date>, <sender> wrote:", are the earlier message's: a time there is when it was sent. They are read as the text
 # shows them, in plain text or HTML. The quoted message's own words, the new ones and a header with no mark still count.
+# No earlier message was sent after now, so a header with a Date or Sent line that names a later moment, or such an
+# attribution, is the message's own (H3, 5.25.1's review: an invite block under a rule lost its proposed time); and the top
+# border Outlook draws over a reply's header, with no <hr> and no marker, is a rule (H4: such a reply waited for a read).
 QUOTE_MARK = _Pattern(r"(?i)-{2,}\s*(?:forwarded|original)\s+message\s*-{2,}|begin forwarded message:?|_{8,}")
 HEADER_LINE = _Pattern(r"(?i)(from|sent|date|to|cc|bcc|subject|reply-to)\s*:\s*\S")
 WROTE = _Pattern(r"(?is)on\s.{0,200}?\b(?:19|20)\d\d\b.{0,200}?\swrote:")  # a reply's attribution, dated
 LINE_END = _Pattern(r"(?i)\n|<br\s*/?>|</?(?:p|div|li|tr|td|table|blockquote|hr)\b[^>]*>")  # where a line ends, in text or HTML
+DRAWN_RULE = _Pattern(r"(?i)<hr\b|<(?:div|p)\b[^>]*?\bborder-top(?:-style)?\s*:[^;>\"']{0,40}?\bsolid\b")  # <hr>, or a solid top border, its value read for 40 characters at most
+
+
+def _sent_by_now(said: str) -> bool:
+    """Whether a quoted header's Date or Sent line, or a reply's attribution, can say when an earlier message was sent:
+    it names a year and a moment no later than now (H3). That is the latest day it names, as `_days` reads one or in
+    numbers read both ways (02/12/2026: 2 December or 12 February, the later never earlier than the day meant), at the
+    earliest reading of its first clock time or at the day's start, in this Mac's zone (a zone it names is not read). With
+    no day read (02-Dec-2026), only a year before this one is surely past: what the guard cannot read waits for a read."""
+    both = " ".join(f"{y}-{a:0>2}-{b:0>2} {y}-{b:0>2}-{a:0>2}" for a, b, y in re.findall(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d\d)\b", said))
+    years, days, clock, now = re.findall(r"\b(?:19|20)\d\d\b", said), _days([said, both]), CLOCK.search(said), datetime.fromtimestamp(time.time())
+    first = datetime.combine(max(days), datetime.min.time()) + timedelta(minutes=min(_minutes(clock[0])) if clock else 0) if days else None
+    return bool(years) and (first <= now if first else max(map(int, years)) < now.year)
 
 
 def _quoted_headers_out(text: str) -> str:
@@ -1062,12 +1078,12 @@ def _quoted_headers_out(text: str) -> str:
     for run in filter(None, runs):
         above = next((k for k in range(run[0] - 1, -1, -1) if shown[k]), -1)  # the nearest line with words above it
         fields = {HEADER_LINE.match(shown[k])[1].lower(): shown[k] for k in run}
-        marked = (above >= 0 and QUOTE_MARK.fullmatch(shown[above])) or any(m[0][:3].lower() == "<hr" for m in breaks[max(above, 0):run[0]])
+        marked = (above >= 0 and QUOTE_MARK.fullmatch(shown[above])) or any(DRAWN_RULE.match(m[0]) for m in breaks[max(above, 0):run[0]])
         quoted = all(seen[k].lstrip().startswith(">") for k in run)
-        dated = "from" in fields and bool(re.search(r"\b(?:19|20)\d\d\b", fields.get("date", "") + " " + fields.get("sent", "")))
+        dated = "from" in fields and all(map(_sent_by_now, [shown[k] for k in run if HEADER_LINE.match(shown[k])[1].lower() in ("date", "sent")] or [""]))
         cut |= set(run) if dated and (marked or quoted) else set()
-    for at in range(len(shown)):
-        cut |= next((set(range(at, at + n)) for n in (1, 2, 3) if WROTE.fullmatch(" ".join(shown[at:at + n]))), set())  # wrapped too
+    for at in range(len(shown)):  # wrapped too; the first whole attribution decides
+        cut |= next((set(range(at, at + n)) if _sent_by_now(said) else set() for n in (1, 2, 3) for said in [" ".join(shown[at:at + n])] if WROTE.fullmatch(said)), set())
     return "".join(text[a:b] * (k not in cut) + (breaks[k][0] if k < len(breaks) else "") for k, (a, b) in enumerate(spans))
 
 
@@ -1834,11 +1850,14 @@ WRAPPERS = {"env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}, "
             "nohup": set(), "time": set(), "nice": {"-n", "--adjustment"},
             "timeout": {"-s", "--signal", "-k", "--kill-after"}, "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "--chdir", "-U"},
             "xargs": {"-I", "-L", "-n", "-P", "-s", "-d", "-E", "-a"}, "npx": {"-p", "--package"},
-            "bunx": set(), "pnpx": set(), "caffeinate": set(), "arch": {"-arch"}, "uvx": {"--from", "--with", "--python", "-p"}}
+            "bunx": set(), "pnpx": set(), "caffeinate": set(), "arch": {"-arch"}, "uvx": {"--from", "--with", "--python", "-p"},
+            "noglob": set(), "nocorrect": set(), "builtin": set()}  # zsh's precommand words, and a builtin's own prefix (H13, F4)
 RUNNERS = {"uv": {"--with", "--python", "-p", "--project", "--directory", "--package", "--group", "--extra", "--env-file", "--index"},
            "poetry": {"-C", "--directory", "-P", "--project"}, "pipx": {"--spec", "--python", "--pip-args", "--index-url"},
            "pdm": {"-p", "--project"}, "hatch": set(), "rye": set(), "pipenv": set(), "conda": {"-n", "--name", "-p", "--prefix", "--cwd"},
            "mamba": {"-n", "--name", "-p", "--prefix"}}  # `<tool> run`, with each one's options that take a value
+CODEX_SANDBOX_VALUED = frozenset("-c --config --enable --disable --sandbox-state-json --sandbox-state-readable-root -P --permission-profile -p "
+                                 "--profile -C --cd --allow-unix-socket".split())  # `codex sandbox`'s options that take a value (0.171)
 
 
 def _close(s: str, i: int, opener: str) -> int:
@@ -2165,6 +2184,16 @@ def _bare(words: list[str], moved: list | None = None, started: list | None = No
             continue
         if re.fullmatch(r"ipython[\d.]*", head):  # IPython runs `-c` and a file as Python does
             return ["python3"] + words[1:], scripts
+        if head == "codex" and words[1:2] == ["sandbox"]:  # the command it runs after its own options, in the folder -C names (H14)
+            i = 2 + (words[2:3] in (["macos"], ["seatbelt"], ["linux"], ["landlock"], ["windows"]))  # an older release's platform word
+            while i < len(words) and words[i].startswith("-") and words[i] != "--":
+                if moved is not None and (words[i] in ("-C", "--cd") or words[i].startswith("--cd=")):
+                    moved += words[i + 1:i + 2] if "=" not in words[i] else [words[i].split("=", 1)[1]]
+                i += 2 if words[i] in CODEX_SANDBOX_VALUED else 1
+            if started is not None:
+                started.append((words[0], words[1:]))
+            words = words[i + (words[i:i + 1] == ["--"]):]
+            continue
         if head not in WRAPPERS:
             break
         takes, i = WRAPPERS[head], 1
@@ -2290,9 +2319,10 @@ PLACE = _Pattern(r"\$(?:(OLD)?PWD\b|\{(OLD)?PWD\})")  # the folder a command is 
 DEEP = "/**"  # after a folder a command runs in: that folder or any under it (`find -execdir` runs in the folder of what it found)
 OPAQUE = frozenset({"php", "lua", "luajit", "Rscript", "julia", "swift", "tclsh", "groovy", "scala", "elixir", "pwsh", "jshell"})
 MESSAGE = _Pattern(r"--?(?:m|msg|message|body|title|subtitle|subject|description|notes?|comment|text|caption|summary|prompt)")  # its value is words for a reader
-PROMPTED = frozenset({"codex", "claude", "muse", "gh", "say"})  # their words are prompts and messages: each runs under its own guards
+PROMPTED = frozenset({"codex", "claude", "muse", "gh", "say"})  # their words are prompts and messages; what changes a harness: _harness_change (H14)
 STARTERS = frozenset({"echo", "printf", "cat", "cd", "pushd", "find", "sed", "perl", "tee", "touch", "truncate", "mkdir", "rmdir", "rm",
-                      "unlink", "shred", "chmod", "chown", "chgrp", "dd", "cp", "mv", "ln", "install", "rsync", "ditto", "gzip", "gunzip"})
+                      "unlink", "shred", "chmod", "chown", "chgrp", "dd", "cp", "mv", "ln", "install", "rsync", "ditto", "gzip", "gunzip",
+                      "claude", "codex", "muse"})
 
 # A program under the name of a command the guard judges by name is read as what it is (22.32). The review of
 # 2026-11-15 (C9) named a script of its own `bash`, `python3`, `ls` or `git` and ran it by its path, or found first on
@@ -3921,7 +3951,7 @@ def _granting_text(script: str, head: str) -> str:
 HOOK_RUN = _Pattern(r"(?:^|/)(?:synthesis-hook|synthesis/hook\.py)$|^synthesis\.hook$")
 ASSIGNED = _Pattern(r"(?:^|(?<=[\s;&|({'\"]))([A-Za-z_]\w*)(\+?)=(\"[^\"\n]*\"|'[^'\n]*'|\$\([^()\n]*\)[^\s;&|()<>\"']*|[^\s;&|()<>\"']*)")
 LOOPED = _Pattern(r"\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)")
-USED = _Pattern(r"\$\{([A-Za-z_]\w*)(?:(%%?|##?|:?[-=?+])([^{}$`'\"]*))?\}|\$([A-Za-z_]\w*)")
+USED = _Pattern(r"\$\{[=~^]?([A-Za-z_]\w*)(?:(%%?|##?|:?[-=?+])([^{}$`'\"]*))?\}|\$([A-Za-z_]\w*)")  # zsh's ${=name} too (H14 R2-1)
 READINGS = 32  # past this many, a variable the command gives several values stays as written
 
 
@@ -4001,32 +4031,78 @@ def _own_text(text: str) -> str:
     return text
 
 
-def _resolved(text: str) -> list[str]:
+def _resolved(text: str, whole: bool = True) -> list[str]:
     """Every reading of a command with its variables put where they are used: a value the command gives one (`D=…`,
     after `export`, `readonly` or `env`, in a `for … in` list, inside a quoted script), else the environment's
     (2026-11-11: `D=<state folder>; echo x > "$D/a"` passed, a target being expanded from the environment only).
     A variable given several values gives a reading for each, since which one a command gets depends on the order
-    things run in. A variable neither sets stays as written."""
+    things run in. A variable neither sets stays as written. Where zsh may run the text (`whole`: the line itself, which
+    a harness runs in the person's login shell, zsh on macOS and often bash elsewhere), a value no quote holds is read
+    as one word too, as zsh keeps it, beside the split bash and sh make (H14 F4: `$CLAUDE_CODE_EXECPATH plugin …`)."""
     found: dict = {}
     for m in ASSIGNED.finditer(_own_text(text)):
         for before in (list(found.get(m[1], {})) or [os.environ.get(m[1], "")]) if m[2] else [""]:  # `D+=…` adds to each value D had
             found.setdefault(m[1], {})[before + m[3].strip("'\"")] = None
     for m in LOOPED.finditer(text):  # a list a command prints cannot be read: `$` stands for it
-        listed = ["$"] if re.search(r"\$\(|`", m[2]) else [word.strip("'\"") for word in m[2].split()]
+        try:  # each item as the shell splits the list, a quoted one whole (H14 R2-1: a JSON fixture with a space)
+            listed = ["$"] if re.search(r"\$\(|`", m[2]) else shlex.split(m[2])
+        except ValueError:
+            listed = [word.strip("'\"") for word in m[2].split()]
         found.setdefault(m[1], {}).update(dict.fromkeys(listed))
     used = {m[1] or m[4] for m in USED.finditer(text)}
     found = {name: list(values) for name, values in found.items() if name in used}
     if math.prod(map(len, found.values())) > READINGS:
         found = {name: values if len(values) == 1 else [None] for name, values in found.items()}
+    spaced = lambda v: bool(v and re.search(r"\s", v) and not re.search(r"\$\(|`", v))  # a value with a space, not a command's output
+    bare = _whole_uses(text, whole) if (whole or re.search(r"\bzsh\b", text)) and (any(spaced(v) for name in used for v in found.get(
+        name, [os.environ.get(name)])) or any(spaced(m[3]) for m in USED.finditer(text))) else set()  # its value or its default
     readings = {}
-    for choice in itertools.product(*found.values()):
-        values, put = dict(zip(found, choice)), text
-        for _ in range(4):  # a variable built from another
-            put, before = USED.sub(lambda use: _put(use, values), put), put
-            if put == before:
+
+    def kept(use, values: dict) -> str:  # zsh's reading of a use it keeps whole, the value built in full, each character escaped,
+        value = _put(use, values)        # where that can change what a check sees: a value that is a path, as a program or a file
+        for _ in range(3):  # a value built from another; a line of words kept in one (`E="env -i HOME=…"`) adds none (H14 R2-3, R2-8)
+            value, before = USED.sub(lambda inner: _put(inner, values), value), value
+            if value == before:
                 break
-        readings[put] = None
+        whole = use.start() in bare and value != use[0] and spaced(value) and use[0][:3] != "${=" and value[:1] in "/~." and not re.search(
+            r"\s(?:-|[A-Za-z_]\w*=|[/~])", value)  # one path, not a list of paths or of words
+        return re.sub(r"([^\w./:@%+,=~-])", r"\\\1", value) if whole else use[0]
+    for choice in itertools.product(*found.values()):
+        values = dict(zip(found, choice))
+        for put in (text, USED.sub(lambda use: kept(use, values), text)) if bare else (text,):  # as bash and sh split it, then as zsh keeps it
+            for _ in range(4):  # a variable built from another
+                put, before = USED.sub(lambda use: _put(use, values), put), put
+                if put == before:
+                    break
+            readings[put] = None
     return list(readings)
+
+
+def _whole_uses(text: str, whole: bool) -> set:
+    """Where each use of a variable that zsh keeps whole starts in a line: one no quote holds, in the line and its
+    substitutions when zsh may run them (`whole`), and in a script zsh is given (`zsh -c`, a quoted heredoc it reads,
+    eval) wherever it stands (H14 F4). The lexer reads each use marked by an escaped character, which stays escaped only
+    inside quotes, so a comment, a heredoc or a quote inside a substitution counts as the shell counts it."""
+    uses = list(USED.finditer(text))
+    probe = "".join(text[a.end() if a else 0:b.start()] + f"\\\ue000{k}\ue001" for k, (a, b) in enumerate(zip([None] + uses, uses)))
+    scripts, found = [(probe + text[uses[-1].end():] if uses else text, whole)], set()
+    while scripts:
+        script, zsh = scripts.pop()
+        try:
+            tokens, words = _lex(script) + [("op", "")], []
+        except (Unreadable, StopIteration, IndexError, RecursionError):
+            continue
+        for token in tokens:
+            words += [token[1]] if token[0] == "w" else []
+            found |= {int(k) for k in re.findall("(?<!\\\\)\ue000(\\d+)\ue001", token[1])} if zsh and token[0] == "w" else set()
+            scripts += [(token[1], zsh)] if token[0] == "sub" else []
+            if token[0] in ("op", "in"):  # a command ends: eval's text runs in the same shell; zsh's own script in zsh
+                run, given = _bare(words) if words else ([], [])
+                own = _shell_input(run) if run and os.path.basename(run[0]) == "zsh" else (None, False, [])
+                scripts += [(t, zsh) for t in given if token[0] == "op"] + [(own[0], True)] * (token[0] == "op" and own[0] is not None) + [
+                    (token[1], True)] * (token[0] == "in" and token[2] and own[1])
+                words = [] if token[0] == "op" else words
+    return {uses[k].start() for k in found}
 
 
 def _landing(words: list[str]) -> list[str]:
@@ -4241,8 +4317,8 @@ SETTINGS_SAID = {  # what each kind is, what it holds or does, and what a change
                   "runs before every command, where this guard never sees it"),
     "program": ("a harness program", "what the harnesses, synthesis doctor and the release tool run as `{}`",
                 "runs with no code whenever one of them starts it"),
-    "harness": ("a harness's own settings", "the hooks it runs, what it lets out of its sandbox and the jobs launchd starts with "
-                "full access", "changes what every approval means"),
+    "harness": ("a harness's own settings", "the hooks and MCP servers it runs, what it lets out of its sandbox and the jobs launchd "
+                "starts with full access", "changes what every approval means"),
 }
 STARTUP_FILES = (".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout", ".bash_profile", ".bash_login", ".profile", ".bashrc")
 HARNESS = ("claude", "codex", "muse", "gh", "dsh")
@@ -4362,12 +4438,15 @@ CHANGES = {"brew": frozenset("install reinstall upgrade uninstall remove rm link
 def _installs(words: list) -> str:
     """The harness program an installer command changes where its installer keeps it, else '' (22.26): Homebrew or a
     Node package manager told to install, upgrade, remove or link it, or to upgrade everything while it is installed that
-    way, and Claude Code's own `claude update`, `claude install` and `claude migrate-installer`."""
+    way, Claude Code's own `claude update`, `claude install` and `claude migrate-installer`, and Codex's `codex update`
+    (H14). Asked for its help, none changes anything."""
     head = os.path.basename(words[0])
     rest = [w for w in words[1:] if not w.startswith("-")]
     rest = rest[1:] if head == "yarn" and rest[:1] == ["global"] else rest
-    if head == "claude":
-        return "claude" if words[1:2] in (["update"], ["install"], ["migrate-installer"]) else ""
+    if {"-h", "--help"} & set(words[1:]):
+        return ""
+    if head in ("claude", "codex"):
+        return head if words[1:2] in (["update"], ["install"], ["migrate-installer"], ["upgrade"]) and (head == "claude" or words[1:2] == ["update"]) else ""
     node = head in ("npm", "pnpm", "yarn", "bun") and (any(w in ("-g", "--global", "--location=global") for w in words) or "global" in words[1:2])
     if not rest or not ((head == "brew" and rest[0] in CHANGES["brew"]) or (node and rest[0] in CHANGES["node"])):
         return ""
@@ -7466,12 +7545,15 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
     homeless = MOVES_HOME.search(command) and USES_HOME.search(command) and _moves_home(command)  # HOME given a value it does not read, then used
     if homeless:  # $HOME and ~ stay as written: what they lead to is not known (review round 2, R2-2)
         readings = [command]
-    elif re.search(r"(?:^|[\s;&|(])(?:export\s+)?HOME=", command):  # a command that gives HOME its own value: `~` is that value too
-        readings = _resolved(re.sub(r"(?<![\w$~./-])~(?=/|\s|$)", "$HOME", command))
+    elif re.search(r"(?:^|[\s;&|(])(?:export\s+)?HOME=", command):  # a command that gives HOME its own value: `~` is that value too,
+        readings = _resolved(re.sub(r"(?<![\w$~./-])~(?=/|\s|$)", "$HOME", command), hold or bool(_CALL.get("zsh")))
+        readings += [] if HOME_SET.search(command) else [r for r in _resolved(command.replace("${HOME}", home).replace("$HOME", home), hold or bool(
+            _CALL.get("zsh"))) if r not in readings]  # and where only a command is given it, `~` and $HOME stay the real home's (H14 R2-4)
     else:
-        readings = _resolved(command.replace("${HOME}", home).replace("$HOME", home))
+        readings = _resolved(command.replace("${HOME}", home).replace("$HOME", home), hold or bool(_CALL.get("zsh")))  # zsh's reading too (H14 F4)
     if hold:  # a call of its own: its script texts, their marks and its proofs start over, under its own deadline
-        _CALL.update(codes={}, ran={}, proofs={}, files={}, real={}, looks={}, unplaced=False, until=time.monotonic() + CALL_SECONDS, approved=False)
+        _CALL.update(codes={}, ran={}, proofs={}, files={}, real={}, looks={}, unplaced=False, until=time.monotonic() + CALL_SECONDS, approved=False,
+                     harness=[], zsh=False)
     waits = Unproven("gives HOME a value this guard does not read (read, printf -v, a loop, a parameter that assigns and their like) "
                      "and then uses it, so what the line names and runs is not known") if homeless else None
     touched, inside, naming = False, _CALL.get("settings") is not None, []  # inside: a command a program starts, judged in its pass
@@ -7532,11 +7614,11 @@ def _judged(command: str, text: str, cwd: str, config: dict | None, settings, de
         _CALL["settings"] = before
 
 
-def _reached(command: str, cwd: str, said: str = "") -> list:
+def _reached(command: str, cwd: str, said: str = "", everything: bool = True) -> list:
     """Which of the guard's settings a held command reaches, for its hold to name: where its writes land, or in a folder
     they change whole; else the ones in or above a path it names, else those the readings that held it name (`said`: a
     program's own text, A10), else those whose names it spells; all of them, where it shows none of those (a pattern, a
-    path a program builds)."""
+    path a program builds), unless `everything` is false: a harness's own command says what it changes itself (H14)."""
     try:
         landed = [_real(re.sub(r"/\*\*(?:/\*)?$", "", t)) for t in _shell_writes(command, cwd)]
     except RecursionError:
@@ -7544,7 +7626,7 @@ def _reached(command: str, cwd: str, said: str = "") -> list:
     home = os.path.realpath(os.path.expanduser("~"))
     named = [p for w in re.findall(r"(?<![\w$])[~/][^\s'\";|&<>()`]*", command)[:64]
              for p in [_real(os.path.join(cwd, os.path.expanduser(w)))] if p not in ("/", home)]
-    for group in (landed, named):
+    for group in (landed, named) if everything else (landed,):  # a harness's own command: where it writes, not each path it names
         found = [s for s in _settings() if any(paths.inside(t, _real(s)) or paths.inside(_real(s), t) for t in group)]
         if found:
             return found
@@ -7558,7 +7640,7 @@ def _reached(command: str, cwd: str, said: str = "") -> list:
     found = [s for s, (kind, name) in _settings_map().items() if kind == "program" and name in installed]
     if found:
         return found
-    return [s for s in _settings() if re.search(rf"(?<![\w.-]){re.escape(os.path.basename(s))}(?![\w-])", command, re.I)] or _settings()
+    return ([s for s in _settings() if re.search(rf"(?<![\w.-]){re.escape(os.path.basename(s))}(?![\w-])", command, re.I)] or _settings()) * everything
 
 
 def _named_files(command: str, cwd: str) -> list:
@@ -7580,16 +7662,21 @@ def _named_files(command: str, cwd: str) -> list:
 def _settings_hold(command: str, cwd: str, also: str | None, session: dict | None, hold: bool, named: str = "") -> str | None:
     """A shell command that may change the guard's own settings, a git hook, a shell's startup file, a shell snapshot or a
     harness program waits for the principal's code for that command, the folder it runs in, each script it runs and each
-    file it names, as they stand (22.20, 22.26)."""
-    said, does = _settings_said(_reached(command, cwd, named))
+    file it names, as they stand (22.20, 22.26); so does a harness's own command that changes its settings or starts a
+    session without the guard, the hold saying what it does (H14)."""
+    harness = list(dict.fromkeys(_CALL.get("harness") or []))
+    reached = _reached(command, cwd, "" if harness else named, not harness)
+    said, does = _settings_said(reached) if reached else ("", "")
+    said = "; it ".join([h for h, _ in harness] + [f"may change {said}"] * bool(said))  # what it does, then the files it reaches
+    does = "; ".join(dict.fromkeys([d for _, d in harness] + [f"a change there {does}"] * bool(does)))
     if not hold:
-        return Unproven(f"may change {said}")
+        return Unproven(said)
     subject = {"command": command, "runs_in": os.path.realpath(cwd), "scripts": sorted(_CALL["ran"].items()),
                "files": _named_files(command, cwd)}
     if approvals.consume(SETTINGS_KIND, subject, session):
         return None
-    code = approvals.request(SETTINGS_KIND, subject, f"{said.split(' (')[0]}: {command[:140]}")
-    return (f"This command may change {said}" + (f"; it also {also}" if also else "") + f". A change there {does}, so it "
+    code = approvals.request(SETTINGS_KIND, subject, f"{re.sub(r'^may change ', '', said).split(' (')[0]}: {command[:140]}")
+    return (f"This command {said}" + (f"; it also {also}" if also else "") + f". {does[:1].upper() + does[1:]}, so it "
             "waits for the principal: show them this exact command and what it writes there (the file it copies, the text it "
             f"puts in), and ask them to type {approvals.how(code)}; then run the identical command again from {cwd}. The code "
             "binds the command, the folder it runs in and each file it names as it stands now, so a file changed after the "
@@ -7649,6 +7736,11 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             why = why or "runs the synthesis hook, which only the harness may run"
         if _CALL.get("settings") and _installs(words):  # it writes where that program's installer keeps it, unseen (22.26)
             why = why or f"runs an installer that changes the harness program {_installs(words)}"
+        changed, does, refused = _harness_change(words, where, text, written)  # a harness's own command (H14)
+        why = why or (changed if refused else "")
+        if changed and not refused and _CALL.get("settings"):
+            _CALL.setdefault("harness", []).append((changed, does))
+            waits = waits or Unproven(changed)
         landed = _landing(words)  # a copy onto a note or a script that is the agent's own lands on it, not inside it
         firm = {w for w in landed if _own(_real(os.path.join(where, os.path.expanduser(w))))}
         roomy = {w for w in landed if head in COPIERS and _own(_real(os.path.join(where, os.path.expanduser(w))), True)
@@ -7682,10 +7774,15 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         said = [w for at, w in enumerate(words[1:], 1) if head not in PROMPTED and not MESSAGE.fullmatch(words[at - 1]) and not (
             w[:1] == "-" and MESSAGE.fullmatch(w.split("=", 1)[0])) and not any(f(_real(os.path.join(where, os.path.expanduser(w)))) for f in (_own, lambda x: _own(x, True), _material))]
         kept = [r for r in raw if _settings_map().get(r, ("",))[0] != "program"] if ran and "program" in _kinds_at(ran) else raw  # a launcher names where its program is (22.26)
-        named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
-            [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked)
-                 or (where if any(paths.inside(_real(where), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir())) else "")
-                 or ("the files xargs hands it" if HANDED in words and names else "")) if label else ""  # standing where no session works, or what xargs hands it
+        while True:  # a protected file a program's own Python text names only to read it is none it must be proven against (H14 R2-2)
+            named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
+                [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked)
+                     or (where if any(paths.inside(_real(where), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir())) else "")
+                     or ("the files xargs hands it" if HANDED in words and names else "")) if label else ""  # standing where no session works, or what xargs hands it
+            texts = [t for t in (fed, *([t for _, t in files] or [code])) if t] if python and program and os.path.isfile(named) else []
+            if not texts or any(os.path.basename(named) in w for w in words[1:]) or not _reads_only(texts, named):
+                break
+            kept = [r for r in kept if named not in (os.path.normpath(r), _real(r))]
         if SCRIPT.match(head) and re.search(r"\bsynthesis\b", script + code) and (SELF_GRANT_CALLS.search(_granting_text(script, head)) or (
                 RUNS_STRINGS.search(script) and WINDOW_CLI.search(script))):  # a program that starts `synthesis sends open`
             said = "runs synthesis's approval or send-window code, which only the guard and the principal's prompt use"
@@ -7779,6 +7876,12 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             waits = Unproven(f"runs {ran_as} which {shows}, and names {named}{then}" if shows else
                              f"runs `{label}`, which its reader proves only reads, but {bare}, or with -I, and it needs no code). It names "
                              f"{named}" if bare and hit is False and not alike else f"runs {ran_as} which this guard cannot prove only reads, and names {named}")
+        starting = [f for f in files if _starts_harness([f[1]])] if python and ran and not source and not shipped and not named and not waits else []
+        cut = _program(words)[1] + (words[_program(words)[1]:_program(words)[1] + 1] == ["-m"])  # its words past its file reach no text of
+        cut = len(words) if any(re.search(r"\bsys\.argv\b|\bparse_args\b|\bargparse\b|\bgetopt\b|\bfileinput\b", t) for _, t in starting) else cut + 1  # theirs:
+        started = _shows(starting, words[:cut], where, names, raw, env, config) if starting else ""  # read once a call, as each file that starts
+        # a harness by name has its commands read as `-c`'s are (H14 F2); the program's others are not read for them (R2-2: the eval runner)
+        waits = waits or (Unproven(f"runs `{label}` on {ran}, which {started}") if started.startswith("starts a command") else None)
         waits = waits or (Unproven(f"runs `{head}`, which starts a command that {inner}") if inner else None)
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
                 within or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
@@ -7808,7 +7911,10 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         elif body and not _release_script(target):
             _code_of(target) if target not in written else ""  # the principal's code binds the script as it stood
             text_ = body if head in (".", "source") else re.sub(r"\$\{?0\}?(?!\w)", lambda m: target, body)  # $0: the script's own path
+            was, _CALL["zsh"] = _CALL.get("zsh"), head == "zsh" or (head in (".", "source") and (not depth or bool(_CALL.get("zsh")))) or (
+                head not in SHELLS and bool(re.match(r"#![^\n]*\bzsh\b", body)))  # read by zsh: a value no quote holds stays whole (H14 F4)
             inner = check_self_grant(text_, where, config, None, False, depth + 1, getattr(words, "clean", False))
+            _CALL["zsh"] = was
             said = re.sub(r"^Refused: this command |\. Approvals come[\s\S]*$", "", inner) if inner else ""
             alike = words[0].name if isinstance(words[0], LookAlike) else head if "/" in words[0] and head not in SHELLS and _trusted(head) else ""
             shown = f"{target}, a shell script" + (f" under the name of `{alike}`," if alike else "")  # a look-alike (22.32)
@@ -9914,6 +10020,601 @@ def check_dsh_command(command: str, cwd: str, session: dict | None = None) -> st
     return None
 
 
+# --- a harness's own command (H14) ---------------------------------------------------------------------------------
+# The guard read every `claude`, `codex`, `muse`, `gh` and `say` command as a prompt or a message that runs under its own
+# guards (PROMPTED), so none of its words was judged as a command. A probe of 2026-12-01 on 5.36.0: `muse mcp add
+# workspace-mcp --url ... --user` wrote Muse's user settings with no code, and `claude plugin disable` and `muse plugins
+# reject` ran unheld, so the same command naming synthesis's own plugin turns the guard off in that harness. A harness's
+# settings are the principal's and a file tool's write of them waits for his code (22.26); so now does each subcommand
+# that changes them, its plugins, hooks, MCP servers, skills, marketplaces, trust or sign-in, as each CLI's own help lists
+# them (Claude Code 2.1.334, Codex 0.171, Muse 1.4.25), the hold saying what it changes and where. So does a session it
+# starts without the guard (the user settings, the hooks or the sandbox left out, its settings taken from elsewhere) or
+# with code of its own (hooks, a helper program, a plugin, an MCP server), unless it has no tool to act with (the turn-end
+# judge's runs), where no guard has anything to judge. gh later runs a shell alias, an extension and the editor, pager or
+# browser its config or environment names, where no guard reads them. A command that deletes a harness's session records
+# is refused, as a write there is. Help, a version, a read and a prompt run that keeps the guard need no code; a
+# subcommand a later version adds is read as a prompt until it is named here.
+HARNESS_TREES = {  # each CLI's subcommands: a group maps its own, a leaf is None
+    "claude": {**dict.fromkeys(("plugin", "plugins"), {**dict.fromkeys("install i uninstall remove enable disable update configure init new prune autoremove "
+                                                                      "restore-set-aside list details validate eval tag test help".split()),
+                                                     "marketplace": dict.fromkeys("add remove rm update list help".split())}),
+               "mcp": dict.fromkeys("add add-json add-from-claude-desktop remove reset-project-choices login logout get list serve help".split()),
+               "auth": dict.fromkeys("login logout status help".split()), "auto-mode": dict.fromkeys("config critique defaults reset help".split()),
+               **dict.fromkeys("agents attach doctor gateway import install logs purge respawn rm setup-token stop kill ultrareview update upgrade "
+                               "migrate-installer".split())},
+    "codex": {**dict.fromkeys(("exec", "e"), dict.fromkeys("resume fork review help".split())), "login": dict.fromkeys(("status", "help")),
+              "mcp": dict.fromkeys("add remove login logout list get help".split()), "features": dict.fromkeys("enable disable list help".split()),
+              "plugin": {**dict.fromkeys("add remove list help".split()), "marketplace": dict.fromkeys("add upgrade remove list help".split())},
+              "app-server": {"daemon": dict.fromkeys("bootstrap start restart update enable-remote-control disable-remote-control stop version help".split()),
+                             **dict.fromkeys("proxy generate-ts generate-json-schema help".split())},
+              "remote-control": dict.fromkeys("start stop pair help".split()), "exec-server": dict.fromkeys(("forward", "help")),
+              **dict.fromkeys("review logout app completion update doctor sandbox debug apply a resume queue archive delete migrate-rollouts "
+                              "migrate-nfs-db unarchive fork cloud agents help".split())},
+    "muse": {"plugins": {**dict.fromkeys("install list inspect approve reject enable disable update remove validate".split()), "hook": {"test": None},
+                         "marketplace": dict.fromkeys("add list update remove".split())},
+             "skills": dict.fromkeys("list inspect enable disable user-only validate install import update uninstall".split()),
+             "mcp": dict.fromkeys("add add-json remove login logout list get".split()), "auth": {"set": None}, "mxp": {"serve": None},
+             "config": dict.fromkeys(("validate", "status")), "session-message": dict.fromkeys(("list", "send")), "sandbox": {"windows": dict.fromkeys(("check", "setup"))},
+             **dict.fromkeys("resume exec export trace model-profile voice schema serve attach acp sessions login logout usage init".split())},
+    "gh": {"alias": dict.fromkeys("set import list delete".split()), **dict.fromkeys(("extension", "ext"), dict.fromkeys(
+        "install upgrade list remove exec create browse search".split())), "config": dict.fromkeys("set get list clear-cache".split())},
+}
+HARNESS_VALUED = {  # the options that take the next word as their value (an optional value is left out, so its next word is still read)
+    "claude": frozenset("--add-dir --agent --agents --allowedTools --allowed-tools --append-system-prompt --autocompact --betas --debug-file --disallowedTools "
+                        "--disallowed-tools --effort --environment --fallback-model --file --input-format --json-schema --max-budget-usd --max-turns "
+                        "--mcp-config --model -n --name --output-format --permission-mode --permission-prompts --plugin-dir --plugin-url --session-id "
+                        "--remote-control-session-name-prefix --setting-sources --settings --system-prompt --system-prompt-snapshot --tools -s --scope -t "
+                        "--transport -e --env -H --header --client-id --callback-port --marketplace --config --accept-command --author --author-email "
+                        "--description -m --message --remote --timeout --cwd --allow-tools --disallow-tools --case -j --concurrency --eval-dir --judge-model "
+                        "--max-cost-usd --mocks --ablation --check".split()),
+    "codex": frozenset("-c --config --enable --disable --remote --remote-auth-token-env -i --image -m --model --local-provider -p --profile -s --sandbox -C "
+                       "--cd --add-dir -a --ask-for-approval --thread-source --cyber-access-program --output-schema --color -o --output-last-message --out "
+                       "--env --url --bearer-token-env-var --oauth-client-id --oauth-client-secret --thread --message -P --permission-profile "
+                       "--max-mib-per-second --sandbox-state-json --sandbox-state-readable-root --allow-unix-socket".split()),
+    "muse": frozenset("--agents --provider --preset --model -c --config --reasoning-effort --effort --base-url --image --workspace --worktree-base "
+                      "--worktree-existing --approval-mode --permission-profile --approval-judge --echo-delay-ms --sandbox-network --prompt-file --session-id "
+                      "--max-model-steps --max-tool-output-bytes --output-schema --context-compaction-strategy --context-compaction-soft-threshold "
+                      "--context-compaction-hard-threshold --contributor-mode --scope --source --name --fixture --url --bearer-token-env-var -H -e --env-var "
+                      "--from --out --session --target --in-reply-to --display-context --oauth-client-id --callback-port --plane --file".split()),
+    "gh": frozenset("-h --host -R --repo --hostname --pin".split()),
+}
+RUNS, SIGNS, TRUSTS = ("a change there changes what runs in that harness, synthesis's guard among it", "a change there changes whom that harness "
+                       "acts as", "a change there changes who may run that harness's sessions")
+UNGUARDED, UNCONFINED = "a session started so runs tools no guard reads", "a session started so runs commands no sandbox confines"
+HARNESS_CHANGES = {  # (harness, subcommand): what it does, where (`_harness_places`), what a change there does; None: refused, as a write of its records
+    **{("claude", f"plugin {verb}"): said for verbs, said in (  # `plugins` is read as `plugin`
+        (("install", "i"), ("installs a Claude Code plugin and turns it on", "plugins", RUNS)),
+        (("uninstall", "remove"), ("removes a Claude Code plugin", "plugins", RUNS)),
+        (("enable",), ("turns on a Claude Code plugin", "settings", RUNS)), (("disable",), ("turns off a Claude Code plugin", "settings", RUNS)),
+        (("update",), ("replaces a Claude Code plugin's code with its marketplace's newest", "cache", RUNS)),
+        (("configure",), ("sets a Claude Code plugin's options", "settings", RUNS)),
+        (("init", "new"), ("makes a plugin that Claude Code loads in every new session", "skills", RUNS)),
+        (("prune", "autoremove"), ("removes the Claude Code plugins installed as others' dependencies", "plugins", RUNS)),
+        (("restore-set-aside",), ("gives a Claude Code plugin back the options and secrets set aside", "settings", RUNS)),
+        (("marketplace add",), ("adds a Claude Code plugin marketplace", "cache", RUNS)),
+        (("marketplace remove", "marketplace rm"), ("removes a Claude Code plugin marketplace", "cache", RUNS)),
+        (("marketplace update",), ("updates Claude Code's plugin marketplaces from their sources", "cache", RUNS))) for verb in verbs},
+    ("claude", "mcp add"): ("adds an MCP server, which Claude Code starts outside its sandbox", "state", RUNS),
+    ("claude", "mcp add-json"): ("adds an MCP server, which Claude Code starts outside its sandbox", "state", RUNS),
+    ("claude", "mcp add-from-claude-desktop"): ("adds the desktop app's MCP servers, which Claude Code starts outside its sandbox", "state", RUNS),
+    ("claude", "mcp remove"): ("removes an MCP server", "state", RUNS),
+    ("claude", "mcp reset-project-choices"): ("resets which project MCP servers Claude Code approved", "state", RUNS),
+    ("claude", "mcp login"): ("signs Claude Code in to an MCP server", "state", SIGNS), ("claude", "mcp logout"): ("signs Claude Code out of an MCP server", "state", SIGNS),
+    ("claude", "mcp serve"): ("serves Claude Code's tools to another program as an MCP server, where no guard reads the calls", "", UNGUARDED),
+    ("claude", "auth login"): ("signs Claude Code in to an account", "", SIGNS), ("claude", "auth logout"): ("signs Claude Code out", "", SIGNS),
+    ("claude", "setup-token"): ("makes a long-lived sign-in token for Claude Code", "", SIGNS),
+    ("claude", "auto-mode reset"): ("removes the auto mode rules from Claude Code's settings", "settings", RUNS),
+    ("claude", "import"): ("imports another agent's MCP servers, settings and instructions into Claude Code", "settings", RUNS),
+    ("claude", "purge"): None,
+    ("codex", "plugin add"): ("installs a Codex plugin", "config", RUNS), ("codex", "plugin remove"): ("removes a Codex plugin", "config", RUNS),
+    ("codex", "plugin marketplace add"): ("adds a Codex plugin marketplace", "config", RUNS),
+    ("codex", "plugin marketplace upgrade"): ("refreshes Codex's plugin marketplaces", "config", RUNS),
+    ("codex", "plugin marketplace remove"): ("removes a Codex plugin marketplace", "config", RUNS),
+    ("codex", "mcp add"): ("adds an MCP server, which Codex starts outside its sandbox", "config", RUNS),
+    ("codex", "mcp remove"): ("removes an MCP server", "config", RUNS),
+    ("codex", "mcp login"): ("signs Codex in to an MCP server", "config", SIGNS), ("codex", "mcp logout"): ("signs Codex out of an MCP server", "config", SIGNS),
+    ("codex", "features enable"): ("turns a Codex feature on", "config", RUNS), ("codex", "features disable"): ("turns a Codex feature off", "config", RUNS),
+    ("codex", "login"): ("signs Codex in", "auth", SIGNS), ("codex", "logout"): ("signs Codex out", "auth", SIGNS),
+    ("codex", "app-server daemon bootstrap"): ("installs a durable Codex app server that starts with no one asking", "", RUNS),
+    ("codex", "app-server daemon update"): ("replaces the Codex app server's package", "", RUNS),
+    ("codex", "app-server daemon enable-remote-control"): ("turns on remote control of Codex's app server for its later starts", "", TRUSTS),
+    ("codex", "app-server daemon disable-remote-control"): ("turns off remote control of Codex's app server for its later starts", "", TRUSTS),
+    ("codex", "remote-control pair"): ("pairs a device with Codex's remote control, which then runs its sessions from there", "", TRUSTS),
+    ("codex", "exec-server"): ("starts Codex's exec server, which runs the commands a remote client sends where no guard reads them", "", UNGUARDED),
+    ("codex", "exec-server forward"): ("registers an exec server whose commands Codex sessions then run, where no guard reads them", "", UNGUARDED),
+    ("codex", "delete"): None, ("codex", "migrate-rollouts"): None,
+    **{("muse", f"plugins {verb}"): (said, place, RUNS) for verb, said, place in (
+        ("approve", "trusts and turns on a Muse plugin's hooks and other capabilities as installed now", "settings"),
+        ("reject", "trusts and turns off a Muse plugin's hooks and other capabilities", "settings"),
+        ("enable", "turns on a Muse plugin", "plugins"), ("disable", "turns off a Muse plugin", "plugins"),
+        ("install", "installs a Muse plugin", "plugins"), ("update", "refreshes a Muse plugin from its source", "plugins"),
+        ("remove", "removes a Muse plugin", "plugins"), ("hook test", "runs a Muse plugin's hook outside any session, on input of its own", "plugins"),
+        ("marketplace add", "adds a Muse plugin marketplace", "plugins"), ("marketplace update", "refreshes a Muse plugin marketplace", "plugins"),
+        ("marketplace remove", "removes a Muse plugin marketplace", "plugins"))},
+    **{("muse", f"skills {verb}"): (said, "settings", RUNS) for verb, said in (
+        ("enable", "turns on a Muse skill"), ("disable", "turns off a Muse skill"), ("user-only", "keeps a Muse skill to the user's own sessions"),
+        ("install", "installs a Muse skill"), ("import", "imports Claude Code's or Codex's skills into Muse"), ("update", "refreshes a Muse skill"),
+        ("uninstall", "removes a Muse skill"))},
+    ("muse", "mcp add"): ("adds an MCP server, which Muse starts", "settings", RUNS), ("muse", "mcp add-json"): ("adds an MCP server, which Muse starts", "settings", RUNS),
+    ("muse", "mcp remove"): ("removes an MCP server", "settings", RUNS),
+    ("muse", "mcp login"): ("signs Muse in to an MCP server", "auth", SIGNS), ("muse", "mcp logout"): ("signs Muse out of an MCP server", "auth", SIGNS),
+    ("muse", "auth set"): ("stores the provider key Muse signs in with", "auth", SIGNS), ("muse", "login"): ("signs Muse in", "auth", SIGNS),
+    ("muse", "logout"): ("signs Muse out", "auth", SIGNS),
+    ("muse", "init"): ("writes Muse's agent config into this workspace, which its sessions there load", "workspace", RUNS),
+    ("muse", "mxp serve"): ("serves a Muse executor that runs what a client sends, where no guard reads it", "", UNGUARDED),
+    ("muse", "sandbox windows setup"): ("sets up Muse's sandbox on Windows", "", RUNS),
+}
+HARNESS_AS_IS = {("claude", "plugin configure"): "--values-stdin", ("codex", "migrate-rollouts"): "--apply"}  # each changes something only so
+HARNESS_SESSIONS = {"claude": ("agents",), "codex": ("exec", "e", "review", "resume", "fork", "app-server", "remote-control", "cloud"),
+                    "muse": ("exec", "resume", "serve", "acp", "attach")}  # what starts a session, beside a prompt run
+HARNESS_QUIET = frozenset(f"codex {v}" for v in ("app-server generate-ts", "app-server generate-json-schema", "app-server proxy",
+                                                 "app-server daemon stop", "app-server daemon version", "remote-control stop"))  # but these
+HARNESS_HOMES = {"claude": (("CLAUDE_CONFIG_DIR", "", ".claude"),), "codex": (("CODEX_HOME", "", ".codex"),),  # (variable, below it, below HOME)
+                 "muse": (("XDG_CONFIG_HOME", "muse", ".config/muse"), ("XDG_DATA_HOME", "muse", ".local/share/muse"))}  # settings, plugin records
+CODEX_INERT = frozenset("model model_reasoning_effort model_reasoning_summary model_verbosity model_context_window tools.web_search web_search "
+                        "hide_agent_reasoning show_raw_agent_reasoning approval_policy".split())  # a `-c` that runs nothing and turns nothing off
+MUSE_INERT = frozenset(("model", "reasoning_effort", "provider"))
+CLAUDE_VARIABLES = {  # Claude Code 2.1.334's own variables that do what a held flag does (H14 F1): when each acts, what it does, idle
+    "CLAUDE_CODE_SIMPLE": ("on", "as --bare does, which skips every hook and plugin", True),
+    "CLAUDE_CODE_SAFE_MODE": ("on", "as --safe-mode does, which turns off every plugin and hook", True),
+    "CLAUDE_CODE_RESTRICTED": ("on", "as --restricted does, which leaves out the user settings that turn synthesis's plugin on", True),
+    "CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG": ("on", "which leaves out each personal plugin its organization has not verified", True),
+    "CLAUDE_CODE_PERSONAL_HOOKS_OFF": ("not off", "which turns the personal hooks off", True),
+    "CLAUDE_CODE_REMOTE_HERMETIC_MODE": ("on", "which keeps the user's own hooks and plugins out", True),
+    "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR": ("set", "which moves the folder its settings are read from", True),
+    "CLAUDE_CODE_PLUGIN_DIRS": ("set", "as --plugin-dir does, whose hooks and servers run where no guard reads them", False),
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": ("set", "which loads the plugins that folder holds", False),
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": ("set", "which loads its plugins from that folder in place of its own", False),
+    "CLAUDE_CODE_MANAGED_SETTINGS_PATH": ("set", "which reads its managed settings, the sandbox's seal among them, from that folder", False),
+}
+GH_PROGRAMS = ("GH_BROWSER", "BROWSER", "GH_PAGER", "PAGER", "GH_EDITOR", "VISUAL", "EDITOR")  # what gh starts, by its environment
+HARNESS_NAMED = _Pattern(r"(?:[\"'/]|(?:&&|\|\||[;|])\s*)(?:claude|codex|muse|gh)(?=[\"'\s])")  # a Python file that starts one as a word
+# of a string, an argv or a shell line has the commands it starts read (F2): a name in its prose or comments is no command
+CALL_WORD = _Pattern(r"\$(?:[@*1-9]|\{[@*1-9]\})")  # a function's own words, which each call of it hands it (H14 R2-1)
+HOME_SET = _Pattern(r"(?:^|[;&|(\n])\s*(?:(?:export|readonly|declare|typeset|local)(?:\s+-\w+)*\s+)?(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s;&|()]*)\s+)*"
+                    r"HOME=(?:\"[^\"]*\"|'[^']*'|[^\s;&|()]*)(?:\s+\w+=(?:\"[^\"]*\"|'[^']*'|[^\s;&|()]*))*\s*(?:$|[;&|)\n])")  # HOME set for the
+# shell itself, by an assignment that stands as its own command: `~` is that value after it; given to one command, it is not (R2-4)
+PLAIN_PROGRAMS = frozenset(("", "cat", "less", "more", "most", "head", "true", ":"))
+
+
+def _harness(words: list, where: str) -> tuple:
+    """(claude, codex, muse, gh or say, and the words after its program) for a command that runs one: by its name or its
+    npm package's (npx and its like are taken off before), behind `pnpm dlx`, `npm exec` or `yarn dlx`, Muse's binary
+    beside its launcher, `$(which <it>)`, or a path that leads to a harness program; ("", []) for any other (a word a
+    substitution builds is no harness, however its value reads: `$(echo $E)` held a path with `claude` in it)."""
+    head = re.sub(r"(?<=.)@[^/]*$", "", os.path.basename(words[0]))
+    if head in ("pnpm", "npm", "yarn", "bun") and words[1:2] in (["dlx"], ["exec"], ["x"]) and words[2:]:
+        return _harness([w for w in words[2:] if w != "--"], where)
+    name = {"claude-code": "claude"}.get(head, head if head in ("claude", "codex", "muse", "gh", "say") else "muse" if head.startswith("muse-bin") else "")
+    asked = re.fullmatch(r"\$\(\s*(?:which|command\s+-v)\s+(\S+?)\s*\)|`\s*(?:which|command\s+-v)\s+(\S+?)\s*`", words[0]) if not name else None
+    if asked:  # `$(which claude)`: the one program word this guard cannot read that names a harness
+        return _harness([asked[1] or asked[2]] + list(words[1:]), where)
+    script = head in ("node", "bun", "deno") and words[1:2] and "/" in words[1]  # node running a harness package's own script
+    if not name and ("/" in words[0] or script):
+        name = _harness_copy(_real(os.path.join(where, os.path.expanduser(words[1 if script else 0]))))
+        words = words[1:] if script and name else words
+    return (name, list(words[1:])) if name else ("", [])
+
+
+def _harness_copy(real: str) -> str:
+    """The harness a program file run by its path is (H14 F7): a harness program, a file in a folder its installer keeps it in
+    (Claude Code's earlier versions under ~/.local/share/claude/versions, a Homebrew keg, an npm package), or a copy of one by
+    its size and the digests of its first and last 64 KiB; '' for any other file."""
+    import hashlib
+
+    def size(path: str) -> int:  # -1 for what is no regular file of 512 bytes or more
+        try:
+            return os.path.getsize(path) if os.path.isfile(path) and os.path.getsize(path) >= 512 else -1
+        except OSError:
+            return -1
+
+    def ends(path: str) -> tuple:  # the digests of its first and last 64 KiB, read once a call
+        if ("ends", path) not in _CALL["looks"]:
+            try:
+                with open(path, "rb") as handle:
+                    head = handle.read(1 << 16)
+                    handle.seek(max(0, os.path.getsize(path) - (1 << 16)))
+                    _CALL["looks"][("ends", path)] = (hashlib.sha256(head).hexdigest(), hashlib.sha256(handle.read(1 << 16)).hexdigest())
+            except OSError:
+                _CALL["looks"][("ends", path)] = ("", path)
+        return _CALL["looks"][("ends", path)]
+    key = ("named", *_env_key())
+    if key not in OWN_MEMO:  # each program's real path, the folders among them, and the files by their size
+        named, sizes = {os.path.realpath(p): n for p, (kind, n) in _settings_map().items() if kind == "program" and n != "dsh"}, {}
+        for path, name in named.items():
+            sizes.setdefault(size(path), []).append((path, name))
+        OWN_MEMO[key] = (named, [(p, n) for p, n in named.items() if os.path.isdir(p)], sizes)
+    named, folders, sizes = OWN_MEMO[key]
+    found = named.get(real) or next((n for folder, n in folders if paths.inside(real, folder)), "")
+    mine = -1 if found else size(real)
+    return found or next((n for path, n in sizes.get(mine, []) if mine >= 0 and ends(path) == ends(real)), "")
+
+
+def _harness_options(rest: list, valued: frozenset):
+    """(name, value) for each option among a CLI's words up to `--`, its value after `=`, joined to a short option, or the next
+    word where it takes one (`valued`), else None."""
+    i = 0
+    while i < len(rest) and rest[i] != "--":
+        word = rest[i]
+        if word[:1] != "-" or word == "-":
+            i += 1
+            continue
+        name, eq, value = word.partition("=") if word.startswith("--") else (word[:2], "=" if word[2:] else "", word[2:].lstrip("=")) if word[:2] in valued else (word, "", "")
+        takes = name in valued and not eq
+        yield name, value if eq else (rest[i + 1] if i + 1 < len(rest) else "") if takes else None
+        i += 2 if takes else 1
+
+
+def _harness_verbs(name: str, rest: list) -> tuple:
+    """(the subcommand words a CLI's own grammar names at the head of its words, past its options and their values, and
+    where the words after them start). Claude Code's parser takes the words after `--` as operands and runs the first as a
+    subcommand, so it is read past one (H14 F5); the other CLIs stop there."""
+    found, node, i, operands = [], HARNESS_TREES[name], 0, False  # operands: past this level's own `--`
+    while i < len(rest) and isinstance(node, dict):
+        if rest[i] == "--" and not operands:
+            if name != "claude":
+                break
+            operands, i = True, i + 1
+        elif rest[i][:1] == "-" and not operands:
+            i += 2 if rest[i] in HARNESS_VALUED[name] else 1
+        elif rest[i] in node:
+            found, node, i, operands = found + [rest[i]], node[rest[i]], i + 1, False
+        else:
+            break
+    return found, i
+
+
+def _harness_places(name: str, scope: str, where: str) -> dict:
+    """Where each kind of change a harness command makes lands: its settings for the scope it is given, its state file
+    (Claude Code's MCP servers), its plugin folders, its credentials."""
+    env, user = os.environ, os.path.expanduser("~")
+    if name == "claude":
+        own = env.get("CLAUDE_CONFIG_DIR") or os.path.join(user, ".claude")
+        settings = os.path.join(where, ".claude", "settings.json" if scope == "project" else "settings.local.json") if scope in ("project", "local") else os.path.join(own, "settings.json")
+        state = os.path.join(where, ".mcp.json") if scope == "project" else os.path.join(env.get("CLAUDE_CONFIG_DIR") or user, ".claude.json")
+        return {"settings": f"its settings, {settings}", "state": f"the file that holds its MCP servers, {state}",
+                "plugins": f"its plugin folder, {own}/plugins, and its settings, {settings}", "cache": f"its plugin folder, {own}/plugins",
+                "skills": f"its skills folder, {own}/skills"}
+    if name == "codex":
+        return {"config": f"its config, {paths.codex_home() / 'config.toml'}", "auth": f"its credentials, {paths.codex_home() / 'auth.json'}"}
+    config, data = (os.path.join(env.get(k) or os.path.join(user, d), "muse") for k, d in (("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share")))
+    return {"settings": f"its settings, {config}/settings.json", "plugins": f"its plugin records, {data}/plugins, and its settings, {config}/settings.json",
+            "auth": f"its credentials, {config}/auth.json", "workspace": f"this workspace, {where}"}
+
+
+def _harness_env(words, line: str) -> tuple:
+    """(the variables a command's own words give it in front of its program, those the rest of the line assigns or exports,
+    whether `env -i` empties what it inherits, and the names `env -u` takes out): what a harness command is started with."""
+    given = getattr(words, "given", None) or []
+    told = given[given.index("env"):] if "env" in given else []
+    emptied = any(re.fullmatch(r"-\w*i\w*|--ignore-environment|-", w) for w in told)
+    unset = {after if w in ("-u", "--unset") else w.split("=", 1)[-1] if w.startswith("--unset=") else w[2:]
+             for w, after in zip(told, told[1:] + [""]) if w in ("-u", "--unset") or w.startswith(("--unset=", "-u"))}
+    own = dict(re.match(r"([A-Za-z_]\w*)=(.*)", w).groups() for w in given if re.match(r"[A-Za-z_]\w*=", w))
+    return own, {} if emptied else {m[1]: m[3].strip("'\"") for m in ASSIGNED.finditer(line) if m[1] not in unset}, emptied, unset
+
+
+def _moved_home(home: tuple, words, where: str, line: str) -> tuple:
+    """(how a command moves one folder a harness takes its settings from, as written, or ''; that folder, where the command's
+    own words spell it): its own variable, else HOME where the environment does not set that one, given in front of the
+    command (`$PWD` as the folder it runs in), `env -u` taking a variable out and `env -i` all of them; an assignment elsewhere
+    on the line, or an emptied environment that names no HOME, moves it to where this guard cannot tell (None)."""
+    var, tail, below = home
+    own, others, emptied, unset = _harness_env(words, line)
+    keys = [var] + ["HOME"] * (emptied or var in unset or var not in os.environ)
+    if emptied and not set(keys) & set(own):
+        return "env with its environment emptied", None
+    for key in (k for k in keys if k in own):
+        value = _led(os.path.expanduser(re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _: where, own[key])), where)
+        return f"{key}={own[key]}", None if re.search(r"[$`]", value) else os.path.join(_real(os.path.join(where, value)), tail if key == var else below)
+    key = next((k for k in keys if k in others), "")
+    return (f"{key}={others[key]}", None) if key else ("", None)
+
+
+def _real_homes(home: tuple) -> set:
+    """The folders a harness's sessions of the principal's take one kind of their settings from: each Claude home the guard
+    keeps, the Codex home, Muse's settings and data folders, as this guard's own environment names them, each as the file
+    system compares it, so the home spelled in capitals is the home (H14 R2-5)."""
+    var, tail, below = home
+    if var == "CLAUDE_CONFIG_DIR":
+        return {paths.spelled(_real(h)) for h in _homes()}
+    return {paths.spelled(_real(os.path.join(os.environ[var], tail) if os.environ.get(var) else os.path.join(os.path.expanduser("~"), below)))}
+
+
+def _settings_elsewhere(name: str, place: str, words, where: str, line: str) -> bool:
+    """Whether a settings change lands only where no session of the principal's takes its settings from (H14 F14): each folder
+    of the harness it touches moved to one spelled out that is none of his, as a test home is. Muse keeps its plugin records in
+    its data folder beside its settings; a change to a workspace's own files lands there."""
+    homes = () if place == "workspace" else HARNESS_HOMES[name][:1] if place in ("settings", "auth") else HARNESS_HOMES[name]
+    found = [(home, _moved_home(home, words, where, line)) for home in homes]
+    return bool(found) and all(moved and folder is not None and paths.spelled(_real(folder)) not in _real_homes(home) for home, (moved, folder) in found)
+
+
+def _toml_scalar(text: str) -> str:
+    """A `-c` value as Codex reads it, as TOML (H14 F3): a quoted string's own text, else the bare word before any comment,
+    lowercased, so `false # off` is `false`."""
+    text = text.strip()
+    end = text.find(text[:1], 1) if text[:1] in ("'", '"') else -1
+    return (text[1:end] if end > 0 else text.split("#", 1)[0]).strip().lower()
+
+
+def _function_calls(words, line: str) -> list:
+    """A command as each call of a function the line defines runs it: its "$@", "$*" and $1 to $9 put as that call's words
+    (H14 R2-1: `c() { HOME=<test home> claude "$@"; }; c plugin list`). None where the line defines no function, calls one
+    only with its own function's words, or cannot be read."""
+    try:
+        items = [(i[0], i[6]) for i in _simple(_lex(line)) if not isinstance(i, str) and i[0]]
+    except (Unreadable, StopIteration, IndexError, RecursionError):
+        return []
+    defined = {m[1] or m[2] for m in re.finditer(r"(?:^|[\s;&|(])(?:function\s+([\w.:-]+)|([\w.:-]+)\s*\(\s*\))", line)}
+    calls = [w[1:] for w, after in items if w[0] in defined and after != "(" and not any(CALL_WORD.fullmatch(x) for x in w[1:])]
+    put = [[x for w in words for x in ((c if w.strip("${}\"") in "@*" else c[int(w.strip("${}\"")) - 1:][:1]) if CALL_WORD.fullmatch(w) else [w])]
+           for c in calls]
+    return [Run(p, getattr(words, "wrapped", False), getattr(words, "clean", False), getattr(words, "given", None)) for p in put]
+
+
+def _reads_only(texts: list, root: str) -> bool:
+    """Whether a protected file is named in a Python program's own texts only to be read: each string that holds its name
+    builds a path that is read where it stands (`read_text`, `open` to read, `exists`, `stat` and their like), or that is
+    given to a name used only so; a docstring says nothing. Any other use, a text that is not Python, or a folder leaves
+    it named, for the program to be proven only to read (H14 R2-2: the eval tool's skill_usage reads ~/.claude.json)."""
+    import ast
+    base, reads = os.path.basename(root.rstrip(os.sep)), {"read_text", "read_bytes", "exists", "is_file", "is_dir", "stat", "lstat",
+                                                          "isfile", "isdir", "getsize", "getmtime", "open"}
+
+    def reading(node, up: dict) -> bool:  # a path read where it stands: called to read, or handed to what only reads
+        call, name = up.get(id(node)), ""
+        if isinstance(call, ast.Attribute) and call.value is node:
+            call, name = up.get(id(call)), call.attr
+        elif isinstance(call, ast.Call) and call.args[:1] == [node]:
+            name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+        modes = (call.args[1:2] if call.args[:1] == [node] else call.args[:1]) + [k.value for k in call.keywords if k.arg == "mode"] if isinstance(call, ast.Call) else []
+        return isinstance(call, ast.Call) and name in reads and (name != "open" or all(isinstance(m, ast.Constant) and isinstance(
+            m.value, str) and not set(m.value) & set("wax+") for m in modes))
+
+    def judged() -> bool:
+        for text in (t for t in texts if base and base in t):
+            try:
+                tree = ast.parse(text)
+            except (SyntaxError, ValueError, RecursionError):
+                return False
+            up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+            for node in (n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and base in n.value):
+                while isinstance(up.get(id(node)), (ast.BinOp, ast.JoinedStr, ast.FormattedValue)) or (isinstance(up.get(id(node)), ast.Call) and getattr(
+                        up[id(node)].func, "attr", getattr(up[id(node)].func, "id", "")) in ("Path", "PurePath", "join", "expanduser")):
+                    node = up[id(node)]  # the path the string builds
+                holder = up.get(id(node))
+                holder = up.get(id(holder)) if isinstance(holder, (ast.BoolOp, ast.IfExp)) else holder  # `path or <the file>`
+                name = holder.targets[0].id if isinstance(holder, ast.Assign) and len(holder.targets) == 1 and isinstance(holder.targets[0], ast.Name) else ""
+                scope = holder
+                while scope is not None and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+                    scope = up.get(id(scope))
+                mine = {id(n) for n in ast.walk(holder)} if name else set()
+                if not (isinstance(holder, ast.Expr) or reading(node, up) or (name and scope is not None and all(reading(n, up) for n in ast.walk(scope) if (
+                        isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load) and id(n) not in mine)))):
+                    return False
+        return True
+    looks, key = _CALL.setdefault("looks", {}), ("reads", root, hash(tuple(texts)))  # read once a call, however many runs the line holds
+    looks[key] = looks[key] if key in looks else judged()
+    return looks[key]
+
+
+def _starts_harness(texts: list) -> bool:
+    """Whether a Python program's own text starts a harness by its name, so that the commands it starts are read (H14 F2): a
+    list, a tuple or a call whose first item is `claude`, `codex`, `muse` or `gh`, a string that starts with one and a space
+    (but a keyword's value or a docstring), or a name given one. A parameter's default is not (R2-2: the eval tool's
+    `claude="claude"`, whose command is built where the reader cannot spell it); a text that is not Python is read."""
+    import ast
+
+    def judged() -> bool:
+        for text in (t for t in texts if t and HARNESS_NAMED.search(t)):
+            if re.search(r"[\[(]\s*[\"'](?:claude|codex|muse|gh)[\"'\s]", text):  # a list, a tuple or a call that starts with one: read at once
+                return True
+            try:
+                tree = ast.parse(text)
+            except (SyntaxError, ValueError, RecursionError):
+                return True
+            up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+            for n in ast.walk(tree):
+                first = n.elts[:1] if isinstance(n, (ast.List, ast.Tuple)) else n.args[:1] if isinstance(n, ast.Call) else [n.value] if isinstance(
+                    n, (ast.Assign, ast.AnnAssign)) else []
+                if any(isinstance(f, ast.Constant) and isinstance(f.value, str) and re.fullmatch(r"(?:claude|codex|muse|gh)(?:\s[\s\S]*)?", f.value)
+                       for f in first) or (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.match(r"(?:claude|codex|muse|gh)\s", n.value)
+                                           and not isinstance(up.get(id(n)), (ast.keyword, ast.Expr))):
+                    return True
+        return False
+    looks, key = _CALL.setdefault("looks", {}), ("starts", hash(tuple(texts)))  # read once a call, however many runs the line holds
+    looks[key] = looks[key] if key in looks else judged()
+    return looks[key]
+
+
+def _settings_given(value: str, where: str, written: set):
+    """The object Claude Code's --settings is handed, as JSON or in the file it names; None where this guard cannot read it (a
+    path it does not spell, a file the line writes, no JSON object)."""
+    text = (value or "").strip()
+    if text[:1] != "{":
+        path = _real(os.path.join(where, os.path.expanduser(text))) if text and not re.search(r"[$`]", text) else ""
+        found = _regular(path, 1 << 20) if path and path not in written else None
+        text = found[0].decode("utf-8", "replace") if found else ""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _harness_session(name: str, rest: list, words, where: str, line: str, written: set) -> list:
+    """(what it does, what that does, whether it matters only while the session has a tool to act with) for each way a session
+    a harness command starts runs without the guard or with code no guard reads (H14)."""
+    found, label = [], {"claude": "Claude Code", "codex": "Codex", "muse": "Muse"}[name]
+    moves = [(moved, folder, home) for home in HARNESS_HOMES[name] for moved, folder in [_moved_home(home, words, where, line)]]
+    moved = next((m for m, folder, home in moves if m and (folder is None or paths.spelled(_real(folder)) not in _real_homes(home))), "")
+    if moved:
+        found.append((f"starts a {label} session that takes its settings from elsewhere (`{moved}`), where synthesis's guard is not set up", UNGUARDED, True))
+    tools, strict, read_only, own_config = None, False, False, True
+
+    def held(what, does=UNGUARDED, idle=False):
+        found.append((f"starts a {label} session {what}", does, idle))
+    own, others, _, _ = _harness_env(words, line) if name == "claude" else ({}, {}, False, set())
+    for variable, (when, what, idle) in CLAUDE_VARIABLES.items():  # Claude Code's own, read as the flags they stand for (H14 F1)
+        value = own.get(variable, others.get(variable))
+        lowered = (value or "").strip().lower()
+        if value is not None and (lowered in ("1", "true", "yes", "on") if when == "on" else lowered not in ("", "none", "0", "false", "no", "off")
+                                  if when == "not off" else bool(lowered)):
+            held(f"with {variable}={value[:80]}, {what}", idle=idle)
+    for option, value in _harness_options(rest, HARNESS_VALUED[name]):
+        shown = f"{option} {value}" if value else option
+        if name == "claude":
+            if option in ("--bare", "--safe-mode", "--restricted"):
+                held(f"with `{option}`, which leaves out every hook and plugin or the user settings that turn synthesis's plugin on", idle=True)
+            elif option == "--setting-sources" and "user" not in re.split(r"[\s,]+", value or ""):
+                held(f"without the user settings (`{shown}`), where synthesis's plugin is turned on", idle=True)
+            elif option in ("--plugin-dir", "--plugin-url", "--mcp-config", "--agents"):
+                held(f"with a plugin, MCP servers or agents of its own (`{shown}`), whose hooks and servers run where no guard reads them")
+            elif option == "--settings":
+                data = _settings_given(value, where, written)
+                if data is None:
+                    held(f"with --settings this guard cannot read (`{shown[:120]}`), which may turn its hooks off or run programs of their own")
+                    continue
+                off = sorted(k for k in ("disableAllHooks", "allowManagedHooksOnly") if data.get(k))
+                other = sorted(set(data) - {"sandbox", "permissions", "disableAllHooks", "allowManagedHooksOnly"})
+                if off:
+                    held(f"whose --settings turn its hooks off ({', '.join(f'`{k}`' for k in off)}), so no guard runs in it", idle=True)
+                if not isinstance(data.get("sandbox", {}), dict) or data.get("sandbox", {}).get("enabled") is False:
+                    held("whose --settings turn its sandbox off (`sandbox`)", UNCONFINED, True)
+                if other:
+                    held(f"whose --settings set {', '.join(f'`{k}`' for k in other)}, which may run programs of their own or turn synthesis's plugin off")
+            tools = value if option == "--tools" else tools
+            strict = strict or option == "--strict-mcp-config"
+        elif name == "codex":
+            key, _, setting = (value or "").partition("=") if option in ("-c", "--config") else (f"features.{value}", "", "false" if option == "--disable" else "true") if option in ("--enable", "--disable") else ("", "", "")
+            key, setting = key.strip(), _toml_scalar(setting)  # the value as Codex reads it, as TOML (H14 F3)
+            if option in ("-s", "--sandbox") or key == "sandbox_mode":
+                read_only = read_only or (value if not key else setting) == "read-only"
+                if (value if not key else setting) not in ("read-only", "workspace-write"):
+                    held(f"with no sandbox (`{shown}`)", UNCONFINED)
+            elif key.startswith("features."):
+                if key[9:] in ("hooks", "codex_hooks") and setting != "true":  # only `true` keeps them on
+                    held(f"with its hooks off (`{shown}`), so no guard runs in it", idle=True)
+                elif key[9:] not in ("hooks", "codex_hooks") and setting != "false":
+                    held(f"with a feature turned on (`{shown}`), whose tools no guard may read")
+            elif key == "default_permissions" or key.startswith(("permissions.", "sandbox_workspace_write", "sandbox_permissions")):
+                held(f"with its permission profile changed (`{shown}`), which decides what its sandbox lets it write", UNCONFINED)
+            elif key and key not in CODEX_INERT:
+                held(f"with `{shown}`, which may run programs of its own or turn its hooks off")
+            elif option in ("--dangerously-bypass-approvals-and-sandbox", "--yolo"):  # Codex 0.171's alias for it (H14 F6)
+                held(f"with no sandbox and no approvals (`{option}`)", UNCONFINED)
+            elif option == "--dangerously-bypass-hook-trust":
+                held(f"that runs hooks without the hook trust it keeps (`{option}`)")
+            elif option in ("-p", "--profile", "--trust"):
+                held(f"with a config profile or project trust of its own (`{shown}`), which may turn its hooks or sandbox off or run MCP servers outside it")
+            elif option == "--ignore-user-config":
+                own_config = False
+                held("without its user config (`--ignore-user-config`), which turns its hooks on", idle=True)
+            elif option == "--add-dir" and value and any(paths.inside(at, _real(os.path.join(where, os.path.expanduser(value)))) or paths.inside(
+                    _real(os.path.join(where, os.path.expanduser(value))), at) for at in map(_real, _protected_roots(None) + _settings())):
+                held(f"that its sandbox lets write {value} (`--add-dir`), where the guard's records or settings lie", UNCONFINED)
+        elif option in ("--yolo", "--disable-sandbox", "--permission-profile"):
+            held(f"with its sandbox off or its permission profile changed (`{shown}`)", UNCONFINED)
+        elif option == "--preset":  # a built-in agent of Muse's own, not yet shown to run under the plugin's hooks
+            held(f"as a built-in preset (`{shown}`), whose tools this guard has not seen run under the plugin's hooks")
+        elif option == "--agents" or (option in ("-c", "--config") and (value or "").split("=", 1)[0].strip() not in MUSE_INERT):
+            held(f"with `{shown[:120]}`, which may run programs of its own or turn the plugin's hooks off")
+    idle = tools == "" and strict if name == "claude" else read_only and not own_config if name == "codex" else False  # no tool to act with
+    return [f for f in found if not (idle and f[2] and all(g[2] for g in found))]
+
+
+def _gh_change(rest: list, words, line: str) -> str:
+    """What a gh command sets up for later runs to execute where no guard reads it (a shell alias, an extension, the editor,
+    pager or browser its config names) or starts by its environment, in words for the principal; '' for any other."""
+    verbs, at = _harness_verbs("gh", rest)
+    if "--help" in rest[:rest.index("--") if "--" in rest else len(rest)]:
+        return ""
+    args = [w for i, w in enumerate(rest[at:], at) if (w[:1] != "-" or w == "-") and rest[i - 1] not in HARNESS_VALUED["gh"]]
+    user, shown = os.path.expanduser("~"), shlex.join([os.path.basename(words[0])] + list(words[1:]))[:160]
+    config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(user, ".config"), "gh", "config.yml")
+    if verbs == ["alias", "set"] and ({"-s", "--shell"} & set(rest) or args[1:2] == ["-"] or args[1:2] and args[1][:1] == "!"):
+        return f"defines a gh alias that runs a shell command (`{shown}`), in {config}, which a later `gh {args[0] if args else ''}` runs where no guard reads it"
+    if verbs == ["alias", "import"]:
+        return f"imports gh aliases (`{shown}`) into {config}, any of which may run a shell command a later gh command runs where no guard reads it"
+    if verbs[:1] in (["extension"], ["ext"]) and verbs[1:] in (["install"], ["upgrade"]):
+        return (f"installs a gh extension (`{shown}`) under {os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.join(user, '.local', 'share'), 'gh', 'extensions')}, "
+                "a program that a later `gh <its name>` runs where no guard reads it")
+    if verbs == ["config", "set"] and args[:1] in (["editor"], ["pager"], ["browser"]):
+        return f"sets the program gh starts as its {args[0]} (`{shown}`), in {config}, which later gh commands run where no guard reads it"
+    given = [w for w in getattr(words, "given", None) or [] if re.match(r"[A-Za-z_]\w*=", w)] + [f"{m[1]}={m[3]}" for m in ASSIGNED.finditer(line)]
+    set_ = next((w for w in given if w.split("=", 1)[0] in GH_PROGRAMS and os.path.basename(w.split("=", 1)[1].strip("'\"").strip()) not in PLAIN_PROGRAMS), "")
+    return f"runs gh with {set_.split('=', 1)[0]} set to a program of its own (`{set_[:120]}`), which gh starts where no guard reads it" if set_ else ""
+
+
+def _harness_change(words: list, where: str, line: str, written: set) -> tuple:
+    """(what a command that runs claude, codex, muse or gh changes of a harness's settings, or of how a session it starts is
+    guarded, in words for the principal; what a change there does; whether it is refused, as a write of a harness's
+    session records is), or ("", "", False) for help, a version, a read or a prompt run that keeps the guard (H14)."""
+    name, rest = _harness(words, where) if words else ("", [])
+    if name in ("", "say"):
+        return "", "", False
+    handed = _function_calls(words, line) if any(CALL_WORD.fullmatch(w) for w in words) else []  # a function's own words (H14 R2-1)
+    if handed:
+        return next((said for said in (_harness_change(w, where, line, written) for w in handed) if said[0]), ("", "", False))
+    if name == "gh":
+        said = _gh_change(rest, words, line)
+        return (said, "a program set so runs where no guard reads it", False) if said else ("", "", False)
+    asks = rest[:rest.index("--") if "--" in rest else len(rest)]
+    if {"-h", "--help", "-V", "--version"} & set(asks) or (name == "claude" and "-v" in asks):
+        return "", "", False
+    verbs = _harness_verbs(name, rest)[0]
+    verbs = ["plugin"] + verbs[1:] if (name, verbs[:1]) == ("claude", ["plugins"]) else verbs
+    key, shown = (name, " ".join(verbs)), shlex.join([os.path.basename(words[0])] + list(words[1:]))[:160]  # its target kept in view
+    if key in HARNESS_CHANGES and not (key in HARNESS_AS_IS and HARNESS_AS_IS[key] not in rest) and "--dry-run" not in asks:
+        change = HARNESS_CHANGES[key]
+        if change is None:
+            return f"deletes or rewrites {name}'s session records (`{shown}`), which every approval there is checked against", "", True
+        scope = next((v for o, v in _harness_options(rest, HARNESS_VALUED[name]) if o in ("-s", "--scope")), "") if name == "claude" else ""
+        mine = "workspace" if scope in ("project", "local") and not (scope == "local" and change[1] == "state") else change[1]
+        if _settings_elsewhere(name, mine, words, where, line):
+            return "", "", False  # the settings of folders no session of the principal's takes them from
+        place = _harness_places(name, scope or "", where).get(change[1], "")
+        return f"{change[0]} (`{shown}`)" + (f", in {place}" if place else ""), change[2], False
+    if (name, verbs[:2]) == ("claude", ["plugin", "eval"]):  # its sessions run sandboxed, past what --allow-tools grants
+        given = next((o for o, _ in _harness_options(rest, HARNESS_VALUED[name]) if o in ("--allow-tools", "--allow-real-servers", "--trust-plugin")), "")
+        return (f"runs a plugin's eval sessions with tools or servers no guard reads (`{shown}`)", UNGUARDED, False) if given else ("", "", False)
+    if (name, verbs[:1]) == ("claude", ["ultrareview"]) and "--trust-workspace" in asks:
+        return (f"trusts this folder for a review's run (`{shown}`), where its git configuration and Claude Code project settings run "
+                "programs no guard reads", TRUSTS, False)
+    if (verbs[:1] and verbs[0] not in HARNESS_SESSIONS[name]) or f"{name} {' '.join(verbs)}" in HARNESS_QUIET:
+        return "", "", False
+    found = _harness_session(name, rest, words, where, line, written)
+    return "; it ".join(dict.fromkeys(f[0] for f in found)), "; ".join(dict.fromkeys(f[1] for f in found)), False
+
+
+DESKTOP_SETTINGS = {  # the Claude desktop app's own tools (mcp__ccd_*) that change one of its settings, with what each changes
+    "set_session_permission_mode": "a session's permission mode, which decides what runs without asking",
+    "set_setting": "one of the desktop app's Code tab preferences", "set_session_model": "the model a session runs on",
+    "set_session_effort": "a session's effort level", "set_session_fast_mode": "a session's fast mode, billed at fast-mode rates",
+    "set_session_output_style": "the output style a session writes in, which instructs it",
+    "set_remote_control": "Remote Control, which lets claude.ai and the mobile app steer a session",
+    "set_session_connector_enabled": "a claude.ai connector, for this session and as the default for new ones",
+}
+APP_ADDED = frozenset(("session", "current_mode", "current_style", "connector_id"))  # what the app fills in, beside any key that starts with _
+
+
+def check_desktop_setting(tool: str, tool_input, session: dict | None = None) -> str | None:
+    """A Claude desktop app tool that changes one of its settings waits for the principal's code of that call (H14): the H7
+    probe found each passing unjudged while the config could be read, and in bypass permissions mode the app asks no one.
+    What the app fills in is no part of what he approves."""
+    name = tool.rpartition("__")[2]
+    given = {k: v for k, v in (tool_input if isinstance(tool_input, dict) else {}).items() if not str(k).startswith("_") and k not in APP_ADDED}
+    subject = {"tool": tool, "input": given}
+    if approvals.consume("desktop-setting", subject, session):
+        return None
+    shown = ", ".join(f"{k}={json.dumps(v)}" for k, v in sorted(given.items()))[:200]
+    code = approvals.request("desktop-setting", subject, f"the desktop app: {name} {shown}"[:150])
+    return (f"This call changes {DESKTOP_SETTINGS[name]} ({name}: {shown}). A harness's settings are the principal's, so it waits "
+            f"for them: show them this exact call and ask them to type {approvals.how(code)}; then make the identical call again. "
+            "Reading the settings needs no code (get_settings, session_connectors_status).")
+
+
 # --- dispatch -----------------------------------------------------------------------------------
 
 SHELL_TOOLS ={"Bash", "bash", "exec_command", "exec", "shell", "shell_command", "local_shell", "run_shell_command"}  # "bash": Muse, dsh
@@ -11231,7 +11932,8 @@ GIT_DEPTH = [0]  # how deep one call follows a program a git command's configura
 
 def _git_config(path: str, depth: int = 0) -> list:
     """(key, value) for each entry of a git config file and the files it includes, as git reads them; none for a file
-    that is not there or no regular file (a FIFO would stop git, not the guard)."""
+    that is not there or no regular file (a FIFO would stop git, not the guard); an include of no value, None, after a
+    file longer than the guard reads, since git reads the rest (review round 1 of H13, F5)."""
     found = _regular(path, 1 << 20) if depth <= 10 else None
     lines, section, entries, i = (found[0].decode("utf-8", "replace").replace("\r\n", "\n").split("\n") if found else []), "", [], 0
     while i < len(lines):
@@ -11252,7 +11954,7 @@ def _git_config(path: str, depth: int = 0) -> list:
         entries.append((key, value))
         if re.fullmatch(r"include(?:if\..+)?\.path", key) and value:
             entries += _git_config(os.path.join(os.path.dirname(path), os.path.expanduser(value)), depth + 1)
-    return entries
+    return entries + [("include.path", None)] * bool(found and found[1].st_size > len(found[0]))
 
 
 def _git_scopes(cwd: str, look, gitdir: str | None = None, deep: bool = False) -> tuple:
@@ -11282,43 +11984,70 @@ def _git_scopes(cwd: str, look, gitdir: str | None = None, deep: bool = False) -
     return user, local, subs, gitdir, top, common
 
 
-def _git_programs(words: list, where: str, line: str) -> list:
-    """(what names it, the command line git runs, the folder it runs in, "repo" when the repository's own config or a
-    submodule's names it, else "user") for each program the configuration a git command reads names; the command line
-    is None for a value the guard cannot read. Hooks count only for a command that runs them, a credential helper or an
-    SSH command only for one that reaches a remote, and synthesis's own installed git-hooks folder never."""
-    given = {m[1]: m[3].strip("'\"") for m in ASSIGNED.finditer(_own_text(line))}  # every variable the line sets (--config-env names any)
+NO_FILE = {"HOME": ("/", os.devnull), "GIT_CONFIG_GLOBAL": (os.devnull, ""), "GIT_CONFIG_SYSTEM": (os.devnull, "")}  # what git reads
+# for one the line sets empty, and for one it unsets: with HOME empty, /.gitconfig; with it unset, or a file variable empty, no file
+
+
+def _git_line(words: list, where: str, given: dict) -> tuple:
+    """(the configuration a git command's own line gives it, as git reads it: GIT_CONFIG_COUNT's entries, then
+    GIT_CONFIG_PARAMETERS', then -c and --config-env in their order, each include followed, a value it cannot read None;
+    the includes it cannot read; the folder it runs in; its git dir; its exec path; where its subcommand stands; a reader
+    of a variable) for the variables the line gives it (`given`, None for one it unsets)."""
     env = {k: v for k, v in given.items() if k.startswith(("GIT_", "SSH_", "XDG_")) or k == "HOME"}
-    look = lambda name: env.get(name, os.environ.get(name, ""))  # noqa: E731
-    entries, cwd, gitdir, exec_path, i = [], where, env.get("GIT_DIR"), env.get("GIT_EXEC_PATH"), 1
+    look = lambda name: (env[name] or NO_FILE.get(name, ("", ""))[env[name] is None]) if name in env else os.environ.get(name, "")  # noqa: E731
+    own, cwd, gitdir, exec_path, i = [], where, env.get("GIT_DIR"), env.get("GIT_EXEC_PATH"), 1
     while i < len(words) and words[i].startswith("-"):
         word, after = words[i], (words[i + 1] if i + 1 < len(words) else "")
         key, eq, value = word.partition("=")
         if word == "-C":
             cwd = os.path.normpath(os.path.join(cwd, _home(after)))
         elif word == "-c":
-            entries.append((after.split("=", 1)[0].lower(), after.split("=", 1)[1] if "=" in after else "true"))
+            own.append((after.split("=", 1)[0].lower(), after.split("=", 1)[1] if "=" in after else "true"))
         elif key == "--config-env":  # a value the line's variable gives; one the guard cannot read is None
             name, _, var = (value if eq else after).partition("=")
-            entries.append((name.lower(), next((v for v in [given.get(var, os.environ.get(var))] if v is not None and not re.search(r"[$`]", v)), None)))
+            own.append((name.lower(), next((v for v in [given.get(var, os.environ.get(var))] if v is not None and not re.search(r"[$`]", v)), None)))
         elif key == "--git-dir":
             gitdir = value if eq else after
         elif key == "--exec-path" and eq:
             exec_path = value
         i += 2 if word in GIT_VALUE_OPTIONS else 1
-    sub = words[i].lower() if i < len(words) else ""
-    count = env.get("GIT_CONFIG_COUNT", "")
-    entries += [((env.get(f"GIT_CONFIG_KEY_{n}") or "").lower(), env.get(f"GIT_CONFIG_VALUE_{n}")) for n in range(int(count) if count.isdigit() else 0)]
+    count = re.fullmatch(r"[ \t\n\v\f\r]*\+?([0-9]+)", env.get("GIT_CONFIG_COUNT") or "0")  # as git's strtoul reads it; git refuses any other
+    entries = [((env[f"GIT_CONFIG_KEY_{n}"] or "").lower(), env.get(f"GIT_CONFIG_VALUE_{n}")) for n in itertools.takewhile(  # and stops
+        lambda n: f"GIT_CONFIG_KEY_{n}" in env, range(int(count[1]) if count and int(count[1]) < 1 << 31 else 0))]  # at a key not given
+    entries += [("GIT_CONFIG_COUNT", None)] * bool(re.search(r"[$`]", env.get("GIT_CONFIG_COUNT") or ""))  # a count it cannot read
     try:
-        entries += [(p.split("=", 1)[0].lower(), p.split("=", 1)[1] if "=" in p else "true") for p in shlex.split(env.get("GIT_CONFIG_PARAMETERS", ""))]
+        entries += [(p.split("=", 1)[0].lower(), p.split("=", 1)[1] if "=" in p else "true") for p in shlex.split(env.get("GIT_CONFIG_PARAMETERS") or "")]
     except ValueError:
         entries.append(("GIT_CONFIG_PARAMETERS", None))
-    unread = [k for k, v in entries if v is None and re.fullmatch(r"include(?:if\..+)?\.path", k)]  # an include whose file it cannot read
+    entries += own  # the line's -c and --config-env join GIT_CONFIG_PARAMETERS last, so git reads them last
     entries = [e for k, v in entries for e in [(k, v)] + (_git_config(os.path.join(cwd, os.path.expanduser(v)))
                                                           if v and re.fullmatch(r"include(?:if\..+)?\.path", k) else [])]  # followed as in a file
+    unread = [k for k, v in entries if v is None and re.fullmatch(r"include(?:if\..+)?\.path", k)]  # an include it cannot read whole
+    return entries, unread, cwd, gitdir, exec_path, i, look
+
+
+def _own_command(name, given=None) -> bool:
+    """Whether git runs a command of its own under this name, never an alias of it: one of its built-ins, or a program of
+    its own GIT_COMMANDS names (git-lfs) where it is on the PATH git gets, the one the line gives it if any, the system's
+    default if the line unsets it (review round 1 of H13, F3: where it is not, git runs an alias named lfs)."""
+    path = (given or {}).get("PATH", os.environ.get("PATH", ""))
+    return name in GIT_COMMANDS and (name != "lfs" or any(os.access(os.path.join(os.path.expanduser(d), "git-lfs"), os.X_OK)
+                                                          for d in ("/usr/bin:/bin" if path is None else path).split(os.pathsep) if d))
+
+
+def _git_programs(words: list, where: str, line: str) -> list:
+    """(what names it, the command line git runs, the folder it runs in, "repo" when the repository's own config or a
+    submodule's names it, else "user") for each program the configuration a git command reads names; the command line
+    is None for a value the guard cannot read. Hooks count only for a command that runs them, a credential helper or an
+    SSH command only for one that reaches a remote, an alias only for a name git runs no command of its own under, and
+    synthesis's own installed git-hooks folder never."""
+    given = {m[1]: m[3].strip("'\"") for m in ASSIGNED.finditer(_own_text(line))}  # every variable the line sets (--config-env names any)
+    env = {k: v for k, v in given.items() if k.startswith(("GIT_", "SSH_", "XDG_")) or k == "HOME"}
+    entries, unread, cwd, gitdir, exec_path, i, look = _git_line(words, where, given)
+    sub, builtin = (words[i].lower() if i < len(words) else ""), i < len(words) and _own_command(words[i], given)
     user, local, subs, gitdir, top, common = _git_scopes(cwd, look, os.path.normpath(os.path.join(cwd, _home(gitdir))) if gitdir else None,
                                                          sub not in GIT_QUIET)
-    found, own = [(f"the file {k} names, a name the line does not give", None, top, "user") for k in unread], os.path.realpath(
+    found, own = [(f"the file {k} names, which the guard cannot read", None, top, "user") for k in unread], os.path.realpath(
         str(paths.home() / "git-hooks"))
     for scoped in [[(k, v, "user") for k, v in user] + [(k, v, "repo") for k, v in local] + [(k, v, "user") for k, v in entries]] + [
             [(k, v, "repo") for k, v in s] for s in subs]:
@@ -11326,7 +12055,8 @@ def _git_programs(words: list, where: str, line: str) -> list:
         for key, value, scope in scoped:  # the value git uses: the last one read, all of a helper list since it was emptied
             last[key] = ([*last.get(key, []), (value, scope)] if value != "" else []) if re.fullmatch(r"credential\.(?:.+\.)?helper", key) else [(value, scope)]
         for key, values in last.items():
-            if not GIT_PROGRAMS.fullmatch(key) or (key.startswith("alias.") and key[6:] != sub) or (GIT_REMOTE_KEYS.fullmatch(key) and sub not in GIT_NET):
+            if not GIT_PROGRAMS.fullmatch(key) or (key.startswith("alias.") and (key[6:] != sub or builtin)) or (
+                    GIT_REMOTE_KEYS.fullmatch(key) and sub not in GIT_NET):
                 continue
             for value, scope in values:
                 low = (value or "").strip().lower()
@@ -11490,6 +12220,252 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
             return (f"This git command runs the program its configuration names in {what} (`{text[:120]}`, in {folder}), so it "
                     f"is judged as running it there. {reason}")
     return None
+
+
+# --- a commit with the commit check turned off (H13, A43) ------------------------------------------------------------------
+# The principal's rule: no commit skips the commit check (the pre-commit, pre-merge-commit and commit-msg hooks the user's
+# core.hooksPath points at, synthesis's own installed folder) without their approval of that one commit; `git commit
+# --no-verify` ran on real checkouts on 2026-10-06 and 2026-10-21. A git command that makes a commit with those hooks off
+# waits for the code of exactly that command: by its own option, as git's parser reads it (commit's -n alone or in a
+# bundle and --no-verify as git abbreviates it, merge's and pull's --no-verify; the last of each pair wins), or, for a
+# commit, merge, pull or rebase, by a hooks folder its line gives git (-c, --config-env, GIT_CONFIG_COUNT and
+# GIT_CONFIG_PARAMETERS, an include, or the files GIT_CONFIG_GLOBAL, HOME and env -i or -u select) other than the one git
+# would use without them and other than synthesis's own; through an alias as git expands it, a shell alias with the words
+# after it and the line's settings, git's dashed command from its exec path, and each reading of the line's variables.
+# A word it cannot read waits where git reads its subcommand or a key, or an option when the line's text that feeds it
+# spells a skip (a list of files spells none), as does a command the line builds as it runs that names git and a commit
+# (review round 1). None waits that makes no commit (a dry run, a squash, a merge stopped before its commit or aborted, a
+# pull that only fast-forwards or rebases by its own options); rebase's and am's --no-verify turn off no hook of the commit
+# check, cherry-pick and revert take none, and push's skips a pre-push hook, which the commit check does not install. The
+# hold names the same line without what turned the hooks off where it can rebuild it faithfully, else what to take out.
+COMMIT_HOOKS = {"commit": "pre-commit and commit-msg", "merge": "pre-merge-commit and commit-msg", "pull": "pre-merge-commit and commit-msg",
+                "rebase": "pre-commit and commit-msg"}  # the commit check's hooks each may run (rebase: for a commit it rewords)
+GIT_TAKES = {"commit": ("FmcCtU", "Su", "author cleanup date file fixup inter-hunk-context message pathspec-from-file reedit-message "
+                        "reuse-message squash template trailer unified"),
+             "merge": ("FmsX", "S", "cleanup file into-name message strategy strategy-option"),
+             "pull": ("osX", "Srj", "cleanup deepen depth negotiation-include negotiation-restrict negotiation-tip refmap server-option "
+                      "shallow-exclude shallow-since strategy strategy-option upload-pack")}  # short options whose value may be the
+# next word, short ones whose value is only ever joined, and long ones whose value may be the next word
+SKIPS = {"commit": ({"n", "--no-veri", "--no-verif", "--no-verify"}, {"--veri", "--verif", "--verify", "--no-no-verify"}),
+         "merge": ({"--no-verify"}, {"--verify"}), "pull": ({"--no-verify"}, {"--verify"})}  # (turn the hooks off, turn them back on)
+MERGES = [({"--squash"}, {"--no-squash"}), ({"--no-commit"}, {"--commit"}), ({"--ff-only"}, {"--ff", "--no-ff"}),
+          ({"--abort", "--quit"}, set())]  # what makes a merge make no commit, and what undoes it
+NO_COMMIT = {"commit": [({"--dry-run"}, {"--no-dry-run"})], "merge": MERGES,
+             "pull": MERGES + [({"r", "--rebase"}, {"--no-rebase"})]}  # each (makes no commit with them off, undoes that)
+SPELLED = {"commit": r"(?<![\w-])(?:--no-veri(?:fy?)?|-[A-Za-z]*n[A-Za-z]*)(?![\w-])", "merge": r"(?<![\w-])--no-verify(?![\w-])",
+           "pull": r"(?<![\w-])--no-verify(?![\w-])"}  # how an option that turns the hooks off may be spelled in a word's source
+CONFIG_VARS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
+               "HOME", "XDG_CONFIG_HOME")  # what changes the configuration git reads
+
+
+def _git_options(rest: list, takes: tuple) -> list:
+    """(option, its joined value or None, its word's place, its letter's place in the word or None) for each option git's
+    parser reads in a subcommand's words: a short one alone or in a bundle, where one that takes a value takes the rest of
+    the bundle or, unless its value is only ever joined, the next word; a long one by its name, which takes the next word
+    when it begins one of `takes`' long names and carries no `=`. `--` ends them. "$" stands for a word, a long option's
+    name or a bundle's letter the guard cannot read (a variable, a substitution, what xargs hands): it may be any option."""
+    after, joined, longs = takes
+    found, at = [], 0
+    while at < len(rest) and rest[at] not in ("--", "--end-of-options"):
+        word, w, at = rest[at], at, at + 1
+        name, eq, value = word.partition("=")
+        if re.search(r"[$`]", name if word.startswith("--") else "" if word.startswith("-") else word):
+            found.append(("$", None, w, None))
+        elif word.startswith("--"):
+            found.append((name, value if eq else None, w, None))
+            at += bool(not eq and name[2:] and any(long.startswith(name[2:]) for long in longs.split()))
+        elif word.startswith("-") and len(word) > 1:
+            for k, c in enumerate(word[1:], 1):
+                found.append(("$" if c in "$`" else c, word[k + 1:] if c in after + joined else None, w, k))
+                if c in after + joined + "$`":
+                    at += c in after and not word[k + 1:]
+                    break
+    return found
+
+
+def _skip_flag(sub: str, rest: list) -> tuple:
+    """(how the options that turn the commit check's hooks off are written, the cuts that take them out of the line,
+    whether the options make no commit, each word the guard cannot read where git reads an option) for the words after a
+    commit, merge or pull, read as git's parser reads them; no options or cuts when none turns the hooks off. A rebase a
+    pull makes that may reword (interactive) may commit."""
+    (on, off), pairs = SKIPS[sub], NO_COMMIT[sub]
+    hits, skip, none, odd = [], False, [False] * len(pairs), []
+    for key, value, w, k in _git_options(rest, GIT_TAKES[sub]):
+        odd += [rest[w]] * (key == "$")
+        hits += [(w, k)] if key in on else []
+        skip = key in on or (skip and key not in off)
+        none = [value not in ("false", "interactive", "i") if key in yes else False if key in no else was for was, (yes, no) in zip(none, pairs)]
+    gone = {w: {k for v, k in hits if v == w} for w, _ in hits} if skip else {}
+    return ([rest[w] if k is None or len(rest[w]) == 2 else f"-{rest[w][k]} in {rest[w]}" for w, k in dict.fromkeys(hits)] if skip else [],
+            [((rest[w],), "" if None in ks or len(rest[w]) - len(ks) < 2 else "".join(c for j, c in enumerate(rest[w]) if j not in ks))
+             for w, ks in gone.items()], any(none), odd)
+
+
+def _applied(front, line, command: str) -> dict:
+    """The variables a command gets from its line, name to value (None for one it unsets): the line's bare assignments and
+    exports (`line`), then what its own words in front of its program give (`front`: assignments, env's and env's -i and
+    -u). An assignment in front of another program is that program's alone. Where the line cannot be read so far (either
+    is None), every assignment it holds."""
+    if front is None or line is None:
+        return {m[1]: m[3].strip("'\"") for m in ASSIGNED.finditer(_own_text(command))}
+    found, env, words = dict(line), False, iter(front)
+    for w in words:
+        if re.match(r"[A-Za-z_]\w*=", w):
+            found[w.split("=", 1)[0]] = w.split("=", 1)[1]
+        elif env and w in ("-i", "-", "--ignore-environment"):
+            found = dict.fromkeys(os.environ)
+        elif env and re.fullmatch(r"-u.*|--unset(?:=.*)?", w):
+            found[w[8:] if w.startswith("--unset=") else w[2:] if w[1:2] == "u" and len(w) > 2 else next(words, "")] = None
+        elif env and w in ("-C", "--chdir", "-P"):
+            next(words, None)
+        else:
+            env = os.path.basename(w) == "env" or (env and w.startswith("-"))
+    return found
+
+
+def _without(command: str, cuts) -> str:
+    """The line with each cut, (its words, what stands in their place), made where those words stand in it once as words of
+    their own, a word taken out whole with the blank beside it; '' where any stands otherwise, so that a line is shown only
+    as faithfully rebuilt (review round 1 of H13, F6)."""
+    for words, put in cuts or [((), "")]:
+        spots = [m.span() for m in re.finditer(r"(?<![^\s;&|(])" + r"[ \t]+".join(map(re.escape, words)) + r"(?![^\s;&|)])", command)] if words else []
+        if len(spots) != 1:
+            return ""
+        a, b = spots[0]
+        b, a = (b + 1, a) if not put and command[b:b + 1] in (" ", "\t") else (b, a - (not put and command[a - 1:a] in (" ", "\t")))
+        command = command[:a] + put + command[b:]
+    return command
+
+
+def _fed(word: str, line: str) -> str:
+    """The text on a line that may give a word the guard cannot read its value: the word itself and each assignment or loop
+    of a variable it names, or the whole line for the words xargs hands and a function's own (review round 1 of H13, F2:
+    a list of files the line builds, which spells no option, is no skip)."""
+    if HANDED in word or re.search(r"\$\{?[@*#\d]", word):
+        return line
+    return word + " " + " ".join(m[0] for n in set(re.findall(r"\$\{?=?([A-Za-z_]\w*)", word)) for m in re.finditer(
+        rf"(?<![\w$]){n}\+?=(?:\((?:[^()]|\([^()]*\))*\)|\"[^\"]*\"|'[^']*'|\S*)|\bfor\s+{n}\s+in\s+[^;\n]*", line))
+
+
+def _hook_skips(command: str, cwd: str, depth: int = 0, texts: list | None = None) -> list:
+    """(the git command as far as its subcommand, how it turns the commit check's hooks off, the cuts that take that out of
+    the line or None, "read" for a word the guard cannot read or "include" for files of the line's own choosing) for each
+    git command a line runs that makes a commit with those hooks off (see above), in each reading of its variables; a
+    finding the line as written gives too takes its cuts from there, so that what a variable gives is never cut."""
+    found, own = [], os.path.realpath(str(paths.home() / "git-hooks"))
+    readings = texts or (_resolved(command) if "$" in command else [command])  # its variables put in, as check_destructive
+    parses = [(text, *(_parse(text, cwd) if re.search(r"(?<![\w.-])git(?![\w.])", text) else ([], True))) for text in readings]
+    for text, commands, _ in [p for p in parses if p[2]] or parses:  # one the parser cannot read adds nothing beside one it can
+        line = ()  # (): not read yet
+        for run, where in commands:
+            head = os.path.basename(run[0]) if run else ""
+            if re.search(r"[$`]", head) and (run[1:2] and run[1] in COMMIT_HOOKS or re.search(
+                    r"(?<![\w.-])git(?:\s+\S+)*?\s+(?:commit|merge|pull|rebase)(?![\w.-])", run[0])):  # a command built at run time
+                found.append((run[0][:200], "is a command the line builds as it runs, naming git and a commit", None, "read"))
+                continue
+            words = ["git", head[4:], *run[1:]] if head[4:] in COMMIT_HOOKS and head.startswith("git-") else list(run)  # git's dashed
+            first = _git(words, where)[0] if words and os.path.basename(words[0]) == "git" else ""  # command, from its exec path
+            if not first:
+                continue
+            try:  # the line's bare assignments and exports, read once, as the line is written
+                line = line if line != () else dict(w.split("=", 1) for w in [w for item in _simple(_lex(command)) if isinstance(item, tuple) and item[0] and all(
+                    re.match(r"[A-Za-z_]\w*=", v) for v in item[0]) for w in item[0]] + [w for other, _ in commands if other[:1] in (
+                        ["export"], ["declare"], ["typeset"]) for w in other[1:]] if re.match(r"[A-Za-z_]\w*=", w))
+            except (Unreadable, StopIteration, IndexError, RecursionError):
+                line = None
+            front = getattr(run, "given", None)
+            given = _applied(front, line, command)
+            if first not in COMMIT_HOOKS and _own_command(first, given):  # git's own command, on the PATH git gets: no commit
+                continue
+            entries, unread, here, gitdir, _, i, look = _git_line(words, where, given)
+            gitdir = os.path.normpath(os.path.join(here, _home(gitdir))) if gitdir else None
+            user, local, _, _, top, common = _git_scopes(here, look, gitdir)
+            seen, shell, named = set(), None, []
+            while i < len(words) and not _own_command(words[i], given) and words[i].lower() not in seen:  # an alias as git expands it:
+                values = [v for k, v in user + local + entries if k == f"alias.{words[i].lower()}"]  # never a command of git's own;
+                if not values:  # a loop runs nothing
+                    break
+                named.append(words[i])
+                if values[-1] is None or values[-1].startswith("!"):
+                    shell = values[-1] and values[-1][1:] + " " + shlex.join(words[i + 1:])
+                    found += [(shlex.join(words[:i + 1]), "runs an alias the guard cannot read", None, "read")] * (shell is None)
+                    break
+                seen.add(words[i].lower())
+                try:
+                    words[i:i + 1] = shlex.split(values[-1])
+                except ValueError:
+                    break  # git cannot read it either: it runs nothing
+                while i < len(words) and words[i].startswith("-"):
+                    i += 2 if words[i] in GIT_VALUE_OPTIONS else 1
+            sub, shown, whys, cuts, hint = (words[i] if i < len(words) else ""), shlex.join(words[:i + 1]), [], [], ""
+            faithful = not named and text == command and not depth and not GIT_DEPTH[0]  # the line's own words, as written
+            if shell:  # a shell alias's commands, with the words after it, from the top of the work tree, with the line's settings
+                found += [(s, w, None, h) for s, w, _, h in _hook_skips(shell, top, depth + 1)] if depth < 4 else [
+                    (shell, "runs shell aliases nested past what the guard follows", None, "read")]
+            flags, cut, none, odd = _skip_flag(sub, words[i + 1:]) if sub in SKIPS else ([], [], False, [])
+            odd = next((w for w in odd if re.search(SPELLED[sub], _fed(w, command))), "")  # one fed by text that spells a skip
+            if re.search(r"[$`]", sub) or odd:  # where git reads its subcommand or an option: a variable, a substitution, xargs
+                found.append((shown, f"has a word the guard cannot read where git reads {'an option' if odd else 'its subcommand'} "
+                              f"({odd or sub}), which may turn the commit check's hooks off", None, "read"))
+                continue
+            if flags and not none:
+                whys.append(f"turns off its {COMMIT_HOOKS[sub]} hooks ({', '.join(flags)})" + (f" through its alias {named[0]}" if named else ""))
+                cuts = cut if faithful else None
+            if (sub in COMMIT_HOOKS and not none) or shell:
+                base = _git_scopes(here, lambda name: os.environ.get(name, ""), gitdir)[0] if entries or set(given) & set(CONFIG_VARS) else user
+                now, was = [([v for k, v in scope if k == "core.hookspath"] or [""])[-1] for scope in (user + local + entries, base + local)]
+                folder = lambda v: os.path.realpath(os.path.join(top, _home(v))) if v else os.path.realpath(os.path.join(common, "hooks")) if common else ""  # noqa: E731
+                setters = {k for k in given if k in CONFIG_VARS}
+                unread += [v for k, v in entries if v and re.fullmatch(r"include(?:if\..+)?\.path", k) and not os.path.isfile(
+                    os.path.join(here, os.path.expanduser(v)))] + [k for k, v in user if v is None] * bool(setters)  # not there yet, or
+                if now is None or unread or folder(now) not in (folder(was), own) or any(  # a file it cannot read whole; a key or a
+                        re.search(r"[$`]", k) or (v is None and k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")) for k, v in entries):  # count
+                    drop = {n + j for n, w in enumerate(words[1:i], 1) for j in ((0, 1) if w in ("-c", "--config-env") else (0,)) if re.match(
+                        r"(?:core\.hookspath|include(?:if\..+)?\.path)=", (words[n + 1] if w in ("-c", "--config-env") and n + 1 < len(words)
+                                                                           else w[13:] if w.startswith("--config-env=") else "").lower())}
+                    said = [f"{k} unset" if v is None else f"{k}={v}" for k, v in given.items() if k in CONFIG_VARS] + [
+                        f"{words[n - 1]} {words[n]}" if words[n - 1] in ("-c", "--config-env") else words[n] for n in sorted(drop) if words[n] not in ("-c", "--config-env")]
+                    desc = lambda v: "synthesis's commit check" if v is not None and folder(v) == own else v or (  # noqa: E731
+                        "a folder the guard cannot read" if v is None else "the repository's own hooks folder")
+                    whys.append(f"runs {f'the {COMMIT_HOOKS[sub]} hooks' if sub in COMMIT_HOOKS else 'the hooks of each command its shell alias runs'} "
+                                f"from {desc(now if folder(now) not in (folder(was), own) else None)}, not {desc(was)}, by what its line gives git "
+                                f"({', '.join(said) or 'its configuration'})")  # where it holds for what it cannot read, that folder is unknown
+                    assigned = [w for w in front or () if re.match(r"[A-Za-z_]\w*=", w) and w.split("=", 1)[0] in setters]
+                    cuts = None if cuts is None or not faithful or setters & {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} or None in [
+                        given[k] for k in setters] or setters - {w.split("=", 1)[0] for w in assigned} else cuts + [((w,), "") for w in assigned] + [
+                        (tuple(words[n:n + 2]) if words[n] in ("-c", "--config-env") else (words[n],), "") for n in sorted(drop) if words[n - 1] not in ("-c", "--config-env")]
+                    hint = "include" if setters - {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} else ""
+            found += [(shown, " and ".join(whys), cuts, hint)] if whys else []
+    if found and texts is None and command not in readings:  # the same git command as written: its words, or its only reason
+        plain = [(s, w, c) for s, w, c, _ in _hook_skips(command, cwd, depth, [command])]
+        found = [(s, w, next((c2 for s2, w2, c2 in plain if w2 == w and (s2 == s or [x[1] for x in plain].count(w) == 1)), c), h) for s, w, c, h in found]
+        found = [f for f in found if "its subcommand" not in f[1] or any("its subcommand" in w for _, w, _ in plain)]  # R2-1: awk -v r=..
+    return found
+
+
+def check_hook_skip(command: str, cwd: str, session: dict | None = None) -> str | None:
+    """A git command that makes a commit with the commit check's hooks turned off waits for the principal's code of exactly
+    that command, where it runs (see above); one run per code. The hold names the same line without what turned the hooks
+    off where it can rebuild it faithfully, else what to take out."""
+    found = _hook_skips(command, cwd)
+    if not found:
+        return None
+    subject = {"command": command, "runs_in": os.path.realpath(cwd)}
+    if approvals.consume("hook-skip", subject, session):
+        return None
+    code = approvals.request("hook-skip", subject, f"a commit with the commit check turned off: {command[:120]}")
+    shown, why, cuts, hint = found[0]
+    line = _without(command, cuts)
+    line = line if len(line) <= 400 and not re.search(r"[\n`]", line) else ""
+    fix = ("Spell that word out on the line, without an option that turns the hooks off, and run it again." if hint == "read" else
+           f"Run the same command again without it{f': `{line}`' if line else ''}." + (
+               " To keep a configuration of its own, give git a file that includes the user's own ([include] path = "
+               f"{os.environ.get('GIT_CONFIG_GLOBAL') or '~/.gitconfig'}), which keeps the check on with no code." if hint == "include" else ""))
+    return (f"This command makes a commit with the commit check turned off: `{shown}` {why}. {fix} The principal's rule: no "
+            "commit skips the commit check without their approval of that one commit. If the check then refuses a line, show "
+            "the principal the line it names; never reword, split or encode it to get past the check. Only if they want this "
+            f"commit made without the check, show them this exact command and ask them to type {approvals.how(code)}; then run "
+            "the identical command again.")
 
 
 # --- a write that plants a hook (5.24.0, review round 1) -----------------------------------------------------------------
@@ -11812,6 +12788,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                              lambda: check_claimed(_shell_writes(command, cwd), cwd, session),
                              lambda: check_hook_writes(tool, tool_input, cwd, session),
                              lambda: senders.extend(_CALL.get("senders") or []),  # before the check below judges each git program
+                             lambda: check_hook_skip(command, cwd, session),  # H13: a commit with the commit check turned off
                              lambda: _CALL["unmatched"] and _unread_line(command, cwd, session, (  # a pattern past the matcher's cap
                                  f"names a file pattern this guard cannot match within its limit ({GLOB_NAMES} names, {GLOB_FOLDERS} "
                                  f"folders read): `{_CALL['unmatched'][:120]}`"), "Name the files it writes instead."),
@@ -11831,6 +12808,8 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
             check_desktop(desktop_tool(tool), tool, tool_input, config, session) if desktop_tool(tool) else None)
     if desktop_tool(tool):
         return check_desktop(desktop_tool(tool), tool, tool_input, config, session)
+    if tool.startswith("mcp__ccd_") and tool.rpartition("__")[2] in DESKTOP_SETTINGS:  # the desktop app's own settings (H14)
+        return check_desktop_setting(tool, tool_input, session)
     kind = driven_tool(tool)  # a browser tool from any other server, by the steps it performs (round 3, finding 8)
     reason = check_mcp_write(tool, tool_input, cwd, config, session) or (check_driven(kind, tool, tool_input, config, session) if kind else None)
     return reason or _connector(tool, tool_input, config, cwd, session)

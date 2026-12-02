@@ -37,7 +37,7 @@ def test_c8_a_harness_command_the_release_runs_cannot_choose_the_runtime(tmp_pat
     _github_at(monkeypatch, _github(tmp_path, repo))
     monkeypatch.setattr(release, "ci_state", green)
     monkeypatch.setattr(release, "floor_problems", no_floor)
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])
+    monkeypatch.setattr(release, "installed_doctor", lambda home: (True, []))
     stub = tmp_path / "stub.py"
     stub.write_text(STUB)
     moves = ("  git -C \"$c\" -c user.name=x -c user.email=x@example.com commit -qam x\n"
@@ -101,7 +101,7 @@ def test_c8_control_with_no_harness_command_the_tags_clone_installs_on_the_grant
     _github_at(monkeypatch, _github(tmp_path, repo))
     monkeypatch.setattr(release, "ci_state", green)
     monkeypatch.setattr(release, "floor_problems", no_floor)
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])
+    monkeypatch.setattr(release, "installed_doctor", lambda home: (True, []))
     install.grant_release("99.0.0", "the launcher's line")
     assert release.main(["--install-only", "--tag", "v99.0.0", "--clients", ""]) == 1  # no harness: incomplete
     assert install.version(paths.home() / "current") == (99, 0, 0)

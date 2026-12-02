@@ -1,7 +1,6 @@
 """R8: budgets that make machinery regrowth a failing build, and hook latency."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -3574,8 +3573,252 @@ ROOT = Path(__file__).resolve().parents[1]
 # keys, 6 lines for 1); _runs_guard_only 12, new with its 2 blank lines (its line and docstring 3; the file read whole,
 # as Codex refuses one it cannot, and each command a PreToolUse handler gives 5; hooks on, managed hooks only and the
 # guard among them 2). synthesis/doctor.py 1: check_codex_managed_hooks names an older release's copy.
-CORE_BUDGET = 28736
-PLUGIN_BUDGET = 61243
+# BACKLOG A48 and A49 (2026-12-01, setting up a second Claude Code folder for the principal's work account: setup's
+# runtime step asked a code to install the runtime over itself, and the release left each folder in claude_homes a
+# release behind), the core 41 more and the plugin 127, no guard decision changed. synthesis/install.py 41: _would_change
+# 31, new, and its 2 blank lines (its signature and docstring 8; current and the release folder its name gives, and that
+# folder's HASH, 6 with the try; the staged copy's listing against the folder's files 1; the day-end copies 2; every
+# launcher and copy install writes, and those that differ, 4; their record 2; a record waiting to move 2; the config 1;
+# git's hooks path 2; what cannot be read, and the answer, 3); install 4 (its docstring 2, an install that would change
+# nothing; the answer that says so 2; the lock's call and the compile's comment in their lines); _install_locked 3 (its
+# docstring 1, the check before the code 2; whether anything was to change returned in its lines); the module's
+# docstring 1. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 85: the docstring 2 (stage 5 names the
+# other Claude folders); contextlib 1; install_and_verify 14 fewer (one harness's install and verification moved out; the
+# other Claude folders' step 3 and its docstring 1 more); then, each with its 2 blank lines, install_harness 25 (moved
+# from install_and_verify, with a label naming the folder), claude_seats 7 (the folders the doctor checks, less this
+# process's own), _config_dir 5 and seat 10 (CLAUDE_CONFIG_DIR as a folder's own sessions have it, put back after),
+# signed_in 6 (`claude auth status --json`) and install_seats 31 (each folder under the doctor's label: one not there,
+# Claude Code missing, not signed in or not saying, each named; else installed and verified; a config that cannot be read
+# named). skills/synthesis-onboarding/scripts/setup.py 1: install_runtime's docstring (the code only where it changes).
+# A48 and A49's review round 1 (2026-12-02: a code that bought nothing, a launcher read as written that could not run, a
+# folder not signed in held behind), the core 50 more and the plugin 54, no guard decision changed. synthesis/install.py
+# 54: _written 9, new, and its 2 blank lines (a regular file of its own, 0755, holding the text); _unlike 8 and _leads 6,
+# new, each with its 2 blank lines (what makes a folder of the release's name other than the staged copy; `current` the
+# link an install makes); _install_locked 22 more (its docstring 2; the listing read once 1; the old switch's 8 lines, a
+# folder of the name reused as it was and the release's refusal of one that differed, gone; in their place HASH and
+# SOURCE written first 2, the folder judged, unreadable a difference, 4, a differing folder's bridge, checked, `current`
+# led to it, 9, the folder to the archive 3, the copy into its name 2, the switch wherever `current` is not that link 1,
+# the bridge removed once `current` leads to the release 2, a failure keeping the bridge `current` leads to 4);
+# _differences 3 more (its docstring 2; a link, or anything that is no folder, counted, and only a regular file read, 1);
+# _write_exec 2 more (a leftover temporary file removed, never written through); _would_change 2 fewer (`_leads` and
+# `_unlike` asked); refresh_launchers asks `_written` in its line. synthesis/doctor.py 4 fewer: check_hook_script asks
+# install._written in place of reading the text under a try. Beyond the core: skills/synthesis-skills-manager/scripts/
+# release.py 4: install_harness 2 (`then` on a line of its own, its docstring 1; the step on the NOT verified line in its
+# line) and install_seats 2 (its docstring 2, `then` over 2 lines 1, the missing folder's line 1 more, the refusal of a
+# folder not signed in, 6, gone, and the note after its install 4).
+# BACKLOG A55 (2026-12-02: a release runs the installed runtime's tool, the release before the one it installs, which
+# wrote the launchers with its own older text and judged the new install with its own older doctor), the core 8 more and
+# the plugin 50, no guard decision changed. synthesis/install.py 7: REFRESH 2, new (the package's own refresh_launchers,
+# for a home its arguments name, its imports writing no compiled code); _install_locked 6 (its docstring 4; the release's own run
+# after this module's launchers, and this module's again where that run fails, 2); _pinned_run's arguments after the
+# package in its lines; the unused json import 1 fewer. synthesis/doctor.py 1: main's --json gives each check
+# waits_on_person, its line wrapped. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 42: the
+# docstring 2 (stage 6 and the exit name the installed doctor); DOCTOR_SECONDS and STATUSES 2, new, and their 2 blank
+# lines; doctor_checks 16, new, and its 2 blank lines (signature and docstring 5; the report read, and no report or no
+# checks refused, 4; each check read, one it cannot read refused, 4; whether it waits, and the answer, 3);
+# installed_doctor 21, new, and its 2 blank lines (signature and docstring 7; the command, the clock and the run 3; no
+# end or no start on one line 3; the report read, one it cannot read on one line, 5; the report's lines, what waits and
+# the verdict 3); main 5 fewer (the closing check's 8 lines, the doctor run in its own process, become 3).
+# A55's review round 1 (2026-12-02: launchers that fell back to the installer's own said nothing of it, no test held the
+# call the installer before makes, and the closing check took a report whatever exit came with it), the core 17 more and
+# the plugin 22, no guard decision changed. synthesis/install.py 17: _pinned_run 6 (its docstring 1; an interpreter not
+# pinned, said, 2; the run on one line, 1 fewer; its limit reached, said, 2; its last line on stderr, or its exit, 2);
+# install 6 (its line built, and on a fallback the launchers named as this installer's, why, and the session start
+# that writes the release's own with no code, with why the release launcher's --install-only is no such step, from
+# review round 2); refresh_launchers 3 (its docstring: the installer before's call, under its lock, and
+# the contract a frozen copy holds); _install_locked 2 (its docstring 1; the release's run's reason kept and returned 1);
+# _compiled reads the reason in its line. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 5:
+# installed_doctor 5 (its docstring 1; a report whose exit disagrees with it, no verdict on one line, 4).
+# BACKLOG A54 and A47 (2026-12-02: Codex 0.173.0 hashes a hook's onFailure, so the doctor called the guard trusted while
+# Codex skipped it; and Codex's Hooks panel listed the plugin's copies of the hooks, whose approval every release broke),
+# the core 59 fewer and the plugin 5 fewer, no guard decision changed. synthesis/hook.py 32 fewer: _stands_down 28 and
+# its 2 blank lines gone; main 2 fewer (its call and comment). synthesis/doctor.py 25 fewer: _version_probe 25 in place of
+# _version_ok 21 (what the command prints kept, in a file); installs 12 in place of claude_installs 11 (the harness named);
+# codex_version 15, codex_versions 11 and codex_trust_version 17, new (each Codex on the Mac asked its version, by what it
+# prints or its package; one version all share, a fault where two straddle 0.173.0-alpha.3, unknown where one names
+# none); _trust_problem 15, new (disabled, untrusted, modified, or approved before the upgrade); PLUGIN_IDS and
+# PLUGIN_COPIES 2; check_codex_trust 39 fewer (58: the manifest's empty hooks, the four declared once, enabled and
+# trusted, the old copies' state named on the ok line; the plugin's copies, switches, fingerprint and baseline gone);
+# harness_checks 4 more (the versions and the manifest); _note_waits' docstring 1 fewer; gone: codex_plugin_hash 23,
+# codex_trust_baseline 6 (to codex.py), codex_switch_lines 16, check_codex_hooks_file 7, SETUP_MARK 1 and the struct
+# import 1; the spacing the same. synthesis/codex.py 2 fewer: version_key 8, hashes_on_failure 5 and VERSION,
+# ON_FAILURE_FROM and BEFORE_ON_FAILURE 3, new; codex_hook_hash 4 more (the version, onFailure in its hash);
+# codex_hooks_problem 4 more (an onFailure Codex refuses); codex_trust_baseline 7, moved from the doctor; the re and
+# struct imports 2; spacing 4 more; codex_user_declaration 2 fewer (no folder to strip); PLUGIN_FOLDER 1 and stands_down
+# 36 gone. synthesis/paths.py and review.py: docstrings and a check's call in their lines. Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 45: codex_hooks 88 and remove_codex_hooks 34 in place of codex_user_hooks
+# 96 and codex_user_hooks_on 6 (20 more); _without_plugin_state 44, _plugin_state_out 16, _pruned 5 and _text_of 6, new
+# (synthesis's state for the plugin's copies taken out of config.toml however spelled, the edit read back, the
+# fingerprint Codex pinned moved aside); _hashes 4 more (by the Codex's version, or both sides of 0.173.0-alpha.3);
+# guard_folder 5 in place of guard_plugin 7; _switches 34, _state_tables 10, SWITCH and USER_HOOKS 2 gone; setup_plugins
+# 4 fewer and main 3 fewer (no option); spacing 5 more. skills/synthesis-skills-manager/scripts/build_collections.py 3:
+# manifests 1 (the core's Codex manifest declares no hooks) and verify 2 (a core's that does not is refused).
+# skills/synthesis-skills-manager/scripts/release.py 6: main 6 more (the declaration after the runtime's install, a
+# refusal leaving the release not complete), install_harness 2 fewer (the step moved out), the docstring 2 more.
+# A47 and A54's review round 1 (2026-12-02: a Codex whose only guard was the plugin's copies runs none once Codex
+# reinstalls the plugin, and the doctor named no exact step; a Codex that named no version hid every other fault; setup
+# declared from a plugin a pinned marketplace still held, and a config.toml it could not edit left Codex with no guard),
+# the core 21 more and the plugin 52, no guard decision changed. synthesis/doctor.py 21: check_codex_trust 25 more (its
+# signature 1 and docstring 4; hooks.json not there naming the step 1; the events declared nowhere in one line naming
+# the plugin step exactly, 2 more; each approval judged by the hash of each Codex here, or by both where one names no
+# version, with the fault of Codexes on both sides, from codex_trust_version, 12 more; unknown only where the two hashes
+# disagree 5); codex_trust_version 17 gone (its work in check_codex_trust); codex_step 6, STEP 2 and VERSION_TIMEOUT 1,
+# new (codex_trust_version's 2 blank lines are codex_step's); codex_version 2 more (its docstring 1; a build from source,
+# 0.0.0, names none 1); codex_versions 1 more (its docstring; each Codex asked at once in the lines it had);
+# harness_checks 1 more (the plugins the whole listing holds, for the step). Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 31: _copies_out 30, new, and its 2 blank lines (config.toml's reading and
+# edit, the fingerprint and their notes, moved from codex_hooks, 12; each failure a note that the declaration stands, a
+# file it cannot read as text among them, 12; its def and docstring 6); codex_hooks 1 fewer (the plugin's Codex manifest checked, a refusal naming the pinned
+# ref, 10; its docstring 1; 12 fewer for what moved out, the default note in its return and its writes in one line less).
+# A47 and A54's review round 2 (2026-12-02: three open items fixed before the release: the upgrade step stopped before
+# the Codex declaration wherever the runtime's move waited for the principal's code; the refusal of an older plugin
+# told a person on stable to pass --ref stable; the ok line named the next run as what clears entries setup's cleanup
+# keeps refusing), the core 3 more and the plugin 41, no guard decision changed. synthesis/doctor.py 3: check_codex_trust
+# 3 more (its docstring 1; setup's record read once for its groups and its cleanup 1; what clears the entries, the next
+# run or the reason setup kept with the hand that takes them out, 2, the ok line a line shorter). Beyond the core:
+# skills/synthesis-onboarding/scripts/setup.py 38: runtime_runs 4, new, and its 2 blank lines (the stable hook in place
+# and runnable, which codex_hooks and main ask); declare_meanwhile 12, new, and its 2 blank lines (as ruled, Codex's
+# guard alone declared from the plugin Codex holds while the runtime's move waits, no plugin installed and no other
+# setting, a refusal said before the wait); main 5 more (that wait kept over a runtime that runs, the declaration said,
+# then the wait raised as before); _copies_out 8 more (its docstring 1; the reason kept and the note composed once in the
+# lines it had; setup's record given the reason, or rid of it, 7, with a record that cannot be written changing
+# nothing); codex_hooks 5 more (the plugin's name and marketplace 1; the refusal on stable, main or no ref naming the
+# plugin as older than this release and the two Codex commands that bring it current 3; its docstring 1, the cleanup
+# left to a later run in its return's line).
+# 5.41.0 joins A55 and A47/A54 on 5.40.0 (core 28,802, plugin 61,399): the core 28,792 (A55 25 more, A47/A54 35 fewer),
+# the plugin 61,560 (A55 72 more, A47/A54 88 more, and 1 more where the merge joined the two rewrites of release.py's
+# docstring: stage 6 names both the declaration in Codex's hooks.json and the installed runtime's doctor).
+# Review round 1 of H1-F6, F6 (a dry run of Codex's config said "would enabled"), the plugin 10 more:
+# skills/synthesis-onboarding/scripts/setup.py: DONE 1 and _tense 5, new, with their 4 blank lines (each note in the
+# run's tense, the first verb's base form for a dry run); configure_codex's return the same line.
+# Guard hardening H13 (A43, from the parked-list packet's research of 2026-12-01: `git commit --no-verify` ran with no
+# code on real checkouts on 2026-10-06 and 2026-10-21, and no other way to skip the commit check for one command was held
+# either), each 192 more, all in guards.py. The section's comment 12 (the rule, the incidents, what waits and what does
+# not) and its tables 16 with their 2 blank lines: COMMIT_HOOKS 2; GIT_TAKES 6, the options of commit, merge and pull
+# whose value git's parser takes; SKIPS 2, commit's as git abbreviates them; MERGES and NO_COMMIT 4, merge's pairs
+# named once (its --abort and --quit among what makes no commit) and pull's with its rebase; CONFIG_VARS 2. _git_options 22, new with its 2 blank lines (its line and docstring 5; the
+# words read up to `--` 4; a long option and the word it takes 4; a short one alone or in a bundle, and the rest of the
+# bundle or the next word its value takes 6; its return 1). _skip_flag 18 (its line and docstring 4; each option read as
+# git reads it, the last of a pair winning, and whether the options make no commit 6; the words as they are when none
+# turns the hooks off 2; the words without those that do 3, and how they are written 1). _applied 22 (its line and
+# docstring 5; every assignment the line holds, where it cannot be read so far, 2; the line's bare assignments and
+# exports, then the command's own words in front of its program, env's -i and -u among them, 13). _hook_skips 63 (its
+# line and docstring 3; the line read, and each git command that may make a commit 5; the line's bare assignments and
+# exports, read once 6; each git command's variables, configuration and repository 4; an alias as git expands it, a shell
+# alias and one the guard cannot read 16; the subcommand 1; a shell alias's commands judged where git runs them 2; the
+# options that turn the hooks off 3; the hooks folder the line gives git against the one git would use without it, an
+# include not there yet among what it cannot read, 7; what the hold says of it and the command without it 12; the entry
+# and the return 2). check_hook_skip 19 (its line and docstring 3; nothing found 3; the code of exactly that command 4;
+# the hold, naming the rule and the command without what turned the hooks off, 7). _check's dispatch 1. _git_line 36,
+# new with its 2 blank lines (its line and docstring 5; _git_programs' reading of the line's own configuration, moved,
+# 27, with `look` reading NO_FILE and a variable the line unsets read as unset, in their lines; the -c and --config-env
+# entries read after GIT_CONFIG_COUNT's and GIT_CONFIG_PARAMETERS', as git reads them, 1; its return 1), and NO_FILE 4
+# with its 2: HOME, GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM set empty or unset, read as git reads them. _git_programs 23
+# fewer (the 27 lines moved), then 4 more: its docstring 1 (an alias
+# counts only under a name git runs no command of its own under), its own `env` 1, its call of _git_line 1 and the alias
+# test on two lines 1; its subcommand and whether git runs a command of its own under it share a line. GIT_VALUE_OPTIONS
+# takes --attr-source in its line.
+# H13's review round 1 (2026-12-02: a GIT_CONFIG_COUNT git reads as `+1` or ` 1` that the guard read as none, in both
+# checks; the flag, the subcommand or a -c key through a variable the line sets, a substitution or words xargs hands; an
+# alias named lfs where git-lfs is not installed, which 5.38.0's program check had judged; git's dashed git-commit and
+# zsh's noglob, nocorrect and builtin before git; an include past the guard's read; and a hold that named a command
+# other than the same line without its skip), each 84 more, all in guards.py. WRAPPERS 1 (noglob, nocorrect and builtin,
+# for every check). _git_config 1 (its docstring; a file longer than its read ends in an include of no value, in its
+# return's line). _git_line 2: GIT_CONFIG_COUNT read as git's strtoul reads it, and only as far as the first key the
+# line does not give, 3 lines for its 2, and a count it cannot read 1; the includes it cannot read counted once they are
+# followed, moved. _git_programs the same 53 (whether git runs a command of its own asks _own_command with the line's
+# variables, and an include it cannot read is named so, in their lines). The section's comment 4 (git's dashed command,
+# each reading of the line's variables, a word it cannot read, a command the line builds and the line the hold names: 7
+# lines for 3). SPELLED 2, new (what spells a skip in the text that feeds a word the guard cannot read). _own_command 9,
+# new with its 2 blank lines (its line and docstring 4; the PATH git gets, the line's if it gives one, 1; a command of
+# git's own, git-lfs only where it is on that PATH, 2). _git_options 3 (its docstring 1; a word, a long option's name or
+# a bundle's letter it cannot read 2, the letter in its lines). _skip_flag the same 18 (its docstring 4 for 3; the words
+# it cannot read 1, and in its first line; the cuts that take the options out of the line 4 in place of the 6 that built
+# the words without them). _without 14, new with its 2 blank lines (its line and docstring 4; each cut made where its
+# words stand once as words of their own, with the blank beside a word taken out whole, 7; its return 1). _fed 10, new
+# with its 2 blank lines (its line and docstring 4; the whole line for what xargs hands and a function's own words 2;
+# the word and each assignment or loop of a variable it names 2). _hook_skips 32 (its docstring 2; each reading of the
+# line's variables 3; a command the line builds as it runs 5; git's dashed command and its subcommand 2; git's own
+# command judged once the line's variables are read, on the PATH git gets, 2; the command's own words in front 1; the
+# alias's name 1; whether the line's words are its own 1; a shell alias's findings with no cuts 1; a word it cannot read
+# where git reads its subcommand, or an option fed by text that spells a skip, 5; the flag's cuts 1; the setters 1; a
+# key or a count it cannot read 1; the folder named as one it cannot read where it holds for that 1; the cuts of a hooks
+# folder's setting 1; the include route 1; the cuts of the line as written 3). check_hook_skip 6 (its docstring 1; the
+# line rebuilt, shown only whole, 2; what to do 4 and the message 5, in place of its 6).
+# Its review round 2 (R2-1, a recorded read-only line: awk's -v r="$r $ref" read as a shell assignment left `$ref` where
+# git reads its subcommand), each 1 more: _hook_skips keeps a reading's unreadable subcommand only where the line as
+# written has one too.
+# Guard hardening H3 and H4 (review round 1 of 5.25.1, 2026-11-18: a message's own invite block under a rule, dated
+# ahead, lost its proposed time to the quoted-header rule, so it went with no calendar read; and Outlook's reply header,
+# under a top border with no <hr> and no marker, kept its Sent time, so the reply waited for one), each 14 more, all in
+# guards.py. _sent_by_now 10, new, with its 2 blank lines (its line and docstring 5; the years, the day, the first clock
+# time and now 1; the first moment the line can name 1; the answer, a date it cannot read judged by its year, 1).
+# DRAWN_RULE 1 (<hr>, or a div or p whose style draws a solid top border, its value read for 40 characters at most). The
+# quoted-header section's comment 3 (H3 and H4). _quoted_headers_out asks DRAWN_RULE for a rule, and _sent_by_now for a
+# dated header and for a reply's attribution, in its lines.
+# H3 and H4's review round 1 (2026-12-02: a real header whose date is in numbers waited for a calendar read all year, an
+# attribution dated ahead was joined to the next line, and an invite block shared a run with a real header after it),
+# each 2 more, all in guards.py. _sent_by_now 2: its docstring 1 (the latest day, a numeric date read both ways), and a
+# numeric date's two readings, written as dates _days reads, 1. _quoted_headers_out judges each Date and Sent line of a
+# run, and lets the first whole attribution decide, in its lines.
+# Guard hardening H14 (synthesis-ecosystem-engineering's probes of 2026-12-01 on 5.36.0: `muse mcp add ... --user` wrote
+# Muse's user settings and `claude plugin disable` and `muse plugins reject` ran with no code, every word of a `claude`,
+# `codex`, `muse` or `gh` command read as a prompt; H7's probe found the desktop app's settings tools passing too), each
+# 444 more. synthesis/guards.py 440: the section on a harness's own command 411 (its comment 14: the probe, the rule,
+# what needs no code; HARNESS_TREES 25, each CLI's subcommands as its own help lists them; HARNESS_VALUED 19, the
+# options that take a value; what a change there does 3; HARNESS_CHANGES 63, each subcommand that changes a harness,
+# what it does and where; HARNESS_AS_IS, HARNESS_SESSIONS, HARNESS_QUIET, HARNESS_HOMES, CODEX_INERT, MUSE_INERT,
+# GH_PROGRAMS and PLAIN_PROGRAMS 13; _harness 20, the harness a command runs by its name, its npm package, `$(which
+# ...)` or where its path leads; _harness_options 15; _harness_verbs 14; _harness_places 18, where each change lands;
+# _moved_home 23 and _real_homes 8, the folder a harness takes its settings from, moved by the command's environment,
+# `env -u` and `env -i` read as they act; _settings_given 15, Claude Code's --settings read as JSON or from its file;
+# _harness_session 73, each way a session it starts runs without the guard or with code of its own, and the session with
+# no tool to act with; _gh_change 23, a shell alias, an extension, an editor, pager or browser; _harness_change 38;
+# DESKTOP_SETTINGS 8, APP_ADDED 3 and check_desktop_setting 16, the desktop app's settings tools; each function with its
+# 2 blank lines); _bare 10 and CODEX_SANDBOX_VALUED 2, the command `codex sandbox` runs, in the folder -C names;
+# _settings_hold 5, the hold saying what a harness's command does and the files it reaches past that; _self_grant 5;
+# _installs 3 (`codex update` and `claude upgrade`, and none asked for its help); _check 2; STARTERS and
+# check_self_grant 1 each; PROMPTED, SETTINGS_SAID and _reached change in their lines. synthesis/paths.py 4:
+# harness_settings, each Claude home's state file, which holds its MCP servers (its docstring 2, the variable 1, its
+# list on two lines 1).
+# H14's review round 1 (F1 to F7, F13 and F14: Claude Code's own variables for bare, safe and restricted mode and for
+# plugin folders, a Python file that starts the command, a TOML comment after a Codex hooks setting, an unquoted
+# variable that names a harness, which zsh keeps whole, a subcommand after a double dash, Codex's --yolo, a kept or
+# copied binary, a test home given as $PWD or for Muse, and a hold that named a program the command did not change),
+# each 133 more, all in guards.py. _resolved 14, a reading that keeps an unquoted value whole where zsh may run the
+# text, beside the one bash and sh split, its value built in full first (kept, 8 with its blank line); _whole_uses 27,
+# new with its 2 blank lines, which uses zsh keeps whole, read by the lexer (comments, heredocs, substitutions, zsh -c,
+# a heredoc zsh reads, eval); _self_grant 6, the commands a Python file that names a harness starts read as `-c`'s are
+# (3) and the shell that reads a script it runs (3); CLAUDE_VARIABLES 13, Claude Code's variables that stand for held
+# flags, with when each acts; HARNESS_HOMES 1 (Muse's data folder beside its settings) and HARNESS_NAMED 2 with its
+# comment; _harness_copy 34, new with its 2 blank lines (a harness program, a file in a folder its installer keeps, a
+# copy by its size and the digests of its ends, node running a harness package's script), for which _harness gives 1
+# back; _harness_env 12, new with its 2 blank lines, the variables a command is given, which _moved_home now reads, 6
+# fewer (`$PWD` as the folder it runs in, one of a harness's folders at a time); _real_homes 1; _settings_elsewhere 9,
+# new with its 2 blank lines, a test home for each folder a change touches; _toml_scalar 8, new with its 2 blank lines;
+# _harness_session 8, Claude Code's variables and each folder moved; _harness_verbs 5, read past Claude Code's double
+# dash. check_self_grant, _reached, _harness_change, _gh_change, HARNESS_CHANGES and the Codex flags change in their
+# lines.
+# H14's review round 2 (R2-1 to R2-5: a test home reached through a `for` list item with a space, a helper function's
+# "$@" or zsh's ${=args}; the principal's eval tool, which names ~/.claude.json only to read it, and its runner, whose
+# judge module starts Codex; a line whose prefix of variables or list of paths doubled its readings; a home given to one
+# command alone; a home spelled in capitals), each 113 more, all in guards.py. _resolved 5, a `for` list split as the
+# shell splits it and the zsh reading made only for a value that is one path; USED reads ${=name} in its line;
+# check_self_grant 2, the real home's reading beside the given one where only a command is given HOME, and HOME_SET 3
+# with its comment, an assignment that sets it for the shell; _self_grant 8, a protected file a Python program's own
+# text only reads is none it is proven against (5), and only the files that start a harness by name are read for the
+# commands they start, once a call where no argument reaches them (3); _reads_only 46, new with its 2 blank lines, which
+# tells a file only read from the program's syntax, and _starts_harness 29, new with its 2 blank lines, which tells a
+# file that starts a harness by name, each read once a call; _function_calls 15, new with its 2 blank lines, CALL_WORD 1
+# and _harness_change 3, a function's words as each call hands them; _real_homes 1, homes compared as the file system
+# compares them, which _settings_elsewhere and _harness_session do in their lines.
+# 5.41.0 joins guard-hardening's set (H13, H3/H4 and H14, each itemized above, on main 5.39.0 at core 28,711 and
+# plugin 61,218: core 983 more, plugin 983 more) with A55 and A47/A54 on 5.40.0: core 28,792 + 983 = 29,775, plugin
+# 61,570 + 983 = 62,553, measured the same.
+# H1-F6 merged with main 5.41.0, each 1 more: check_codex_managed_hooks' docstring keeps A47's wording (the user-level
+# declaration setup writes runs nowhere beside the managed hooks) with H1-F6's sentence on an older release's copy.
+CORE_BUDGET = 29801
+PLUGIN_BUDGET = 62579
 
 
 def _lines(files):
@@ -3657,40 +3900,6 @@ def test_mcp_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budg
                           "tool_input": {"relative_path": "notes.md", "needle": "a", "repl": "b", "mode": "literal"}})
     hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], HOOK_NEEDS,
                 input=payload, cwd=str(tmp_path))
-
-
-def test_the_plugins_copy_naming_its_folder_costs_claude_code_nothing(compiled_runtime, tmp_path, hook_budget):
-    """A41: the plugin's own copy of each hook names its folder after its event, so that in Codex it knows itself. In
-    Claude Code, with its own record, that costs a look at the record's name: the guard loads what it loaded."""
-    claude = Path(os.environ["CLAUDE_CONFIG_DIR"])
-    record = claude / "projects" / "-work" / "S-budget.jsonl"
-    record.parent.mkdir(parents=True)
-    record.write_text('{"type": "user", "message": {"role": "user", "content": "carry on"}}\n', encoding="utf-8")
-    folder = claude / "plugins" / "cache" / "synthesis-engineering" / "synthesis-skills" / "5.35.0"
-    payload = json.dumps({"session_id": "S-budget", "transcript_path": str(record), "tool_name": "Bash",
-                          "tool_input": {"command": "ls -la && git status"}})
-    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use", str(folder)], HOOK_NEEDS,
-                input=payload, cwd=str(tmp_path))
-
-
-STAND_DOWN_NEEDS = ("json", "os", "re", "sys", "time",                             # hook.py
-                    "__future__", "pathlib", "unicodedata",                         # paths.py, for Codex's home
-                    "hashlib", "shlex")                                             # codex.py
-
-
-def test_the_plugins_copy_that_stands_down_in_codex_is_fast(compiled_runtime, tmp_path, hook_budget, codex_seat):
-    """A41: in Codex, the plugin's own copy switched on in the panel reads the plugin's hooks.json, Codex's own and a
-    config.toml sized as a long-used one is, and stands down while the user-level copy judges: none of the guard loads,
-    nothing is printed, within the hook budget."""
-    codex_seat.extra = "".join(f'\n[projects."/work/project-{n:03}"]\ntrust_level = "trusted"\n' for n in range(120)) + "".join(
-        f'\n[mcp_servers.server-{n:02}]\ncommand = "/usr/local/bin/server-{n:02}"\nargs = ["--stdio", "--name", "server-{n:02}"]\n'
-        f'\n[mcp_servers.server-{n:02}.env]\nTOKEN_FILE = "/etc/server-{n:02}/token"\n' for n in range(30))
-    codex_seat.restate()
-    payload = json.dumps({"session_id": codex_seat.session, "transcript_path": str(codex_seat.record), "tool_name": "Bash",
-                          "tool_input": {"command": "ls -la && git status"}, "cwd": str(tmp_path)})
-    said = hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use", str(codex_seat.folder)],
-                       STAND_DOWN_NEEDS, input=payload, cwd=str(tmp_path))
-    assert said == ""
 
 
 def test_the_hook_budget_fails_an_unnamed_import_a_name_nothing_imports_and_a_slow_call(compiled_runtime, tmp_path, hook_budget):

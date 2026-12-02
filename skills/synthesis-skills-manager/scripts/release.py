@@ -36,12 +36,19 @@ Stages, each gating the next:
      and a pull request on the Homebrew tap pointing the synthesis formula at the tag's
      archive, set to merge itself when the tap's install tests pass.
   5. Install with each harness's own commands (onboarding's setup.py; Muse from the clone), then verify each
-     harness's bytes against the clone's tag.
+     harness's bytes against the clone's tag. Claude Code is installed and verified in each other Claude folder the
+     doctor checks too (every folder the config names, and ~/.claude from another seat), its commands run with
+     CLAUDE_CONFIG_DIR naming that folder (A49).
   6. Install the stable runtime from the clone, its staged copy checked against the tag's listing before `current`
-     moves, and run `synthesis doctor`.
+     moves and its launchers written by its own code; then, where Codex verified, declare the guard's hooks in Codex's
+     own hooks.json from the verified folder, the only copy Codex runs (A47), which runs that runtime; then run its
+     doctor through the launcher the install wrote, in a process of its own: the installed runtime's rules judge it,
+     never this copy's, the release before (A55).
   7. Wait for the tap's pull request to merge and read the formula back from the tap's main.
-Exit 0 only when every found harness verified, doctor is healthy and Homebrew serves the tag; a hook approval only
-the person can give in a harness (Codex asks again after every release) is named as waiting, not counted.
+Exit 0 only when every found harness and Claude folder verified, Codex's hooks are declared, the installed doctor is
+healthy and Homebrew serves the tag; a hook approval only the person can give in a harness (Codex asks again only when
+a release changes a declaration or an upgrade changes how it hashes one) is named as waiting, as the installed doctor
+says, not counted. A doctor that gives no verdict leaves the release not complete.
 A GitHub server error runs its stage again, up to three times: each stage reads what is published before acting.
 """
 
@@ -49,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -589,34 +597,168 @@ def held_to(clone: Path, sha: str, version: str, after: str) -> None:
 
 def install_and_verify(repo: Path, version: str, clients: list, dry_run: bool = False, check=None) -> tuple:
     """(lines, verified roots, harnesses found). A harness not on this Mac is skipped, not failed. `check(client)` runs
-    after each harness's own commands (`held_to`)."""
+    after each harness's own commands (`held_to`). Claude Code is also installed and verified in each other Claude folder
+    it serves here, each found as a harness of its own (`install_seats`, A49)."""
     lines, verified, found = [], {}, []
     for client in clients:
         binary = doctor.find_client(client)
-        if not binary:
-            lines.append(f"{client}: not on this Mac; skipped")
-            continue
-        found.append(client)
-        try:
-            lines.append(setup.install_muse(binary, repo, ref=f"v{version}", dry_run=dry_run) if client == "muse"
-                         else setup.install_plugin(client, binary, dry_run=dry_run))
-            if dry_run:
-                continue
-            root, reported = installed_root(client, binary)
-            problems = [f"reports {reported or 'nothing'}, not {version}"] if reported != version else []
-            problems += tree_differences(repo, f"v{version}", root) if root else ["reports no installed folder"]
-            if client == "codex" and not problems and setup.codex_user_hooks_on():  # its user-level option, in step with
-                lines += setup.codex_user_hooks(None, root)                         # the folder just verified (5.21.0)
-        except setup.SetupError as exc:
-            problems = [str(exc)]
-        if check:
-            check(client)
-        if problems:
-            lines.append(f"{client}: NOT verified: " + "; ".join(problems[:6]))
+        if binary:
+            found.append(client)
+            lines += install_harness(client, client, binary, repo, version, dry_run, check, verified)
         else:
-            verified[client] = root
-            lines.append(f"{client}: verified, the installed files at {root} equal v{version}")
+            lines.append(f"{client}: not on this Mac; skipped")
+        if client == "claude":
+            seat_lines, seats = install_seats(binary, repo, version, dry_run, check, verified)
+            lines, found = lines + seat_lines, found + seats
     return lines, verified, found
+
+
+def install_harness(label: str, client: str, binary: str, repo: Path, version: str, dry_run: bool, check, verified: dict,
+                    then: str = "") -> list:
+    """The lines of installing the plugin with `client`'s own commands, then verifying the folder it reports loading
+    against the tag, `label` naming it; a verified folder goes into `verified` under `label`, and `then` is the step that
+    finishes one that is not."""
+    lines = []
+    try:
+        said = (setup.install_muse(binary, repo, ref=f"v{version}", dry_run=dry_run) if client == "muse"
+                else setup.install_plugin(client, binary, dry_run=dry_run))
+        lines.append(label + said[len(client):] if label != client and said.startswith(f"{client}:") else said)
+        if dry_run:
+            return lines
+        root, reported = installed_root(client, binary)
+        problems = [f"reports {reported or 'nothing'}, not {version}"] if reported != version else []
+        problems += tree_differences(repo, f"v{version}", root) if root else ["reports no installed folder"]
+    except setup.SetupError as exc:
+        problems = [str(exc)]
+    if check:
+        check(label)
+    if problems:
+        lines.append(f"{label}: NOT verified: " + "; ".join(problems[:6]) + (f"; {then}" if then else ""))
+    else:
+        verified[label] = root
+        lines.append(f"{label}: verified, the installed files at {root} equal v{version}")
+    return lines
+
+
+def claude_seats() -> list:
+    """Each Claude Code folder synthesis serves here beside the one this process's own Claude Code uses (CLAUDE_CONFIG_DIR,
+    else ~/.claude): every folder the config names (`claude_homes`, and each `browser_routing` workspace's `claude_home`),
+    and ~/.claude where this process names another, the folders the doctor checks (`paths.claude_dirs`, strictly read).
+    OSError or ValueError, saying why, for a config that cannot be read or that names a folder wrongly."""
+    own = paths.resolved(paths.transcript_roots()["claude-code"].parent)
+    return [folder for folder in paths.claude_dirs(paths.config(), strict=True) if paths.resolved(folder) != own]
+
+
+def _config_dir(value) -> None:
+    if value is None:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        os.environ["CLAUDE_CONFIG_DIR"] = value
+
+
+@contextlib.contextmanager
+def seat(folder: Path):
+    """Within it, Claude Code's own commands, and setup's reads of Claude Code's folder, are those of `folder`'s own
+    sessions: CLAUDE_CONFIG_DIR naming it, or unset for ~/.claude (`doctor._seat_env`); the variable is put back after."""
+    before = os.environ.get("CLAUDE_CONFIG_DIR")
+    _config_dir(doctor._seat_env(folder).get("CLAUDE_CONFIG_DIR"))
+    try:
+        yield
+    finally:
+        _config_dir(before)
+
+
+def signed_in(binary: str) -> tuple:
+    """(True or False, as `claude auth status --json` says Claude Code is signed in for the folder this process names, or
+    None where it says neither; the last line it printed)."""
+    proc = setup.run([binary, "auth", "status", "--json"], 60)
+    said = setup._json(proc.stdout)
+    return (said["loggedIn"] if isinstance(said, dict) and isinstance(said.get("loggedIn"), bool) else None), setup._tail(proc)
+
+
+def install_seats(binary, repo: Path, version: str, dry_run: bool, check, verified: dict) -> tuple:
+    """(lines, labels found) for installing the plugin into each other Claude folder Claude Code serves here
+    (`claude_seats`), labelled as the doctor labels it, with Claude Code's own commands run as that folder's sessions run
+    them (`seat`), its installed files then verified against the tag (`install_harness`). A folder whose Claude Code is
+    not signed in, or does not say, is installed all the same, as the config and the doctor say to install before a seat
+    signs in, with a note (review round 1 of A49, finding 1). A folder that is not there (it is never made) or whose
+    install or verification fails is named with the step that finishes it and never verified, so the release is not
+    complete; so is each of them where Claude Code is not on this Mac, and a config whose Claude folders cannot be read
+    (A49: a release left each such folder behind, and the doctor failed it)."""
+    then = (f"then install this release with `{doctor._short(paths.home() / 'bin' / 'synthesis-release')} --install-only --tag "
+            f"v{version} --clients claude`")
+    try:
+        folders = claude_seats()
+    except (OSError, ValueError) as exc:
+        return [f"claude homes: NOT installed: the config's Claude folders cannot be read ({exc}), so no Claude folder but "
+                f"this process's own was installed: correct the config, {then}"], ["claude homes"]
+    lines, found = [], []
+    for folder in folders:
+        label = f"claude {doctor._short(folder)}"
+        found.append(label)
+        if not binary or not folder.is_dir():
+            lines.append(f"{label}: {'would not install' if dry_run else 'NOT installed'}: " + (
+                f"claude is not on this Mac: install Claude Code, {then}" if not binary else "the folder is not there: install "
+                "the plugin into it (setup.py plugin, with CLAUDE_CONFIG_DIR naming it) before its seat signs in"))
+            continue
+        with seat(folder):
+            state, said = signed_in(binary)
+            lines += install_harness(label, "claude", binary, repo, version, dry_run, check, verified, f"fix that, {then}")
+        if state is not True:  # installed all the same: the plugin is in place for the seat's first session
+            lines.append(f"{label}: note: " + ("its Claude Code is not signed in; the plugin is in place for its first session "
+                         "once it signs in" if state is False else f"`claude auth status --json` did not say whether its Claude "
+                         f"Code is signed in ({said}); the plugin is installed all the same"))
+    return lines, found
+
+
+DOCTOR_SECONDS = 600  # the doctor bounds each question it asks (45 s for a harness's listing): ten minutes is a stuck one
+STATUSES = ("fail", "unknown", "warn", "info", "ok")  # every status the doctor reports, in the order doctor.report sorts them
+
+
+def doctor_checks(text: str) -> list:
+    """[(check, whether it waits on the person)] from the report `synthesis doctor --json` printed, or ValueError saying
+    why it cannot be read: no JSON object, no checks, or a check whose fields are not text, whose status this copy does
+    not know (it could not tell a failure) or whose `waits_on_person` is neither true nor false. Only a failing check
+    waits; one that names no `waits_on_person`, as a doctor before A55 prints none, waits by this copy's own rule."""
+    report = doctor.json_in(text)
+    rows, found = report.get("checks") if isinstance(report, dict) else None, []
+    if not isinstance(report, dict) or not (isinstance(rows, list) and rows):
+        raise ValueError("no report" if not isinstance(report, dict) else "a report with no checks")
+    for row in rows:
+        if not (isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("status", "name", "detail"))
+                and row["status"] in STATUSES and isinstance(row.get("waits_on_person", False), bool)):
+            raise ValueError(f"a check it cannot read ({json.dumps(row)[:120]})")
+        check = doctor.Check(row["status"], row["name"], row["detail"])
+        found.append((check, check.status == "fail" and row.get("waits_on_person", doctor.waits_on_person(check))))
+    return found
+
+
+def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS) -> tuple:
+    """(healthy, lines) of the release's closing check: the doctor of the runtime the release installed, run through the
+    launcher its install wrote (`<home>/bin/synthesis doctor --json`) in a process of its own, never this copy's doctor,
+    the release before, whose rules are older (A55: a release carrying a fix to the doctor, as A54's to the Codex trust
+    hash, was judged by the doctor without it). Its checks are printed with this copy's `doctor.report`, then each that
+    waits on the person; healthy is no failing check but those. Fails closed: a doctor that cannot start, does not finish,
+    prints no report this copy can read, or exits otherwise than its report says (1 with a failing check, 0 with none:
+    A55's review round 1) gives no verdict, and the release is not complete, on one line."""
+    command, verdict = f"{doctor._short(Path(home) / 'bin' / 'synthesis')} doctor --json", "with no verdict the release is not complete"
+    began = time.perf_counter()
+    done = run([str(Path(home) / "bin" / "synthesis"), "doctor", "--json"], seconds)
+    if done.returncode in (124, 127):  # setup.run's own: the limit reached, or no start
+        how = f"did not finish within {seconds:g} s" if done.returncode == 124 else f"could not start ({setup._tail(done)})"
+        return False, [f"doctor: {command} {how}; {verdict}"]
+    try:
+        found = doctor_checks(done.stdout or "")
+    except ValueError as exc:
+        return False, [f"doctor: {command} exited {done.returncode}, and the release finds {exc} in what it printed "
+                       f"({setup._tail(done)[:200]}); {verdict}"]
+    failing = sum(check.status == "fail" for check, _ in found)
+    if done.returncode != (1 if failing else 0):  # the doctor exits 1 where a check fails, 0 where none does
+        return False, [f"doctor: {command} exited {done.returncode} with a report of {failing} failing check"
+                       f"{'s' * (failing != 1)}, where the doctor exits {1 if failing else 0}; {verdict}"]
+    lines = doctor.report([check for check, _ in found], (time.perf_counter() - began) * 1000).splitlines()
+    lines += [f"waiting on your approval ({check.name}): {check.detail}" for check, waits in found if waits]  # the person's to give
+    return not any(check.status == "fail" and not waits for check, waits in found), lines
 
 
 def main(argv=None) -> int:
@@ -648,7 +790,7 @@ def main(argv=None) -> int:
     if problems:
         print("refused before publishing anything:\n  " + "\n  ".join(problems))
         return 1
-    lines, train, formula, clone, unset = [f"preflight: v{version} ready"], "", None, None, False
+    lines, train, formula, clone, unfinished = [f"preflight: v{version} ready"], "", None, None, False
     try:
         clone = fresh_clone(sha)
         if args.install_only and not on_main(clone, sha):
@@ -676,11 +818,17 @@ def main(argv=None) -> int:
         if not args.dry_run:  # the stable runtime from the clone, its staged copy checked against the verified commit's listing
             held_to(clone, sha, version, "a command the release ran")
             lines.append(install.install(clone, expected=listing))
+            if "codex" in verified:  # Codex runs the guard from its own hooks.json alone, which runs that runtime (A47);
+                try:                     # the doctor below judges its approvals by each Codex's own version (A54)
+                    lines += setup.codex_hooks(verified["codex"])
+                except setup.SetupError as exc:
+                    said = str(exc)[len("codex hooks: "):] if str(exc).startswith("codex hooks: ") else str(exc)
+                    lines, unfinished = lines + [f"codex hooks: NOT declared: {said}"], True
         if args.dsh:  # DeepSeek Harness only when asked: the adapter from the clone, on the principal's own code (C9)
             try:
                 lines += setup.install_dsh(clone, args.dry_run, {"session_id": args.session or paths.session_id()})
             except setup.SetupError as exc:
-                lines, unset = lines + [f"dsh: NOT installed: {exc}"], True
+                lines, unfinished = lines + [f"dsh: NOT installed: {exc}"], True
     except install.Unapproved as exc:  # the runtime waits for the principal's code: a rollback, or no grant from the hook
         print("\n".join(lines + [f"runtime: {exc}"] + ([f"the release train ({train}) stays claimed by this session"] if train else [])),
               flush=True)
@@ -695,15 +843,10 @@ def main(argv=None) -> int:
         board.release(args.session or paths.session_id(), [train])
     healthy = True
     print("\n".join(lines), flush=True)
-    if not args.dry_run:
-        start = time.perf_counter()
-        checks = doctor.run_checks()
-        print(doctor.report(checks, (time.perf_counter() - start) * 1000), flush=True)
-        waiting = [c for c in checks if doctor.waits_on_person(c)]
-        healthy = not any(c.status == "fail" and c not in waiting for c in checks)
-        for c in waiting:  # given in the harness by the person, never by a release, so none waits on it
-            print(f"waiting on your approval ({c.name}): {c.detail}", flush=True)
-    complete = args.dry_run or (healthy and found and set(verified) == set(found) and not unset)
+    if not args.dry_run:  # the installed runtime's own doctor, in a process of its own (A55)
+        healthy, said = installed_doctor(paths.home())
+        print("\n".join(said), flush=True)
+    complete = args.dry_run or (healthy and found and set(verified) == set(found) and not unfinished)
     if formula:  # the tap's install tests ran while the harnesses installed
         try:
             print("\n".join(retrying(homebrew_merged, formula)), flush=True)

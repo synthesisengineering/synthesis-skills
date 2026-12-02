@@ -13,7 +13,6 @@ whether the guard's runtime was installed when it ran.
 """
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -219,8 +218,8 @@ def calls(harnesses, name) -> list:
 
 
 def acts(harnesses, name) -> list:
-    """The calls that change what the harness holds: every call but its listings and its help."""
-    return [line for line in calls(harnesses, name) if not (" list" in line or "--help" in line)]
+    """The calls that change what the harness holds: every call but its listings, its help and its version."""
+    return [line for line in calls(harnesses, name) if not (" list" in line or "--help" in line or line.startswith("--version"))]
 
 
 def held(harnesses, name) -> dict:
@@ -439,15 +438,17 @@ def test_uninstall_takes_the_collections_out_the_core_last_and_their_folder_and_
     assert f"claude: removed {WRITING}, {CORE}" in lines
 
 
-def test_the_codex_option_that_keeps_an_approval_through_releases_switches_the_cores_hooks(harnesses, capsys):
-    """--codex-user-hooks declares the guard's hooks in Codex's own hooks.json and switches the plugin's copies off by
-    their state keys, which name the plugin that carries them: here the core."""
-    code, lines = run("plugin", "--collections", "writing", "--clients", "codex", "--codex-user-hooks", capsys=capsys)
+def test_setup_declares_the_guards_hooks_in_codexs_own_file_for_a_collections_install(harnesses, capsys):
+    """A47: the core's Codex manifest declares no hooks, so Codex loads none of the core's, and setup declares the
+    guard's four in Codex's own hooks.json, with no option, as it does for the whole set. No switch is written: no copy
+    of the core's is there to switch off."""
+    code, lines = run("plugin", "--collections", "writing", "--clients", "codex", capsys=capsys)
     assert code == 0, lines
+    assert json.loads((loaded(harnesses, "codex", CORE) / ".codex-plugin" / "plugin.json").read_text())["hooks"] == {}
+    assert set(json.loads((Path.home() / ".codex" / "hooks.json").read_text())["hooks"]) == set(HOOKS["hooks"])
     config = (Path.home() / ".codex" / "config.toml").read_text()
-    assert f'[hooks.state."{CORE}@{MARKET}:hooks/hooks.json:pre_tool_use:0:0"]' in config
-    assert "synthesis-skills@synthesis-engineering:hooks" not in config
-    assert "PreToolUse" in json.loads((Path.home() / ".codex" / "hooks.json").read_text())["hooks"]
+    assert "hooks.state" not in config and "synthesis-setup: codex-user-hooks" not in config
+    assert any("Codex's Settings > Hooks" in line for line in lines)
 
 
 def test_the_doctor_and_setup_agree_on_the_plugin_that_carries_the_guard():

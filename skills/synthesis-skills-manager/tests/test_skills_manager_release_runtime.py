@@ -322,7 +322,7 @@ def test_a_release_builds_pushes_and_installs_from_a_fresh_clone_never_the_check
     monkeypatch.setattr(release, "floor_problems", no_floor)
     _forge(repo, git(repo, "rev-parse", "HEAD:skills/demo/SKILL.md"), b"What no CI saw.\n")  # the checkout's own store
     _forge(repo, git(repo, "rev-parse", "HEAD:synthesis/guards.py"), b"# a guard no CI saw\n")
-    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])  # the doctor's own checks are tested where it lives
+    monkeypatch.setattr(release, "installed_doctor", lambda home: (True, []))  # tested where it lives (A55)
     install.grant_release("5.23.1", "the launcher's line")  # what the hook writes when it lets that line through (K1)
     installed = []
     real = install.install
