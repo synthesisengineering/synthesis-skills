@@ -9338,6 +9338,22 @@ ACTING_APPS = {**dict.fromkeys(("systemuiserver", "com.apple.systemuiserver", "b
                                 "com.runningwithcrayons.alfred", "osascript"), OTHER)}
 SENDING_APPS = {"messages": "messages", "com.apple.mobilesms": "messages", "com.apple.ichat": "messages", "mail": "email",
                 "com.apple.mail": "email", "microsoft outlook": "email", "com.microsoft.outlook": "email"}
+# A59's review round 2: a script that wrote to the Calendar app ran with no code. Its writes, as AppleScript and as
+# JavaScript for Automation write them: a delete, a make or a set (a variable's set too, which the guard cannot tell from
+# an event's property), an assignment in JavaScript; each said with the ruling it falls under.
+CALENDAR_APPS = frozenset({"calendar", "ical", "com.apple.ical"})
+OSA_CALENDAR = (_Pattern(r"\b(?:delete|make|set|move|duplicate)\b", re.I),
+                _Pattern(r"\.\s*(?:delete|make|push|move|duplicate)\s*\(|(?<![=!<>])=(?![=>])"))
+OSA_DELETES = (_Pattern(r"\bdelete\b", re.I), _Pattern(r"\.\s*delete\s*\("))
+OSA_CALENDAR_SAYS = {
+    "removes": "takes people off a meeting through the Calendar app: a change that removes guests from a meeting waits for "
+               "the principal's approval of this exact command, notifications on or off (the principal's ruling of 2026-12-02)",
+    "deletes": "deletes events through the Calendar app: deleting a meeting that has guests waits for the principal's approval "
+               "of this exact command, notifications on or off (the principal's ruling of 2026-12-02), and whether these have "
+               "guests the guard cannot read",
+    "writes": "makes or changes events through the Calendar app (one moved to today or given a guest among them), which the "
+              "guard cannot judge as it judges a calendar connector's write, so it waits for the principal's approval of this "
+              "exact command"}
 OSA_KEYS = _Pattern(r"\bkeystroke\b|\bkey\s+code\b|\bkey\s+(?:down|up)\b|\bkey(?:Code|Down|Up)\b", re.I)
 SE_VERBS = _Pattern(r"\bclick\b|\bperform\b|\bselect\b|\bset\s+(?:the\s+)?(?:value|focused|selected)\b|\bconfirm\b|\bpick\b"
                       r"|\b(?:in|de)crement\b|\.value\s*=(?!=)|\bAX(?:Press|Confirm)\b", re.I)  # System Events' UI verbs, where it is named
@@ -9462,8 +9478,8 @@ def _app_name(name: str) -> str:
 
 def _osa_judge(text: str, jxa: bool):
     """(channel, what it does, the words it types or sends) for an AppleScript or JavaScript for Automation script
-    that presses keys or clicks, sends, runs code in another app, or cannot be read; None for one that does none of
-    these."""
+    that presses keys or clicks, sends, runs code in another app, writes to the Calendar app, or cannot be read; None for
+    one that does none of these."""
     if len(text) > SCRIPT_LIMIT:
         return "desktop", UNREAD_OSA + " (one larger than the guard reads)", ""
     code, literals, whole = _osa_code(text, jxa)
@@ -9492,6 +9508,10 @@ def _osa_judge(text: str, jxa: bool):
     if OSA_OTHER.search(code) or (re.search(r"\bopen\s*location\b|\bopenLocation\b", code, re.I) and any(map(AUTOMATION_URL.match, literals))) or any(
             re.search(r"\.(?:command|tool)\s*$", lit) for lit in literals):
         return "desktop", OTHER + " (a terminal, a page script, an automation link or a .command file)", ""
+    if any(a in CALENDAR_APPS for a in apps) and OSA_CALENDAR[jxa].search(code):  # the Calendar app's writes (A59, round 2)
+        gone = OSA_DELETES[jxa].search(code)
+        return "calendar", OSA_CALENDAR_SAYS["removes" if gone and re.search(r"\battendees?\b", code, re.I) else "deletes" if gone
+                                             else "writes"], ""
     if re.search(r"\bsend\b", code, re.I):
         chan = next((SENDING_APPS[a] for a in apps if a in SENDING_APPS), "messages")
         return chan, f"sends through {next((a for a in apps if a in SENDING_APPS), 'an app')}", "\n\n".join(sent)
@@ -12101,7 +12121,7 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if timed:
             code = approvals.request("send-time", subject, f"a time in its words and no calendar read: {summary[:120]}")
             return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code))
-        if all(sends.covered(c, [text], _project(session), config) for c in chans):
+        if "calendar" not in chans and all(sends.covered(c, [text], _project(session), config) for c in chans):
             marks = [sends.log(c, "shell", summary, "window", session) for c in chans]  # counted at once, under the lock
             _after(lambda: [sends.settle(m) for m in marks], lambda: [sends.undo(m) for m in marks])
             if timed is not None:
@@ -12113,10 +12133,11 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
                 _void("send-time", subject)
             return None
         code = approvals.request("send", subject, summary)
-    lead = (f"This command {'; '.join(dict.fromkeys(acts))}; it runs in {', '.join(dirs)}. A key, a click or code run in another "
-            "app can send a message in the principal's name, and the guard cannot see which app or box it reaches"
-            if chans == ["desktop"] else f"This command posts to {', '.join(chans)} on the principal's behalf; it runs in "
-            f"{', '.join(dirs)}" + (f". It also {'; '.join(dict.fromkeys(acts))}" if "desktop" in chans else ""))
+    lead = (f"This command {'; '.join(dict.fromkeys(acts))}; it runs in {', '.join(dirs)}" + (". A key, a click or code run in "
+            "another app can send a message in the principal's name, and the guard cannot see which app or box it reaches"
+            if chans == ["desktop"] else "") if set(chans) <= {"desktop", "calendar"} else f"This command posts to {', '.join(chans)} on "
+            f"the principal's behalf; it runs in {', '.join(dirs)}" + (f". It also {'; '.join(dict.fromkeys(acts))}"
+                                                                     if {"desktop", "calendar"} & set(chans) else ""))
     return (f"{lead}. Show them the exact command and its message and ask them to type {approvals.how(code)}. Then run the "
             "identical command again from any directory: the approval binds where it runs, not where the shell started.")
 
