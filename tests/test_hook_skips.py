@@ -177,11 +177,17 @@ RUNS = [  # git runs the commit check's hooks for any commit these make
     "git -c core.hooksPath=/dev/null status", "git -c core.hooksPath=/dev/null log -1", "git -c core.hooksPath=/dev/null add a.txt",
     "git -c core.hooksPath= clone -q {r} {tmp}/clone", "GIT_CONFIG_GLOBAL=/dev/null git status && git commit -m x",
     "GIT_CONFIG_GLOBAL={tmp}/gitconfig git commit -m x", "XDG_CONFIG_HOME={tmp}/xdg git commit -m x",
+    # a hooks folder of the line's own for a command that makes no commit: a trial merge, a pull that only fast-forwards
+    "GIT_CONFIG_GLOBAL=/dev/null git -c user.name=t -c user.email=t@example.com merge --no-commit --no-ff side",
+    "git -c core.hooksPath=/dev/null merge --no-commit --no-ff side", "git -c core.hooksPath=/dev/null merge --squash side",
+    "GIT_CONFIG_GLOBAL=/dev/null git pull --ff-only . side", "git -c core.hooksPath=/dev/null commit --dry-run -m x",
+    "git -c core.hooksPath=/dev/null merge --abort",
 ]
 NEVER = [  # commands that run no hook of the commit check, so their option turns none off: (the form, its plain spelling)
     ("git rebase --no-verify side", "git rebase side"), ("git rebase -n side", "git rebase side"),
     ("git pull --no-verify --rebase . side", "git pull --rebase . side"), ("git pull --no-verify -r . side", "git pull -r . side"),
     ("git cherry-pick -n side", "git cherry-pick side"), ("git revert -n HEAD", "git revert HEAD"),
+    ("git -c core.hooksPath=/dev/null pull --rebase . side", "git pull --rebase . side"),
     ("GIT_CONFIG_GLOBAL=/dev/null git cherry-pick --no-commit side", "git cherry-pick side"),
     ("git format-patch -1 side --stdout > {tmp}/p.mbox && git am -n {tmp}/p.mbox", "git format-patch -1 side --stdout > {tmp}/p.mbox && git am {tmp}/p.mbox"),
     ("git format-patch -1 side --stdout > {tmp}/p.mbox && git am --no-verify {tmp}/p.mbox",
