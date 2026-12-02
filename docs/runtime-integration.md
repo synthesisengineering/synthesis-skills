@@ -205,12 +205,23 @@ when granted, and never granted under a code the hook filed), the close mark of
   protected folder is refused, one of the guard's settings, a harness's settings, a git hook or
   a shell's startup file waits for the principal's code of that call, and one into another
   session's claimed file is refused. Any MCP tool but one whose name says it only reads (a verb
-  that reads, or a screenshot, and no word that writes, says or uploads) is taken to write. Its
-  paths are the strings under a key that names one (`path`, `relative_path`, `file`, `source`,
-  `destination`, `uri` and the like), in a list or a mapping at any depth, a file URI read as its
-  path; a copy's source is only read. A folder it names is judged with each protected place
-  inside it, since moving the synthesis home away and back, or removing `~/.claude`, reaches
-  every sealed folder there.
+  that reads, or a screenshot, and no word that writes, says or uploads) is taken to write; the
+  desktop app's tools that only open, show or move a view (`open_in_editor`, `reveal_path`,
+  `change_directory`, a pane's) read, since each later write is judged on its own. Its paths are
+  the strings under a key that names one (`path`, `relative_path`, `file`, `source`,
+  `destination`, `uri` and the like), in a list or a mapping at any depth. Each is read as a
+  server that takes a path reads it, joined to its folder (so `x://../..` and `file:../..` climb
+  as written; an address of another scheme whose path never climbs names no file), and a file
+  URI as its decoded path too; a copy's source is only read. A relative path is read from the
+  session's folder, from the folder Claude Code started its servers in (`CLAUDE_PROJECT_DIR`,
+  which a `cd` leaves) and from each folder the same call names (`root`, `workspace`, `cwd`,
+  `project` and the like). A folder it names is judged with each protected place inside it,
+  since moving the synthesis home away and back, or removing `~/.claude`, reaches every sealed
+  folder there. A call that sets the folder its server reads relative paths from (Serena's
+  `activate_project`; a project, root or workspace opened, set, switched, selected or loaded)
+  is judged by that folder: the session's own changes nothing, one that holds or lies in a
+  protected place is refused, and any other, or a registered project's name that only the
+  server can place, waits for the principal's code of that call.
 - **The installer** refuses, naming the folder, where it cannot write the sealed runtime,
   rather than install half of it.
 - **A Muse session gets no approval** until Muse's sandbox is shown to seal the folders:
@@ -224,10 +235,10 @@ when granted, and never granted under a code the hook filed), the close mark of
   the principal; it forges nothing). A Codex `write_stdin` into a session an escalated
   command started types into that unsandboxed shell under the one code. The plugin caches
   are sealed by the sandbox alone: the skills' scripts run from there, so the guard does
-  not hold a program that reads them. An MCP tool's relative path is read against the
-  session's folder, so a server that resolves it against a root of its own (Serena's active
-  project) is judged right only where that root is the session's folder or holds no protected
-  place.
+  not hold a program that reads them. A server's folder set where the guard never sees it, in
+  the server's launch command or by a switch the principal approved, is not one the guard reads
+  a relative path from: Serena keeps such a path inside its project, but a server that does not
+  can reach past that folder with `..`.
 
 The commit check uses the same approvals for a disclosure hit: a line in a file or a
 commit message that matches the principal's exposure patterns. No word list can tell a

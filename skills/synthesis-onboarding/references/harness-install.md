@@ -316,7 +316,7 @@ questions and writes the answers: the knowledge repositories to read (blank find
 written as `~`. Without config, every send or draft still asks for the person's approval
 of the exact text, and deploys need approval too; no guard silently blocks. An
 unreadable config makes the send and deploy guards, and every MCP tool that may write,
-block until it is fixed, and setup says so.
+block until it is fixed; setup names the file and says the send guard blocks.
 
 ## Hook trust stays with the person
 

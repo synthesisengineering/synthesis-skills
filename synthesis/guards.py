@@ -11455,49 +11455,112 @@ MCP_WRITES = frozenset("write create edit replace insert delete remove move rena
 MCP_PATH_KEYS = frozenset({"dest", "dst", "destination", "target", "targets", "output", "out", "saveto", "saveas", "source", "sources",
                            "src"})  # a key read whole, without _ or -; one with `path` in it, or ending as below, names a path too
 MCP_PATH_ENDS = ("file", "files", "filename", "dir", "directory", "folder", "uri")  # local_dir, configFile, dest_folder, file_uri
-MCP_URL = _Pattern(r"(?i)file:|[a-z][a-z0-9+.-]*://")  # a file URI, read as its path; a URL of any other scheme names no file here
+MCP_URL = _Pattern(r"(?i)file:|[a-z][a-z0-9+.-]*://")  # what looks like a URL: a file URI, or another scheme's address
+DESKTOP_VIEWS = frozenset("open_in_editor reveal_path change_directory show_pane close_pane set_transcript_view close_split "
+                          "open_session_in set_sidebar_collapsed".split())  # the desktop app's own (mcp__ccd_*): each opens or moves a view
+ROOT_VERBS, ROOT_NOUNS = frozenset("activate open set switch change select use load".split()), frozenset({"project", "root", "workspace"})
+ROOT_KEYS = frozenset("root projectroot rootdir rootpath workspace workspaceroot workspacefolder cwd workdir workingdirectory base "
+                      "basedir basepath project projectdir projectpath".split())  # a folder a call names to read its paths from
 
 
 def mcp_reads(tool: str) -> bool:
     """Whether an MCP tool's name says it only reads: a verb that reads (`sends.READS`: get, list, read, search, find...,
     and a screenshot, which only looks, as the computer-use guard holds) and no word that writes, says or hands a file
-    over. Any other MCP tool may write (H7)."""
+    over; and the desktop app's tools that open, show or move a view, since each later write is judged on its own (review
+    round 1, F3). Any other MCP tool may write (H7)."""
     from synthesis import sends
+    if tool.startswith("mcp__ccd_") and tool.rpartition("__")[2] in DESKTOP_VIEWS:
+        return True
     words = set(sends._words(tool.rpartition("__")[2]))
     return bool(words & (sends.READS | {"screenshot"})) and not words & (MCP_WRITES | sends.WRITES | sends.SAYS | UPLOAD_WORDS)
 
 
+def _sets_root(tool: str) -> bool:
+    """Whether an MCP tool's name says it sets the folder its server reads relative paths from: Serena's activate_project,
+    a project, root or workspace opened, set, switched, selected or loaded (review round 1, F2)."""
+    from synthesis import sends
+    words = set(sends._words(tool.rpartition("__")[2]))
+    return tool.startswith("mcp__") and bool(words & ROOT_VERBS and words & ROOT_NOUNS) and not mcp_reads(tool)
+
+
+def _mcp_spellings(value: str) -> list:
+    """How a server may read a path string (review round 1, F1): as written, joined to its folder, as one that takes a path
+    reads it (`x://` a folder the next `..` leaves, `file:..` a name the next one cancels), unless it is an address whose
+    path never climbs; and a file URI as its decoded path."""
+    from urllib.parse import unquote, urlsplit
+    try:
+        url = urlsplit(value) if MCP_URL.match(value) else None
+    except ValueError:  # what no parser reads as a URL is judged as the path it is written as
+        url = None
+    return [value] * (url is None or ".." in value.split("/")) + ([unquote(url.path)] if url and url.scheme.lower() == "file" else [])
+
+
 def _mcp_targets(tool: str, tool_input, cwd: str = "") -> list:
     """The paths an MCP tool's call may write: each string under a key that names a path (MCP_PATH_KEYS, MCP_PATH_ENDS,
-    or `path` in it, read without `_` or `-`), in a list or a mapping at any depth, a file URI as its path; none for a tool
-    that only reads, and a copy's source is only read. A folder named is judged with each protected place inside it (the
-    protected folders, the settings `_settings` names), which a move, a removal or a rewrite of the folder reaches."""
-    if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or mcp_reads(tool):
+    or `path` in it, read without `_` or `-`), in a list or a mapping at any depth, as `_mcp_spellings` reads it; none for a
+    tool that only reads or sets its server's folder (`check_mcp_root`), and a copy's source is only read. A relative path
+    is read from the session's folder, from the one Claude Code started its servers in (CLAUDE_PROJECT_DIR, which a cd
+    leaves) and from each folder the same call names (ROOT_KEYS). A folder named is judged with each protected place
+    inside it (the protected folders, the settings `_settings` names), which a move, a removal or a rewrite reaches."""
+    if not tool.startswith("mcp__") or not isinstance(tool_input, dict) or mcp_reads(tool) or _sets_root(tool):
         return []
-    from urllib.parse import unquote, urlsplit
     from synthesis import sends
     words = set(sends._words(tool.rpartition("__")[2]))
     copies, found, todo = "copy" in words and not words & {"move", "rename", "delete", "remove"}, [], list(tool_input.items())
+    bases = [b for b in [os.environ.get("CLAUDE_PROJECT_DIR") or ""] if b and _real(b) != _real(cwd)]
     for key, value in todo:  # the list grows as it is read: what a mapping or a list holds, each under its key
         bare = str(key).lower().replace("_", "").replace("-", "")
         if isinstance(value, dict):
             todo += value.items()
         elif isinstance(value, list):
             todo += [(key, item) for item in value]
-        elif (isinstance(value, str) and value.strip() and "\0" not in value and ("path" in bare or bare in MCP_PATH_KEYS
-                                                                                  or bare.endswith(MCP_PATH_ENDS))
-              and not (copies and bare.startswith(("source", "src", "from")))):
-            try:
-                url = urlsplit(value) if MCP_URL.match(value) else None
-            except ValueError:  # what no parser reads as a URL is judged as the path it is written as
-                url = None
-            if url is None or url.scheme.lower() == "file":  # a file URI's host aside: a server may write its path all the same
-                found.append(unquote(url.path) if url else value)
+        elif isinstance(value, str) and value.strip() and "\0" not in value:
+            bases += _mcp_spellings(value) if bare in ROOT_KEYS else []
+            if ("path" in bare or bare in MCP_PATH_KEYS or bare.endswith(MCP_PATH_ENDS)) and not (
+                    copies and bare.startswith(("source", "src", "from"))):
+                found += _mcp_spellings(value)
+    found += [os.path.join(os.path.expanduser(base), t) for t in list(found) if not os.path.isabs(os.path.expanduser(t)) for base in bases]
     places = [(place, _real(place)) for place in _protected_roots(None) + _settings()] if found else []
     for target in list(found):
         real = _real(os.path.join(cwd, os.path.expanduser(target)))
         found += [place for place, at in places if at != real and paths.inside(at, real) and place not in found]
-    return found
+    return list(dict.fromkeys(found))
+
+
+def check_mcp_root(tool: str, tool_input, cwd: str, session: dict | None = None) -> str | None:
+    """A call that sets the folder its server reads relative paths from (`_sets_root`), judged by that folder, since this
+    guard reads such a path from the session's folder and never sees the server's (review round 1, F2: Serena's
+    activate_project of the synthesis home, then replace_content of `config.json`, rewrote the config with no code). The
+    session's folder, or the one Claude Code started its servers in, changes nothing. One that holds or lies in a protected
+    place is refused, since no code could make the judgment of a later relative path right there. Any other, a registered
+    project's name among them, which only the server can place, waits for the principal's code of exactly that call."""
+    if not _sets_root(tool) or not isinstance(tool_input, dict):
+        return None
+    import hashlib
+    keep = {_real(cwd), _real(os.environ.get("CLAUDE_PROJECT_DIR") or cwd)}
+    named = [(value, _real(os.path.join(cwd, os.path.expanduser(spelling)))) for key, value in tool_input.items()
+             if isinstance(value, str) and value.strip() and "\0" not in value
+             for bare in [str(key).lower().replace("_", "").replace("-", "")]
+             if bare in ROOT_KEYS or "path" in bare or bare in MCP_PATH_KEYS or bare.endswith(MCP_PATH_ENDS) for spelling in _mcp_spellings(value)]
+    roots = [(value, real) for value, real in named if real not in keep]
+    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()] if roots else []
+    for value, real in roots:
+        reached = next((place for place, at in places if paths.inside(at, real) or paths.inside(real, at)), "")
+        if reached:
+            return (f"Refused: {tool} would make {value} the folder its server reads relative paths from, and {reached}, which only "
+                    "the hook, the installer or the principal writes, lies there or holds it. This guard reads a relative path an MCP "
+                    "tool is given from the session's folder, so it could not judge the writes that follow; work from that folder.")
+    if not roots:
+        return None
+    subject = {"tool": tool, "roots": sorted({real for _, real in roots}),
+               "input": hashlib.sha256(json.dumps(tool_input, sort_keys=True, default=str).encode("utf-8")).hexdigest()}
+    if approvals.consume("mcp-root", subject, session):
+        return None
+    code = approvals.request("mcp-root", subject, f"{tool} reads its paths from {roots[0][1]}")
+    return (f"{tool} would make {roots[0][0]} the folder its server reads relative paths from. This guard reads a relative path "
+            f"an MCP tool is given from the session's folder ({cwd}), so after this it would judge that server's writes where they "
+            f"do not land. If the principal means it, show them this call and ask them to type {approvals.how(code)}; then make "
+            "the identical call again.")
 
 
 def _file_checks(tool: str, tool_input: dict, cwd: str, config: dict, session: dict | None) -> str | None:
@@ -11509,7 +11572,10 @@ def _file_checks(tool: str, tool_input: dict, cwd: str, config: dict, session: d
 
 
 def check_mcp_write(tool: str, tool_input, cwd: str, config: dict, session: dict | None = None) -> str | None:
-    """An MCP tool that may write, judged by its path arguments as a file tool is by its own, with the same words."""
+    """An MCP tool that may write, judged by its path arguments as a file tool is by its own, with the same words; one that
+    sets its server's folder, by that folder."""
+    if _sets_root(tool):
+        return check_mcp_root(tool, tool_input, cwd, session)
     return _file_checks(tool, tool_input, cwd, config, session) if _mcp_targets(tool, tool_input, cwd) else None
 
 

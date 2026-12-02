@@ -3,8 +3,8 @@
 Everything lives in the principal's private `~/.synthesis/v5/config.json`. A missing file
 means the defaults below. A file that can't be read or parsed blocks every shell call,
 send and account-routed call, and every MCP tool whose name does not say it only reads (its
-server writes past every sandbox), until it is fixed (R3.5); other tools, MCP reads among
-them, are unaffected, except
+server writes past every sandbox), until it is fixed (R3.5); other tools, MCP reads and the
+desktop app's tools that only open or show a view among them, are unaffected, except
 that a file tool is still judged without it, so a write into the state folder stays refused,
 the Claude folders the last readable file named and each ~/.claude* folder stay guarded
 (`claude_homes`), and the
