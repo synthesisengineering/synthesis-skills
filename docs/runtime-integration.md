@@ -846,20 +846,21 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    harness program, to a file in a folder its installer keeps (Claude Code's earlier versions
    under `~/.local/share/claude/versions`), or to a copy of one; a Python file that starts a
    harness by name (a list, a call or a string that starts with it, or a name given it) has
-   the commands it starts read as `python3 -c`'s are, and one that names a protected file
-   only to read it (`read_text`, `open` to read) is not proven against that file; and Claude
-   Code, whose parser runs the first operand after `--` as a subcommand, is read past one. A
-   harness runs a line in the person's login shell, zsh by default on macOS (Claude Code's
-   and Codex's lines both run in it there) and often bash elsewhere, and a variable's value
-   that no quote holds is one word to zsh and split by bash and sh, so a line is read both
-   ways and waits when either reading does (the desktop app's `$CLAUDE_CODE_EXECPATH` names a
-   folder with a space). The zsh reading is made only for a value that is a path, as a
-   program or a file; a line of words kept in one value (`E="env -i HOME=…"`) adds none.
-   Where a use stands is read as the shell's lexer reads it, so a quote in a comment or a
-   heredoc counts for nothing; what zsh runs besides the line (`zsh -c`, a quoted heredoc it
-   reads, a zsh script) is read whole, and what bash or sh runs (a bash script, Python's
-   `shell=True`) split. A session with no tool to act with needs no code however it is
-   started, since no guard has anything to judge there: Claude Code with `--tools ""` and
+   the commands it starts read as `python3 -c`'s are, once a call where no argument reaches
+   it, and one that names a protected file only to read it (`read_text`, `open` to read) is
+   not proven against that file; and Claude Code, whose parser runs the first operand after
+   `--` as a subcommand, is read past one. A harness runs a line in the person's login shell,
+   zsh by default on macOS (Claude Code's and Codex's lines both run in it there) and often
+   bash elsewhere, and a variable's value that no quote holds is one word to zsh and split by
+   bash and sh, so a line is read both ways and waits when either reading does (the desktop
+   app's `$CLAUDE_CODE_EXECPATH` names a folder with a space). The zsh reading is made only
+   for a value that is one path, as a program or a file; a line of words or a list of paths
+   kept in one value (`E="env -i HOME=…"`, `roots="$A $B"`) adds none. Where a use stands is
+   read as the shell's lexer reads it, so a quote in a comment or a heredoc counts for
+   nothing; what zsh runs besides the line (`zsh -c`, a quoted heredoc it reads, a zsh
+   script) is read whole, and what bash or sh runs (a bash script, Python's `shell=True`)
+   split. A session with no tool to act with needs no code however it is started, since no
+   guard has anything to judge there: Claude Code with `--tools ""` and
    `--strict-mcp-config`, Codex read-only without its user config (the turn-end judge's own
    runs). gh's shell aliases (`gh alias set --shell`, an expansion that starts with `!`,
    `gh alias import`), extensions (`gh extension install` and `upgrade`) and the editor,
