@@ -114,6 +114,14 @@ def test_an_arrive_line_that_contradicts_its_block_or_gives_no_one_time_satisfie
     assert "arrive" not in trip and "0 minutes before the start" not in said  # no arrival is taken from it, and the gap is said once
 
 
+def test_a_moved_block_whose_arrive_line_was_left_behind_is_not_believed(tmp_path):
+    moved = dict(WALK_IN, start=at(DAY, "08:40"), end=at(DAY, "09:20"))  # it now runs past the start; its line still says 08:45
+    code, report = check(tmp_path, [moved, REVIEW, WALK_BACK])
+    assert code == 1, report
+    trip = found(report, REVIEW)
+    assert "arrive" not in trip and any("Arrive line" in item and "disagree" in item for item in trip["lacks"]), trip["lacks"]
+
+
 def test_a_planned_arrival_after_the_start_is_flagged_whatever_cushion_it_states(tmp_path):
     late = dict(arrive("Arrive: 09:05 at Bell House, 58 Orchard Rd; a 15-minute cushion"), start=at(DAY, "08:50"), end=at(DAY, "09:20"))
     code, report = check(tmp_path, [late, REVIEW, WALK_BACK])
