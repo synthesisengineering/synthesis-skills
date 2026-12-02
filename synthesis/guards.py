@@ -11433,10 +11433,10 @@ GIT_TAKES = {"commit": ("FmcCtU", "Su", "author cleanup date file fixup inter-hu
 # next word, short ones whose value is only ever joined, and long ones whose value may be the next word
 SKIPS = {"commit": ({"n", "--no-veri", "--no-verif", "--no-verify"}, {"--veri", "--verif", "--verify", "--no-no-verify"}),
          "merge": ({"--no-verify"}, {"--verify"}), "pull": ({"--no-verify"}, {"--verify"})}  # (turn the hooks off, turn them back on)
-NO_COMMIT = {"commit": [({"--dry-run"}, {"--no-dry-run"})],
-             "merge": [({"--squash"}, {"--no-squash"}), ({"--no-commit"}, {"--commit"}), ({"--ff-only"}, {"--ff", "--no-ff"}),
-                       ({"--abort", "--quit"}, set())]}
-NO_COMMIT["pull"] = NO_COMMIT["merge"] + [({"r", "--rebase"}, {"--no-rebase"})]  # each (makes no commit with them off, undoes that)
+MERGES = [({"--squash"}, {"--no-squash"}), ({"--no-commit"}, {"--commit"}), ({"--ff-only"}, {"--ff", "--no-ff"}),
+          ({"--abort", "--quit"}, set())]  # what makes a merge make no commit, and what undoes it
+NO_COMMIT = {"commit": [({"--dry-run"}, {"--no-dry-run"})], "merge": MERGES,
+             "pull": MERGES + [({"r", "--rebase"}, {"--no-rebase"})]}  # each (makes no commit with them off, undoes that)
 CONFIG_VARS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
                "HOME", "XDG_CONFIG_HOME")  # what changes the configuration git reads
 
