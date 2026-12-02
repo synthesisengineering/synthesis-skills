@@ -8,6 +8,7 @@ and optionally a workspace's repositories or an organization's configuration.
     python3 setup.py org --org-repo URL [--personal-source PATH]
     python3 setup.py sandbox [--dry-run]  # stage the guard's two administrator files; prints the command for each
     python3 setup.py dsh [--remove] [--dry-run]   # synthesis's adapter into DeepSeek Harness, only when asked (C9)
+    python3 setup.py codex-hooks --plugin-root PATH   # the guard's hooks declared in Codex's own hooks.json (a release's)
     python3 setup.py uninstall [--dry-run]
 
 Every step is safe to rerun: finished work is reported, not redone. Questions go to the
@@ -1659,6 +1660,9 @@ def main(argv=None) -> int:
             print("\n".join(codex_hooks(Path(args.plugin_root), args.dry_run)))
         except SetupError as exc:
             print(exc)
+            return 1
+        except (OSError, ValueError) as exc:  # a hooks.json it cannot read or decode: a refusal, said (review round 1, S3)
+            print(f"codex hooks: {exc}")
             return 1
         return 0
     try:  # the collections asked for, checked before anything changes; with none asked for, those chosen before
