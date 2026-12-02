@@ -6,6 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.40.0] - 2026-12-02
 
+- **CI runs the suite in nine jobs** (guard-hardening's, carried here): the core's tests in six parts and the skills'
+  in three, after a hosted macOS job was cancelled at the ten-minute limit on 5.39.0's main run; each part took at
+  most 245 seconds timed side by side on a Mac. The lint that every test file runs in exactly one job holds it.
+
 - **The context doctor's tests pass across midnight** (A52). Two helpers in its test file took a date as a default
   argument, fixed when the module loaded, so a suite collected before midnight and run past it failed 11 tests. They
   now read the clock at each call, as the file's `today()` already did; a test moves the clock a day on and checks
