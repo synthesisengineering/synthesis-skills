@@ -446,3 +446,25 @@ def test_a_reply_agreeing_to_the_proposed_time_confirms_nothing_while_the_meetin
     desk.reconcile(week(moved(WEEKLY, THU, "10:00", "10:30")), f"{MON}T12:00", trigger="sweep")  # the time Casey agreed to
     settled = desk.scan(f"{MON}T12:01")["settled_now"][0]
     assert settled["stage"] == "confirmed" and f"moved to Thu {THU} 10:00-10:30" in settled["settled"]["how"]
+
+
+def test_with_a_replacement_proposed_for_each_side_a_step_names_the_side_it_is_for(tmp_path):
+    """Should-fix F (probe F, with the side named): a step went to the episode's latest proposal whatever side it was for,
+    so with a replacement proposed for each meeting the approval of the weekly's landed on the workshop's request. A step
+    takes --side, and is refused without one while two proposals stand."""
+    desk = Desk(tmp_path)
+    desk.reconcile(week(), f"{MON}T09:05")
+    cid = only(desk.scan(f"{MON}T09:06"))["id"]
+    sweep = desk.reconcile(week(window=(WED, THU)), f"{WED}T11:05", trigger="sweep")
+    assert only(desk.scan(f"{WED}T11:06"))["state"] == "missed"
+    desk.propose(cid, WEEKLY_KEY, "move", f"{WED}T12:00", "--start", f"{THU}T10:00", "--end", f"{THU}T10:30", "--read", sweep,
+                 why="the replacement Casey is owed")
+    desk.propose(cid, WORKSHOP_KEY, "ask", f"{WED}T12:01", "--start", f"{THU}T13:00", "--end", f"{THU}T15:00", "--read", sweep,
+                 why="ask Morgan for a make-up session")
+    desk.refused("step", "--conflict", cid, "--step", "approved", "--evidence", "Pat, Wed 12:02: 'yes'", "--now", f"{WED}T12:02",
+                 word="--side")
+    approved = desk.step(cid, "approved", f"{WED}T12:03", "Pat, Wed 12:03: 'yes, the weekly on Thursday at 10'", "--side", WEEKLY_KEY)
+    assert {s["title"]: s["disposition"]["state"] for s in approved["sides"]} == {"Pat / Casey weekly": "approved",
+                                                                                   "Pricing workshop": "proposed"}
+    sent = desk.step(cid, "sent", f"{WED}T12:10", "Request to Morgan, Wed 12:10", "--side", WORKSHOP_KEY)
+    assert side(sent, "Pricing workshop")["disposition"]["state"] == "sent"
