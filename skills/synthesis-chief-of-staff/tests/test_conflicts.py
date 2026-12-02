@@ -428,3 +428,21 @@ def test_a_new_time_exactly_on_another_entry_is_no_alternative_whatever_the_entr
                      "--end", f"{THU}T{end}", "--read", read, "--why", "Thursday", "--now", f"{MON}T09:10", word=entry)
     assert desk.propose(cid, WEEKLY_KEY, "move", f"{MON}T09:11", "--start", f"{THU}T10:00", "--end", f"{THU}T10:30",
                         "--read", read)["proposal"]["verdict"] == "OK"  # beside the Budget sync, on no one's hours
+
+
+def test_a_reply_agreeing_to_the_proposed_time_confirms_nothing_while_the_meeting_stands_at_another(tmp_path):
+    """Blocker 2 (probe J): a reply was counted by its proposal alone, so Casey's yes to Thursday at 10 settled a move the
+    calendar then showed on Friday afternoon. A reply confirms the time it agreed to: the proposal's."""
+    desk = Desk(tmp_path)
+    monday = desk.reconcile(week(), f"{MON}T09:05")
+    cid = only(desk.scan(f"{MON}T09:06"))["id"]
+    desk.propose(cid, WEEKLY_KEY, "move", f"{MON}T09:10", "--start", f"{THU}T10:00", "--end", f"{THU}T10:30", "--read", monday)
+    desk.step(cid, "confirmed", f"{MON}T09:30", "Casey's reply, Mon 09:28: 'Thursday at 10 works for me'", "--who", CASEY)
+    desk.reconcile(week(moved(WEEKLY, "2026-12-18", "15:00", "15:30")), f"{MON}T11:00", trigger="sweep")  # Friday instead
+    found = desk.scan(f"{MON}T11:01")
+    conflict = only(found)
+    assert conflict["state"] == "applied" and found["settled_now"] == []
+    assert [(c["email"], c["state"]) for c in conflict["consent"]] == [(CASEY, "carried over")]
+    desk.reconcile(week(moved(WEEKLY, THU, "10:00", "10:30")), f"{MON}T12:00", trigger="sweep")  # the time Casey agreed to
+    settled = desk.scan(f"{MON}T12:01")["settled_now"][0]
+    assert settled["stage"] == "confirmed" and f"moved to Thu {THU} 10:00-10:30" in settled["settled"]["how"]
