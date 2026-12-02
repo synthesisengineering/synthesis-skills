@@ -757,10 +757,12 @@ def test_a_program_run_several_times_in_a_line_has_its_syntax_read_once_a_call(w
     readers (whether it only reads the protected file it names, whether it starts a harness by name); once a call is
     enough, since the program's text is the same in every run."""
     import ast
+    import traceback
     (world["work"] / "evaltool.py").write_text(EVAL_TOOL, encoding="utf-8")
     seen = []
     real = ast.parse
-    monkeypatch.setattr(ast, "parse", lambda source, *a, **k: seen.append("skillUsage" in str(source)) or real(source, *a, **k))
+    monkeypatch.setattr(ast, "parse", lambda source, *a, **k: seen.append("skillUsage" in str(source) and any(
+        f.name in ("_reads_only", "_starts_harness") for f in traceback.extract_stack())) or real(source, *a, **k))  # the two readers' own
     counts = []
     for line in ("python3 evaltool.py summary", "for m in opus sonnet; do python3 evaltool.py run x$m; done; python3 evaltool.py summary"):
         seen.clear()
