@@ -35,6 +35,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   brief by its evidence and passes over a room's pack. Meeting prep 2.2.0 (the prep loop moved word for word to
   `references/prep-loop.md`), daily rituals 3.23.0, Chief of Staff 2.6.1 (its forward inventory names the fourth
   journal).
+- **synthesis-writing-craft 2.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule is stated
+  whole, with when it applies and why, and keeps its number; rules 11 and 12 of 2.1.0 stand, rule 11 now saying when
+  its survival map is owed. Two faults the evaluation found are fixed in the rules they concern: asked to improve a
+  sound paragraph, answers changed it anyway, dropping a word with no problem named or replacing a stated fact with a
+  guess, so rule 1 now says to leave such a passage as written and rule 6 takes specifics only from the source or the
+  writer. When to Use, What This Skill Is NOT and Working with the Sibling Skills move word for word into
+  `references/background.md`, and Quick-Reference Principles into `references/principles.md`; the 2.1.0 text stays
+  verbatim in `references/preserved.md`. Gate at six repetitions against the pinned earlier text, nothing weaker and
+  something better on both models: Opus 97% (134 of 138) against 93% (129 of 138), blind comparison won 40 to 16 with
+  17 ties, seven rules won; Sonnet 94% (130 of 138) against 93% (129 of 138), won 56 to 14 with 8 ties, all ten rules
+  won. Rule 1 rose to 12 of 12 from 10 on Opus and to 10 of 12 from 8 on Sonnet. One fall stayed inside the gate's
+  noise on one model only: Sonnet's rule 5, 13 of 18 against 17, all in one case, where four answers strengthened one
+  verb but kept "said" and one offered an alternative that kept the doubled phrase.
 
 ## [5.36.0] - 2026-12-01
 

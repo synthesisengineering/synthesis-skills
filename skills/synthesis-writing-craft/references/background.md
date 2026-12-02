@@ -6,6 +6,24 @@ What this skill is, where its depth lives, and the skills around it.
 
 Writing craft is centuries old. The principles in this skill draw on a tradition codified across many books and many editors over many decades — a tradition that traces back through Quintilian, Aristotle, generations of working editors, and the modern craft books on the recommended-reading list below. The skill exists to help AI agents apply that tradition when working on a writer's behalf. It is not a substitute for studying the original works. The reading list is the actual source of depth; this skill is the operational TLDR.
 
+## When to Use This Skill
+
+This skill is primarily for AI agents at runtime, not for human writers studying the craft.
+
+- AI agent reviewing or editing prose on a writer's behalf
+- AI agent drafting prose where craft principles need to be applied actively
+- Pre-publication revision pass on AI-assisted work
+- Reference during the synthesis-writing-pitfalls scan (the positive complement to the negative catalog)
+
+## What This Skill Is NOT
+
+- Not a substitute for reading the canonical writing-craft books
+- Not teaching material for human writers learning the craft
+- Not a comprehensive theory of writing
+- Not a summary or distillation of any specific book on the recommended-reading list
+
+If you are a human writer who wants to learn writing craft, buy and read the books on the recommended list. This skill is what an AI agent loads when it needs to apply craft principles to a specific piece of prose.
+
 ## Recommended Reading (where the depth lives)
 
 If this skill resonates and you want to develop the underlying craft, read these books. They are the source. This skill is the operational shorthand.
@@ -22,6 +40,17 @@ If this skill resonates and you want to develop the underlying craft, read these
 - Roy Peter Clark, *Writing Tools* — fifty practical tools for the working writer
 
 For more on each book and how to choose where to start, see [`references/recommended-reading.md`](recommended-reading.md).
+
+## Working with the Sibling Skills
+
+For autonomous review, apply [writing outcome review](autopilot-writing-quality.md). Preserve distinctive sound prose in positive controls, distinguish reader harm from optional taste, and retain false-rejection findings alongside missed substantive defects.
+
+This skill is the positive half of a pair:
+
+- For pattern detection (what to AVOID), use [`synthesis-writing-pitfalls`](../../synthesis-writing-pitfalls/SKILL.md)
+- For AI-generation pattern detection, use [`synthesis-content-quality`](../../synthesis-content-quality/SKILL.md)
+
+A typical workflow combines all three: use this skill to apply positive principles during drafting and revision; use pitfalls to detect human-source weaknesses; use content-quality to detect AI-source weaknesses.
 
 ## Related Skills
 
