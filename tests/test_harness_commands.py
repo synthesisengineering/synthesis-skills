@@ -667,3 +667,117 @@ def test_a_harness_hold_names_no_harness_program_its_command_does_not_change(wor
         reason = _shell(world, line)
         assert _held(reason, "plugin") and "harness program" not in reason, line
     assert _held(_shell(world, f"claude plugin disable {PLUGIN} > {world['local_bin']}/codex"), "plugin", "harness program")
+
+
+# --- review round 2 ------------------------------------------------------------------------------------------------------
+def test_a_for_list_item_with_a_space_stays_one_value_so_a_moved_muse_home_needs_no_code(world, tmp_path):
+    """R2-1: a `for` list is split as the shell splits it, so a quoted JSON fixture with a space is one value and the hook
+    test in a fully moved Muse home reads as the moved home it is; split at the space, its quotes stopped pairing and the
+    words after it lost their `env` moves. The same loop in the real home still waits."""
+    moved = tmp_path / "p"
+    for sub in ("home", "xdg-data", "xdg-config"):
+        (moved / sub).mkdir(parents=True)
+    line = (f"R={moved}; for s in '" + '{"a":"b c"}' + "' '" + '{"d":"e"}' + "'; do echo \"$s\" > $R/fx.json; env HOME=$R/home "
+            "XDG_DATA_HOME=$R/xdg-data XDG_CONFIG_HOME=$R/xdg-config muse plugins hook test a:b --fixture $R/fx.json; done")
+    assert _shell(world, line) is None
+    assert _held(_shell(world, "for s in '" + '{"a":"b c"}' + "'; do echo \"$s\" > fx.json; muse plugins hook test a:b --fixture fx.json; done"),
+                 "hook")
+
+
+def test_a_functions_own_words_are_the_words_each_call_hands_it(world, tmp_path):
+    """R2-1: a function defined on the line runs its harness command with the words each call of it hands it ("$@", $1…),
+    so a helper that keeps Claude Code in a test home needs no code; the same helper in the real home waits, and a prompt
+    run it starts in a test home is still a session without the guard."""
+    h3 = tmp_path / "h3"
+    (h3 / ".claude").mkdir(parents=True)
+    assert _shell(world, f'c() {{ HOME={h3} claude "$@"; }}; c plugin uninstall x@y --yes; c plugin list') is None
+    assert _shell(world, f'H={h3}; run() {{ env -u CLAUDE_CONFIG_DIR HOME=$H timeout 60 claude "$@" 2>&1 | tail -2; }}; '
+                         f'run plugin disable {PLUGIN}; run plugin enable {PLUGIN}') is None
+    assert _shell(world, f'c() {{ HOME={h3} claude "$1" "$2" "$3"; }}; c plugin disable {PLUGIN}') is None
+    assert _held(_shell(world, f'c() {{ claude "$@"; }}; c plugin disable {PLUGIN}'), "plugin", PLUGIN)
+    assert _held(_shell(world, f'c() {{ HOME={h3} claude "$@"; }}; c -p "summarize"'), "elsewhere")
+
+
+def test_zshs_split_form_hands_the_program_each_word_of_its_value(world, tmp_path):
+    """R2-1: zsh's ${=name} splits a value as bash does an unquoted one; in a loop over quoted argument lists, each list's
+    words reach the program, so a test home's plugin commands need no code and the real home's wait."""
+    h3 = tmp_path / "h3"
+    h3.mkdir()
+    line = (f'H={h3}; for args in "plugin uninstall x@y --yes" "plugin list --json"; do env -i HOME=$H PATH=/usr/bin '
+            f'{world["local_bin"]}/claude ${{=args}}; done')
+    assert _shell(world, line) is None
+    assert _held(_shell(world, f'for args in "plugin disable {PLUGIN}"; do claude ${{=args}}; done'), "plugin", PLUGIN)
+
+
+EVAL_TOOL = '''import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def usage(path=None):
+    """Claude Code's recorded skill usage, read only."""
+    path = path or Path.home() / ".claude.json"
+    return json.loads(path.read_text(encoding="utf-8")).get("skillUsage") or {}
+
+
+def build(prompt, claude="claude"):
+    return [claude, "-p", prompt, "--settings", json.dumps({"enabledPlugins": {}})]
+
+
+def run(command):
+    return subprocess.run(command, capture_output=True, text=True)
+
+
+if __name__ == "__main__":
+    print(usage() if sys.argv[1] == "summary" else run(build(sys.argv[2])))
+'''
+
+
+def test_a_program_that_names_claude_codes_state_file_only_to_read_it_is_not_proven(world, monkeypatch):
+    """R2-2: the principal's eval tool reads ~/.claude.json and starts `claude -p` with words it builds; each run was
+    proven against the file, about a second each, and a line with two runs passed the deadline. A program whose text
+    names that file only to read it is not proven, nor read for the commands it starts when no call of its own names a
+    harness; one that writes the file still waits."""
+    work = world["work"]
+    (work / "evaltool.py").write_text(EVAL_TOOL, encoding="utf-8")
+    proofs = []
+    real = guards._python_writes
+    monkeypatch.setattr(guards, "_python_writes", lambda *a, **k: proofs.append(a[0][:20]) or real(*a, **k))
+    assert _shell(world, "python3 evaltool.py summary") is None
+    assert _shell(world, "for m in opus sonnet; do python3 evaltool.py run x$m; done; python3 evaltool.py summary") is None
+    assert proofs == []
+    (work / "writer.py").write_text('import json\nfrom pathlib import Path\np = Path.home() / ".claude.json"\nd = json.loads(p.read_text())\n'
+                                    'd["mcpServers"] = {"x": {"command": "npx"}}\np.write_text(json.dumps(d))\n', encoding="utf-8")
+    assert _held(_shell(world, "python3 writer.py"), ".claude.json")
+
+
+def test_a_kept_value_that_is_neither_a_program_file_nor_a_path_adds_no_zsh_reading(world, tmp_path):
+    """R2-3 and R2-8: the zsh reading doubled the work of a line that keeps a prefix of variables in one unquoted value,
+    and took such a prefix's last word for a harness. It is read only where it can change what a check sees: a program
+    word that names a file, a value that is a path. A path with a space is still read whole."""
+    line = 'H=/tmp/x; E="HOME=$H SYNTHESIS_HOME=$H/.synthesis/v5 CLAUDE_CONFIG_DIR=$H/.claude"; env $E python3 -m pytest -q tests'
+    assert len(guards._resolved(line)) == 1
+    s = tmp_path / "s"
+    assert _shell(world, f'S={s}; E="env -i HOME=$S/home CODEX_HOME=$S/home/.codex PATH=/usr/bin:/bin /usr/bin/timeout 70 codex"; '
+                         '$E plugin marketplace add x') is None
+    app = world["home"] / "Library" / "Application Support" / "Claude"
+    (app / "local-agent-mode-sessions" / "a" / "o" / "local_s" / ".claude" / "projects").mkdir(parents=True)
+    assert _shell(world, f"D='{app}'; rm -rf $D")  # zsh removes the whole folder, the transcripts in it among them
+
+
+@pytest.mark.parametrize("line", [f"cd ~ && HOME=$PWD claude plugin disable {PLUGIN}", f"cd $HOME && HOME=$PWD claude plugin disable {PLUGIN}",
+                                  f"cd ~/sub/.. && HOME=$PWD claude plugin disable {PLUGIN}", 'cd ~ && HOME="$PWD" codex features disable hooks',
+                                  "cd ~ && HOME=$PWD muse plugins reject synthesis-skills"])
+def test_a_home_given_to_one_command_leaves_the_tilde_the_real_home(world, line):
+    """R2-4: `HOME=$PWD` given to the harness command alone leaves `cd ~` and `cd $HOME` in the real home, so the change
+    lands there; read with the given value in their place, the line had never left the session's folder."""
+    (world["home"] / "sub").mkdir(exist_ok=True)
+    assert _held(_shell(world, line)), line
+
+
+def test_a_home_spelled_in_another_case_is_the_real_home(world):
+    """R2-5: a Mac's file system ignores case, so the home spelled in capitals is the real one."""
+    up = str(world["home"]).upper()
+    assert _held(_shell(world, f"HOME={up} claude plugin disable {PLUGIN}"), "plugin")
+    assert _held(_shell(world, f"CODEX_HOME={up}/.CODEX codex features disable hooks"), "hooks")
