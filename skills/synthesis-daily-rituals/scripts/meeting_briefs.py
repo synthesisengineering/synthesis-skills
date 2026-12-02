@@ -15,7 +15,12 @@ meetings a workspace flags for lead time. This reads the day's calendar read and
   PACK           a pack of today that no meeting to brief has
 
     meeting_briefs.py --events today.json --packs <folder of prep packs> [--name NAME ...]
-        [--config ~/.synthesis/chief-of-staff/preferences.json] [--now YYYY-MM-DDTHH:MM] [--json]
+        [--config ~/.synthesis/chief-of-staff/preferences.json] [--now YYYY-MM-DDTHH:MM] [--store <readiness folder>] [--json]
+
+With --store, a brief the workspace's brief records hold (synthesis-meeting-prep's brief.py) is judged by its evidence,
+never by its file's time: one whose sources changed since it was written is refreshed whatever its header's date says,
+and an early one names the sources it has not read yet. A room's pack (its file marked `<!-- brief:room -->`) is no brief
+of the principal's and is never matched to a meeting.
 
 `today.json` is the calendar read: {"window": {"from": D, "through": D}, "calendars": [{"id", "read": true or false,
 "error"}], "events": [...]}, each event as the connector gives it: `id`, `iCalUID`, `summary`, `start` and `end` (ISO
@@ -33,6 +38,7 @@ import fnmatch
 import html
 import json
 import re
+import subprocess
 import sys
 import unicodedata
 from datetime import date, datetime, time, timedelta
@@ -231,6 +237,8 @@ def packs_of(folder: Path, day: date) -> list:
         except (OSError, UnicodeDecodeError) as exc:
             stop(f"the pack {path} cannot be read ({exc}): a pack that cannot be read cannot be refreshed, and another "
                  "written beside it would lose it")
+        if "<!-- brief:room -->" in text:
+            continue  # a pack written for a meeting's room, not the principal's brief
         head = {key: (rule.search(text) or [None, ""])[1].strip() for key, rule in HEADER.items()}
         clock = CLOCK.search(head["When"])
         hour = clock and (int(clock[1]) % 12 + 12 * (clock[3].lower() == "p") if clock[3] else int(clock[1]))
@@ -269,6 +277,25 @@ def assign(briefs: list, packs: list, folder: Path, day: date) -> list:
         written.add(name[:-3])
         b["pack"] = {"action": "write", "path": str(folder / name), "briefed": None, "moved": None}
     return left
+
+
+def evidence(args, briefs: list) -> None:
+    """With --store, each pack the brief records hold is judged by its evidence (brief.py status), never its file's
+    time: one whose sources changed since it was written is refreshed, and an early one names what it has not read."""
+    script = Path(__file__).resolve().parents[2] / "synthesis-meeting-prep" / "scripts" / "brief.py"
+    done = subprocess.run([sys.executable, "-s", str(script), "status", "--store", str(args.store), "--json",
+                           *(["--config", str(args.config)] if args.config else []), *(["--now", args.now] if args.now else [])],
+                          capture_output=True, text=True)
+    if done.returncode not in (0, 1) or not done.stdout.lstrip().startswith("{"):
+        stop(f"the brief records in {args.store} cannot be read ({(done.stderr.strip().splitlines() or ['no answer'])[-1]})")
+    held = {str(Path(b["path"]).absolute()): b for b in json.loads(done.stdout)["briefs"] if b["path"] and b["artifact"] == "pack"}
+    for b in briefs:
+        found = b["pack"]["action"] != "write" and held.get(str(Path(b["pack"]["path"]).absolute()))
+        if found:
+            b["pack"]["evidence"] = {"state": found["evidence"], "early": [m["id"] for m in found["missing"]],
+                                     "changed": [c["id"] for c in found["changes"]]}
+            if found["evidence"] == "changed":
+                b["pack"].update(action="refresh", briefed=None)
 
 
 def principal(prefs: dict, given_now=None):
@@ -347,6 +374,8 @@ def judge(args, read, prefs: dict) -> dict:
                                 "under_way": bool(record["start"] and record["start"] <= now), "agenda": agenda,
                                 "links": links_of(record["description"]), "people": sorted(record["others"].values())})
     left = assign(result["brief"], packs_of(Path(args.packs), day), Path(args.packs), day)
+    if getattr(args, "store", None):
+        evidence(args, result["brief"])
     result["packs_unmatched"] = []
     for pack in left:
         twin = next((b for b in result["brief"] if pack["title"] == norm(b["title"]) or pack["slug"] == slug(b["title"])), None)
@@ -384,8 +413,11 @@ def report(result: dict) -> list:
     for b in briefs:
         role = ", ".join(r for r in ("organizer", "optional", "presents") if b[r]) or "attendee"
         pack = b["pack"]
+        seen = pack.get("evidence") or {}
         lines.append(entry("BRIEF", b) + f" · {role} · {pack['action']} {pack['path']}"
-                     + (f" at {pack['briefed']}" if pack["briefed"] else "") + (f"; moved: {pack['moved']}" if pack["moved"] else ""))
+                     + (f" at {pack['briefed']}" if pack["briefed"] else "") + (f"; moved: {pack['moved']}" if pack["moved"] else "")
+                     + (f"; early: missing {', '.join(seen['early'])}" if seen.get("early") else "")
+                     + (f"; changed since it was written: {', '.join(seen['changed'])}" if seen.get("changed") else ""))
         lines += [" " * 14 + f"agenda: {line}" for line in b["agenda"]] or [" " * 14 + "agenda: none in the invitation"]
         lines += [" " * 14 + f"link: {link}" for link in b["links"]]
     for word, group in GROUPS:
@@ -408,6 +440,7 @@ def main(argv=None) -> int:
     parser.add_argument("--name", action="append", default=[], help="the principal's name as agendas write it; repeat it")
     parser.add_argument("--config", type=Path, help="the principal's preferences (default ~/.synthesis/chief-of-staff/preferences.json)")
     parser.add_argument("--now", help="YYYY-MM-DDTHH:MM in the principal's zone; defaults to now")
+    parser.add_argument("--store", help="the workspace's readiness folder: a brief is judged by its evidence, not its file's time")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     config = args.config or Path.home() / ".synthesis" / "chief-of-staff" / "preferences.json"
