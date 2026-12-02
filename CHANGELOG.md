@@ -14,26 +14,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   only by writing past events again. Now:
   - A block's Arrive line that states the cushion its end holds (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the
     meeting`, or `a 15-minute cushion`) gives the planned arrival, which `arrive_early_minutes` is held against and
-    `--json` gives as `arrive`. The line is held to its block: one exact time, inside the block, the cushion coming to the
-    start or to the block's end, and the block ending by the start where the line arrives before it. One that is
-    approximate, gives a second time, falls outside the block, does not add up or sits in a block moved past the start is
-    flagged, and no arrival is read from it. Without a stated cushion the block's end is the arrival, as before.
+    `--json` gives as `arrive`. The line is held to its block: its one exact time is the arrival only where it and its
+    cushion come to the block's end, no later than the start. A line with an approximate word anywhere (`approximately`,
+    `give or take`, `08:45ish`), a second time or a range (`08:45-50`), a time outside the block, or a cushion that does
+    not fill the block to its end (a block moved later or past the start) is flagged, and no arrival is read from it. A
+    line whose time is the block's end, or that gives no time, leaves the end as the arrival, whatever minutes it
+    mentions, and without a stated cushion the block's end is the arrival, as before.
   - The principal's private cross-reference (`--arranged`) takes a `local` list: a walk there and back for an event whose
-    invitation is another's, each way's whole minutes and place, and the principal's dated confirmation. The event then
-    needs no line of its own; each way must be within `local_minutes` and clear of every entry that holds the principal's
-    time (a cancelled, free or declined one holds none). A record with no minutes, no start or no dated confirmation is
-    not read, and a walk beside the event's own line or a host's ride is flagged as said twice.
+    invitation is another's, measured to the event's `place`, each way's whole minutes and other end, where the minutes
+    come from (`measured`), and the principal's confirmation (`confirmed`: `on`, a real day no later than the day the
+    check runs, and `source`, where it was given), all printed in `--json`. The event then needs no line of its own; each
+    way must be within `local_minutes` and clear of every entry that holds the principal's time (a cancelled, free or
+    declined one holds none), and a location the host has since changed leaves the walk covering nothing. A record with no
+    minutes, start, place, source or confirmation is not read, nor are two for one event and start; a walk beside the
+    event's own line or a host's ride is flagged as said twice. A host's ride's confirmation is held the same way: a real
+    day no later than the check's, words of where beside it, and one ride for an event, start and way.
   - A location that names only a venue takes its street address from the principal's own block for the event (its
     `organizer` the principal, a `For:` line naming it, every line written, within half a day), whose Arrive or Leave line
-    gives the venue's name followed by its street. The host's location is kept as given and the event carries `address`.
-    Another's block, an unnamed or incomplete one, one for another day, a street beside the venue's name, or two blocks
-    that disagree leave it unresolved, and the event's line says why.
+    gives the venue's name, a comma, and its house number and street. The host's location is kept as given and the event
+    carries `address`. Another's block, an unnamed or incomplete one, one for another day, a time, cushion, duration or
+    distance after the venue's name, a street beside it, or two blocks that disagree leave it unresolved, and the event's
+    line says why.
   - An event whose travel is over by `--now` (the clock, or the start of `--today` where that is given) is registered as
     planned under `elapsed`: each fact with its evidence, the check's findings as `not_established`, and `actual` always
     `null`, since a calendar read holds the plan and never the arrival or the attendance. It is never flagged and shows as
-    `ELAPSED`; every event still ahead is judged as before, in the same run. `ritual_state.py record` refuses a clean
-    outcome over facts not established and records a partial one with their counts, and refuses a result that claims an
-    actual arrival or attendance, calls a trip still ahead of its own clock elapsed, or gives a planned fact no evidence.
+    `ELAPSED`; every event still ahead is judged as before, in the same run, and so is one whose short night before a
+    commitment not yet begun can still be settled. Exit 0 means no event lacks travel that can still be worked out.
+    `ritual_state.py record` refuses a clean outcome over facts not established and records a partial one with their
+    counts, and refuses a result that claims an actual arrival or attendance, calls a trip still ahead of its own clock
+    elapsed, or gives a planned fact no evidence.
 
   Chief of staff 2.7.0, daily rituals 3.24.0. The guard's in-person travel check reads the same four functions of the
   check, unchanged in what they decide. The plugin's line budget rises by the 217 lines, itemized; the core's is as it was.

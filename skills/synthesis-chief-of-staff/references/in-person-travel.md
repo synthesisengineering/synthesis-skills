@@ -92,12 +92,15 @@ Arrive: 08:45 at 58 Orchard Rd, Example City (a 15-minute cushion)
 ```
 
 The time that line gives is then the planned arrival: `arrive_early_minutes` is held against it, and `--json` gives it as
-`arrive`. The line is held to its block, and one that cannot be is flagged with no arrival read from it at all: one time,
-written exactly (not `about 08:45`, `08:45ish`, `08:45 or 08:50` or a range; a second time may only name the start),
-inside the block's own times, the cushion coming to the event's start or to the block's end, and a block whose line
-arrives before the start ending by it: a block moved past the start keeps a line that was left behind. An arrival after
-the start is flagged whatever cushion it states. Without a stated cushion the end is the arrival, since an Arrive line can
-be left behind when a block is moved. This reads the way there; a block home is judged by its end.
+`arrive`. The line is held to its block. Its time is the arrival only where it and its cushion come to the block's end,
+and that end is no later than the start: 08:45 and 15 minutes in a block from 08:20 to 09:00 for a 09:00 meeting. Its
+time is one, written exactly: an approximate word anywhere in the line (`about`, `approximately`, `around`, `roughly`,
+`give or take`, `08:45ish`), a second time that is not the start, or a range (`08:45-50`, `08:45 or 08:50`) gives no one
+time. A line that cannot be held is flagged, and no arrival is read from it: a block moved later, or past the start,
+keeps a line that was left behind. A line whose time is the block's end, or that gives no time at all, leaves the end as
+the arrival, whatever minutes it mentions (`08:40 at 58 Orchard Rd, 15 minutes before`, `the bus is often 10 min
+early`). Without a stated cushion the end is the arrival, since an Arrive line can be left behind when a block is moved.
+This reads the way there; a block home is judged by its end.
 
 The commitment's own description carries one line that says where its travel stands:
 
@@ -137,7 +140,9 @@ passed as `travel_check.py --arranged <file>`:
 
 - `event` and `start` name the host's event as the calendar shows it; `ride` and `ride_start` name the host's own entry
   for the transport. Its real times are the way's times; the ride is a way, never an event to reach.
-- `confirmed` is the principal's confirmation with the date it was given and where: their words, or a pointer to them.
+- `confirmed` is the principal's confirmation with the day it was given and where: their words, or a pointer to them.
+  The day is a real one, written YYYY-MM-DD and no later than the day the check runs, and words of where stand beside it.
+  Two rides for one event, start and way are not read (the check stops, exit 2), whichever comes first.
 - `arrive_buffer_minutes` with its `buffer_reason`, on a way there only, is the principal's exception to
   `arrive_early_minutes`; without it the policy's minutes hold. A ride that arrives after the start is never excused.
 - `decision`, on a way back, is the principal's word on a return that leaves before the end, gets home after
@@ -163,16 +168,22 @@ the host's, so it can carry no `Travel:` line (A60, 2026-12-02). The same cross-
 ```json
 {"local": [
   {"event": "Lunch with the visiting partners", "start": "2026-12-08T12:00",
+   "place": "Fig Room, 212 Market St, Example City",
    "there": {"from": "the office, 200 Market St", "minutes": 4},
    "back": {"to": "the office, 200 Market St", "minutes": 4},
-   "confirmed": "2026-12-04 16:10, the principal in chat: \"I'll walk over and back\""}]}
+   "measured": "a map, door to door, read 2026-11-30",
+   "confirmed": {"on": "2026-11-30", "source": "the principal in chat, 16:10: \"I'll walk over and back\""}}]}
 ```
 
-- `event` and `start` name the event as the calendar shows it; a host who moves it makes it another event.
-- `there` and `back` each give the walk's whole minutes, read from a map for that place, and where it starts or ends.
-  Nearness is no walk: a record that gives either way no whole minutes (none, in words, or zero) is not read, nor one with
-  no start or no dated confirmation (the check stops, exit 2).
-- `confirmed` is the principal's word with the date it was given, as for a host's ride.
+- `event` and `start` name the event as the calendar shows it; a host who moves it to another time makes it another
+  event. `place` is its location as the walk was measured to, read as words (case, spacing and punctuation aside): a host
+  who moves it to another place leaves the walk covering nothing, and the event says so, so measure the walk again.
+- `there` and `back` each give the walk's whole minutes and where it starts or ends, and `measured` says where the
+  minutes come from. Nearness is no walk: a record that gives either way no whole minutes (none, in words, or zero) is not
+  read, nor one with no start, no place, no `measured` or no confirmation (the check stops, exit 2).
+- `confirmed` is the principal's word: `on`, the day it was given, a real one written YYYY-MM-DD and no later than the
+  day the check runs (the clock's, so a record written today about a past day is read), and `source`, where it was given.
+- One walk to an event and start: two are not read (exit 2), whichever comes first.
 
 The event then needs no line of its own and no blocks, as `Travel: local, N min walk` in its own description would, and
 more is asked of the record: each way within `local_minutes`, and each clear of every entry that holds the principal's
@@ -180,25 +191,30 @@ time. The walk there runs from its minutes before the start to the start, the wa
 and an entry over either (a meeting that ends 11:58 before a 12:00 lunch four minutes away) is named; an entry the read
 shows cancelled, free or declined by the principal holds no time. A walk and the event's own travel line, or a walk and a
 host's ride, say the event's travel twice: keep one. A walk that matches no event in the days judged is listed with the
-unmatched arrangements, `"way": "walk"`. In `--json` the event carries `local`: the two ways, the confirmation and the file.
+unmatched arrangements, `"way": "walk"`. In `--json` the event carries `local`: the place, the two ways, `measured`, the
+confirmation and the file, which `elapsed` names as its evidence.
 
 ## A venue's address from the principal's own block
 
 A host's dinner may name its restaurant and nothing more. Its street address can come from the principal's own block for
-that dinner, never from the host's event, which stays as the calendar gives it (A60, 2026-12-02). The block must be the
-principal's, by the read's `organizer` (`"self": true`, or an address in the preferences' `principal_addresses`); name the
-event on a `For:` line; carry every line; and stand within half a day of the event. Its line at the venue, `Arrive:` on
-the way there or `Leave:` on the way back, gives the venue as the location names it, followed by its street address:
+that dinner, never from the host's event, which stays as the calendar gives it (A60, 2026-12-02). The block must be one of
+the principal's calendar, by the read's `organizer` (`"self": true`, or an address or pattern in the preferences'
+`principal_addresses`), which shows only that the principal's account made it, as it made every block an agent writes. It
+must name the event on a `For:` line, carry every line, and stand within half a day of the event. Its line at the venue,
+`Arrive:` on the way there or `Leave:` on the way back, gives the venue as the location names it, a comma, and its house
+number and street:
 
 ```text
 Leave: 20:00 from The Copper Pot, 19 Wharf Rd, Harbor Town
 ```
 
-A street the line gives beside the venue's name (`from Wharf station, 1 Station Sq, by The Copper Pot`) is another
-place's. Two of the principal's blocks that give the venue two streets settle nothing. Where no block settles it, the event
-keeps its `no exact address` line, which says why: the two streets, or the block that named the venue with a street and
-why it was not taken. In `--json` the event keeps its `location` and carries `address`: the line as written, which line,
-the block's title and when it starts. A read with no `organizer` gives no address this way.
+A time, a cushion, a duration or a distance after the venue's name is no street (`from The Copper Pot; 15 minutes after
+the dinner`, `from The Copper Pot, 2 blocks north`), and a street the line gives beside the venue's name (`from Wharf
+station, 1 Station Sq, by The Copper Pot`) is another place's. Two of the principal's blocks that give the venue two
+streets settle nothing. Where no block settles it, the event keeps its `no exact address` line, which says why: the two
+streets, or the block that named the venue with a street and why it was not taken. In `--json` the event keeps its
+`location` and carries `address`: the line as written, which line, the block's title and when it starts. A read with no
+`organizer` gives no address this way.
 
 ## The policy
 
@@ -247,9 +263,10 @@ travel: 2 in-person events from 2026-11-11 through 2026-11-17; 1 lacks its trave
 It flags: no exact address; no travel line; a missing block; a block without one of its lines (a placeholder
 such as "TBD" is no line); an outbound block that arrives after the start or less than
 `arrive_early_minutes` before it, or whose Arrive line states a cushion and cannot be held to the block; a private walk
-over the local minutes or over another entry, or said beside another line or ride; and four things only the principal settles, each cleared by a `Decision:`
-line on the block: a return that leaves before the end, a return that ends after `latest_return`, a night
-shorter than `sleep_hours` before the next morning's first commitment, and a car on a personal trip.
+over the local minutes, over another entry, measured to a place the event has left, or said beside another line or
+ride; and four things only the principal settles, each cleared by a `Decision:` line on the block: a return that leaves
+before the end, a return that ends after `latest_return`, a night shorter than `sleep_hours` before the next morning's
+first commitment, and a car on a personal trip.
 
 What it takes each word to mean:
 
@@ -301,7 +318,9 @@ over by then can no longer be planned, and a past invitation or block is never w
   established:` line. The summary line counts the elapsed events and their facts not established, and says `ahead` where
   an elapsed event's travel had gaps (`none ahead lacks its travel`).
 - A historic registration resolves no trip still ahead: every event whose travel is not over is judged as before, in the
-  same run.
+  same run, and so is one whose trip home left a short night before a commitment that has not yet begun, or a night
+  that cannot be judged before an all-day one whose day has not ended. That night can still be settled, so the event
+  stays flagged with all it lacks until then, and is registered as history after.
 
 ```text
 travel: 2 in-person events from 2026-12-07 through 2026-12-13; none ahead lacks its travel; 2 elapsed, registered as planned (no actual arrival or attendance established), 4 facts not established

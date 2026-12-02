@@ -10,10 +10,12 @@ the arrival 15 minutes before the block's end was read as arriving at its end; a
 meeting day already reserved had no way to record the principal's walk without editing the host's invitation; a host's
 dinner named only its restaurant while the street stood in the principal's own return block; and an elapsed day could
 pass only by writing past events again. Now a block's Arrive line that states the cushion its end holds gives the
-planned arrival, held to its block; the private cross-reference holds a `local` walk there and back, each way's minutes
-and place with the principal's dated confirmation, which must fit beside the meetings around it; the principal's own
-block for an event gives a venue's street address; and an event whose travel is over by `--now` is registered as
-planned, each fact with its evidence, its gaps named as not established and no actual arrival or attendance claimed.
+planned arrival, held to its block (the cushion fills it to its end, by the start); the private cross-reference holds a
+`local` walk there and back, measured to the event's place, each way's minutes and where they come from, with the
+principal's confirmation, its day and where it was given, which must fit beside the meetings around it; the principal's
+own block for an event gives a venue's street address, written `<venue>, <number> <street>`; and an event whose travel
+is over by `--now` is registered as planned, each fact with its evidence, its gaps named as not established and no
+actual arrival or attendance claimed, unless a short night it leaves can still be settled.
 [in-person-travel.md](in-person-travel.md) holds each.
 
 **Version 2.5.0** (2026-12-01) plans execution time: the time the work takes, beside the time meetings take.
