@@ -1108,7 +1108,8 @@ def stage_sandbox(clients: list, dry_run: bool = False, seal: bool = False) -> l
 
 def install_runtime(git_hooks: bool, session: dict | None = None) -> list:
     """Over an installed runtime the install spends the principal's code, read in `session`'s record (--session names it
-    from his own terminal, where no harness gives one; review round 2 of 22.18, K2). A first install needs none."""
+    from his own terminal, where no harness gives one; review round 2 of 22.18, K2), wherever it would change anything:
+    over the very release it installs it changes nothing, asks none and says so (A48). A first install needs none."""
     lines = [install.install(REPO, git_hooks=git_hooks, session=session)]
     if git_hooks:
         lines.append(install.register_git_hooks())

@@ -659,6 +659,17 @@ def test_only_the_skills_parts_fetch_chrome_and_a_runner_that_provides_it_is_not
     assert core == []  # a core test that needs the browser would run in a part that never fetches it
 
 
+def test_the_browser_installer_is_one_exact_version_in_ci_and_in_the_local_command():
+    """npx runs the newest @puppeteer/browsers on every run unless the command names a version. On 2026-12-02 npm
+    published 3.3.1 at 08:22:07 UTC, and three skills jobs that fetched it 88 seconds later failed on npm's 404 before
+    its tarball was served; unnamed, CI also runs whatever was published last. The CI step and the local command in
+    AGENTS.md name one exact version, the same in both."""
+    exact = r"npx --yes @puppeteer/browsers@(\d+\.\d+\.\d+) install chrome-headless-shell@stable "
+    chrome = next(step for step in ci_workflow()["jobs"]["test"]["steps"] if "@puppeteer/browsers" in str(step.get("run", "")))
+    ci, local = re.findall(exact, chrome["run"]), re.findall(exact, (ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+    assert chrome["run"].count("@puppeteer/browsers") == len(ci) == 1 and local == ci
+
+
 # ---- No call passes a limit or flags to re by position -----------------------------
 
 def positional_re_limits(root: Path) -> list:

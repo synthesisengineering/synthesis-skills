@@ -99,14 +99,10 @@ def check_hook_script(home: Path) -> Check:
     if problems:
         return Check("fail", "hook script", f"the pinned interpreter {python} may not run the guard: {problems[0]}; run install")
     for folder, names in (("bin", install.ENTRY_POINTS), ("git-hooks", install.GIT_HOOKS)):
-        for name in names:
-            try:
-                same = (home / folder / name).read_text(encoding="utf-8") == install.launcher(home, python, name)
-            except OSError:
-                same = False
-            if not same:
-                return Check("fail", "hook script", f"{_short(home / folder / name)} is missing or differs from what install "
-                                                    "writes; run install")
+        for name in names:  # its text, in a regular executable file of its own (review round 1 of A48, finding 3)
+            if not install._written(home / folder / name, install.launcher(home, python, name)):
+                return Check("fail", "hook script", f"{_short(home / folder / name)} is missing, differs from what install "
+                                                    "writes or is no regular executable file of its own; run install")
     return Check("ok", "hook script", f"every launcher runs {python}, pinned and isolated")
 
 

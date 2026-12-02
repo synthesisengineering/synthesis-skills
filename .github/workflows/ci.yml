@@ -122,11 +122,13 @@ jobs:
       - name: Chrome's headless shell for the browser tests, which only the skills' parts hold
         # Full Chrome's headless mode hangs on --dump-dom of the packet page; the shell does not. A self-hosted runner
         # that provides one (SYNTHESIS_TEST_CHROMIUM in its own environment) is not made to fetch another each job.
+        # The installer is one exact, settled version, the same as AGENTS.md's local command (a lint test holds both):
+        # unnamed, npx ran a release published 88 seconds earlier, whose tarball npm did not serve yet (2026-12-02).
         if: startsWith(matrix.part, 'skills/')
         shell: bash
         run: |
           if [ -x "${SYNTHESIS_TEST_CHROMIUM:-}" ]; then echo "This runner provides $SYNTHESIS_TEST_CHROMIUM"; exit 0; fi
-          browser=$(npx --yes @puppeteer/browsers install chrome-headless-shell@stable --path "$RUNNER_TEMP/browsers" | tail -n 1 | awk '{print $NF}')
+          browser=$(npx --yes @puppeteer/browsers@3.2.7 install chrome-headless-shell@stable --path "$RUNNER_TEMP/browsers" | tail -n 1 | awk '{print $NF}')
           test -x "$browser"
           echo "SYNTHESIS_TEST_CHROMIUM=$browser" >> "$GITHUB_ENV"
       - name: The knowledge-base connector's pinned requirements, for its sign-in and access-list tests
