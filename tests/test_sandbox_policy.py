@@ -116,8 +116,11 @@ def test_codexs_requirements_pin_a_profile_of_their_own_and_declare_the_guard_as
     assert sorted(found["hooks"]) == ["PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"]
     for event, groups in found["hooks"].items():
         assert len(groups) == 1 and all(doctor.calls_stable_hook(event, h["command"]) for h in groups[0]["hooks"]), event
-        assert set(groups[0]["hooks"][0]) <= {"type", "command", "timeout", "statusMessage"}  # Claude Code's onFailure is not Codex's
+        assert set(groups[0]["hooks"][0]) <= {"type", "command", "timeout", "statusMessage"} | (
+            {"onFailure"} if event == "PreToolUse" else set()), event  # block on another event fails Codex 0.173's load
     assert "exit 2" in found["hooks"]["PreToolUse"][0]["hooks"][0]["command"]  # a guard that cannot start holds the call
+    # From Codex 0.173.0-alpha.3 a guard that times out lets its call through unless it says block; 0.171 ignores the key.
+    assert found["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
     assert sandbox.expected("codex") == sandbox.codex_requirements()
 
 
@@ -125,9 +128,7 @@ def test_the_managed_hooks_are_the_plugins_own_as_codex_reads_them():
     """The runtime carries no hooks.json, so the hooks the requirements declare are written down in the runtime and held
     here to the plugin's: a release that changes one changes both."""
     plugin = doctor.codex_user_declaration(json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8")))
-    plain = {event: [{**group, "hooks": [{k: v for k, v in hook.items() if k != "onFailure"} for hook in group["hooks"]]}
-                     for group in groups] for event, groups in plugin.items()}
-    assert sandbox.managed_hooks() == plain
+    assert sandbox.managed_hooks() == plugin  # the guard's onFailure block included: Codex reads it from 0.173.0-alpha.3
 
 
 def test_codexs_profile_rules_are_the_sealed_set_read_only_and_the_three_folders_a_session_writes(mac):
