@@ -232,7 +232,7 @@ def test_the_release_launcher_documents_the_dsh_option():
     assert "--dsh" in guards.RELEASE_OPTIONS and guards.RELEASE_OPTIONS["--dsh"] is None
 
 
-def test_a_message_naming_a_time_is_held_in_dsh_as_in_muse_since_no_calendar_read_is_seen(dsh_home, monkeypatch):
+def test_a_message_naming_a_time_is_held_in_dsh_since_no_calendar_read_is_seen(dsh_home, monkeypatch):
     """The guard reads dsh's log for approvals alone, never for the calendar reads a session made, so a read there clears
     nothing: the hold says the guard cannot see one, and asks for no read that could not clear it."""
     monkeypatch.setenv("DSH_SESSION_ID", SID)

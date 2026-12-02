@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 from synthesis import paths
 
@@ -540,7 +541,15 @@ def _remove(made: list, until: int = 0) -> list:
 
 # ---- outside a sandbox: the configuration that makes the seal (the note's 4.8) --------------------------------------
 
-PATHLIKE = re.compile(r"""(?<![^\s'"=:(])(\$\{?\w+\}?"?|~)?(/[^\s'"`;|&<>()]*)""")
+PATHLIKE = re.compile(r"""(?<![^\s'"=:(!`])(\$\{?\w+\}?"?|~)?(/[^\s'"`;|&<>():]*)""")  # after #! or a `, and a colon ends one
+WHOLE = re.compile(r"(\$\{?\w+\}?|~)?(/.*)", re.S)  # an argv element that is a path from its start, spaces and all
+HANDED = re.compile(r"(?:^|[\s;&|('\"`])(?:\S*/)?(?:(?:(?:ba|z|da|k|c|tc)?sh|fish|python[\d.]*|pypy[\d.]*)(?:\s+-(?:-\S*|[^\sc]*))*|(?:perl[\d.]*|"
+                    r"ruby|node|nodejs|(?:bun|deno)(?:\s+run)?|php|lua|tclsh|osascript)(?:\s+-(?:-(?!eval\b|print\b)\S*|[^\sceEpr]*))*)\s+[\"']?$")  # no code flag
+COMMANDED = re.compile(r"(?:^|[;&|(`])\s*(?:(?:exec|then|do|else|nohup)\s+)?[\"']?$")  # text that ends where a command starts
+RELATIVE = re.compile(r"""(?<![^\s'"(`;&|])([^\s'"`;|&<>()=:$~/-][^\s'"`;|&<>()=:]*)""")  # a word that may be a relative path
+SHELLS = re.compile(r"(?:.*/)?(?:(?:ba|z|da|k|c|tc)?sh|fish|python[\d.]*)")  # whose -c takes text
+RUNS = re.compile(r"\.(?:py|sh|bash|zsh|command|js|mjs|cjs|ts|rb|pl|php|lua|scpt|applescript|app)$", re.I)  # a program by its kind
+SCRIPT_LIMIT = 1 << 20  # the largest script read for the files it names (H1-F1)
 
 
 def _repos() -> list:
@@ -561,54 +570,140 @@ def _claude_settings() -> list:
         (repo / name, repo) for repo in _repos() for name in PROJECT[:2]]
 
 
-def _commands() -> list:
-    """(where, command text, {variable: folder}) for each hook, MCP server and launch agent, the user's and each
-    repository's, each Claude home's (C2): each runs with full access, outside every sandbox."""
-    codex, found, others = paths.codex_home(), [], _claudes()
+def _commands() -> tuple:
+    """([(where, command, {variable: folder}, start folder)], [(where, None, why)]) for each hook, MCP server and launch
+    agent, the user's and each repository's, each Claude home's (C2): each runs with full access, outside every sandbox.
+    A hook's command is shell text; an MCP server's and a launch agent's is the argv its source lists, each element one
+    word (H1-F1). A repository's own start in it, a project's MCP server in ~/.claude.json in that project, a launch
+    agent in its WorkingDirectory, else /; a user-level one starts in the session's folder, not known here (None). A
+    launch agent file this user cannot read is unread, never passed over: launchd, as root, loads it all the same."""
+    codex, found, unread, others = paths.codex_home(), [], [], _claudes()
 
-    def hooks(file: Path, values: dict):
+    def hooks(file: Path, values: dict, start):
         events = paths.read_json(file).get("hooks")
         for event, groups in events.items() if isinstance(events, dict) else ():
             for group in groups if isinstance(groups, list) else ():
                 for hook in (group.get("hooks") or []) if isinstance(group, dict) else ():
                     if isinstance(hook, dict) and isinstance(hook.get("command"), str):
-                        found.append((f"{tilde(file)} {event}", hook["command"], values))
+                        found.append((f"{tilde(file)} {event}", hook["command"], values, start))
     for file, repo in _claude_settings() + [(codex / "hooks.json", None)]:
-        hooks(file, {"CLAUDE_PROJECT_DIR": str(repo)} if repo else {})
+        hooks(file, {"CLAUDE_PROJECT_DIR": str(repo)} if repo else {}, str(repo) if repo else None)
     for claude, _ in others:
         for file in sorted((claude / "plugins" / "cache").glob("*/*/*/hooks/hooks.json")):
-            hooks(file, {"CLAUDE_PLUGIN_ROOT": str(file.parent.parent)})
+            hooks(file, {"CLAUDE_PLUGIN_ROOT": str(file.parent.parent)}, None)
     for file in dict.fromkeys([state for _, state in others] + [r / PROJECT[2] for r in _repos()]):
         data = paths.read_json(file)
-        tables = [data.get("mcpServers")] + [p.get("mcpServers") for p in (data.get("projects") or {}).values() if isinstance(p, dict)]
-        found += [(f"{tilde(file)} mcpServers.{name}", " ".join(map(str, [spec["command"], *(spec.get("args") or [])])), {})
-                  for table in tables if isinstance(table, dict) for name, spec in table.items()
+        projects = data.get("projects") if isinstance(data.get("projects"), dict) else {}
+        tables = [(data.get("mcpServers"), str(file.parent) if file.name == PROJECT[2] else None)] + [
+            (p.get("mcpServers"), folder) for folder, p in projects.items() if isinstance(p, dict)]
+        found += [(f"{tilde(file)} mcpServers.{name}",
+                   [spec["command"], *(map(str, spec["args"]) if isinstance(spec.get("args"), list) else ())], {}, start)
+                  for table, start in tables if isinstance(table, dict) for name, spec in table.items()
                   if isinstance(spec, dict) and isinstance(spec.get("command"), str)]
     from synthesis import doctor
     servers = codex_config().get("mcp_servers")
-    found += [(f"{tilde(codex / 'config.toml')} mcp_servers.{name}", " ".join([spec["command"], *doctor.toml_strings(spec.get("args"))]), {})
+    found += [(f"{tilde(codex / 'config.toml')} mcp_servers.{name}", [spec["command"], *doctor.toml_strings(spec.get("args"))], {}, None)
               for name, spec in (servers.items() if isinstance(servers, dict) else ()) if isinstance(spec, dict) and isinstance(spec.get("command"), str)]
     for plist in sorted((Path.home() / "Library" / "LaunchAgents").glob("*.plist")):
         try:
             spec = plistlib.loads(plist.read_bytes())
-        except (OSError, ValueError):
+        except OSError as exc:
+            unread += [] if exc.errno in (errno.ENOENT, errno.ENOTDIR) else [(tilde(plist), None, (exc.strerror or str(exc)).lower())]
             continue
-        argv = spec.get("ProgramArguments") or [spec.get("Program") or ""] if isinstance(spec, dict) else []
-        found += [(tilde(plist), " ".join(map(str, argv)), {})] if isinstance(argv, list) else []
-    return found
+        except (ValueError, ExpatError):  # launchd loads no plist that does not parse either
+            continue
+        spec = spec if isinstance(spec, dict) else {}
+        args = [str(a) for a in spec["ProgramArguments"]] if isinstance(spec.get("ProgramArguments"), list) else []
+        argv = [spec["Program"], *args[1:]] if isinstance(spec.get("Program"), str) else args  # launchd runs Program when set
+        start = spec["WorkingDirectory"] if isinstance(spec.get("WorkingDirectory"), str) else "/"
+        found += [(tilde(plist), argv, {}, start)] if argv else []
+    return found, unread
 
 
-def _paths_in(text: str, values: dict) -> list:
-    """The files a command names: its program, found on PATH where it is a bare name, and each absolute path, with $HOME,
-    ~ and the folders the harness names for it (the plugin's, the project's) expanded."""
-    words = text.split()
+def _expand(var: str, rest: str, values: dict) -> str:
+    """A path as a command writes it, with $HOME, ~ and the folders the harness names for it (the plugin's, the
+    project's) expanded; "" where another variable starts it."""
+    name = var.strip("${}\"") if var.startswith(("$", '"$')) else var
+    base = {"": "", "~": str(Path.home()), "HOME": str(Path.home()), **values}.get(name)
+    return "" if base is None else base + rest
+
+
+def _paths_in(command, values: dict, start=None) -> list:
+    """(file, how) for each file a command names: "handed" where an interpreter is given it as its script, "runs" for its
+    program (found on PATH where it is a bare name) and a command's first word, else "names". Each absolute path is
+    expanded (`_expand`); a relative one is read against `start`, where that is known, when it is a program written with
+    a slash, a file an interpreter is handed or a path written ./ (review round 1, F5). A list is an argv, each element
+    one word, so a program under Application Support keeps its space; a -c string after a shell or Python, wherever that
+    stands, is shell text, read as a hook's command is."""
+    argv = isinstance(command, list)
+    words = command if argv else command.split()
     first = words[0].strip("'\"") if words else ""
-    found = [shutil.which(first) or ""] if first and "/" not in first and not first.startswith("$") else []
-    for var, rest in PATHLIKE.findall(text):
-        name = var.strip("${}\"") if var.startswith(("$", '"$')) else var
-        base = {"": "", "~": str(Path.home()), "HOME": str(Path.home()), **values}.get(name)
-        found += [base + rest] if base is not None else []
-    return [f for f in found if f]
+    found = [(shutil.which(first) or "", "runs")] if first and "/" not in first and not first.startswith("$") else []
+
+    def read(text, relative):
+        for m in PATHLIKE.finditer(text):  # a sentence's period left out
+            before = text[:m.start()]
+            found.append((_expand(m.group(1) or "", m.group(2).rstrip(".,"), values),
+                          "handed" if HANDED.search(before) else "runs" if COMMANDED.search(before) else "names"))
+        for m in RELATIVE.finditer(text) if relative and start else ():
+            before, word = text[:m.start()], m.group(1).rstrip(".,")
+            how = "handed" if HANDED.search(before) else "runs" if "/" in word and COMMANDED.search(before) else (
+                "names" if word.startswith(("./", "../")) else "")
+            found.extend([(os.path.normpath(os.path.join(start, word)), how)] if how else [])
+    for at, word in enumerate(command if argv else [command]):
+        handed = argv and bool(HANDED.search(" ".join(command[:at]) + " "))
+        if not argv or (at and re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", command[at - 1]) and any(SHELLS.fullmatch(w) for w in command[:at - 1])):
+            read(word, True)
+        elif WHOLE.fullmatch(word):
+            found.append((_expand(*WHOLE.fullmatch(word).groups(""), values), "handed" if handed else "runs" if at == 0 else "names"))
+        elif start and re.match(r"[^-$~]", word) and (handed or word.startswith(("./", "../")) or (at == 0 and "/" in word)):
+            found.append((os.path.normpath(os.path.join(start, word)), "handed" if handed else "runs" if at == 0 else "names"))
+        else:
+            read(word, False)  # a flag's value, as in --config=/a/file
+    return [(f, how) for f, how in found if f]
+
+
+def _script(path: str, handed: bool) -> tuple:
+    """(text, why) for a file a command names: a script's text, read whole where the file starts with #! or an
+    interpreter is handed it, and is no larger than SCRIPT_LIMIT, each full-line comment (# past its indent, the #! line
+    apart, or //) left blank (review round 1, F1); ("", why) for one that cannot be read; ("", "") for any other file, and
+    where there is none."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):  # a folder, a device or a pipe, which no open touches
+            return "", ""
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # nor does a pipe swapped in since hold the read up
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not (handed or file.read(2) == b"#!"):
+                return "", ""
+            if info.st_size > SCRIPT_LIMIT:
+                return "", f"larger than {SCRIPT_LIMIT} bytes, the most read"
+            file.seek(0)
+            return "\n".join("" if line.lstrip().startswith(("#", "//")) and not (n == 0 and line.startswith("#!")) else line
+                             for n, line in enumerate(file.read(SCRIPT_LIMIT).decode("utf-8", "replace").split("\n"))), ""
+    except OSError as exc:
+        return "", "" if exc.errno in (errno.ENOENT, errno.ENOTDIR) else (exc.strerror or str(exc)).lower()
+
+
+def _forms(path) -> tuple:
+    """The file a path resolves to, and the entry that names it (its folder resolved, its own name kept), so a link is
+    judged where it lies as well as where it leads."""
+    path = os.path.normpath(str(path))
+    return os.path.realpath(path), os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+
+
+def writable(path, area=None, shut=None) -> bool:
+    """Whether a sandboxed shell may change what runs at this path (H1-F1): the file it resolves to, or the entry at any
+    depth that names it (the folder above resolved, the entry's own name kept: a link there, a folder link among them,
+    the shell could point elsewhere; review round 1, F4), lies in the write area, outside the sealed set and holding no
+    part of it, since the sandbox refuses to move a folder above a sealed one. `area` (`_write_area`) and `shut` (the
+    sealed set's `_forms`) are read here when not given."""
+    area = _write_area() if area is None else area
+    shut = [form for p, _, _ in sealed() for form in _forms(p)] if shut is None else shut
+    parts = [part for part in os.path.normpath(str(path)).split(os.sep) if part]
+    forms = [os.path.realpath(path)] + [os.path.join(os.path.realpath(os.sep + os.sep.join(parts[:at])), part) for at, part in enumerate(parts)]
+    return any(any(paths.inside(f, r) for r in area) and not any(paths.inside(f, s) or paths.inside(s, f) for s in shut)
+               for f in forms)
 
 
 def _write_area() -> list:
@@ -625,12 +720,45 @@ def _write_area() -> list:
     return [os.path.realpath(os.path.expanduser(r)) for r in roots if r and os.path.isabs(os.path.expanduser(r))]
 
 
-def loose_commands() -> list:
-    """(where, path) for each file a hook, MCP server or launch agent runs that a sandboxed shell may write (the note's
-    4.7, item 9): a session could change it and have it run outside the sandbox later."""
-    area, shut = _write_area(), [os.path.realpath(p) for p, _, _ in sealed()]
-    return [(where, path) for where, text, values in _commands() for path in dict.fromkeys(_paths_in(text, values))
-            if any(paths.inside(os.path.realpath(path), r) for r in area) and not any(paths.inside(os.path.realpath(path), s) for s in shut)]
+def loose_commands() -> tuple:
+    """([(where, chain, verb)], [(where, file or None, why)]): each file a hook, MCP server or launch agent runs, reads or
+    writes that a sandboxed shell may write (the note's 4.7, item 9), so a session could change it, or put a link in its
+    place, and have it used outside the sandbox later, as the chain that reaches it: the file the command names, or a
+    script the command runs and a file that script names. The verb is "runs" where the read sees the file run (a
+    program, a file handed to an interpreter, a command's first word, a #! line) or the file is a program by its kind (a
+    script's suffix, an executable file), else "reads or writes" (review round 1, F10). Each script (a text file
+    starting with #!, or one handed to a shell or an interpreter) is read one level deep for the absolute paths it names
+    (H1-F1); one that cannot be read whole, and a launch agent file, is named with why."""
+    area, shut = _write_area(), [form for p, _, _ in sealed() for form in _forms(p)]
+    (commands, unread), loose, judged = _commands(), [], {}
+
+    def reached(path):
+        if path not in judged:
+            judged[path] = writable(path, area, shut)
+        return judged[path]
+
+    def verb(path, how):
+        runs = how != "names" or RUNS.search(path) or (os.path.isfile(path) and os.access(path, os.X_OK))
+        return "runs" if runs else "reads or writes"
+    for where, command, values, start in commands:
+        named = {}
+        for path, how in _paths_in(command, values, start):
+            named[path] = max(named.get(path, "names"), how, key=("names", "runs", "handed").index)
+        seen = {path for path in named if reached(path)}
+        loose += [(where, (path,), verb(path, how)) for path, how in named.items() if path in seen]
+        for path, how in named.items():
+            text, why = _script(path, how == "handed")
+            unread += [(where, path, why)] if why else []
+            for var, rest in dict.fromkeys(PATHLIKE.findall(text)):  # each distinct path once: a script may name one often
+                inner = _expand(var, rest.rstrip(".,"), values)
+                if inner and inner not in seen and reached(inner):
+                    seen.add(inner)
+                    at = re.search(r"(?<![^\s'\"=:(!`])" + re.escape(var + rest) + r"(?![^\s'\"`;|&<>():])", text).start()
+                    line = text.rfind("\n", 0, at) + 1  # its first mention: an interpreter or a command's start is near it
+                    before = text[line:at] if at - line <= 200 else "x" + text[at - 200:at]
+                    run = (line == 0 and text.startswith("#!")) or HANDED.search(before) or COMMANDED.search(before)
+                    loose.append((where, (path, inner), verb(inner, "runs" if run else "names")))
+    return list(dict.fromkeys(loose)), list(dict.fromkeys(unread))
 
 
 def hooks_path_overrides(run=subprocess.run) -> list:
@@ -675,11 +803,17 @@ def config_read(found, run=subprocess.run) -> list:
     if "muse" in found:
         rows.append(("muse", "info", "Muse documents no folder rules, so its sandbox is not shown to seal anything: no approval "
                      "is granted in a Muse session until a probe shows that it does (the principal's ruling of 2026-11-15)"))
-    loose = loose_commands()
-    rows.append(("commands", "fail" if loose else "ok", f"{len(loose)} file(s) that run outside the sandbox can be written by a "
-                 "sandboxed shell, so a session could change one and have it run with full access later: " + "; ".join(
-                     f"{where} runs {tilde(path)}" for where, path in loose[:6]) + ". Move each out of the write area, or "
-                 "stop running it" if loose else "no hook, MCP server or launch agent runs a file a sandboxed shell can write"))
+    loose, unread = loose_commands()
+    unsure = (f"{len(unread)} file(s) could not be read, so what each runs, reads or writes is not known: " + "; ".join(
+        f"{where} runs {tilde(path)} ({why})" if path else f"{where} ({why})" for where, path, why in unread))
+    rows.append(("commands", "fail" if loose else "unknown" if unread else "ok", f"{len(loose)} file(s) a hook, MCP server or "
+                 "launch agent runs, reads or writes with full access can be written by a sandboxed shell, so a session could "
+                 "change one, or put a link in its place, and have it used outside the sandbox later: " + "; ".join(
+                     f"{where} " + (f"runs {tilde(chain[0])}, which " if chain[1:] else "") + f"{verb} {tilde(chain[-1])}"
+                     for where, chain, verb in loose) + ". Move each out of the write area, or stop running it"
+                 + (f"; {unsure}" if unread else "") if loose else f"{unsure}; no file that was read can be written by a "
+                 "sandboxed shell" if unread else "no hook, MCP server or launch agent runs, reads or writes a file a sandboxed "
+                 "shell can write"))
     let = [(file, pattern) for file, _ in _claude_settings() for pattern in _excluded(file)]
     rows.append(("excluded", "fail" if let else "ok", f"{len(let)} command pattern(s) run outside the sandbox with no hold of the "
                  "guard (`excludedCommands`): " + "; ".join(f"{tilde(f)} lets `{p}`" for f, p in let[:6]) + ". Take each out"

@@ -240,7 +240,9 @@ an MDM profile that outranks a file, or a Claude Code drop-in that merges over i
 Each problem names its one step. `synthesis doctor --seal`, run from a session's shell,
 tries each write the seal must refuse and fails loudly on any that goes through, removing
 what it made; run outside a sandbox, it reads this configuration and every command that
-runs outside the sandbox from where a session writes.
+runs outside the sandbox from where a session writes, one level into each script such a
+command runs, naming each file a sandboxed shell may write with the chain that reaches it and
+whether that file runs or is read or written.
 
 ## The runtime, the commit check and the CLI
 
@@ -315,8 +317,8 @@ questions and writes the answers: the knowledge repositories to read (blank find
 `~/workspaces/*/ai-knowledge-*`) and words or phrases never to send. Home paths are
 written as `~`. Without config, every send or draft still asks for the person's approval
 of the exact text, and deploys need approval too; no guard silently blocks. An
-unreadable config makes the send and deploy guards block until it is fixed, and setup
-says so.
+unreadable config makes the send and deploy guards, and every MCP tool that may write,
+block until it is fixed; setup names the file and says the send guard blocks.
 
 ## Hook trust stays with the person
 

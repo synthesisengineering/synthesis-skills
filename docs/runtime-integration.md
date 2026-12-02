@@ -78,12 +78,12 @@ the session start says so once, naming both versions and the launcher's line, an
 |---|---|---|---|
 | SessionStart | `session-start` | 10 s | every start, with no matcher, so it also fires after compaction where the harness supports that |
 | UserPromptSubmit | `user-prompt-submit` | 5 s | every prompt; it also briefs a session whose project changed since its last brief, and after a pause of ten minutes or more says when the last turn ended |
-| PreToolUse | `pre-tool-use` | 5 s | shell tools, and MCP tools whose names send, draft, reply, forward, schedule, change calendar events, set focus time or out-of-office, trash mail, or share files |
+| PreToolUse | `pre-tool-use` | 5 s | shell tools, the file tools (Write, Edit, MultiEdit, NotebookEdit, `write_file`, `edit_file`, `apply_patch`) and every MCP tool (`mcp__.*`) |
 | Stop | `stop` | 5 s | every turn end, which it records for the next prompt |
 
 The PreToolUse matcher is the regular expression in `hooks/hooks.json`;
 `tests/test_hooks_registration.py` checks that every guarded tool reaches it and
-that reads and edits never start it. A harness without matchers (Muse) runs the
+that the built-in reads never start it. A harness without matchers (Muse) runs the
 hook for every tool, and the hook returns at once for tools it does not guard.
 Register no other events: `tests/test_hooks_registration.py` fails if more than
 these four appear.
@@ -94,7 +94,7 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 
 | Field | Events | Used for |
 |---|---|---|
-| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or `DSH_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
+| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or `DSH_SESSION_ID` from the environment. Without `transcript_path`, the approval check finds the transcript the prompt hook recorded for that id, or DeepSeek Harness's log by the id (see [Approvals](#approvals)). Muse names none (`transcript_path` is null), so the approval check finds no Muse record; only the calendar rule finds a Muse session's record, by its id (see [Muse](#muse)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
 | `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
@@ -200,9 +200,33 @@ when granted, and never granted under a code the hook filed), the close mark of
   file's content, and the runtime's own launcher running that line outside the sandbox needs
   no second code. A file tool's write of `config.json`, a harness's hook or sandbox settings
   or a launch agent waits for the code of that call.
-- **An MCP tool that writes a file** is judged by its path arguments, as the file tools are:
-  an MCP server runs outside every sandbox, so one that writes into a sealed or protected
-  folder is refused.
+- **An MCP tool that writes a file** is judged by its path arguments exactly as a file tool is,
+  in the same words (H7): an MCP server runs outside every sandbox, so a write into a sealed or
+  protected folder is refused, one of the guard's settings, a harness's settings, a git hook or
+  a shell's startup file waits for the principal's code of that call, and one into another
+  session's claimed file is refused. Any MCP tool but one whose name says it only reads (a verb
+  that reads, or a screenshot, and no word that writes, says or uploads) is taken to write; the
+  desktop app's and Codex's own tools that open or show a view (`open_in_editor`, `reveal_path`,
+  a pane's, Codex's `open_in_codex`), known by their whole names, read, since each later write is
+  judged on its own. The desktop app's `change_directory` and `request_directory` let the session
+  write in a folder at once, and the first moves its folder there: each is refused for a folder
+  that holds or lies in a protected place, saying so, and passes for any other. Its paths are
+  the strings under a key that names one (`path`, `relative_path`, `file`, `source`,
+  `destination`, `uri` and the like), in a list or a mapping at any depth. Each is read as a
+  server that takes a path reads it, joined to its folder (so `x://../..` and `file:../..` climb
+  as written; an address of another scheme whose path never climbs names no file, unless the
+  folder it joins lies in a protected place), and a file URI as its decoded path too; a copy's
+  source is only read. A relative path is read from the
+  session's folder, from the folder Claude Code started its servers in (`CLAUDE_PROJECT_DIR`,
+  which a `cd` leaves) and from each folder the same call names (`root`, `workspace`, `cwd`,
+  `project` and the like). A folder it names is judged with each protected place inside it,
+  since moving the synthesis home away and back, or removing `~/.claude`, reaches every sealed
+  folder there. A call that sets the folder its server reads relative paths from (Serena's
+  `activate_project`; a project, root or workspace activated, opened, set, switched, changed,
+  selected, used or loaded) is judged by that folder: the session's own, or the one Claude Code
+  started its servers in, changes nothing, one that holds or lies in a protected place is
+  refused, and any other, or a registered project's name that only the server can place, waits
+  for the principal's code of that call.
 - **The installer** refuses, naming the folder, where it cannot write the sealed runtime,
   rather than install half of it.
 - **A Muse session gets no approval** until Muse's sandbox is shown to seal the folders:
@@ -216,7 +240,10 @@ when granted, and never granted under a code the hook filed), the close mark of
   the principal; it forges nothing). A Codex `write_stdin` into a session an escalated
   command started types into that unsandboxed shell under the one code. The plugin caches
   are sealed by the sandbox alone: the skills' scripts run from there, so the guard does
-  not hold a program that reads them.
+  not hold a program that reads them. A server's folder set where the guard never sees it, in
+  the server's launch command or by a switch the principal approved, is not one the guard reads
+  a relative path from: Serena keeps such a path inside its project, but a server that does not
+  can reach past that folder with `..`.
 
 The commit check uses the same approvals for a disclosure hit: a line in a file or a
 commit message that matches the principal's exposure patterns. No word list can tell a
@@ -251,7 +278,7 @@ spent.
 |---|---|---|---|
 | Claude Code | `transcript_path` (JSONL) | `user` entries, and `queued_command` prompt attachments (typed while the agent worked), whose `origin`, when present, is `human` | tool results; `isMeta` entries (Stop-hook feedback, messages from other sessions); `isSidechain` entries (subagents); compaction summaries; hook attachments; the agent's own text |
 | Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items in a turn the person began, whose start (`task_started`) names `composer` (the Codex app), `remote_ios` (its iPhone app) or `send_user_message_async_question` (a card's answer) and neither a parent turn nor an agent (A39); a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs); a message in a turn anything else began (`queue`, which `codex queue` from a shell makes too, `exec`, an automation's heartbeat, an app's tool, a plugin's suggestion, Codex's reviewer, another agent), or whose start names no trigger or is not in the record, the `user_message` events of older rollouts among them |
-| Muse | `transcript_path`, else the session log found by its id under `$XDG_DATA_HOME/muse/sessions/` | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
+| Muse | `transcript_path`, which Muse's hooks get as null, so the approval check finds no record and nothing counts (a Muse session grants nothing until Muse's sandbox is shown to keep its shells out of the sealed folders); only the calendar rule finds the session's log, by its id (see [Muse](#muse)) | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
 | DeepSeek Harness | the session's log, found by its id under the sessions root setup recorded, read with `compression.zstd`; no protection is claimed until the live run passes | `user/message` with source `user`, an `rpcId` and no `principal`, after a fork's seed marker, in the desktop and web profiles, in a session no writable folder or full access unseals ([DeepSeek Harness](#deepseek-harness)) | injected context of every kind (instructions, runtime context, the skill catalog, hooks, synthesis's own); schedules, goals, team and agent messages, tools, retries; a `user` prompt with no `rpcId` (an SDK's, a headless task's) or with a `principal` (a LiveShare viewer); history inherited before the seed marker |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
@@ -1299,10 +1326,18 @@ What the M5 sandbox showed for Muse 1.4.3, and what it could not test:
   time or ritual line until the next session.
 - **PreToolUse runs for every tool**, because Muse has no matcher; an unguarded call
   costs about 29 ms.
-- **The approval check** reads Muse's session log. Whether Muse's hook payload names
-  it in `transcript_path` was not observed; without it the hook finds the log by the
-  session id. The guard ran through Muse's own hook runner, not from a model's tool
-  call, because the offline provider cannot call tools.
+- **The approval check finds no Muse record.** Muse hands its hooks `transcript_path`
+  as null (every Muse hook payload recorded, on 2026-09-17 and 2026-09-23), the prompt
+  hook records no path for a session it is given none for, and the approval check looks
+  a log up by its id only in DeepSeek Harness; a Muse session grants nothing in any case
+  (the principal's ruling of 2026-11-15). The guard ran through Muse's own hook runner,
+  not from a model's tool call, because the offline provider cannot call tools.
+- **The calendar rule finds a Muse session's record by its id** (A45): the one
+  `<year>/<month>/<day>/<id>/session.jsonl` in Muse's sessions folder, a sub-agent's
+  lying under its parent's folder (`<day>/<parent>/subagent/<id>`). A read there counts
+  only for the call being judged, which Muse commits on the session's own stream before
+  its hook runs and names to it as `tool_use_id`; a sub-agent's call, and a shell's,
+  which names none, are held. See the message guard's config reference.
 - **Not tested:** Muse compaction (the offline provider cannot compact, so whether
   Muse reruns SessionStart after compacting is unknown), resume from Muse's TUI (it
   needs a terminal that answers cursor queries), and `muse session-message`.
@@ -1432,8 +1467,10 @@ only with `--dsh`, from its own clone, through the same path and the same code.
   with the reason. A file tool is judged without the config it cannot read, since
   the folders and settings it guards need none: an ordinary write goes, a write into
   the state folder is refused and the config's own repair waits for the person's
-  code. When the hook itself cannot answer (it times out, crashes,
-  prints output the harness cannot read, or cannot start because the stable hook
+  code. An MCP tool is held then, as a shell is, unless its name says it only reads: its
+  server writes past every sandbox, and a send, an account or an upload it makes is the
+  config's to judge (H7); an MCP read passes. When the hook itself cannot answer
+  (it times out, crashes, prints output the harness cannot read, or cannot start because the stable hook
   is missing), Claude Code 2.1.295 or later blocks the call too, since the
   plugin's handler sets `"onFailure": "block"` (5.21.0); Claude Code names the
   hook and says `failed` or `timed out`, and an older one ignores the setting.
