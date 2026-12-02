@@ -470,8 +470,9 @@ def _stands_down(event, folder, payload) -> bool:
     time, and a call both judged stayed held once approved. Only the plugin's own copy names its folder after its event
     (`folder`). Where that folder is in Codex's plugin cache and the payload's record is a rollout in Codex's own
     sessions folder, both sealed, it is Codex's copy, and it stands down where codex.stands_down proves the user-level
-    copy of its event covers it, enabled and trusted. Claude Code and Muse, and anything uncertain, judge: two judgments
-    are a nuisance, none is a hole. Outside Codex this costs a look at the record's name."""
+    copy of its event covers it, enabled and trusted. Claude Code, Muse and DeepSeek Harness, and anything uncertain,
+    judge: two judgments are a nuisance, none is a hole. Outside Codex this costs a look at the record's name, and in
+    Codex with no user-level hook that runs the stable hook (anyone without setup's option) a read of its hooks.json."""
     try:
         record = payload.get("transcript_path") if isinstance(payload, dict) else None
         if not (isinstance(record, str) and os.path.basename(record).startswith("rollout-") and os.path.isabs(folder)):
@@ -479,9 +480,11 @@ def _stands_down(event, folder, payload) -> bool:
         from synthesis import paths
         home = os.path.realpath(paths.codex_home())
         if not (os.path.realpath(folder).startswith(os.path.join(home, "plugins", "")) and os.path.isfile(record)
-                and os.path.realpath(record).startswith(os.path.join(home, "sessions", ""))
-                and os.path.isfile(os.path.join(home, "hooks.json"))):
+                and os.path.realpath(record).startswith(os.path.join(home, "sessions", ""))):
             return False
+        with open(os.path.join(home, "hooks.json"), encoding="utf-8") as handle:
+            if "synthesis-hook" not in handle.read():  # no user-level hook runs the stable hook, so none covers this copy
+                return False
         from synthesis import codex
         with open(os.path.join(folder, "hooks", "hooks.json"), encoding="utf-8") as handle:
             declared = json.load(handle)

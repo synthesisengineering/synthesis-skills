@@ -18,7 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   again in `/hooks`, as after every release. The doctor's line for copies left on is a warning while they stand down
   and stays a failure where that cannot be proven. Codex's hook and config readers moved, word for word, from the
   doctor into `synthesis/codex.py`, so the hook loads them without the doctor. Onboarding 3.9.0 and agent conformance
-  2.5.0 describe it; the line budget rises by the measured 91, itemized.
+  2.5.0 describe it; the line budget rises by the measured 96, itemized.
 
 ## [5.35.0] - 2026-12-01
 

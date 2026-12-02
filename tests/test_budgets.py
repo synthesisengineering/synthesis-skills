@@ -3420,19 +3420,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # itself, the cause for a copy or a run without -s, then); heard reaches a line plain but for -s in its line.
 # check_git_programs 2: its docstring 1, its hold 1 (whichever copy runs git there; cat, head or grep read it).
 # BACKLOG A41 (2026-12-01: setup's --codex-user-hooks switches the plugin's copies off, Codex's Hooks panel shows them as
-# something to turn on, and turned on there every hook ran twice), each 91 more. synthesis/codex.py 346, new: 296 moved
+# something to turn on, and turned on there every hook ran twice), each 96 more. synthesis/codex.py 348, new: 296 moved
 # word for word from doctor.py with their spacing (STABLE_HOOK and EVENTS 3; STABLE_SPELLINGS, stable_rest and
 # calls_stable_hook 25; codex_hook_hash 21; CODEX_HANDLERS, codex_hooks_problem, codex_user_declaration, _declared and
 # _runs_as 49; codex_covers and codex_hooks_key 11; _snake 2; the strict TOML reader 173; the 12 blank lines between
 # them), its docstring 4, its imports 5 and the blank line after each 2; PLUGIN_FOLDER 1; codex_user_declaration 2 more
-# (the folder only the plugin's own copy names, left out, and its docstring); stands_down 36 with its 2 blank lines (the
-# proof the hook decides by and the doctor proves the stand-down with). synthesis/doctor.py 284 fewer: the 296 moved and
+# (the folder only the plugin's own copy names, left out, and its docstring); stands_down 38 with its 2 blank lines (the
+# proof the hook decides by and the doctor proves the stand-down with, config.toml read only once a group there runs as
+# the plugin's). synthesis/doctor.py 284 fewer: the 296 moved and
 # its shlex import 1, which only they used, the import of the moved names 3, stands_down in its line; check_codex_trust 9
 # more (its docstring 3, a copy switched on that stands down 2, the warning 4); _note_waits' docstring 1 (a warning waits
-# on no hook), its test in its line. synthesis/hook.py 29: _stands_down 27 with its 2 blank lines, and its call in main
-# 2; the docstring names the folder in its line.
-CORE_BUDGET = 28244
-PLUGIN_BUDGET = 59205
+# on no hook), its test in its line. synthesis/hook.py 32: _stands_down 30 with its 2 blank lines (Codex's hooks.json
+# read for the stable hook before the proof is asked), and its call in main 2; the docstring names the folder in its line.
+CORE_BUDGET = 28249
+PLUGIN_BUDGET = 59210
 
 
 def _lines(files):

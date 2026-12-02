@@ -140,19 +140,22 @@ def stands_down(codex_home, plugin_hooks: dict, event: str) -> bool:
     Codex reads `<home>/hooks.json`; and for each group of that declaration a group there runs as it (codex_covers),
     each of its hooks enabled and trusted in config.toml's [hooks.state], under every key Codex may keep it by, with the
     trusted_hash Codex computes for it now. The hook decides by this, and the doctor proves the stand-down by it.
-    config.toml is read strictly, and what cannot be read, or not with certainty, is False: the plugin's copy judges.
-    Two judgments are a nuisance; none is a hole."""
+    config.toml is read only once a group there runs as the plugin's, and strictly; what cannot be read, or not with
+    certainty, is False: the plugin's copy judges. Two judgments are a nuisance; none is a hole."""
     try:
         own = [hook for group in (plugin_hooks.get("hooks") or {}).get(event) or [] for hook in group.get("hooks") or []]
         wanted = codex_user_declaration(plugin_hooks).get(event) or []
-        if not own or any(PLUGIN_FOLDER not in str(hook.get("command")) for hook in own) or any(
+        if not own or not wanted or any(PLUGIN_FOLDER not in str(hook.get("command")) for hook in own) or any(
                 PLUGIN_FOLDER in str(hook.get("command")) for group in wanted for hook in group.get("hooks") or []):
             return False
         data = json.loads((Path(codex_home) / "hooks.json").read_text(encoding="utf-8"))
+        groups = [] if codex_hooks_problem(data) else list(enumerate(data["hooks"].get(event) or []))
+        if not all(any(_runs_as(group, w) for _, group in groups) for w in wanted):
+            return False  # nothing there runs as the plugin's, which no approval could change
         config = read_toml((Path(codex_home) / "config.toml").read_text(encoding="utf-8"), strict=True)
         table = config.get("hooks", {})
         states = table.get("state", {}) if isinstance(table, dict) else None
-        if codex_hooks_problem(data) or not isinstance(states, dict):
+        if not isinstance(states, dict):
             return False
         named = str(Path(os.path.abspath(codex_home)) / "hooks.json")  # the home as named, where the setting may keep it so
         keys = {codex_hooks_key(codex_home)} | ({named} if config.get("allow_symlinked_codex_home", False) is not False else set())
@@ -161,8 +164,7 @@ def stands_down(codex_home, plugin_hooks: dict, event: str) -> bool:
             return all(isinstance(state, dict) and state.get("enabled", True) is True and state.get("trusted_hash") ==
                        codex_hook_hash(event, group.get("matcher"), hook) for hi, hook in enumerate(group.get("hooks") or [])
                        for state in (states.get(f"{key}:{_snake(event)}:{gi}:{hi}") for key in keys))
-        groups = list(enumerate(data["hooks"].get(event) or []))
-        return bool(wanted) and all(any(_runs_as(group, w) and approved(gi, group) for gi, group in groups) for w in wanted)
+        return all(any(_runs_as(group, w) and approved(gi, group) for gi, group in groups) for w in wanted)
     except Exception:  # what cannot be read, or not with certainty, proves nothing
         return False
 
