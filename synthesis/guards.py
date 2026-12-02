@@ -1042,9 +1042,9 @@ def _covers(given, times: list, days: set) -> bool:
 # dated Date or Sent, under a forward's or an original message's marker or a rule or behind quote marks, and a reply's
 # "On <date>, <sender> wrote:", are the earlier message's: a time there is when it was sent. They are read as the text
 # shows them, in plain text or HTML. The quoted message's own words, the new ones and a header with no mark still count.
-# No earlier message was sent after now, so a header or an attribution whose date names a later moment is the message's
-# own (H3, 5.25.1's review: an invite block under a rule lost its proposed time); and the top border Outlook draws over a
-# reply's header, with no <hr> and no marker, is a rule (H4: such a reply waited for a calendar read).
+# No earlier message was sent after now, so a header with a Date or Sent line that names a later moment, or such an
+# attribution, is the message's own (H3, 5.25.1's review: an invite block under a rule lost its proposed time); and the top
+# border Outlook draws over a reply's header, with no <hr> and no marker, is a rule (H4: such a reply waited for a read).
 QUOTE_MARK = _Pattern(r"(?i)-{2,}\s*(?:forwarded|original)\s+message\s*-{2,}|begin forwarded message:?|_{8,}")
 HEADER_LINE = _Pattern(r"(?i)(from|sent|date|to|cc|bcc|subject|reply-to)\s*:\s*\S")
 WROTE = _Pattern(r"(?is)on\s.{0,200}?\b(?:19|20)\d\d\b.{0,200}?\swrote:")  # a reply's attribution, dated
@@ -1054,10 +1054,12 @@ DRAWN_RULE = _Pattern(r"(?i)<hr\b|<(?:div|p)\b[^>]*?\bborder-top(?:-style)?\s*:[
 
 def _sent_by_now(said: str) -> bool:
     """Whether a quoted header's Date or Sent line, or a reply's attribution, can say when an earlier message was sent:
-    it names a year and a moment no later than now (H3), the day `_days` reads at the earliest reading of its first clock
-    time or at the day's start, in this Mac's zone (a zone it names is not read). With no day `_days` reads (11/18/2026),
-    only a year before this one is surely past: what the guard cannot read stays, and its time waits for a read."""
-    years, days, clock, now = re.findall(r"\b(?:19|20)\d\d\b", said), _days([said]), CLOCK.search(said), datetime.fromtimestamp(time.time())
+    it names a year and a moment no later than now (H3). That is the latest day it names, as `_days` reads one or in
+    numbers read both ways (02/12/2026: 2 December or 12 February, the later never earlier than the day meant), at the
+    earliest reading of its first clock time or at the day's start, in this Mac's zone (a zone it names is not read). With
+    no day read (02-Dec-2026), only a year before this one is surely past: what the guard cannot read waits for a read."""
+    both = " ".join(f"{y}-{a:0>2}-{b:0>2} {y}-{b:0>2}-{a:0>2}" for a, b, y in re.findall(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d\d)\b", said))
+    years, days, clock, now = re.findall(r"\b(?:19|20)\d\d\b", said), _days([said, both]), CLOCK.search(said), datetime.fromtimestamp(time.time())
     first = datetime.combine(max(days), datetime.min.time()) + timedelta(minutes=min(_minutes(clock[0])) if clock else 0) if days else None
     return bool(years) and (first <= now if first else max(map(int, years)) < now.year)
 
@@ -1078,10 +1080,10 @@ def _quoted_headers_out(text: str) -> str:
         fields = {HEADER_LINE.match(shown[k])[1].lower(): shown[k] for k in run}
         marked = (above >= 0 and QUOTE_MARK.fullmatch(shown[above])) or any(DRAWN_RULE.match(m[0]) for m in breaks[max(above, 0):run[0]])
         quoted = all(seen[k].lstrip().startswith(">") for k in run)
-        dated = "from" in fields and _sent_by_now(fields.get("date", "") + " " + fields.get("sent", ""))
+        dated = "from" in fields and all(map(_sent_by_now, [shown[k] for k in run if HEADER_LINE.match(shown[k])[1].lower() in ("date", "sent")] or [""]))
         cut |= set(run) if dated and (marked or quoted) else set()
-    for at in range(len(shown)):  # wrapped too
-        cut |= next((set(range(at, at + n)) for n in (1, 2, 3) for said in [" ".join(shown[at:at + n])] if WROTE.fullmatch(said) and _sent_by_now(said)), set())
+    for at in range(len(shown)):  # wrapped too; the first whole attribution decides
+        cut |= next((set(range(at, at + n)) if _sent_by_now(said) else set() for n in (1, 2, 3) for said in [" ".join(shown[at:at + n])] if WROTE.fullmatch(said)), set())
     return "".join(text[a:b] * (k not in cut) + (breaks[k][0] if k < len(breaks) else "") for k, (a, b) in enumerate(spans))
 
 
