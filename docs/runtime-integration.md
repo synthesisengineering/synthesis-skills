@@ -331,12 +331,14 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      protection, the file tools' and the connectors' too, reads a second spelling the kernel
      resolves as the path it names (H6): `/System/Volumes/Data` before a path (macOS's Data
      volume, where every folder a person can write in is firmlinked to `/`), the kernel's
-     `/.nofollow/` and `/.resolve/<flags>/`, and a doubled slash, as many as lead the path. The
-     words decide, in any case, so a path the rule names wrongly is one only root can make or
-     one the kernel refuses, held as the path it names. A path through `/.vol/<device>/<inode>`
-     names a file by its inode, which no rule of words can place: every write through it is
-     refused, wherever it leads, as a protected folder's are, and `cat` and the other readers may
-     still read through it. A few exact comparisons still want the usual spelling, each in the
+     `/.nofollow/` and `/.resolve/<flags>/`, and a doubled slash, as many as lead the path; a
+     `..` written straight after one of the kernel's two prefixes is read before them, so that
+     one form is not covered. The words decide, in any case, so a path the rule names wrongly is
+     one only root can make or one the kernel refuses, held as the path it names. A path through
+     `/.vol/<device>/<inode>` names a file by its inode, which no rule of words can place: a
+     write through it is refused as a protected folder's is, unless a `..` climbs back out of it,
+     which this rule does not cover, and `cat` and the other readers may still read through it.
+     A few exact comparisons still want the usual spelling, each in the
      stricter direction: the release launcher's line runs with no code only when it and its
      checkout are spelled as usual, an attachment from the outbox and the runtime's own git-hooks
      folder named in `core.hooksPath` are known only by the usual spelling, and an approval binds
@@ -746,7 +748,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    waits. A command that also reaches one of the protected folders above is refused, as
    before. The copy that installs the person's settings from a private repository waits like
    any other write. A path is judged where it really leads and in any case, so a link made
-   beforehand, `..`, `~`, `$HOME`, capitals or a spelling the kernel resolves change nothing.
+   beforehand, `..`, `~`, `$HOME`, capitals or the Data volume's spelling change nothing.
    Reading needs no code (`cat`, `head`, `grep`, `jq`, `diff`, git's reads, Python the guard
    proves only reads, and a redirect of `cat` for a copy); `cp` and `ln` of them wait, as for
    every protected file, since they can link as well as copy. The installer's own route
