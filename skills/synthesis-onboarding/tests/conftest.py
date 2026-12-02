@@ -17,7 +17,8 @@ def isolated(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("SYNTHESIS_HOME", str(home / ".synthesis" / "v5"))
-    monkeypatch.delenv("CODEX_HOME", raising=False)
+    for key in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "SYNTHESIS_CLAUDE_DESKTOP_DIR"):  # each harness's folder
+        monkeypatch.delenv(key, raising=False)  # under the temporary HOME, never one the shell names (A56's review round 2)
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text("[user]\n\temail = test@example.com\n\tname = test\n[init]\n\tdefaultBranch = main\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))

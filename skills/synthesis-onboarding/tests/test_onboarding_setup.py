@@ -1048,7 +1048,7 @@ def test_a_schedule_this_install_wrote_is_its_own_whatever_homes_it_carries_and_
         monkeypatch.setenv(name, str(tmp_path / "custom" / folder))
     setup.register_sessions_export(load=False)
     for name in HOMES[1:]:                                             # uninstall runs in a shell that sets none of them
-        monkeypatch.delenv(name)
+        monkeypatch.delenv(name, raising=False)
     assert any("removed the export schedule" in said for said in setup.unregister_sessions_export())
     assert not setup._export_plist().exists()
 

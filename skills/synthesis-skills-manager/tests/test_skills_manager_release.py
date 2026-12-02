@@ -767,7 +767,7 @@ def test_each_way_the_installed_setup_fails_is_named_as_it_failed(tmp_path, done
 # answer it, and none of that release's own tests runs the tool before it: a release that renamed the command or its
 # option would pass its own CI while the tool before it found nothing to run. A release that changes the call adds its
 # form here beside the earlier ones; none is edited (review round 1, S2, as FROZEN_REFRESH holds install.REFRESH).
-FROZEN_CODEX_HOOKS = {"5.43.0's release tool": ("-I", "-S", "{setup}", "codex-hooks", "--plugin-root", "{plugin}")}
+FROZEN_CODEX_HOOKS = {"5.44.0's release tool": ("-I", "-S", "{setup}", "codex-hooks", "--plugin-root", "{plugin}")}
 
 
 def test_the_call_this_release_tool_sends_is_one_every_later_setup_is_held_to(tmp_path):

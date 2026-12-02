@@ -767,8 +767,8 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
     known."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
-    raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
-    try:
+    try:  # a file that is no UTF-8 is one Codex would not read, named as such (A56's review round 2)
+        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
         data = json.loads(raw) if raw is not None else {"hooks": {}}
         problem = doctor.codex_hooks_problem(data)
     except ValueError as exc:
