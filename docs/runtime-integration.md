@@ -815,51 +815,58 @@ harness that gives no transcript cannot carry approved sends or deploys until it
    `auth.json`), bound as for the settings above. A change in folders no session of the
    person's uses, as a test home is (the folder given in full, as `$PWD` or a fresh
    `mktemp -d`; for Muse its settings folder, and its data folder too for a plugin, which
-   keeps its records there), needs none. A session such a command starts waits
+   keeps its records there), needs none; so does one a helper function runs with each call's
+   words (`c() { HOME=<test home> claude "$@"; }; c plugin list`), or a loop hands a quoted
+   list item or zsh's `${=args}`. A home given to one command alone leaves `~` and `$HOME`
+   the real home elsewhere on the line (`cd ~ && HOME=$PWD claude …` changes the real one),
+   and a home spelled in other capitals is that home. A session such a command starts waits
    too when it would run without the guard: Claude Code without the user settings
-   (`--setting-sources` leaving out `user`, `--bare`, `--safe-mode`, `--restricted`, or
-   the variables they stand for: `CLAUDE_CODE_SIMPLE`, `CLAUDE_CODE_SAFE_MODE`,
+   (`--setting-sources` leaving out `user`, `--bare`, `--safe-mode`, `--restricted`, or the
+   variables they stand for: `CLAUDE_CODE_SIMPLE`, `CLAUDE_CODE_SAFE_MODE`,
    `CLAUDE_CODE_RESTRICTED`, and beside them `CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG`,
    `CLAUDE_CODE_PERSONAL_HOOKS_OFF`, `CLAUDE_CODE_REMOTE_HERMETIC_MODE` and
-   `CLAUDE_CODE_HOST_OWNED_CONFIG_DIR`, as Claude Code 2.1.334 reads them), with
-   `--settings` that turn its hooks or sandbox off or set anything past `sandbox` and
-   `permissions` (a file the line writes, or one the guard cannot read, waits), or with a
-   plugin, MCP servers or agents of its own (`--plugin-dir`, `--plugin-url`, `--mcp-config`,
-   `--agents`, `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_CODE_PLUGIN_SEED_DIR`,
-   `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `CLAUDE_CODE_MANAGED_SETTINGS_PATH`); Codex with its hooks
-   off (`-c features.hooks=false`, `--disable hooks`; a `-c` value is read as TOML, as Codex
-   reads it, so only `true` keeps the hooks on and a comment after it changes nothing),
-   without its user config, with a feature turned on, a profile layered, its permission
-   profile changed, no sandbox (`-s danger-full-access`,
-   `--dangerously-bypass-approvals-and-sandbox` or its alias `--yolo`), untrusted hooks run,
-   trust saved, a `-c` key past the model and reasoning settings, or a writable folder that
-   holds the sealed ones (`--add-dir`); Muse with `--yolo`, `--disable-sandbox`, a permission
-   profile, a preset, `--agents` or a `-c` past the model, provider and effort; and any of
-   them with a folder it takes its settings from moved (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
-   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `HOME`) to one no session of the person's uses. A
-   variable is read as given in front of the command, by `env` (`-u` takes one out, `-i`
-   all), or assigned or exported elsewhere on the line. A harness is known by its name, its
-   npm package, `$(which ...)`, or a path that leads to a harness program, to a file in a
-   folder its installer keeps (Claude Code's earlier versions under
-   `~/.local/share/claude/versions`), or to a copy of one; a Python file that names a
-   harness has the commands it starts read as `python3 -c`'s are; and Claude Code, whose
-   parser runs the first operand after `--` as a subcommand, is read past one. A harness runs
-   a line in the person's login shell, zsh by default on macOS (Claude Code's and Codex's
-   lines both run in it there) and often bash elsewhere, and a variable's value that no quote
-   holds is one word to zsh and split by bash and sh, so a line is read both ways and waits
-   when either reading does (the desktop app's `$CLAUDE_CODE_EXECPATH` names a folder with a
-   space). Where a use stands is read as the shell's lexer reads it, so a quote in a comment
-   or a heredoc counts for nothing; what zsh runs besides the line (`zsh -c`, a quoted
-   heredoc it reads, a zsh script) is read whole, and what bash or sh runs (a bash script,
-   Python's `shell=True`) split. A session with no tool to act with needs no code however it
-   is started, since no guard has anything to judge there: Claude Code with `--tools ""` and
+   `CLAUDE_CODE_HOST_OWNED_CONFIG_DIR`, as Claude Code 2.1.334 reads them), with `--settings`
+   that turn its hooks or sandbox off or set anything past `sandbox` and `permissions` (a
+   file the line writes, or one the guard cannot read, waits), or with a plugin, MCP servers
+   or agents of its own (`--plugin-dir`, `--plugin-url`, `--mcp-config`, `--agents`,
+   `CLAUDE_CODE_PLUGIN_DIRS`, `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_PLUGIN_CACHE_DIR`,
+   `CLAUDE_CODE_MANAGED_SETTINGS_PATH`); Codex with its hooks off (`-c features.hooks=false`,
+   `--disable hooks`; a `-c` value is read as TOML, as Codex reads it, so only `true` keeps
+   the hooks on and a comment after it changes nothing), without its user config, with a
+   feature turned on, a profile layered, its permission profile changed, no sandbox
+   (`-s danger-full-access`, `--dangerously-bypass-approvals-and-sandbox` or its alias
+   `--yolo`), untrusted hooks run, trust saved, a `-c` key past the model and reasoning
+   settings, or a writable folder that holds the sealed ones (`--add-dir`); Muse with
+   `--yolo`, `--disable-sandbox`, a permission profile, a preset, `--agents` or a `-c` past
+   the model, provider and effort; and any of them with a folder it takes its settings from
+   moved (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `HOME`) to
+   one no session of the person's uses. A variable is read as given in front of the command,
+   by `env` (`-u` takes one out, `-i` all), or assigned or exported elsewhere on the line. A
+   harness is known by its name, its npm package, `$(which ...)`, or a path that leads to a
+   harness program, to a file in a folder its installer keeps (Claude Code's earlier versions
+   under `~/.local/share/claude/versions`), or to a copy of one; a Python file that starts a
+   harness by name (a list, a call or a string that starts with it, or a name given it) has
+   the commands it starts read as `python3 -c`'s are, and one that names a protected file
+   only to read it (`read_text`, `open` to read) is not proven against that file; and Claude
+   Code, whose parser runs the first operand after `--` as a subcommand, is read past one. A
+   harness runs a line in the person's login shell, zsh by default on macOS (Claude Code's
+   and Codex's lines both run in it there) and often bash elsewhere, and a variable's value
+   that no quote holds is one word to zsh and split by bash and sh, so a line is read both
+   ways and waits when either reading does (the desktop app's `$CLAUDE_CODE_EXECPATH` names a
+   folder with a space). The zsh reading is made only for a value that is a path, as a
+   program or a file; a line of words kept in one value (`E="env -i HOME=…"`) adds none.
+   Where a use stands is read as the shell's lexer reads it, so a quote in a comment or a
+   heredoc counts for nothing; what zsh runs besides the line (`zsh -c`, a quoted heredoc it
+   reads, a zsh script) is read whole, and what bash or sh runs (a bash script, Python's
+   `shell=True`) split. A session with no tool to act with needs no code however it is
+   started, since no guard has anything to judge there: Claude Code with `--tools ""` and
    `--strict-mcp-config`, Codex read-only without its user config (the turn-end judge's own
-   runs). gh's shell aliases (`gh alias set --shell`, an expansion that starts with `!`, `gh
-   alias import`), extensions (`gh extension install` and `upgrade`) and the editor, pager
-   and browser its config (`gh config set`) or environment names run later where no guard
-   reads them, so each waits. `codex sandbox`'s command is judged as a command. `claude
-   purge`, `codex delete` and `codex migrate-rollouts --apply` are refused, as a write of a
-   harness's session records is. The Claude desktop app's own settings tools
+   runs). gh's shell aliases (`gh alias set --shell`, an expansion that starts with `!`,
+   `gh alias import`), extensions (`gh extension install` and `upgrade`) and the editor,
+   pager and browser its config (`gh config set`) or environment names run later where no
+   guard reads them, so each waits. `codex sandbox`'s command is judged as a command.
+   `claude purge`, `codex delete` and `codex migrate-rollouts --apply` are refused, as a
+   write of a harness's session records is. The Claude desktop app's own settings tools
    (`set_session_permission_mode`, `set_setting`, `set_session_model`, `set_session_effort`,
    `set_session_fast_mode`, `set_session_output_style`, `set_remote_control`,
    `set_session_connector_enabled`) wait for the code of that call, what the app fills in
@@ -873,16 +880,21 @@ harness that gives no transcript cannot carry approved sends or deploys until it
 
 ### What remains open
 
-- **What H14 leaves open** (H14 and its first review). A subcommand a later release adds reads as a prompt until it is
-  named in the guard. A server whose client chooses each session's settings (`codex app-server`, `codex --remote`, `muse
-  serve --per-session`) and Claude Code's `remote-control` pass, as do `claude plugin eval --scaffold` and `--mocks
-  off`. gh run with its config folder moved (`GH_CONFIG_DIR`, `XDG_CONFIG_HOME`) runs that folder's aliases and pager
-  unread. Spellings past those read are not followed: `$(type -p claude)`, `npm exec --package=...`, a script that runs
-  its arguments after `shift`, other languages' process calls; and a pager given with its flags (`PAGER='less -R'`)
-  waits. A project's own Claude Code settings (`.claude/settings.json`, `.mcp.json`), whose hooks and MCP servers a
-  `claude -p` run there loads, are held by the sandbox's managed settings, not by the guard. A sandbox widened for
-  Claude Code or Muse (`--add-dir`, `--workspace`, a `sandbox` key's `allowWrite`) is not judged, since the session
-  keeps the guard.
+- **What H14 leaves open** (H14 and its two reviews). A subcommand a later release adds reads as a prompt until it is
+  named in the guard. A server whose client chooses each session's settings (`codex app-server`, `codex --remote`,
+  `muse serve --per-session`) and Claude Code's `remote-control` pass, as do `claude plugin eval --scaffold` and
+  `--mocks off`. gh run with its config folder moved (`GH_CONFIG_DIR`, `XDG_CONFIG_HOME`) runs that folder's aliases and
+  pager unread. Spellings past those read are not followed: `$(type -p claude)`, `npm exec --package=...`, a script that
+  runs its arguments after `shift`, other languages' process calls. A Python program's command is judged only where its
+  reader spells every word: one built where it cannot (`os.spawnlp`, `os.execvp`, `shutil.which('claude')`, a wrapper's
+  `*args`, `--settings` from `json.dumps`, names read from a file) passes, as the principal's eval tool's sessions do,
+  and so does a variable handed to a program or a script that starts the session (`CLAUDE_CODE_SIMPLE=1 sh r.sh`). zsh's
+  other forms are not read: a script it reads from its input (`zsh <<< '…'`, `… | zsh`, `zsh < s.zsh`), `=claude`,
+  `noglob`, `nocorrect`, `-`, `builtin exec` and an array (`a=(claude plugin disable X); $a`), though a protected path
+  in their words still holds them. A pager given with its flags (`PAGER='less -R'`) waits. A project's own Claude Code
+  settings (`.claude/settings.json`, `.mcp.json`), whose hooks and MCP servers a `claude -p` run there loads, are held
+  by the sandbox's managed settings, not by the guard. A sandbox widened for Claude Code or Muse (`--add-dir`,
+  `--workspace`, a `sandbox` key's `allowWrite`) is not judged, since the session keeps the guard.
 - **A page script's call whose name says nothing of what it does** (5.24.0). On a messaging site's page the guard
   reads a script's code: a call by a name built as it runs is refused and one that acts waits, but a library's own
   event call (jQuery's `.trigger('click')`) or an app's own function under a name that does not say it sends passes as
