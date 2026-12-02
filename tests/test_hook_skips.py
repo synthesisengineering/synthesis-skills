@@ -528,3 +528,17 @@ def test_round1_a_hold_for_what_the_guard_cannot_read_names_no_folder_it_did_not
     big.write_text("# pad\n" * 200_000 + "[core]\n\thooksPath = /dev/null\n", encoding="utf-8")
     reason = shell(form.format(big=big), r)
     assert skipped(reason) and "from a folder the guard cannot read, not synthesis's commit check" in reason, reason
+
+
+def test_round1_the_configuration_the_hold_names_keeps_the_check_on_with_no_code(tmp_path):
+    """The hold's route for files of the line's own choosing: a file that includes the user's own keeps their hooks
+    folder, so the guard lets the commit run and git runs the commit check's hooks."""
+    ran = install_check(tmp_path)
+    r = make_repo(tmp_path)
+    own = tmp_path / "own.cfg"
+    own.write_text(f"[include]\n\tpath = {os.environ['GIT_CONFIG_GLOBAL']}\n[user]\n\tname = another\n", encoding="utf-8")
+    assert "[include]" in shell("GIT_CONFIG_GLOBAL=/dev/null git commit -m x", r)
+    form = f"GIT_CONFIG_GLOBAL={own} git commit -m x"
+    assert shell(form, r) == ""
+    code, hooks, moved = run_git(form, r, ran)
+    assert code == 0 and moved and set(hooks) & set(CHECK_HOOKS), (code, hooks)
