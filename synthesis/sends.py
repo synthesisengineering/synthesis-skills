@@ -581,8 +581,8 @@ def _entry_problem(entry) -> str:
 
 def _unspendable(tool: str, given: dict) -> str:
     """Why the send path would hold a connector entry a batch had opened, judged with the principal's settings as it will
-    judge the call: words a rule refuses, a meeting put on today (review round 1 of 5.27.1, finding 4) or people taken off
-    one (the principal's ruling of 2026-12-02); "" for none.
+    judge the call: words a rule refuses, a meeting put on today (review round 1 of 5.27.1, finding 4), people taken off
+    one or an event deleted (the principal's rulings of 2026-12-02); "" for none.
     Asked as a batch is read from its file, so no listing or opening of a stored batch files a request."""
     from synthesis import guards
     try:
@@ -593,7 +593,8 @@ def _unspendable(tool: str, given: dict) -> str:
     problems, today = guards.message_problems(tool, given, words), guards._invited_today(tool, given, config)
     return (f"can't go out as written: {'; '.join(problems[:3])}" if problems else today if isinstance(today, str) else
             "puts a meeting on today, which takes a code of its own" if today else
-            "may take people off a meeting, which takes a code of its own" if guards._removes(tool, given) else "")
+            "may take people off a meeting, which takes a code of its own" if guards._removes(tool, given) else
+            "deletes an event, which takes a code of its own" if guards._deletes(tool, given) else "")
 
 
 # A25 (2026-11-20): Codex's code mode listed a tool of its apps connector as mcp__codex_apps__slack_slack_send_message, a
