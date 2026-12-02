@@ -153,6 +153,16 @@ def test_a_line_whose_time_is_the_blocks_end_is_its_arrival_whatever_minutes_it_
     assert code == 0 and found(report, REVIEW)["arrive"] == "08:40", report
 
 
+def test_a_time_that_is_the_meetings_start_is_never_its_arrival(tmp_path):
+    """Review round 2, item 1: "15 minutes before the 09:00 meeting" in a block from 08:10 to 08:45 read 09:00 as the arrival
+    and was refused as outside the block; main passed it. A time that is the start names the start, and with no other
+    time the block's end is the arrival."""
+    named = dict(arrive("Arrive: Bell House, 58 Orchard Rd, 15 minutes before the 09:00 meeting"), start=at(DAY, "08:10"),
+                 end=at(DAY, "08:45"))
+    code, report = check(tmp_path, [named, REVIEW, WALK_BACK])
+    assert code == 0 and found(report, REVIEW)["arrive"] == "08:45", report
+
+
 def test_a_cushion_with_no_time_leaves_the_blocks_end_as_its_arrival(tmp_path):
     vague = arrive("Arrive: at Bell House, 15 minutes before the meeting")
     code, report = check(tmp_path, [dict(vague, end=at(DAY, "08:45")), REVIEW, WALK_BACK])
