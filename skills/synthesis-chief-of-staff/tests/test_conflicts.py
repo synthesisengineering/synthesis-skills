@@ -410,3 +410,21 @@ def test_a_meeting_someone_else_owns_is_never_moved_by_a_proposal_and_declining_
     workshop = side(settled["settled_now"][0], "Pricing workshop")
     assert (workshop["start"], workshop["end"]) == (f"{WED}T10:30:00-05:00", f"{WED}T12:30:00-05:00")  # its group stays put
     assert side(settled["settled_now"][0], "Pat / Casey weekly")["start"] == f"{WED}T10:30:00-05:00"   # the 1:1 untouched
+
+
+# ---- review round 1 (2026-12-02): what the reviewer's probes found, each in this file's own invented week ----------
+
+def test_a_new_time_exactly_on_another_entry_is_no_alternative_whatever_the_entry(tmp_path):
+    """Blocker 1 (probes A, A2, A3): the slot check takes one entry at the slot's exact hours for the slot checked again, so
+    a move exactly onto another meeting, a busy mirror or a focus block passed. The moving meeting's own copies are left
+    out before the check, so an entry still standing at those hours is another's."""
+    desk = Desk(tmp_path)
+    mirror = own_block("busy-thu", "Busy", THU, "14:00", "15:00", calendar="pat@example.org")  # its original on no read
+    focus = own_block("focus-thu", "Focus time", THU, "15:00", "16:00", eventType="focusTime")
+    read = desk.reconcile(calendar_read(WEEKLY, WORKSHOP, BUDGET, mirror, focus, calendars=[WORK, HOME]), f"{MON}T09:05")
+    cid = only(desk.scan(f"{MON}T09:06"))["id"]
+    for start, end, entry in (("09:30", "10:00", "Budget sync"), ("14:00", "15:00", "Busy"), ("15:00", "16:00", "Focus time")):
+        desk.refused("propose", "--conflict", cid, "--side", WEEKLY_KEY, "--action", "move", "--start", f"{THU}T{start}",
+                     "--end", f"{THU}T{end}", "--read", read, "--why", "Thursday", "--now", f"{MON}T09:10", word=entry)
+    assert desk.propose(cid, WEEKLY_KEY, "move", f"{MON}T09:11", "--start", f"{THU}T10:00", "--end", f"{THU}T10:30",
+                        "--read", read)["proposal"]["verdict"] == "OK"  # beside the Budget sync, on no one's hours
