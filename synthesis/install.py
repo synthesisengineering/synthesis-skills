@@ -10,7 +10,8 @@ it only into a home no runtime has been in (the first install), and never replac
 or reinstalls one (the principal's sandbox rulings of 2026-11-15). An explicit
 install (setup, release, `synthesis install`, which waits for the principal's
 code) installs whatever it is given, beside the old one, and `current` switches
-atomically.
+atomically; one that would change nothing, `current` already that release to the
+byte with everything install writes beside it, says so and asks for no code (A48).
 
 Run: python3 -S <plugin>/synthesis/install.py [plugin root] [--git-hooks]   (the bootstrap: a first install only)
      python3 -S <plugin>/synthesis/install.py uninstall [--dry-run]
@@ -566,8 +567,10 @@ def install(plugin_root: Path, first_only: bool = False, git_hooks: bool = False
     or one that was removed, is never replaced from it (the principal's sandbox rulings of 2026-11-15). A home that
     shows a runtime but has none whole is refused (RuntimeError), loudly, rather than kept. Into a home that shows a
     runtime, every other install spends the principal's code for exactly the staged copy, or raises Unapproved and
-    nothing moves, whoever calls it (review round 4 of 5.23.1, Q4). The release launcher's install needs none: it spends
-    the one grant the hook wrote for its line, of that tag's fresh clone (`_spend_release`; review round 2 of 22.18, K1).
+    nothing moves, whoever calls it (review round 4 of 5.23.1, Q4); one that would change nothing there
+    (`_would_change`) returns saying so, with no code, writing only compiled code a cleaning took away (A48). The release
+    launcher's install needs no code: it spends the one grant the hook wrote for its line, of that tag's fresh clone
+    (`_spend_release`; review round 2 of 22.18, K1).
     A release older than the running one is a rollback, which always needs the code (round 1, A1). One install at a
     time in a home, from that check to the switch of
     `current` (round 3, M2). `expected` ({path: blob id}, every file the runtime takes, as the release read it from its
@@ -595,8 +598,10 @@ def install(plugin_root: Path, first_only: bool = False, git_hooks: bool = False
     if not python:  # nothing could run the guard: install nothing (review round 3 of 5.23.1, M3)
         raise Refused(NO_PYTHON)
     with _install_lock(home):
-        wanted = _install_locked(plugin_root, home, python, found, git_hooks, session, expected)
-    _compile(home / "current" / "synthesis")
+        wanted, changed = _install_locked(plugin_root, home, python, found, git_hooks, session, expected)
+    _compile(home / "current" / "synthesis")  # compiled code a cleaning took away is put back, as a session start puts it back
+    if not changed:
+        return f"synthesis runtime {wanted} unchanged, and no code asked: the release this installs is already at {home / 'current'}"
     copies = {}
     for name in DAY_END:  # from the release as installed, never from the folder after its check
         source = Path(os.path.realpath(home / "current")) / "skills" / "synthesis-daily-rituals" / "scripts" / name
@@ -627,10 +632,11 @@ def _unwritable(home: Path) -> str:
     return ""
 
 
-def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git_hooks: bool, session, expected) -> str:
+def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git_hooks: bool, session, expected) -> tuple:
     """The install under its lock: stage, check the copy against `expected`, spend the principal's code where it is
     needed (the change is read against the runtime running now, which no other install can move meanwhile), switch
-    `current`, and write the launchers. Returns the release's name."""
+    `current`, and write the launchers. Returns (the release's name, whether anything was to change): over an installed
+    runtime that the install would leave exactly as it is, nothing is spent and nothing written (A48)."""
     staging = _stage(plugin_root, home)
     try:
         wrong = _differences(staging, expected) if expected is not None else []
@@ -638,6 +644,8 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
             raise Refused(f"the staged runtime is not the release's bytes ({'; '.join(wrong[:4])}), so current did not move")
         digest = package_digest(staging)
         wanted = digest[:16]
+        if found and not _would_change(home, staging, wanted, python, git_hooks):
+            return wanted, False
         if found:
             wanted_change, said = change(home, staging, plugin_root, digest, git_hooks)
             if wanted_change["action"] == "rollback" or not _released(home, wanted_change["to"], plugin_root, staging):
@@ -661,7 +669,40 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
         shutil.rmtree(staging, ignore_errors=True)
     for name in (*ENTRY_POINTS, *GIT_HOOKS):  # before compiling: the compile runs the interpreter the hook launcher names
         _write_exec(home / ("git-hooks" if name in GIT_HOOKS else "bin") / name, launcher(home, python, name))
-    return wanted
+    return wanted, True
+
+
+def _would_change(home: Path, staging: Path, wanted: str, python: str, git_hooks: bool) -> list:
+    """What installing the staged copy would change in `home`, [] for nothing (A48: setup run from the installed runtime
+    asked a code to install that runtime over itself). `wanted` is the copy's digest, computed from its own bytes, never a
+    hash its source names. Nothing changes only where `current` leads to `releases/<wanted>`, a folder of its own whose
+    HASH names it and whose files are exactly the staged copy's, none missing, extra or different; every launcher and
+    day-end copy is already the text install writes, for the interpreter `python` it would pin, and the copies' record
+    says so; no record waits to move; the config is there; and, where git's hooks are asked for, git's global hooks path
+    is the commit check's folder. What cannot be read is a change, so that install asks as before."""
+    release = home / "releases" / wanted
+    try:
+        if release.is_symlink() or os.path.realpath(home / "current") != os.path.realpath(release):
+            return [f"current is not {release}"]
+        if (release / "HASH").read_text(encoding="utf-8").strip() != wanted:
+            return [f"{release / 'HASH'} does not name {wanted}"]
+        found = _differences(release, {p.relative_to(staging).as_posix(): _blob(p) for p in staging.rglob("*") if p.is_file()})
+        scripts = release / "skills" / "synthesis-daily-rituals" / "scripts"
+        copies = {name: (scripts / name).read_text(encoding="utf-8") for name in DAY_END if (scripts / name).is_file()}
+        writes = {**{home / ("git-hooks" if name in GIT_HOOKS else "bin") / name: launcher(home, python, name)
+                     for name in (*ENTRY_POINTS, *GIT_HOOKS)}, **{home / "bin" / name: text for name, text in copies.items()}}
+        found += [f"{path} is not what install writes" for path, text in writes.items()
+                  if not (path.is_file() and path.read_text(encoding="utf-8") == text)]
+        found += ["the record of the day-end copies differs"] * bool(
+            copies and _registrations(home).get("copies") != {name: _sha(text) for name, text in copies.items()})
+        found += [f"{home / 'state' / name} waits to move to the board" for name in paths.old_board()]
+        found += [f"the sealed records wait to move into {home / 'approvals'}"] * (not paths.moved(home))
+        found += [f"{home / 'config.json'} is not there"] * (not (home / "config.json").exists())
+        if git_hooks and hooks_path_values() != [str(home / "git-hooks")]:
+            found.append(f"git's global hooks path is not {home / 'git-hooks'}")
+    except (OSError, UnicodeDecodeError, RuntimeError, subprocess.SubprocessError) as exc:
+        return [f"what {home} holds cannot be read ({exc})"]
+    return found
 
 
 def _move_records(home: Path) -> None:
