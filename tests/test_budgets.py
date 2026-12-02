@@ -3536,18 +3536,20 @@ ROOT = Path(__file__).resolve().parents[1]
 # dash. check_self_grant, _reached, _harness_change, _gh_change, HARNESS_CHANGES and the Codex flags change in their
 # lines.
 # H14's review round 2 (R2-1 to R2-5: a test home reached through a `for` list item with a space, a helper function's
-# "$@" or zsh's ${=args}; the principal's eval tool, which names ~/.claude.json only to read it; a line whose prefix of
-# variables doubled its readings; a home given to one command alone; a home spelled in capitals), each 100 more, all in
-# guards.py. _resolved 5, a `for` list split as the shell splits it and the zsh reading made only for a value that is a
-# path; USED reads ${=name} in its line; check_self_grant 2, the real home's reading beside the given one where only a
-# command is given HOME, and HOME_SET 3 with its comment, an assignment that sets it for the shell; _self_grant 5, a
-# protected file a Python program's own text only reads is none it is proven against, and _reads_only 41, new with its 2
-# blank lines, which tells so from the program's syntax; _starts_harness 24, new with its 2 blank lines, F2's reading of
-# a program's commands only where its own text starts a harness by name; _function_calls 15, new with its 2 blank lines,
-# CALL_WORD 1 and _harness_change 3, a function's words as each call hands them; _real_homes 1, homes compared as the
-# file system compares them, which _settings_elsewhere and _harness_session do in their lines.
-CORE_BUDGET = 29014
-PLUGIN_BUDGET = 61521
+# "$@" or zsh's ${=args}; the principal's eval tool, which names ~/.claude.json only to read it, and its runner, whose
+# judge module starts Codex; a line whose prefix of variables or list of paths doubled its readings; a home given to one
+# command alone; a home spelled in capitals), each 113 more, all in guards.py. _resolved 5, a `for` list split as the
+# shell splits it and the zsh reading made only for a value that is one path; USED reads ${=name} in its line;
+# check_self_grant 2, the real home's reading beside the given one where only a command is given HOME, and HOME_SET 3
+# with its comment, an assignment that sets it for the shell; _self_grant 8, a protected file a Python program's own
+# text only reads is none it is proven against (5), and only the files that start a harness by name are read for the
+# commands they start, once a call where no argument reaches them (3); _reads_only 46, new with its 2 blank lines, which
+# tells a file only read from the program's syntax, and _starts_harness 29, new with its 2 blank lines, which tells a
+# file that starts a harness by name, each read once a call; _function_calls 15, new with its 2 blank lines, CALL_WORD 1
+# and _harness_change 3, a function's words as each call hands them; _real_homes 1, homes compared as the file system
+# compares them, which _settings_elsewhere and _harness_session do in their lines.
+CORE_BUDGET = 29027
+PLUGIN_BUDGET = 61534
 
 
 def _lines(files):
