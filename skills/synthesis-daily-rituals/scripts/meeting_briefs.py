@@ -288,9 +288,15 @@ def evidence(args, briefs: list) -> None:
                           capture_output=True, text=True)
     if done.returncode not in (0, 1) or not done.stdout.lstrip().startswith("{"):
         stop(f"the brief records in {args.store} cannot be read ({(done.stderr.strip().splitlines() or ['no answer'])[-1]})")
-    held = {str(Path(b["path"]).absolute()): b for b in json.loads(done.stdout)["briefs"] if b["path"] and b["artifact"] == "pack"}
+    kept = [b for b in json.loads(done.stdout)["briefs"] if b["path"] and b["artifact"] == "pack"]
+    held = {str(Path(b["path"]).absolute()): b for b in kept}
+    by_id = {b["occurrence"].split("|", 1)[1]: b for b in kept}  # a meeting moved to another day keeps its one brief
     for b in briefs:
-        found = b["pack"]["action"] != "write" and held.get(str(Path(b["pack"]["path"]).absolute()))
+        found = held.get(str(Path(b["pack"]["path"]).absolute())) if b["pack"]["action"] != "write" else next(
+            (by_id[i] for i in b["ids"] if i in by_id), None)
+        if found and b["pack"]["action"] == "write":
+            b["pack"].update(action="refresh", path=found["path"], briefed=None,
+                             moved=f"its brief, {Path(found['path']).name}, was written for another day")
         if found:
             b["pack"]["evidence"] = {"state": found["evidence"], "early": [m["id"] for m in found["missing"]],
                                      "changed": [c["id"] for c in found["changes"]]}

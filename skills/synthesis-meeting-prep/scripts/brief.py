@@ -73,9 +73,11 @@ CONTENT = ("review", "approval", "legal", "test")  # checked in the document its
 SELF = ("assistant", "the assistant", "principal", "the principal")
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
 BLOCK = re.compile(r"<!-- brief:(\w+) -->\n(.*?)<!-- /brief:\1 -->(?:\n|\Z)", re.S)
-HEADER = re.compile(r"(?m)^[ \t]*(?:\*\*)?(?:When|Who|Event|Briefed):(?:\*\*)?.*\n")
+HEADER = re.compile(r"^[ \t]*(?:\*\*)?(?:When|Who|Event|Briefed):(?:\*\*)?")  # a header line of a pack written before the blocks
+NAMELESS = "no address: "  # a guest the calendar names with no address: a reader no scope or subject admits
 LAST_LOOK = timedelta(minutes=30)
 SHOWN = 3  # entries one line of the core shows; the rest are listed under Evidence
+ROWS = ("Held for your send", "For your approval", "Waiting on", "Carried from")  # built from records besides its facts
 LABEL = {"changed": "UPDATE", "early": "EARLY", "current": "CURRENT", "unwritten": "UNWRITTEN"}
 
 
@@ -172,6 +174,23 @@ def versions_of(work: dict, okey: tuple, art: str) -> list:
     return sorted((int(k[3]), v) for k, v in work.items() if k[:3] == (*okey, art) and k[3] and not k[4])
 
 
+def written(versions: list) -> tuple:
+    """A deliverable's latest version and its file's bytes as they are now: what an approval is of."""
+    if not versions:
+        return None, None
+    try:
+        return versions[-1][0], hashlib.sha256(Path(versions[-1][1]["path"]).read_bytes()).hexdigest()
+    except OSError:
+        return versions[-1][0], None
+
+
+def stale(a: dict, art: str, versions: list) -> bool:
+    """Whether an action's approval is of another version of its deliverable than the one there now: what goes is the
+    version the principal approved. The principal's own brief goes to no one, so an action it carries is approved once."""
+    approval = next((h for h in reversed(a.get("history") or []) if h["state"] == "approved"), None)
+    return bool(approval) and art != "pack" and (approval.get("version"), approval.get("sha")) != written(versions)
+
+
 def latest(recs: dict, okey: tuple, art: str):
     """The record of the last version this script wrote of a brief or pack: what it was built from."""
     built = sorted((int(k[3]), v) for k, v in recs.items() if k[:3] == (*okey, art) and k[4] == "built")
@@ -257,6 +276,13 @@ def known(ctx: dict, value):
 
 def carries(text, terms):
     return next((t for t in terms if re.search(rf"(?i)(?<!\w){re.escape(t)}(?!\w)", text or "")), None)
+
+
+def plain(hidden: list, text: str, instead: str = "restricted matter, kept out of this brief") -> str:
+    """What the brief shows of a record, or what stands in its place when it carries a word of a restricted matter whose
+    people are not all of this room: the script writes no such word, so no record a command cannot re-word (a change, a
+    loop carried in, a dependency, an approved action) ever holds the brief back (requirement 8)."""
+    return instead if any(carries(text, terms) for terms in hidden) else text
 
 
 def outside(ctx: dict, query) -> None:
@@ -408,22 +434,28 @@ def search(ctx: dict, args) -> tuple:
     return put(ctx, key, "search", sets, artifact="pack", clears=clears)
 
 
-def reach(ctx: dict, okey: tuple, art: str, to: list) -> None:
-    """A send or share goes only to the readers its pack was written for, and never carries what they may not see."""
+def reach(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, to: list) -> None:
+    """A send or share goes only to the readers its pack was written for, only while the pack is as its records stand,
+    and never carries what they may not see."""
     if art == "pack":
         stop("the pack is the principal's own brief, sent or shared to no one: write a room's pack with --for room")
-    readers = (latest(records(ctx), okey, art) or {}).get("readers")
+    recs, work = records(ctx), inv.records(ctx["store"])
+    readers = (latest(recs, okey, art) or {}).get("readers")
     if readers == ["principal"]:
         stop(f"the {art} was written for the principal alone: it is sent or shared to no one")
     strangers = [p for p in to if readers and p not in readers]
     if strangers:
         stop(f"{', '.join(strangers)} is not among the readers the {art} was written for ({', '.join(readers)}): write a pack "
              "for those readers, or leave them out")
-    versions = versions_of(inv.records(ctx["store"]), okey, art)
+    versions = versions_of(work, okey, art)
     path = versions and Path(versions[-1][1]["path"])
     found = path and path.is_file() and shareable(ctx, path.read_text(encoding="utf-8"), to)
     if found:
         stop(f"the {art} carries what its readers may not see: line {found[0].line}: {found[0].message}")
+    changes = readers and standing(ctx, okey, r, seen, art, recs, work)["changes"]
+    if changes:
+        stop(f"the {art} is out of date with its records ({', '.join(c['id'] for c in changes)}): write it again before it is "
+             "sent or shared")
 
 
 def action(ctx: dict, args) -> tuple:
@@ -444,14 +476,25 @@ def action(ctx: dict, args) -> tuple:
         stop(f"a {kind} ends {DONE[kind]}" + (", then acknowledged" if DONE[kind] == "sent" else "") + f", never {state}")
     if was and ORDER[state] < ORDER[was]:
         stop(f"{aid} is {was}: no state goes back")
+    if was in ("approved", "sent", "done", "acknowledged"):  # what the principal approved, or the source showed, stays as it was
+        given = {"kind": args.kind, "to": listed(args.to, lower=True) or None, "what": args.what and words(args.what, "--what"),
+                 "deadline": args.deadline and at(ctx, args.deadline, "--deadline"), "review_hours": args.review_hours,
+                 "principal_only": args.principal_only or None}
+        moved = [k for k, v in given.items() if v is not None and v != rec.get(k)]
+        if moved:
+            stop(f"{aid} is {was} as it stands, so its {', '.join(moved)} cannot change: a changed action is staged again under a "
+                 "new id")
     history, step = list(rec.get("history") or []), {"state": state, "at": ctx["at"]}
-    if state == "approved" and was != state:
+    versions = versions_of(inv.records(ctx["store"]), okey, art)
+    again = was == "approved" and stale(rec, art, versions)  # its deliverable was written again since it was approved
+    if state == "approved" and (was != state or again):
         if only:
             stop(f"{aid} is principal-only: the principal makes it, so it goes from staged to sent when its source shows "
                  "it, and no one approves it")
-        if was != "staged":
+        if was != "staged" and not again:
             stop(f"{aid} is {was}: only a staged action, its exact text and readers prepared, is approved")
         step["evidence"] = words(args.evidence, "--evidence")
+        step.update({} if art == "pack" else dict(zip(("version", "sha"), written(versions))))
     if state in ("sent", "done", "acknowledged") and was != state:
         if not (args.source and args.read_at):
             stop(f"--source and --read-at are missing: {aid} is {state} only when its source shows it, read after it was {was}")
@@ -462,6 +505,9 @@ def action(ctx: dict, args) -> tuple:
             stop(f"{aid} is a draft: it is {DONE[kind]} only once staged" + ("" if only else " and approved"))
         if state != "acknowledged" and not only and was != "approved":
             stop(f"{aid} waits for the principal's approval of the exact action: it is {DONE[kind]} only once approved")
+        if state != "acknowledged" and again:
+            stop(f"{aid} was approved for version {history[-1].get('version')} of the {art}, which has changed since (version "
+                 f"{written(versions)[0]} now): what goes is the version the principal approved, so it is approved again first")
         since = history[-1]["read_at"] if state == "acknowledged" else history[-1]["at"]
         if read > ctx["now"] or read < moment(ctx, since):
             stop(f"the source was read {read:%Y-%m-%d %H:%M}, " + ("after now" if read > ctx["now"] else
@@ -469,13 +515,14 @@ def action(ctx: dict, args) -> tuple:
         step.update(source=words(args.source, "--source"), read_at=read.isoformat())
     to = listed(args.to, lower=True) or rec.get("to") or []
     if kind in ("send", "share") and state in ("draft", "staged", "approved"):
-        reach(ctx, okey, art, to)
+        reach(ctx, okey, r, seen, art, to)
     sets = {"kind": kind, "to": to or None, "what": args.what and words(args.what, "--what"),
             "deadline": args.deadline and at(ctx, args.deadline, "--deadline"), "review_hours": args.review_hours,
-            "principal_only": only or None, "state": state, "history": history + [step] if was != state else None}
+            "principal_only": only or None, "state": state, "history": history + [step] if was != state or state == "approved" and again else None}
     code, result = put(ctx, key, "action", sets, artifact=art)
     sent = next((h for h in (result.get("record") or {}).get("history") or [] if h["state"] == "sent"), None)
-    if not code and sent and kind in ("send", "share"):  # the delivery is the readiness records' to keep, once its source shows it
+    settled = (inv.records(ctx["store"]).get((*okey, art, "", "")) or {}).get("delivery") in SETTLED
+    if not code and sent and kind in ("send", "share") and not settled:  # the delivery is the readiness records', once its source shows it
         done = readiness(ctx, "mark", "--key", args.key, "--artifact", art, "--id", "delivery", "--status", "done",
                          "--evidence", f"{sent['source']}, read {shown(ctx, sent['read_at'])}")
         if done["exit"]:
@@ -498,9 +545,16 @@ def admits(rec: dict, readers: list, room: list, ours: set, subs: dict) -> bool:
     return not subject or all(p in people for p in (room if readers == ["principal"] else readers))
 
 
-def effective(fact_: dict, sources: dict) -> dict:
-    src = sources.get(fact_["source"], {})
-    return {"scope": fact_.get("scope") or src.get("scope"), "subject": fact_.get("subject") or src.get("subject")}
+def effective(fact_: dict, sources: dict, items: dict) -> dict:
+    """A fact's readers: its own scope or its source's, and the restricted subject of the fact, its item or its source."""
+    src, it = sources.get(fact_["source"], {}), items.get(fact_["item"], {})
+    return {"scope": fact_.get("scope") or src.get("scope"),
+            "subject": fact_.get("subject") or it.get("subject") or src.get("subject")}
+
+
+def room_of(r: dict) -> list:
+    """The meeting's people as readers: each by address, and a guest with none as one no scope or subject admits."""
+    return sorted(p["email"] or NAMELESS + p["name"] for p in r["people"])
 
 
 def refresh(ctx: dict, r: dict, sources: dict) -> list:
@@ -521,7 +575,7 @@ def refresh(ctx: dict, r: dict, sources: dict) -> list:
     return lacking
 
 
-def usable(ctx: dict, r: dict, seen: dict) -> dict:
+def usable(ctx: dict, r: dict, seen: dict, hidden: list = ()) -> dict:
     """The meeting's minutes the principal can use: what is left of it, less what other planned meetings overlap."""
     if r["all_day"]:
         return {"minutes": None, "of": None, "text": "all day"}
@@ -531,7 +585,7 @@ def usable(ctx: dict, r: dict, seen: dict) -> dict:
     for lo, hi, title in sorted((max(begin, moment(ctx, x["start"])), min(end, moment(ctx, x["end"])), x["title"])
                                 for x in (seen["occurrences"][k] for k in r["conflicts"])):
         if hi > lo:
-            why.append(f"{title} overlaps {lo.astimezone(zone):%H:%M}-{hi.astimezone(zone):%H:%M}")
+            why.append(f"{plain(hidden, title, 'another meeting')} overlaps {lo.astimezone(zone):%H:%M}-{hi.astimezone(zone):%H:%M}")
             lost += max(0.0, (hi - max(lo, edge)).total_seconds())
             edge = max(edge, hi)
     total, left = int((end - start).total_seconds() // 60), max(0, int(((end - begin).total_seconds() - lost) // 60))
@@ -576,33 +630,40 @@ def judged(iid: str, it: dict, facts: dict, sources: dict, searches: dict) -> di
 
 
 def pending(ctx: dict, okey: tuple, recs: dict, work: dict) -> list:
-    """Each staged action of the meeting: held for the principal's own send, or staged for the principal's approval."""
+    """Each staged action of the meeting: held for the principal's own send, or staged for the principal's approval, as
+    is one approved for a version of its deliverable other than the one there now."""
     rows = []
     for key, a in sorted(recs.items()):
         if key[:2] != tuple(okey) or not key[4].startswith("action:"):
             continue
         versions, done = versions_of(work, okey, key[2]), a["state"] in ("sent", "done", "acknowledged")
+        again = a["state"] == "approved" and stale(a, key[2], versions)
         review = a.get("deadline") and (moment(ctx, a["deadline"]) - timedelta(hours=a.get("review_hours") or 0)).isoformat()
         rows.append({"id": key[4].split(":", 1)[1], "artifact": key[2], **{k: a.get(k) for k in ("kind", "state", "to", "what", "deadline")},
                      "principal_only": bool(a.get("principal_only")), "review_from": review, "history": a.get("history") or [],
                      "held": bool(a.get("principal_only")) and a["state"] in ("draft", "staged"),
-                     "waiting": None if done or a["state"] != "staged" else "your send" if a.get("principal_only") else "your approval",
+                     "waiting": "your approval" if again else None if done or a["state"] != "staged" else
+                     "your send" if a.get("principal_only") else "your approval",
                      "late": not done and bool(a.get("deadline")) and ctx["now"] > moment(ctx, a["deadline"]),
                      "finished": versions[-1][1]["path"] if versions else None})
     return rows
 
 
-def prep(ctx: dict, okey: tuple, art: str, sources: dict, work: dict, version: int) -> str:
-    """The prep status the brief shows: what keeps it open, in the readiness records' own terms (references/readiness.md)."""
+def prep(ctx: dict, okey: tuple, art: str, sources: dict, work: dict, version: int, live: bool = False, hidden: list = ()) -> str:
+    """The prep status: what keeps the deliverable open, in the readiness records' own terms (references/readiness.md).
+    In the file itself (`live` false) a check of this very deliverable, a review, approval, legal check or test done
+    for one version, is named without its state: stating its state would change the text it checked."""
     prereqs = {k[4]: v for k, v in sorted(work.items()) if k[:3] == (*okey, art) and k[4] and not k[3]}
     decision = next((p for p in prereqs.values() if p.get("kind") == "decision" and p.get("status", "open") not in SETTLED), None)
     if decision:
-        return f"waiting for {decision['owner']}'s decision: {decision['owes']}"
+        return plain(hidden, f"waiting for {decision['owner']}'s decision: {decision['owes']}", "waiting for a decision of restricted "
+                     "matter, kept out of this brief")
     missing = sorted(sid for sid, s in sources.items() if s.get("expected"))
     reasons = [f"early: {len(missing)} source{'s' if len(missing) > 1 else ''} not read yet ({', '.join(missing)})"] if missing else []
+    own = [f"{pid} ({p.get('owner')})" for pid, p in prereqs.items() if p.get("kind") in CONTENT and not live]
     for pid, p in prereqs.items():
         status, bound = p.get("status", "open"), p.get("for_version")
-        if pid.startswith("read-"):
+        if pid.startswith("read-") or p.get("kind") in CONTENT and not live:
             continue
         if status not in SETTLED:
             reasons.append(f"{pid} {status} ({p.get('owner')} owes {p.get('owes')})")
@@ -614,10 +675,22 @@ def prep(ctx: dict, okey: tuple, art: str, sources: dict, work: dict, version: i
     old = [sid for sid, s in sorted(sources.items()) if s.get("read_at") and s["kind"] != "sweep" and not s.get("context")
            and ctx["now"] - moment(ctx, s["read_at"]) > ctx["fresh"]]
     reasons += [f"read again: {', '.join(old)}, past the freshness window"] if old else []
-    return "work in progress: " + "; ".join(reasons) if reasons else "nothing open: each source read and each prerequisite settled"
+    reasons, own = [plain(hidden, x) for x in reasons], [plain(hidden, x) for x in own]
+    text = ("work in progress: " + "; ".join(reasons) if reasons else "nothing else open" if own else
+            "nothing open: each source read and each prerequisite settled")
+    return text + (f"; its own checks, kept in its records and not here: {', '.join(own)}" if own else "")
 
 
-def next_check(ctx: dict, r: dict, okey: tuple, art: str, sources: dict, work: dict, actions: list, sched: dict) -> dict:
+def own_open(k: tuple, p: dict, okey: tuple, art: str, live: bool = False) -> bool:
+    """An open prerequisite of this deliverable that its own text may show: not a read the early brief waits for, which
+    shows as a missing source, and not a check of the text itself, which its state would change; `status` (`live`)
+    counts that check too."""
+    return (k[:3] == (*okey, art) and k[4] and not k[3] and not k[4].startswith("read-") and (live or p.get("kind") not in CONTENT)
+            and p.get("status", "open") not in SETTLED)
+
+
+def next_check(ctx: dict, r: dict, okey: tuple, art: str, sources: dict, work: dict, actions: list, sched: dict, live: bool = False,
+               hidden: list = ()) -> dict:
     """When the brief is looked at again: the earliest of the full sweep's read, the last look before the meeting, the
     oldest source leaving its freshness window, a prerequisite's due time and an action's review time or deadline."""
     found = []
@@ -630,12 +703,13 @@ def next_check(ctx: dict, r: dict, okey: tuple, art: str, sources: dict, work: d
     reads = [moment(ctx, s["read_at"]) for s in sources.values() if s.get("read_at") and not s.get("context") and s["kind"] != "sweep"]
     found += [(min(reads) + ctx["fresh"], "the oldest source leaves its freshness window")] if reads else []
     for k, p in sorted(work.items()):
-        if k[:3] == (*okey, art) and k[4] and not k[3] and not k[4].startswith("read-") and p.get("status", "open") not in SETTLED:
+        if own_open(k, p, okey, art, live):
             due = (sched.get(k) or {}).get("due") or p.get("need_by")
             found += [(moment(ctx, due), f"{k[4]} is due from {p.get('owner')}")] if due else []
     for a in actions:
         if a["waiting"]:
             found += [(moment(ctx, a["review_from"]), f"{a['id']} opens for {a['waiting']}"), (moment(ctx, a["deadline"]), f"{a['id']} is due")]
+    found = [(t, plain(hidden, why)) for t, why in found]
     future = sorted(((t, why) for t, why in found if t and t > ctx["now"]), key=lambda f: f[0])
     if future:
         return {"at": future[0][0].isoformat(), "why": future[0][1], "text": f"{shown(ctx, future[0][0].isoformat())}, {future[0][1]}"}
@@ -661,70 +735,120 @@ def carried(recs: dict, okey: tuple):
             "owed": {c: {"owner": v["owner"], "due": v["due"]} for c, v in caps.items() if v["kind"] == "commitment"}}
 
 
-def assemble(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, readers: list, recs: dict, work: dict, prior) -> dict:
+def diff(was: dict, now: dict, skip=()) -> list:
+    return sorted(k for k in set(was) | set(now) if k not in skip and not k.startswith("_") and was.get(k) != now.get(k))
+
+
+def changes_since(ctx: dict, r: dict, okey: tuple, prior: dict, recs: dict, shown: dict, rows: dict) -> list:
+    """What changed since a version was written, for its readers: a record they may read added, changed in any field
+    (a fact's words, kind or item, a source's words, version, access or scope), or taken from them, a missing source
+    read, a row of the principal's brief built from other records (what waits for the principal's send or approval, who
+    it waits on, a loop carried in, a search for one of its items, the meetings that overlap it), and the meeting changed
+    after the last write that confirmed the brief. A record taken from its readers is named by its id alone, so its
+    words never reach them, and in the brief itself by count."""
+    sources, facts, items = (of(recs, okey, n) for n in ("source", "fact", "item"))
+    then, found = prior.get("shown") or {}, []
+    for what, now_, kept in (("fact", shown["facts"], prior.get("said") or {}), ("item", shown["items"], prior.get("asked") or {}),
+                             ("source", shown["sources"], prior.get("basis") or {})):
+        pool = {"fact": facts, "item": items, "source": sources}[what]
+        cited = {c["now"]["source"] for c in found if c["what"] == "fact" and c["now"]}  # a source a changed fact cites is shown with it
+        for ident in sorted(set(now_) | set(then.get(what + "s") or [])):
+            rec, was = pool.get(ident) if ident in now_ else None, kept.get(ident) if ident in (then.get(what + "s") or []) else None
+            if what == "source" and ((rec or was or {}).get("kind") == "sweep" or ident in cited
+                                     or (rec or {}).get("context") and (was or {}).get("context")):
+                continue
+            moved = diff(was, rec, skip=("read_at",)) if rec and was else ["shown"] if rec else ["no longer shown"]
+            if not moved:
+                continue
+            item_ids = ([rec["item"]] if what == "fact" else [ident] if what == "item" else
+                        [f["item"] for f in facts.values() if f["source"] == ident] + list(rec.get("items") or [])) if rec else []
+            change = {"id": ident, "what": what, "fields": moved, "affects": bearing({i: items[i] for i in shown["items"]}, item_ids)}
+            if what == "fact":
+                change.update(was=was and {"says": was["says"], "source": was["source"]}, now=rec and {
+                    "says": rec["says"], "source": rec["source"], "read_at": sources.get(rec["source"], {}).get("read_at")})
+            elif what == "item":
+                change.update(was=was and {"question": was["question"]}, now=rec and {"question": rec["question"]})
+            else:
+                change.update(missing=bool(was and was.get("expected") and rec and not rec.get("expected")),
+                              was=None if not was or was.get("expected") else {"supports": was["supports"], "read_at": was.get("read_at")},
+                              now=rec and {"supports": rec["supports"], "read_at": rec.get("read_at"), "source_version": rec.get("source_version")})
+            found.append(change)
+    before = prior.get("rows") or {}
+    found += [{"id": label, "what": "row", "fields": [], "was": None, "affects": [], "now": {"shown": label in rows}}
+              for label in sorted(set(before) | set(rows)) if before.get(label) != rows.get(label)]
+    if moment(ctx, r["changed_at"]) > moment(ctx, prior.get("checked") or prior["at"]):
+        found.append({"id": "meeting", "what": "meeting", "fields": r["changed"], "was": None, "affects": [],
+                      "now": {"changed": r["changed"], "at": r["changed_at"]}})
+    return found
+
+
+def assemble(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, readers: list, recs: dict, work: dict, prior, version: int,
+             live: bool = False) -> dict:
     """What a brief or pack holds for its readers now: each record they may read, what changed since its last version,
-    what it lacks, and what waits."""
-    private, room = readers == ["principal"], sorted(p["email"] for p in r["people"] if p["email"])
+    what it lacks, and what waits. `version` is the version its prep status is judged for."""
+    private, room = readers == ["principal"], room_of(r)
     ours, subs = inv.domains(ctx["addresses"], seen["occurrences"]), subjects(ctx, recs)
+    hidden = [s["terms"] for _, s in sorted(subs.items()) if private and any(p not in s["people"] for p in room)]
     sources, facts, items, searches = (of(recs, okey, n) for n in ("source", "fact", "item", "search"))
     open_to = lambda rec: admits(rec, readers, room, ours, subs)  # noqa: E731
-    facts_in = {fid: f for fid, f in facts.items() if open_to(effective(f, sources))}
+    facts_in = {fid: f for fid, f in facts.items() if open_to(effective(f, sources, items))}
     sources_in = {sid: s for sid, s in sources.items() if open_to(s)}
     items_in = {iid: i for iid, i in items.items() if open_to(i)}
-    named = {s.get("subject") for s in [*sources.values(), *items.values()]} | {effective(f, sources)["subject"] for f in facts.values()}
+    named = {s.get("subject") for s in [*sources.values(), *items.values()]} | {effective(f, sources, items)["subject"] for f in facts.values()}
     held_out = sorted(s for s in named if s and private and not open_to({"subject": s}))
-    basis, said, changes = (prior or {}).get("basis") or {}, (prior or {}).get("said") or {}, []
-    for fid, f in sorted(facts_in.items()):
-        was = said.get(fid)
-        if prior and was != {"says": f["says"], "source": f["source"]}:
-            changes.append({"id": fid, "what": "fact", "was": was, "affects": bearing(items_in, [f["item"]]),
-                            "now": {"says": f["says"], "source": f["source"], "read_at": sources.get(f["source"], {}).get("read_at")}})
-    shown_with = {c["now"]["source"] for c in changes}  # a source a changed fact now cites is shown with that fact
-    for sid, s in sorted(sources_in.items()):
-        was = basis.get(sid)
-        if not prior or sid in shown_with or s.get("expected") or s.get("context") or s["kind"] == "sweep" or was and not was.get("expected") and (
-                was["supports"], was.get("source_version"), was.get("access")) == (s["supports"], s.get("source_version"), s.get("access")):
-            continue
-        cited = [f["item"] for f in facts_in.values() if f["source"] == sid] + list(s.get("items") or [])
-        changes.append({"id": sid, "what": "source", "missing": bool(was and was.get("expected")), "affects": bearing(items_in, cited),
-                        "was": None if not was or was.get("expected") else {"supports": was["supports"], "read_at": was.get("read_at")},
-                        "now": {"supports": s["supports"], "read_at": s["read_at"], "source_version": s.get("source_version")}})
-    if prior and moment(ctx, r["changed_at"]) > moment(ctx, prior["at"]):
-        changes.append({"id": "meeting", "what": "meeting", "was": None, "affects": [], "now": {"changed": r["changed"], "at": r["changed_at"]}})
-    versions, actions = versions_of(work, okey, art), pending(ctx, okey, recs, work)
-    return {"private": private, "readers": readers, "ours": ours, "sources_in": sources_in, "facts_in": facts_in,
-            "items": {iid: judged(iid, i, facts_in, sources_in, searches) for iid, i in items_in.items()}, "searches": searches,
-            "changes": changes, "held_out": held_out, "actions": actions,
+    shown = {"sources": sorted(sources_in), "facts": sorted(facts_in), "items": sorted(items_in)}
+    actions = pending(ctx, okey, recs, work)
+    view = {"private": private, "readers": readers, "ours": ours, "room": room, "hidden": hidden, "sources_in": sources_in,
+            "facts_in": facts_in, "items": {iid: judged(iid, i, facts_in, sources_in, searches) for iid, i in items_in.items()},
+            "searches": searches, "held_out": held_out, "actions": actions,
             "missing": [{"id": sid, "supports": s["supports"], "due": s.get("due")} for sid, s in sorted(sources_in.items()) if s.get("expected")],
-            "read": {sid: s for sid, s in sources.items() if not s.get("expected")}, "basis": {
-                sid: {k: s.get(k) for k in ("kind", "supports", "read_at", "source_version", "access", "expected")} for sid, s in sources.items()},
-            "said": {fid: {"says": f["says"], "source": f["source"]} for fid, f in facts.items()},
-            "usable": usable(ctx, r, seen), "carried": carried(recs, okey),
-            "next": next_check(ctx, r, okey, art, sources_in, work, actions, deadlines(ctx)),
-            "prep": prep(ctx, okey, art, sources_in, work, (versions[-1][0] if versions else 0) + 1)}
+            "read": {sid: s for sid, s in sources.items() if not s.get("expected")}, "shown": shown,
+            "basis": {sid: clean(s) for sid, s in sources.items()}, "said": {fid: clean(f) for fid, f in facts.items()},
+            "asked": {iid: clean(i) for iid, i in items.items()}, "usable": usable(ctx, r, seen, hidden), "carried": carried(recs, okey),
+            "next": next_check(ctx, r, okey, art, sources_in, work, actions, deadlines(ctx), live, hidden),
+            "prep": prep(ctx, okey, art, sources_in, work, version, live, hidden)}
+    overlaps = sorted([x["start"], x["end"], x["title"]] for x in (seen["occurrences"][k] for k in r["conflicts"]))
+    searched = {sid: clean(s) for sid, s in searches.items() if s.get("item") in items_in}
+    view["rows"] = {**{label: digest(line) for label, line in lines_of(ctx, view, work, okey, art, r, []) if label in ROWS},
+                    "Searches": digest(json.dumps(searched, sort_keys=True)), "Overlapping meetings": digest(json.dumps(overlaps))} if private else {}
+    view["changes"] = changes_since(ctx, r, okey, prior, recs, shown, view["rows"]) if prior else []
+    return view
 
 
 # ---- the text of a brief or pack --------------------------------------------------------------------------------------
 
 def names(r: dict, emails, ours: set) -> str:
-    """People by name, each outside the principal's own organization with the domain they come from."""
+    """People by name, each outside the principal's own organization with the domain they come from, and a guest the
+    calendar gives no address marked so."""
     known_ = {p["email"]: p["name"] for p in r["people"] if p["email"]}
-    return ", ".join(sorted(known_.get(e, e) + ("" if e.split("@")[-1] in ours else f" ({e.split('@')[-1]})") for e in emails))
+    return ", ".join(sorted(e[len(NAMELESS):] + " (no address)" if e.startswith(NAMELESS) else known_.get(e, e) + (
+        "" if e.split("@")[-1] in ours else f" ({e.split('@')[-1]})") for e in emails))
 
 
-def change_text(ctx: dict, c: dict) -> str:
+def change_text(ctx: dict, c: dict, hidden: list = ()) -> str:
+    """One change, in words; in the brief (`hidden` given) a record's old words that carry a restricted matter's are left out."""
     now = c["now"]
-    if c["what"] == "fact":
-        was = '"{}" ({}) → '.format(c["was"]["says"], c["was"]["source"]) if c["was"] else "new: "
-        text = f'{c["id"]}: {was}"{now["says"]}" ({now["source"]}' + (f", read {shown(ctx, now['read_at'])}" if now.get("read_at") else "") + ")"
-    elif c["what"] == "source":
-        text = c["id"] + (" (was missing)" if c.get("missing") else "") + f': "{now["supports"]}" (read {shown(ctx, now["read_at"])})' + (
-            f', was "{c["was"]["supports"]}"' if c["was"] and c["was"]["supports"] != now["supports"] else "")
-    elif c["what"] == "meeting":
+    other = [] if c.get("missing") else [f for f in c.get("fields") or [] if f not in ("says", "source", "supports", "question", "shown")]
+    if c["what"] == "meeting":
         text = f"the meeting changed ({', '.join(now['changed']) or 'its record'}) at {shown(ctx, now['at'])}, after its sources were read"
-    else:
+    elif c["what"] == "file":
         text = f"the file changed since version {now['version']} was recorded: record it or restore it"
-    return text + "".join(f"; affects {a['item']}: {a['question']} ({a['decider']} decides)" for a in c["affects"])
+    elif c["what"] == "row":
+        text = f"{c['id']} changed" if now["shown"] else f"{c['id']}: none now"
+    elif now is None:
+        text = f"{c['id']}: no longer for these readers"
+    elif c["what"] == "fact":
+        was = c["was"] and '"{}" ({}) → '.format(c["was"]["says"], c["was"]["source"])
+        was = "new: " if not was else plain(hidden, was, "now ")
+        text = f'{c["id"]}: {was}"{now["says"]}" ({now["source"]}' + (f", read {shown(ctx, now['read_at'])}" if now.get("read_at") else "") + ")"
+    elif c["what"] == "item":
+        text = f"{c['id']}: " + ("" if c["was"] else "new: ") + now["question"]
+    else:
+        was = f', was "{c["was"]["supports"]}"' if c["was"] and c["was"]["supports"] != now["supports"] else ""
+        text = c["id"] + (" (was missing)" if c.get("missing") else "") + f': "{now["supports"]}"' + (
+            f" (read {shown(ctx, now['read_at'])})" if now.get("read_at") else "") + plain(hidden, was, "")
+    return (text + (f" ({', '.join(other)} changed)" if other and now is not None else "")
+            + "".join(f"; affects {a['item']}: {a['question']} ({a['decider']} decides)" for a in c["affects"]))
 
 
 def capped(entries: list, overflow: list, label: str) -> str:
@@ -736,7 +860,7 @@ def header(ctx: dict, r: dict, view: dict, briefed) -> str:
     zone, readers = ctx["zone"], view["readers"]
     when = (shown(ctx, r["start"]) + ", all day" if r["all_day"] else
             f"{shown(ctx, r['start'])}-{moment(ctx, r['end']).astimezone(zone):%H:%M}")
-    people = [p["email"] for p in r["people"] if p["email"]] if view["private"] else readers
+    people = view["room"] if view["private"] else readers
     rows = [f"**When:** {when}", f"**{'Who' if view['private'] else 'Shared with'}:** {names(r, people, view['ours']) or 'no one else'}",
             f"**Event:** `{r['id']}`"]
     return "\n".join(rows + ([f"**Briefed:** {briefed}"] if view["private"] else []))
@@ -744,39 +868,53 @@ def header(ctx: dict, r: dict, view: dict, briefed) -> str:
 
 def status_block(ctx: dict, view: dict, prior, overflow: list, work: dict, okey: tuple, art: str, r: dict) -> str:
     rows = [f"**Usable time:** {view['usable']['text']}", f"**Prep status:** {view['prep']}", f"**Next check:** {view['next']['text']}"]
-    if view["changes"]:
-        rows.append(f"**Changed since version {prior['version']} ({shown(ctx, prior['at'])}):** "
-                    + capped([change_text(ctx, c) for c in view["changes"]], overflow, "changed"))
+    if view["changes"]:  # a record taken from the principal's brief is restricted matter now, so it is counted, never named
+        gone = sum(c["now"] is None for c in view["changes"])
+        entries = [plain(view["hidden"], change_text(ctx, c, view["hidden"])) for c in view["changes"] if c["now"] is not None]
+        rows.append(f"**Changed since version {prior['version']} ({shown(ctx, prior['at'])}):** " + capped(
+            entries + ([f"{gone} record{'s' if gone > 1 else ''} now restricted matter, kept out of this brief"] if gone else []), overflow, "changed"))
+    return "\n".join(rows + [line for _, line in lines_of(ctx, view, work, okey, art, r, overflow)])
+
+
+def lines_of(ctx: dict, view: dict, work: dict, okey: tuple, art: str, r: dict, overflow: list) -> list:
+    """The status block's other rows, as (label, line): the missing sources, what is held for the principal's send or
+    approval, who it waits on, the open items, what stays out, and what a closed loop carried in. What carries a word of
+    a restricted matter whose people are not all of this room stands in its place, never the word."""
+    rows, veil = [], lambda text: plain(view["hidden"], text)
     if view["missing"]:
         dues = [m["due"] for m in view["missing"] if m["due"]]
-        rows.append("**Missing sources:** " + ", ".join(f"{m['id']} ({m['supports']})" for m in view["missing"]) + ": not read yet"
-                    + (f"; the full sweep reads {'it' if len(view['missing']) == 1 else 'them'} by {shown(ctx, max(dues))}" if dues else ""))
+        rows.append(("Missing sources", "**Missing sources:** " + ", ".join(veil(f"{m['id']} ({m['supports']})") for m in view["missing"])
+                     + ": not read yet" + (f"; the full sweep reads {'it' if len(view['missing']) == 1 else 'them'} by {shown(ctx, max(dues))}"
+                                           if dues else "")))
     for word, label in (("your send", "Held for your send"), ("your approval", "For your approval")):
-        entries = [f"{a['id']}: " + (a["artifact"] if word == "your send" else a["what"]) + f" to {names(r, a['to'], view['ours'])}, by "
-                   f"{shown(ctx, a['deadline'])}; review it from {shown(ctx, a['review_from'])}"
-                   + (f"; the finished {a['artifact']}: {a['finished']}" if a["finished"] else "") for a in view["actions"] if a["waiting"] == word]
-        rows += [f"**{label}:** " + capped(entries, overflow, label.lower())] if entries else []
+        entries = [veil(f"{a['id']}: " + (a["artifact"] if word == "your send" else a["what"]) + f" to {names(r, a['to'], view['ours'])}, by "
+                        f"{shown(ctx, a['deadline'])}; review it from {shown(ctx, a['review_from'])}"
+                        + (f"; the finished {a['artifact']}: {a['finished']}" if a["finished"] else "")) for a in view["actions"] if a["waiting"] == word]
+        rows += [(label, f"**{label}:** " + capped(entries, overflow, label.lower()))] if entries else []
     owed, sched = {}, deadlines(ctx)
     for k, p in sorted(work.items()):
-        if k[:3] == (*okey, art) and k[4] and not k[3] and not k[4].startswith("read-") and p.get("status", "open") not in SETTLED:
+        if own_open(k, p, okey, art):
             due = (sched.get(k) or {}).get("due") or p.get("need_by")
-            owed.setdefault(str(p.get("owner")), []).append(f"{k[4]} ({p.get('owes')}) by {shown(ctx, due)}")
-            overflow.append(f"{k[4]}: {p.get('owner')} owes {p.get('owes')}, {p.get('status', 'open')}, by {shown(ctx, due)}; if missed, "
-                            f"{p.get('consequence')}; meanwhile, {p.get('meanwhile')}; from {p.get('source')}")
-    rows += ["**Waiting on:** " + capped([f"{who}: " + "; ".join(rest) for who, rest in sorted(owed.items())], [], "waiting on")] if owed else []
-    entries = [f"{i['id']}: {i['question']} ({i['decider']} decides by {shown(ctx, i['due'])}; {i['why']})"
+            owed.setdefault(veil(str(p.get("owner"))), []).append(veil(f"{k[4]} ({p.get('owes')}) by {shown(ctx, due)}"))
+            overflow.append(veil(f"{k[4]}: {p.get('owner')} owes {p.get('owes')}, {p.get('status', 'open')}, by {shown(ctx, due)}; if "
+                                 f"missed, {p.get('consequence')}; meanwhile, {p.get('meanwhile')}; from {p.get('source')}"))
+    rows += [("Waiting on", "**Waiting on:** " + capped([f"{who}: " + "; ".join(rest) for who, rest in sorted(owed.items())], [],
+                                                          "waiting on"))] if owed else []
+    entries = [veil(f"{i['id']}: {i['question']} ({i['decider']} decides by {shown(ctx, i['due'])}; {i['why']})")
                for i in view["items"].values() if not i["answered"]]
-    rows += ["**Open:** " + capped(entries, overflow, "open")] if entries else []
+    rows += [("Open", "**Open:** " + capped(entries, overflow, "open"))] if entries else []
     if view["held_out"]:
         n = len(view["held_out"])
-        rows.append(f"**Restricted:** {n} matter{'s' if n > 1 else ''} bear{'' if n > 1 else 's'} on this meeting and stay"
-                    f"{'' if n > 1 else 's'} out of this brief: {'their' if n > 1 else 'its'} people are not all of this room")
+        rows.append(("Restricted", f"**Restricted:** {n} matter{'s' if n > 1 else ''} bear{'' if n > 1 else 's'} on this meeting and stay"
+                     f"{'' if n > 1 else 's'} out of this brief: {'their' if n > 1 else 'its'} people are not all of this room"))
     loop = view["carried"]
     if loop:
         owed_ = "; ".join(f"{c} ({v['owner']} by {shown(ctx, v['due'])})" for c, v in sorted(loop["owed"].items()))
-        rows.append(f"**Carried from {shown(ctx, loop['start'])} {loop['title']}:** decided {', '.join(loop['decisions']) or 'nothing'}"
-                    + (f"; owed {owed_}" if owed_ else ""))
-    return "\n".join(rows)
+        rows.append(("Carried from", plain(view["hidden"], f"**Carried from {shown(ctx, loop['start'])} {loop['title']}:** decided "
+                                           f"{', '.join(loop['decisions']) or 'nothing'}" + (f"; owed {owed_}" if owed_ else ""),
+                                           f"**Carried from {shown(ctx, loop['start'])}:** restricted matter, kept out of this brief "
+                                           f"({len(loop['decisions'])} decided, {len(loop['owed'])} owed)")))
+    return rows
 
 
 def room_block(ctx: dict, view: dict) -> str:
@@ -812,15 +950,22 @@ def evidence_block(ctx: dict, view: dict, overflow: list) -> str:
     if view["private"]:
         rows += [f"- fact {fid} for {f['item']}: {f['says']} ({FACTS[f['kind']] if f['kind'] != 'measure' else f.get('measure')}, "
                  f"from {f['source']})" for fid, f in view["facts_in"].items()]
-    return "\n".join(rows + [f"- {line}" for line in overflow])
+    return "\n".join(plain(view["hidden"], line, "- restricted matter, kept out of this brief") for line in rows + [f"- {x}" for x in overflow])
 
 
 def wrap(name: str, body: str) -> str:
     return f"<!-- brief:{name} -->\n{body}\n<!-- /brief:{name} -->\n"
 
 
-def compose(ctx: dict, r: dict, view: dict, old, prior, args, title: str, briefed, path: Path, work: dict, okey: tuple, art: str) -> str:
-    """The brief's or pack's file: a new one, or the one there with its blocks written again and every other line kept."""
+def blocks_of(text: str) -> dict:
+    return {m.group(1): digest(m.group(2)) for m in BLOCK.finditer(text)}
+
+
+def compose(ctx: dict, r: dict, view: dict, old, prior, pending, args, title: str, briefed, path: Path, work: dict, okey: tuple,
+            art: str) -> str:
+    """The brief's or pack's file: a new one, or the one there with its blocks written again and every other line kept.
+    A block is this script's when it is as the last version recorded it, or as a write cut off after replacing the file
+    left it (`pending`); any other text in it is a hand edit, never written over."""
     overflow, private, middle = [], view["private"], "status" if view["private"] else "room"
     body = {"header": header(ctx, r, view, briefed),
             middle: status_block(ctx, view, prior, overflow, work, okey, art, r) if private else room_block(ctx, view)}
@@ -830,15 +975,18 @@ def compose(ctx: dict, r: dict, view: dict, old, prior, args, title: str, briefe
         return (f"# {title}\n\n" + wrap("header", body["header"]) + lead + wrap(middle, body[middle]) + "\n"
                 + f"## {'Evidence' if private else 'Sources'}\n\n" + wrap("evidence", body["evidence"]))
     present = {m.group(1): m.group(2) for m in BLOCK.finditer(old)}
-    edited = [n for n, text in present.items() if prior and (prior.get("blocks") or {}).get(n) not in (None, digest(text))]
+    ours = [(prior or {}).get("blocks") or {}, (pending or {}).get("blocks") or {}]
+    edited = [n for n, text in present.items() if any(n in o for o in ours) and digest(text) not in {o.get(n) for o in ours}]
     if edited:
-        stop(f"the {edited[0]} block of {path} was edited by hand since version {prior['version']}: brief.py writes that block, "
-             "so move the text out of it, or restore it")
+        stop(f"the {edited[0]} block of {path} was edited by hand since version {(prior or {}).get('version')}: brief.py writes "
+             "that block, so move the text out of it, or restore it")
     text, close_ = old, "<!-- /brief:header -->\n"
-    if "header" not in present:  # a pack written before these blocks: its header lines become the header block
-        text = HEADER.sub("", text)
+    if "header" not in present:  # a pack written before these blocks: the header lines under its title become the block
         h1 = re.search(r"(?m)^# .*\n", text)
-        text = text[:h1.end()] + "\n" + wrap("header", "") + text[h1.end():] if h1 else wrap("header", "") + text
+        start = h1.end() if h1 else 0
+        rest = text[start:].split("\n")
+        n = next((i for i, line in enumerate(rest) if line.strip() and not HEADER.match(line)), len(rest) - 1)
+        text = text[:start] + "\n" + wrap("header", "") + "\n".join(rest[n:])
     for word, value, flag in (("Purpose", args.purpose, "--purpose"), ("Decision or ask", args.ask, "--ask")):
         line = value and f"**{word}:** {words(value, flag)}"
         if line and re.search(rf"(?m)^\*\*{word}:\*\*.*$", text):
@@ -867,8 +1015,8 @@ def compose(ctx: dict, r: dict, view: dict, old, prior, args, title: str, briefe
 def audience(r: dict, value: str) -> list:
     if value == "principal":
         return ["principal"]
-    named = sorted(p["email"] for p in r["people"] if p["email"]) if value == "room" else listed(value, lower=True)
-    if not named or not all("@" in p for p in named):
+    named = room_of(r) if value == "room" else listed(value, lower=True)
+    if not named or value != "room" and not all("@" in p for p in named):
         stop(f"{r['title']} has no one else on it: no room to write a pack for" if value == "room" else
              "--for reads principal, room, or the readers' addresses")
     return sorted(named)
@@ -887,7 +1035,17 @@ def write(ctx: dict, args) -> tuple:
     work, recs = inv.records(ctx["store"]), records(ctx)
     if (*okey, art, "", "") not in work:
         stop(f"no {art} is recorded for {args.key}: discover or promise it first (readiness.py)")
-    readers = audience(r, args.readers or ("principal" if art == "pack" else "room"))
+    prior = latest(recs, okey, art)
+    given = args.readers and (args.readers if args.readers in ("principal", "room") else ",".join(sorted(listed(args.readers, lower=True))))
+    chosen = given or (prior or {}).get("for") or ("principal" if art == "pack" else "room")
+    if (art == "pack") != (chosen == "principal"):  # one brief a meeting, so the day-start never takes another file for it
+        stop("the pack is the principal's own brief, written for the principal alone, and every other deliverable is a pack for "
+             "others: a pack for others is promised under its own name (readiness.py promise) and written with --for room or "
+             "their addresses")
+    if (prior or {}).get("for") and chosen != prior["for"]:
+        stop(f"the {art} was written for {prior['for']}: a pack for other readers is a deliverable of its own, promised under "
+             "another name")
+    readers = prior["readers"] if (prior or {}).get("readers") else audience(r, chosen)  # a file keeps its first readers
     if readers != ["principal"] and (args.purpose or args.ask):
         stop("a pack others read carries no --purpose or --ask: those lead the principal's own brief")
     whose = claimed(ctx, okey, art)
@@ -905,20 +1063,30 @@ def write(ctx: dict, args) -> tuple:
     lacking = refresh(ctx, r, of(recs, okey, "source"))
     if lacking:
         stop("refresh the sources first: " + "; ".join(lacking))
-    prior = latest(recs, okey, art)
-    view = assemble(ctx, okey, r, seen, art, readers, recs, work, prior)
+    current = versions[-1][0] if versions else 0
     title = work[(*okey, art, "", "")].get("title") or r["title"]
     old = path.read_text(encoding="utf-8") if path.is_file() else None
-    if old is None and view["private"] and not (args.purpose and args.ask):
+    if old is None and readers == ["principal"] and not (args.purpose and args.ask):
         stop("a new brief leads with the principal's purpose and the exact decision or ask: give --purpose and --ask")
+    pending = recs.get(part(okey, "pending", artifact=art))
     briefed = re.search(r"(?m)^\*\*Briefed:\*\* (.*)$", old or "")
-    text = compose(ctx, r, view, old, prior, args, title, briefed and briefed.group(1), path, work, okey, art)
-    if text != old:  # the Briefed line moves only with what the brief says
-        text = compose(ctx, r, view, old, prior, args, title, f"{ctx['now']:%Y-%m-%d %H:%M}", path, work, okey, art)
+    view = assemble(ctx, okey, r, seen, art, readers, recs, work, prior, current)  # as the version there is
+    text = compose(ctx, r, view, old, prior, pending, args, title, briefed and briefed.group(1), path, work, okey, art)
+    if text != old:  # a new version: its Briefed line and its prep status are the new version's
+        view = assemble(ctx, okey, r, seen, art, readers, recs, work, prior, current + 1)
+        text = compose(ctx, r, view, old, prior, pending, args, title, f"{ctx['now']:%Y-%m-%d %H:%M}", path, work, okey, art)
+    hidden = [(sid, s["terms"]) for sid, s in sorted(subjects(ctx, recs).items()) if any(p not in s["people"] for p in view["room"])]
+    term = view["private"] and next(((sid, carries(text, terms)) for sid, terms in hidden if carries(text, terms)), None)
+    if term:  # the script writes none, so the word is in the text written around its blocks
+        stop(f"the brief carries {term[1]!r}, a term of the restricted subject {term[0]}, into a room whose people are not all "
+             "its own, in the text written around its blocks (its title, purpose, ask or notes): keep the word out of it")
     found = [] if view["private"] else shareable(ctx, text, readers)
     if found:
         stop(f"the {art} carries what its readers may not see: line {found[0].line}: {found[0].message}")
-    if text != old:
+    if text != old:  # its blocks are recorded first, so a write cut off after the file is replaced is finished, not refused
+        code, result = put(ctx, part(okey, "pending", artifact=art), "write", {"blocks": blocks_of(text)}, artifact=art)
+        if code:
+            return code, result
         write_file(path, text)
     done = readiness(ctx, "version", "--key", args.key, "--artifact", art, "--path", path)
     if done["exit"]:
@@ -931,11 +1099,33 @@ def write(ctx: dict, args) -> tuple:
                          *(["--context"] if s.get("context") or s["kind"] == "sweep" else []))
         if done["exit"]:
             return waits(done)
-    snap = {"at": prior["at"] if prior and prior["version"] == n else ctx["at"], "path": str(path), "readers": readers,
-            "basis": view["basis"], "said": view["said"], "blocks": {m.group(1): digest(m.group(2)) for m in BLOCK.finditer(text)}}
+    same = bool(prior) and prior["version"] == n
+    checked = prior.get("checked") or prior["at"] if same else ctx["at"]
+    checked = ctx["at"] if moment(ctx, r["changed_at"]) > moment(ctx, checked) else checked  # the meeting's change, read again
+    snap = {"at": prior["at"] if same else ctx["at"], "checked": checked, "path": str(path), "readers": readers, "for": chosen,
+            "basis": view["basis"], "said": view["said"], "asked": view["asked"], "shown": view["shown"], "rows": view["rows"],
+            "blocks": blocks_of(text)}
     code, result = put(ctx, part(okey, "built", artifact=art, version=str(n)), "write", snap, artifact=art)
-    return code, {"recorded": text != old or result["recorded"], "path": str(path), "version": n, "key": [*okey, art, "", ""],
-                  "readers": readers, "changes": view["changes"], "missing": view["missing"]}
+    return code, {"recorded": text != old or result["recorded"], "wrote": text != old, "path": str(path), "version": n,
+                  "key": [*okey, art, "", ""], "readers": readers, "changes": view["changes"], "missing": view["missing"]}
+
+
+def standing(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, recs: dict, work: dict) -> dict:
+    """Where a brief or pack stands against its records and its file, for the readers it was written for: what changed
+    since it was written (its file's own change among them) and the word for it: changed, early, current or unwritten."""
+    prior, versions = latest(recs, okey, art), versions_of(work, okey, art)
+    view = assemble(ctx, okey, r, seen, art, (prior or {}).get("readers") or ["principal"], recs, work, prior,
+                    versions[-1][0] if versions else 0, live=True)
+    changes = list(view["changes"])
+    if versions:
+        n, v = versions[-1]
+        try:
+            same = hashlib.sha256(Path(v["path"]).read_bytes()).hexdigest() == v["sha"]
+        except OSError:
+            same = False
+        changes += [] if same else [{"id": "file", "what": "file", "fields": [], "was": None, "affects": [], "now": {"version": n}}]
+    evidence = "unwritten" if not (prior and versions) else "changed" if changes else "early" if view["missing"] else "current"
+    return {"view": view, "changes": changes, "evidence": evidence, "versions": versions}
 
 
 def status(ctx: dict, args) -> dict:
@@ -953,29 +1143,23 @@ def status(ctx: dict, args) -> dict:
             continue
         r = found[rec["primary"]]
         base = {"occurrence": "|".join(okey), "title": r["title"], "start": r["start"]}
+        if not only and inv.ends(r, ctx["zone"]) <= ctx["now"]:  # the meeting is over: what is left of it is the debrief's
+            out["actions"] += [{**base, **a} for a in pending(ctx, okey, recs, work) if a["state"] not in ("sent", "done", "acknowledged")]
+            continue  # (references/debrief-loop.md), but for what still waits to be sent, approved or done, until its source shows it
         for art in sorted({"pack"} | {k[2] for k in recs if k[:2] == okey and k[4] == "built"}):
             if (*okey, art, "", "") not in work:
                 continue
-            prior, versions = latest(recs, okey, art), versions_of(work, okey, art)
-            view = assemble(ctx, okey, r, seen, art, (prior or {}).get("readers") or ["principal"], recs, work, prior)
-            changes = list(view["changes"])
-            if versions:
-                n, v = versions[-1]
-                try:
-                    same = hashlib.sha256(Path(v["path"]).read_bytes()).hexdigest() == v["sha"]
-                except OSError:
-                    same = False
-                changes += [] if same else [{"id": "file", "what": "file", "was": None, "affects": [], "now": {"version": n}}]
-            evidence = "unwritten" if not (prior and versions) else "changed" if changes else "early" if view["missing"] else "current"
+            st = standing(ctx, okey, r, seen, art, recs, work)
+            view, versions, evidence = st["view"], st["versions"], st["evidence"]
             left = int((moment(ctx, r["start"]) - ctx["now"]).total_seconds() // 60)
             surface = None if evidence != "changed" else {"minutes_before": left, "text": f"surface it now: {left} minutes before the meeting"} if (
                 left > 0) else {"minutes_before": None, "text": f"the meeting began {shown(ctx, r['start'])}: raise it in its follow-up"}
             out["briefs"].append({**base, "key": [*okey, art, "", ""], "artifact": art, "readers": view["readers"], "evidence": evidence,
                                   "path": versions[-1][1]["path"] if versions else None, "version": versions[-1][0] if versions else None,
-                                  "changes": changes, "missing": view["missing"], "surface": surface, "usable": view["usable"],
+                                  "changes": st["changes"], "missing": view["missing"], "surface": surface, "usable": view["usable"],
                                   "refresh": refresh(ctx, r, of(recs, okey, "source")), "next_check": view["next"],
                                   "prep_status": view["prep"], "carried": view["carried"]})
-        full = assemble(ctx, okey, r, seen, "pack", ["principal"], recs, work, latest(recs, okey, "pack"))
+        full = standing(ctx, okey, r, seen, "pack", recs, work)["view"]
         out["items"] += [{**base, **i} for i in full["items"].values()]
         out["sources"] += [{**base, "id": sid, **clean(s)} for sid, s in of(recs, okey, "source").items()]
         out["searches"] += [{**base, "id": sid, **clean(s), "state": "found" if s.get("found") else "gap" if s.get("gap") else (
@@ -1038,7 +1222,8 @@ def capture(ctx: dict, args) -> tuple:
     sets = {"kind": args.kind, "text": words(args.text, "--text"), "record": args.record, "where": words(args.where, "--at"),
             "quote": args.quote and words(args.quote, "--quote"), "said_by": args.said_by, "owner": owner, "due": due,
             "consequence": consequence, "meanwhile": meanwhile}
-    return put(ctx, part(okey, "capture", cid), "capture", sets)
+    clears = ("quote", "said_by") if args.record != "transcript" else ()  # words said come from a transcript alone
+    return put(ctx, part(okey, "capture", cid), "capture", sets, clears=clears)
 
 
 def following(ctx: dict, given, r: dict, seen: dict):
@@ -1075,7 +1260,7 @@ def loop_text(ctx: dict, r: dict, okey: tuple, caps: dict, present: list, nxt, c
         for cid, c in sorted(caps.items()):
             if c["kind"] != kind:
                 continue
-            said = f"; {c['said_by']} said: \"{c['quote']}\"" if c.get("quote") else ""
+            said = f"; {c['said_by']} said: \"{c['quote']}\"" if c.get("quote") and c["record"] == "transcript" else ""
             tail = "" if c["record"] == "transcript" else f": from {RECORDS[c['record']]}, not the words said"
             owed = (nkey and work.get((*nkey, "pack", "", cid))) or {}
             rows.append(f"- {cid}: " + (f"{c['owner']}: {c['text']}, by {shown(ctx, c['due'])}" if kind == "commitment" else c["text"])
@@ -1098,18 +1283,34 @@ def close(ctx: dict, args) -> tuple:
     if not project.is_dir():
         stop(f"{project} is no folder: name the owning project's folder")
     inside(ctx, project, "a meeting's decisions and commitments")
-    start = moment(ctx, r["start"]).astimezone(ctx["zone"])
-    path = project / "resources" / "meetings" / f"{start:%Y-%m-%d}-{inv.briefs.slug(r['title'])}.md"
+    path = project / "resources" / "meetings" / filename(ctx, r, "pack")  # its day, its time and its title, as its brief's
+    if any(k[:2] != okey and v.get("path") == str(path) for k, v in recs.items() if k[4] == "loop"):
+        path = path.with_name(f"{path.stem}-{inv.briefs.slug(r['id'])}.md")  # two meetings of one title at one time
+    path = Path(loop["path"]) if loop.get("path") else path  # the record it wrote first, however the meeting is renamed or moved
     whose = taken(ctx, path)
     if whose:
         return 1, {"recorded": False, "held_by": whose, "key": list(part(okey, "loop"))}
-    nxt = following(ctx, args.next, r, seen)
+    kept = loop.get("next") and seen["occurrences"].get(loop["next"])
+    kept = kept and seen["occurrences"][kept["primary"]]
+    if kept and kept["attendance"] in ("planned", "conditional") and loop.get("carried"):  # carried there: they stay there
+        if args.next and meeting(ctx, args.next)[0] != tuple(loop["next"].split("|", 1)):
+            stop(f"{r['title']} carried its commitments into {loop['next']} already: they stay with that meeting while it is planned")
+        nxt = kept
+    else:
+        nxt = following(ctx, args.next, r, seen)
     nkey, work = nxt and nxt["work_key"], inv.records(ctx["store"])
     owed = {cid: c for cid, c in sorted(caps.items()) if c["kind"] == "commitment"}
     if nxt and owed and (*nkey.split("|", 1), "pack", "", "") not in work:
         readiness(ctx, "discover")  # the next meeting's pack, as the rituals discover it
         work = inv.records(ctx["store"])
     can, carried_, moved = bool(nxt) and (*nkey.split("|", 1), "pack", "", "") in work, [], False
+    origin = f"{r['title']}, {shown(ctx, r['start'])}: "  # how a dependency carried from this meeting names its source
+    ours = {c for c in owed if loop.get("next") == nkey and c in (loop.get("carried") or []) or str(
+        (work.get((*str(nkey).split("|", 1), "pack", "", c)) or {}).get("source") or "").startswith(origin)}
+    clash = next((c for c in owed if can and (*nkey.split("|", 1), "pack", "", c) in work and c not in ours), None)
+    if clash:
+        stop(f"{clash} is already a dependency of {nkey}, carried from another meeting or recorded by hand: capture this "
+             "commitment under another id")
     for cid, c in owed.items() if can else ():  # each commitment becomes a dependency of the next meeting's pack
         done = readiness(ctx, "require", "--key", nkey, "--artifact", "pack", "--id", cid, "--kind",
                          "work" if c["owner"].casefold() in SELF else "input", "--owner", c["owner"], "--owes", c["text"],
@@ -1134,8 +1335,8 @@ def close(ctx: dict, args) -> tuple:
     sets = {"project": str(project), "path": str(path), "next": nkey, "present": present or None, "carried": carried_ or None,
             "title": r["title"], "start": r["start"], "block": digest(block + "\n")}
     code, result = put(ctx, part(okey, "loop"), "close", sets)
-    return code, {**result, "recorded": text != old or moved or result["recorded"], "path": str(path), "next": nkey,
-                  "carried": carried_}
+    return code, {**result, "recorded": text != old or moved or result["recorded"], "wrote": text != old, "path": str(path),
+                  "next": nkey, "carried": carried_}
 
 
 # ---- the command line -------------------------------------------------------------------------------------------------
@@ -1206,7 +1407,7 @@ def main(argv=None) -> int:
         print(f"{'HELD':<13}{'|'.join(result.get('key') or []).rstrip('|')}: claimed by {result['held_by']}; contribute through "
               f"that seat (synthesis msg {result['held_by']}), never over its claim")
     elif args.command in ("write", "close"):
-        print(f"{'WROTE' if result['recorded'] else 'UNCHANGED':<13}{result['path']}"
+        print(f"{'WROTE' if result['wrote'] else 'UNCHANGED':<13}{result['path']}"
               + (f" (version {result['version']})" if result.get("version") else ""))
     else:
         print(f"{'RECORDED' if result['recorded'] else 'UNCHANGED':<13}{args.command} {'|'.join(result['key']).rstrip('|')}"
