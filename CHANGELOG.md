@@ -11,7 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   setup, so a change to the declaration landed one release late: 5.36.0's install copied the new plugin commands' folder
   argument into the file, and Codex dropped its approval of three hooks. Now, once it has installed the runtime, the
   release runs that runtime's own `setup.py codex-hooks --plugin-root <the Codex folder it verified>` in a process of its
-  own; a setup that cannot start, does not finish or refuses leaves the release not complete, its reason named. From the
+  own; a setup that cannot start, does not finish, refuses or prints nothing leaves the release not complete, each named
+  as it failed, and a Codex hooks.json setup cannot read or decode is a refusal said on one line. From the
   release after the one that ships this, since a release runs the installed runtime's tool. Skills manager 3.11.0 and
   onboarding 3.12.0.
 

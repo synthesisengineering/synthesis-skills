@@ -3845,8 +3845,13 @@ ROOT = Path(__file__).resolve().parents[1]
 # installed_codex_hooks 15, new with its 2 blank lines, 17 (the installed runtime's setup run in a process of its own, and
 # what it declares or why it could not); main 3 fewer (the declaration asked of it, in place of the old try). setup.py:
 # main 11 (the codex-hooks command and its --plugin-root, 2, and its dispatch before anything else is asked, 9).
+# A56's review round 1 (a child that started and failed named as one that could not start, one that printed nothing
+# counted as declared, a hooks.json setup could not read ending in a traceback), the plugin's 8 more: release.py 4,
+# setup.py 4. release.py: installed_codex_hooks 2 (each failure named as it failed, and an empty answer declaring
+# nothing); its stage in the module docstring 1; DOCTOR_SECONDS's comment 1 (the declaration held to the same bound).
+# setup.py: main 3 (an unreadable or undecodable hooks.json a refusal on one line); the usage block 1 (codex-hooks).
 CORE_BUDGET = 30010
-PLUGIN_BUDGET = 62813
+PLUGIN_BUDGET = 62821
 
 
 def _lines(files):
