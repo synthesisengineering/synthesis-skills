@@ -3840,8 +3840,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # words); _osa_judge 4 (a readable script that names Calendar or iCal and writes, on a channel of its own); _own_hold 1
 # (a create up to a second past the place's date, its comment; placed + 1 in its line); check_outgoing 1 (its hold leads
 # with the script's words; no send window for them, in its line).
-CORE_BUDGET = 30010
-PLUGIN_BUDGET = 62788
+# A61 (a calendar write by Zapier's write action, or by a curl, wget or HTTPie write to a calendar's web API, went under a
+# send window or a batch, and none was recorded), each 50 more: guards.py 36, sends.py 14. guards.py: CALENDAR_WORDS 2
+# and _zapier_calendar 11, new with their 2 blank lines each, 17 (a Zapier write whose app names a calendar, or whose
+# names name an event, meeting, attendee, booking or appointment); _judged_send 11 (its own kind, kept from a batch and a
+# window, recorded when let through, its label and its words); WEB_CALENDAR 4 (the web write's words, as the AppleScript's
+# are said); check_outgoing 4 (a calendar web write said as what it does, and every calendar write it lets through
+# recorded). sends.py: CALENDAR_PATH 5 with its comment, and _calendar_url 4, new with their 2 blank lines each, 13 (a
+# web call that names a calendar's API, made the calendar channel in command_send's own line); _unspendable 1 (a batch
+# refuses a Zapier calendar write).
+CORE_BUDGET = 30060
+PLUGIN_BUDGET = 62838
 
 
 def _lines(files):

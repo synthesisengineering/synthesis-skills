@@ -4,6 +4,23 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **Upgrading: a calendar write by Zapier or by a shell's web call waits for a code of its own that no window or batch
+  covers, and is recorded** (A61). Zapier's write action and a curl, wget or HTTPie write to a calendar's web API were
+  held for a code but judged as any send, so a send window covered one signed as the window asks, and a batch could
+  hold Zapier's: a change that took guests off a meeting, a delete or a meeting put on today went through with no code
+  of its own, against the principal's rulings of 2026-12-02 and the same-day rule. Now Zapier's write action to a
+  calendar app (one whose app names a calendar, or whose app, action or tool name names an event, meeting, attendee,
+  booking or appointment) and a web write to a calendar's API (a host or path that names a calendar or CalDAV, or a
+  path step naming events, meetings, bookings, appointments or attendees, as Google Calendar, Microsoft Graph, CalDAV
+  and Calendly name theirs) are calendar writes the guard cannot judge as it judges a calendar connector's call: each
+  waits for the principal's code for that exact call or command, which no send window covers, and a batch that holds a
+  Zapier calendar write is refused as it is read. Once let through, each, and an approved AppleScript write to the
+  Calendar app, is recorded as giving guests to an event the guard cannot name, so no hold placed before it stays the
+  agent's own: its move to today or its delete waits for the code. A web write to a path step named `events` on a
+  service that is no calendar waits for its own code too. Message guard 2.20.0.
+
 ## [5.42.0] - 2026-12-02
 
 - **Upgrading: deleting a calendar event waits for the principal's code, notifications on or off, but for a hold the
