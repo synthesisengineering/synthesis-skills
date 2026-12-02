@@ -1283,7 +1283,13 @@ def _note_guests(ids: list) -> None:
 
 def _gives_guests(tool: str, tool_input) -> None:
     """A calendar write that names a guest is recorded, once it is let through, as giving guests to each event it names;
-    one that names none and makes no event, as giving them to an event the guard cannot name (A59)."""
+    one that names none and makes no event, as giving them to an event the guard cannot name (A59). The first calendar
+    write the guard sees begins the record, so a hold placed from then on can be shown to have none (review round 1)."""
+    if CALENDAR_WRITE.search(tool) and not _guests_file().exists():
+        try:
+            _note_guests([])
+        except OSError:  # a process that cannot write the sealed folder begins nothing, and _own_hold shows nothing
+            pass
     if CALENDAR_WRITE.search(tool) and any(_invitees(tool_input)):
         ids = sorted({text for key, text in _strings(tool_input) if EVENT_ID.fullmatch(key)})
         makes = re.search(r"create[_-]events?$", tool) or isinstance(tool_input, dict) and str(tool_input.get("action", "")).lower() == "create"
