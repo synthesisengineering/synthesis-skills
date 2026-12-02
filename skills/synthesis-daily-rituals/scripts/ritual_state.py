@@ -555,7 +555,8 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
                "root (`/`) or the home folder (`~`); only false, or no key at all, turns it off")
     again = f"conflicts.py scan --store {store} --read <that read> (synthesis-chief-of-staff)"
     done = subprocess.run([sys.executable, "-s", str(COS), "show", "--store", os.path.expanduser(store), "--json", "--now",
-                           now().isoformat(timespec="minutes")], capture_output=True, text=True)
+                           now().isoformat(timespec="minutes"), *(["--through", day] if day < now().date().isoformat() else [])],
+                          capture_output=True, text=True)  # a past day, by the conflicts and reads known by its end
     try:
         found = json.loads(done.stdout)
         unsettled, latest = found["conflicts"], found["inventory"]["attempted"]  # a read that failed is the day's read too

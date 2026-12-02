@@ -14,7 +14,7 @@ calendar is missed: each side then needs its disposition (attended, replaced or 
 
     conflicts.py scan --store DIR [--read READ.json ...] [--owner SEAT] [--config PREFS] [--now YYYY-MM-DDTHH:MM] [--by SEAT]
         [--json]
-    conflicts.py show --store DIR [--all] [common options]
+    conflicts.py show --store DIR [--all] [--through YYYY-MM-DD] [common options]
     conflicts.py propose --store DIR --conflict ID --side KEY --action move|cancel|decline|ask
         [--start TIME --end TIME --read READ.json ...] --why TEXT [common options]
     conflicts.py step --store DIR --conflict ID --step STEP [--side KEY] [--who EMAIL] --evidence TEXT [common options]
@@ -30,7 +30,7 @@ import argparse
 import hashlib
 import json
 import sys
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
@@ -69,11 +69,11 @@ def reopens(last, overlap: dict) -> bool:
         inv.moment(last["detected"]["overlap"][k], None) for k in ("start", "end")) != tuple(inv.moment(overlap[k], None) for k in ("start", "end")))
 
 
-def fold(store: Path) -> tuple:
+def fold(store: Path, upto=None) -> tuple:
     """Each conflict's episodes in the order they were seen, the newest last, each with its proposals, steps and what
     the calendar showed; and the scans. A detection another Mac wrote before the journals met joins the open episode."""
     found, scans = {}, []
-    for e in inv.entries(store, "conflicts"):
+    for e in inv.entries(store, "conflicts", upto):
         if e.get("kind") == "scan":
             scans.append(e)
         elif e.get("kind") == "conflict" and reopens((found.get(e["id"]) or [None])[-1], e["overlap"]):
@@ -355,6 +355,18 @@ def said(c: dict, zone) -> tuple:
     return waits, f"{c['id']} {span(c['overlap'], zone)}: {' and '.join(s['title'] for s in c['sides'])}: {state}"
 
 
+def through(ctx: dict, text):
+    """The end of a past day, YYYY-MM-DD, in the principal's zone (what was known by then judges that day), or None for
+    today or a day ahead, which the conflicts as they stand judge."""
+    if not text:
+        return None
+    try:
+        end = datetime.combine(date.fromisoformat(str(text)) + timedelta(days=1), time.min, ctx["zone"])
+    except ValueError:
+        stop(f"--through reads {text!r}: write the day YYYY-MM-DD")
+    return end if end <= ctx["now"] else None
+
+
 def inventory(store: Path, state: dict, zone) -> tuple:
     """(what marks the inventory as it stands, its latest whole read, its latest whole read tried, failed or not): a scan
     covers the inventory while it holds the same mark, and any entry since, on any Mac, is a read or a change it has not
@@ -365,13 +377,18 @@ def inventory(store: Path, state: dict, zone) -> tuple:
     return f"{len(inv.entries(store, 'occurrences'))}:{latest or ''}", latest, attempted
 
 
-def report(ctx: dict, everything: bool = False, only=None) -> dict:
+def report(ctx: dict, everything: bool = False, only=None, upto=None) -> dict:
     """The conflicts as they stand, the calendars whose reads leave them unknown, and whether the last scan covers the
-    inventory as it stands."""
-    store, zone, now = ctx["store"], ctx["zone"], ctx["now"]
+    inventory as it stands; with `upto`, the end of a past day, the conflicts and reads known by then, as of then."""
+    store, zone = ctx["store"], ctx["zone"]
     state = inv.fold(store)
-    seen = inv.view(store, ctx["prefs"], zone, state)
+    marker, latest, attempted = inventory(store, state, zone)
     known, scans = fold(store)
+    if upto:  # what the last scan covers is the inventory as it stands; what the day carried is what was known by its end
+        ctx = {**ctx, "now": min(ctx["now"], upto - timedelta(minutes=1))}
+        state, known = inv.fold(store, upto), fold(store, upto)[0]
+    now = ctx["now"]
+    seen = inv.view(store, ctx["prefs"], zone, state)
     found = [judge(cid, eps[-1], seen, state, ctx) for cid, eps in sorted(known.items()) if not only or cid == only]
     for c in found:
         c.pop("observe")
@@ -382,7 +399,6 @@ def report(ctx: dict, everything: bool = False, only=None) -> dict:
             gaps.append(f"{acct}: not read ({e['why'] or 'no reason given'}): its conflicts are unknown, not none")
         elif inv.moment(e["read_at"], zone).astimezone(zone).date() < now.date():
             gaps.append(f"{acct}: last read {inv.shown(e['read_at'], zone)}, before today: read it again before its conflicts are trusted")
-    marker, latest, attempted = inventory(store, state, zone)
     shown = [c for c in found if everything or only or c["state"] != "settled"]
     return {"now": ctx["at"], "inventory": {"marker": marker, "read_at": latest, "attempted": attempted},
             "scanned": scans[-1]["at"] if scans else None,
@@ -581,6 +597,7 @@ def main(argv=None) -> int:
     commands["scan"].add_argument("--owner", help="the seat responsible for a conflict first seen now; defaults to --by")
     commands["scan"].add_argument("--read", action="append", default=[], help="the calendar read the reconcile before it took")
     commands["show"].add_argument("--all", action="store_true", help="the settled conflicts too")
+    commands["show"].add_argument("--through", help="YYYY-MM-DD: a past day, judged by what was known by its end")
     for name in ("propose", "step"):
         commands[name].add_argument("--conflict", required=True)
         commands[name].add_argument("--side", default="", help="<calendar account>|<provider occurrence id>, either copy")
@@ -595,7 +612,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command == "propose" and not args.side:
         stop("--side names the meeting the proposal is for")
-    result = {"scan": scan, "show": lambda a: report(context(a), everything=a.all), "propose": propose, "step": step}[args.command](args)
+    result = {"scan": scan, "show": lambda a: report(context(a), everything=a.all, upto=through(context(a), a.through)),
+              "propose": propose, "step": step}[args.command](args)
     zone = context(args)["zone"]
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
