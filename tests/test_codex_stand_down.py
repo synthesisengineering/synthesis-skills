@@ -12,8 +12,8 @@ which it is. In Codex (that folder in Codex's plugin cache, the session's record
 the user-level copy of the same event is declared as the plugin declares it, enabled, and trusted under the hash Codex
 computes for it now, the plugin's copy exits 0 with no output and judges nothing. Anything else (no user-level copy;
 one unapproved, approved for another declaration or switched off; a config that cannot be read) and it judges as
-before: two judgments are a nuisance, none is a hole. Claude Code and Muse are unchanged. The doctor's line for copies
-left on is a warning while the stand-down is proven, and a failure where it is not.
+before: two judgments are a nuisance, none is a hole. Claude Code, Muse and DeepSeek Harness are unchanged. The
+doctor's line for copies left on is a warning while the stand-down is proven, and a failure where it is not.
 """
 
 import contextlib
@@ -144,6 +144,37 @@ def test_where_the_user_level_copy_is_not_proven_to_judge_the_plugins_copy_judge
     assert code == 0 and JUDGED[event] in said
 
 
+def test_in_codex_without_a_user_level_synthesis_hook_the_plugins_copy_asks_nothing_more(codex_seat, monkeypatch):
+    """A Codex home whose hooks.json holds only the person's own hooks, or none, as for anyone without setup's option,
+    where the plugin's copies are the only ones: each judges, and the proof is never asked, so a guarded call there costs
+    a look at that file and nothing more."""
+    from synthesis import codex
+    asked = []
+    monkeypatch.setattr(codex, "stands_down", lambda *given: asked.append(given) or True)
+    (codex_seat.home / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [
+        {"type": "command", "command": "/usr/local/bin/notify"}]}]}}), encoding="utf-8")
+    assert [hook._stands_down(doctor.EVENTS[e], str(codex_seat.folder), payload(codex_seat, e)) for e in EVENTS] == [False] * 4
+    (codex_seat.home / "hooks.json").unlink()                                    # no hooks.json at all
+    assert [hook._stands_down(doctor.EVENTS[e], str(codex_seat.folder), payload(codex_seat, e)) for e in EVENTS] == [False] * 4
+    assert asked == []
+
+
+def test_the_proof_reads_config_toml_only_where_a_user_level_copy_runs_as_the_plugins(codex_seat, monkeypatch):
+    """Where nothing in Codex's hooks.json runs as the plugin's declaration of an event, no approval could prove the
+    stand-down, so config.toml, the longest file the proof reads, is not read at all."""
+    from synthesis import codex
+    read = []
+    real = codex.read_toml
+    monkeypatch.setattr(codex, "read_toml", lambda *given, **how: read.append(given) or real(*given, **how))
+    _declared_otherwise(codex_seat)
+    assert [codex.stands_down(codex_seat.home, codex_seat.hooks, e) for e in EVENTS] == [False] * 4 and read == []
+    (codex_seat.home / "hooks.json").write_text(json.dumps({"hooks": codex_seat.declared}), encoding="utf-8")
+    assert [codex.stands_down(codex_seat.home, codex_seat.hooks, e) for e in EVENTS] == [False] * 4 and len(read) == 4
+    codex_seat.state.update(codex_seat.user)                                     # approved again as declared now
+    codex_seat.restate()
+    assert all(codex.stands_down(codex_seat.home, codex_seat.hooks, e) for e in EVENTS)
+
+
 def typed(prompt):
     """The principal's prompt as Codex 0.171 records it before the prompt hook runs: the turn's start, which names the
     Codex app as what began it (A39), then the message in that turn."""
@@ -201,7 +232,7 @@ def test_as_codex_runs_them_through_the_installed_runtime(codex_seat, compiled_r
         assert user.returncode == 0 and JUDGED[event] in user.stdout, (event, user.stderr)
 
 
-# ---- Claude Code and Muse, unchanged -----------------------------------------------------------------------------
+# ---- Claude Code, Muse and DeepSeek Harness, unchanged -----------------------------------------------------------
 
 @pytest.mark.parametrize("where", ["Claude Code's plugin cache", "Codex's plugin cache, given to Claude Code by hand"])
 @pytest.mark.parametrize("event", EVENTS)
