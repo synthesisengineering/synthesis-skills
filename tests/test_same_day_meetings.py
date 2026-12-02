@@ -407,12 +407,12 @@ def _moves(event_id: str):
     return guards.check(MANAGE, {**MOVE, "event_id": event_id}, CONFIG, cwd="/tmp")
 
 
-def _given(tool: str, call: dict) -> None:
+def _given(tool: str, call: dict, config: dict = CONFIG) -> None:
     """A calendar write the principal approves, then made again with his code: it runs."""
-    reason = guards.check(tool, call, CONFIG, cwd="/tmp")
+    reason = guards.check(tool, call, config, cwd="/tmp")
     assert reason and "approval" in reason and not same_day(reason), reason
     _approve(reason)
-    assert guards.check(tool, call, CONFIG, cwd="/tmp") is None
+    assert guards.check(tool, call, config, cwd="/tmp") is None
 
 
 def test_a_hold_an_approved_update_gave_guests_moves_to_today_only_with_the_same_day_code(isolated_home, monkeypatch):
@@ -672,3 +672,23 @@ def test_adding_guests_making_an_event_and_a_null_field_take_no_one_off():
     assert guards.check(CREATE, hold, CONFIG, cwd="/tmp") is None  # a hold made with an empty list, quietly
     assert guards.check(MANAGE, {**QUIET, "summary": "Renamed", "attendees": None}, CONFIG, cwd="/tmp") is None  # finding 1
     assert guards.check(MANAGE, {**QUIET, "summary": "Renamed"}, CONFIG, cwd="/tmp") is None  # the quiet rule otherwise
+
+
+ADDED = {"eventId": "hold-1", "addedAttendees": [{"email": "a@example.com"}], "user_google_email": "me@example.com"}
+
+
+def test_a_guest_write_is_recorded_while_the_same_day_rule_is_unset(isolated_home, monkeypatch):
+    """Finding 9: the record takes a guest-giving write whether or not the rule is set, so turning it on later finds the
+    holds given guests meanwhile."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    _given("mcp__gcal__update_event", ADDED, {k: v for k, v in CONFIG.items() if k != "same_day_meetings"})
+    assert same_day(_moves("hold-1"))
+
+
+def test_a_guest_write_a_send_window_lets_through_is_recorded(isolated_home, monkeypatch):
+    """Finding 9: the record takes a guest-giving write whatever lets it through, a send window among them."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    sends.open_window(1, ["calendar"], count=5)
+    signed = {**ADDED, "description": "Agenda attached. Helperbot, sent under standing direction"}
+    assert guards.check("mcp__gcal__update_event", signed, {**CONFIG, "send_window_signatures": ["Helperbot"]}, cwd="/tmp") is None
+    assert same_day(_moves("hold-1"))
