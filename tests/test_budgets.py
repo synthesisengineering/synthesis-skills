@@ -3432,8 +3432,30 @@ ROOT = Path(__file__).resolve().parents[1]
 # more (its docstring 3, a copy switched on that stands down 2, the warning 4); _note_waits' docstring 1 (a warning waits
 # on no hook), its test in its line. synthesis/hook.py 32: _stands_down 30 with its 2 blank lines (Codex's hooks.json
 # read for the stable hook before the proof is asked), and its call in main 2; the docstring names the folder in its line.
-CORE_BUDGET = 28249
-PLUGIN_BUDGET = 59210
+# Guard-hardening H1-F1 with its review's round 1 (2026-12-01: `synthesis doctor --seal`, read outside a sandbox on the
+# principal's Mac, named a launch agent's program under Application Support as `~/Library/Application`, having joined
+# its argv with spaces and split it again, and never named the Python program the catch-all purge's agent script ran
+# from the write area; round 1 found a comment read as a file run, and the read's misses in its own class), each 134
+# more, all in synthesis/sandbox.py. _commands 13 more (its docstring 4: the argv kept a list, each command's start
+# folder, an unreadable plist; the MCP tables 3, each project's own start folder and the argv a list; the plist 6, one
+# this user cannot read unread, one that does not parse passed over, ProgramArguments as text, launchd's Program and
+# WorkingDirectory); _expand 6, new, its name and base lines moved word for word from _paths_in; _paths_in 22 more (its
+# docstring 4; the argv's flag 1; read 11 with its blank line, each path with how it is used, run, handed or named, and
+# a relative one read where its command starts; the loop 6, an element whole, a -c string after a shell or Python as
+# text wherever that stands, a relative program or handed file, a flag's value); _script 20, new (a script's text, a #!
+# file or one handed to an interpreter, read whole up to SCRIPT_LIMIT with its full-line comments left blank; a folder,
+# a device or a pipe never opened, nor a pipe swapped in since left to hold the read; one that cannot be read named with
+# why); _forms 5 and writable 12, new (the file, and the entry at each depth of the path, so a link anywhere along it in
+# the write area is writable, a folder link among them; nothing in the sealed set, nor a folder that holds part of it;
+# the connector's installer and doctor ask it of a copy); loose_commands 33 more (its docstring 6; each path judged
+# once a read, the verb runs or reads or writes, each script read one level deep for the distinct paths it names, each
+# in the write area named with its chain, each unread file named with why; 2 blank lines); config_read 6 more (every
+# file named, no longer the first six; the chain and its verb; the unread, a plist among them; unknown, never ok, when
+# nothing else is found). The constants WHOLE, HANDED over 2 lines, COMMANDED, RELATIVE, SHELLS, RUNS and SCRIPT_LIMIT
+# 8, and PATHLIKE in its line (a path after #! or a backtick, and a colon ends one, so PATH's entries come apart); the
+# import of expat's error 1; 8 blank lines. H1-F3 adds none: the connector's installer and doctor are shell.
+CORE_BUDGET = 28383
+PLUGIN_BUDGET = 59344
 
 
 def _lines(files):
