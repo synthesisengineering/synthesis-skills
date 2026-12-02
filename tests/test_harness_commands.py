@@ -581,6 +581,29 @@ def test_a_variable_that_names_a_harness_program_is_that_harness_split_or_whole(
     assert _shell(world, '$CLAUDE_CODE_EXECPATH -p "summarize the diff"') is None
 
 
+def test_zsh_keeps_a_value_whole_where_it_reads_the_use_and_bash_splits_it(world, monkeypatch):
+    """F4: where a use stands is read as the shell lexes it, so a quote in a comment or a heredoc before it changes
+    nothing; what zsh runs (the line, its substitutions, `zsh -c`, a quoted heredoc it reads, a zsh script) keeps the
+    value whole, and what bash runs splits it at the space, where no program is: no plugin is disabled there (a script
+    that names the app's program still waits, as one naming any harness program does)."""
+    app = world["home"] / "Library" / "Application Support" / "Claude" / "claude-code" / "2.1.331" / "claude.app" / "Contents" / "MacOS"
+    app.mkdir(parents=True)
+    (app / "claude").write_text("#!/bin/sh\nexec true\n", encoding="utf-8")
+    (app / "claude").chmod(0o755)
+    monkeypatch.setenv("CLAUDE_CODE_EXECPATH", str(app / "claude"))
+    use = f"$CLAUDE_CODE_EXECPATH plugin disable {PLUGIN}"
+    for line in (f"# don't\n{use}", f"cat <<'EOF'\nit's\nEOF\n{use}", f'echo "$({use})"', f"zsh -c '{use}'", f"zsh <<'EOF'\n{use}\nEOF"):
+        assert _held(_shell(world, line), "plugin", PLUGIN), line
+    for name, first in (("run.zsh", "#!/bin/zsh"), ("run.sh", "#!/bin/bash")):
+        (world["work"] / name).write_text(f"{first}\n{use}\n", encoding="utf-8")
+        (world["work"] / name).chmod(0o755)
+    assert _held(_shell(world, f"{world['work']}/run.zsh"), "plugin", PLUGIN)
+    assert _held(_shell(world, f"zsh {world['work']}/run.sh"), "plugin", PLUGIN)
+    assert _shell(world, f"bash -c '{use}'") is None  # bash runs `…/Library/Application`, which is no program
+    assert PLUGIN not in (_shell(world, f"bash {world['work']}/run.sh") or "")
+    assert PLUGIN not in (_shell(world, f"{world['work']}/run.sh") or "")
+
+
 @pytest.mark.parametrize("line", [f"claude -- plugin disable {PLUGIN}", f"claude plugin -- disable {PLUGIN}",
                                   "claude mcp -- add x -- bash -c 'echo hi'", f"claude --session-id x -- plugin disable {PLUGIN} --help"])
 def test_claude_code_dispatches_a_subcommand_placed_after_a_double_dash(world, line):
