@@ -368,6 +368,73 @@ def test_a_snapshot_keeps_its_commit_and_ref_out_of_the_checkout_and_reads_back_
     assert checkout.show(sha + "^2", str(world.repo / "b.txt")) == b"bee\nsting\n"  # what the index held
 
 
+def test_the_hooks_snapshot_is_kept_in_the_state_and_a_commands_in_the_board(world, monkeypatch):
+    """The hook keeps its snapshots where no agent's shell writes (the state); a command's own claim, release or commit,
+    in the agent's own process, keeps them in the board, which it may write. Each reads back."""
+    from synthesis import approvals, paths
+    _changed(world)
+    hooks = checkout.snapshot(str(world.repo), "session start", "S-probe", untracked=False)  # in the hook, as the conftest says
+    assert list((paths.state() / "journal").glob(f"*/*/refs/synthesis/journal/*-{hooks[:10]}"))
+    monkeypatch.setattr(approvals, "IN_HOOK", False)
+    (world.repo / "a.txt").write_text("one\ntwo\nthree\n", encoding="utf-8")
+    commands = checkout.snapshot(str(world.repo), "claim", "S-probe")
+    assert list((paths.board() / "journal").glob(f"*/*/refs/synthesis/journal/*-{commands[:10]}"))
+    assert checkout.show(hooks, str(world.repo / "a.txt")) == b"one\ntwo\n"
+    assert checkout.show(commands, str(world.repo / "a.txt")) == b"one\ntwo\nthree\n"
+
+
+def test_the_refs_earlier_releases_kept_in_the_checkout_go_once_old_by_a_commands_own_git(world, monkeypatch):
+    """Snapshots earlier releases kept under the checkout's own refs/synthesis/journal/ go once KEEP_DAYS old, as those
+    releases removed them, at a command's own snapshot; the hook never writes the checkout, so it leaves them be."""
+    from synthesis import approvals
+    head = world.git("rev-parse", "HEAD").stdout.strip()
+    old, new = "refs/synthesis/journal/20200101T000000-" + head[:10], time.strftime("refs/synthesis/journal/%Y%m%dT%H%M%S-") + head[:10]
+    for ref in (old, new):
+        world.git("update-ref", ref, head)
+    _changed(world)
+    checkout.snapshot(str(world.repo), "session start", "S-probe", untracked=False)
+    assert world.git("for-each-ref", "--format=%(refname)", "refs/synthesis/").stdout.split() == sorted([old, new])
+    monkeypatch.setattr(approvals, "IN_HOOK", False)
+    checkout.snapshot(str(world.repo), "claim", "S-probe")
+    assert world.git("for-each-ref", "--format=%(refname)", "refs/synthesis/").stdout.split() == [new]
+
+
+def test_a_store_is_begun_anew_each_turn_and_one_twice_as_old_goes(world):
+    """A checkout's store is begun anew once the newest is KEEP_DAYS old, and one more than twice that old goes, as does
+    what a stopped look left: every snapshot is kept KEEP_DAYS at least, and the stores do not grow without end."""
+    from synthesis import paths
+
+    def day(days_ago: float) -> str:
+        return time.strftime("%Y%m%d", time.localtime(time.time() - days_ago * 86400))
+    _changed(world)
+    first = checkout.snapshot(str(world.repo), "claim", "S-probe")
+    begun = next((paths.state() / "journal").glob("*/[0-9]*[0-9]"))
+    root, older, oldest = begun.parent, day(checkout.KEEP_DAYS + 1), day(2 * checkout.KEEP_DAYS + 2)
+    begun.rename(root / older)
+    (root / oldest).mkdir()
+    stale = paths.state() / "journal" / ".look-stale"
+    stale.mkdir()
+    os.utime(stale, (time.time() - 2 * 86400,) * 2)
+    (world.repo / "a.txt").write_text("again\n", encoding="utf-8")
+    second = checkout.snapshot(str(world.repo), "claim", "S-probe")
+    assert sorted(p.name for p in root.iterdir()) == [older, day(0)] and not stale.exists()
+    assert checkout.show(first, str(world.repo / "a.txt")) == b"one\ntwo\n"
+    assert checkout.show(second, str(world.repo / "a.txt")) == b"again\n"
+
+
+def test_a_snapshot_keeps_out_what_the_checkout_and_the_user_ignore(world):
+    """The look of its own keeps the ignore patterns the checkout's own exclude file and the user's excludes file hold,
+    so a claim's snapshot keeps no file the agent's own git would not list."""
+    ignored = world.root / "global-ignore"
+    ignored.write_text("*.log\n", encoding="utf-8")
+    world.global_config(f"[core]\n\texcludesFile = {ignored}\n")
+    (world.repo / ".git" / "info" / "exclude").write_text("*.tmp\n", encoding="utf-8")
+    for name in ("kept.md", "noise.log", "scratch.tmp"):
+        (world.repo / name).write_text(name + "\n", encoding="utf-8")
+    sha = checkout.snapshot(str(world.repo), "claim", "S-probe")
+    assert checkout.journal()[0]["files"] == ["kept.md"] and checkout.show(sha, str(world.repo / "kept.md")) == b"kept.md\n"
+
+
 # --- the one way git starts on the judging path ---------------------------------------------------------------------------
 
 def test_the_one_way_refuses_a_git_that_may_start_a_program(tmp_path):
