@@ -1328,9 +1328,10 @@ def _own_hold(event: dict, deleting: bool = False) -> bool:
                 placed[hold] = min(at, placed.get(hold, at))
             if hold in held and record.get("event") in ("place", "amend") and "start" in record:
                 spans.setdefault(hold, []).append((_instant(str(record["start"]), []), _instant(str(record.get("end", "")), [])))
-        # an id given guests that is the hold, one day of it, or the series of a hold kept under one day's id (<id>_<start>)
+        # an id given guests that is the hold, one day of it, or the series of a hold kept under one day's id (<id>_<start>);
+        # a create to a second past the place's date counts, since the ledger dates a place to the second (round 2, item c)
         return all(placed[h] >= since and not any(g == h or g.startswith(h + "_") or h.startswith(g + "_") for g in given)
-                   and not _made_with_guests(spans.get(h, []), [w for w in made if w[0] <= placed[h]]) for h in held)
+                   and not _made_with_guests(spans.get(h, []), [w for w in made if w[0] <= placed[h] + 1]) for h in held)
     except Exception:  # noqa: BLE001
         return False
 
