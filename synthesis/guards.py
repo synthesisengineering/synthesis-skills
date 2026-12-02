@@ -1377,8 +1377,8 @@ def _own_record(session: dict | None, home: str) -> tuple:
     given, agent = str((session or {}).get("transcript_path") or ""), str((session or {}).get("agent_id") or "")
     if not agent:
         return given, ""
-    main = os.path.realpath(given) if os.path.isabs(given) else ""
-    folder = os.path.realpath(os.path.join(home, "projects") if home else paths.transcript_roots()["claude-code"])
+    main = _real(given) if os.path.isabs(given) else ""
+    folder = _real(os.path.join(home, "projects") if home else paths.transcript_roots()["claude-code"])
     below, kept = os.path.join(os.path.splitext(main)[0], "subagents"), bool(main) and main != folder and paths.inside(main, folder)
     own = _agent_file(below, f"agent-{agent}.jsonl") if kept and re.fullmatch(r"[\w-]+", agent) else ""  # an id names one file
     if own:
@@ -1397,7 +1397,7 @@ def _agent_file(below: str, name: str) -> str:
     and took a record at any depth)."""
     def there(place: str) -> str:
         path = os.path.join(place, name)
-        return path if paths.spelled(os.path.realpath(path)) == paths.spelled(path) and os.path.isfile(path) else ""
+        return path if os.path.isfile(path) and paths.spelled(_real(path)) == paths.spelled(path) else ""
     try:
         return there(below) or next(filter(None, (there(os.path.join(below, "workflows", run)) for run in
                                                   sorted(os.listdir(os.path.join(below, "workflows"))))), "")
