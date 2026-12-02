@@ -146,8 +146,19 @@ def test_a_claimed_path_named_another_way_is_protected_too(repo):
 # Records that leave this Mac, part 1 (plan item 13.5, 5.19.0). The audit of 2026-11-11 (§3.2): a snapshot kept
 # tracked changes only, so a record no commit had taken yet was in no snapshot when something removed it.
 
+def _stored(*args):
+    """git in the stores that keep the snapshots, the first that answers: a snapshot's commit and its ref are kept there,
+    never in the checkout (H1-F8)."""
+    from synthesis import paths
+    for store in sorted(p for base in (paths.state(), paths.board()) for p in (base / "journal").glob("*/[0-9]*[0-9]")):
+        done = subprocess.run(["git", "--git-dir", str(store), *args], capture_output=True, text=True)
+        if done.returncode == 0:
+            return done.stdout
+    raise AssertionError(f"no snapshot store answers git {' '.join(args)}")
+
+
 def _tree(repo, sha):
-    return _git(repo, "ls-tree", "-r", "--name-only", sha).split()
+    return _stored("ls-tree", "-r", "--name-only", sha).split()
 
 
 def test_a_claim_snapshot_keeps_untracked_files_and_changes_nothing(repo):
@@ -306,16 +317,19 @@ def test_a_claims_own_paths_are_kept_first_and_every_one_left_is_named(repo, mon
     assert checkout.journal(str(repo / "notes" / "r3.md"))[0]["sha"] == sha
 
 
-def test_a_file_git_refuses_is_named_and_the_others_are_kept(repo):
-    """M1: one file a required clean filter refused cost the snapshot every untracked file."""
+def test_a_filter_the_checkout_names_never_runs_and_its_file_is_kept_as_it_is(repo):
+    """M1: one file a required clean filter refused cost the snapshot every untracked file. Since H1-F8 the snapshot
+    reads the checkout through a git directory of its own, which runs no filter the checkout's configuration names, so
+    such a file is kept byte for byte with the rest (a file git cannot read is named and the rest kept: the test of an
+    unreadable file above)."""
     (repo / ".gitattributes").write_text("*.bin filter=broken\n", encoding="utf-8")
     _git(repo, "config", "filter.broken.clean", "false")
     _git(repo, "config", "filter.broken.required", "true")
     for name in ("draft-1.md", "draft-2.md", "x.bin"):
         (repo / name).write_text(name + "\n", encoding="utf-8")
     sha = checkout.snapshot(str(repo), "claim", "S1")
-    assert sorted(_tree(repo, sha)) == [".gitattributes", "draft-1.md", "draft-2.md", "notes.md"]
-    assert checkout.journal()[0]["left"] == ["x.bin"]
+    assert sorted(_tree(repo, sha)) == [".gitattributes", "draft-1.md", "draft-2.md", "notes.md", "x.bin"]
+    assert checkout.show(sha, str(repo / "x.bin")) == b"x.bin\n" and "left" not in checkout.journal()[0]
 
 
 def test_what_only_the_index_holds_is_kept_beside_the_working_tree(repo):
@@ -328,8 +342,8 @@ def test_what_only_the_index_holds_is_kept_beside_the_working_tree(repo):
     (repo / "only-staged.md").unlink()
     sha = checkout.snapshot(str(repo), "claim", "S1")
     assert checkout.show(sha, str(repo / "notes.md")) == b"working version\n"
-    assert _git(repo, "show", f"{sha}^2:notes.md") == "staged version\n"
-    assert _git(repo, "show", f"{sha}^2:only-staged.md") == "only in the index\n"
+    assert checkout.show(f"{sha}^2", str(repo / "notes.md")) == b"staged version\n"
+    assert checkout.show(f"{sha}^2", str(repo / "only-staged.md")) == b"only in the index\n"
 
 
 def test_a_snapshot_keeps_no_credential(repo):
@@ -389,7 +403,7 @@ def test_a_snapshot_made_under_a_backdated_clock_is_kept_and_old_journal_lines_g
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
     (repo / "notes.md").write_text("edited\n", encoding="utf-8")
     sha = checkout.snapshot(str(repo), "claim", "S1")
-    assert sha in _git(repo, "for-each-ref", "--format=%(objectname)", "refs/synthesis/journal/")
+    assert sha in _stored("for-each-ref", "--format=%(objectname)", "refs/synthesis/journal/")
     assert [r["reason"] for r in checkout.journal()] == ["claim"]
 
 

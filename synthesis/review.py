@@ -182,15 +182,19 @@ def _held(do: str, config: dict) -> bool:
 def _offline():
     """No git started inside reaches another repository, one at a local path included: nothing is fetched without --fetch,
     and a transport runs what the repository's own configuration names (`remote.<name>.uploadpack`), which the screen for
-    the scanner's subcommands does not read. The push decider may ask a remote which version tags it holds; one it cannot
-    ask holds the push, which the plan then says. The environment comes back whole, as it was."""
-    before = os.environ.copy()
+    the scanner's subcommands does not read. The push decider's tag check, which asks GitHub (H1-F8), is kept offline too
+    (gitrun.OFFLINE): a push it could settle only by asking is held, which the plan then says. The environment and the
+    flag come back as they were."""
+    from synthesis import gitrun
+    before, was = os.environ.copy(), gitrun.OFFLINE
     os.environ.update(GIT_ALLOW_PROTOCOL="none")  # a list of no protocol git has: `file`, a local path's, refused with the rest
+    gitrun.OFFLINE = True
     try:
         yield
     finally:
         os.environ.clear()
         os.environ.update(before)
+        gitrun.OFFLINE = was
 
 
 # ---- what is read, and how without a write -------------------------------------------------------------------------
