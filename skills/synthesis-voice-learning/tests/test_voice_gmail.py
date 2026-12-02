@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""scripts/voice_gmail.py: for each Gmail thread that holds an agent's draft, the message the principal sent from it,
-read through the workspace-mcp connector and paired with the draft he was shown; every other person's message in the
-thread kept as a pointer only. The connector is a fake here: the text it returns is workspace-mcp 2.1.0's own format
-(`get_gmail_thread_content` and `search_gmail_messages`, body format "text"). Invented mail only."""
+"""scripts/voice_gmail.py: for a draft the guard released into a Gmail thread of its own, the one message the principal
+sent there after it, read through the workspace-mcp connector and paired with the draft; every other person's message
+in the thread kept as a pointer only, and nothing guessed. The connector is a fake here: the text it returns is
+workspace-mcp 2.1.0's own format (`get_gmail_thread_content`, body format "text"). Invented mail only."""
 
 from __future__ import annotations
 
@@ -64,23 +64,13 @@ Subject: Re: Thursday launch
    Use get_gmail_attachment_content(message_id='18c0000000000ccc', attachment_id='ANGjdJ8example', attachment_index=0) to download
 """
 
-SEARCH = """Found 1 messages matching 'in:sent subject:"Thursday launch" after:2026/11/16':
-
-📧 MESSAGES:
-  1. Message ID: 18c0000000000bbb
-     Web Link: https://mail.google.com/mail/u/0/#all/18c0000000000bbb
-     Thread ID: 18c0000000000aaa
-     Thread Link: https://mail.google.com/mail/u/0/#all/18c0000000000aaa
-
-💡 USAGE:
-  • Pass the Message IDs **as a list** to get_gmail_messages_content_batch()
-"""
-
-
-def draft_point(given: dict, at: str = "2026-11-16T15:00:00+00:00") -> dict:
-    return {"id": "dp-0000000000000001", "source": "session", "tool": GMAIL_DRAFT, "channel": "email", "lane": "unknown",
-            "response": "unresolved", "sent": None, "context": [],
-            "shown": {"text": harvest.words(given), "input": given, "at": at, "code": "1a2b3c"}}
+def draft_point(given: dict, at: str = "2026-11-16T15:00:00+00:00", released: bool = True) -> dict:
+    """A session's point of a Gmail draft version; `released`: the guard let the draft call through on his code."""
+    made = {"text": harvest.words(given), "input": given, "how": "approval", "at": at.replace("+00:00", "Z"),
+            "ledger": "2026-11-16/0001", "pointer": {"session": "s-1", "harness": "claude-code", "seq": 7}}
+    return {"id": "dp-0000000000000001", "source": "session", "tool": GMAIL_DRAFT, "channel": "email", "lane": "principal",
+            "response": "approved-unchanged" if released else "edit-requested", "sent": None, "context": [],
+            "draft": made if released else None, "shown": {"text": harvest.words(given), "input": given, "at": at, "code": "1a2b3c"}}
 
 
 class Connector:
@@ -108,8 +98,8 @@ def test_a_thread_reads_as_its_messages_with_their_headers_and_bodies():
 
 
 def test_his_message_after_the_draft_is_the_sent_version_and_the_others_stay_pointers():
-    point = gmail.pair(draft_point(email(DRAFT, thread="18c0000000000aaa")), gmail.parse(THREAD), {CLIENT_ACCOUNT})
-    assert (point["response"], point["lane"], point["sent"]["text"]) == ("edited-himself", "principal", HIS)
+    point, why = gmail.pair(draft_point(email(DRAFT, thread="18c0000000000aaa")), gmail.parse(THREAD), {CLIENT_ACCOUNT})
+    assert (why, point["response"], point["lane"], point["sent"]["text"]) == ("", "edited-himself", "principal", HIS)
     assert point["sent"]["pointer"] == {"thread": "18c0000000000aaa", "message": 2, "message_id": "<m2@mail.gmail.com>"}
     assert {"thread": "18c0000000000aaa", "message": 1, "message_id": "<m1@client.example>"} in point["context"]
     assert {"thread": "18c0000000000aaa", "message": 3, "message_id": "<m3@client.example>"} in point["context"]
@@ -117,50 +107,67 @@ def test_his_message_after_the_draft_is_the_sent_version_and_the_others_stay_poi
     assert JORDAN_ASKS not in held and JORDAN_THANKS not in held and "wrote:" not in held
 
 
-def test_a_draft_sent_as_written_is_approved_unchanged_and_one_never_sent_stays_unresolved():
+def test_a_draft_sent_as_written_is_approved_unchanged_and_one_never_sent_stays_as_it_was():
     same = THREAD.replace(HIS, "Jordan, we will move the launch to Thursday.\n\nThe data needs the full week.")
-    point = gmail.pair(draft_point(email(DRAFT)), gmail.parse(same), {CLIENT_ACCOUNT})
-    assert point["response"] == "approved-unchanged"
-    later = gmail.pair(draft_point(email(DRAFT), at="2026-11-16T17:00:00+00:00"), gmail.parse(THREAD), {CLIENT_ACCOUNT})
-    assert (later["response"], later["sent"]) == ("unresolved", None)  # nothing of his after the draft was made
+    point, why = gmail.pair(draft_point(email(DRAFT)), gmail.parse(same), {CLIENT_ACCOUNT})
+    assert (why, point["response"]) == ("", "approved-unchanged")
+    draft = draft_point(email(DRAFT), at="2026-11-16T17:00:00+00:00")
+    later, why = gmail.pair(draft, gmail.parse(THREAD), {CLIENT_ACCOUNT})
+    assert (later, why) == (draft, "no message of his after the draft")  # nothing of his after the draft was made
+
+
+def test_a_draft_followed_by_two_messages_of_his_is_paired_with_neither():
+    second = THREAD.replace("=== Message 3 ===\nFrom: Jordan Rivera <jordan@client.example>",
+                            f"=== Message 3 ===\nFrom: Pat Principal <{CLIENT_ACCOUNT}>")
+    draft = draft_point(email(DRAFT, thread="18c0000000000aaa"))
+    point, why = gmail.pair(draft, gmail.parse(second), {CLIENT_ACCOUNT})
+    assert (point, why) == (draft, "more than one message of his after the draft")
+
+
+def test_the_drafts_own_account_is_his_though_the_config_names_it_nowhere():
+    other = "pat@elsewhere.example"
+    thread = THREAD.replace(f"From: Pat Principal <{CLIENT_ACCOUNT}>", f"From: Pat Principal <{other}>")
+    point, why = gmail.pair(draft_point(email(DRAFT, thread="18c0000000000aaa", account=other)), gmail.parse(thread), set())
+    assert (why, point["response"]) == ("", "edited-himself")
 
 
 @pytest.mark.parametrize("quoted", [
     "On Mon, Nov 16, 2026 at 9:00 AM Jordan Rivera <jordan@client.example> wrote:\n> {asks}",
     "-----Original Message-----\nFrom: Jordan Rivera\nSent: Monday, November 16, 2026 9:00 AM\n{asks}",
     "> {asks}",
+    "---------- Forwarded message ---------\nFrom: Jordan Rivera <jordan@client.example>\nDate: Mon, Nov 16, 2026\n\n{asks}",
+    "Begin forwarded message:\n\nFrom: Jordan Rivera <jordan@client.example>\nSubject: Feed\n\n{asks}",
 ])
 def test_his_own_words_end_where_the_quoted_history_begins(quoted):
     body = f"{HIS}\n\n" + quoted.format(asks=JORDAN_ASKS)
     assert gmail.own_words(body) == HIS
 
 
-def test_the_thread_is_the_drafts_own_or_found_among_his_sent_mail():
-    connector = Connector({"search_gmail_messages": SEARCH})
-    assert gmail.thread_of(draft_point(email(DRAFT, thread="18c0000000000aaa")), connector) == "18c0000000000aaa"
-    assert connector.asked == []
-    assert gmail.thread_of(draft_point(email(DRAFT)), connector) == "18c0000000000aaa"
-    tool, arguments = connector.asked[0]
-    assert tool == "search_gmail_messages" and arguments["user_google_email"] == CLIENT_ACCOUNT
-    assert arguments["query"] == 'in:sent subject:"Thursday launch" after:2026/11/16'
+def test_a_draft_is_looked_for_only_in_its_own_thread_and_never_searched_for():
+    assert gmail.thread_of(draft_point(email(DRAFT, thread="18c0000000000aaa"))) == "18c0000000000aaa"
+    assert gmail.thread_of(draft_point(email(DRAFT))) == ""
+    connector = Connector({})
+    points, counts = gmail.complete([draft_point(email(DRAFT))], connector, {CLIENT_ACCOUNT})
+    assert points[0]["sent"] is None and connector.asked == [] and counts == {"drafts with no thread of their own": 1}
 
 
 def test_the_connector_is_asked_for_the_threads_text_and_a_failure_leaves_the_point_as_it_was():
-    connector = Connector({"get_gmail_thread_content": THREAD, "search_gmail_messages": SEARCH})
+    connector = Connector({"get_gmail_thread_content": THREAD})
     points, counts = gmail.complete([draft_point(email(DRAFT, thread="18c0000000000aaa"))], connector, {CLIENT_ACCOUNT})
     assert connector.asked == [("get_gmail_thread_content", {"thread_id": "18c0000000000aaa", "user_google_email": CLIENT_ACCOUNT,
                                                              "body_format": "text"})]
     assert points[0]["response"] == "edited-himself" and counts == {"threads read": 1, "paired": 1}
-    broken = Connector({"get_gmail_thread_content": OSError("connection refused"), "search_gmail_messages": SEARCH})
+    broken = Connector({"get_gmail_thread_content": OSError("connection refused")})
     points, counts = gmail.complete([draft_point(email(DRAFT, thread="18c0000000000aaa"))], broken, {CLIENT_ACCOUNT})
-    assert points[0]["response"] == "unresolved" and points[0]["sent"] is None and counts == {"threads not read": 1}
+    assert points[0]["response"] == "approved-unchanged" and points[0]["sent"] is None and counts == {"threads not read": 1}
 
 
-def test_only_drafts_are_looked_up(tmp_path):
-    sent = {**draft_point(email(DRAFT)), "tool": "mcp__workspace-mcp__send_gmail_message", "response": "approved-unchanged"}
+def test_only_a_draft_the_guard_released_is_looked_up(tmp_path):
+    sent = {**draft_point(email(DRAFT)), "tool": "mcp__workspace-mcp__send_gmail_message", "draft": None}
+    never_made = draft_point(email(DRAFT, thread="18c0000000000aaa"), released=False)  # a version he asked to change
     connector = Connector({})
-    points, counts = gmail.complete([sent], connector, {CLIENT_ACCOUNT})
-    assert points == [sent] and connector.asked == [] and counts == {}
+    points, counts = gmail.complete([sent, never_made], connector, {CLIENT_ACCOUNT})
+    assert points == [sent, never_made] and connector.asked == [] and counts == {}
 
 
 def test_the_harvest_pairs_a_sessions_gmail_draft_through_the_connector(tmp_path):
