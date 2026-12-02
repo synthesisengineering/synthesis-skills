@@ -10256,27 +10256,32 @@ def _reads_only(texts: list, root: str) -> bool:
         modes = (call.args[1:2] if call.args[:1] == [node] else call.args[:1]) + [k.value for k in call.keywords if k.arg == "mode"] if isinstance(call, ast.Call) else []
         return isinstance(call, ast.Call) and name in reads and (name != "open" or all(isinstance(m, ast.Constant) and isinstance(
             m.value, str) and not set(m.value) & set("wax+") for m in modes))
-    for text in (t for t in texts if base and base in t):
-        try:
-            tree = ast.parse(text)
-        except (SyntaxError, ValueError, RecursionError):
-            return False
-        up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
-        for node in (n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and base in n.value):
-            while isinstance(up.get(id(node)), (ast.BinOp, ast.JoinedStr, ast.FormattedValue)) or (isinstance(up.get(id(node)), ast.Call) and getattr(
-                    up[id(node)].func, "attr", getattr(up[id(node)].func, "id", "")) in ("Path", "PurePath", "join", "expanduser")):
-                node = up[id(node)]  # the path the string builds
-            holder = up.get(id(node))
-            holder = up.get(id(holder)) if isinstance(holder, (ast.BoolOp, ast.IfExp)) else holder  # `path or <the file>`
-            name = holder.targets[0].id if isinstance(holder, ast.Assign) and len(holder.targets) == 1 and isinstance(holder.targets[0], ast.Name) else ""
-            scope = holder
-            while scope is not None and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
-                scope = up.get(id(scope))
-            mine = {id(n) for n in ast.walk(holder)} if name else set()
-            if not (isinstance(holder, ast.Expr) or reading(node, up) or (name and scope is not None and all(reading(n, up) for n in ast.walk(scope) if (
-                    isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load) and id(n) not in mine)))):
+
+    def judged() -> bool:
+        for text in (t for t in texts if base and base in t):
+            try:
+                tree = ast.parse(text)
+            except (SyntaxError, ValueError, RecursionError):
                 return False
-    return True
+            up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+            for node in (n for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and base in n.value):
+                while isinstance(up.get(id(node)), (ast.BinOp, ast.JoinedStr, ast.FormattedValue)) or (isinstance(up.get(id(node)), ast.Call) and getattr(
+                        up[id(node)].func, "attr", getattr(up[id(node)].func, "id", "")) in ("Path", "PurePath", "join", "expanduser")):
+                    node = up[id(node)]  # the path the string builds
+                holder = up.get(id(node))
+                holder = up.get(id(holder)) if isinstance(holder, (ast.BoolOp, ast.IfExp)) else holder  # `path or <the file>`
+                name = holder.targets[0].id if isinstance(holder, ast.Assign) and len(holder.targets) == 1 and isinstance(holder.targets[0], ast.Name) else ""
+                scope = holder
+                while scope is not None and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+                    scope = up.get(id(scope))
+                mine = {id(n) for n in ast.walk(holder)} if name else set()
+                if not (isinstance(holder, ast.Expr) or reading(node, up) or (name and scope is not None and all(reading(n, up) for n in ast.walk(scope) if (
+                        isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load) and id(n) not in mine)))):
+                    return False
+        return True
+    looks, key = _CALL.setdefault("looks", {}), ("reads", root, hash(tuple(texts)))  # read once a call, however many runs the line holds
+    looks[key] = looks[key] if key in looks else judged()
+    return looks[key]
 
 
 def _starts_harness(texts: list) -> bool:
@@ -10285,22 +10290,27 @@ def _starts_harness(texts: list) -> bool:
     (but a keyword's value or a docstring), or a name given one. A parameter's default is not (R2-2: the eval tool's
     `claude="claude"`, whose command is built where the reader cannot spell it); a text that is not Python is read."""
     import ast
-    for text in (t for t in texts if t and HARNESS_NAMED.search(t)):
-        if re.search(r"[\[(]\s*[\"'](?:claude|codex|muse|gh)[\"'\s]", text):  # a list, a tuple or a call that starts with one: read at once
-            return True
-        try:
-            tree = ast.parse(text)
-        except (SyntaxError, ValueError, RecursionError):
-            return True
-        up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
-        for n in ast.walk(tree):
-            first = n.elts[:1] if isinstance(n, (ast.List, ast.Tuple)) else n.args[:1] if isinstance(n, ast.Call) else [n.value] if isinstance(
-                n, (ast.Assign, ast.AnnAssign)) else []
-            if any(isinstance(f, ast.Constant) and isinstance(f.value, str) and re.fullmatch(r"(?:claude|codex|muse|gh)(?:\s[\s\S]*)?", f.value)
-                   for f in first) or (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.match(r"(?:claude|codex|muse|gh)\s", n.value)
-                                       and not isinstance(up.get(id(n)), (ast.keyword, ast.Expr))):
+
+    def judged() -> bool:
+        for text in (t for t in texts if t and HARNESS_NAMED.search(t)):
+            if re.search(r"[\[(]\s*[\"'](?:claude|codex|muse|gh)[\"'\s]", text):  # a list, a tuple or a call that starts with one: read at once
                 return True
-    return False
+            try:
+                tree = ast.parse(text)
+            except (SyntaxError, ValueError, RecursionError):
+                return True
+            up = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+            for n in ast.walk(tree):
+                first = n.elts[:1] if isinstance(n, (ast.List, ast.Tuple)) else n.args[:1] if isinstance(n, ast.Call) else [n.value] if isinstance(
+                    n, (ast.Assign, ast.AnnAssign)) else []
+                if any(isinstance(f, ast.Constant) and isinstance(f.value, str) and re.fullmatch(r"(?:claude|codex|muse|gh)(?:\s[\s\S]*)?", f.value)
+                       for f in first) or (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.match(r"(?:claude|codex|muse|gh)\s", n.value)
+                                           and not isinstance(up.get(id(n)), (ast.keyword, ast.Expr))):
+                    return True
+        return False
+    looks, key = _CALL.setdefault("looks", {}), ("starts", hash(tuple(texts)))  # read once a call, however many runs the line holds
+    looks[key] = looks[key] if key in looks else judged()
+    return looks[key]
 
 
 def _settings_given(value: str, where: str, written: set):
