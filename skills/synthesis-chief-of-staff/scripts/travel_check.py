@@ -248,12 +248,12 @@ def arranged(path: Path, zone) -> tuple:
             stop(f"{what} gives a start or a ride's start that is no date and time")
     for w in walks:  # a walk the principal keeps for an event whose invitation is another's (A60, 2026-12-02)
         what = f'the cross-reference\'s walk for "{w.get("event") or "an event"}"'
-        if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "confirmed"))
+        if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "place", "confirmed"))
                 and re.search(r"\d{4}-\d{2}-\d{2}", w["confirmed"]) and all(
                     isinstance(way, dict) and type(way.get("minutes")) is int and way["minutes"] > 0 and isinstance(way.get(end), str)
                     and way[end].strip() for way, end in ((w.get("there"), "from"), (w.get("back"), "to")))):
-            stop(f"{what} is a walk there and back, each way with its whole minutes and its place (`there`: `from`, `back`: "
-                 "`to`), and the principal's confirmation with the date it was given")
+            stop(f"{what} is a walk there and back to the place it was measured to (`place`), each way with its whole minutes "
+                 "and its other end (`there`: `from`, `back`: `to`), and the principal's confirmation with the date it was given")
         try:
             w["key"] = (norm(w["event"]), slot.moment(w["start"], zone))
         except SystemExit:
@@ -433,6 +433,10 @@ def judge(args, config: dict, read: dict) -> dict:
         dusk = datetime.combine(c["days"][1] + timedelta(days=1), time.min, zone)  # a way back no entry gives is over when the day is
         hosted = {x["way"]: x for x in cross if x["key"] == (c["title"], c["start"])}  # what the principal's cross-reference says
         walked = next((w for w in walks if w["key"] == (c["title"], c["start"])), None)
+        if walked and plain(walked["place"]) != plain(c["location"]):  # the host moved it: another place is another trip
+            lacks.append(f'its private walk was measured to "{walked["place"]}", and its location now reads "{c["location"]}": '
+                         "measure the walk again")
+            walked["used"], walked = True, None
         travel = c["said"].get("travel", "").split("\n")[0]
         stands, bare = form(travel), re.match(r"(?i)local\b", travel)  # bare: it says local and gives no minutes
         if walked and (hosted or travel):
@@ -460,7 +464,8 @@ def judge(args, config: dict, read: dict) -> dict:
                            and (a, b, norm(s)) != (c["start"], c["end"], c["title"])), default=None)
                 lacks += [f'the walk {way} ({w["minutes"]} min) does not fit: "{hit[2]}" runs {slot.hm(hit[0])} to {slot.hm(hit[1])}, '
                           f"and the walk {'leaves' if way == 'there' else 'ends'} {slot.hm(lo if way == 'there' else hi)}"] if hit else []
-            found["local"] = {"there": there, "back": back, "confirmed": walked["confirmed"], "cross_reference": str(args.arranged)}
+            found["local"] = {"place": walked["place"], "there": there, "back": back, "confirmed": walked["confirmed"],
+                              "cross_reference": str(args.arranged)}
             close(c, found, lacks, unplaced, c["end"] + timedelta(minutes=back["minutes"]), planned)
             continue
         if not hosted and (bare or (stands and not stands[1])):  # local or none: no blocks to check
