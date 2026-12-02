@@ -18,11 +18,11 @@ Contents:
   └── tests/poisoned/                      ← adversarial fixtures
 
 ~/.synthesis/inbox-cleanup/                 ← private (per-user, not in git)
-  ├── config.yaml                          ← account list, host, user candidates
+  ├── config.yaml                          ← account list, host, user candidates (sealed)
   ├── rules.yaml                           ← sender rules, never_touch, subject_rules
   ├── scopes.yaml                          ← which accounts each workspace sweeps
   ├── impersonation.yaml                   ← the principal's names and exact addresses
-  └── imap.secret                          ← optional credential fallback
+  └── imap.secret                          ← optional credential fallback (sealed)
 
 ~/.synthesis/v5/current/skills/synthesis-inbox-cleanup/scripts/
                                            ← the engine at its stable path (v5 runtime)
@@ -31,6 +31,10 @@ Contents:
 The engine runs from the skill folder the agent loaded (`scripts/...`), or from its stable path above when something outside a session needs it: a private extension that imports `_lib.py`, or a scheduled job. The v5 runtime installs that path at session start and keeps it current across plugin updates, so nothing pins a client's versioned plugin cache (lesson 2026-08-27).
 
 The engine reads its rules from `~/.synthesis/inbox-cleanup/rules.yaml`. The contents of that file — which senders to trash, which domains to never touch, which family-domain subject keywords to spare — is private user data. It never reaches the public repo. The engine is generic; the rules are yours.
+
+A run opens only what it needs in that folder. Every script that reaches a mailbox reads `config.yaml`. Only the sweeps that resolve dispositions (plan, apply, tail and the census) read `rules.yaml`, on first use and before they connect, so a missing or broken manifest stops them before any mail is read, and a run that needs only the config, such as a scheduled purge, never opens it. `imap.secret` is read only when the Keychain gives no password, and only beside the config the engine loaded: the one `SYNTHESIS_INBOX_CONFIG` names, else `config.yaml` here.
+
+`config.yaml` and `imap.secret` are sealed, since a scheduled purge reads them with full access: once the guard's sandbox is installed, no agent session's file tools or shell can write either, so change them from your own terminal.
 
 ## Workspace scoping — inbox cleanup as a chief-of-staff duty (v1.5.0)
 
