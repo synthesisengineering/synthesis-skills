@@ -176,12 +176,16 @@ that approval said the meeting was today. With `same_day_meetings` in the config
   calendar, or whose app, action or tool name names an event, meeting, attendee, booking or
   appointment), a curl, wget, HTTPie or xh write to a calendar's web API (a host or path that
   names a calendar or CalDAV, or a path step naming events, meetings, bookings, appointments or
-  attendees: Google Calendar, Microsoft Graph, CalDAV, Calendly) or to an address the guard
-  cannot read (a variable the line does not set, a config file it cannot read), and an
+  attendees: Google Calendar, Microsoft Graph, CalDAV, Calendly), to an address whose host the
+  guard cannot read (a variable the line does not set, a config file it cannot read), or to one
+  whose path the shell fills in on a host that serves calendars (Google's APIs, Microsoft Graph
+  and Outlook, iCloud, Calendly, Cal.com, Zoom), and an
   AppleScript that writes to the Calendar app (A59's review round 2; "Deleting a calendar
   event", below). Each client's options are read as it reads them: curl's short options run
   together (`-sX DELETE`, `-sd '{…}'`), a variable the line sets put where its command uses it,
-  curl's `-K` file, any case of the scheme and the method. The same names cost a window
+  curl's `-K` file, any case of the scheme and the method; a host written out keeps its reading
+  whatever the shell fills in after it, so a write to this machine stays this machine's. The
+  same names cost a window
   elsewhere: a repository or path named for a calendar, an `events` or `meetings` step of a
   service that is no calendar, a Zapier action naming an event in any app, and a read sent as a
   POST (Google's freeBusy, Graph's getSchedule) each wait for their own code. What it never
