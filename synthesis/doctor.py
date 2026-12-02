@@ -2313,8 +2313,9 @@ def main(argv=None) -> int:
     checks = run_checks(latest_ref=args.latest)
     ms = (time.perf_counter() - start) * 1000
     healthy = not any(c.status == "fail" for c in checks)
-    if args.json:
-        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [c._asdict() for c in checks]}, indent=1))
+    if args.json:  # each check with whether it waits on the person, by this doctor's own rule: the release counts them so (A55)
+        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [{**c._asdict(), "waits_on_person": waits_on_person(c)}
+                                                                          for c in checks]}, indent=1))
     else:
         print(report(checks, ms))
     return 0 if healthy else 1
