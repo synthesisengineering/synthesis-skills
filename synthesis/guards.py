@@ -3918,12 +3918,14 @@ def _own_text(text: str) -> str:
     return text
 
 
-def _resolved(text: str) -> list[str]:
+def _resolved(text: str, whole: bool = True) -> list[str]:
     """Every reading of a command with its variables put where they are used: a value the command gives one (`D=…`,
     after `export`, `readonly` or `env`, in a `for … in` list, inside a quoted script), else the environment's
     (2026-11-11: `D=<state folder>; echo x > "$D/a"` passed, a target being expanded from the environment only).
     A variable given several values gives a reading for each, since which one a command gets depends on the order
-    things run in. A variable neither sets stays as written."""
+    things run in. A variable neither sets stays as written. Where zsh may run the text (`whole`: the line itself, which
+    a harness runs in the person's login shell, zsh on macOS and often bash elsewhere), a value no quote holds is read
+    as one word too, as zsh keeps it, beside the split bash and sh make (H14 F4: `$CLAUDE_CODE_EXECPATH plugin …`)."""
     found: dict = {}
     for m in ASSIGNED.finditer(_own_text(text)):
         for before in (list(found.get(m[1], {})) or [os.environ.get(m[1], "")]) if m[2] else [""]:  # `D+=…` adds to each value D had
@@ -3935,15 +3937,54 @@ def _resolved(text: str) -> list[str]:
     found = {name: list(values) for name, values in found.items() if name in used}
     if math.prod(map(len, found.values())) > READINGS:
         found = {name: values if len(values) == 1 else [None] for name, values in found.items()}
+    spaced = lambda v: bool(v and re.search(r"\s", v) and not re.search(r"\$\(|`", v))  # a value with a space, not a command's output
+    bare = _whole_uses(text, whole) if (whole or re.search(r"\bzsh\b", text)) and (any(spaced(v) for name in used for v in found.get(
+        name, [os.environ.get(name)])) or any(spaced(m[3]) for m in USED.finditer(text))) else set()  # its value or its default
     readings = {}
-    for choice in itertools.product(*found.values()):
-        values, put = dict(zip(found, choice)), text
-        for _ in range(4):  # a variable built from another
-            put, before = USED.sub(lambda use: _put(use, values), put), put
-            if put == before:
+
+    def kept(use, values: dict) -> str:  # zsh's reading of a use it keeps whole: the value built in full, each character escaped
+        value = _put(use, values)
+        for _ in range(3):  # a value built from another
+            value, before = USED.sub(lambda inner: _put(inner, values), value), value
+            if value == before:
                 break
-        readings[put] = None
+        return re.sub(r"([^\w./:@%+,=~-])", r"\\\1", value) if use.start() in bare and value != use[0] and spaced(value) else use[0]
+    for choice in itertools.product(*found.values()):
+        values = dict(zip(found, choice))
+        for put in (text, USED.sub(lambda use: kept(use, values), text)) if bare else (text,):  # as bash and sh split it, then as zsh keeps it
+            for _ in range(4):  # a variable built from another
+                put, before = USED.sub(lambda use: _put(use, values), put), put
+                if put == before:
+                    break
+            readings[put] = None
     return list(readings)
+
+
+def _whole_uses(text: str, whole: bool) -> set:
+    """Where each use of a variable that zsh keeps whole starts in a line: one no quote holds, in the line and its
+    substitutions when zsh may run them (`whole`), and in a script zsh is given (`zsh -c`, a quoted heredoc it reads,
+    eval) wherever it stands (H14 F4). The lexer reads each use marked by an escaped character, which stays escaped only
+    inside quotes, so a comment, a heredoc or a quote inside a substitution counts as the shell counts it."""
+    uses = list(USED.finditer(text))
+    probe = "".join(text[a.end() if a else 0:b.start()] + f"\\\ue000{k}\ue001" for k, (a, b) in enumerate(zip([None] + uses, uses)))
+    scripts, found = [(probe + text[uses[-1].end():] if uses else text, whole)], set()
+    while scripts:
+        script, zsh = scripts.pop()
+        try:
+            tokens, words = _lex(script) + [("op", "")], []
+        except (Unreadable, StopIteration, IndexError, RecursionError):
+            continue
+        for token in tokens:
+            words += [token[1]] if token[0] == "w" else []
+            found |= {int(k) for k in re.findall("(?<!\\\\)\ue000(\\d+)\ue001", token[1])} if zsh and token[0] == "w" else set()
+            scripts += [(token[1], zsh)] if token[0] == "sub" else []
+            if token[0] in ("op", "in"):  # a command ends: eval's text runs in the same shell; zsh's own script in zsh
+                run, given = _bare(words) if words else ([], [])
+                own = _shell_input(run) if run and os.path.basename(run[0]) == "zsh" else (None, False, [])
+                scripts += [(t, zsh) for t in given if token[0] == "op"] + [(own[0], True)] * (token[0] == "op" and own[0] is not None) + [
+                    (token[1], True)] * (token[0] == "in" and token[2] and own[1])
+                words = [] if token[0] == "op" else words
+    return {uses[k].start() for k in found}
 
 
 def _landing(words: list[str]) -> list[str]:
@@ -7385,12 +7426,12 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
     if homeless:  # $HOME and ~ stay as written: what they lead to is not known (review round 2, R2-2)
         readings = [command]
     elif re.search(r"(?:^|[\s;&|(])(?:export\s+)?HOME=", command):  # a command that gives HOME its own value: `~` is that value too
-        readings = _resolved(re.sub(r"(?<![\w$~./-])~(?=/|\s|$)", "$HOME", command))
+        readings = _resolved(re.sub(r"(?<![\w$~./-])~(?=/|\s|$)", "$HOME", command), hold or bool(_CALL.get("zsh")))
     else:
-        readings = _resolved(command.replace("${HOME}", home).replace("$HOME", home))
+        readings = _resolved(command.replace("${HOME}", home).replace("$HOME", home), hold or bool(_CALL.get("zsh")))  # zsh's reading too (H14 F4)
     if hold:  # a call of its own: its script texts, their marks and its proofs start over, under its own deadline
         _CALL.update(codes={}, ran={}, proofs={}, files={}, real={}, looks={}, unplaced=False, until=time.monotonic() + CALL_SECONDS, approved=False,
-                     harness=[])
+                     harness=[], zsh=False)
     waits = Unproven("gives HOME a value this guard does not read (read, printf -v, a loop, a parameter that assigns and their like) "
                      "and then uses it, so what the line names and runs is not known") if homeless else None
     touched, inside, naming = False, _CALL.get("settings") is not None, []  # inside: a command a program starts, judged in its pass
@@ -7477,7 +7518,7 @@ def _reached(command: str, cwd: str, said: str = "", everything: bool = True) ->
     found = [s for s, (kind, name) in _settings_map().items() if kind == "program" and name in installed]
     if found:
         return found
-    return [s for s in _settings() if re.search(rf"(?<![\w.-]){re.escape(os.path.basename(s))}(?![\w-])", command, re.I)] or _settings() * everything
+    return ([s for s in _settings() if re.search(rf"(?<![\w.-]){re.escape(os.path.basename(s))}(?![\w-])", command, re.I)] or _settings()) * everything
 
 
 def _named_files(command: str, cwd: str) -> list:
@@ -7708,6 +7749,9 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             waits = Unproven(f"runs {ran_as} which {shows}, and names {named}{then}" if shows else
                              f"runs `{label}`, which its reader proves only reads, but {bare}, or with -I, and it needs no code). It names "
                              f"{named}" if bare and hit is False and not alike else f"runs {ran_as} which this guard cannot prove only reads, and names {named}")
+        started = _shows(files, words, where, names, raw, env, config) if python and ran and not source and not shipped and not named and not waits and any(
+            HARNESS_NAMED.search(t) for _, t in files) else ""  # a file's own commands, read as `-c`'s are, when it names a harness (H14 F2)
+        waits = waits or (Unproven(f"runs `{label}` on {ran}, which {started}") if started.startswith("starts a command") else None)
         waits = waits or (Unproven(f"runs `{head}`, which starts a command that {inner}") if inner else None)
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
                 within or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
@@ -7737,7 +7781,10 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         elif body and not _release_script(target):
             _code_of(target) if target not in written else ""  # the principal's code binds the script as it stood
             text_ = body if head in (".", "source") else re.sub(r"\$\{?0\}?(?!\w)", lambda m: target, body)  # $0: the script's own path
+            was, _CALL["zsh"] = _CALL.get("zsh"), head == "zsh" or (head in (".", "source") and (not depth or bool(_CALL.get("zsh")))) or (
+                head not in SHELLS and bool(re.match(r"#![^\n]*\bzsh\b", body)))  # read by zsh: a value no quote holds stays whole (H14 F4)
             inner = check_self_grant(text_, where, config, None, False, depth + 1, getattr(words, "clean", False))
+            _CALL["zsh"] = was
             said = re.sub(r"^Refused: this command |\. Approvals come[\s\S]*$", "", inner) if inner else ""
             alike = words[0].name if isinstance(words[0], LookAlike) else head if "/" in words[0] and head not in SHELLS and _trusted(head) else ""
             shown = f"{target}, a shell script" + (f" under the name of `{alike}`," if alike else "")  # a look-alike (22.32)
@@ -9951,9 +9998,9 @@ HARNESS_CHANGES = {  # (harness, subcommand): what it does, where (`_harness_pla
         ("reject", "trusts and turns off a Muse plugin's hooks and other capabilities", "settings"),
         ("enable", "turns on a Muse plugin", "plugins"), ("disable", "turns off a Muse plugin", "plugins"),
         ("install", "installs a Muse plugin", "plugins"), ("update", "refreshes a Muse plugin from its source", "plugins"),
-        ("remove", "removes a Muse plugin", "plugins"), ("hook test", "runs a Muse plugin's hook outside any session, on input of its own", "settings"),
-        ("marketplace add", "adds a Muse plugin marketplace", "settings"), ("marketplace update", "refreshes a Muse plugin marketplace", "settings"),
-        ("marketplace remove", "removes a Muse plugin marketplace", "settings"))},
+        ("remove", "removes a Muse plugin", "plugins"), ("hook test", "runs a Muse plugin's hook outside any session, on input of its own", "plugins"),
+        ("marketplace add", "adds a Muse plugin marketplace", "plugins"), ("marketplace update", "refreshes a Muse plugin marketplace", "plugins"),
+        ("marketplace remove", "removes a Muse plugin marketplace", "plugins"))},
     **{("muse", f"skills {verb}"): (said, "settings", RUNS) for verb, said in (
         ("enable", "turns on a Muse skill"), ("disable", "turns off a Muse skill"), ("user-only", "keeps a Muse skill to the user's own sessions"),
         ("install", "installs a Muse skill"), ("import", "imports Claude Code's or Codex's skills into Muse"), ("update", "refreshes a Muse skill"),
@@ -9972,11 +10019,27 @@ HARNESS_SESSIONS = {"claude": ("agents",), "codex": ("exec", "e", "review", "res
                     "muse": ("exec", "resume", "serve", "acp", "attach")}  # what starts a session, beside a prompt run
 HARNESS_QUIET = frozenset(f"codex {v}" for v in ("app-server generate-ts", "app-server generate-json-schema", "app-server proxy",
                                                  "app-server daemon stop", "app-server daemon version", "remote-control stop"))  # but these
-HARNESS_HOMES = {"claude": ("CLAUDE_CONFIG_DIR", ".claude"), "codex": ("CODEX_HOME", ".codex"), "muse": ("XDG_CONFIG_HOME", ".config/muse")}
+HARNESS_HOMES = {"claude": (("CLAUDE_CONFIG_DIR", "", ".claude"),), "codex": (("CODEX_HOME", "", ".codex"),),  # (variable, below it, below HOME)
+                 "muse": (("XDG_CONFIG_HOME", "muse", ".config/muse"), ("XDG_DATA_HOME", "muse", ".local/share/muse"))}  # settings, plugin records
 CODEX_INERT = frozenset("model model_reasoning_effort model_reasoning_summary model_verbosity model_context_window tools.web_search web_search "
                         "hide_agent_reasoning show_raw_agent_reasoning approval_policy".split())  # a `-c` that runs nothing and turns nothing off
 MUSE_INERT = frozenset(("model", "reasoning_effort", "provider"))
+CLAUDE_VARIABLES = {  # Claude Code 2.1.334's own variables that do what a held flag does (H14 F1): when each acts, what it does, idle
+    "CLAUDE_CODE_SIMPLE": ("on", "as --bare does, which skips every hook and plugin", True),
+    "CLAUDE_CODE_SAFE_MODE": ("on", "as --safe-mode does, which turns off every plugin and hook", True),
+    "CLAUDE_CODE_RESTRICTED": ("on", "as --restricted does, which leaves out the user settings that turn synthesis's plugin on", True),
+    "CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG": ("on", "which leaves out each personal plugin its organization has not verified", True),
+    "CLAUDE_CODE_PERSONAL_HOOKS_OFF": ("not off", "which turns the personal hooks off", True),
+    "CLAUDE_CODE_REMOTE_HERMETIC_MODE": ("on", "which keeps the user's own hooks and plugins out", True),
+    "CLAUDE_CODE_HOST_OWNED_CONFIG_DIR": ("set", "which moves the folder its settings are read from", True),
+    "CLAUDE_CODE_PLUGIN_DIRS": ("set", "as --plugin-dir does, whose hooks and servers run where no guard reads them", False),
+    "CLAUDE_CODE_PLUGIN_SEED_DIR": ("set", "which loads the plugins that folder holds", False),
+    "CLAUDE_CODE_PLUGIN_CACHE_DIR": ("set", "which loads its plugins from that folder in place of its own", False),
+    "CLAUDE_CODE_MANAGED_SETTINGS_PATH": ("set", "which reads its managed settings, the sandbox's seal among them, from that folder", False),
+}
 GH_PROGRAMS = ("GH_BROWSER", "BROWSER", "GH_PAGER", "PAGER", "GH_EDITOR", "VISUAL", "EDITOR")  # what gh starts, by its environment
+HARNESS_NAMED = _Pattern(r"(?:[\"'/]|(?:&&|\|\||[;|])\s*)(?:claude|codex|muse|gh)(?=[\"'\s])")  # a Python file that starts one as a word
+# of a string, an argv or a shell line has the commands it starts read (F2): a name in its prose or comments is no command
 PLAIN_PROGRAMS = frozenset(("", "cat", "less", "more", "most", "head", "true", ":"))
 
 
@@ -9992,12 +10055,45 @@ def _harness(words: list, where: str) -> tuple:
     asked = re.fullmatch(r"\$\(\s*(?:which|command\s+-v)\s+(\S+?)\s*\)|`\s*(?:which|command\s+-v)\s+(\S+?)\s*`", words[0]) if not name else None
     if asked:  # `$(which claude)`: the one program word this guard cannot read that names a harness
         return _harness([asked[1] or asked[2]] + list(words[1:]), where)
-    if not name and "/" in words[0]:
-        key = ("named", *_env_key())
-        if key not in OWN_MEMO:
-            OWN_MEMO[key] = {os.path.realpath(p): n for p, (kind, n) in _settings_map().items() if kind == "program" and n != "dsh"}
-        name = OWN_MEMO[key].get(_real(os.path.join(where, os.path.expanduser(words[0]))), "")
+    script = head in ("node", "bun", "deno") and words[1:2] and "/" in words[1]  # node running a harness package's own script
+    if not name and ("/" in words[0] or script):
+        name = _harness_copy(_real(os.path.join(where, os.path.expanduser(words[1 if script else 0]))))
+        words = words[1:] if script and name else words
     return (name, list(words[1:])) if name else ("", [])
+
+
+def _harness_copy(real: str) -> str:
+    """The harness a program file run by its path is (H14 F7): a harness program, a file in a folder its installer keeps it in
+    (Claude Code's earlier versions under ~/.local/share/claude/versions, a Homebrew keg, an npm package), or a copy of one by
+    its size and the digests of its first and last 64 KiB; '' for any other file."""
+    import hashlib
+
+    def size(path: str) -> int:  # -1 for what is no regular file of 512 bytes or more
+        try:
+            return os.path.getsize(path) if os.path.isfile(path) and os.path.getsize(path) >= 512 else -1
+        except OSError:
+            return -1
+
+    def ends(path: str) -> tuple:  # the digests of its first and last 64 KiB, read once a call
+        if ("ends", path) not in _CALL["looks"]:
+            try:
+                with open(path, "rb") as handle:
+                    head = handle.read(1 << 16)
+                    handle.seek(max(0, os.path.getsize(path) - (1 << 16)))
+                    _CALL["looks"][("ends", path)] = (hashlib.sha256(head).hexdigest(), hashlib.sha256(handle.read(1 << 16)).hexdigest())
+            except OSError:
+                _CALL["looks"][("ends", path)] = ("", path)
+        return _CALL["looks"][("ends", path)]
+    key = ("named", *_env_key())
+    if key not in OWN_MEMO:  # each program's real path, the folders among them, and the files by their size
+        named, sizes = {os.path.realpath(p): n for p, (kind, n) in _settings_map().items() if kind == "program" and n != "dsh"}, {}
+        for path, name in named.items():
+            sizes.setdefault(size(path), []).append((path, name))
+        OWN_MEMO[key] = (named, [(p, n) for p, n in named.items() if os.path.isdir(p)], sizes)
+    named, folders, sizes = OWN_MEMO[key]
+    found = named.get(real) or next((n for folder, n in folders if paths.inside(real, folder)), "")
+    mine = -1 if found else size(real)
+    return found or next((n for path, n in sizes.get(mine, []) if mine >= 0 and ends(path) == ends(real)), "")
 
 
 def _harness_options(rest: list, valued: frozenset):
@@ -10017,15 +10113,20 @@ def _harness_options(rest: list, valued: frozenset):
 
 def _harness_verbs(name: str, rest: list) -> tuple:
     """(the subcommand words a CLI's own grammar names at the head of its words, past its options and their values, and
-    where the words after them start)."""
-    found, node, i = [], HARNESS_TREES[name], 0
-    while i < len(rest) and isinstance(node, dict) and rest[i] != "--":
-        if rest[i][:1] == "-":
+    where the words after them start). Claude Code's parser takes the words after `--` as operands and runs the first as a
+    subcommand, so it is read past one (H14 F5); the other CLIs stop there."""
+    found, node, i, operands = [], HARNESS_TREES[name], 0, False  # operands: past this level's own `--`
+    while i < len(rest) and isinstance(node, dict):
+        if rest[i] == "--" and not operands:
+            if name != "claude":
+                break
+            operands, i = True, i + 1
+        elif rest[i][:1] == "-" and not operands:
             i += 2 if rest[i] in HARNESS_VALUED[name] else 1
-            continue
-        if rest[i] not in node:
+        elif rest[i] in node:
+            found, node, i, operands = found + [rest[i]], node[rest[i]], i + 1, False
+        else:
             break
-        found, node, i = found + [rest[i]], node[rest[i]], i + 1
     return found, i
 
 
@@ -10047,35 +10148,59 @@ def _harness_places(name: str, scope: str, where: str) -> dict:
             "auth": f"its credentials, {config}/auth.json", "workspace": f"this workspace, {where}"}
 
 
-def _moved_home(name: str, words, where: str, line: str) -> tuple:
-    """(how a command moves the folder a harness takes its settings from, as written, or ''; that folder, where the command's
-    own words spell it): its own variable, else HOME where the environment does not set that one, given in front of the
-    command, `env -u` taking a variable out and `env -i` all of them; an assignment elsewhere on the line, or an emptied
-    environment that names no HOME, moves it to where this guard cannot tell (None)."""
-    var, below = HARNESS_HOMES[name]
+def _harness_env(words, line: str) -> tuple:
+    """(the variables a command's own words give it in front of its program, those the rest of the line assigns or exports,
+    whether `env -i` empties what it inherits, and the names `env -u` takes out): what a harness command is started with."""
     given = getattr(words, "given", None) or []
     told = given[given.index("env"):] if "env" in given else []
     emptied = any(re.fullmatch(r"-\w*i\w*|--ignore-environment|-", w) for w in told)
     unset = {after if w in ("-u", "--unset") else w.split("=", 1)[-1] if w.startswith("--unset=") else w[2:]
              for w, after in zip(told, told[1:] + [""]) if w in ("-u", "--unset") or w.startswith(("--unset=", "-u"))}
-    keys = [var] + ["XDG_DATA_HOME"] * (name == "muse") + ["HOME"] * (emptied or var in unset or var not in os.environ)
     own = dict(re.match(r"([A-Za-z_]\w*)=(.*)", w).groups() for w in given if re.match(r"[A-Za-z_]\w*=", w))
+    return own, {} if emptied else {m[1]: m[3].strip("'\"") for m in ASSIGNED.finditer(line) if m[1] not in unset}, emptied, unset
+
+
+def _moved_home(home: tuple, words, where: str, line: str) -> tuple:
+    """(how a command moves one folder a harness takes its settings from, as written, or ''; that folder, where the command's
+    own words spell it): its own variable, else HOME where the environment does not set that one, given in front of the
+    command (`$PWD` as the folder it runs in), `env -u` taking a variable out and `env -i` all of them; an assignment elsewhere
+    on the line, or an emptied environment that names no HOME, moves it to where this guard cannot tell (None)."""
+    var, tail, below = home
+    own, others, emptied, unset = _harness_env(words, line)
+    keys = [var] + ["HOME"] * (emptied or var in unset or var not in os.environ)
     if emptied and not set(keys) & set(own):
         return "env with its environment emptied", None
     for key in (k for k in keys if k in own):
-        value = _led(os.path.expanduser(own[key]), where)
-        tail = "muse" if (key, name) == ("XDG_CONFIG_HOME", "muse") else "" if key == var else below
-        return f"{key}={own[key]}", None if re.search(r"[$`]", value) or key == "XDG_DATA_HOME" else os.path.join(_real(os.path.join(where, value)), tail)
-    elsewhere = next((m for m in ASSIGNED.finditer(line) if m[1] in keys), None)
-    return (f"{elsewhere[1]}={elsewhere[3]}", None) if elsewhere else ("", None)
+        value = _led(os.path.expanduser(re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _: where, own[key])), where)
+        return f"{key}={own[key]}", None if re.search(r"[$`]", value) else os.path.join(_real(os.path.join(where, value)), tail if key == var else below)
+    key = next((k for k in keys if k in others), "")
+    return (f"{key}={others[key]}", None) if key else ("", None)
 
 
-def _real_homes(name: str) -> set:
-    """The folders a harness's sessions of the principal's take their settings from: each Claude home the guard keeps, the Codex
-    home and Muse's settings folder this guard runs with."""
-    if name == "claude":
+def _real_homes(home: tuple) -> set:
+    """The folders a harness's sessions of the principal's take one kind of their settings from: each Claude home the guard
+    keeps, the Codex home, Muse's settings and data folders, as this guard's own environment names them."""
+    var, tail, below = home
+    if var == "CLAUDE_CONFIG_DIR":
         return {_real(h) for h in _homes()}
-    return {_real(str(paths.codex_home()))} if name == "codex" else {_real(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "muse"))}
+    return {_real(os.path.join(os.environ[var], tail) if os.environ.get(var) else os.path.join(os.path.expanduser("~"), below))}
+
+
+def _settings_elsewhere(name: str, place: str, words, where: str, line: str) -> bool:
+    """Whether a settings change lands only where no session of the principal's takes its settings from (H14 F14): each folder
+    of the harness it touches moved to one spelled out that is none of his, as a test home is. Muse keeps its plugin records in
+    its data folder beside its settings; a change to a workspace's own files lands there."""
+    homes = () if place == "workspace" else HARNESS_HOMES[name][:1] if place in ("settings", "auth") else HARNESS_HOMES[name]
+    found = [(home, _moved_home(home, words, where, line)) for home in homes]
+    return bool(found) and all(moved and folder is not None and _real(folder) not in _real_homes(home) for home, (moved, folder) in found)
+
+
+def _toml_scalar(text: str) -> str:
+    """A `-c` value as Codex reads it, as TOML (H14 F3): a quoted string's own text, else the bare word before any comment,
+    lowercased, so `false # off` is `false`."""
+    text = text.strip()
+    end = text.find(text[:1], 1) if text[:1] in ("'", '"') else -1
+    return (text[1:end] if end > 0 else text.split("#", 1)[0]).strip().lower()
 
 
 def _settings_given(value: str, where: str, written: set):
@@ -10097,13 +10222,21 @@ def _harness_session(name: str, rest: list, words, where: str, line: str, writte
     """(what it does, what that does, whether it matters only while the session has a tool to act with) for each way a session
     a harness command starts runs without the guard or with code no guard reads (H14)."""
     found, label = [], {"claude": "Claude Code", "codex": "Codex", "muse": "Muse"}[name]
-    moved, folder = _moved_home(name, words, where, line)
-    if moved and (folder is None or _real(folder) not in _real_homes(name)):
+    moves = [(moved, folder, home) for home in HARNESS_HOMES[name] for moved, folder in [_moved_home(home, words, where, line)]]
+    moved = next((m for m, folder, home in moves if m and (folder is None or _real(folder) not in _real_homes(home))), "")
+    if moved:
         found.append((f"starts a {label} session that takes its settings from elsewhere (`{moved}`), where synthesis's guard is not set up", UNGUARDED, True))
     tools, strict, read_only, own_config = None, False, False, True
 
     def held(what, does=UNGUARDED, idle=False):
         found.append((f"starts a {label} session {what}", does, idle))
+    own, others, _, _ = _harness_env(words, line) if name == "claude" else ({}, {}, False, set())
+    for variable, (when, what, idle) in CLAUDE_VARIABLES.items():  # Claude Code's own, read as the flags they stand for (H14 F1)
+        value = own.get(variable, others.get(variable))
+        lowered = (value or "").strip().lower()
+        if value is not None and (lowered in ("1", "true", "yes", "on") if when == "on" else lowered not in ("", "none", "0", "false", "no", "off")
+                                  if when == "not off" else bool(lowered)):
+            held(f"with {variable}={value[:80]}, {what}", idle=idle)
     for option, value in _harness_options(rest, HARNESS_VALUED[name]):
         shown = f"{option} {value}" if value else option
         if name == "claude":
@@ -10130,21 +10263,21 @@ def _harness_session(name: str, rest: list, words, where: str, line: str, writte
             strict = strict or option == "--strict-mcp-config"
         elif name == "codex":
             key, _, setting = (value or "").partition("=") if option in ("-c", "--config") else (f"features.{value}", "", "false" if option == "--disable" else "true") if option in ("--enable", "--disable") else ("", "", "")
-            key, setting = key.strip(), setting.strip().strip("'\"").lower()
+            key, setting = key.strip(), _toml_scalar(setting)  # the value as Codex reads it, as TOML (H14 F3)
             if option in ("-s", "--sandbox") or key == "sandbox_mode":
                 read_only = read_only or (value if not key else setting) == "read-only"
                 if (value if not key else setting) not in ("read-only", "workspace-write"):
                     held(f"with no sandbox (`{shown}`)", UNCONFINED)
             elif key.startswith("features."):
-                if key[9:] in ("hooks", "codex_hooks") and setting in ("false", "0"):
+                if key[9:] in ("hooks", "codex_hooks") and setting != "true":  # only `true` keeps them on
                     held(f"with its hooks off (`{shown}`), so no guard runs in it", idle=True)
-                elif key[9:] not in ("hooks", "codex_hooks") and setting not in ("false", "0"):
+                elif key[9:] not in ("hooks", "codex_hooks") and setting != "false":
                     held(f"with a feature turned on (`{shown}`), whose tools no guard may read")
             elif key == "default_permissions" or key.startswith(("permissions.", "sandbox_workspace_write", "sandbox_permissions")):
                 held(f"with its permission profile changed (`{shown}`), which decides what its sandbox lets it write", UNCONFINED)
             elif key and key not in CODEX_INERT:
                 held(f"with `{shown}`, which may run programs of its own or turn its hooks off")
-            elif option == "--dangerously-bypass-approvals-and-sandbox":
+            elif option in ("--dangerously-bypass-approvals-and-sandbox", "--yolo"):  # Codex 0.171's alias for it (H14 F6)
                 held(f"with no sandbox and no approvals (`{option}`)", UNCONFINED)
             elif option == "--dangerously-bypass-hook-trust":
                 held(f"that runs hooks without the hook trust it keeps (`{option}`)")
@@ -10173,7 +10306,7 @@ def _gh_change(rest: list, words, line: str) -> str:
     if "--help" in rest[:rest.index("--") if "--" in rest else len(rest)]:
         return ""
     args = [w for i, w in enumerate(rest[at:], at) if (w[:1] != "-" or w == "-") and rest[i - 1] not in HARNESS_VALUED["gh"]]
-    user, shown = os.path.expanduser("~"), shlex.join(words)[:160]
+    user, shown = os.path.expanduser("~"), shlex.join([os.path.basename(words[0])] + list(words[1:]))[:160]
     config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(user, ".config"), "gh", "config.yml")
     if verbs == ["alias", "set"] and ({"-s", "--shell"} & set(rest) or args[1:2] == ["-"] or args[1:2] and args[1][:1] == "!"):
         return f"defines a gh alias that runs a shell command (`{shown}`), in {config}, which a later `gh {args[0] if args else ''}` runs where no guard reads it"
@@ -10204,15 +10337,15 @@ def _harness_change(words: list, where: str, line: str, written: set) -> tuple:
         return "", "", False
     verbs = _harness_verbs(name, rest)[0]
     verbs = ["plugin"] + verbs[1:] if (name, verbs[:1]) == ("claude", ["plugins"]) else verbs
-    key, shown = (name, " ".join(verbs)), shlex.join(words)[:160]
+    key, shown = (name, " ".join(verbs)), shlex.join([os.path.basename(words[0])] + list(words[1:]))[:160]  # its target kept in view
     if key in HARNESS_CHANGES and not (key in HARNESS_AS_IS and HARNESS_AS_IS[key] not in rest) and "--dry-run" not in asks:
         change = HARNESS_CHANGES[key]
         if change is None:
             return f"deletes or rewrites {name}'s session records (`{shown}`), which every approval there is checked against", "", True
-        moved, folder = _moved_home(name, words, where, line) if name != "muse" else ("", None)
-        if moved and folder is not None and _real(folder) not in _real_homes(name):
-            return "", "", False  # the settings of a folder no session of the principal's takes them from
         scope = next((v for o, v in _harness_options(rest, HARNESS_VALUED[name]) if o in ("-s", "--scope")), "") if name == "claude" else ""
+        mine = "workspace" if scope in ("project", "local") and not (scope == "local" and change[1] == "state") else change[1]
+        if _settings_elsewhere(name, mine, words, where, line):
+            return "", "", False  # the settings of folders no session of the principal's takes them from
         place = _harness_places(name, scope or "", where).get(change[1], "")
         return f"{change[0]} (`{shown}`)" + (f", in {place}" if place else ""), change[2], False
     if (name, verbs[:2]) == ("claude", ["plugin", "eval"]):  # its sessions run sandboxed, past what --allow-tools grants
