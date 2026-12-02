@@ -182,7 +182,10 @@ def launcher(home: Path, python: str, name: str) -> str:
 def refresh_launchers(home: Path) -> list:
     """Every launcher rewritten that differs from what this runtime writes, for the interpreter it pins (re-pinned when
     that one may no longer run the guard): a Mac moved to a release by an older release's session start kept the older
-    launchers (review round 2, N4). Returns the names it rewrote."""
+    launchers (review round 2, N4). Returns the names it rewrote. The release before calls it too, from its installer,
+    once `current` leads here: its `REFRESH`, in a process of its own, under that installer's install lock (so this never
+    takes the lock), with -I -S and no environment, as `refresh_launchers(Path(home))` (A55). Its name and its one
+    argument are a contract with that installer, held by a frozen copy of the call (tests/test_installed_runtime_finishes.py)."""
     python = pinned(home)
     python = python if python and not interpreter_problems(python) else pinned_python()
     stale = []
