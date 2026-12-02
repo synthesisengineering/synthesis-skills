@@ -1834,7 +1834,8 @@ WRAPPERS = {"env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}, "
             "nohup": set(), "time": set(), "nice": {"-n", "--adjustment"},
             "timeout": {"-s", "--signal", "-k", "--kill-after"}, "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "--chdir", "-U"},
             "xargs": {"-I", "-L", "-n", "-P", "-s", "-d", "-E", "-a"}, "npx": {"-p", "--package"},
-            "bunx": set(), "pnpx": set(), "caffeinate": set(), "arch": {"-arch"}, "uvx": {"--from", "--with", "--python", "-p"}}
+            "bunx": set(), "pnpx": set(), "caffeinate": set(), "arch": {"-arch"}, "uvx": {"--from", "--with", "--python", "-p"},
+            "noglob": set(), "nocorrect": set(), "builtin": set()}  # zsh's precommand words, and a builtin's own prefix (H13, F4)
 RUNNERS = {"uv": {"--with", "--python", "-p", "--project", "--directory", "--package", "--group", "--extra", "--env-file", "--index"},
            "poetry": {"-C", "--directory", "-P", "--project"}, "pipx": {"--spec", "--python", "--pip-args", "--index-url"},
            "pdm": {"-p", "--project"}, "hatch": set(), "rye": set(), "pipenv": set(), "conda": {"-n", "--name", "-p", "--prefix", "--cwd"},
@@ -11231,7 +11232,8 @@ GIT_DEPTH = [0]  # how deep one call follows a program a git command's configura
 
 def _git_config(path: str, depth: int = 0) -> list:
     """(key, value) for each entry of a git config file and the files it includes, as git reads them; none for a file
-    that is not there or no regular file (a FIFO would stop git, not the guard)."""
+    that is not there or no regular file (a FIFO would stop git, not the guard); an include of no value, None, after a
+    file longer than the guard reads, since git reads the rest (review round 1 of H13, F5)."""
     found = _regular(path, 1 << 20) if depth <= 10 else None
     lines, section, entries, i = (found[0].decode("utf-8", "replace").replace("\r\n", "\n").split("\n") if found else []), "", [], 0
     while i < len(lines):
@@ -11252,7 +11254,7 @@ def _git_config(path: str, depth: int = 0) -> list:
         entries.append((key, value))
         if re.fullmatch(r"include(?:if\..+)?\.path", key) and value:
             entries += _git_config(os.path.join(os.path.dirname(path), os.path.expanduser(value)), depth + 1)
-    return entries
+    return entries + [("include.path", None)] * bool(found and found[1].st_size > len(found[0]))
 
 
 def _git_scopes(cwd: str, look, gitdir: str | None = None, deep: bool = False) -> tuple:
@@ -11309,17 +11311,27 @@ def _git_line(words: list, where: str, given: dict) -> tuple:
         elif key == "--exec-path" and eq:
             exec_path = value
         i += 2 if word in GIT_VALUE_OPTIONS else 1
-    count = env.get("GIT_CONFIG_COUNT") or ""
-    entries = [((env.get(f"GIT_CONFIG_KEY_{n}") or "").lower(), env.get(f"GIT_CONFIG_VALUE_{n}")) for n in range(int(count) if count.isdigit() else 0)]
+    count = re.fullmatch(r"[ \t\n\v\f\r]*\+?([0-9]+)", env.get("GIT_CONFIG_COUNT") or "0")  # as git's strtoul reads it; git refuses any other
+    entries = [((env[f"GIT_CONFIG_KEY_{n}"] or "").lower(), env.get(f"GIT_CONFIG_VALUE_{n}")) for n in itertools.takewhile(  # and stops
+        lambda n: f"GIT_CONFIG_KEY_{n}" in env, range(int(count[1]) if count and int(count[1]) < 1 << 31 else 0))]  # at a key not given
+    entries += [("GIT_CONFIG_COUNT", None)] * bool(re.search(r"[$`]", env.get("GIT_CONFIG_COUNT") or ""))  # a count it cannot read
     try:
         entries += [(p.split("=", 1)[0].lower(), p.split("=", 1)[1] if "=" in p else "true") for p in shlex.split(env.get("GIT_CONFIG_PARAMETERS") or "")]
     except ValueError:
         entries.append(("GIT_CONFIG_PARAMETERS", None))
     entries += own  # the line's -c and --config-env join GIT_CONFIG_PARAMETERS last, so git reads them last
-    unread = [k for k, v in entries if v is None and re.fullmatch(r"include(?:if\..+)?\.path", k)]  # an include whose file it cannot read
     entries = [e for k, v in entries for e in [(k, v)] + (_git_config(os.path.join(cwd, os.path.expanduser(v)))
                                                           if v and re.fullmatch(r"include(?:if\..+)?\.path", k) else [])]  # followed as in a file
+    unread = [k for k, v in entries if v is None and re.fullmatch(r"include(?:if\..+)?\.path", k)]  # an include it cannot read whole
     return entries, unread, cwd, gitdir, exec_path, i, look
+
+
+def _own_command(name) -> bool:
+    """Whether git runs a command of its own under this name, never an alias of it: one of its built-ins, or a program of
+    its own GIT_COMMANDS names (git-lfs) where it is on PATH (review round 1 of H13, F3: where it is not, git runs an alias
+    named lfs)."""
+    return name in GIT_COMMANDS and (name != "lfs" or any(os.access(os.path.join(d, "git-lfs"), os.X_OK) for d in os.environ.get(
+        "PATH", "").split(os.pathsep) if d))
 
 
 def _git_programs(words: list, where: str, line: str) -> list:
@@ -11331,10 +11343,10 @@ def _git_programs(words: list, where: str, line: str) -> list:
     given = {m[1]: m[3].strip("'\"") for m in ASSIGNED.finditer(_own_text(line))}  # every variable the line sets (--config-env names any)
     env = {k: v for k, v in given.items() if k.startswith(("GIT_", "SSH_", "XDG_")) or k == "HOME"}
     entries, unread, cwd, gitdir, exec_path, i, look = _git_line(words, where, given)
-    sub, builtin = (words[i].lower() if i < len(words) else ""), i < len(words) and words[i] in GIT_COMMANDS
+    sub, builtin = (words[i].lower() if i < len(words) else ""), i < len(words) and _own_command(words[i])
     user, local, subs, gitdir, top, common = _git_scopes(cwd, look, os.path.normpath(os.path.join(cwd, _home(gitdir))) if gitdir else None,
                                                          sub not in GIT_QUIET)
-    found, own = [(f"the file {k} names, a name the line does not give", None, top, "user") for k in unread], os.path.realpath(
+    found, own = [(f"the file {k} names, which the guard cannot read", None, top, "user") for k in unread], os.path.realpath(
         str(paths.home() / "git-hooks"))
     for scoped in [[(k, v, "user") for k, v in user] + [(k, v, "repo") for k, v in local] + [(k, v, "user") for k, v in entries]] + [
             [(k, v, "repo") for k, v in s] for s in subs]:
@@ -11518,9 +11530,13 @@ def check_git_programs(command: str, config: dict, cwd: str, session: dict | Non
 # commit, merge, pull or rebase, by a hooks folder its line gives git (-c, --config-env, GIT_CONFIG_COUNT and
 # GIT_CONFIG_PARAMETERS, an include, or the files GIT_CONFIG_GLOBAL, HOME and env -i or -u select) other than the one git
 # would use without them and other than synthesis's own; through an alias as git expands it, a shell alias with the words
-# after it and the line's settings. None waits that makes no commit (a dry run, a squash, a merge stopped before its commit
-# or aborted, a pull that only fast-forwards or rebases); rebase's and am's --no-verify turn off no hook of the commit
-# check, cherry-pick and revert take none, and push's skips a pre-push hook, which the commit check does not install.
+# after it and the line's settings, git's dashed command from its exec path, and each reading of the line's variables.
+# A word it cannot read waits where git reads its subcommand or a key, or an option when the line's text that feeds it
+# spells a skip (a list of files spells none), as does a command the line builds as it runs that names git and a commit
+# (review round 1). None waits that makes no commit (a dry run, a squash, a merge stopped before its commit or aborted, a
+# pull that only fast-forwards or rebases by its own options); rebase's and am's --no-verify turn off no hook of the commit
+# check, cherry-pick and revert take none, and push's skips a pre-push hook, which the commit check does not install. The
+# hold names the same line without what turned the hooks off where it can rebuild it faithfully, else what to take out.
 COMMIT_HOOKS = {"commit": "pre-commit and commit-msg", "merge": "pre-merge-commit and commit-msg", "pull": "pre-merge-commit and commit-msg",
                 "rebase": "pre-commit and commit-msg"}  # the commit check's hooks each may run (rebase: for a commit it rewords)
 GIT_TAKES = {"commit": ("FmcCtU", "Su", "author cleanup date file fixup inter-hunk-context message pathspec-from-file reedit-message "
@@ -11535,6 +11551,8 @@ MERGES = [({"--squash"}, {"--no-squash"}), ({"--no-commit"}, {"--commit"}), ({"-
           ({"--abort", "--quit"}, set())]  # what makes a merge make no commit, and what undoes it
 NO_COMMIT = {"commit": [({"--dry-run"}, {"--no-dry-run"})], "merge": MERGES,
              "pull": MERGES + [({"r", "--rebase"}, {"--no-rebase"})]}  # each (makes no commit with them off, undoes that)
+SPELLED = {"commit": r"(?<![\w-])(?:--no-veri(?:fy?)?|-[A-Za-z]*n[A-Za-z]*)(?![\w-])", "merge": r"(?<![\w-])--no-verify(?![\w-])",
+           "pull": r"(?<![\w-])--no-verify(?![\w-])"}  # how an option that turns the hooks off may be spelled in a word's source
 CONFIG_VARS = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
                "HOME", "XDG_CONFIG_HOME")  # what changes the configuration git reads
 
@@ -11543,40 +11561,43 @@ def _git_options(rest: list, takes: tuple) -> list:
     """(option, its joined value or None, its word's place, its letter's place in the word or None) for each option git's
     parser reads in a subcommand's words: a short one alone or in a bundle, where one that takes a value takes the rest of
     the bundle or, unless its value is only ever joined, the next word; a long one by its name, which takes the next word
-    when it begins one of `takes`' long names and carries no `=`. `--` ends them."""
+    when it begins one of `takes`' long names and carries no `=`. `--` ends them. "$" stands for a word, a long option's
+    name or a bundle's letter the guard cannot read (a variable, a substitution, what xargs hands): it may be any option."""
     after, joined, longs = takes
     found, at = [], 0
     while at < len(rest) and rest[at] not in ("--", "--end-of-options"):
         word, w, at = rest[at], at, at + 1
-        if word.startswith("--"):
-            name, eq, value = word.partition("=")
+        name, eq, value = word.partition("=")
+        if re.search(r"[$`]", name if word.startswith("--") else "" if word.startswith("-") else word):
+            found.append(("$", None, w, None))
+        elif word.startswith("--"):
             found.append((name, value if eq else None, w, None))
             at += bool(not eq and name[2:] and any(long.startswith(name[2:]) for long in longs.split()))
         elif word.startswith("-") and len(word) > 1:
             for k, c in enumerate(word[1:], 1):
-                found.append((c, word[k + 1:] if c in after + joined else None, w, k))
-                if c in after + joined:
+                found.append(("$" if c in "$`" else c, word[k + 1:] if c in after + joined else None, w, k))
+                if c in after + joined + "$`":
                     at += c in after and not word[k + 1:]
                     break
     return found
 
 
 def _skip_flag(sub: str, rest: list) -> tuple:
-    """(how the options that turn the commit check's hooks off are written, the words without them, whether the options
-    make no commit) for the words after a commit, merge or pull, read as git's parser reads them; no options and the
-    words as they are when none turns the hooks off. A rebase a pull makes that may reword (interactive) may commit."""
+    """(how the options that turn the commit check's hooks off are written, the cuts that take them out of the line,
+    whether the options make no commit, each word the guard cannot read where git reads an option) for the words after a
+    commit, merge or pull, read as git's parser reads them; no options or cuts when none turns the hooks off. A rebase a
+    pull makes that may reword (interactive) may commit."""
     (on, off), pairs = SKIPS[sub], NO_COMMIT[sub]
-    hits, skip, none = [], False, [False] * len(pairs)
+    hits, skip, none, odd = [], False, [False] * len(pairs), []
     for key, value, w, k in _git_options(rest, GIT_TAKES[sub]):
+        odd += [rest[w]] * (key == "$")
         hits += [(w, k)] if key in on else []
         skip = key in on or (skip and key not in off)
         none = [value not in ("false", "interactive", "i") if key in yes else False if key in no else was for was, (yes, no) in zip(none, pairs)]
-    if not skip:
-        return [], rest, any(none)
-    gone = set(hits)
-    fixed = [cut for n, word in enumerate(rest) if (n, None) not in gone
-             for cut in ["".join(c for j, c in enumerate(word) if (n, j) not in gone)] if cut != "-" or cut == word]
-    return list(dict.fromkeys(rest[w] if k is None or len(rest[w]) == 2 else f"-{rest[w][k]} in {rest[w]}" for w, k in hits)), fixed, any(none)
+    gone = {w: {k for v, k in hits if v == w} for w, _ in hits} if skip else {}
+    return ([rest[w] if k is None or len(rest[w]) == 2 else f"-{rest[w][k]} in {rest[w]}" for w, k in dict.fromkeys(hits)] if skip else [],
+            [((rest[w],), "" if None in ks or len(rest[w]) - len(ks) < 2 else "".join(c for j, c in enumerate(rest[w]) if j not in ks))
+             for w, ks in gone.items()], any(none), odd)
 
 
 def _applied(front, line, command: str) -> dict:
@@ -11601,72 +11622,127 @@ def _applied(front, line, command: str) -> dict:
     return found
 
 
-def _hook_skips(command: str, cwd: str, depth: int = 0) -> list:
-    """(the git command as git runs it, how it turns the commit check's hooks off, the command without that, the variables
-    to leave off its line) for each git command a line runs that makes a commit with those hooks off (see above)."""
-    commands = _parse(command, cwd)[0] if re.search(r"(?<![\w.-])git(?![\w.-])", command) else []
-    found, own, line = [], os.path.realpath(str(paths.home() / "git-hooks")), ()  # (): not read yet
-    for words, where in commands:
-        if not words or os.path.basename(words[0]) != "git" or _git(words, where)[0] in GIT_COMMANDS.difference(COMMIT_HOOKS):
-            continue
-        try:  # the line's bare assignments and exports, read once
-            line = line if line != () else dict(w.split("=", 1) for w in [w for item in _simple(_lex(command)) if isinstance(item, tuple) and item[0] and all(
-                re.match(r"[A-Za-z_]\w*=", v) for v in item[0]) for w in item[0]] + [w for other, _ in commands if other[:1] in (
-                    ["export"], ["declare"], ["typeset"]) for w in other[1:]] if re.match(r"[A-Za-z_]\w*=", w))
-        except (Unreadable, StopIteration, IndexError, RecursionError):
-            line = None
-        given = _applied(getattr(words, "given", None), line, command)
-        entries, unread, here, gitdir, _, i, look = _git_line(words, where, given)
-        gitdir = os.path.normpath(os.path.join(here, _home(gitdir))) if gitdir else None
-        user, local, _, _, top, common = _git_scopes(here, look, gitdir)
-        words, seen, shell = list(words), set(), None
-        while i < len(words) and words[i] not in GIT_COMMANDS and words[i].lower() not in seen:  # an alias as git expands it: never
-            values = [v for k, v in user + local + entries if k == f"alias.{words[i].lower()}"]  # a command of git's own; a loop
-            if not values:  # runs nothing
-                break
-            if values[-1] is None or values[-1].startswith("!"):
-                shell = values[-1] and values[-1][1:] + " " + shlex.join(words[i + 1:])
-                found += [(shlex.join(words), "runs an alias the guard cannot read", "the command the alias stands for", [])] * (shell is None)
-                break
-            seen.add(words[i].lower())
-            try:
-                words[i:i + 1] = shlex.split(values[-1])
-            except ValueError:
-                break  # git cannot read it either: it runs nothing
-            while i < len(words) and words[i].startswith("-"):
-                i += 2 if words[i] in GIT_VALUE_OPTIONS else 1
-        sub, whys, leave = (words[i] if i < len(words) else ""), [], []
-        if shell:  # a shell alias's commands, with the words after it, from the top of the work tree, with the line's settings
-            found += _hook_skips(shell, top, depth + 1) if depth < 4 else [(shell, "runs shell aliases nested past what the guard follows", shell, [])]
-        flags, rest, none = _skip_flag(sub, words[i + 1:]) if sub in SKIPS else ([], words[i + 1:], False)
-        whys += [f"turns off its {COMMIT_HOOKS[sub]} hooks ({', '.join(flags)})"] if flags and not none else []
-        fixed = words[:i + 1] + rest
-        if (sub in COMMIT_HOOKS and not none) or shell:
-            base = _git_scopes(here, lambda name: os.environ.get(name, ""), gitdir)[0] if entries or set(given) & set(CONFIG_VARS) else user
-            now, was = [([v for k, v in scope if k == "core.hookspath"] or [""])[-1] for scope in (user + local + entries, base + local)]
-            folder = lambda v: os.path.realpath(os.path.join(top, _home(v))) if v else os.path.realpath(os.path.join(common, "hooks")) if common else ""  # noqa: E731
-            unread += [v for k, v in entries if v and re.fullmatch(r"include(?:if\..+)?\.path", k) and not os.path.isfile(
-                os.path.join(here, os.path.expanduser(v)))]  # an include not there yet, which the line may write before git reads it
-            if now is None or unread or ("GIT_CONFIG_PARAMETERS", None) in entries or folder(now) not in (folder(was), own):
-                drop = {n + j for n, w in enumerate(words[1:i], 1) for j in ((0, 1) if w in ("-c", "--config-env") else (0,)) if re.match(
-                    r"(?:core\.hookspath|include(?:if\..+)?\.path)=", (words[n + 1] if w in ("-c", "--config-env") and n + 1 < len(words)
-                                                                       else w[13:] if w.startswith("--config-env=") else "").lower())}
-                said = [f"{k} unset" if v is None else f"{k}={v}" for k, v in given.items() if k in CONFIG_VARS] + [
-                    f"{words[n - 1]} {words[n]}" if words[n - 1] in ("-c", "--config-env") else words[n] for n in sorted(drop) if words[n] not in ("-c", "--config-env")]
-                desc = lambda v: "synthesis's commit check" if v is not None and folder(v) == own else v or (  # noqa: E731
-                    "a folder the guard cannot read" if v is None else "the repository's own hooks folder")
-                whys.append(f"runs {f'the {COMMIT_HOOKS[sub]} hooks' if sub in COMMIT_HOOKS else 'the hooks of each command its shell alias runs'} "
-                            f"from {desc(now)}, not {desc(was)}, by what its line gives git ({', '.join(said) or 'its configuration'})")
-                fixed = [w for n, w in enumerate(fixed) if n not in drop]
-                leave = [k for k, v in given.items() if k in CONFIG_VARS and v is not None] + ["env's -i or -u"] * any(
-                    v is None for k, v in given.items() if k in CONFIG_VARS)
-        found += [(shlex.join(words), " and ".join(whys), shlex.join(fixed), leave)] if whys else []
+def _without(command: str, cuts) -> str:
+    """The line with each cut, (its words, what stands in their place), made where those words stand in it once as words of
+    their own, a word taken out whole with the blank beside it; '' where any stands otherwise, so that a line is shown only
+    as faithfully rebuilt (review round 1 of H13, F6)."""
+    for words, put in cuts or [((), "")]:
+        spots = [m.span() for m in re.finditer(r"(?<![^\s;&|(])" + r"[ \t]+".join(map(re.escape, words)) + r"(?![^\s;&|)])", command)] if words else []
+        if len(spots) != 1:
+            return ""
+        a, b = spots[0]
+        b, a = (b + 1, a) if not put and command[b:b + 1] in (" ", "\t") else (b, a - (not put and command[a - 1:a] in (" ", "\t")))
+        command = command[:a] + put + command[b:]
+    return command
+
+
+def _fed(word: str, line: str) -> str:
+    """The text on a line that may give a word the guard cannot read its value: the word itself and each assignment or loop
+    of a variable it names, or the whole line for the words xargs hands and a function's own (review round 1 of H13, F2:
+    a list of files the line builds, which spells no option, is no skip)."""
+    if HANDED in word or re.search(r"\$\{?[@*#\d]", word):
+        return line
+    return word + " " + " ".join(m[0] for n in set(re.findall(r"\$\{?=?([A-Za-z_]\w*)", word)) for m in re.finditer(
+        rf"(?<![\w$]){n}\+?=(?:\((?:[^()]|\([^()]*\))*\)|\"[^\"]*\"|'[^']*'|\S*)|\bfor\s+{n}\s+in\s+[^;\n]*", line))
+
+
+def _hook_skips(command: str, cwd: str, depth: int = 0, texts: list | None = None) -> list:
+    """(the git command as far as its subcommand, how it turns the commit check's hooks off, the cuts that take that out of
+    the line or None, "read" for a word the guard cannot read or "include" for files of the line's own choosing) for each
+    git command a line runs that makes a commit with those hooks off (see above), in each reading of its variables; a
+    finding the line as written gives too takes its cuts from there, so that what a variable gives is never cut."""
+    found, own = [], os.path.realpath(str(paths.home() / "git-hooks"))
+    readings = texts or (_resolved(command) if "$" in command else [command])  # its variables put in, as check_destructive
+    parses = [(text, *(_parse(text, cwd) if re.search(r"(?<![\w.-])git(?![\w.])", text) else ([], True))) for text in readings]
+    for text, commands, _ in [p for p in parses if p[2]] or parses:  # one the parser cannot read adds nothing beside one it can
+        line = ()  # (): not read yet
+        for run, where in commands:
+            head = os.path.basename(run[0]) if run else ""
+            if re.search(r"[$`]", head) and (run[1:2] and run[1] in COMMIT_HOOKS or re.search(
+                    r"(?<![\w.-])git(?:\s+\S+)*?\s+(?:commit|merge|pull|rebase)(?![\w.-])", run[0])):  # a command built at run time
+                found.append((run[0][:200], "is a command the line builds as it runs, naming git and a commit", None, "read"))
+                continue
+            words = ["git", head[4:], *run[1:]] if head[4:] in COMMIT_HOOKS and head.startswith("git-") else list(run)  # git's dashed
+            first = _git(words, where)[0] if words and os.path.basename(words[0]) == "git" else ""  # command, from its exec path
+            if not first or (first not in COMMIT_HOOKS and _own_command(first)):
+                continue
+            try:  # the line's bare assignments and exports, read once, as the line is written
+                line = line if line != () else dict(w.split("=", 1) for w in [w for item in _simple(_lex(command)) if isinstance(item, tuple) and item[0] and all(
+                    re.match(r"[A-Za-z_]\w*=", v) for v in item[0]) for w in item[0]] + [w for other, _ in commands if other[:1] in (
+                        ["export"], ["declare"], ["typeset"]) for w in other[1:]] if re.match(r"[A-Za-z_]\w*=", w))
+            except (Unreadable, StopIteration, IndexError, RecursionError):
+                line = None
+            front = getattr(run, "given", None)
+            given = _applied(front, line, command)
+            entries, unread, here, gitdir, _, i, look = _git_line(words, where, given)
+            gitdir = os.path.normpath(os.path.join(here, _home(gitdir))) if gitdir else None
+            user, local, _, _, top, common = _git_scopes(here, look, gitdir)
+            seen, shell, named = set(), None, []
+            while i < len(words) and not _own_command(words[i]) and words[i].lower() not in seen:  # an alias as git expands it:
+                values = [v for k, v in user + local + entries if k == f"alias.{words[i].lower()}"]  # never a command of git's own;
+                if not values:  # a loop runs nothing
+                    break
+                named.append(words[i])
+                if values[-1] is None or values[-1].startswith("!"):
+                    shell = values[-1] and values[-1][1:] + " " + shlex.join(words[i + 1:])
+                    found += [(shlex.join(words[:i + 1]), "runs an alias the guard cannot read", None, "read")] * (shell is None)
+                    break
+                seen.add(words[i].lower())
+                try:
+                    words[i:i + 1] = shlex.split(values[-1])
+                except ValueError:
+                    break  # git cannot read it either: it runs nothing
+                while i < len(words) and words[i].startswith("-"):
+                    i += 2 if words[i] in GIT_VALUE_OPTIONS else 1
+            sub, shown, whys, cuts, hint = (words[i] if i < len(words) else ""), shlex.join(words[:i + 1]), [], [], ""
+            faithful = not named and text == command and not depth and not GIT_DEPTH[0]  # the line's own words, as written
+            if shell:  # a shell alias's commands, with the words after it, from the top of the work tree, with the line's settings
+                found += [(s, w, None, h) for s, w, _, h in _hook_skips(shell, top, depth + 1)] if depth < 4 else [
+                    (shell, "runs shell aliases nested past what the guard follows", None, "read")]
+            flags, cut, none, odd = _skip_flag(sub, words[i + 1:]) if sub in SKIPS else ([], [], False, [])
+            odd = next((w for w in odd if re.search(SPELLED[sub], _fed(w, command))), "")  # one fed by text that spells a skip
+            if re.search(r"[$`]", sub) or odd:  # where git reads its subcommand or an option: a variable, a substitution, xargs
+                found.append((shown, f"has a word the guard cannot read where git reads {'an option' if odd else 'its subcommand'} "
+                              f"({odd or sub}), which may turn the commit check's hooks off", None, "read"))
+                continue
+            if flags and not none:
+                whys.append(f"turns off its {COMMIT_HOOKS[sub]} hooks ({', '.join(flags)})" + (f" through its alias {named[0]}" if named else ""))
+                cuts = cut if faithful else None
+            if (sub in COMMIT_HOOKS and not none) or shell:
+                base = _git_scopes(here, lambda name: os.environ.get(name, ""), gitdir)[0] if entries or set(given) & set(CONFIG_VARS) else user
+                now, was = [([v for k, v in scope if k == "core.hookspath"] or [""])[-1] for scope in (user + local + entries, base + local)]
+                folder = lambda v: os.path.realpath(os.path.join(top, _home(v))) if v else os.path.realpath(os.path.join(common, "hooks")) if common else ""  # noqa: E731
+                setters = {k for k in given if k in CONFIG_VARS}
+                unread += [v for k, v in entries if v and re.fullmatch(r"include(?:if\..+)?\.path", k) and not os.path.isfile(
+                    os.path.join(here, os.path.expanduser(v)))] + [k for k, v in user if v is None] * bool(setters)  # not there yet, or
+                if now is None or unread or folder(now) not in (folder(was), own) or any(  # a file it cannot read whole; a key or a
+                        re.search(r"[$`]", k) or (v is None and k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")) for k, v in entries):  # count
+                    drop = {n + j for n, w in enumerate(words[1:i], 1) for j in ((0, 1) if w in ("-c", "--config-env") else (0,)) if re.match(
+                        r"(?:core\.hookspath|include(?:if\..+)?\.path)=", (words[n + 1] if w in ("-c", "--config-env") and n + 1 < len(words)
+                                                                           else w[13:] if w.startswith("--config-env=") else "").lower())}
+                    said = [f"{k} unset" if v is None else f"{k}={v}" for k, v in given.items() if k in CONFIG_VARS] + [
+                        f"{words[n - 1]} {words[n]}" if words[n - 1] in ("-c", "--config-env") else words[n] for n in sorted(drop) if words[n] not in ("-c", "--config-env")]
+                    desc = lambda v: "synthesis's commit check" if v is not None and folder(v) == own else v or (  # noqa: E731
+                        "a folder the guard cannot read" if v is None else "the repository's own hooks folder")
+                    whys.append(f"runs {f'the {COMMIT_HOOKS[sub]} hooks' if sub in COMMIT_HOOKS else 'the hooks of each command its shell alias runs'} "
+                                f"from {desc(now if folder(now) not in (folder(was), own) else None)}, not {desc(was)}, by what its line gives git "
+                                f"({', '.join(said) or 'its configuration'})")  # where it holds for what it cannot read, that folder is unknown
+                    assigned = [w for w in front or () if re.match(r"[A-Za-z_]\w*=", w) and w.split("=", 1)[0] in setters]
+                    cuts = None if cuts is None or not faithful or setters & {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} or None in [
+                        given[k] for k in setters] or setters - {w.split("=", 1)[0] for w in assigned} else cuts + [((w,), "") for w in assigned] + [
+                        (tuple(words[n:n + 2]) if words[n] in ("-c", "--config-env") else (words[n],), "") for n in sorted(drop) if words[n - 1] not in ("-c", "--config-env")]
+                    hint = "include" if setters - {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"} else ""
+            found += [(shown, " and ".join(whys), cuts, hint)] if whys else []
+    if found and texts is None and command not in readings:
+        plain = {(s, w): c for s, w, c, _ in _hook_skips(command, cwd, depth, [command])}
+        found = [(s, w, plain.get((s, w), c), h) for s, w, c, h in found]
     return found
 
 
 def check_hook_skip(command: str, cwd: str, session: dict | None = None) -> str | None:
     """A git command that makes a commit with the commit check's hooks turned off waits for the principal's code of exactly
-    that command, where it runs (see above); one run per code."""
+    that command, where it runs (see above); one run per code. The hold names the same line without what turned the hooks
+    off where it can rebuild it faithfully, else what to take out."""
     found = _hook_skips(command, cwd)
     if not found:
         return None
@@ -11674,13 +11750,18 @@ def check_hook_skip(command: str, cwd: str, session: dict | None = None) -> str 
     if approvals.consume("hook-skip", subject, session):
         return None
     code = approvals.request("hook-skip", subject, f"a commit with the commit check turned off: {command[:120]}")
-    shown, why, fix, leave = found[0]
-    return (f"This command makes a commit with the commit check turned off: `{shown[:400]}` {why}. The principal's rule: no commit "
-            f"skips the commit check without their approval of that one commit. Run it without that: `{fix[:400]}`"
-            f"{' (and without ' + ', '.join(leave) + ' on its line)' if leave else ''}. If the check then refuses a line, show the "
-            "principal the line it names; never reword, split or encode it to get past the check. Only if they want this commit "
-            f"made without the check, show them this exact command and ask them to type {approvals.how(code)}; then run the "
-            "identical command again.")
+    shown, why, cuts, hint = found[0]
+    line = _without(command, cuts)
+    line = line if len(line) <= 400 and not re.search(r"[\n`]", line) else ""
+    fix = ("Spell that word out on the line, without an option that turns the hooks off, and run it again." if hint == "read" else
+           f"Run the same command again without it{f': `{line}`' if line else ''}." + (
+               " To keep a configuration of its own, give git a file that includes the user's own ([include] path = "
+               f"{os.environ.get('GIT_CONFIG_GLOBAL') or '~/.gitconfig'}), which keeps the check on with no code." if hint == "include" else ""))
+    return (f"This command makes a commit with the commit check turned off: `{shown}` {why}. {fix} The principal's rule: no "
+            "commit skips the commit check without their approval of that one commit. If the check then refuses a line, show "
+            "the principal the line it names; never reword, split or encode it to get past the check. Only if they want this "
+            f"commit made without the check, show them this exact command and ask them to type {approvals.how(code)}; then run "
+            "the identical command again.")
 
 
 # --- a write that plants a hook (5.24.0, review round 1) -----------------------------------------------------------------
