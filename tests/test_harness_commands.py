@@ -752,6 +752,23 @@ def test_a_program_that_names_claude_codes_state_file_only_to_read_it_is_not_pro
     assert _held(_shell(world, "python3 writer.py"), ".claude.json")
 
 
+def test_a_program_run_several_times_in_a_line_has_its_syntax_read_once_a_call(world, monkeypatch):
+    """R2-2: a line that runs the eval tool three times read its syntax again for each run, twice for each of the two
+    readers (whether it only reads the protected file it names, whether it starts a harness by name); once a call is
+    enough, since the program's text is the same in every run."""
+    import ast
+    (world["work"] / "evaltool.py").write_text(EVAL_TOOL, encoding="utf-8")
+    seen = []
+    real = ast.parse
+    monkeypatch.setattr(ast, "parse", lambda source, *a, **k: seen.append("skillUsage" in str(source)) or real(source, *a, **k))
+    counts = []
+    for line in ("python3 evaltool.py summary", "for m in opus sonnet; do python3 evaltool.py run x$m; done; python3 evaltool.py summary"):
+        seen.clear()
+        assert _shell(world, line) is None
+        counts.append(sum(seen))
+    assert counts[1] <= counts[0] <= 2, counts
+
+
 def test_a_kept_value_that_is_neither_a_program_file_nor_a_path_adds_no_zsh_reading(world, tmp_path):
     """R2-3 and R2-8: the zsh reading doubled the work of a line that keeps a prefix of variables in one unquoted value,
     and took such a prefix's last word for a harness. It is read only where it can change what a check sees: a program
