@@ -3497,8 +3497,35 @@ ROOT = Path(__file__).resolve().parents[1]
 # take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
 # target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
 # and identity take paths.real, in their lines.
-CORE_BUDGET = 28337
-PLUGIN_BUDGET = 60844
+# Guard hardening H13 (A43, from the parked-list packet's research of 2026-12-01: `git commit --no-verify` ran with no
+# code on real checkouts on 2026-10-06 and 2026-10-21, and no other way to skip the commit check for one command was held
+# either), each 192 more, all in guards.py. The section's comment 12 (the rule, the incidents, what waits and what does
+# not) and its tables 16 with their 2 blank lines: COMMIT_HOOKS 2; GIT_TAKES 6, the options of commit, merge and pull
+# whose value git's parser takes; SKIPS 2, commit's as git abbreviates them; MERGES and NO_COMMIT 4, merge's pairs
+# named once (its --abort and --quit among what makes no commit) and pull's with its rebase; CONFIG_VARS 2. _git_options 22, new with its 2 blank lines (its line and docstring 5; the
+# words read up to `--` 4; a long option and the word it takes 4; a short one alone or in a bundle, and the rest of the
+# bundle or the next word its value takes 6; its return 1). _skip_flag 18 (its line and docstring 4; each option read as
+# git reads it, the last of a pair winning, and whether the options make no commit 6; the words as they are when none
+# turns the hooks off 2; the words without those that do 3, and how they are written 1). _applied 22 (its line and
+# docstring 5; every assignment the line holds, where it cannot be read so far, 2; the line's bare assignments and
+# exports, then the command's own words in front of its program, env's -i and -u among them, 13). _hook_skips 63 (its
+# line and docstring 3; the line read, and each git command that may make a commit 5; the line's bare assignments and
+# exports, read once 6; each git command's variables, configuration and repository 4; an alias as git expands it, a shell
+# alias and one the guard cannot read 16; the subcommand 1; a shell alias's commands judged where git runs them 2; the
+# options that turn the hooks off 3; the hooks folder the line gives git against the one git would use without it, an
+# include not there yet among what it cannot read, 7; what the hold says of it and the command without it 12; the entry
+# and the return 2). check_hook_skip 19 (its line and docstring 3; nothing found 3; the code of exactly that command 4;
+# the hold, naming the rule and the command without what turned the hooks off, 7). _check's dispatch 1. _git_line 36,
+# new with its 2 blank lines (its line and docstring 5; _git_programs' reading of the line's own configuration, moved,
+# 27, with `look` reading NO_FILE and a variable the line unsets read as unset, in their lines; the -c and --config-env
+# entries read after GIT_CONFIG_COUNT's and GIT_CONFIG_PARAMETERS', as git reads them, 1; its return 1), and NO_FILE 4
+# with its 2: HOME, GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM set empty or unset, read as git reads them. _git_programs 23
+# fewer (the 27 lines moved), then 4 more: its docstring 1 (an alias
+# counts only under a name git runs no command of its own under), its own `env` 1, its call of _git_line 1 and the alias
+# test on two lines 1; its subcommand and whether git runs a command of its own under it share a line. GIT_VALUE_OPTIONS
+# takes --attr-source in its line.
+CORE_BUDGET = 28529
+PLUGIN_BUDGET = 61036
 
 
 def _lines(files):
