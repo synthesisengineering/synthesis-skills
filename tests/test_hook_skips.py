@@ -279,6 +279,7 @@ def test_the_code_lets_exactly_that_command_run_once(tmp_path, principal):
     ("(cd {r} && git commit -n -m x)", "(cd {r} && git commit -m x)"),
     ("MSG='two words'; git commit -n -m \"$MSG\"", "MSG='two words'; git commit -m \"$MSG\""),
     ("git commit -n -m \"Release $(date +%Y)\"", "git commit -m \"Release $(date +%Y)\""),
+    ("S={r} && git -C \"$S\" commit --no-verify -m x", "S={r} && git -C \"$S\" commit -m x"),  # a variable before the subcommand
 ])
 def test_the_hold_names_the_rule_and_the_same_line_without_what_turned_the_hooks_off(tmp_path, form, line):
     ran = install_check(tmp_path)
