@@ -315,8 +315,8 @@ questions and writes the answers: the knowledge repositories to read (blank find
 `~/workspaces/*/ai-knowledge-*`) and words or phrases never to send. Home paths are
 written as `~`. Without config, every send or draft still asks for the person's approval
 of the exact text, and deploys need approval too; no guard silently blocks. An
-unreadable config makes the send and deploy guards block until it is fixed, and setup
-says so.
+unreadable config makes the send and deploy guards, and every MCP tool that may write,
+block until it is fixed, and setup says so.
 
 ## Hook trust stays with the person
 

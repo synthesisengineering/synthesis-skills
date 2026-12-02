@@ -2,7 +2,9 @@
 
 Everything lives in the principal's private `~/.synthesis/v5/config.json`. A missing file
 means the defaults below. A file that can't be read or parsed blocks every shell call,
-send and account-routed call until it is fixed (R3.5); other tools are unaffected, except
+send and account-routed call, and every MCP tool whose name does not say it only reads (its
+server writes past every sandbox), until it is fixed (R3.5); other tools, MCP reads among
+them, are unaffected, except
 that a file tool is still judged without it, so a write into the state folder stays refused,
 the Claude folders the last readable file named and each ~/.claude* folder stay guarded
 (`claude_homes`), and the
@@ -10,9 +12,11 @@ file's repair waits for the principal's code.
 
 **The file is the principal's to change.** It sets what every approval means, so an agent's
 write to it waits for the principal's code for exactly that write: by a file tool (Write,
-Edit, MultiEdit, NotebookEdit, Codex's `apply_patch`, Muse's `write_file` and `edit_file`)
-or by any shell command the guard reads (a redirect, `cp`, `mv`, `tee`, `install`, `ln`,
-`sed -i`, `rm`, a program that writes it), however its path is spelled. A write under
+Edit, MultiEdit, NotebookEdit, Codex's `apply_patch`, Muse's `write_file` and `edit_file`),
+by an MCP tool that writes files (Serena's editors, a filesystem server's), judged by its
+path arguments as a file tool is, or by any shell command the guard reads (a redirect,
+`cp`, `mv`, `tee`, `install`, `ln`, `sed -i`, `rm`, a program that writes it), however its
+path is spelled. A write under
 `~/.synthesis/v5/git-hooks`, the commit check's entry points, is refused outright: it is one
 of the runtime's own protected folders, which only its installer writes. The
 copy that installs the principal's settings from a private repository waits too, and its

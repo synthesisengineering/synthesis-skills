@@ -78,12 +78,12 @@ the session start says so once, naming both versions and the launcher's line, an
 |---|---|---|---|
 | SessionStart | `session-start` | 10 s | every start, with no matcher, so it also fires after compaction where the harness supports that |
 | UserPromptSubmit | `user-prompt-submit` | 5 s | every prompt; it also briefs a session whose project changed since its last brief, and after a pause of ten minutes or more says when the last turn ended |
-| PreToolUse | `pre-tool-use` | 5 s | shell tools, and MCP tools whose names send, draft, reply, forward, schedule, change calendar events, set focus time or out-of-office, trash mail, or share files |
+| PreToolUse | `pre-tool-use` | 5 s | shell tools, the file tools (Write, Edit, MultiEdit, NotebookEdit, `write_file`, `edit_file`, `apply_patch`) and every MCP tool (`mcp__.*`) |
 | Stop | `stop` | 5 s | every turn end, which it records for the next prompt |
 
 The PreToolUse matcher is the regular expression in `hooks/hooks.json`;
 `tests/test_hooks_registration.py` checks that every guarded tool reaches it and
-that reads and edits never start it. A harness without matchers (Muse) runs the
+that the built-in reads never start it. A harness without matchers (Muse) runs the
 hook for every tool, and the hook returns at once for tools it does not guard.
 Register no other events: `tests/test_hooks_registration.py` fails if more than
 these four appear.
@@ -200,9 +200,17 @@ when granted, and never granted under a code the hook filed), the close mark of
   file's content, and the runtime's own launcher running that line outside the sandbox needs
   no second code. A file tool's write of `config.json`, a harness's hook or sandbox settings
   or a launch agent waits for the code of that call.
-- **An MCP tool that writes a file** is judged by its path arguments, as the file tools are:
-  an MCP server runs outside every sandbox, so one that writes into a sealed or protected
-  folder is refused.
+- **An MCP tool that writes a file** is judged by its path arguments exactly as a file tool is,
+  in the same words (H7): an MCP server runs outside every sandbox, so a write into a sealed or
+  protected folder is refused, one of the guard's settings, a harness's settings, a git hook or
+  a shell's startup file waits for the principal's code of that call, and one into another
+  session's claimed file is refused. Any MCP tool but one whose name says it only reads (a verb
+  that reads, or a screenshot, and no word that writes, says or uploads) is taken to write. Its
+  paths are the strings under a key that names one (`path`, `relative_path`, `file`, `source`,
+  `destination`, `uri` and the like), in a list or a mapping at any depth, a file URI read as its
+  path; a copy's source is only read. A folder it names is judged with each protected place
+  inside it, since moving the synthesis home away and back, or removing `~/.claude`, reaches
+  every sealed folder there.
 - **The installer** refuses, naming the folder, where it cannot write the sealed runtime,
   rather than install half of it.
 - **A Muse session gets no approval** until Muse's sandbox is shown to seal the folders:
@@ -216,7 +224,10 @@ when granted, and never granted under a code the hook filed), the close mark of
   the principal; it forges nothing). A Codex `write_stdin` into a session an escalated
   command started types into that unsandboxed shell under the one code. The plugin caches
   are sealed by the sandbox alone: the skills' scripts run from there, so the guard does
-  not hold a program that reads them.
+  not hold a program that reads them. An MCP tool's relative path is read against the
+  session's folder, so a server that resolves it against a root of its own (Serena's active
+  project) is judged right only where that root is the session's folder or holds no protected
+  place.
 
 The commit check uses the same approvals for a disclosure hit: a line in a file or a
 commit message that matches the principal's exposure patterns. No word list can tell a
@@ -1416,8 +1427,10 @@ only with `--dsh`, from its own clone, through the same path and the same code.
   with the reason. A file tool is judged without the config it cannot read, since
   the folders and settings it guards need none: an ordinary write goes, a write into
   the state folder is refused and the config's own repair waits for the person's
-  code. When the hook itself cannot answer (it times out, crashes,
-  prints output the harness cannot read, or cannot start because the stable hook
+  code. An MCP tool is held then, as a shell is, unless its name says it only reads: its
+  server writes past every sandbox, and a send, an account or an upload it makes is the
+  config's to judge (H7); an MCP read passes. When the hook itself cannot answer
+  (it times out, crashes, prints output the harness cannot read, or cannot start because the stable hook
   is missing), Claude Code 2.1.295 or later blocks the call too, since the
   plugin's handler sets `"onFailure": "block"` (5.21.0); Claude Code names the
   hook and says `failed` or `timed out`, and an older one ignores the setting.
