@@ -4,6 +4,43 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **A calendar conflict that involves a meeting the principal accepted or organizes is carried by record until it is
+  settled, never dropped from a brief** (A62). An operations seat reported on 2026-12-02 that a Monday plan named an
+  overlap between a Wednesday workshop and the principal's standing 1:1, in prose: both stayed on the calendar, he told
+  the other person a minute before the start, and the Wednesday brief showed no usable minutes, "nothing open" and a
+  recommendation to catch up next time, though the ritual instructions already asked for a movable side and a drafted
+  resolution. Now:
+  - The Chief of Staff's `conflicts.py` keeps each conflict the forward inventory shows (two meetings at once, one
+    accepted or the principal's own, not yet over) as a record in the workspace's readiness folder: both meetings by id
+    with their people, what each side allows, the people a proposal affects, the owner (the responsible seat) and a
+    decision deadline the principal's minimum notice before the earlier start, or at once when that has passed. `scan`
+    runs after each reconcile, given the read it follows; `propose` records the recommended disposition, a new time only
+    one the slot check passes and that runs into no entry, and never a move of another organizer's meeting (declining it
+    moves no one); `step` records approved, told, offered, sent, confirmed, attended, let-go and decided, each with its
+    evidence. A busy mirror, focus time, a hold, a declined invitation and a look-alike are no side of a conflict, and
+    their time is no alternative; an invitation accepted on one calendar with its answer pending on another is accepted,
+    and one side.
+  - It goes to the principal as a proposal, never the action: a calendar write stays under the send guard's own codes.
+    It closes only on a change the calendar shows, read back, with the consent of each person a move asks (an acceptance
+    carried over from before the move is none), or on the principal's own words. A heads-up, an offer or a sent request
+    closes nothing, offered, sent, applied and confirmed are each a stage of their own, and a side missing from a read
+    closes nothing.
+  - A read made after the overlap began that still holds both records it missed (the inventory records an unchanged read
+    once a day, so the scan is given its read); until there is one, the conflict is a gap. Each side then needs its
+    disposition: attended, let go in the principal's words, or a replacement, open until the calendar shows it and each
+    person it asks has accepted.
+  - A workspace that sets `"conflict_check": {"store": "<its readiness folder>"}` has `ritual_state.py record` refuse a
+    day-start, mid-day sync, Day Sweep or day-end while the last scan does not cover today's read, or while an unsettled
+    conflict is missing from the day's plan, lacks its recommended disposition, is past its start with its day read only
+    before it, or was missed with a side left without its disposition; a clean one is refused past a decision deadline
+    nobody met. `meeting_briefs.py --store` carries each unsettled conflict, and meeting prep's `brief.py` gives a
+    meeting's own brief a Conflict row and never says nothing is open while one stands.
+
+  Chief of staff 2.9.0, daily rituals 3.25.0, meeting prep 2.3.0. The plugin's line budget rises by the 701 lines,
+  itemized; the core's is as it was.
+
 ## [5.43.0] - 2026-12-02
 
 - **The travel check takes the evidence the principal's own records hold, and an elapsed day is registered as what it

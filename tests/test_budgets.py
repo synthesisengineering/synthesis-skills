@@ -3889,8 +3889,48 @@ ROOT = Path(__file__).resolve().parents[1]
 # held to ROAD, in their lines. A ride's refused confirmation named in its refusal 1. Measured: core 29,775, plugin
 # 62,812 + 9 = 62,821.
 # 5.43.0 carries A60 onto 5.42.0 (A59): the core as 5.42.0 left it, 30,010, and the plugin 62,788 + 268 = 63,056.
+# Then the plugin 701 more for the operations seat's report of 2026-12-02 (A62): a Monday plan named an overlap between a
+# Wednesday workshop and the principal's standing 1:1 in prose, both stayed on the calendar, and the Wednesday brief read
+# "nothing open" for the missed meeting; the core is as it was (30,010). synthesis-chief-of-staff's conflicts.py 597, new,
+# each function with its 2 blank lines: the shebang and docstring 26 (what a conflict is, its record, its close on evidence,
+# missed and its dispositions, the four commands and the exit codes); the imports 13 (6 of the standard library, the
+# bytecode guard and the scripts' folder ahead of occurrences and slot_check, and 2 blank lines); the constants 7 (the
+# refusals' name, stop, LIVE, the actions each side allows, STEPS and the head words, after a blank line); notice_of 8 (the
+# principal's minimum notice, a number of hours or refused); context 7; fold 14 (each conflict's episodes, each with its
+# proposals, steps and what the calendar showed, and the scans); names 5; side_of 17 (one meeting of a conflict, its copies,
+# people and what the principal can do: move or cancel their own, decline another's or ask its organizer); overlap 8;
+# now_of 5; read_after 18 (a read made at or after the overlap began that holds both meetings: one the scan is given, or a
+# whole read the inventory recorded since, since an unchanged read is recorded once a day); detect 26 (each conflict of a
+# meeting the principal accepted or organizes, not over, recorded once; again only when it returns after a change read
+# back or at another time; a look-alike left to reconcile); progress 8 (proposed, approved, offered, sent); consent_of 21
+# (each person a change asks: confirmed after the change, by a reply or in a change request, declined, carried over or
+# awaiting); owed_by 7; judge 75 (the conflict as it stands: missed on a read after the start, applied on a change read back
+# with what it owes, settled on consent, on each side's disposition or on the principal's words, open, late or a gap, and
+# each observation not yet recorded); disposition 34 (a side of a missed overlap: attended or let go, or its replacement
+# through its stages, found on the calendar at its time with each person it owes); span 4; plan_of 8; said 33 (what it
+# waits for, and the one line a brief carries); inventory 8 (the mark a scan covers, and the latest whole read); report
+# 25 (the conflicts, the calendars that leave them unknown, and whether the last scan covers the inventory); scan 26 (the
+# reads it is given, each detection and observation appended under the lock, and a scan entry when the inventory moved);
+# chosen 11; checked 33 (the slot check over the reads given, the moving meeting's copies and what was declined or cancelled
+# left out; a refusal, an entry in the way or a time outside working hours is no alternative); propose 38 (the side and
+# action each meeting allows, a passed occurrence declined or cancelled by no one, a new time ahead and checked); step 29
+# (each step with its evidence, attended and let-go only for a side of a missed overlap, a reply only from a person the
+# change asks, the same step twice recorded once); text 25; main 45; the closing guard 13. synthesis-daily-rituals'
+# ritual_state.py 68: the docstring 5; COS 1; _plans 9 with its 2 blank lines, 11, less choices' 4 (its plan-finding lines
+# and the two of its docstring now _plans'), 7; conflicts 52 with its 2 blank lines, 54 (the setting held to a readiness
+# folder from a fixed place; the ledger read through conflicts.py show at the registrar's clock; a scan that does not cover
+# the inventory, or an inventory not read on the record's day, refused; each unsettled conflict carried in the day's plan
+# by its id, with its disposition, read again after its start, and, missed, each side's disposition under way, or refused
+# by name; a clean outcome past a decision deadline nobody met or over a calendar not read refused; its line); cmd_record 1.
+# meeting_briefs.py 22: the docstring's conflict lines 2 (the exit codes in their line); conflicts_of 10 with its 2 blank
+# lines, 12; judge 5 (the conflicts read with the brief records, and each BRIEF entry's own); report 3 (the BRIEF line's
+# conflict, each conflict's line, the count in the summary); main's exit code in its line. synthesis-meeting-prep's
+# brief.py 14: the ledger's import 1; prep 3 (the conflicts handed in, its docstring, the conflict as what keeps it open);
+# conflicts_of 5 with its 2 blank lines, 7 (the ledger read once a run); assemble 1 (the meeting's own conflicts, in the
+# principal's brief only); lines_of 2 (the Conflict row, first). ROWS and assemble's view and prep lines in their lines.
+# Measured: core 30,010, plugin 63,056 + 701 = 63,757.
 CORE_BUDGET = 30010
-PLUGIN_BUDGET = 63056
+PLUGIN_BUDGET = 63757
 
 
 def _lines(files):
