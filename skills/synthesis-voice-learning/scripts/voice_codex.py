@@ -363,7 +363,7 @@ def _bindings(toks: list) -> tuple:
             if toks[j] == ("punct", "["):
                 j = _skip(toks, j)
                 continue
-            if toks[j + 1:j + 2] and toks[j + 1][1] in MUTATORS and toks[j + 2:j + 3] == [("punct", "(")]:
+            if toks[j + 1:j + 2] and toks[j + 1][0] == "name" and toks[j + 1][1] in MUTATORS and toks[j + 2:j + 3] == [("punct", "(")]:
                 changed.add(raw)
             j += 2
         assigned = j < len(toks) and toks[j][0] == "punct" and toks[j][1] in ASSIGNS
@@ -377,12 +377,21 @@ def _bindings(toks: list) -> tuple:
 def calls(script: str, wanted) -> list:
     """(tool, its argument or None, why it could not be read) for each `tools.<name>(...)` or `tools["<name>"](...)` call
     whose name `wanted` accepts, in the script's order. Never raises: a script whose text cannot be read gives each such
-    call it names with no argument and the reason."""
+    call it names with no argument and the reason, and an argument nested past what the reader follows gives its call
+    none."""
     try:
-        toks = tokens(script)
-    except (Unread, ValueError, IndexError) as exc:
+        return _calls(script, wanted)
+    except Exception as exc:  # noqa: BLE001  any script at all: what is not read is named, never raised
         names = [m.group(1) or m.group(2) for m in CALLED.finditer(script)]
-        return [(name, None, f"the script's text cannot be read: {exc}") for name in names if wanted(name)]
+        return [(name, None, f"the script's text cannot be read: {exc if isinstance(exc, Unread) else type(exc).__name__}")
+                for name in names if wanted(name)]
+
+
+UNREAD = (Unread, ValueError, IndexError, TypeError, RecursionError)  # what a value the reader cannot settle raises
+
+
+def _calls(script: str, wanted) -> list:
+    toks = tokens(script)
     bound, changed = _bindings(toks)
     known, found = {}, []
     for i, (kind, raw) in enumerate(toks):
@@ -394,7 +403,7 @@ def calls(script: str, wanted) -> list:
                     value = reader.value()
                     if reader.peek() in ENDS and bound.get(name) == 1 and name not in changed:
                         known[name] = value
-                except (Unread, ValueError, IndexError):
+                except UNREAD:
                     pass
                 j = reader.at
                 if toks[j:j + 1] != [("punct", ",")]:
@@ -418,6 +427,8 @@ def calls(script: str, wanted) -> list:
             if not isinstance(value, dict):
                 raise Unread("an argument that is no object")
             found.append((tool, value, ""))
-        except (Unread, ValueError, IndexError) as exc:
+        except RecursionError:
+            found.append((tool, None, "an argument nested deeper than the reader follows"))
+        except UNREAD as exc:
             found.append((tool, None, str(exc) or "an argument that is no literal"))
     return found

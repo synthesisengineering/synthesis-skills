@@ -10,14 +10,16 @@ Reads, on this Mac and by program alone, no model: the session archive (`synthes
 harness's transcripts there in one form), each Codex rollout for the calls its code-mode scripts made, the v5 send
 records that index them (the sends ledger, the granted codes, batches), and each knowledge root's daily plans and
 notes with draft blocks, its synced Slack transcripts and its drafts folder with the folder's git history. With
---gmail, each Gmail thread that holds an agent's draft, through the workspace-mcp connector (voice_gmail.py).
+--gmail, the thread a released Gmail draft's own call names, and his sent mail for his messages in it, through the
+workspace-mcp connector (voice_gmail.py).
 
 A version is shown when the send guard held its call for the principal's code. What followed it in the session is
 his response: the identical call let through on his code (approved-unchanged), his words then a new version
 (edit-requested, or superseded with no words of his between), the same call asked again under a new code once the
-first expired (expired-reasked), a send of that conversation by a batch or a send window (replaced-batch,
-replaced-window), or nothing (dropped). A batch's entries, a plan's draft blocks and a drafts folder's versions are
-shown versions too; a draft he sent himself is paired with the message he sent (edited-himself where it differs).
+first expired or his approval could not be backed (expired-reasked, reasked-unbacked), a send of that conversation by
+a batch or a send window (replaced-batch, replaced-window), or nothing (dropped). A batch's entries, a plan's draft
+blocks and a drafts folder's versions are shown versions too; a draft he sent himself is paired with the message he
+sent (edited-himself where it differs), and one whose sent message is not on this Mac is unresolved.
 Only messages to a person count, as the guard judges them (`guards.to_a_person`); calendar, documents and tickets are
 counted, not kept. Third parties' words are never copied: a thread is named by its ids, and a line he quoted in a
 prompt by its place. Each point goes to the deletion unit of its conversation: the knowledge root of the workspace
@@ -26,8 +28,9 @@ a thread on the --preserve list goes to the --personal workspace's root; a point
 
 Prints counts only, never a message's words: by source, response, unit, channel and harness, the send records and
 what could not be harvested, with why. --write writes each unit's points to <its knowledge root>/voice-learning/
-decision-points/<YYYY-MM>.jsonl, adding to what is there and replacing a point only by its own id, with a receipt
-beside them; it writes nowhere else. Exit 0 when it ran, 2 when it could not.
+decision-points/<YYYY-MM>.jsonl, adding to what is there and replacing a point only by its own id, moving one routed
+elsewhere now, with a receipt beside them; it writes nowhere else, and only to the knowledge roots the config names.
+Exit 0 when it ran, 2 when it could not, with one line that quotes no record.
 """
 
 from __future__ import annotations
@@ -59,8 +62,16 @@ FORMAT = 1  # the shape of a decision point; a reader checks it
 HOW = approvals.how("0aaaaa")
 CODE = re.compile(re.escape(HOW).replace("0aaaaa", r"(\d[0-9a-f]{5})\b"))
 MARK = HOW.split(" 0aaaaa")[0].encode()
-HOLD = "Sending needs the principal's approval of this exact"  # guards._judged_send's hold, and the typed-words one
 REFUSED = re.compile(r"\s*(?:PreToolUse:\S+ hook error: |(?:Command|Tool call) blocked by PreToolUse hook: )")
+# Where a hold begins in a call's result: the hook's refusal in Claude Code's words or Codex's, anywhere in a code-mode
+# script's output, or the messages sender's own report. A hold's words say which hold it is (guards._judged_send,
+# _time_without_calendar, approvals.unbacked); the code follows them.
+HELD = re.compile(r"PreToolUse:\S+ hook error: |(?:Command|Tool call) blocked by PreToolUse hook: |\"status\": \"needs-approval\"")
+KINDS = (("unbacked", "An approval for this call was recorded, but"), ("send-time", "names a time"),
+         ("upload", "This call uploads"), ("same-day", "a meeting on today"), ("same-day", "a meeting to today"),
+         ("typed", "exact call: show them the exact words"))
+FORWARDED = re.compile(r"^(?:From|To|Cc|Bcc|Subject|Date|Sent|Reply-To): ", re.M)
+PASTED_CHARS = 1000  # a prompt longer than this carries pasted text, kept only as a pointer
 CLOCK = 120  # seconds between a ledger line and the call it records
 WORDS_SECONDS, WORDS_MOST = 3600, 5  # his words on a version: his prompts after it until this conversation's next
 # version or send, within the hour, at most five (several drafts shown together get one answer)
@@ -87,17 +98,41 @@ SKIPPED_FOLDERS = {"drafts", "transcripts", "voice-learning", "node_modules"}
 
 
 class Refused(Exception):
-    """Nothing is read or written: the request itself cannot be carried out."""
+    """Nothing is written: the request itself, or what it would read or write, cannot be carried out."""
+
+
+class Partial(Exception):
+    """A write that stopped partway, which says how far it got: each file it wrote is whole, the old or the new."""
 
 
 # --- small readers ------------------------------------------------------------------------------------------------
 
 
+def holds(text: str) -> list:
+    """(code, kind) for each hold the send guard made in a call's result, in order: after a refusal by the hook or the
+    messages sender's `needs-approval`, the code it asks for, and which hold it is by its words (send, send-time,
+    upload, unbacked, same-day, typed, messages-sender). A hold quoted in a read or a file is none of the call's."""
+    text, found = text or "", []
+    marks = list(HELD.finditer(text))
+    for i, mark in enumerate(marks):
+        code = CODE.search(text, mark.end(), marks[i + 1].start() if i + 1 < len(marks) else len(text))
+        if code:
+            said = text[mark.end():code.start()]
+            kind = "messages-sender" if mark.group(0).startswith('"') else next((k for k, w in KINDS if w in said), "send")
+            found.append((code.group(1).lower(), kind))
+    return found
+
+
 def hold_code(text: str) -> str:
-    """The code of the send guard's hold in a call's result, which marks the version shown to the principal; "" for none."""
-    at = (text or "").find(HOLD)
-    found = CODE.search(text, at) if at >= 0 else None
-    return found.group(1).lower() if found else ""
+    """The code of the first hold in a call's result, which marks a version shown to the principal; "" for none."""
+    found = holds(text)
+    return found[0][0] if found else ""
+
+
+def pasted(text: str) -> bool:
+    """Whether a prompt carries text he pasted rather than wrote: long, or with a mail's headers or a forward in it."""
+    return (len(text or "") > PASTED_CHARS or len(FORWARDED.findall(text or "")) >= 2
+            or bool(re.search(r"-{2,}\s*(?:Forwarded|Original) [Mm]essage\s*-{2,}|Begin forwarded message:", text or "")))
 
 
 def words(given) -> str:
@@ -183,6 +218,18 @@ def _conversation(given: dict) -> dict:
     """The ids that name a message's conversation: its place and thread, or, with neither, its recipients."""
     place = {k: given[k] for k in (*PLACE_KEYS, *THREAD_KEYS) if isinstance(given.get(k), str) and given[k]}
     return place or {k: given[k] for k in PERSON_KEYS if given.get(k)}
+
+
+def _key(tool: str, given) -> tuple:
+    """What makes two versions one message's: its channel and conversation, and for a message that starts a thread of
+    its own (an email with no thread id), its subject too, so two notes to one person are two messages. None for a
+    call whose input is not known, which is no conversation's."""
+    if not isinstance(given, dict):
+        return None
+    conversation = _conversation(given)
+    subject = "" if any(k in conversation for k in (*PLACE_KEYS, *THREAD_KEYS)) else " ".join(
+        re.sub(r"^(?:\s*(?:re|fwd?|aw)\s*:\s*)+", "", str(given.get("subject") or ""), flags=re.I).lower().split())
+    return (sends.channel(tool, given), json.dumps(conversation, sort_keys=True), subject)
 
 
 def _ident(source: str, pointer: dict) -> str:
@@ -387,23 +434,24 @@ def _harvest_session(meta: dict, records: Records, main: bool = True) -> list:
             calls[str(rec.get("id") or "")] = {"t": at, "seq": seq, "tool": str(rec.get("tool") or ""), "input": rec.get("input")}
         elif kind == "tool_result" and str(rec.get("id") or "") in calls:
             call, text = calls[str(rec.get("id"))], str(rec.get("text") or "")
-            code, counted = hold_code(text), main and records.within(call["t"])
-            if not code:
+            found, counted = holds(text), main and records.within(call["t"])
+            if not found:
                 if counted and REFUSED.match(text) and sends.says(call["tool"], records.config):
                     records.counts["not harvested"]["refused by the guard's own rules before it was shown"] += 1
                 continue
             held.add(str(rec.get("id")))
-            if records.within(call["t"]):
+            for code, _ in found if records.within(call["t"]) else ():
                 (records.codes.setdefault(code, harness) if main else records.sub_codes.add(code))
-            version = _held(call, at, items, records, counted)
-            if version and not any(v["code"] == code and v["input"] == version["input"] for v in versions):
-                versions.append({**version, "code": code, "t": call["t"], "seq": call["seq"]})
+            for version in _held(call, at, found, items, records, counted):
+                if not any(v["code"] == version["code"] and v["input"] == version["input"] for v in versions):
+                    versions.append({**version, "t": call["t"], "seq": call["seq"]})
     if not main:
         return []
     rans = _ran(sid, calls, held, items, records)
     _recover(versions, prompts, rans, records)
-    events = sorted([("hold", v["t"], v["seq"] or 0, v) for v in versions if v["input"] is not None]
-                    + [("ran", r["t"], 0, r) for r in rans if r["input"] is not None], key=lambda e: (e[1], e[2]))
+    events = sorted([("hold", v["t"], v["seq"] or 0, v) for v in versions] + [("ran", r["t"], 0, r) for r in rans],
+                    key=lambda e: (e[1], e[2]))
+    answers = _answers(prompts, events)
     points, made = [], {}
     for v in versions:
         if not records.within(v["t"]):
@@ -414,13 +462,24 @@ def _harvest_session(meta: dict, records: Records, main: bool = True) -> list:
         if not guards.to_a_person(v["tool"], v["input"], records.config):
             records.counts["not harvested"][_not_a_message(v["tool"], v["input"])] += 1
             continue
-        point = _session_point(v, harness, sid, space, prompts, events, records)
+        point = _session_point(v, harness, sid, space, prompts, answers, events, records)
         made[id(v)] = point
         points.append(point)
     for point in points:  # the version a chain goes on to, once every point of the session has its id
         after = point.pop("_next")
         point["next"] = made[id(after)]["id"] if after is not None and id(after) in made else None
     return points
+
+
+def _answers(prompts: list, events: list) -> dict:
+    """For each prompt, the conversations of the holds and sends that came right after it: the first run of them after
+    it, up to his next prompt. A call whose input is not known is a conversation of its own."""
+    times, found = sorted(p["t"] for p in prompts), {}
+    for p in prompts:
+        later = [e for e in events if e[1] > p["t"]]
+        upto = next((t for t in times if later and t > later[0][1]), float("inf"))
+        found[id(p)] = {_key(e[3]["tool"], e[3]["input"]) or ("unknown", id(e[3])) for e in later if e[1] < upto}
+    return found
 
 
 def _once(points: list, records: Records) -> list:
@@ -459,30 +518,36 @@ def _not_a_message(tool: str, given: dict) -> str:
     return f"not a message to a person ({sends.channel(tool, given)})"
 
 
-def _held(call: dict, at: float, items: list, records: Records, counted: bool = True) -> dict | None:
-    """The version a held call showed: the call's own input, or in a Codex code-mode script the first send it names
-    that did not run, read from the script's literals (voice_codex.py)."""
+def _held(call: dict, at: float, found: list, items: list, records: Records, counted: bool = True) -> list:
+    """The versions a held call showed, one for each hold in its result: the call's own input, or in a Codex code-mode
+    script each send it names that did not run, read from the script's literals (voice_codex.py), taking the holds in
+    order. Where a script holds more holds than such sends, none of them is guessed."""
     if call["tool"] != "exec" or not isinstance(call["input"], str):
-        return {"tool": call["tool"], "input": _input(call["input"]), "why": ""}
+        return [{"tool": call["tool"], "input": _input(call["input"]), "why": "", "code": code, "hold": kind} for code, kind in found]
     ran = [i for i in items if call["t"] - 1 <= i["t"] <= at + 1]
-    for tool, value, why in voice_codex.calls(call["input"], lambda name: sends.says(name, records.config)):
-        if value is None or not any(i["tool"] == tool and i["input"] == value for i in ran):
-            return {"tool": tool, "input": value, "why": why}
-    records.counts["not harvested"]["a held script that names no send of its own"] += counted
-    return None
+    unrun = [(tool, value, why) for tool, value, why in voice_codex.calls(call["input"], lambda name: sends.says(name, records.config))
+             if value is None or not any(i["tool"] == tool and i["input"] == value for i in ran)]
+    if not unrun:
+        records.counts["not harvested"]["a held script that names no send of its own"] += counted * len(found)
+        return []
+    if len(found) > len(unrun):
+        return [{"tool": unrun[0][0], "input": None, "why": "more holds than the sends its script names", "code": code,
+                 "hold": kind} for code, kind in found]
+    return [{"tool": tool, "input": value, "why": why, "code": code, "hold": kind} for (code, kind), (tool, value, why) in zip(found, unrun)]
 
 
 def _ran(sid: str, calls: dict, held: set, items: list, records: Records) -> list:
-    """Each send the ledger records for this session, with the call that made it: the record's own call (or, for a
-    code-mode script, the event of the call it made) of that tool nearest the ledger's time, the one whose words the
-    ledger's summary holds first; for a batch's send with no such call, the batch's entry."""
+    """Each send the ledger records for this session, with the call that made it: of the record's own calls (or, for a
+    code-mode script, the events of the calls it made) of that tool near the ledger's time, the nearest whose words
+    give exactly the ledger's summary; for a batch's send with no such call, the batch's entry. A line no call's words
+    give is a send whose call this record does not hold (a sub-agent's, a shell's): it is counted, never guessed."""
     used, found = set(), []
     pool = [(c["t"], c["tool"], _input(c["input"]), {"seq": c["seq"]}, key) for key, c in calls.items() if key not in held] \
         + [(i["t"], i["tool"], i["input"], i["pointer"], f"item:{i['pointer']['line']}") for i in items]
     for row in records.by_session.get(sid, []):
         at, tool, how = float(row.get("at") or 0), str(row.get("tool") or ""), str(row.get("how") or "")
-        near = [p for p in pool if p[1] == tool and abs(p[0] - at) <= CLOCK and p[4] not in used and p[2] is not None]
-        near.sort(key=lambda p: (_summary(tool, p[2]) != row.get("summary"), abs(p[0] - at)))
+        near = sorted((p for p in pool if p[1] == tool and abs(p[0] - at) <= CLOCK and p[4] not in used and p[2] is not None
+                       and _summary(tool, p[2]) == row.get("summary")), key=lambda p: abs(p[0] - at))
         given, pointer = (near[0][2], near[0][3]) if near else (None, {})
         if near:
             used.add(near[0][4])
@@ -502,33 +567,25 @@ def _ran(sid: str, calls: dict, held: set, items: list, records: Records) -> lis
 
 
 def _recover(versions: list, prompts: list, rans: list, records: Records) -> None:
-    """A version whose script settled no text takes the text of the send its code let through: the grant of that code
-    holds the send's digest, or the prompt that typed it typed no other code and no other version of that tool came
-    between (the guard lets through only the call it was shown, identical)."""
+    """A version whose script settled no text takes the text of the send its code let through, and only that: of every
+    send of its tool after the prompt that typed its code, the one whose digest the grant of that code holds. With no
+    grant recorded for the code, its text stays unknown."""
     for v in (v for v in versions if v["input"] is None):
         typed = next((p for p in prompts if p["t"] >= v["t"] and v["code"] in approvals.typed_codes(p["text"])), None)
-        if not typed:
-            continue
-        after = next((r for r in rans if r["t"] >= typed["t"] and r["tool"] == v["tool"] and r["how"] == "approval"), None)
-        if not after or after["input"] is None:
-            continue
-        digest = approvals.digest("send", {"tool": v["tool"], "input": after["input"]})
-        between = [w for w in versions if w is not v and w["tool"] == v["tool"] and v["t"] < w["t"] <= after["t"]]
-        if digest in records.grants.get(v["code"], ()):
-            v.update(input=after["input"], verified="grant")
-        elif approvals.typed_codes(typed["text"]) == [v["code"]] and not between:
-            v.update(input=after["input"], verified="order")
+        grants = records.grants.get(v["code"], set())
+        for r in (r for r in rans if typed and grants and r["t"] >= typed["t"] and r["tool"] == v["tool"] and r["input"] is not None):
+            if any(approvals.digest(kind, {"tool": r["tool"], "input": r["input"]}) in grants for kind in ("send", "send-time", "send-same-day")):
+                v.update(input=r["input"], verified="grant")
+                break
 
 
-def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, events: list, records: Records) -> dict:
+def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, answers: dict, events: list, records: Records) -> dict:
     tool, given, at = v["tool"], v["input"], v["t"]
-    conversation, channel = _conversation(given), sends.channel(tool, given)
-    key = (channel, json.dumps(conversation, sort_keys=True))
+    conversation, channel, key = _conversation(given), sends.channel(tool, given), _key(tool, given)
     digest = approvals.digest("send", {"tool": tool, "input": given})
-    after = None  # the next version of this conversation, or the send that took its place
+    after = None  # the next version of this message, or the send that took its place
     for kind, when, _, event in events:
-        if when < at or event is v or (sends.channel(event["tool"], event["input"]),
-                                       json.dumps(_conversation(event["input"]), sort_keys=True)) != key:
+        if when < at or event is v or event["input"] is None or _key(event["tool"], event["input"]) != key:
             continue
         if kind == "hold" and event["code"] == v["code"]:
             continue  # the same version shown again under its own code: a retry
@@ -537,14 +594,22 @@ def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, e
     upto = min(after[1]["t"] if after else float("inf"), at + WORDS_SECONDS)
     his = []
     for p in [p for p in prompts if at < p["t"] < upto][:WORDS_MOST]:
-        kept, quoted = typed_words(p["text"])
-        his.append({"text": kept, "quoted_lines": quoted, "pointer": {"session": sid, "harness": harness, "seq": p["seq"]}})
-    asked = any(approvals.CODE.sub("", w["text"]).strip(" \t\n.,;:!") for w in his)
+        pointer, heard = {"session": sid, "harness": harness, "seq": p["seq"]}, answers.get(id(p), set())
+        if not (key in heard if after else not heard - {key}):  # what came right after it answered another message
+            his.append({"text": None, "reason": "another conversation", "quoted_lines": [], "pointer": pointer})
+        elif pasted(p["text"]):
+            his.append({"text": None, "reason": "pasted text", "quoted_lines": [], "pointer": pointer})
+        else:
+            kept, quoted = typed_words(p["text"])
+            his.append({"text": kept, "reason": None, "quoted_lines": quoted, "pointer": pointer})
+    asked = any(w["reason"] == "pasted text" or (w["reason"] is None and approvals.CODE.sub("", w["text"]).strip(" \t\n.,;:!"))
+                for w in his)
     response, sent, draft, nxt = "dropped", None, None, None
     if after and after[0] == "hold":
         nxt = after[1]
         same = approvals.digest("send", {"tool": nxt["tool"], "input": nxt["input"]}) == digest
-        response = "expired-reasked" if same else "edit-requested" if asked else "superseded"
+        response = ("reasked-unbacked" if nxt.get("hold") == "unbacked" else "expired-reasked") if same else (
+            "edit-requested" if asked else "superseded")
     elif after:
         event = after[1]
         record = {"text": words(event["input"]), "input": event["input"], "how": event["how"], "at": _iso(event["t"]),
@@ -553,17 +618,17 @@ def _session_point(v: dict, harness: str, sid: str, space: str, prompts: list, e
         same, how = approvals.digest("send", {"tool": event["tool"], "input": event["input"]}) == digest, event["how"]
         response = ("approved-unchanged" if how == "approval" and same else "replaced-window" if how == "window"
                     else "replaced-batch" if how.startswith("batch:") else "edit-requested" if asked else "superseded")
-        if _draft_tool(tool) and same:
-            draft = record  # the guard released a draft; what he sent from it is in his mail (voice_gmail.py)
-        else:
+        if not _draft_tool(tool):
             sent = record
+        elif same:  # the guard released a draft, not a message: what he sent from it is in his mail (voice_gmail.py)
+            draft, response = record, "unresolved"
     unit, routed = records.route(space, given, conversation)
     pointer = {"session": sid, "harness": harness, "seq": v["seq"]}
     return {"format": FORMAT, "id": _ident("session", pointer), "source": "session", "harness": harness, "session": sid,
             "workspace": space, "unit": unit or None, "routed_by": routed, "lane": "principal" if _draft_tool(tool) else "agent",
             "channel": channel, "tool": tool, "person_facing": True, "conversation": conversation, "relation": None,
             "shown": {"text": words(given), "input": given, "code": v["code"], "digest": digest, "at": _iso(at),
-                      "pointer": pointer, "verified": v.get("verified", "record")},
+                      "pointer": pointer, "verified": v.get("verified", "record"), "hold": v.get("hold", "send")},
             "response": response, "his_words": his, "next": None, "_next": nxt, "sent": sent, "draft": draft,
             "rule_origin": None, "context": []}
 
@@ -593,17 +658,19 @@ def _batch_points(records: Records, spaces: dict) -> list:
             conversation = _conversation(given)
             space = spaces.get(str(data.get("session") or ""), "")
             unit, routed = records.route(space, given, conversation)
-            sent = {"text": words(given), "input": given, "how": row["how"], "at": _iso(float(row["at"])),
+            went = {"text": words(given), "input": given, "how": row["how"], "at": _iso(float(row["at"])),
                     "ledger": f"{row['day']}/{row.get('id', '')}", "pointer": pointer} if row else None
+            drafted = _draft_tool(tool)  # a draft spent from a batch is his to send: what he sent is in his mail
             points.append({"format": FORMAT, "id": _ident("batch", pointer), "source": "batch", "harness": None,
                            "session": str(data.get("session") or "") or None, "workspace": space or None, "unit": unit or None,
-                           "routed_by": routed, "lane": "agent", "channel": sends.channel(tool, given), "tool": tool,
+                           "routed_by": routed, "lane": "principal" if drafted else "agent", "channel": sends.channel(tool, given), "tool": tool,
                            "person_facing": True, "conversation": conversation, "relation": None,
                            "shown": {"text": words(given) or str(entry.get("text") or ""), "input": given, "code": str(data.get("code") or ""),
                                      "digest": approvals.digest("send", {"tool": tool, "input": given}), "at": _iso(asked),
                                      "pointer": pointer, "verified": "record"},
-                           "response": "approved-unchanged" if row else "dropped", "his_words": [], "next": None,
-                           "sent": sent, "draft": None, "rule_origin": None, "context": []})
+                           "response": ("unresolved" if drafted else "approved-unchanged") if row else "dropped", "his_words": [],
+                           "next": None, "sent": None if drafted else went, "draft": went if drafted else None, "rule_origin": None,
+                           "context": []})
     return points
 
 
@@ -760,7 +827,7 @@ def _file_time(root: Path, rel: Path) -> float:
     """When a file was last committed, else last changed."""
     try:
         done = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%cI", "--", rel.as_posix()], capture_output=True,
-                              text=True, timeout=60)
+                              encoding="utf-8", errors="replace", timeout=60)
         if done.returncode == 0 and done.stdout.strip():
             return _when(done.stdout.strip())
     except (OSError, subprocess.SubprocessError):
@@ -772,7 +839,7 @@ def _versions(root: Path, rel: Path) -> list:
     """(commit or None, when, text) for each version of a file, oldest first: from git, following renames, else the file."""
     try:
         log = subprocess.run(["git", "-C", str(root), "log", "--follow", "--format=%x00%H %cI", "--name-only", "--",
-                              rel.as_posix()], capture_output=True, text=True, timeout=120)
+                              rel.as_posix()], capture_output=True, encoding="utf-8", errors="replace", timeout=120)
     except (OSError, subprocess.SubprocessError):
         log = None
     found = []
@@ -780,7 +847,7 @@ def _versions(root: Path, rel: Path) -> list:
         head, *names = [line for line in chunk.split("\n") if line.strip()]
         commit, when = head.split(" ", 1)
         shown = subprocess.run(["git", "-C", str(root), "show", f"{commit}:{(names or [rel.as_posix()])[-1]}"],
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=60)  # a revision of any bytes
         if shown.returncode == 0:
             found.append((commit, _when(when), shown.stdout))
     if not found:
@@ -835,11 +902,14 @@ def _drafts_points(root: Path, records: Records) -> list:
 
 def _origins(path: str) -> list:
     rows = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines() if path else []:
+    for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines() if path else [], 1):
         if line.strip():
-            row = json.loads(line)
+            try:
+                row = json.loads(line)
+            except ValueError:
+                raise Refused(f"{path}:{number} is no JSON line") from None
             if not isinstance(row, dict) or not row.get("rule"):
-                raise Refused(f"{path}: each line names a rule and what it came from")
+                raise Refused(f"{path}:{number}: each line names a rule and what it came from")
             rows.append(row)
     return rows
 
@@ -861,7 +931,10 @@ def harvest(since: str = "", until: str = "", origins: str = "", preserve: str =
             gmail=None) -> dict:
     """{"points": every decision point, oldest first; "counts": what was read and kept, by kind; "roots": unit -> root;
     "archive": when the session archive was last exported}. Reads only."""
-    kept = json.loads(Path(preserve).read_text(encoding="utf-8")) if preserve else []
+    try:
+        kept = json.loads(Path(preserve).read_text(encoding="utf-8")) if preserve else []
+    except ValueError:
+        raise Refused(f"{preserve} is no JSON") from None
     if preserve and not personal:
         raise Refused("--preserve needs --personal: the workspace whose knowledge root keeps those threads")
     if not isinstance(kept, list) or not all(isinstance(k, str) for k in kept):
@@ -938,40 +1011,83 @@ def report(result: dict, wrote: bool) -> str:
     return "\n".join(out)
 
 
-def write(result: dict) -> list:
-    """Each unit's points into <root>/voice-learning/decision-points/<YYYY-MM>.jsonl: what is there stays, a point of
-    the same id is replaced, and each file is written whole beside itself first. Returns the files written."""
-    written = []
+def write(result: dict) -> dict:
+    """Each unit's points into <root>/voice-learning/decision-points/<YYYY-MM>.jsonl, with harvest.json beside them. A
+    point stays where it was written unless this harvest routes it elsewhere, then it moves; one this harvest routes
+    to no unit leaves every unit. Every unit's files are read and checked before any is written: a file that cannot be
+    read, a line that is no decision point or a folder that leads out of its root refuses the whole write, with nothing
+    written. Each file is written whole beside itself first. Returns the counts it wrote."""
+    placed, plans, moved, withdrawn = {p["id"]: p["unit"] for p in result["points"]}, [], set(), set()
     for unit, root in sorted(result["roots"].items()):
-        mine = [p for p in result["points"] if p["unit"] == unit]
         folder = root / "voice-learning" / "decision-points"
-        months = collections.defaultdict(dict)
+        for made in (root / "voice-learning", folder):
+            if os.path.lexists(made) and not paths.inside(os.path.realpath(made), os.path.realpath(root)):
+                raise Refused(f"{made} leads out of {root}")
+        months = {}
         for file in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
-            for line in file.read_text(encoding="utf-8").splitlines():
-                old = json.loads(line)
-                months[file.stem][old["id"]] = old
-        for point in mine:
-            months[point["shown"]["at"][:7]][point["id"]] = point
+            months[file.stem] = {}
+            try:
+                lines = file.read_text(encoding="utf-8").splitlines()
+            except (OSError, UnicodeError) as exc:
+                raise Refused(f"{file} cannot be read ({exc})") from None
+            for number, line in enumerate(lines, 1):
+                try:
+                    old = json.loads(line)
+                    ident, at = old["id"], old["shown"]["at"]
+                except (ValueError, KeyError, TypeError):
+                    raise Refused(f"{file}:{number} holds no decision point") from None
+                if not (isinstance(ident, str) and isinstance(at, str)):
+                    raise Refused(f"{file}:{number} holds no decision point")
+                if ident in placed and placed[ident] != unit:  # routed elsewhere now, or to no unit
+                    (moved if placed[ident] else withdrawn).add(ident)
+                    continue
+                months[file.stem][ident] = old
+        for point in (p for p in result["points"] if p["unit"] == unit):
+            months.setdefault(point["shown"]["at"][:7], {})[point["id"]] = point
+        plans.append((unit, root, folder, months))
+    total, files = {"points": 0, "units": 0, "moved": len(moved), "withdrawn": len(withdrawn)}, []
+    for unit, root, folder, months in plans:
         if not months:
             continue
-        folder.mkdir(parents=True, exist_ok=True)
-        for month, held in sorted(months.items()):
-            target = folder / f"{month}.jsonl"
-            _replace(target, "".join(json.dumps(p, sort_keys=True, ensure_ascii=False) + "\n"
-                                     for p in sorted(held.values(), key=lambda p: (p["shown"]["at"], p["id"]))))
-            written.append(target)
-        total = collections.Counter(p["source"] for held in months.values() for p in held.values())
-        receipt = {"format": FORMAT, "unit": unit, "points": sum(total.values()), "by_source": dict(sorted(total.items())),
-                   "archive": result["archive"]}
-        _replace(root / "voice-learning" / "harvest.json", json.dumps(receipt, sort_keys=True, indent=2) + "\n")
-        written.append(root / "voice-learning" / "harvest.json")
-    return written
+        for month, held in sorted(months.items()):  # a month none of whose points stays here is removed
+            files.append((folder / f"{month}.jsonl", "".join(json.dumps(p, sort_keys=True, ensure_ascii=False) + "\n" for p in sorted(
+                held.values(), key=lambda p: (p["shown"]["at"], p["id"]))) if held else None))
+        kept = collections.Counter(p["source"] for held in months.values() for p in held.values())
+        files.append((root / "voice-learning" / "harvest.json", json.dumps(
+            {"format": FORMAT, "unit": unit, "points": sum(kept.values()), "by_source": dict(sorted(kept.items())),
+             "archive": result["archive"]}, sort_keys=True, indent=2) + "\n"))
+        total["points"] += sum(kept.values())
+        total["units"] += 1
+    for done, (target, text) in enumerate(files):
+        try:
+            if text is None:
+                target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _replace(target, text)
+        except OSError as exc:
+            raise Partial(f"writing stopped at {target} ({exc.strerror or exc}); {done} of {len(files)} files were written or "
+                          "removed before it, each whole: the same command writes the rest") from None
+    return total
 
 
 def _replace(target: Path, text: str) -> None:
+    """The file written whole beside itself, then moved into place; on a failure nothing is left beside it."""
     made = target.with_name(f".{target.name}.{os.getpid()}")
-    made.write_text(text, encoding="utf-8")
-    os.replace(made, target)
+    try:
+        made.write_text(text, encoding="utf-8")
+        os.replace(made, target)
+    except BaseException:
+        made.unlink(missing_ok=True)
+        raise
+
+
+def _where(exc: BaseException) -> str:
+    """An error's type and the line of the harvester's own scripts it was raised from, never its words."""
+    import traceback
+    here = Path(__file__).resolve().parent
+    frames = [f for f in traceback.extract_tb(exc.__traceback__) if Path(f.filename).resolve().parent == here]
+    return type(exc).__name__ + (f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "")
 
 
 def main(argv=None) -> int:
@@ -985,7 +1101,7 @@ def main(argv=None) -> int:
     parser.add_argument("--personal", default="", help="the workspace whose knowledge root keeps --preserve's threads")
     parser.add_argument("--principal-name", action="append", default=[], help="a name the principal sends Slack messages as")
     parser.add_argument("--gmail", nargs="?", const=voice_gmail.URL, default=None,
-                        help="read each Gmail thread holding an agent's draft through the workspace-mcp connector at this URL")
+                        help="read each Gmail thread holding a draft the guard released, through the workspace-mcp connector")
     parser.add_argument("--write", action="store_true", help="write each unit's points; without it nothing is written")
     args = parser.parse_args(argv)
     for day in (args.since, args.until):
@@ -993,14 +1109,25 @@ def main(argv=None) -> int:
             print(f"NOT HARVESTED: {day} is no YYYY-MM-DD date", file=sys.stderr)
             return 2
     try:
+        if args.write and not paths.config().get("knowledge_roots"):  # with none, every ~/workspaces/*/ai-knowledge-*
+            raise Refused("--write needs its units named: list each knowledge root a point may go to in the synthesis "
+                          "config's knowledge_roots (a repository shared with others is never one)")
         result = harvest(args.since, args.until, args.origins, args.preserve, args.personal, args.principal_name,
                          voice_gmail.connector(args.gmail) if args.gmail else None)
-    except (Refused, OSError, ValueError) as exc:
-        print(f"NOT HARVESTED: {exc}", file=sys.stderr)
+        wrote = write(result) if args.write else None
+    except Partial as exc:
+        print(f"PARTLY WRITTEN: {exc}", file=sys.stderr)
         return 2
-    if args.write:
-        write(result)
-    print(report(result, args.write))
+    except (Refused, OSError) as exc:  # its words are the harvester's own, or a file's path and the system's reason
+        print(f"NOT HARVESTED: {exc}; nothing was written", file=sys.stderr)
+        return 2
+    except Exception as exc:  # noqa: BLE001  any other, by its type and place alone: its words may be a record's
+        print(f"NOT HARVESTED: {_where(exc)}, which the harvester does not expect; nothing was written", file=sys.stderr)
+        return 2
+    print(report(result, bool(wrote)))
+    if wrote:
+        print(f"written: {wrote['points']} points in {wrote['units']} units; moved between units: {wrote['moved']}; "
+              f"withdrawn, no single unit takes them now: {wrote['withdrawn']}")
     return 0
 
 

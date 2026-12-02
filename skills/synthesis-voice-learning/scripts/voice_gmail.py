@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
-"""For each Gmail thread that holds an agent's draft, the message the principal sent from it, paired with the draft
-he was shown.
+"""For a Gmail draft the send guard released into a thread of its own, the one message the principal sent there after
+it, paired with the draft he was shown.
 
 An agent's Gmail draft is a version shown to the principal with a code; he then sends it himself, edited or not, so
-what went out is in his mail, not on this Mac. This reads that thread through the workspace-mcp connector, the one
-the harnesses use, and only threads holding a draft an agent made: the draft's own thread, or the thread of his sent
-mail under the draft's subject from the draft's day. Workspace-mcp 2.1.0 writes a thread as `Thread ID`, `Subject`
-and `Messages` lines, then `=== Message N ===` blocks of headers, a blank line and the body (format "text"). The first
-message from one of the principal's addresses dated at or after the draft is what he sent: its words up to the
-quoted history are kept, and every other message is kept as a pointer (the thread, its place, its Message-ID),
-never its words. Nothing here writes, and a thread that cannot be read leaves the draft's point as it was.
+what went out is in his mail, not on this Mac. This reads, through the workspace-mcp connector the harnesses use,
+only the thread a released draft's own call names (its `thread_id`), and pairs the draft only where that pairing is
+proven: exactly one message from one of his addresses (the config's, and the account the draft was made in), dated at
+or after the draft was made, that his sent mail holds. A draft still unsent sits in its thread as a message of his
+too, and the thread's text names no labels, so each such message is looked for in his sent mail by its own
+Message-ID, a search whose listing names ids only. Anything else (no thread of its own, no message of his after it,
+none in his sent mail, more than one) leaves the draft's point as it was, counted, and no thread is searched for.
+Workspace-mcp 2.1.0 writes a thread as `Thread ID`, `Subject` and `Messages` lines, then `=== Message N ===` blocks of
+headers, a blank line and the body (format "text"). His message's words are kept up to the quoted or forwarded
+history; every other message is a pointer (the thread, its place, its Message-ID), never its words. Nothing here
+writes.
 """
 
 from __future__ import annotations
@@ -29,7 +33,11 @@ CLIENT = Path(__file__).resolve().parents[2] / "synthesis-meeting-transcripts" /
 HEADER = re.compile(r"^(From|Date|Reply-To|To|Cc|Message-ID|In-Reply-To|References|Subject): ?(.*)$")
 NOT_PRESENT = "[not present in Gmail response]"
 STARTS = re.compile(r"^=== Message (\d+) ===$")
-THREAD_LINE = re.compile(r"^\s*Thread ID: (\S+)\s*$", re.M)
+LISTED_THREAD = re.compile(r"^\s*Thread ID: (\S+)\s*$", re.M)  # a search result's line naming its message's thread
+MESSAGE_ID = re.compile(r"[^\s\"<>()]+@[^\s\"<>()]+")  # one a Gmail search can name exactly
+# Where his own words end: a quote's attribution, a quoted line, Outlook's original-message block, Gmail's and Apple
+# Mail's forwarded-message lines. What follows them is someone else's.
+HISTORY = re.compile(r"^\s*(?:>|-{2,}\s*Original Message\s*-{2,}\s*$|-{2,}\s*Forwarded message\s*-{2,}\s*$|Begin forwarded message:\s*$)", re.I)
 
 
 def parse(text: str) -> dict:
@@ -64,13 +72,12 @@ def parse(text: str) -> dict:
 
 
 def own_words(body: str) -> str:
-    """His words in a message he sent: up to the quoted history (a `On ... wrote:` line, an Outlook original-message
-    block or a quoted line), which holds others' words."""
+    """His words in a message he sent: up to the history it carries (a quote's attribution or a quoted line, an
+    original-message block, a forwarded message), which holds others' words."""
     lines = (body or "").split("\n")
     for i, line in enumerate(lines):
         nxt = lines[i + 1] if i + 1 < len(lines) else ""
-        if (line.lstrip().startswith(">") or re.match(r"^\s*-{2,}\s*Original Message\s*-{2,}\s*$", line, re.I)
-                or re.match(r"^\s*On\s.+wrote:\s*$", line) or (re.match(r"^\s*On\s", line) and re.search(r"wrote:\s*$", nxt))
+        if (HISTORY.match(line) or re.match(r"^\s*On\s.+wrote:\s*$", line) or (re.match(r"^\s*On\s", line) and re.search(r"wrote:\s*$", nxt))
                 or (re.match(r"^\s*From:\s", line) and any(re.match(r"^\s*Sent:\s", later) for later in lines[i + 1:i + 4]))):
             return "\n".join(lines[:i]).strip()
     return (body or "").strip()
@@ -83,63 +90,69 @@ def _text(markup: str) -> str:
 
 
 def _when(value: str) -> float:
+    """Seconds since the epoch of a mail's Date header or an ISO time; 0 where it names none."""
     try:
         return parsedate_to_datetime(value).timestamp()
     except (TypeError, ValueError, IndexError):
-        return 0.0
-
-
-def _shown_at(point: dict) -> float:
+        pass
     try:
-        return datetime.fromisoformat(str(point["shown"]["at"]).replace("Z", "+00:00")).timestamp()
-    except (KeyError, ValueError):
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
         return 0.0
 
 
 def is_draft(point: dict) -> bool:
-    """A point of a Gmail draft an agent made: an email tool whose name says draft, with the call's input."""
+    """A point of a Gmail draft the guard released: an email tool whose name says draft, with the call's input and the
+    record of the draft it let through. A version he asked to change was never made, and is no draft in his mail."""
     tool = str(point.get("tool") or "")
-    return point.get("channel") == "email" and "draft" in tool.rsplit("__", 1)[-1].lower() and isinstance(point["shown"].get("input"), dict)
+    return (point.get("channel") == "email" and "draft" in tool.rsplit("__", 1)[-1].lower()
+            and isinstance(point["shown"].get("input"), dict) and isinstance(point.get("draft"), dict))
 
 
-def thread_of(point: dict, call) -> str:
-    """The thread a draft is in: the one its call names, else the first thread of the principal's sent mail under the
-    draft's subject from the draft's day; "" for none."""
-    given = point["shown"]["input"]
-    if given.get("thread_id"):
-        return str(given["thread_id"])
-    subject = str(given.get("subject") or "").replace('"', " ").strip()
-    if not subject:
-        return ""
-    day = str(point["shown"]["at"])[:10].replace("-", "/")
-    found = THREAD_LINE.search(call("search_gmail_messages", {"query": f'in:sent subject:"{subject}" after:{day}',
-                                                              "user_google_email": given.get("user_google_email")}) or "")
-    return found.group(1) if found else ""
+def thread_of(point: dict) -> str:
+    """The thread a draft was made in, as its own call names it; "" for one that names none, which is never guessed."""
+    return str(point["shown"]["input"].get("thread_id") or "")
 
 
 def fetch(thread: str, account: str, call) -> str:
     return call("get_gmail_thread_content", {"thread_id": thread, "user_google_email": account, "body_format": "text"})
 
 
-def pair(point: dict, thread: dict, principal: set) -> dict:
-    """The draft's point with what he sent: the first message from one of his addresses dated at or after the draft.
-    Every other message of the thread becomes a pointer in its context. With no such message it is returned as it was."""
-    since, mine = _shown_at(point), {a.lower() for a in principal}
-    for message in thread["messages"]:
-        if parseaddr(message["from"])[1].lower() in mine and _when(message["date"]) >= since:
-            his, draft = own_words(message["body"]), point["shown"]["input"].get("body") or point["shown"]["text"]
-            others = [{"thread": thread["thread"], "message": m["index"], "message_id": m["message_id"]}
-                      for m in thread["messages"] if m is not message]
-            sent = {"text": his, "input": None, "how": "by-hand", "ledger": None,
-                    "at": datetime.fromtimestamp(_when(message["date"]), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "pointer": {"thread": thread["thread"], "message": message["index"], "message_id": message["message_id"]}}
-            return {**point, "sent": sent, "lane": "principal", "context": [*point.get("context", []), *others],
-                    "response": "approved-unchanged" if _text(his) == _text(draft) else "edited-himself"}
-    return point
+def in_sent(message: dict, thread: str, account: str, call) -> bool:
+    """Whether his sent mail holds a message of the thread: Gmail's own search for its Message-ID among his sent mail
+    lists it in that thread. A message with no Message-ID a search can name is none it can prove sent."""
+    ident = message["message_id"].strip().strip("<>")
+    if not MESSAGE_ID.fullmatch(ident):
+        return False
+    listing = call("search_gmail_messages", {"query": f"in:sent rfc822msgid:{ident}", "user_google_email": account})
+    return thread in LISTED_THREAD.findall(str(listing or ""))
+
+
+def pair(point: dict, thread: dict, principal: set, sent) -> tuple:
+    """(the draft's point with what he sent, "") where exactly one message from one of his addresses (and the account the
+    draft was made in), dated at or after the draft was made, is one `sent(message)` finds in his sent mail; else (the
+    point as it was, why). Every other message of the thread becomes a pointer in its context."""
+    given = point["shown"]["input"]
+    mine = {a.lower() for a in principal} | {str(given.get("user_google_email") or "").strip().lower()} - {""}
+    since = _when(point["draft"]["at"])
+    his = [m for m in thread["messages"] if parseaddr(m["from"])[1].lower() in mine and _when(m["date"]) >= since]
+    went = [m for m in his if sent(m)]
+    if len(went) != 1:
+        return point, ("no message of his after the draft" if not his else "no message of his after the draft is in his sent mail"
+                       if not went else "more than one message of his after the draft")
+    message, draft = went[0], given.get("body") or point["shown"]["text"]
+    words = own_words(message["body"])
+    others = [{"thread": thread["thread"], "message": m["index"], "message_id": m["message_id"]} for m in thread["messages"] if m is not message]
+    sent = {"text": words, "input": None, "how": "by-hand", "ledger": None,
+            "at": datetime.fromtimestamp(_when(message["date"]), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "pointer": {"thread": thread["thread"], "message": message["index"], "message_id": message["message_id"]}}
+    return ({**point, "sent": sent, "lane": "principal", "context": [*point.get("context", []), *others],
+             "response": "approved-unchanged" if _text(words) == _text(draft) else "edited-himself"}, "")
 
 
 def complete(points: list, call, principal: set) -> tuple:
-    """(the points with each Gmail draft paired with what he sent, counts of the threads read, not read and paired)."""
+    """(the points, each released Gmail draft paired with what he sent where that is proven, counts: threads read and
+    not read, drafts paired, and why each other draft was not, a sent-mail search that failed among them)."""
     out, counts = [], {}
 
     def count(key: str) -> None:
@@ -148,21 +161,26 @@ def complete(points: list, call, principal: set) -> tuple:
         if not is_draft(point):
             out.append(point)
             continue
+        thread = thread_of(point)
+        if not thread:
+            count("drafts with no thread of their own")
+            out.append(point)
+            continue
         try:
-            thread = thread_of(point, call)
-            text = fetch(thread, point["shown"]["input"].get("user_google_email"), call) if thread else ""
+            text = fetch(thread, point["shown"]["input"].get("user_google_email"), call)
         except Exception:  # noqa: BLE001  the connector's own failure, whatever it is: this draft stays as it was
             count("threads not read")
             out.append(point)
             continue
-        if not thread:
-            count("no thread found")
+        count("threads read")
+        account = point["shown"]["input"].get("user_google_email")
+        try:
+            paired, why = pair(point, parse(text), principal, lambda message: in_sent(message, thread, account, call))
+        except Exception:  # noqa: BLE001  the connector's own failure, whatever it is: this draft stays as it was
+            count("sent mail not read")
             out.append(point)
             continue
-        count("threads read")
-        paired = pair(point, parse(text), principal)
-        if paired is not point:
-            count("paired")
+        count(why or "paired")
         out.append(paired)
     return out, counts
 

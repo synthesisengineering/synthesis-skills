@@ -3823,8 +3823,30 @@ ROOT = Path(__file__).resolve().parents[1]
 # scripts/voice_gmail.py 177: its docstring and constants 34; the thread reader 31; his own words to the quoted history
 # 19; pairing 56 (the thread a draft is in, the read through the connector, the pair); completing the points 29; the
 # connector 8. Measured: plugin 62,553 + 1,608 = 64,161.
+# Its review round 1 (2026-12-02), 156 more, all in the skill's scripts; the core is unchanged. voice_harvest.py 127:
+# the docstring and constants 11 (the responses asked again once an approval could not be backed and left unresolved
+# until his sent message shows, a point moved to the unit it now belongs to, the units the config names, exit 2's one
+# line; where a hold begins in Claude Code's, Codex's and the messages sender's words, the wordings that tell each kind
+# of hold, a pasted prompt's marks and length); Partial 7, a write that stopped partway, new with its 2 blank lines,
+# and Refused 3 fewer; holds 15, each hold of a result with its code and kind, new, and hold_code 1 fewer; pasted 6,
+# new; _key 12, a conversation's key with an email's subject where it starts a thread of its own, new; _answers 11, the
+# holds and sends right after each prompt, new; _held 5, one version for each of a script's holds, in order;
+# _harvest_session 1 and _ran 1, a ledger line taking only the call whose words give its summary; _recover 6 fewer, the
+# order path gone; _session_point 6, his words kept, or a pointer with its reason, the unbacked hold's re-ask and a draft
+# tool's point waiting for what he sent; _batch_points 2, a draft spent from a batch; _origins 3 and harvest 3, a file
+# that is no JSON named, with its line; write 30, every unit's files checked before any is written, a point moved or
+# withdrawn, an emptied month removed, every file's text made first and a stop partway reported; _replace 5, nothing
+# left beside a file that failed; _where 8, an error's type and place, never its words, new; main 11, --write refused
+# without the config's knowledge_roots and each failure's exit. voice_codex.py 11: calls split in two, _calls 42 and
+# calls 16, so a reader that fails on any script names each call with no text rather than raise. voice_gmail.py 18: the
+# docstring and constants 8 (only the thread its own call names, a message counted as sent only where his sent mail
+# holds it, the listing's and Message-ID's patterns); own_words 1 fewer, the forwarded-message markers in its pattern;
+# _when 5, an ISO time as well; is_draft 2, only a draft the guard released; thread_of 10 fewer, the subject search gone,
+# and _shown_at 7 fewer with it; in_sent 10, a message of his found in his sent mail by its Message-ID, new; pair 5,
+# exactly one such message after the draft, from his addresses or the draft's own account; complete 6, a sent-mail
+# search that fails counted. Measured: plugin 64,161 + 156 = 64,317.
 CORE_BUDGET = 29775
-PLUGIN_BUDGET = 64161
+PLUGIN_BUDGET = 64317
 
 
 def _lines(files):
