@@ -101,8 +101,9 @@ class Seat:
         assert done.returncode in (0, 1) and done.stdout.startswith("{"), (done.returncode, done.stdout, done.stderr)
         return json.loads(done.stdout)
 
-    def scan(self, now: str) -> list:
-        return self.conflicts("scan", "--now", now)["conflicts"]
+    def scan(self, now: str, read=None) -> list:
+        """The scan after a reconcile, given the read it follows, as the rituals run it."""
+        return self.conflicts("scan", "--now", now, *(["--read", read] if read else []))["conflicts"]
 
     def plan(self, day: str, *ids: str) -> None:
         """The day's plan, carrying the conflicts named, each put as a choice with its consequences and recommendation."""
@@ -166,7 +167,11 @@ def test_with_the_check_on_a_record_needs_a_scan_of_the_inventorys_latest_read(s
     seat.plan(MON, cid)
     code, refusal = seat.record(MON, f"{MON}T09:30")
     assert code == 0, refusal
-    seat.reconcile(week(), f"{MON}T12:00", trigger="sweep")  # read again since the scan: the scan no longer covers it
+    seat.reconcile(week(), f"{MON}T11:00", trigger="sweep")  # the same read again records nothing: the scan still covers it
+    code, refusal = seat.record(MON, f"{MON}T11:05", direction="midday")
+    assert code == 0, refusal
+    budget = {**BUDGET, "start": at(THU, "09:00"), "end": at(THU, "09:30")}
+    seat.reconcile({**week(), "events": [WEEKLY, WORKSHOP, budget]}, f"{MON}T12:00", trigger="sweep")  # a change since the scan
     code, refusal = seat.record(MON, f"{MON}T12:05", direction="midday")
     assert code != 0 and "conflicts.py scan" in refusal
 
@@ -203,8 +208,8 @@ def test_past_its_decision_deadline_with_no_decision_only_a_partial_record_stand
 
 def test_a_conflict_past_its_start_whose_day_was_read_only_before_it_is_refused_until_it_is_read_again(seat):
     cid = seat.monday()
-    seat.reconcile(week(WED), f"{WED}T07:30")
-    seat.scan(f"{WED}T07:31")
+    morning = seat.reconcile(week(WED), f"{WED}T07:30")
+    seat.scan(f"{WED}T07:31", morning)
     seat.plan(WED, cid)
     code, refusal = seat.record(WED, f"{WED}T11:01", direction="midday")  # 10:30 has passed; the last read was at 07:30
     assert code != 0 and cid in refusal and "read" in refusal and "again" in refusal
@@ -213,7 +218,7 @@ def test_a_conflict_past_its_start_whose_day_was_read_only_before_it_is_refused_
 def test_a_missed_overlap_is_recorded_only_once_each_side_has_its_disposition_under_way(seat):
     cid = seat.monday()
     sweep = seat.reconcile(week(WED, THU), f"{WED}T11:05", trigger="sweep")
-    assert seat.scan(f"{WED}T11:06")[0]["state"] == "missed"
+    assert seat.scan(f"{WED}T11:06", sweep)[0]["state"] == "missed"
     seat.plan(WED, cid)
     code, refusal = seat.record(WED, f"{WED}T11:10", direction="day-sweep")
     assert code != 0 and "Pat / Casey weekly" in refusal and "Pricing workshop" in refusal and "let go" in refusal
@@ -238,8 +243,8 @@ def test_the_wednesday_brief_carries_the_conflict_before_the_start_and_the_owed_
     assert any(line.startswith("BRIEF") and "Pat / Casey weekly" in line and f"conflict {cid} open" in line for line in lines)
     assert any(line.startswith("OPEN") and cid in line for line in lines)
 
-    sweep = seat.reconcile(week(WED, THU), f"{WED}T11:05", trigger="sweep")
-    seat.scan(f"{WED}T11:06")
+    sweep = seat.reconcile(week(WED, THU), f"{WED}T11:05", trigger="sweep")  # unchanged since 07:30: the scan is given it
+    seat.scan(f"{WED}T11:06", sweep)
     late = seat.run(BRIEFS, "--events", sweep, "--packs", seat.packs, "--store", seat.store, "--now", f"{WED}T11:06",
                     "--config", seat.home / ".synthesis" / "chief-of-staff" / "preferences.json", "--json")
     found = json.loads(late.stdout)

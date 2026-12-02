@@ -79,8 +79,8 @@ def calendar_read(*events: dict, calendars=None, window=(MON, "2026-12-23"), rea
     return {**found, "read_at": read_at} if read_at else found
 
 
-def week(weekly=WEEKLY, workshop=WORKSHOP, *more, window=(MON, "2026-12-23")) -> dict:
-    return calendar_read(*[e for e in (weekly, workshop, BUDGET, NEXT_WEEKLY, *more) if e], window=window)
+def week(weekly=WEEKLY, workshop=WORKSHOP, *more, window=(MON, "2026-12-23"), read_at=None) -> dict:
+    return calendar_read(*[e for e in (weekly, workshop, BUDGET, NEXT_WEEKLY, *more) if e], window=window, read_at=read_at)
 
 
 def moved(entry: dict, day: str, start: str, end: str, **more) -> dict:
@@ -288,6 +288,22 @@ def test_the_principals_own_words_close_it_and_a_side_missing_from_a_read_never_
     decided = desk.step(cid, "decided", f"{MON}T16:00", "Pat, Mon 16:00: 'keep both; I will step out of the workshop for Casey'")
     assert decided["state"] == "settled" and "keep both" in decided["settled"]["how"]
     assert desk.scan(f"{MON}T16:01")["conflicts"] == []
+
+
+def test_a_read_unchanged_since_the_morning_proves_the_miss_only_when_the_scan_is_given_it(tmp_path):
+    """The inventory records an unchanged read once a day, so the sweep after the start leaves no read of its own there:
+    the scan takes the read it follows, and until it has one made after the start the conflict is a gap, never missed
+    and never closed."""
+    desk = Desk(tmp_path)
+    desk.reconcile(week(window=(WED, THU)), f"{WED}T07:30")
+    cid = only(desk.scan(f"{WED}T07:31"))["id"]
+    later = desk.reconcile(week(window=(WED, THU)), f"{WED}T11:05", trigger="sweep")  # the same read: nothing recorded
+    stale = desk.json("scan", "--now", f"{WED}T11:06", codes=(2,))["conflicts"][0]
+    assert stale["state"] == "open" and stale["stale"] is True and "made after 10:30" in stale["waits"]
+    early = desk.save(week(window=(WED, THU), read_at=f"{WED}T10:00:00-05:00"))  # a read from before the start proves nothing
+    assert desk.json("scan", "--now", f"{WED}T11:07", "--read", early, codes=(2,))["conflicts"][0]["stale"] is True
+    missed = only(desk.scan(f"{WED}T11:08", "--read", later))
+    assert missed["id"] == cid and missed["state"] == "missed" and missed["missed"]["read_at"] == f"{WED}T11:08:00-05:00"
 
 
 def test_a_conflict_first_seen_inside_the_notice_is_due_at_once_and_one_over_before_it_is_seen_is_history(tmp_path):
