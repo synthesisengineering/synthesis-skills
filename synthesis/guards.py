@@ -1215,10 +1215,10 @@ def _own_hold(event: dict) -> bool:
     has no guests. The chief of staff's holds ledger is the one record of which calendar entries are the agent's own,
     and its own reader is asked (a copy of its rules here once missed expiry and a day's release). The ledger records a
     hold as guest-less for good, so on it alone a hold an approved update gave a guest would move to today with no code
-    (A59, a design read's finding); the guard's own record says the rest: no write it let through gave the hold, or one
-    day of it, guests, and the hold was first placed after that record began and after every such write whose event it
-    could not name. A reader, a ledger or a record that cannot be read, or a place with no date it can read, proves
-    nothing, so the move is approved like any other."""
+    (A59, a design read's finding); the guard's own record says the rest: no write it let through gave the hold, one day
+    of it or its series guests, and the hold was first placed after that record began and after every such write whose
+    event it could not name. A reader, a ledger or a record that cannot be read, or a place with no date it can read,
+    proves nothing, so the move is approved like any other."""
     named = {text for key, text in _strings(event) if EVENT_ID.fullmatch(key)}
     try:
         ledger = type(os)("holds_state")
@@ -1233,7 +1233,8 @@ def _own_hold(event: dict) -> bool:
             if record.get("event") == "place" and isinstance(record.get("id"), str) and record["id"] in held:
                 at = datetime.fromisoformat(str(record.get("ts")).replace("Z", "+00:00")).timestamp()
                 placed[record["id"]] = min(at, placed.get(record["id"], at))
-        return all(placed[h] >= since and not any(g == h or g.startswith(h + "_") for g in given) for h in held)
+        return all(placed[h] >= since and not any(g == h or g.startswith(h + "_") or h.startswith(g + "_") for g in given)
+                   for h in held)  # a day of the hold, or the series of a hold kept under one day's id (Google's <id>_<start>)
     except Exception:  # noqa: BLE001
         return False
 
