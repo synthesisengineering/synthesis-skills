@@ -3497,8 +3497,28 @@ ROOT = Path(__file__).resolve().parents[1]
 # take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
 # target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
 # and identity take paths.real, in their lines.
-CORE_BUDGET = 28337
-PLUGIN_BUDGET = 60844
+# Guard hardening H14 (synthesis-ecosystem-engineering's probes of 2026-12-01 on 5.36.0: `muse mcp add ... --user` wrote
+# Muse's user settings and `claude plugin disable` and `muse plugins reject` ran with no code, every word of a `claude`,
+# `codex`, `muse` or `gh` command read as a prompt; H7's probe found the desktop app's settings tools passing too), each
+# 444 more. synthesis/guards.py 440: the section on a harness's own command 411 (its comment 14: the probe, the rule,
+# what needs no code; HARNESS_TREES 25, each CLI's subcommands as its own help lists them; HARNESS_VALUED 19, the
+# options that take a value; what a change there does 3; HARNESS_CHANGES 63, each subcommand that changes a harness,
+# what it does and where; HARNESS_AS_IS, HARNESS_SESSIONS, HARNESS_QUIET, HARNESS_HOMES, CODEX_INERT, MUSE_INERT,
+# GH_PROGRAMS and PLAIN_PROGRAMS 13; _harness 20, the harness a command runs by its name, its npm package, `$(which
+# ...)` or where its path leads; _harness_options 15; _harness_verbs 14; _harness_places 18, where each change lands;
+# _moved_home 23 and _real_homes 8, the folder a harness takes its settings from, moved by the command's environment,
+# `env -u` and `env -i` read as they act; _settings_given 15, Claude Code's --settings read as JSON or from its file;
+# _harness_session 73, each way a session it starts runs without the guard or with code of its own, and the session with
+# no tool to act with; _gh_change 23, a shell alias, an extension, an editor, pager or browser; _harness_change 38;
+# DESKTOP_SETTINGS 8, APP_ADDED 3 and check_desktop_setting 16, the desktop app's settings tools; each function with its
+# 2 blank lines); _bare 10 and CODEX_SANDBOX_VALUED 2, the command `codex sandbox` runs, in the folder -C names;
+# _settings_hold 5, the hold saying what a harness's command does and the files it reaches past that; _self_grant 5;
+# _installs 3 (`codex update` and `claude upgrade`, and none asked for its help); _check 2; STARTERS and
+# check_self_grant 1 each; PROMPTED, SETTINGS_SAID and _reached change in their lines. synthesis/paths.py 4:
+# harness_settings, each Claude home's state file, which holds its MCP servers (its docstring 2, the variable 1, its
+# list on two lines 1).
+CORE_BUDGET = 28781
+PLUGIN_BUDGET = 61288
 
 
 def _lines(files):
