@@ -1,6 +1,6 @@
 # Slack sync: the full sync protocol
 
-Steps 0 to 5 in full, the draft message format, and the rules that bind every transcript write. SKILL.md carries the step outline with each command; read this at the start of every sync.
+Steps 0 to 5 in full, each with its command, the draft message format, and the rules that bind every transcript write. SKILL.md's binding rules state what must hold every time; read this at the start of every sync.
 
 Contents:
 - Step 0: Run the thread checker (MANDATORY)
@@ -15,6 +15,8 @@ Contents:
 ## Sync Protocol
 
 Every sync — whether day-start, mid-day, or day-end — follows these steps. No shortcuts, no skipped steps.
+
+Before any sync, `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/slack_workspaces.py` names the readable workspaces (exit 2: no map or unknown workspace).
 
 ### Step 0: Run the thread checker (MANDATORY)
 
@@ -34,7 +36,7 @@ It reads both transcript layouts: one line or heading per message with its repli
 
 Before any read, build the resolved-target list for this sweep. For every surface the config declares — channels, 1:1 DMs, group DMs — record the one id a conversation-read call accepts: the channel id for channels and group DMs, the **conversation id (`D…`), never the user id (`U…`)**, for DMs. A surface whose read id cannot be established is recorded as **unresolved** and reported that way — never as unreadable, never as a config defect, because the sweep has evidence for neither. An empty resolved-target list refuses the sweep rather than reporting a quiet day.
 
-Run `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/preflight.py --config .agents/slack-sync.yaml` (v3.10.0): it prints the resolved-target table for the sync report and a prefix **census** line (for example `census: 9 C / 4 D / 0 unresolved`), and `--json --out <declared.json>` writes the declared set the Step 4 watermark gate (`sync_watermark.py status --targets-from`) consumes — derived from the config this run, never a stored copy. It reads the config with the standard library alone (block-style YAML, or JSON for a `.json` file). It validates the id prefix per class (`C`/`G` for channels and group DMs, `D` for DMs; a `U`-prefixed id is never a read target), exits 1 when any declared target is unresolved so the report must name it, and exits 2 on an empty resolved set or a malformed config. Steps 1, 3, and 3b iterate ONLY its resolved-target list. Reaching back into the config for an id mid-sweep is the banned move from v3.6.0: where an entry carries two id-like fields, the wrong one usually resolves, so the bug hides until the person behind it leaves — and on 2026-09-01 a careful reader with the config open, warned minutes earlier, still derived every DM target as a user id; the census makes that a visibly wrong shape instead of quiet empties.
+Run `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/preflight.py --config .agents/slack-sync.yaml` (v3.10.0): it prints the resolved-target table for the sync report and a prefix **census** line (for example `census: 9 C / 4 D / 0 unresolved`), and `--json --out <declared.json>` writes the declared set the Step 4 watermark gate (`sync_watermark.py status --targets-from`) consumes — derived from the config this run, never a stored copy. It reads the config with the standard library alone (block-style YAML, or JSON for a `.json` file). It validates the id prefix per class (`C`/`G` for channels and group DMs, `D` for DMs; a `U`-prefixed id is never a read target), exits 1 when any declared target is unresolved so the report must name it, or when no `principal_user_id` is declared (the own-message search names it as `from:<@ID>`, never `from:me`), and exits 2 on an empty resolved set or a malformed config. Steps 1, 3, and 3b iterate ONLY its resolved-target list. Reaching back into the config for an id mid-sweep is the banned move from v3.6.0: where an entry carries two id-like fields, the wrong one usually resolves, so the bug hides until the person behind it leaves — and on 2026-09-01 a careful reader with the config open, warned minutes earlier, still derived every DM target as a user id; the census makes that a visibly wrong shape instead of quiet empties.
 
 ### Step 1: Read channels for new top-level messages
 

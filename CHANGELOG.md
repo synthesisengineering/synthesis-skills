@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [Unreleased]
 
+- **synthesis-slack-sync 4.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule keeps its
+  number and meaning and says when it applies and why; rule 15 states the member-id rule of 4.1.0. The step outline,
+  the search-API section and the provenance summary move whole into their references, with the 4.1.0 SKILL.md kept
+  verbatim in `references/preserved.md`. Two faults the evaluation found are fixed: a full direct read of a reported
+  thread now settles absence within its bounds (rules 2 and 7), and the draft and sent-marker templates show the
+  message body's fence as written. The first gate kept 4.1.0, since rule 13 fell on both models; after its one
+  revision (the coverage line counts against every declared target and names each unread one in that line), the gate
+  at six repetitions found nothing weaker and something better on both: Opus 94% (135 of 144) against 90%, the blind
+  comparison won 47 to 23 with 14 ties; Sonnet 90% (130 of 144) against 86%, won 31 to 20 with 33 ties.
+
 - **The send-batch ticket tests pass however their run was started** (A44). Seven tests in `tests/test_batches.py`
   failed together in three one-process runs (of `tests/` on 2026-11-18, of the whole suite twice on 2026-11-19), put
   down then to shared state in one process and to the load on the machine. Each of those runs had been started with `&`

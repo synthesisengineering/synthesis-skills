@@ -1,4 +1,252 @@
-# Preserved text: slack sync, retired in milestone M3
+# Preserved text: slack sync, retired in milestone M3 and in 4.2.0
+
+Read this only to review what a rewrite replaced or cut. The passages below are no longer instructions; they are kept
+word for word so the reasoning stays readable (ruling D8). Two records, newest first: the 4.2.0 rewrite to the
+repository's standard, then the M3 record, kept word for word as it was.
+
+Contents:
+- Retired in 4.2.0, the rewrite to the D8 standard: why each part of SKILL.md changed, the 4.1.0 SKILL.md word for
+  word, then the lines of references/sync-protocol.md, references/version-history.md and the two templates it changed
+- Retired in milestone M3: why the scripts were cut; replaced passages, file by file; references/slack-token-guide.md
+  at 4.0.0
+
+## Retired in 4.2.0: the rewrite to the D8 standard
+
+4.2.0 rewrote the skill's instruction text to the repository's rewrite standard, `docs/skill-writing.md` (writing
+rules W1 to W19). Every rule's new place is in [coverage-map.md](coverage-map.md). A passage moved word for word to
+another file is recorded there; the whole 4.1.0 SKILL.md is below all the same, so every word of it stays readable in
+one place.
+
+### SKILL.md
+
+Why each part changed:
+
+- **Opening paragraph.** Now one sentence: the sync reads DMs too (Steps 3 and 3b), "the Slack connector" names what
+  reads Slack since 4.0.0 (sync-protocol.md: "The connector read is the read"), and "saves transcripts locally" is
+  said by "to local transcripts".
+- **The line above rule 1.** New (W8, format rule 11): the rules hold when a request asks otherwise, and the answer
+  says which rule applies and why, then does what it allows. The rules protect the transcripts, the action plan and
+  what goes out in the user's name; rule 14 already held against a request to send.
+- **Binding rules 1 to 14.** Rewritten to W5 (the action as the bold head, then the scope and the reason) and made
+  complete on their own (W2), each from the skill's own text, with every 4.1.0 clause kept; the numbers stay, since
+  the evaluation cases cite them. Rule 1 states its trigger, a question answered by finding or not finding a past
+  message, and the API's only uses, from lookups-and-absence.md. Rule 3 names the report of an unresolved target and
+  takes its reason from sync-protocol.md's Step 0. Rule 4 says what a window may never be (hand-computed, copied, a
+  clock time) and that a target read earlier the same day is read again from where it stopped, from Step 1. Rule 5
+  lists the four sources of Step 2, the window search (Source D) among them, which its "(today, yesterday, Step 1
+  indicators)" left out, and Step 2's "never use the `oldest` parameter". Rule 6 says an incomplete or unknown target
+  is not advanced, from Step 4. Rules 8 to 14 take their scope and reason from Step 5, provenance-and-errors.md,
+  transcript-formats.md and the draft template. Rule 13 names the incomplete target (a repeated cursor, an unclear end)
+  beside the unknown one, from Step 1's read rules and Step 4's denominator.
+- **What the evaluation found, and the fixes.** In B1's runs of 2026-11-18, the bounded-read case (ss-04, rule 2) gave
+  a full direct read of a refund thread that the user had made and reported with its bounds; 7 of 8 answers with the
+  skill, on both models and in both versions, asked for a further search for replies elsewhere, a re-read of the
+  thread or a run of `status --since run` before recording that no reply came, and failed its check. Rule 2 now ends
+  with the near-miss sentence (W15) that synthesis-grounding-discipline 2.1.0 gave its rule 9 for the same case, word
+  for word: "A bounded direct read already done, by you this session or by the user who reports it with its bounds,
+  settles absence within them: record it so, without asking for more searching." Rule 7, which those answers cited,
+  now names both reads made in this run that can support an "unanswered" claim: `status --since run` green for its
+  target, or a bounded direct read through now (rule 2). The draft case (ss-12, rule 10) found the second fault, in the
+  templates (below).
+- **Binding rule 15.** New in number only: the member-id rule of 4.1.0 (BACKLOG A21), which lived in the step
+  outline's preflight line, "the own-message search names it as `from:<@ID>`, never `from:me`", and in
+  lookups-and-absence.md and sync-protocol.md's Source D. The outline left SKILL.md, and the rule must stay where every
+  load reads it (W2); W6 gives a new rule the next free number. Its words come from those three places and
+  configuration.md's schema comment.
+- **Contents.** The lines for sync-protocol.md, lookups-and-absence.md, provenance-and-errors.md,
+  transcript-formats.md, version-history.md, cross-workspace-visibility.md and the two templates are unchanged; the
+  configuration.md line says "workspace map", the name the file now uses, for "multi-workspace registry"; the
+  coverage-map.md and preserved.md lines are one line; the line pointing to sections below is gone with them.
+- **⛔ NEVER Use Slack Search API for Lookups.** Merged: its two paragraphs stand word for word in
+  references/lookups-and-absence.md, under the same heading, and rule 1 states them.
+- **Sync Protocol, the step outline.** Merged into references/sync-protocol.md, which gives every step in full with
+  the same commands. The two facts only the outline gave moved there word for word: its sentence "Before any sync,
+  `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/slack_workspaces.py` names the readable
+  workspaces (exit 2: no map or unknown workspace).", now at the head of the protocol's steps, and its clause on
+  preflight's exit 1 when no `principal_user_id` is declared, now in Step 0's preflight paragraph. With every binding
+  rule complete on its own, SKILL.md would have run past the room W19 leaves under 8,000 bytes.
+- **Provenance Discipline.** Merged: references/provenance-and-errors.md, "MCP-read requirement for sync sections",
+  says it in full, and rule 8 states it.
+
+The 4.1.0 SKILL.md, verbatim:
+
+````markdown
+---
+name: synthesis-slack-sync
+description: "Sync Slack channels, DMs and threads to transcripts and update the daily plan. Use for 'slack sync', 'check slack', 'what's new on slack'."
+license: "CC0-1.0"
+depends_on: ["synthesis-project-management"]
+metadata:
+  author: "Rajiv Pant"
+  version: "4.1.0"
+  category: chief-of-staff
+  source_repo: "github.com/synthesisengineering/synthesis-skills"
+  source_type: "public"
+  format: v5
+---
+
+# Synthesis Slack Sync
+
+A protocol for syncing Slack channels and threads to local transcript files using Slack MCP. Designed for AI-assisted workflows where an agent reads Slack on behalf of a user, saves transcripts locally, and updates a daily action plan.
+
+## Binding rules
+
+1. **Transcripts first.** Lookups and verification ("did X get sent?", "did anyone reply?") `Grep` local transcripts, never the Slack search API; the question shape is the trigger.
+2. **A zero-result search is NEVER evidence of absence.** Prove absence with a bounded direct read and state its bounds; re-run a modifier query without the modifier before trusting a zero.
+3. **Preflight decides the targets.** Steps 1, 3 and 3b read only its resolved-target list; taking an id such as `dm_id` from the config mid-sweep is banned.
+4. **Windows are printed, never typed:** `WINDOW_OLDEST` comes from `sync_watermark.py window`. Every declared target is read every sync.
+5. **Re-read every active thread** (today, yesterday, Step 1 indicators) in full; replies, the user's own included, never appear at channel level.
+6. **Save, then advance.** A watermark advances only after the write; a complete connector read advances it, with no token or receipt.
+7. **The user's own outbound discharges owed items.** An "unanswered" claim cites a read from this run (`status --since run` green).
+8. **Every synced section is backed by a read in the same turn;** no quote without a tool call this session that surfaced it.
+9. **Always record the TS** as a permalink; without `slack_workspace_domain`, warn once and use the bare-TS form, but never invent a domain.
+10. **Drafts use the mandatory format** and are researched in primary sources; the action plan is append-only.
+11. **Backfills are history.** Reconcile against newer local material before calling anything open.
+12. **Check the date** against two independent signals before naming a dated file.
+13. **Coverage is honest.** Detailed reads, every page; empty is "quiet" only after a positive control; the report names the declared count read and each target not read.
+14. **A sync never sends.** No send, draft or schedule tool; drafts go in the action plan.
+
+## Contents
+
+- [references/sync-protocol.md](references/sync-protocol.md): Steps 0 to 5 in full, draft rules, transcript and permalink rules, when this skill runs. Read it at the start of every sync.
+- [references/lookups-and-absence.md](references/lookups-and-absence.md): the search-API rule, zero-result protocols, backfills, continuing conversations. Read it before any lookup, verification or backfill.
+- [references/provenance-and-errors.md](references/provenance-and-errors.md): provenance in full, dates, errors. Read it before writing a sync section or quoting anyone, or when a call fails.
+- [references/configuration.md](references/configuration.md): the config, multi-workspace registry, paths, prerequisites. Read it when setting up.
+- [references/transcript-formats.md](references/transcript-formats.md): file shapes and permalinks. Read it when creating a transcript file.
+- [references/version-history.md](references/version-history.md): each release and its incident. Read it when a rule's reason matters.
+- [references/cross-workspace-visibility.md](references/cross-workspace-visibility.md): visibility modes and the workspace map. Read it when `slack_workspaces.py` exits 2 or a read would cross workspaces.
+- [templates/draft-block.md](templates/draft-block.md), [templates/sent-marker.md](templates/sent-marker.md): the literal draft and SENT forms. Read them before writing or marking a draft.
+- [references/coverage-map.md](references/coverage-map.md): where the 3.14.0 text lives, and the M3 script changes.
+- [references/preserved.md](references/preserved.md): the retired acquisition, token and retrofit text. Read it only to review the cut.
+- The search-API rule, the step outline with every command, Provenance Discipline: below.
+
+## ⛔ NEVER Use Slack Search API for Lookups
+
+**When verifying whether a message was sent, or looking up past conversations, ALWAYS read local transcript files first.** Use `Grep` on transcript files in the transcripts directory. NEVER call `slack_search_public`, `slack_search_public_and_private`, or `slack_read_channel` for historical lookups.
+
+**The only valid uses of the Slack MCP API are:**
+1. Syncing NEW messages during this protocol (Steps 1-3)
+2. Reading a specific thread by TS that was never synced locally
+
+## Sync Protocol
+
+Every sync — whether day-start, mid-day, or day-end — follows these steps. No shortcuts, no skipped steps.
+
+Each step below is its command; the full step is in references/sync-protocol.md. Before any sync, `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/slack_workspaces.py` names the readable workspaces (exit 2: no map or unknown workspace).
+
+### Step 0: Run the thread checker (MANDATORY)
+
+`python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/thread_checker.py {transcripts_repo}/{transcripts_path}/slack/YYYY-MM-DD/<channel>.md [action_plan_file]`, also for `_dms.md` and `_group-dms.md`; every thread it lists is re-read in Step 2.
+
+### Step 0: Preflight — resolve every read target (v3.7.0, REQUIRED)
+
+`python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/preflight.py --config .agents/slack-sync.yaml` prints the resolved-target table and a **census** line (`census: 9 C / 4 D / 0 unresolved`); `--json --out <declared.json>` writes the declared set Step 4's gate reads. Exit 1: a target is unresolved or no `principal_user_id` is declared (the own-message search names it as `from:<@ID>`, never `from:me`); exit 2: empty set or bad config.
+
+### Step 1: Read channels for new top-level messages
+
+`slack_read_channel(resolved_channel_id, oldest=WINDOW_OLDEST, limit=30, detail="detailed")`, with `WINDOW_OLDEST` printed by `python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/sync_watermark.py" window --workspace <W> --surface slack --target <resolved id>`. Follow every page; the read rules are in references/sync-protocol.md.
+
+### Step 2: Re-read ALL active threads — today AND recent days
+
+`slack_read_thread(channel_id, message_ts=PARENT_TS)`, never with `oldest`.
+
+### Step 3: Check DMs
+
+`slack_read_channel(channel_id=RESOLVED_CONVERSATION_ID, oldest=WINDOW_OLDEST, limit=20, detail="detailed")`.
+
+### Step 3b: Check Group DMs
+
+The same read with `channel_id=RESOLVED_GROUP_DM_ID`.
+
+### Step 4: Save to local transcripts
+
+Write, then `python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/sync_watermark.py" advance --workspace <W> --surface slack --target <resolved id> --through <the window's latest>`. Gate: `sync_watermark.py status --workspace <W> --surface slack --since run --targets-from <declared.json>`.
+
+### Step 5: Update action plan
+
+Mark SENT; match the user's own outbound against every owed item.
+
+#### Draft Message Format (MANDATORY)
+
+Use templates/draft-block.md; mark sent per templates/sent-marker.md.
+
+## Provenance Discipline
+
+Every `## ... sync (~HH:MM TZ)` section is backed by a `slack_read_channel` or `slack_read_thread` call in the same turn and holds only what those calls returned. Full rules: references/provenance-and-errors.md.
+````
+
+### references/sync-protocol.md
+
+Why: its opening line said SKILL.md carries the step outline with each command, which 4.2.0 merged into this file;
+the line now says the file gives each step with its command, and that SKILL.md's binding rules state what holds every
+time. Step 0's preflight paragraph gained the outline's clause on `principal_user_id`, word for word, joined by "or when". A new line before
+Step 0 holds the outline's `slack_workspaces.py` sentence, word for word. The two changed lines as 4.1.0 had them:
+
+````markdown
+Steps 0 to 5 in full, the draft message format, and the rules that bind every transcript write. SKILL.md carries the step outline with each command; read this at the start of every sync.
+Run `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/preflight.py --config .agents/slack-sync.yaml` (v3.10.0): it prints the resolved-target table for the sync report and a prefix **census** line (for example `census: 9 C / 4 D / 0 unresolved`), and `--json --out <declared.json>` writes the declared set the Step 4 watermark gate (`sync_watermark.py status --targets-from`) consumes — derived from the config this run, never a stored copy. It reads the config with the standard library alone (block-style YAML, or JSON for a `.json` file). It validates the id prefix per class (`C`/`G` for channels and group DMs, `D` for DMs; a `U`-prefixed id is never a read target), exits 1 when any declared target is unresolved so the report must name it, and exits 2 on an empty resolved set or a malformed config. Steps 1, 3, and 3b iterate ONLY its resolved-target list. Reaching back into the config for an id mid-sweep is the banned move from v3.6.0: where an entry carries two id-like fields, the wrong one usually resolves, so the bug hides until the person behind it leaves — and on 2026-09-01 a careful reader with the config open, warned minutes earlier, still derived every DM target as a user id; the census makes that a visibly wrong shape instead of quiet empties.
+````
+
+### references/version-history.md
+
+Why: its contents line gained v4.2.0, and v4.1.0, missing from it since 4.1.0 added its entry; the 4.2.0 entry was
+added above the 4.1.0 one, newest first, as the file's convention requires. The line as 4.1.0 had it:
+
+````markdown
+- Releases, newest first: v4.0.0, v3.14.0, v3.13.0, v3.11.0, v3.10.0, v3.9.0, v3.8.0, v3.7.0, v3.6.0, v3.5.0, v3.4.0, v3.3.1, v3.3.0, v3.2.0, v3.1.0, v3.0.0
+````
+
+### templates/draft-block.md and templates/sent-marker.md
+
+Why: each schema showed the message body's fence as spaced backticks inside a three-backtick block, so that the block
+would render. sync-protocol.md asks for the template to be read literally, and answers copied the spaced backticks into
+their drafts, which left the body outside any fence: in B1's draft case (ss-12), three of four Opus answers and one of
+four Sonnet answers failed the draft-format check for it, across both versions. Each schema now sits in a
+four-backtick block, as the draft template's own field rules give for a body that holds a fence, with the body's fence
+written as it is to be typed. No field, order or marker of either form changed: the body in a fenced code block is
+the form sync-protocol.md's Draft Message Format already gave. The two schemas as 4.1.0 had them:
+
+````markdown
+```markdown
+### Draft N: <action> <recipient/topic>
+
+**Send to:** #channel · <thread or new>
+
+[Optional one-line context paragraph if helpful framing.]
+
+` ` `
+[Message text — ready to copy and paste exactly as-is]
+` ` `
+
+<details><summary>Grounding (N facts verified)</summary>
+
+- [Verified fact 1 — what source confirmed it]
+- [Verified fact 2 — what source confirmed it]
+- [Any staleness risk — e.g., "No new replies in thread since 11:23 AM"]
+
+</details>
+```
+````
+
+````markdown
+```markdown
+### ~~Draft N: <title>~~
+
+**Send to:** #channel · <routing>
+
+` ` `
+[Message text]
+` ` `
+
+**Sent:** <human-readable date+time> — by <Name> in #channel · (TS=<unix-ts>) <permalink>
+
+<details><summary>Grounding (N facts verified)</summary>
+...
+</details>
+```
+````
+
+## Retired in milestone M3
 
 Read this only to review what was cut. The passages below are no longer
 instructions; they are kept verbatim so the reasoning stays readable (ruling D8).
