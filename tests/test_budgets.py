@@ -3805,8 +3805,21 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.41.0 joins guard-hardening's set (H13, H3/H4 and H14, each itemized above, on main 5.39.0 at core 28,711 and
 # plugin 61,218: core 983 more, plugin 983 more) with A55 and A47/A54 on 5.40.0: core 28,792 + 983 = 29,775, plugin
 # 61,570 + 983 = 62,553, measured the same.
-CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62553
+# Guard hardening H1-F4 (2026-11-29: a scheduled catch-all purge waited three days on one IMAP connection that had gone
+# silent, since the engine opened it with no timeout; each run also opened rules.yaml, which a purge never uses, and took
+# its fallback password from a path of its own), core 7 more and plugin 63 more: core 29,775 + 7 = 29,782, plugin
+# 62,553 + 63 = 62,616. synthesis/sandbox.py 7: SEALED_FILES 4 (its comment 3: the files beside the synthesis home that a
+# program run with full access reads, a list F5b-4 extends); sealed() 2 (its docstring 1, its list built from
+# SEALED_FILES 1); probes 1, each such file opened to write with nothing written. The inbox engine's scripts/_lib.py 53:
+# its docstring 1 (rules.yaml read on first use); SECRET_PATH 2, the fallback password beside the loaded config;
+# _load_yaml 7 (its docstring 2, a file that cannot be read 2, one that holds no mapping 2, the mapping returned, {} for
+# an empty file, 1); RULES and CLASS 1 fewer, the manifest kept by rules(); rules() 10, new with its 2 blank lines;
+# IMAP_TIMEOUT 6 (its comment 3 and 2 blank lines); _Bounded 19, new with its 2 blank lines, imaplib's TLS connection
+# whose open, read, readline and send end the run with one line on a timeout; _answered 9, new with its 2 blank lines.
+# icloud_plan.py, icloud_apply.py and icloud_tail.py 1 each, the manifest read before they connect; icloud_census.py
+# moves its read there in its lines.
+CORE_BUDGET = 29782
+PLUGIN_BUDGET = 62616
 
 
 def _lines(files):
