@@ -221,6 +221,8 @@ def test_a_venue_named_alone_takes_its_street_address_from_the_principals_own_re
     dict(TAXI, description=RETURN_LINES.replace("For: Dinner with the partners\n", "")),      # names no event
     dict(TAXI, description=RETURN_LINES.replace("Fare: the meter and a tip\n", "")),          # a line missing
     dict(TAXI, description=RETURN_LINES.replace("from The Copper Pot", "from The Brass Kettle")),  # another venue
+    dict(TAXI, description=RETURN_LINES.replace("The Copper Pot, 19 Wharf Rd, Harbor Town",       # another place's street,
+                                                "Wharf station, 1 Station Sq, by The Copper Pot")),  # the venue named beside it
     dict(TAXI, start=at("2026-12-09", "20:00"), end=at("2026-12-09", "20:50")),               # another day
 ])
 def test_a_return_block_that_is_not_the_principals_verified_one_leaves_the_venue_unresolved(tmp_path, taxi):
