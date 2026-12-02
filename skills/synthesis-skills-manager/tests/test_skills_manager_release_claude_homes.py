@@ -7,8 +7,9 @@ installed only into the folder its own process names, so each other folder fell 
 its `claude <folder> package` line, and `release complete` waited until setup ran there by hand, with CLAUDE_CONFIG_DIR
 naming it, on the principal's code. Now the release runs Claude Code's own commands for each such folder with
 CLAUDE_CONFIG_DIR naming it (unset for ~/.claude, as that folder's sessions run), and verifies the files there against
-the tag. A folder that is not there, whose Claude Code is not signed in or cannot say, or whose install or verification
-fails is named, and the release is not complete. With no such folder, the release is as it was.
+the tag. A folder whose Claude Code is not signed in, or does not say, is installed all the same, with a line that says
+so (review round 1). A folder that is not there, or whose install or verification fails, is named with the step that
+finishes it, and the release is not complete. With no such folder, the release is as it was.
 
 Claude Code here is a fake that acts on the folder CLAUDE_CONFIG_DIR names: no login, harness or network.
 """
@@ -128,22 +129,37 @@ def test_the_release_installs_into_and_verifies_each_folder_the_config_names(wor
     assert os.environ["CLAUDE_CONFIG_DIR"] == str(world["default"])  # put back as it was
 
 
-def test_a_folder_that_is_not_there_not_signed_in_or_whose_install_fails_is_named_and_never_verified(world):
+AGAIN = "then install this release with `~/.synthesis/v5/bin/synthesis-release --install-only --tag v5.1.0 --clients claude`"
+
+
+def _line(lines: list, start: str) -> str:
+    return next((line for line in lines if line.startswith(start)), "")
+
+
+def test_a_folder_not_signed_in_or_not_saying_is_installed_all_the_same_and_noted(world):
+    """Review round 1, finding 1: the config and the doctor say to install into a seat's folder before it signs in, so a
+    folder listed before its first sign-in, or whose sign-in lapsed, is installed and verified like any other, with a
+    line that says it is not signed in; it no longer stays behind, holding every release short of complete."""
     out, unsure = _seat(world, ".claude-out", "signed-out"), _seat(world, ".claude-unsure", "auth-garbled")
-    fails, gone = _seat(world, ".claude-fails", "install-fails"), world["home"] / ".claude-gone"
-    _config(world, [out, unsure, fails, gone])
+    _config(world, [out, unsure])
     lines, verified, found = release.install_and_verify(world["repo"], "5.1.0", ["claude"])
-    labels = ["claude ~/.claude-out", "claude ~/.claude-unsure", "claude ~/.claude-fails", "claude ~/.claude-gone"]
-    assert found == ["claude", *labels] and set(verified) == {"claude"}, lines
-    said = _lines_by_label(lines)
-    assert said["claude ~/.claude-out"].startswith("claude ~/.claude-out: NOT installed: its Claude Code is not signed in")
-    assert said["claude ~/.claude-unsure"].startswith("claude ~/.claude-unsure: NOT installed: ") and "Something went wrong" in said[
-        "claude ~/.claude-unsure"]
-    assert said["claude ~/.claude-fails"].startswith("claude ~/.claude-fails: NOT verified: ") and "could not reach the marketplace" in said[
-        "claude ~/.claude-fails"]
-    assert said["claude ~/.claude-gone"].startswith("claude ~/.claude-gone: NOT installed: ") and "not there" in said["claude ~/.claude-gone"]
-    for folder in (out, unsure):  # where it is not signed in, or cannot say, only its sign-in was asked
-        assert _ran_in(world, folder) == [["auth", "status", "--json"]] and not _cache(folder).exists()
+    assert found == ["claude", "claude ~/.claude-out", "claude ~/.claude-unsure"] and set(verified) == set(found), lines
+    for folder, label in ((out, "claude ~/.claude-out"), (unsure, "claude ~/.claude-unsure")):
+        assert f"{label}: verified, the installed files at {_cache(folder)} equal v5.1.0" in lines
+    assert _line(lines, "claude ~/.claude-out: note: its Claude Code is not signed in")
+    assert "Something went wrong" in _line(lines, "claude ~/.claude-unsure: note: ")
+    assert os.environ["CLAUDE_CONFIG_DIR"] == str(world["default"])
+
+
+def test_a_folder_that_is_not_there_or_whose_install_fails_is_named_with_its_step_and_never_verified(world):
+    fails, gone = _seat(world, ".claude-fails", "install-fails"), world["home"] / ".claude-gone"
+    _config(world, [fails, gone])
+    lines, verified, found = release.install_and_verify(world["repo"], "5.1.0", ["claude"])
+    assert found == ["claude", "claude ~/.claude-fails", "claude ~/.claude-gone"] and set(verified) == {"claude"}, lines
+    failed = _line(lines, "claude ~/.claude-fails: NOT verified: ")
+    assert "could not reach the marketplace" in failed and failed.endswith(AGAIN), failed  # the step that finishes it
+    missing = _line(lines, "claude ~/.claude-gone: NOT installed: ")
+    assert "not there" in missing and "setup.py plugin" in missing, missing
     assert _ran_in(world, gone) == [] and not gone.exists()  # a folder that is not there is never made
     assert os.environ["CLAUDE_CONFIG_DIR"] == str(world["default"])
 
@@ -176,16 +192,17 @@ def test_a_config_whose_claude_folders_cannot_be_read_installs_into_no_other_fol
     paths.config_file().write_text(json.dumps({"claude_homes": "~/.claude-team"}), encoding="utf-8")  # not a list
     lines, verified, found = release.install_and_verify(world["repo"], "5.1.0", ["claude"])
     assert found == ["claude", "claude homes"] and set(verified) == {"claude"}
-    assert _lines_by_label(lines)["claude homes"].startswith("claude homes: NOT installed: ")
+    said = _line(lines, "claude homes: NOT installed: ")
+    assert said.endswith(AGAIN), said
 
 
 def test_a_dry_run_names_each_folder_and_installs_nothing(world):
     team, out = _seat(world, ".claude-team"), _seat(world, ".claude-out", "signed-out")
     _config(world, [team, out])
     lines, verified, found = release.install_and_verify(world["repo"], "5.1.0", ["claude"], dry_run=True)
-    said = _lines_by_label(lines)
-    assert said["claude ~/.claude-team"].startswith("claude ~/.claude-team: would run plugin marketplace add"), lines
-    assert said["claude ~/.claude-out"].startswith("claude ~/.claude-out: would not install: its Claude Code is not signed in")
+    assert _line(lines, "claude ~/.claude-team: would run plugin marketplace add"), lines
+    assert _line(lines, "claude ~/.claude-out: would run plugin marketplace add")  # not signed in: installed all the same
+    assert _line(lines, "claude ~/.claude-out: note: its Claude Code is not signed in")
     assert not [argv for argv in (call["argv"] for call in _calls(world)) if argv[:2] != ["plugin", "list"]
                 and argv[:2] != ["auth", "status"]]  # nothing but reads
 
@@ -196,8 +213,31 @@ def test_claude_not_on_this_mac_installs_into_no_folder_and_names_each(world, mo
     monkeypatch.setenv("SYNTHESIS_CLAUDE_BIN", "")  # named and empty: Claude Code is not on this machine
     lines, verified, found = release.install_and_verify(world["repo"], "5.1.0", ["claude"])
     assert found == ["claude ~/.claude-team"] and verified == {}
-    assert lines[0] == "claude: not on this Mac; skipped" and _lines_by_label(lines)["claude ~/.claude-team"].startswith(
-        "claude ~/.claude-team: NOT installed: ")
+    said = _line(lines, "claude ~/.claude-team: NOT installed: ")
+    assert lines[0] == "claude: not on this Mac; skipped" and "install Claude Code" in said and said.endswith(AGAIN), lines
+
+
+def test_a_command_that_changes_the_clone_inside_a_seat_stops_the_release_and_puts_the_variable_back(world, monkeypatch, capsys):
+    """Review round 1, finding 5: an exception inside `seat`, the clone found changed after a folder's commands, stops the
+    release before the runtime installs, and CLAUDE_CONFIG_DIR is as it was."""
+    team = _seat(world, ".claude-team")
+    _config(world, [team])
+    sha, runtime, real = git(world["repo"], "rev-parse", "HEAD"), [], release.held_to
+
+    def held_to(clone, wanted, version, after):
+        if after.startswith("claude ~/.claude-team"):
+            raise setup.SetupError(f"{after} changed the release's clone (a tracked file in it changed), so nothing from it is installed")
+        return real(clone, wanted, version, after)
+    monkeypatch.setattr(release, "install_preflight", lambda tag, **k: ("5.1.0", sha, []))
+    monkeypatch.setattr(release, "fresh_clone", lambda wanted: world["repo"])
+    monkeypatch.setattr(release, "on_main", lambda clone, wanted: True)
+    monkeypatch.setattr(release, "held_to", held_to)
+    monkeypatch.setattr(release.install, "install", lambda source, **k: runtime.append(source) or "runtime")
+    monkeypatch.setattr(release.doctor, "run_checks", lambda: [])
+    assert release.main(["--install-only", "--tag", "v5.1.0", "--clients", "claude"]) == 1
+    out = capsys.readouterr().out
+    assert "stopped: claude ~/.claude-team's own command changed the release's clone" in out and runtime == [], out
+    assert os.environ["CLAUDE_CONFIG_DIR"] == str(world["default"])
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["every folder verified", "one folder's install fails"])
