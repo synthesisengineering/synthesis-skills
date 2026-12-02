@@ -618,8 +618,11 @@ WHEN = {  # at the review's moment, whether a dated header under a marker is the
     "earlier today, with the seconds Apple Mail writes (the day's start)": ("Date: November 18, 2026 at 9:05:12 AM EST", False),
     "tomorrow, with no time": ("Date: Thursday, November 19, 2026", True),
     "tomorrow by this machine's clock, as a header written in a zone ahead is": ("Date: Thu, Nov 19, 2026 at 7:01 AM", True),
-    "a date the guard cannot read, of this year": ("Sent: 11/18/2026 9:05 AM", True),
-    "a date the guard cannot read, of a year before": ("Sent: 11/18/2025 9:05 AM", False),
+    "a numeric date, month first": ("Sent: 11/18/2026 9:05 AM", False),
+    "a numeric date, day first": ("Sent: 18/11/2026 09:05", False),
+    "a numeric date whose other reading is ahead (the later counts)": ("Sent: 12/11/2026 9:05 AM", True),
+    "a date the guard cannot read, of this year": ("Sent: 18-Nov-2026 09:05", True),
+    "a date the guard cannot read, of a year before": ("Sent: 18-Nov-2025 09:05", False),
     "a day of a year before": ("Date: Tue, Nov 18, 2025 at 9:05 AM", False),
 }
 
@@ -704,6 +707,83 @@ def test_a_style_as_long_as_the_message_is_read_for_a_bounded_stretch(pace):
     began = time.perf_counter()
     assert "2:33" in guards._quoted_headers_out(text)
     assert time.perf_counter() - began < 0.5 * pace
+
+
+# --- H3 and H4, review round 1 (2026-12-02) ---------------------------------------------------------------------------
+# A numeric date (02/12/2026) was a date the guard could not read, so a real reply's attribution or header written so
+# waited for a calendar read all year (F1): it is read both ways, day or month first, and the later reading counts,
+# which is never earlier than the date meant. A whole attribution dated ahead, or with no day read, was joined to the
+# next line, read three times a line and cut where the joined pair named a past day (F2): the first whole one decides.
+# An invite block and a real quoted header after it, with only space between, are one run, which was judged by its last
+# Date line alone (F3): each Date and Sent line now is judged by its own moment.
+
+NUMERIC = {  # a real reply's or forward's header with its date in numbers, at the review's moment: the only time in each
+    "Thunderbird's British attribution": "Thanks, that works.\n\nOn 18/11/2026 08:05, A Sender wrote:\n> The notes.",
+    "the same, from last week": "Thanks, that works.\n\nOn 11/11/2026 14:05, A Sender wrote:\n> The notes.",
+    "month first, with a four-digit year": "Thanks, that works.\n\nOn 11/17/2026 2:05 PM, A Sender wrote:\n> The notes.",
+    "an Android forward in British English": ("FYI.\n\n-------- Original message --------\nFrom: A Sender <a@example.com>\n"
+                                              "Date: 18/11/2026 08:05 (GMT-05:00)\nTo: B Reader\n\nThe notes."),
+    "Outlook's short date": "See below.\n\n-----Original Message-----\nFrom: A Sender\nSent: 11/17/2026 4:45 PM\nTo: B Reader\n\nThe notes.",
+}
+
+
+@pytest.mark.parametrize("name", list(NUMERIC))
+def test_a_numeric_date_is_read_both_ways_so_a_real_header_written_so_is_cut(name, at_review):
+    assert guards._time_without_calendar([NUMERIC[name]], CONFIG, SESSION) is None, name
+    assert stale(guards._time_without_calendar([NUMERIC[name] + "\n\nCould we talk at 4 pm?"], CONFIG, SESSION)), name
+
+
+@pytest.mark.parametrize("name", list(MARKS))
+def test_an_invite_whose_numeric_date_is_ahead_keeps_its_time_whatever_past_day_its_line_also_names(name, at_review):
+    held = guards._time_without_calendar([MARKS[name].replace("Thursday, November 20, 2026", "Thursday 11/19/2026 (moved from Nov 17)")],
+                                         CONFIG, SESSION)
+    assert stale(held) and "`3:00 PM`" in held, (name, held)
+
+
+JOINED = {  # a whole attribution the rule keeps, over a real one: it decides alone, never joined to the line after it
+    "dated ahead in numbers": ("On 11/19/2026 at 3:00 PM, A Sender wrote:\n"
+                               "On Tue, Nov 17, 2026 at 9:05 AM B Reader <b@example.com> wrote:\n> the agenda"),
+    "with a year and no day": ("On Thursday at 3:00 PM for the 2026 plan, A Sender wrote:\n"
+                               "On Tue, Nov 17, 2026 at 9:05 AM B Reader <b@example.com> wrote:\n> the agenda"),
+}
+
+
+@pytest.mark.parametrize("name", list(JOINED))
+def test_the_first_whole_attribution_decides_and_is_never_joined_to_the_next(name, at_review):
+    held = guards._time_without_calendar([JOINED[name]], CONFIG, SESSION)
+    assert stale(held) and "`3:00 PM`" in held and "9:05" not in held, (name, held)
+
+
+def test_each_whole_attribution_is_read_once(at_review, monkeypatch):
+    """Two megabytes of attributions dated ahead took 2.35 s, each read three times with the lines after it."""
+    reads, real = [], guards._sent_by_now
+    monkeypatch.setattr(guards, "_sent_by_now", lambda said: reads.append(said) or real(said))
+    guards._quoted_headers_out("\n".join(["On Thu, Nov 19, 2026 at 3:00 PM A Sender wrote:"] * 100))
+    assert len(reads) == 100
+
+
+SHARED = {  # an invite block of the message's own and a real quoted header after it, only space between: one run
+    "in plain text": ("Here is the slot I propose:\n________________________________\nFrom: A Sender\n"
+                      "Date: Thursday, November 19, 2026 3:00 PM\nSubject: Review\n\nFrom: B Reader\n"
+                      "Date: Tue, Nov 17, 2026 at 9:05 AM\nSubject: Notes"),
+    "in HTML, over Outlook for Mac's header": ("<p>Here is the slot I propose:</p><hr><p>From: A Sender</p><p>Date: Thursday, "
+                                               f"November 19, 2026 3:00 PM</p><p>Subject: Review</p>{BORDER}<p><b>From:</b> B Reader"
+                                               "<br><b>Date:</b> Tuesday, November 17, 2026 at 9:05 AM<br><b>Subject:</b> Notes</p></div>"),
+}
+
+
+@pytest.mark.parametrize("name", list(SHARED))
+def test_an_invite_block_keeps_its_time_when_a_real_header_follows_it_in_one_run(name, at_review):
+    """The run is kept where any Date or Sent line in it names a moment ahead, the quoted header's time with it: the
+    error holds rather than passes."""
+    held = guards._time_without_calendar([SHARED[name]], CONFIG, SESSION)
+    assert stale(held) and "`3:00 PM`" in held, (name, held)
+
+
+def test_a_forward_of_a_forward_is_still_cut_whole():
+    text = ("FYI.\n\n---------- Forwarded message ---------\nFrom: A Sender <a@example.com>\nDate: Tue, Nov 17, 2026 at 2:33 PM\n"
+            "Subject: Fwd: Notes\n\nFrom: B Reader <b@example.com>\nDate: Mon, Nov 16, 2026 at 4:00 PM\nSubject: Notes\n\nThe notes.")
+    assert guards._time_without_calendar([text], CONFIG, SESSION) is None
 
 
 # --- R14's follow-up (2026-12-01): a Codex session's own calendar read counts ----------------------------------------
