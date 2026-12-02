@@ -981,3 +981,54 @@ def test_a_line_held_for_its_time_names_its_calendar_write_and_records_it(isolat
     _approve(reason)
     assert guards.check("Bash", web(line), config, cwd="/tmp") is None
     assert same_day(_moves("hold-1"))
+
+
+# --- A61's review round 2 (2026-12-02): three ordinary forms the round-1 reader broke ------------------------------
+# A token the line sets from a command was put into the words the message is read from, which refuse any `$(…)`;
+# `--form-string`, which the old reading caught as a `--form…` option, was no body; and an HTTPie or xh option missing
+# from the tables (`--bearer`) took the method word after it for an address. Each now reads as it did; and an address
+# filled in from outside the line counts as a calendar's only where its host cannot be read or serves calendars.
+
+
+@pytest.mark.parametrize("command", [
+    f'TOKEN=$(gcloud auth print-access-token); curl -s -X DELETE {GOOGLE_EVENT} -H "Authorization: Bearer $TOKEN"',
+    'TOKEN=$(az account get-access-token --query accessToken -o tsv); curl -s -X PATCH '
+    'https://graph.microsoft.com/v1.0/me/events/AAMkAGI2 -H "Authorization: Bearer $TOKEN" -d \'{"attendees": []}\'',
+    f'xh --bearer "$T" DELETE https://graph.microsoft.com/v1.0/me/events/AAMkAGI2',
+    "xh --http-version 1.1 DELETE https://graph.microsoft.com/v1.0/me/events/AAMkAGI2",
+    "http --max-headers 100 DELETE https://graph.microsoft.com/v1.0/me/events/AAMkAGI2",
+    "curl -s https://api.cal.com/v2/bookings/b1/cancel --form-string 'reason=moved'",
+])
+def test_round_two_calendar_writes_wait_for_their_own_code(command):
+    reason = guards.check("Bash", web(command), CONFIG, cwd="/tmp")
+    assert calendar_write(reason), reason
+
+
+def test_a_form_string_post_is_a_send():
+    command = ('curl -s https://slack.com/api/chat.postMessage -H "Authorization: Bearer $SLACK_TOKEN" '
+               "--form-string channel=C1 --form-string 'text=Hello from the agent'")
+    reason = guards.check("Bash", web(command), CONFIG, cwd="/tmp")
+    assert reason and "approve followed by the code" in reason and not calendar_write(reason), reason
+
+
+@pytest.mark.parametrize("command", [
+    'curl -X POST "http://localhost:$PORT/api/users" -d \'{"name": "a"}\'',
+    'curl -X DELETE "http://localhost:3000/api/items/$ID"',
+    'http POST ":$PORT/api/users" name=a',
+])
+def test_a_write_to_this_machine_with_a_filled_in_port_or_path_runs(command):
+    assert guards.check("Bash", web(command), CONFIG, cwd="/tmp") is None
+
+
+@pytest.mark.parametrize("command", [
+    f"curl -X POST \"https://api.github.com/repos/$REPO/issues/$N/comments\" -d '{{\"body\": \"{SIGNATURE}\"}}'",
+    f"curl -X POST -d '{{\"text\": \"{SIGNATURE}\"}}' --dump-header \"$TMPDIR/h\" https://api.example.com/v1/notes",
+])
+def test_a_signed_post_to_a_readable_host_that_serves_no_calendar_keeps_its_window(command):
+    sends.open_window(1, ["all"], count=5)
+    assert guards.check("Bash", web(command), WINDOWED, cwd="/tmp") is None
+
+
+def test_an_unreadable_path_on_a_host_that_serves_calendars_is_a_calendar_write():
+    command = 'curl -s -X DELETE "https://www.googleapis.com/$API_PATH"'
+    assert calendar_write(guards.check("Bash", web(command), CONFIG, cwd="/tmp"))
