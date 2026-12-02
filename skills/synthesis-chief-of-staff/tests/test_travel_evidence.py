@@ -167,7 +167,7 @@ MORNING = entry("strategy-am", "Strategy day", "09:00", "11:50", "Office, 200 Ma
 LUNCH = entry("partners-lunch", "Lunch with the visiting partners", "12:00", "13:00", "Fig Room, 212 Market St, Example City",
               "Hosted by the partners; ask at the front desk.", day=NEXT)
 AFTERNOON = entry("strategy-pm", "Strategy day, second half", "13:15", "15:00", "Office, 200 Market St, Example City", day=NEXT)
-WALK = {"event": "Lunch with the visiting partners", "start": at(NEXT, "12:00"),
+WALK = {"event": "Lunch with the visiting partners", "start": at(NEXT, "12:00"), "place": "Fig Room, 212 Market St, Example City",
         "there": {"from": "the office, 200 Market St", "minutes": 4}, "back": {"to": "the office, 200 Market St", "minutes": 4},
         "confirmed": "2026-12-04 16:10, the principal in chat: \"I'll walk over from the strategy day and back\""}
 
@@ -183,7 +183,7 @@ def test_a_private_walk_covers_a_hosts_lunch_without_a_word_in_the_invitation(tm
     assert code == 0, report
     trip = found(report, LUNCH)
     assert trip["lacks"] == [] and trip["location"] == LUNCH["location"]
-    assert trip["local"] == {"there": WALK["there"], "back": WALK["back"], "confirmed": WALK["confirmed"],
+    assert trip["local"] == {"place": WALK["place"], "there": WALK["there"], "back": WALK["back"], "confirmed": WALK["confirmed"],
                              "cross_reference": str(tmp_path / "arranged.json")}
     assert report["in_person"] == 1                                        # the office days are the principal's named place
 
@@ -196,6 +196,7 @@ def test_a_private_walk_covers_a_hosts_lunch_without_a_word_in_the_invitation(tm
     {"start": ""},                                                        # no time for the event it serves
     {"start": "lunchtime"},
     {"confirmed": "the principal said so"},                               # no date the confirmation was given
+    {"place": ""},                                                        # review round 1, item 4: no place it was measured to
 ])
 def test_a_private_walk_with_no_time_or_no_dated_confirmation_is_not_read(tmp_path, change):
     assert lunch(tmp_path)[0] == 0                                         # the whole record is read: the control
@@ -219,6 +220,19 @@ def test_a_walk_that_does_not_fit_beside_the_meetings_around_it_keeps_the_gap(tm
     twice = dict(LUNCH, description="Travel: local, 4 min walk")
     code, report = lunch(tmp_path, MORNING, twice, AFTERNOON)
     assert code == 1 and any("said twice" in item for item in found(report, twice)["lacks"])
+
+
+def test_a_walk_measured_to_a_place_the_host_has_since_moved_from_covers_nothing(tmp_path):
+    """Review round 1, item 4: the host moved the lunch to a venue across town at the same time, and the four-minute walk
+    still covered it. The record names the place the walk was measured to; another location is another trip."""
+    moved = dict(LUNCH, location="Harbor Pavilion, 9 Pier Rd, Harbor Town")
+    code, report = lunch(tmp_path, MORNING, moved, AFTERNOON)
+    assert code == 1, report
+    trip = found(report, moved)
+    said = " | ".join(trip["lacks"])
+    assert "local" not in trip and 'measured to "Fig Room, 212 Market St, Example City"' in said and "Harbor Pavilion" in said, said
+    respaced = dict(LUNCH, location="Fig Room,  212 Market St.\nExample City")   # the same place written another way
+    assert lunch(tmp_path, MORNING, respaced, AFTERNOON)[0] == 0
 
 
 def test_a_walk_that_matches_no_event_is_said_and_flags_nothing_by_itself(tmp_path):
