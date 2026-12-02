@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-project-management"]
 metadata:
   author: "Rajiv Pant"
-  version: "4.1.0"
+  version: "4.2.0"
   category: chief-of-staff
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -14,89 +14,36 @@ metadata:
 
 # Synthesis Slack Sync
 
-A protocol for syncing Slack channels and threads to local transcript files using Slack MCP. Designed for AI-assisted workflows where an agent reads Slack on behalf of a user, saves transcripts locally, and updates a daily action plan.
+Syncs Slack channels, DMs and threads to local transcripts through the Slack connector, for an agent reading Slack on a user's behalf, and updates the daily action plan.
 
 ## Binding rules
 
-1. **Transcripts first.** Lookups and verification ("did X get sent?", "did anyone reply?") `Grep` local transcripts, never the Slack search API; the question shape is the trigger.
-2. **A zero-result search is NEVER evidence of absence.** Prove absence with a bounded direct read and state its bounds; re-run a modifier query without the modifier before trusting a zero.
-3. **Preflight decides the targets.** Steps 1, 3 and 3b read only its resolved-target list; taking an id such as `dm_id` from the config mid-sweep is banned.
-4. **Windows are printed, never typed:** `WINDOW_OLDEST` comes from `sync_watermark.py window`. Every declared target is read every sync.
-5. **Re-read every active thread** (today, yesterday, Step 1 indicators) in full; replies, the user's own included, never appear at channel level.
-6. **Save, then advance.** A watermark advances only after the write; a complete connector read advances it, with no token or receipt.
-7. **The user's own outbound discharges owed items.** An "unanswered" claim cites a read from this run (`status --since run` green).
-8. **Every synced section is backed by a read in the same turn;** no quote without a tool call this session that surfaced it.
-9. **Always record the TS** as a permalink; without `slack_workspace_domain`, warn once and use the bare-TS form, but never invent a domain.
-10. **Drafts use the mandatory format** and are researched in primary sources; the action plan is append-only.
-11. **Backfills are history.** Reconcile against newer local material before calling anything open.
-12. **Check the date** against two independent signals before naming a dated file.
-13. **Coverage is honest.** Detailed reads, every page; empty is "quiet" only after a positive control; the report names the declared count read and each target not read.
-14. **A sync never sends.** No send, draft or schedule tool; drafts go in the action plan.
+These rules hold when a request asks otherwise: say which rule applies and why, then do what it allows.
+
+1. **Answer lookups and verification from local transcripts.** For a question answered by finding or not finding a past message ("did X get sent?", "did anyone reply?"), `Grep` the transcripts, never the Slack search API: the question's shape is the trigger, however the task is framed. The API is for a sync's new messages and a never-synced thread read by TS; search lags and misses thread replies.
+2. **Treat a zero-result search as no evidence of absence.** Prove absence with a bounded direct read of the channel or thread and state its bounds; before trusting a zero, re-run a modifier query (`from:`, `in:`) without the modifier, which can fail silently. A bounded direct read already done, by you this session or by the user who reports it with its bounds, settles absence within them: record it so, without asking for more searching.
+3. **Read only preflight's resolved targets.** Steps 1, 3 and 3b read only the list `preflight.py` resolved this run, and the report names each one it left unresolved; never take an id such as `dm_id` from the config mid-sweep. An entry with two id-like fields usually yields the wrong one (a user id `U…` for a DM's `D…`), hidden as quiet, empty reads.
+4. **Take every window from `sync_watermark.py window`, and read every declared target every sync.** `WINDOW_OLDEST` is the `oldest=` epoch it prints, never hand-computed, copied or set to a clock time; a target read earlier today is read again from where it stopped. A typed window can miss messages and call a channel empty that is not.
+5. **Re-read every active thread in full,** by its parent TS and never with `oldest`: those with replies in today's and yesterday's transcripts or in Step 1's read, and each parent a window search for replies or the principal's own messages names. Replies, the user's own included, never appear at channel level; a skipped thread shows a sent draft as unsent.
+6. **Save, then advance.** Advance a target's watermark only after its messages, or their confirmed absence, are written; a complete connector read advances it with no token or receipt, and an incomplete or unknown target stays. An advance before the write claims coverage a failed save never had.
+7. **Let the user's own outbound discharge owed items.** Match each message the user sent that this run read against every owed item, draft and waiting-on entry, and mark what it discharged with its time. Claim something unanswered or unsent only from a read made in this run: `status --since run` green for its target, or a bounded direct read through now (rule 2). An earlier read misses later replies.
+8. **Back every synced section with a read in the same turn.** A `## … sync (~HH:MM TZ)` section holds only what a `slack_read_channel` or `slack_read_thread` call in that turn returned, and no quote is attributed anywhere without the tool call this session that surfaced it. A quote from memory puts invented words in a real person's mouth.
+9. **Always record the TS as a permalink.** In a transcript or draft, make each significant message's human-readable time its Slack permalink; without `slack_workspace_domain`, warn once per session and use the bare `(TS: …)` form, never an invented domain. The TS is how the next sync re-reads a thread.
+10. **Draft in the template's format, from primary sources, and keep the action plan append-only.** Each draft follows templates/draft-block.md (a `Draft N:` heading, a `Send to:` line, the body in a code fence, Grounding in `<details>`), its facts researched in primary sources, never transcripts or memory alone; mark a sent draft per templates/sent-marker.md and delete nothing. The user's credibility rests on the draft.
+11. **Treat a backfill as history.** Before reporting anything from a backfill or archive import as open, reconcile it with newer material held locally and scope each finding to where you looked ("unanswered in this conversation through <date>"). A conversation that stops often continued somewhere else.
+12. **Check the date against two independent signals before naming a dated file:** a Slack TS (`date -r TS`), day-of-week clues in messages, the user's statement of the day. The session's date is a snapshot from its start, wrong after midnight.
+13. **Report coverage honestly.** Read with `detail="detailed"` and follow every page; a target with no messages is quiet only after a positive control shows its newest message predates the window, else unknown, and a repeated cursor or unclear end leaves it incomplete. The coverage line counts against every declared target ("N of M declared targets read in full") and itself names each target not read, incomplete or unknown, since an empty read alone proves nothing.
+14. **A sync never sends.** No step calls a send, draft or schedule tool, even when asked; a reply waits in the action plan for the user, or for the correspondence skill's approval path. A message sent from a sync goes out unreviewed.
+15. **Name a person in a Slack search by member id, `from:<@U…>`, never `from:me`.** For the principal that is the config's `principal_user_id`, which preflight checks and prints (exit 1 if missing, 2 if malformed). `me` is whatever account the connector searches as, so it can return another person's message as the principal's.
 
 ## Contents
 
 - [references/sync-protocol.md](references/sync-protocol.md): Steps 0 to 5 in full, draft rules, transcript and permalink rules, when this skill runs. Read it at the start of every sync.
 - [references/lookups-and-absence.md](references/lookups-and-absence.md): the search-API rule, zero-result protocols, backfills, continuing conversations. Read it before any lookup, verification or backfill.
 - [references/provenance-and-errors.md](references/provenance-and-errors.md): provenance in full, dates, errors. Read it before writing a sync section or quoting anyone, or when a call fails.
-- [references/configuration.md](references/configuration.md): the config, multi-workspace registry, paths, prerequisites. Read it when setting up.
+- [references/configuration.md](references/configuration.md): the config, workspace map, paths, prerequisites. Read it when setting up.
 - [references/transcript-formats.md](references/transcript-formats.md): file shapes and permalinks. Read it when creating a transcript file.
 - [references/version-history.md](references/version-history.md): each release and its incident. Read it when a rule's reason matters.
 - [references/cross-workspace-visibility.md](references/cross-workspace-visibility.md): visibility modes and the workspace map. Read it when `slack_workspaces.py` exits 2 or a read would cross workspaces.
 - [templates/draft-block.md](templates/draft-block.md), [templates/sent-marker.md](templates/sent-marker.md): the literal draft and SENT forms. Read them before writing or marking a draft.
-- [references/coverage-map.md](references/coverage-map.md): where the 3.14.0 text lives, and the M3 script changes.
-- [references/preserved.md](references/preserved.md): the retired acquisition, token and retrofit text. Read it only to review the cut.
-- The search-API rule, the step outline with every command, Provenance Discipline: below.
-
-## ⛔ NEVER Use Slack Search API for Lookups
-
-**When verifying whether a message was sent, or looking up past conversations, ALWAYS read local transcript files first.** Use `Grep` on transcript files in the transcripts directory. NEVER call `slack_search_public`, `slack_search_public_and_private`, or `slack_read_channel` for historical lookups.
-
-**The only valid uses of the Slack MCP API are:**
-1. Syncing NEW messages during this protocol (Steps 1-3)
-2. Reading a specific thread by TS that was never synced locally
-
-## Sync Protocol
-
-Every sync — whether day-start, mid-day, or day-end — follows these steps. No shortcuts, no skipped steps.
-
-Each step below is its command; the full step is in references/sync-protocol.md. Before any sync, `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/slack_workspaces.py` names the readable workspaces (exit 2: no map or unknown workspace).
-
-### Step 0: Run the thread checker (MANDATORY)
-
-`python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/thread_checker.py {transcripts_repo}/{transcripts_path}/slack/YYYY-MM-DD/<channel>.md [action_plan_file]`, also for `_dms.md` and `_group-dms.md`; every thread it lists is re-read in Step 2.
-
-### Step 0: Preflight — resolve every read target (v3.7.0, REQUIRED)
-
-`python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/preflight.py --config .agents/slack-sync.yaml` prints the resolved-target table and a **census** line (`census: 9 C / 4 D / 0 unresolved`); `--json --out <declared.json>` writes the declared set Step 4's gate reads. Exit 1: a target is unresolved or no `principal_user_id` is declared (the own-message search names it as `from:<@ID>`, never `from:me`); exit 2: empty set or bad config.
-
-### Step 1: Read channels for new top-level messages
-
-`slack_read_channel(resolved_channel_id, oldest=WINDOW_OLDEST, limit=30, detail="detailed")`, with `WINDOW_OLDEST` printed by `python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/sync_watermark.py" window --workspace <W> --surface slack --target <resolved id>`. Follow every page; the read rules are in references/sync-protocol.md.
-
-### Step 2: Re-read ALL active threads — today AND recent days
-
-`slack_read_thread(channel_id, message_ts=PARENT_TS)`, never with `oldest`.
-
-### Step 3: Check DMs
-
-`slack_read_channel(channel_id=RESOLVED_CONVERSATION_ID, oldest=WINDOW_OLDEST, limit=20, detail="detailed")`.
-
-### Step 3b: Check Group DMs
-
-The same read with `channel_id=RESOLVED_GROUP_DM_ID`.
-
-### Step 4: Save to local transcripts
-
-Write, then `python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/sync_watermark.py" advance --workspace <W> --surface slack --target <resolved id> --through <the window's latest>`. Gate: `sync_watermark.py status --workspace <W> --surface slack --since run --targets-from <declared.json>`.
-
-### Step 5: Update action plan
-
-Mark SENT; match the user's own outbound against every owed item.
-
-#### Draft Message Format (MANDATORY)
-
-Use templates/draft-block.md; mark sent per templates/sent-marker.md.
-
-## Provenance Discipline
-
-Every `## ... sync (~HH:MM TZ)` section is backed by a `slack_read_channel` or `slack_read_thread` call in the same turn and holds only what those calls returned. Full rules: references/provenance-and-errors.md.
+- [references/coverage-map.md](references/coverage-map.md), [references/preserved.md](references/preserved.md): where the 4.1.0 and 3.14.0 text lives now, and retired text word for word. Read them only to review a rewrite.

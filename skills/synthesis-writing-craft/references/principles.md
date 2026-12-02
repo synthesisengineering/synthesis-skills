@@ -11,6 +11,7 @@ Contents:
 - Structure, openings, closings
 - Process and discipline
 - Revision and self-editing
+- Quick-Reference Principles (moved here from SKILL.md in 2.2.0)
 
 ## The Craft Tradition
 
@@ -116,3 +117,17 @@ For pattern-detection of register failures, see [`synthesis-writing-pitfalls`](.
 **Make every edit earn its place.** Before revising sound prose, name the problem the change solves. If the revision does not improve truth, clarity, structure, register, or rhythm, preserve the original.
 
 **Read the draft from the bottom up, sentence by sentence.** This breaks the writer's narrative attention and lets you see each sentence as a unit. Sentences that work in flow but fail in isolation are flagged. This is a copy-editing trick that has been in use for as long as there have been editors.
+
+## Quick-Reference Principles
+
+When pressed for time, these are the principles that produce the largest improvement per minute of editing:
+
+1. Cut every word that does not earn its place
+2. Move the lede to the first paragraph
+3. Replace abstract claims with specific examples
+4. Cut adverbs and adjectives that prop up weak words
+5. Vary sentence length deliberately
+6. Read aloud
+7. Trust the reader
+8. Preserve the source's mechanism and decisive details
+9. Make every edit earn its place

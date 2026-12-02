@@ -49,12 +49,15 @@ mode this step is the worker's, not the desk's.
   agenda), in Google Calendar's field names as `slot_check.py` reads them; another connector's events are written with
   those names. A calendar that could not be read stays in the list as `"read": false`, with the `"error"` its connector
   gave.
-- [ ] **Run** `python3 -s <rituals>/scripts/meeting_briefs.py --events <the read> --packs <the workspace's meeting-preps folder> --name "<the principal's name as agendas write it>"`
+- [ ] **Run** `python3 -s <rituals>/scripts/meeting_briefs.py --events <the read> --packs <the workspace's meeting-preps folder> --name "<the principal's name as agendas write it>" --store <store>`
   (a workspace with no such folder makes it first). `first:` names the earliest meeting to brief and its start. Each
   `BRIEF` line is a meeting the principal plans to attend, in start order: accepted, accepted optional ones included, or
   organized by the principal. It gives their part in it (`organizer`, `optional`, `presents`), the invitation's agenda and
   links, and `refresh <pack>`, `write <path>` or `briefed <pack>` (done today). `UNCLEAR`, `DECLINED`, `HOLD`, `ENDED`
   and `NOT A MEETING` lines stand apart and are not briefed. Every line and exit code is in [scripts.md](scripts.md).
+  With `--store`, a brief the brief records hold is judged by its evidence, never its file's time: `refresh` when
+  anything it was built from changed since it was written, and `early: missing <sources>` while it has not read them
+  all (synthesis-meeting-prep, `references/briefs.md`).
 - [ ] **A `GAP` line is a calendar the read did not cover:** its meetings are unknown, not none. Say so in the reply,
   with the first brief, and in the plan, and read that calendar again; while it stays unread, this day-start is not clean
   (Step 8). Exit 2 with nothing printed and one line on the error stream means nothing was judged: save the read again
@@ -62,6 +65,12 @@ mode this step is the worker's, not the desk's.
 - [ ] **Brief the `first:` meeting now, before Step 2,** and surface it in the reply before its start: its time, a link to
   the file, its purpose and its decision or ask. Brief the rest after Step 4, in start order, each before its start; a
   meeting that starts sooner is briefed first, ahead of the step under way.
+- [ ] **The early brief** (R13, requirement 4): when the full sweep (Step 3) would finish after a meeting starts, brief it
+  now from a focused sweep: `python3 -s <meeting-prep>/scripts/brief.py source --store <store> --key "<account>|<id>" ...`
+  for the latest completed sweep it starts from and for the occurrence, its thread and the participants' recent
+  messages read again now; `--expected` (with `--due`, when the sync is expected to read it) for each source the sync
+  still has to read; then `python3 -s <meeting-prep>/scripts/brief.py write --store <store> --key "<account>|<id>" --purpose "<purpose>" --ask "<decision or ask>"`.
+  The brief is usable and names its missing sources; Step 4 reconciles it with the sync.
 - [ ] **Build each brief with `synthesis-meeting-prep`,** its prep loop sized to the meeting (a standup takes its five
   lines). Under the header, `**Purpose:**` (what the principal wants from this meeting) and `**Decision or ask:**` come
   first. Read the invitation and the agenda as they stand now (an agenda, deck or pre-read it links, opened live) and the
@@ -180,7 +189,14 @@ Inbox cleanup is a chief-of-staff duty, and its reach follows the seat that invo
   principal's approval of its exact text, and `lead_times.py nudged` records it once it is sent ([scripts.md](scripts.md)).
   The keys, states and commands: synthesis-chief-of-staff's `references/forward-inventory.md` and synthesis-meeting-prep's
   `references/readiness.md`. Never write a pack, a date or a status into these records by hand.
-- [ ] **The rest of today's meeting briefs** (Step 1a): save this calendar read as Step 1a does, its calendars listed (the helper takes today's events from it), and run `python3 -s <rituals>/scripts/meeting_briefs.py --events <the read> --packs <the workspace's meeting-preps folder> --name "<the principal's name as agendas write it>"` again, since invitations land during the sync. Brief every `BRIEF` line that is not yet `briefed`, in start order, each before its start.
+- [ ] **The rest of today's meeting briefs** (Step 1a): save this calendar read as Step 1a does, its calendars listed (the helper takes today's events from it), and run `python3 -s <rituals>/scripts/meeting_briefs.py --events <the read> --packs <the workspace's meeting-preps folder> --name "<the principal's name as agendas write it>" --store <store>` again, since invitations land during the sync. Brief every `BRIEF` line that is not yet `briefed`, in start order, each before its start.
+- [ ] **Reconcile each brief with the sync** (R13, requirement 4): record each source the sync read for a brief
+  (`brief.py source`, read, under the id it was expected with), then run `python3 -s <meeting-prep>/scripts/brief.py status --store <store>`.
+  Each `UPDATE` brief is written again in place, the same file (`brief.py write`), and its change, its source and the
+  decision it affects go to the principal while the change can still help, ahead of the step under way when its meeting
+  starts sooner; an `EARLY` brief whose sources are still missing names them in the reply. Each `HELD` line is a
+  deliverable held for the principal's own send, with its deadline, and each `APPROVE` line an action waiting for the
+  principal's approval: both go into the plan's tasks with their dates.
 
 ## 5. PR Review Queue
 

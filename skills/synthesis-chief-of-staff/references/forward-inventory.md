@@ -23,13 +23,14 @@ The principal asked on 2026-11-30 (R13, requirement 11) that the work around a m
 
 ## The store and its journals
 
-Three append-only journals live under `<store>`, each written by one script and read by the others:
+Four append-only journals live under `<store>`, each written by one script and read by the others:
 
 | Journal | Written only by | What it holds |
 |---|---|---|
 | `occurrences/<host>.jsonl` | `occurrences.py` | each calendar read, each occurrence when it is first seen or changes, what someone said of the principal's attendance, each change request and its state |
 | `work/<host>.jsonl` | `readiness.py` (synthesis-meeting-prep) | each deliverable, its versions, the sources checked for them, its prerequisites, claims and hand edits |
 | `schedule/<host>.jsonl` | `lead_times.py` (synthesis-daily-rituals) | each step's dates when they change, and each nudge sent |
+| `briefs/<host>.jsonl` | `brief.py` (synthesis-meeting-prep) | each brief's sources, agenda items, facts, searches, staged actions and versions written, the restricted subjects, and each meeting's closed loop |
 
 Each machine appends only to its own file (`<host>` is `SYNTHESIS_HOST`, or the machine's name with a short hash), so
 two Macs that sync the workspace's records through git never write one file. A reader takes every machine's file and

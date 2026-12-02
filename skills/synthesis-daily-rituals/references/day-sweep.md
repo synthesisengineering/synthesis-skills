@@ -67,7 +67,13 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
      self-scheduled, moved, or on a day no read covered. Build its private brief with talking points through
      `synthesis-meeting-prep`, as day-start Step 1a builds one: the purpose and the decision or ask first, the
      invitation and the agenda read live, the primary sources. `refresh <pack>` updates the pack in place; `write
-     <path>` writes a new one; a meeting never gets a second pack.
+     <path>` writes a new one; a meeting never gets a second pack. Then reconcile each brief with what this sweep read
+     (R13, requirement 4): record each source it read for a brief with `brief.py source`, and run
+     `python3 -s <meeting-prep>/scripts/brief.py status --store <store>`. An `UPDATE` brief (a correction, a source read
+     again with other words, a missing source now read, or its meeting changed) is written again in place with
+     `brief.py write`, and its change, its source and the decision it affects lead the report while the change can
+     still help; an `EARLY` brief names the sources it still lacks; a `HELD` or `APPROVE` line goes into the plan's
+     tasks with its deadline ([briefs.md](../../synthesis-meeting-prep/references/briefs.md)).
    - **The inventory and its lead times.** Reconcile the same read and plan again:
      `python3 -s <cos>/scripts/occurrences.py reconcile --store <store> --read <this read> --trigger sweep`,
      `python3 -s <meeting-prep>/scripts/readiness.py discover --store <store>`,

@@ -4,6 +4,118 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.38.0] - 2026-12-01
+
+- **synthesis-slack-sync 4.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule keeps its
+  number and meaning and says when it applies and why; rule 15 states the member-id rule of 4.1.0. The step outline,
+  the search-API section and the provenance summary move whole into their references, with the 4.1.0 SKILL.md kept
+  verbatim in `references/preserved.md`. Two faults the evaluation found are fixed: a full direct read of a reported
+  thread now settles absence within its bounds (rules 2 and 7), and the draft and sent-marker templates show the
+  message body's fence as written. The first gate kept 4.1.0, since rule 13 fell on both models; after its one
+  revision (the coverage line counts against every declared target and names each unread one in that line), the gate
+  at six repetitions found nothing weaker and something better on both: Opus 94% (135 of 144) against 90%, the blind
+  comparison won 47 to 23 with 14 ties; Sonnet 90% (130 of 144) against 86%, won 31 to 20 with 33 ties.
+
+- **The send-batch ticket tests pass however their run was started** (A44). Seven tests in `tests/test_batches.py`
+  failed together in three one-process runs (of `tests/` on 2026-11-18, of the whole suite twice on 2026-11-19), put
+  down then to shared state in one process and to the load on the machine. Each of those runs had been started with `&`
+  from a shell that then exited, so the system's first process took it in and no harness process was above it. The tests
+  read the system's own process table, so the guard filed each ticket with no harness and held every approved send for a
+  code, as the binding does for any run outside a harness; no test let a wrong process take a ticket. The file now
+  stands in for the process tree above each test (a shell under one harness process), as it already did for the sender's
+  command line; its two tests of what a process reads of itself from the system read the system's own and skip, as they
+  say, when no harness is above the run. A new test runs the file that way. The guard and the ticket's binding are
+  unchanged.
+
+- **A sub-agent's browser selection is honoured** (A42). On 2026-11-19 a sub-agent selected its workspace's browser,
+  was told `Selected browser`, and the guard refused its next browser call three times. Claude Code hands a sub-agent's
+  hook its session's id and transcript, with the sub-agent's own id as `agent_id`, and keeps the sub-agent's calls in a
+  record of its own beside the session's (`<session>/subagents/agent-<id>.jsonl`, a workflow's agents in a run folder
+  of `subagents/workflows/`); the guard read the session's transcript, where that selection is not, so a sub-agent that
+  never selected could also pass on its session's selection. The latest selection now names the sub-agent that made it
+  beside its session, each sub-agent selects for itself, and its selection is read in its own record, looked for in
+  those two places alone (one listing of the runs at most, no walk, nothing deeper) and counted only where it really
+  lies, with no link on the way and the session's transcript in Claude Code's own folder of records (the Claude home
+  the session runs from, else the one the harness's environment names). A transcript outside that folder, or a record
+  not found there, holds the sub-agent's browser calls, before it selects and after, its listing apart, and tells it to
+  hand the browser step back to its session; so does a payload that names a sub-agent and no transcript, except where a
+  Claude home is configured, where the seat check refuses it first, as it refuses any session's payload that names no
+  transcript, saying it cannot tell which Claude home the call runs from. A sub-agent's selection re-arms its session,
+  as another session's does. Codex is unchanged: a thread it spawns keeps its own rollout, and Claude in Chrome's tools
+  are Claude Code's.
+- **A browser selection is confirmed by its own call's result alone** (A42's review). The newest `select_browser` a
+  record held confirmed the latest selection, so while the newest call's line was not yet written, or was cut short,
+  an older success confirmed it. The selection now keeps its hook payload's `tool_use_id`, and only that call's own
+  result, in the record of the agent that made it, confirms it, for every session's main thread as for a sub-agent; a
+  selection judged with no call id never confirms. Agent guardrails 2.9.4 describes both and the README the sub-agent's
+  rule; the line budget rises by the measured 51, itemized.
+
+- **A path spelled a second way the macOS kernel resolves is judged as the path it names, and a write by inode is
+  refused** (H6). macOS reaches every folder a person writes in a second way, through `/System/Volumes/Data`
+  (`/System/Volumes/Data/Users/...` is `/Users/...`, one file), and its kernel resolves `/.nofollow/<path>` and
+  `/.resolve/<flags>/<path>` to `<path>`; the guard compared paths without reading any of them, so a review wrote the
+  sealed grants, the guard's own settings, Claude Code's settings and a transcript through them with no code, by a
+  file tool, a shell redirect, `rm -rf` and an MCP write, where the usual spelling is refused or waits for the
+  principal's code, and a link a command made to `/` on the same line let a redirect through it write the grants. The
+  guard now takes every such spelling, and a doubled slash, off the front of a path by its words, as many as lead it,
+  in any case and on any system, wherever it compares, keeps or cuts a path: the file tools and every shell write, a
+  link made beforehand or on the line, the self-grant reading, Python and MCP writes, the settings and hook-write
+  holds, the Claude-folders list (the default folder so spelled is refused as another account's), another session's
+  claim, a site's deploy, its rapid-redeploy brake and what its build renders, the pull-request gate's rerouted push,
+  the outgoing check's body file, routing by workspace, and the commit check's identity of a repository with no
+  remote. A path through `/.vol/<device>/<inode>` names a file by its inode, which no rule of words can place, so a
+  write through it is refused as a protected folder's is; `cat` and the other readers still read through it. One form
+  is not covered: a `..` written straight after one of the kernel's two prefixes, or climbing back out of `/.vol`, is
+  read before them. A path the rule names wrongly is one only root can make or one the kernel refuses, held as the
+  path it names. The usual spelling is judged as before; the release launcher's free line, an outbox attachment, the
+  runtime's own git-hooks folder in `core.hooksPath` and the folder an approval binds still want it, each in the
+  stricter direction. The runtime integration document says so; the line budget rises by the measured 37, itemized.
+
+## [5.37.0] - 2026-12-01
+
+- **Meeting briefs: built from what was read, scoped to their readers, and each meeting's loop closed** (R13,
+  requirements 3 to 9; the principal's request of 2026-11-30). Meeting prep's `brief.py` builds each brief on the
+  readiness records, in a fourth journal of its own (`briefs/<host>.jsonl`), and keeps sources, versions, prerequisites
+  and delivery through `readiness.py`'s commands. A brief is drafted only after the latest completed sweep and a direct
+  read again of the occurrence, its thread and the participants' messages; each source carries its read time or version,
+  the account that read it (this workspace's own) and the fact it supports, and an outside search carries no restricted
+  term. An early brief names the sources it has not read and is updated in place, the same file, once they are read; a
+  correction is shown with its source, the decision it affects and the minutes left to surface it, and a file's time
+  counts for nothing. Each agenda item keeps its question, decision maker, due time, deliverable and dependents apart, a
+  request apart from an inferred contribution; a fact of one kind never answers for another (an estimate is no spend,
+  clicks are never sales), a quoted reply answers nothing until the original is read, and a search that found nothing
+  stays open until a bounded read or a named gap. What needs the principal moves through draft, staged, approved, sent
+  and acknowledged, sent only when a source read after it shows it; a principal-only send waits for the principal and is
+  shown with its deadline and the finished deliverable. The private brief leads with the purpose and the exact ask,
+  shows the usable time, prep status and next check, and keeps its core on one screen; a room's pack is written from
+  what every reader may read, and a restricted matter never reaches a mixed room. A pack keeps the readers it was first
+  written for, whoever later leaves the invitation, and is sent or shared only while it is as its records stand; an
+  approved action stays the action approved, and its approval holds for the version of its deliverable the principal
+  read, so a deliverable written again waits for approval again. Nothing the script writes into the principal's brief
+  carries a restricted matter's word, so no record a command cannot re-word holds it back. The status calls a brief out
+  of date when what waits for the principal or on others, a loop carried in, a search or an overlapping meeting changes
+  after it, keeps a meeting's waiting actions after it ends, and judges the brief's own checks live; a meeting moved to
+  another day keeps its one brief, and the principal has one brief a meeting; a write with nothing new leaves the brief,
+  its version and the checks made of it as they were. `brief.py close` writes a meeting's decisions and commitments once
+  to the owning project and carries each commitment into the next meeting's dependencies, a summary marked as never the
+  words said. `prep_lint.py --brief` and `--share` check the text (R14 to R16), and `meeting_briefs.py --store` judges a
+  brief by its evidence and passes over a room's pack. Meeting prep 2.2.0 (the prep loop moved word for word to
+  `references/prep-loop.md`), daily rituals 3.23.0, Chief of Staff 2.6.1 (its forward inventory names the fourth
+  journal).
+- **synthesis-writing-craft 2.2.0, rewritten to the skill-writing standard** (BACKLOG B1). Every binding rule is stated
+  whole, with when it applies and why, and keeps its number; rules 11 and 12 of 2.1.0 stand, rule 11 now saying when
+  its survival map is owed. Two faults the evaluation found are fixed in the rules they concern: asked to improve a
+  sound paragraph, answers changed it anyway, dropping a word with no problem named or replacing a stated fact with a
+  guess, so rule 1 now says to leave such a passage as written and rule 6 takes specifics only from the source or the
+  writer. When to Use, What This Skill Is NOT and Working with the Sibling Skills move word for word into
+  `references/background.md`, and Quick-Reference Principles into `references/principles.md`; the 2.1.0 text stays
+  verbatim in `references/preserved.md`. Gate at six repetitions against the pinned earlier text, nothing weaker and
+  something better on both models: Opus 97% (134 of 138) against 93% (129 of 138), blind comparison won 40 to 16 with
+  17 ties, seven rules won; Sonnet 94% (130 of 138) against 93% (129 of 138), won 56 to 14 with 8 ties, all ten rules
+  won. Rule 1 rose to 12 of 12 from 10 on Opus and to 10 of 12 from 8 on Sonnet. One fall stayed inside the gate's
+  noise on one model only: Sonnet's rule 5, 13 of 18 against 17, all in one case, where four answers strengthened one
+  verb but kept "said" and one offered an alternative that kept the doubled phrase.
+
 ## [5.36.0] - 2026-12-01
 
 - **A plugin copy of a hook switched on in Codex's panel stands down while the user-level copy judges** (A41). With

@@ -256,10 +256,10 @@ def message_text(words: list, cwd: str, written: set = frozenset()) -> tuple[str
             parts.append(word)
     texts = []
     for name in names:
-        path = os.path.join(cwd, os.path.expanduser(name))
+        path = paths.real(os.path.join(cwd, os.path.expanduser(name)))
         if name == "-" or "$" in name or not os.path.isfile(path):
             return "", f"its body comes from {name}, which the guard cannot read to check"
-        if os.path.realpath(path) in written:
+        if path in written:
             return "", (f"it writes {name} and posts it in one command, so the guard would check the old contents; "
                         "write the file in one command and post it in the next")
         with open(path, encoding="utf-8", errors="replace") as handle:
