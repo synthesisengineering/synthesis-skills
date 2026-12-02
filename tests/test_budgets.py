@@ -3497,8 +3497,25 @@ ROOT = Path(__file__).resolve().parents[1]
 # take paths.real, _real or firmlinked for os.path.realpath in their lines, and _spells and _self_grant join a link's
 # target to the rest with one slash in theirs. synthesis/board.py, sends.py and commit_check.py: normalize, message_text
 # and identity take paths.real, in their lines.
-CORE_BUDGET = 28337
-PLUGIN_BUDGET = 60844
+# BACKLOG A48 and A49 (2026-12-01, setting up a second Claude Code folder for the principal's work account: setup's
+# runtime step asked a code to install the runtime over itself, and the release left each folder in claude_homes a
+# release behind), the core 41 more and the plugin 127, no guard decision changed. synthesis/install.py 41: _would_change
+# 31, new, and its 2 blank lines (its signature and docstring 8; current and the release folder its name gives, and that
+# folder's HASH, 6 with the try; the staged copy's listing against the folder's files 1; the day-end copies 2; every
+# launcher and copy install writes, and those that differ, 4; their record 2; a record waiting to move 2; the config 1;
+# git's hooks path 2; what cannot be read, and the answer, 3); install 4 (its docstring 2, an install that would change
+# nothing; the answer that says so 2; the lock's call and the compile's comment in their lines); _install_locked 3 (its
+# docstring 1, the check before the code 2; whether anything was to change returned in its lines); the module's
+# docstring 1. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 85: the docstring 2 (stage 5 names the
+# other Claude folders); contextlib 1; install_and_verify 14 fewer (one harness's install and verification moved out; the
+# other Claude folders' step 3 and its docstring 1 more); then, each with its 2 blank lines, install_harness 25 (moved
+# from install_and_verify, with a label naming the folder), claude_seats 7 (the folders the doctor checks, less this
+# process's own), _config_dir 5 and seat 10 (CLAUDE_CONFIG_DIR as a folder's own sessions have it, put back after),
+# signed_in 6 (`claude auth status --json`) and install_seats 31 (each folder under the doctor's label: one not there,
+# Claude Code missing, not signed in or not saying, each named; else installed and verified; a config that cannot be read
+# named). skills/synthesis-onboarding/scripts/setup.py 1: install_runtime's docstring (the code only where it changes).
+CORE_BUDGET = 28378
+PLUGIN_BUDGET = 60971
 
 
 def _lines(files):
