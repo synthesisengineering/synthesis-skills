@@ -54,7 +54,7 @@ same, where the prompt that typed the code typed no other and no other version o
 |---|---|
 | `approved-unchanged` | The identical call went on his code (the ledger's `approval`); a batch entry that was spent; a plan's draft whose sent message is the same words |
 | `edit-requested` | His words came after it, then a new version of the same conversation |
-| `superseded` | A new version came with no words of his between (the agent revised, or a drafts folder's later commit) |
+| `superseded` | A new version came with no words of his between (the agent revised, or a drafts folder's later commit); or an agent sent other words than a plan's draft |
 | `expired-reasked` | The identical call was shown again under a new code: the first had expired (a retry inside the 15 minutes keeps its code and is no new version) |
 | `replaced-batch`, `replaced-window` | The conversation's next send went by a batch or a send window, whatever its words |
 | `edited-himself` | A draft he sent himself in other words: a plan's, a drafts folder's, a Gmail draft's |
@@ -124,12 +124,15 @@ unit, channel, harness and route; and why the rest was not harvested:
 
 - not a message to a person (calendar, documents, tickets, pull requests), as the guard reads the call;
 - typed into a page or an app by the browser or computer use: its words are typed actions, not one call's text;
-- an iMessage held in a shell command: the messages sender reads its text from a file the command names;
+- an iMessage held in a shell command, or sent by the messages sender: it reads its text from a file the command
+  names;
 - a shell command held as a send, a send by a shell command (posts and comments);
-- shown in a script, its text not in the record; a held script that names no send of its own;
+- shown in a script, its text not in the record; a held script that names no send of its own; shown, its call's
+  input not an object;
+- a send the ledger records with no call in the record (its session's record no longer holds it);
 - refused by the guard's own rules before it was shown: no version reached him;
 - the same version in another session's copied record;
-- a drafts-folder file with one version and no sent marker;
+- a drafts-folder file with one version and no sent marker; a file that could not be looked at or read;
 - marked sent but not paired, kept as `unresolved`: with no Slack TS; its TS in no transcript; its TS in a
   transcript line that is no message in the Slack sync's format (a note or a summary of it, whose words cannot be
   told from the message's); or the message at its TS not the sender's.
