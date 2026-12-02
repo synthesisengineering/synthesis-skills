@@ -259,11 +259,12 @@ def arranged(path: Path, zone) -> tuple:
             stop(f"{what} lacks one of event, start, way, host, ride, ride_start and confirmed")
         minutes, why, night = e.get("arrive_buffer_minutes"), str(e.get("buffer_reason") or "").strip(), e.get("overnight")
         dated = re.search(r"\d{4}-\d{2}-\d{2}", e["confirmed"])
-        if e["way"] not in ("there", "back") or not (dated and confirmation(dated[0], e["confirmed"].replace(dated[0], "", 1), today)) or (
+        if not (held := bool(dated and confirmation(dated[0], e["confirmed"].replace(dated[0], "", 1), today))) or e["way"] not in ("there", "back") or (
                 minutes is not None and not (type(minutes) is int and minutes >= 0 and why and e["way"] == "there")) or (
                 night is not None and not (isinstance(night, str) and night.strip() and e["way"] == "back")):
             stop(f"{what} is a way there or back, confirmed on a real day no later than today, with words of where; an "
-                 "arrival exception is whole minutes with its reason, on a way there, and a night the host arranges is said on a way back")
+                 "arrival exception is whole minutes with its reason, on a way there, and a night the host arranges is said on a way back"
+                 + (f'; the confirmation "{e["confirmed"]}" is what fails' if not held else ""))
         try:
             e["key"], e["ride_key"] = ((norm(e[name]), slot.moment(e[at], zone)) for name, at in (("event", "start"), ("ride", "ride_start")))
         except SystemExit:
