@@ -3981,9 +3981,66 @@ ROOT = Path(__file__).resolve().parents[1]
 # setup.py 4. release.py: installed_codex_hooks 2 (each failure named as it failed, and an empty answer declaring
 # nothing); its stage in the module docstring 1; DOCTOR_SECONDS's comment 1 (the declaration held to the same bound).
 # setup.py: main 3 (an unreadable or undecodable hooks.json a refusal on one line); the usage block 1 (codex-hooks).
-# 5.44.0 carries A56 onto 5.43.0: the core as 5.43.0 left it, 30,449, and the plugin 63,560 + 33 = 63,593.
-CORE_BUDGET = 30449
-PLUGIN_BUDGET = 63593
+# The learning send guard's L3, its first part (2026-12-02): synthesis-voice-learning 1.0.0, a skill of its own, whose
+# three scripts add 1,608 to the plugin; the core is unchanged. scripts/voice_harvest.py 1,008: its docstring, the
+# imports with the one-line refusal where no runtime is beside it, and the constants (the hold's code and refusal, the
+# fields that carry no prose, the plan, marker, link and transcript patterns) 88; the small readers 116 (Refused, the
+# hold's code, a call's words, his typed words and quoted lines, the ledger's summary as the guard writes it, times, a
+# call's input as an object, its conversation, a point's id, a draft tool, a sender's name); Records 120 (the config,
+# the send records read only, the Slack transcripts by TS and channel, routing); the guarded sessions 249 (Codex's own
+# calls, the test for a session worth reading whole, one reading for main and sub-agent sessions, one point per
+# version, the reasons a version is kept out, the call a held script showed, the sends that ran, the text a code let
+# through, a session's point and its response); batches 39; plans, transcripts and drafts folders 223 (Markdown files,
+# fences, sent markers, pairing with the reason each miss is counted under, routing, plan drafts read before any is
+# paired, file times, git versions, drafts-folder chains); the harvest 141 (rule origins, the harvest, the principal's
+# addresses, the report, the write that adds and replaces by id); main 32. scripts/voice_codex.py 423: its docstring and
+# constants 32; the tokenizer 130 (escapes, regular expressions, strings and templates); the literal reader 131; the
+# bindings 83 (a name bound once, assigned, changed in a part, a const list's names, parameters); calls 47.
+# scripts/voice_gmail.py 177: its docstring and constants 34; the thread reader 31; his own words to the quoted history
+# 19; pairing 56 (the thread a draft is in, the read through the connector, the pair); completing the points 29; the
+# connector 8. Measured: plugin 62,553 + 1,608 = 64,161.
+# Its review round 1 (2026-12-02), 156 more, all in the skill's scripts; the core is unchanged. voice_harvest.py 127:
+# the docstring and constants 11 (the responses asked again once an approval could not be backed and left unresolved
+# until his sent message shows, a point moved to the unit it now belongs to, the units the config names, exit 2's one
+# line; where a hold begins in Claude Code's, Codex's and the messages sender's words, the wordings that tell each kind
+# of hold, a pasted prompt's marks and length); Partial 7, a write that stopped partway, new with its 2 blank lines,
+# and Refused 3 fewer; holds 15, each hold of a result with its code and kind, new, and hold_code 1 fewer; pasted 6,
+# new; _key 12, a conversation's key with an email's subject where it starts a thread of its own, new; _answers 11, the
+# holds and sends right after each prompt, new; _held 5, one version for each of a script's holds, in order;
+# _harvest_session 1 and _ran 1, a ledger line taking only the call whose words give its summary; _recover 6 fewer, the
+# order path gone; _session_point 6, his words kept, or a pointer with its reason, the unbacked hold's re-ask and a draft
+# tool's point waiting for what he sent; _batch_points 2, a draft spent from a batch; _origins 3 and harvest 3, a file
+# that is no JSON named, with its line; write 30, every unit's files checked before any is written, a point moved or
+# withdrawn, an emptied month removed, every file's text made first and a stop partway reported; _replace 5, nothing
+# left beside a file that failed; _where 8, an error's type and place, never its words, new; main 11, --write refused
+# without the config's knowledge_roots and each failure's exit. voice_codex.py 11: calls split in two, _calls 42 and
+# calls 16, so a reader that fails on any script names each call with no text rather than raise. voice_gmail.py 18: the
+# docstring and constants 8 (only the thread its own call names, a message counted as sent only where his sent mail
+# holds it, the listing's and Message-ID's patterns); own_words 1 fewer, the forwarded-message markers in its pattern;
+# _when 5, an ISO time as well; is_draft 2, only a draft the guard released; thread_of 10 fewer, the subject search gone,
+# and _shown_at 7 fewer with it; in_sent 10, a message of his found in his sent mail by its Message-ID, new; pair 5,
+# exactly one such message after the draft, from his addresses or the draft's own account; complete 6, a sent-mail
+# search that fails counted. Measured: plugin 64,161 + 156 = 64,317.
+# Then core and plugin each 2 more: install.STABLE_SKILL_SCRIPTS 1, the runtime carries synthesis-voice-learning, so
+# the harvester, which reads the sealed send records, runs from the runtime's copy as its Procedure names it, the one
+# copy the guard lets run with no code; guards.NO_HELP 1, its two modules, voice_codex.py and voice_gmail.py, which the
+# harvester imports and which are no script, answer no help request. Measured: core 29,775 + 2 = 29,777, plugin
+# 64,317 + 2 = 64,319.
+# Its review round 2 (2026-12-02), 50 more, all in the skill's scripts; the core is unchanged. voice_harvest.py 34:
+# _key 5 fewer, a conversation whatever its subject; _digest 4, a call's digest, new, for the rule that a hold or send of
+# another call to the same people does not take the place of a version whose own call went later (_session_point 3
+# more for it, as many fewer in its rule for his words, which keeps a prompt's text only where what followed goes on
+# with the version and with no conversation of another unit, and names why it keeps a pointer); Records 10, two roots
+# that share a folder name refused 5, and route's docstring 3 and 2 lines more, an account that names a workspace
+# deciding and a Slack channel no single root holds left unrouted, never the session's unit; _placed 9, a held or sent
+# call's conversation and unit, new; _local 12, this Mac's own connector address, new with its 2 blank lines; main 4,
+# --gmail refused unless local. voice_gmail.py 16: pairs 24, each message of his that his sent mail holds paired with
+# the last draft released before it, new; _paired 13, the pairing itself, moved out of pair, which is 17 fewer, now
+# pairs for one draft; complete 4 fewer, each thread read once for all its drafts. Measured: plugin 64,319 + 50 = 64,369.
+# 5.44.0 carries A56 and L3 onto 5.43.0: the core 30,449 + 2 (L3's carried skill and its NO_HELP names) = 30,451, and
+# the plugin 63,560 + 33 (A56) + 1,816 (L3, measured on 5.41.0 as 62,553 to 64,369) = 65,409.
+CORE_BUDGET = 30451
+PLUGIN_BUDGET = 65409
 
 
 def _lines(files):

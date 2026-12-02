@@ -64,7 +64,8 @@
     "skills/synthesis-daily-rituals/scripts/lead_times.py": "the rituals' working days are the runtime's",
     "skills/synthesis-daily-rituals/scripts/plate.py": "the rituals' records are the runtime's",
     "skills/synthesis-daily-rituals/scripts/relied_on.py": "it checks the guards the runtime runs",
-    "skills/synthesis-daily-rituals/scripts/ritual_state.py": "the rituals' records are the runtime's"
+    "skills/synthesis-daily-rituals/scripts/ritual_state.py": "the rituals' records are the runtime's",
+    "skills/synthesis-voice-learning/scripts/voice_harvest.py": "the send records and the session archive are the runtime's"
   },
   "optional_loads": {
     "skills/synthesis-daily-rituals/scripts/pr_queue_scan.py": {

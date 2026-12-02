@@ -15,6 +15,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   as it failed, and a Codex hooks.json setup cannot read or decode is a refusal said on one line. From the
   release after the one that ships this, since a release runs the installed runtime's tool. Skills manager 3.11.0 and
   onboarding 3.13.0.
+- **A new skill, synthesis-voice-learning 1.0.0: the evaluation set of a send guard that learns the principal's voice
+  from his answers to agent drafts.** Its harvester (`scripts/voice_harvest.py`), a local program with no model,
+  rebuilds each version of a message shown to the principal and what he did with it, a decision point, from the
+  records on the Mac: the session archive, each Codex rollout for the calls its code-mode scripts made, the v5 send
+  records read only (the sends ledger, the granted codes, batches), and each knowledge root's daily plans, synced
+  Slack transcripts and drafts folder with its git history. A version is one the send guard held for a code, read with
+  the kind of hold its wording names (a send, a time with no fresh calendar read, an upload, an approval the record
+  could not back, a same-day meeting, typed words, the messages sender), a batch's entry, a plan's fenced draft or a
+  drafts folder's revision; what followed it is his response: approved unchanged, an edit request with his words,
+  superseded, asked again under a new code once expired or once his approval could not be backed, replaced by a batch
+  or a send window, edited and sent by himself, dropped, or unresolved where what went out is not on the Mac (a draft
+  the guard released among them). Versions of one conversation form a chain, whatever its subject. A prompt is his
+  words on a version only when the holds and sends right after it go on with that version's conversation and every
+  conversation among them routes to that version's unit; any other prompt, a dropped version's among them, and one
+  carrying pasted text, is kept as a pointer with its reason. A ledger line takes only a call whose words give its
+  summary, and a code-mode version with no text of its own takes only the send whose digest its code's grant holds.
+  Only messages to a person count, as the guard reads the call; calendar, documents, tickets, shell posts, browser and
+  computer-use typing and the messages sender's single texts are counted, not kept. Third parties' words are never
+  copied: a thread is kept by its ids, a line he quoted by its place, a sent message only when its author is the
+  sender its marker names. Each point goes to the deletion unit of its conversation (the knowledge root of the
+  workspace its account, its Slack channel or its sent message's transcript names, else of its session or file); an
+  account that names a workspace with no root, and a Slack channel no root's transcripts hold, leave it unrouted
+  rather than in the session's unit; a thread on an always-preserve list goes to the principal's own root; a point no
+  single root takes is counted and never written, and two roots that share a folder name are refused. A rule-origins
+  file marks the pairs his written rules came from. The dry run prints counts only, and runs from the runtime's own
+  copy with no code: the runtime carries the skill (`install.STABLE_SKILL_SCRIPTS`), and the guard names its two
+  modules, which are no script, among those that answer no help request (`guards.NO_HELP`). `--write` needs the
+  config's `knowledge_roots`, checks every unit's files before it writes any, replaces a point only by its id, so a
+  record pruned since loses nothing written, and moves a point this harvest routes elsewhere out of the unit it left.
+  Every failure exits 2 with a line that quotes no record. `scripts/voice_codex.py` reads a held call's argument from
+  a code-mode script's literals as JavaScript reads them and guesses nothing it would take running the script to know.
+  `scripts/voice_gmail.py`, read only on his ruling (`--gmail`, this Mac's own connector only), pairs a draft the
+  guard released with the one message he sent after it in the thread its own call names, where his sent mail holds
+  exactly one and no later draft takes it, through the workspace-mcp connector. The skill is in the chief-of-staff
+  collection, whose collections file names the harvester as needing the whole set; it is listed in the README (74
+  skills), the Muse manifest and the skill router.
 
 ## [5.43.0] - 2026-12-02
 
