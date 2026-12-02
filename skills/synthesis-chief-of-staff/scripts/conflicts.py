@@ -167,16 +167,18 @@ def progress(proposal, steps: list):
     return next((w for w in ("sent", "offered", "approved") if w in said), "proposed")
 
 
-def consent_of(owed: list, recs: dict, steps: list, requests: dict, pid, new: bool) -> list:
+def consent_of(owed: list, recs: dict, steps: list, requests: dict, proposal, new: bool) -> list:
     """Each person a change asks, and where their consent stands: confirmed by an acceptance the calendar shows after the
-    change (any acceptance of a new meeting), by their reply, or in a change request's record; declined; carried over (an
+    change (any acceptance of a new meeting), by their reply to the proposal while the calendar shows the meeting at the
+    proposal's time (the time the reply agreed to), or in a change request's record; declined; carried over (an
     acceptance that may be from before the change: ask again); or awaiting."""
-    out = []
+    out, slot = [], (proposal or {}).get("slot")
     for o in owed:
         occ = now_of(o["side"], recs) or {}
         person = next((p for p in occ.get("people", []) if p["email"] == o["email"]), {})
-        said = person.get("response")
-        replied = [s for s in steps if s["step"] == "confirmed" and s.get("who") == o["email"] and s.get("proposal") == pid]
+        said, at_slot = person.get("response"), bool(occ and slot) and all(inv.moment(occ[k], None) == inv.moment(slot[k], None)
+                                                                          for k in ("start", "end"))
+        replied = [s for s in steps if s["step"] == "confirmed" and s.get("who") == o["email"] and at_slot and s.get("proposal") == proposal["pid"]]
         asked = any(q["key"] in {x["key"] for x in recs.values() if x["group"] == occ.get("group")} and (q["to"]["start"], q["to"]["end"])
                     == (occ.get("start"), occ.get("end")) and (q["consent"].get(o["email"]) or {}).get("state") == "confirmed"
                     for q in requests.values())
@@ -246,10 +248,11 @@ def judge(cid: str, ep: dict, seen: dict, state: dict, ctx: dict) -> dict:
             applied = note("applied", changes=changes, read_at=max((cur[c["side"]]["last_change"]["at"] for c in changes),
                                                                    key=lambda t: inv.moment(t, zone)),
                            owed=[o for c in changes if c["change"] == "moved" for o in owed_by(cur[c["side"]], c["side"])])
-        consent = consent_of(applied["owed"], recs, steps, seen["requests"], proposal and proposal["pid"], False)
+        consent = consent_of(applied["owed"], recs, steps, seen["requests"], proposal, False)
         confirmed(consent, None, applied["read_at"])
         status = "settled" if all(c["state"] == "confirmed" for c in consent) else "applied"
-        what = "; ".join(f"{then[c['side']]['title']} " + (f"moved to {span(c['to'], zone)}" if c["to"] else c["change"]) for c in applied["changes"])
+        what = "; ".join(f"{then[c['side']]['title']} " + (f"moved to {span(cur[c['side']], zone)}" if c["to"] else c["change"])
+                         for c in applied["changes"])  # where it stands now, which may differ from where the change first put it
         how = (f"{what} (read back {inv.shown(applied['read_at'], zone)}): " + (
             "; ".join(f"{c['name']} confirmed ({c['evidence']})" for c in consent) or "no one's consent is needed")) if status == "settled" else None
     else:
@@ -296,7 +299,7 @@ def disposition(s: dict, ep: dict, seen: dict, missed: dict, observe: list, note
         stage = progress(p, steps)
         return {"state": stage, "closed": False, "proposal": p["pid"], "key": None, "consent": [],
                 "said": f"a replacement {stage}, {span(p['slot'], zone)}; not on the calendar yet"}
-    consent = consent_of(rep["owed"], recs, steps, seen["requests"], p["pid"], rep["new"])
+    consent = consent_of(rep["owed"], recs, steps, seen["requests"], p, rep["new"])
     confirmed(consent, wk, rep["read_at"])
     ok = all(c["state"] == "confirmed" for c in consent)
     return {"state": "confirmed" if ok else "applied", "closed": ok, "proposal": p["pid"], "key": rep["key"], "consent": consent,
