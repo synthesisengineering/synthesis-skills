@@ -1244,39 +1244,43 @@ def _guests_file():
 
 def _guests_given() -> tuple:
     """(each event id a calendar write the guard let through gave guests, the moment before which it cannot show that any
-    event had none): when its record began, or the latest such write whose event it could not name. A record with no
-    line yet is begun now, which only the hook can do (the sealed folder); one that cannot be read or begun raises."""
+    event had none): the latest of the record's start lines and of the writes whose event it could not name; an id line
+    never moves it. A record with no line yet is begun now, which only the hook can do (the sealed folder); one that
+    cannot be read or begun, or that holds no start line, raises."""
     file = _guests_file()
     try:
         text = file.read_text(encoding="utf-8")
     except FileNotFoundError:
         text = ""
     if not text.strip():
-        _note_guests([])
+        _note_guests([], begin=True)
         text = file.read_text(encoding="utf-8")
-    given, moments, blind = set(), [], []
+    given, bounds, begun = set(), [], False
     for line in filter(str.strip, text.splitlines()):
         entry = json.loads(line)
-        moments.append(float(entry["at"]))
+        at = float(entry["at"])
         if "id" not in entry:
-            blind.append(moments[-1])
+            bounds.append(at)
+            begun = begun or entry.get("begun") is True
         elif isinstance(entry["id"], str):
             given.add(entry["id"])
         else:
             raise ValueError(f"{file} names an event by no text")
-    return given, max([min(moments), *blind])
+    if not begun:
+        raise ValueError(f"{file} holds no start line")
+    return given, max(bounds)
 
 
-def _note_guests(ids: list) -> None:
-    """Add to the sealed record a line for each event id a calendar write gave guests, or, for a write whose event the
-    guard cannot name and for the record's start, the moment alone: appended, a line in each write, so that two hooks
-    at once never lose one."""
+def _note_guests(entries: list, begin: bool = False) -> None:
+    """Add these lines to the sealed record, each with the moment: an event id a calendar write gave guests, or {} for
+    one whose event the guard cannot name. A start line comes first in a record that holds nothing yet, or where `begin`
+    asks for one. Appended, a line in each write, so that two hooks at once never lose one."""
     file, now = _guests_file(), time.time()
     file.parent.mkdir(parents=True, exist_ok=True)
     handle = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        for entry in [{"at": now, "id": i} for i in ids] or [{"at": now}]:
-            os.write(handle, (json.dumps(entry) + "\n").encode("utf-8"))
+        for entry in [{"begun": True}] * (begin or not os.fstat(handle).st_size) + entries:
+            os.write(handle, (json.dumps({"at": now, **entry}) + "\n").encode("utf-8"))
     finally:
         os.close(handle)
 
@@ -1294,7 +1298,7 @@ def _gives_guests(tool: str, tool_input) -> None:
         ids = sorted({text for key, text in _strings(tool_input) if EVENT_ID.fullmatch(key)})
         makes = re.search(r"create[_-]events?$", tool) or isinstance(tool_input, dict) and str(tool_input.get("action", "")).lower() == "create"
         if ids or not makes:  # a new event has no id until it is made, and no hold is a new event
-            _after(lambda: _note_guests(ids))
+            _after(lambda: _note_guests([{"id": i} for i in ids] or [{}]))
 
 
 TRAVEL_READER = os.path.join(os.path.dirname(HOLDS_READER), "travel_check.py")
@@ -11890,7 +11894,7 @@ def _check_mcp(calls: list, command: str, config: dict, session: dict | None) ->
         if approvals.consume("send", subject, session):
             sends.log(sends.channel(tools[0], {}), "shell", summary, "approval", session)
             if any(not t or CALENDAR_WRITE.search(t) for t, _, _, _ in unsure):  # what it gives guests to cannot be said (A59)
-                _after(lambda: _note_guests([]))
+                _after(lambda: _note_guests([{}]))
             return None
         code = approvals.request("send", subject, summary)
     return (f"This command calls {', '.join(tools)} on a local MCP server ({'; '.join(dict.fromkeys(h for _, h, _, _ in unsure))}), "
