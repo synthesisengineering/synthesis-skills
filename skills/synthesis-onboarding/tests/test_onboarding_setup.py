@@ -746,7 +746,7 @@ def test_onboard_sh_dry_run_runs_from_a_temporary_clone_and_leaves_the_source_al
                           env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     clone, run = log.read_text().splitlines()
-    assert clone.startswith(f"git clone --quiet --depth 1 --branch stable https://github.com/") and str(temp) in clone
+    assert clone.startswith("git clone --quiet --depth 1 --branch stable https://github.com/") and str(temp) in clone
     assert run.startswith(f"python3 {clone.split()[-1]}/skills/synthesis-onboarding/scripts/setup.py org --org-repo ")
     assert run.endswith(" --dry-run") and list(temp.iterdir()) == [] and not (tmp_path / "source").exists()
     log.unlink()
@@ -1737,7 +1737,7 @@ def test_a_write_codex_makes_while_setup_edits_survives_and_setup_says_so(tmp_pa
 
 def test_a_refusal_of_the_step_keeps_the_install_line_and_codexs_settings(tmp_path, monkeypatch):
     """R1-19 (p14 O2): the step's refusal hid the install's own line and skipped Codex's settings for that run."""
-    home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n", hooks="{not json")
+    codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n", hooks="{not json")
     _codex_cli(tmp_path, monkeypatch)
     ran = []
     monkeypatch.setattr(setup, "configure_codex", lambda dry_run=False: ran.append("configure_codex") or ["codex config: set"])

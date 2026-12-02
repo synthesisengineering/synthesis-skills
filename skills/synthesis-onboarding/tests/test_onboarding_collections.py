@@ -13,7 +13,6 @@ whether the guard's runtime was installed when it ran.
 """
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path

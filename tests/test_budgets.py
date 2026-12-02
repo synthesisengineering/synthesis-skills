@@ -1,7 +1,6 @@
 """R8: budgets that make machinery regrowth a failing build, and hook latency."""
 
 import json
-import os
 from pathlib import Path
 
 import pytest

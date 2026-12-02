@@ -745,7 +745,7 @@ def test_a_script_that_cannot_be_read_whole_is_passed_over_and_named(mac, monkey
     _agent(mac, "com.example.big", [str(big)])
     status, detail = _line()
     assert status == "unknown" and "could not be read" in detail, (status, detail)
-    assert f"com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
+    assert "com.example.big.plist runs ~/.local/bin/big.sh (larger than 4096 bytes, the most read)" in detail, detail
     assert sandbox.loose_commands()[1] == [("~/Library/LaunchAgents/com.example.big.plist", str(big),
                                             "larger than 4096 bytes, the most read")]
     _agent(mac, "com.example.agent", [str(mac / "workspaces" / "project" / "run")])
