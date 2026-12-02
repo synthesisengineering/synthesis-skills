@@ -78,6 +78,7 @@ ASK = "the principal's decision, written on a `Decision:` line of that block"
 CUSHION = re.compile(r"(?i)\b(\d{1,3})[ -]?min(?:ute)?s?\b\s+(?:of\s+)?(?:(?:arrival\s+)?(?:cushion|buffer|margin)\b|before\b|"
                      r"ahead\b|early\b)|\b(?:cushion|buffer|margin)\b\D{0,15}?\b(\d{1,3})[ -]?min")  # what an Arrive line says its block's end holds
 ROUGHLY = re.compile(r"(?i)\b(?:about|around|approx\w*|roughly|circa|or so)\b|~|(?<=\d)-?ish\b")  # a time given as near enough
+TIMED = re.compile(r"(?i)\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?|\b\d{1,2}:\d{2}(?!\d)")  # a clock time with a word after it too (08:45ish)
 SPAN = re.compile(r"(?i)\b\d+(?:\.\d+)?\s*-?\s*(?:min(?:ute)?s?|hrs?|hours?|blocks?|miles?|km|kilomet(?:er|re)s?|met(?:er|re)s?|"
                   r"f(?:ee)?t|yards?|steps?)\b[^,;()]*")  # a cushion, a duration or a distance: never part of a street
 
@@ -187,19 +188,19 @@ def clock(text: str):
 
 
 def arrives(block: dict, start: datetime) -> tuple:
-    """When a block before an event plans to arrive: its end, or, where its Arrive line states the cushion that end holds
-    (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the meeting`), the time that line gives, held to its block: one
-    time, given exactly, inside the block, the cushion coming to the start or to the block's end, and a block whose line
-    arrives before the start ending by it (one moved past the start keeps a line left behind). (the moment, '') or
-    (None, why the line cannot be read): a line that cannot be held to its block gives no arrival at all (A60, 2026-12-02:
-    a walk block's end was read as the arrival its Arrive line put 15 minutes before it)."""
+    """When a block before an event plans to arrive: its end, as always, or, where its Arrive line states the cushion that
+    end holds (`Arrive: 08:45 at 58 Orchard Rd; 15 minutes before the meeting`), the time that line gives, held to its
+    block: one time, given exactly, inside the block, and with its cushion coming to the block's end, which is no later
+    than the start (a block moved keeps a line left behind). A line whose time is the block's end, or that gives no time,
+    leaves the end as the arrival. (the moment, '') or (None, why the line cannot be read): a line that cannot be held to
+    its block gives no arrival at all (A60, 2026-12-02: a walk block's end was read as the arrival its Arrive line put 15
+    minutes before it)."""
     line, end = block["said"].get("arrive", ""), block["end"]
-    stated = CUSHION.search(line)
-    if not stated:
+    stated, times = CUSHION.search(line), list(TIMED.finditer(line))
+    if not (stated and times) or clock(times[0][0]) == end.time():  # the end is the arrival, as it always was
         return end, ""
-    minutes, times, said = int(stated[1] or stated[2]), list(CLOCK.finditer(line)), line.replace("\n", " / ")
-    first = times[0] if times else None
-    if not first or ROUGHLY.search(line[max(0, first.start() - 12):first.end() + 12]) or any(
+    minutes, first, said = int(stated[1] or stated[2]), times[0], line.replace("\n", " / ")
+    if ROUGHLY.search(line[max(0, first.start() - 12):first.end() + 12]) or any(
             clock(t[0]) not in (start.time(), end.time()) for t in times[1:]):  # a second time may name only the start
         return None, (f'the block before states a {minutes}-minute cushion and its Arrive line gives no one time of arrival ("{said}"): '
                       f"write it as `Arrive: HH:MM at <address>; {minutes} minutes before the start`")
@@ -209,10 +210,11 @@ def arrives(block: dict, start: datetime) -> tuple:
     if moment is None:
         return None, (f"the block before's Arrive line says {first[0].strip()}, outside the block's own {slot.hm(block['start'])} "
                       f"to {slot.hm(end)}: the line and the block disagree")
-    if moment + timedelta(minutes=minutes) not in (start, end) or start < end and moment <= start:  # a cushion ends by the start
+    if moment + timedelta(minutes=minutes) != end or end > start:  # the cushion fills the block to its end, by the start
         return None, (f"the block before's Arrive line says {first[0].strip()} and a {minutes}-minute cushion, which comes to "
                       f"{slot.hm(moment + timedelta(minutes=minutes))}, and the block runs {slot.hm(block['start'])} to "
-                      f"{slot.hm(end)} for the {slot.hm(start)} start: the line and the block disagree")
+                      f"{slot.hm(end)} for the {slot.hm(start)} start: a line's time is the arrival only where its cushion "
+                      "comes to the block's end, no later than the start, so the line and the block disagree")
     return moment, ""
 
 
