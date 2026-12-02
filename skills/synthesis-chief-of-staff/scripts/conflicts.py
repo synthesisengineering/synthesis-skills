@@ -61,14 +61,22 @@ def context(args) -> dict:
             "notice": notice_of(prefs), "hold": hold, "markers": markers, "addresses": addresses, "given": []}
 
 
+def reopens(last, overlap: dict) -> bool:
+    """Whether a conflict seen starts an episode: none yet, the last one closed by a change the calendar showed and its
+    overlap back, or settled and now at another time. Another Mac's sight of one still open is the same episode."""
+    seen = {o["what"] for o in last["observed"]} if last else set()
+    return not last or bool(seen & {"applied", "settled"}) and ("applied" in seen or tuple(
+        inv.moment(last["detected"]["overlap"][k], None) for k in ("start", "end")) != tuple(inv.moment(overlap[k], None) for k in ("start", "end")))
+
+
 def fold(store: Path) -> tuple:
     """Each conflict's episodes in the order they were seen, the newest last, each with its proposals, steps and what
-    the calendar showed; and the scans."""
+    the calendar showed; and the scans. A detection another Mac wrote before the journals met joins the open episode."""
     found, scans = {}, []
     for e in inv.entries(store, "conflicts"):
         if e.get("kind") == "scan":
             scans.append(e)
-        elif e.get("kind") == "conflict":
+        elif e.get("kind") == "conflict" and reopens((found.get(e["id"]) or [None])[-1], e["overlap"]):
             found.setdefault(e["id"], []).append({"detected": e, "proposal": [], "step": [], "observed": []})
         elif e.get("kind") in ("proposal", "step", "observed") and found.get(e.get("id")):
             found[e["id"]][-1][e["kind"]].append(e)
@@ -141,14 +149,11 @@ def detect(recs: dict, known: dict, owner: str, ctx: dict) -> list:
             if inv.briefs.norm(r["title"]) == inv.briefs.norm(x["title"]) and (r["start"], r["end"]) == (x["start"], x["end"]):
                 continue  # one title at one time, linked by no id: reconcile names the pair as looking alike
             done.add(cid)
-            last = (known.get(cid) or [None])[-1]
-            seen = {o["what"] for o in last["observed"]} if last else set()
-            if last and not (seen & {"applied", "settled"} and ("applied" in seen or tuple(
-                    inv.moment(last["detected"]["overlap"][k], zone) for k in ("start", "end")) != lap)):
+            span_ = {"start": lap[0].isoformat(), "end": lap[1].isoformat()}
+            if not reopens((known.get(cid) or [None])[-1], span_):
                 continue  # open or missed: carried by its record, never recorded again
             entry = {"v": 1, "at": ctx["at"], "by": ctx["by"], "kind": "conflict", "id": cid, "pair": pair, "owner": owner,
-                     "overlap": {"start": lap[0].isoformat(), "end": lap[1].isoformat()},
-                     "sides": [side_of(now_of(w, recs), recs) for w in pair]}
+                     "overlap": span_, "sides": [side_of(now_of(w, recs), recs) for w in pair]}
             new.append(entry)
             known.setdefault(cid, []).append({"detected": entry, "proposal": [], "step": [], "observed": []})
     return new
