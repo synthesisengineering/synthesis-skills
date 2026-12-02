@@ -94,7 +94,7 @@ Each event reads one JSON object on stdin. Missing fields are tolerated.
 
 | Field | Events | Used for |
 |---|---|---|
-| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or `DSH_SESSION_ID` from the environment. Without `transcript_path`, it also finds the session's transcript (see [Approvals](#approvals)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
+| `session_id` | all | The session's identity on the board. If absent, the hook reads `SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID` or `DSH_SESSION_ID` from the environment. Without `transcript_path`, the approval check finds the transcript the prompt hook recorded for that id, or DeepSeek Harness's log by the id (see [Approvals](#approvals)). Muse names none (`transcript_path` is null), so the approval check finds no Muse record; only the calendar rule finds a Muse session's record, by its id (see [Muse](#muse)). Codex gives a spawned thread's hooks its session's id, and the thread's shell its own: the thread's claims count as its session's (see the Codex notes). |
 | `transcript_path` | SessionStart, PreToolUse, Stop | Which harness is running (from where the file lives); the record an approval is checked against; the record a reply's quotes must appear in. |
 | `cwd` | SessionStart, PreToolUse | The session's working directory: the workspace for account routing, the directory a shell command starts in, and the ritual line's workspace. |
 | `prompt` (or `user_prompt`) | UserPromptSubmit | The text the person typed, scanned for `approve <code>`, with one or more codes after the word on its line, on a line that is a plain approval (see [What counts as the person's prompt](#what-counts-as-the-persons-prompt)). |
@@ -251,7 +251,7 @@ spent.
 |---|---|---|---|
 | Claude Code | `transcript_path` (JSONL) | `user` entries, and `queued_command` prompt attachments (typed while the agent worked), whose `origin`, when present, is `human` | tool results; `isMeta` entries (Stop-hook feedback, messages from other sessions); `isSidechain` entries (subagents); compaction summaries; hook attachments; the agent's own text |
 | Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items in a turn the person began, whose start (`task_started`) names `composer` (the Codex app), `remote_ios` (its iPhone app) or `send_user_message_async_question` (a card's answer) and neither a parent turn nor an agent (A39); a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs); a message in a turn anything else began (`queue`, which `codex queue` from a shell makes too, `exec`, an automation's heartbeat, an app's tool, a plugin's suggestion, Codex's reviewer, another agent), or whose start names no trigger or is not in the record, the `user_message` events of older rollouts among them |
-| Muse | `transcript_path`, else the session log found by its id under `$XDG_DATA_HOME/muse/sessions/` | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
+| Muse | `transcript_path`, which Muse's hooks get as null, so the approval check finds no record and nothing counts (a Muse session grants nothing until Muse's sandbox is shown to keep its shells out of the sealed folders); only the calendar rule finds the session's log, by its id (see [Muse](#muse)) | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
 | DeepSeek Harness | the session's log, found by its id under the sessions root setup recorded, read with `compression.zstd`; no protection is claimed until the live run passes | `user/message` with source `user`, an `rpcId` and no `principal`, after a fork's seed marker, in the desktop and web profiles, in a session no writable folder or full access unseals ([DeepSeek Harness](#deepseek-harness)) | injected context of every kind (instructions, runtime context, the skill catalog, hooks, synthesis's own); schedules, goals, team and agent messages, tools, retries; a `user` prompt with no `rpcId` (an SDK's, a headless task's) or with a `principal` (a LiveShare viewer); history inherited before the seed marker |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
@@ -1283,10 +1283,18 @@ What the M5 sandbox showed for Muse 1.4.3, and what it could not test:
   time or ritual line until the next session.
 - **PreToolUse runs for every tool**, because Muse has no matcher; an unguarded call
   costs about 29 ms.
-- **The approval check** reads Muse's session log. Whether Muse's hook payload names
-  it in `transcript_path` was not observed; without it the hook finds the log by the
-  session id. The guard ran through Muse's own hook runner, not from a model's tool
-  call, because the offline provider cannot call tools.
+- **The approval check finds no Muse record.** Muse hands its hooks `transcript_path`
+  as null (every Muse hook payload recorded, on 2026-09-17 and 2026-09-23), the prompt
+  hook records no path for a session it is given none for, and the approval check looks
+  a log up by its id only in DeepSeek Harness; a Muse session grants nothing in any case
+  (the principal's ruling of 2026-11-15). The guard ran through Muse's own hook runner,
+  not from a model's tool call, because the offline provider cannot call tools.
+- **The calendar rule finds a Muse session's record by its id** (A45): the one
+  `<year>/<month>/<day>/<id>/session.jsonl` in Muse's sessions folder, a sub-agent's
+  lying under its parent's folder (`<day>/<parent>/subagent/<id>`). A read there counts
+  only for the call being judged, which Muse commits on the session's own stream before
+  its hook runs and names to it as `tool_use_id`; a sub-agent's call, and a shell's,
+  which names none, are held. See the message guard's config reference.
 - **Not tested:** Muse compaction (the offline provider cannot compact, so whether
   Muse reruns SessionStart after compacting is unknown), resume from Muse's TUI (it
   needs a terminal that answers cursor queries), and `muse session-message`.
