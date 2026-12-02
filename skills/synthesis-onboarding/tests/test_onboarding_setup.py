@@ -1303,10 +1303,14 @@ def test_an_update_brings_the_declaration_up_to_date_in_its_place(tmp_path, monk
     assert declared(home)["PreToolUse"] == [first, USER_HOOKS["PreToolUse"][0], later]
 
 
-def test_a_release_that_adds_the_guards_setting_keeps_the_declaration_codex_reads_and_its_approval(tmp_path, monkeypatch):
-    """5.21.0 adds "onFailure": "block" to the guard for Claude Code. Its install brings the user-level copy in step;
-    Codex reads it and hashes the guard as before, so the approval given earlier holds and setup does not ask for it
-    again (Codex 0.167.0-alpha.4.1, 2026-11-14: the four trusted before that release and after it)."""
+@pytest.mark.parametrize("version,stays", [("0.171.0-alpha.13.2", True), ("0.173.0", False), ("", False)])
+def test_a_release_that_adds_the_guards_setting_keeps_an_approval_only_where_codex_hashes_the_guard_as_before(
+        tmp_path, monkeypatch, version, stays):
+    """5.21.0 adds "onFailure": "block" to the guard for Claude Code. Its install brings the user-level copy in step, and
+    Codex reads it. A Codex before 0.173.0-alpha.3 hashes the guard as before, so the approval given earlier holds and
+    setup does not ask for it again (Codex 0.167.0-alpha.4.1, 2026-11-14: the four trusted before that release and
+    after it). From 0.173.0-alpha.3 Codex's hash covers the field (A54), so setup asks for it again, as it does where
+    it cannot tell which Codex this is."""
     earlier = json.loads(json.dumps(PLUGIN_HOOKS))
     for handler in earlier["hooks"]["PreToolUse"][0]["hooks"]:
         handler.pop("onFailure", None)
@@ -1314,18 +1318,37 @@ def test_a_release_that_adds_the_guards_setting_keeps_the_declaration_codex_read
     (older / "hooks").mkdir(parents=True)
     (older / "hooks" / "hooks.json").write_text(json.dumps(earlier))
     home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
-    setup.codex_user_hooks(True, older)
+    setup.codex_user_hooks(True, older, version=version)
     before = declared(home)["PreToolUse"][0]
-    lines = setup.codex_user_hooks(None, setup.REPO)                                   # what an install of the release runs
+    lines = setup.codex_user_hooks(None, setup.REPO, version=version)                 # what an install of the release runs
     after = declared(home)["PreToolUse"][0]
     assert after == USER_HOOKS["PreToolUse"][0] and after["hooks"][0]["onFailure"] == "block"
     assert setup.doctor.codex_hooks_problem({"hooks": declared(home)}) == ""
 
-    def hashed(group):
-        return setup.doctor.codex_hook_hash("PreToolUse", group.get("matcher"), group["hooks"][0])
-    assert hashed(after) == hashed(before)
-    assert lines and not any("approve" in line for line in lines)                    # nothing to approve again,
-    assert any("in step" in line and "approval" in line and "stays" in line for line in lines)  # and it says so
+    def hashed(group, codex):
+        return setup.doctor.codex_hook_hash("PreToolUse", group.get("matcher"), group["hooks"][0], codex)
+    assert hashed(after, "0.171.0-alpha.13.2") == hashed(before, "0.171.0-alpha.13.2")
+    assert hashed(after, "0.173.0") != hashed(before, "0.173.0")
+    if stays:
+        assert lines and not any("approve" in line for line in lines)                # nothing to approve again,
+        assert any("in step" in line and "approval" in line and "stays" in line for line in lines)  # and it says so
+    else:
+        assert any("PreToolUse" in line and "approve" in line and "again" in line for line in lines)
+        assert not any("stays" in line for line in lines)
+
+
+def test_setup_judges_whether_an_approval_stays_by_the_version_of_the_codex_it_installed_into(tmp_path, monkeypatch):
+    """A54: whether Codex keeps its approval of a changed declaration is its own version's to say, so setup asks the
+    Codex it installed into for its version, as the doctor does, and judges by it."""
+    codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n")
+    binary, _ = fake_cli(tmp_path, "codex", {"--version": (0, "codex-cli 0.173.0\n"),
+                                             LIMITED: (0, {"installed": [CODEX_ENTRY], "available": []}), "plugin": (0, "{}")})
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == "codex" else None)
+    monkeypatch.setattr(setup, "configured_ref", lambda client: "stable")
+    asked = []
+    monkeypatch.setattr(setup, "codex_user_hooks", lambda *given, version="", **more: asked.append(version) or [])
+    setup.setup_plugins(["codex"], "", False, user_hooks=True)
+    assert asked == ["0.173.0"]
 
 
 def test_a_narrower_declaration_the_person_wrote_is_kept_and_the_plugins_copy_stays_on_beside_it(tmp_path, monkeypatch):

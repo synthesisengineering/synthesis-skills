@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_HOOKS = json.loads((ROOT / "hooks" / "hooks.json").read_text())
 MUSE_MANIFEST = json.loads((ROOT / ".muse-plugin" / "plugin.json").read_text())
 PLUGIN_ID = "synthesis-skills@synthesis-engineering"
+CODEX = "0.171.0-alpha.13.2"  # the Codex these trust states model: the one installed when A54 was found (2026-12-02)
 
 
 def plugin_copy(dest: Path, source: Path = ROOT) -> Path:
@@ -336,28 +337,28 @@ CODEX_VECTORS = [
 
 @pytest.mark.parametrize("event,matcher,handler,expected", CODEX_VECTORS)
 def test_codex_trust_hash_reproduces_codex(event, matcher, handler, expected):
-    assert doctor.codex_hook_hash(event, matcher, handler) == expected
+    assert doctor.codex_hook_hash(event, matcher, handler, "0.160.0") == expected
 
 
-def trusted_state(hooks=REPO_HOOKS, plugin_id=PLUGIN_ID):
+def trusted_state(hooks=REPO_HOOKS, plugin_id=PLUGIN_ID, version=CODEX):
     state = {}
     for event, groups in hooks["hooks"].items():
         for gi, group in enumerate(groups):
             for hi, handler in enumerate(group["hooks"]):
                 key = f"{plugin_id}:hooks/hooks.json:{doctor._snake(event)}:{gi}:{hi}"
-                state[key] = {"trusted_hash": doctor.codex_hook_hash(event, group.get("matcher"), handler)}
+                state[key] = {"trusted_hash": doctor.codex_hook_hash(event, group.get("matcher"), handler, version)}
     return state
 
 
 def test_codex_hooks_all_trusted():
-    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID)
+    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, version=CODEX)
     assert check.status == "ok" and "all 4" in check.detail
 
 
 def test_untrusted_codex_hook_needs_hooks_approval():
     state = trusted_state()
     del state[f"{PLUGIN_ID}:hooks/hooks.json:pre_tool_use:0:0"]
-    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID)
+    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID, version=CODEX)
     assert check.status == "fail"
     assert check.detail == "needs /hooks approval: pre_tool_use:0:0 untrusted"
 
@@ -366,12 +367,12 @@ def test_changed_and_disabled_codex_hooks_need_approval():
     state = trusted_state()
     state[f"{PLUGIN_ID}:hooks/hooks.json:stop:0:0"]["trusted_hash"] = CODEX_VECTORS[2][3]  # trusted an older command
     state[f"{PLUGIN_ID}:hooks/hooks.json:user_prompt_submit:0:0"]["enabled"] = False
-    detail = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID).detail
+    detail = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID, version=CODEX).detail
     assert "stop:0:0 modified" in detail and "user_prompt_submit:0:0 disabled" in detail
 
 
 def test_codex_trust_without_a_hooks_file_fails():
-    assert doctor.check_codex_trust(None, {}, PLUGIN_ID).status == "fail"
+    assert doctor.check_codex_trust(None, {}, PLUGIN_ID, version=CODEX).status == "fail"
 
 
 # ---- Codex ties a hook approval to the plugin's files (Codex 0.166) ----------------------------------------------
@@ -407,11 +408,11 @@ def test_hooks_approved_for_earlier_plugin_files_need_approval_again(tmp_path):
     state = trusted_state()
     for value in state.values():
         value["trusted_content_hash"] = "sha256:" + "0" * 64
-    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID, root)
+    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID, root, version=CODEX)
     assert check.status == "fail" and "approved before the plugin last changed" in check.detail
     for value in state.values():
         value["trusted_content_hash"] = doctor.codex_plugin_hash(root)
-    assert doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID, root).status == "ok"
+    assert doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": state}}, PLUGIN_ID, root, version=CODEX).status == "ok"
 
 
 def test_an_approval_from_before_codex_stored_fingerprints_is_held_to_its_baseline(tmp_path):
@@ -419,21 +420,21 @@ def test_an_approval_from_before_codex_stored_fingerprints_is_held_to_its_baseli
     derives from the config file and the plugin id (it matched a real Codex home on 2026-11-05)."""
     root, codex_home = _plugin(tmp_path), tmp_path / "codex"
     config = {"hooks": {"state": trusted_state()}}
-    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, codex_home).status == "ok"  # pinned on use
+    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, codex_home, version=CODEX).status == "ok"  # pinned on use
     baseline = doctor.codex_trust_baseline(codex_home, PLUGIN_ID)
     assert baseline.parent == codex_home / ".hook-trust" and len(baseline.name) == 64
     baseline.parent.mkdir(parents=True)
     baseline.write_text("sha256:" + "0" * 64)
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, codex_home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, codex_home, version=CODEX)
     assert check.status == "fail" and "approved before the plugin last changed" in check.detail
     baseline.write_text(doctor.codex_plugin_hash(root))
-    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, codex_home).status == "ok"
+    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, codex_home, version=CODEX).status == "ok"
 
 
 def test_a_plugin_codex_cannot_fingerprint_runs_none_of_its_hooks(tmp_path):
     root = _plugin(tmp_path)
     (root / "link").symlink_to(root / "synthesis" / "hook.py")
-    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, root)
+    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, root, version=CODEX)
     assert check.status == "fail" and "Codex cannot fingerprint the plugin" in check.detail
 
 
@@ -468,7 +469,7 @@ USER_VECTORS = [
 
 @pytest.mark.parametrize("event,matcher,handler,expected", USER_VECTORS)
 def test_codex_trust_hash_reproduces_codex_for_a_user_level_declaration(event, matcher, handler, expected):
-    assert doctor.codex_hook_hash(event, matcher, handler) == expected
+    assert doctor.codex_hook_hash(event, matcher, handler, "0.167.0-alpha.4.1") == expected
 
 
 def test_the_user_level_declaration_is_the_plugins_with_the_stable_hook_for_each_event():
@@ -495,15 +496,17 @@ def test_the_user_level_guard_carries_the_plugins_setting_and_failure_tail_and_c
     guard = declared["PreToolUse"][0]
     assert guard["hooks"][0]["onFailure"] == "block" and doctor.codex_hooks_problem({"hooks": declared}) == ""
     event, matcher, handler, listed = USER_VECTORS[-1]
-    assert guard["hooks"][0] == handler and doctor.codex_hook_hash(event, matcher, handler) == listed != USER_VECTORS[0][3]
+    assert guard["hooks"][0] == handler and doctor.codex_hook_hash(event, matcher, handler, "0.167.0-alpha.4.1") == listed != USER_VECTORS[0][3]
     # 22.20, review round 1: the matcher names Codex's write_stdin, so the guard's identity is new, and Codex asks its
     # approval once more (the hash as the doctor reproduces Codex's, which the vectors above pin)
-    assert "write_stdin" in guard["matcher"].split("|") and doctor.codex_hook_hash(event, guard["matcher"], guard["hooks"][0]) != listed
+    assert "write_stdin" in guard["matcher"].split("|") and doctor.codex_hook_hash(event, guard["matcher"], guard["hooks"][0],
+                                                                                    "0.167.0-alpha.4.1") != listed
 
 
-def user_level(tmp_path, declared=None, trusted=True, plugin_off=True, home=None):
+def user_level(tmp_path, declared=None, trusted=True, plugin_off=True, home=None, version=CODEX):
     """A Codex home whose hooks.json declares the plugin's hooks as setup writes them, and the config state: the
-    user-level hooks approved (or not), the plugin's own switched off (or left as approved)."""
+    user-level hooks approved (or not) under the hash the Codex of `version` computes, the plugin's own switched off
+    (or left as approved)."""
     home = home or tmp_path / "codex"
     home.mkdir(exist_ok=True)
     declared = declared or doctor.codex_user_declaration(REPO_HOOKS)
@@ -514,7 +517,7 @@ def user_level(tmp_path, declared=None, trusted=True, plugin_off=True, home=None
             for gi, group in enumerate(groups):
                 for hi, handler in enumerate(group["hooks"]):
                     key = f"{os.path.realpath(home)}{os.sep}hooks.json:{doctor._snake(event)}:{gi}:{hi}"
-                    state[key] = {"trusted_hash": doctor.codex_hook_hash(event, group.get("matcher"), handler)}
+                    state[key] = {"trusted_hash": doctor.codex_hook_hash(event, group.get("matcher"), handler, version)}
     mark = "  # synthesis-setup: codex-user-hooks"  # the switches as setup writes them, which tell the doctor the option is on
     (home / "config.toml").write_text("".join(f'[hooks.state."{key}"]{mark}\nenabled = false{mark}\n'
                                               for key in trusted_state()) if plugin_off else "")
@@ -523,14 +526,14 @@ def user_level(tmp_path, declared=None, trusted=True, plugin_off=True, home=None
 
 def test_with_a_user_level_declaration_its_trust_is_judged_and_the_plugins_switched_off_copies_are_intended(tmp_path):
     home, config = user_level(tmp_path)
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, _plugin(tmp_path), home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, _plugin(tmp_path), home, version=CODEX)
     assert check.status == "ok" and "all 4 synthesis hooks trusted" in check.detail and "hooks.json" in check.detail
     assert "disabled" not in check.detail and "approved before" not in check.detail
 
 
 def test_user_level_hooks_waiting_for_approval_are_named_by_their_own_keys(tmp_path):
     home, config = user_level(tmp_path, trusted=False)
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, _plugin(tmp_path), home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, _plugin(tmp_path), home, version=CODEX)
     assert check.status == "fail" and "needs /hooks approval" in check.detail
     assert "hooks.json:pre_tool_use:0:0 untrusted" in check.detail and "hooks.json:stop:0:0 untrusted" in check.detail
     assert "disabled" not in check.detail                                             # the plugin's copies are off on purpose
@@ -538,7 +541,7 @@ def test_user_level_hooks_waiting_for_approval_are_named_by_their_own_keys(tmp_p
     states = config["hooks"]["state"]
     states[f"{os.path.realpath(home)}{os.sep}hooks.json:stop:0:0"]["trusted_hash"] = USER_VECTORS[0][3]  # approved otherwise
     states[f"{os.path.realpath(home)}{os.sep}hooks.json:session_start:0:0"]["enabled"] = False
-    detail = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home).detail
+    detail = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX).detail
     assert "hooks.json:stop:0:0 modified" in detail and "hooks.json:session_start:0:0 disabled" in detail
 
 
@@ -547,11 +550,11 @@ def test_only_an_approval_the_person_gives_is_a_wait_and_a_fault_of_setup_is_not
     (a plugin copy left on, a declaration unlike the plugin's, a plugin Codex cannot fingerprint) must not read as one."""
     home, config = user_level(tmp_path, trusted=False)
     root = _plugin(tmp_path)
-    assert doctor.waits_on_person(doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, home))
+    assert doctor.waits_on_person(doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, root, home, version=CODEX))
     home, config = user_level(tmp_path, plugin_off=False)
-    assert not doctor.waits_on_person(doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home))
+    assert not doctor.waits_on_person(doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX))
     (root / "link").symlink_to(root / "synthesis" / "hook.py")
-    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, root)
+    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, root, version=CODEX)
     assert check.status == "fail" and not doctor.waits_on_person(check)
     assert not doctor.waits_on_person(doctor.Check("fail", "muse hook approval", "the installed plugin registers no hooks"))
     assert doctor.waits_on_person(doctor.Check("fail", "muse hook approval", "run `muse plugins approve synthesis-skills`: x"))
@@ -561,7 +564,7 @@ def test_only_an_approval_the_person_gives_is_a_wait_and_a_fault_of_setup_is_not
 def test_a_plugin_copy_left_on_beside_the_user_level_declaration_fails(tmp_path):
     """Both copies would run once approved: the guard twice on every call."""
     home, config = user_level(tmp_path, plugin_off=False)
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX)
     assert check.status == "fail" and "pre_tool_use:0:0 is not switched off" in check.detail
 
 
@@ -570,7 +573,7 @@ def test_the_user_level_key_names_the_codex_home_by_its_real_path(tmp_path):
     real.mkdir()
     link.symlink_to(real)
     home, config = user_level(tmp_path, home=real)
-    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, link).status == "ok"
+    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, link, version=CODEX).status == "ok"
 
 
 def test_without_a_user_level_declaration_the_line_is_as_before(tmp_path):
@@ -579,17 +582,17 @@ def test_without_a_user_level_declaration_the_line_is_as_before(tmp_path):
     (home / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "/bin/echo bye"}]}]}}))
     for state in (trusted_state(), {key: {"enabled": False} for key in trusted_state()}):
         config = {"hooks": {"state": state}}
-        assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home) == doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID)
-    assert "pre_tool_use:0:0 disabled" in doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home).detail
+        assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX) == doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, version=CODEX)
+    assert "pre_tool_use:0:0 disabled" in doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX).detail
 
 
 def test_a_user_hooks_file_codex_cannot_read_is_named(tmp_path):
     home, config = user_level(tmp_path)
     (home / "hooks.json").write_text('{"hooks": {"Stop": [{"hooks": [{"type": "http", "url": "x"}]}]}}')
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX)
     assert check.status == "fail" and "Codex reads none of" in check.detail and "hooks.json" in check.detail
     (home / "hooks.json").write_text("{not json")
-    assert "Codex cannot read" in doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home).detail
+    assert "Codex cannot read" in doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX).detail
 
 
 def test_a_user_level_declaration_unlike_the_plugins_is_named(tmp_path):
@@ -598,7 +601,7 @@ def test_a_user_level_declaration_unlike_the_plugins_is_named(tmp_path):
     declared["PreToolUse"][0]["matcher"] = "Bash"
     home, config = user_level(tmp_path, declared=declared)
     paths.write_json(paths.codex_hooks_record(), {str(Path(os.path.realpath(home)) / "hooks.json"): {"groups": declared}})
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX)
     assert check.status == "fail" and "differs from the plugin's PreToolUse" in check.detail
     assert "run setup.py plugin --codex-user-hooks again" in check.detail                 # setup's own, by its record
 
@@ -610,7 +613,149 @@ def test_a_declaration_the_person_wrote_with_the_plugins_matcher_is_judged_not_n
     declared = doctor.codex_user_declaration(REPO_HOOKS)
     declared["PreToolUse"][0]["hooks"][0]["command"] = declared["PreToolUse"][0]["hooks"][0]["command"].replace("$HOME", "${HOME}", 1)
     home, config = user_level(tmp_path, declared=declared)
-    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home).status == "ok"
+    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX).status == "ok"
+
+
+# ---- Codex hashes a hook's onFailure from 0.173.0 (A54, 2026-12-02) -------------------------------------------------
+# rust-v0.173.0 (codex-rs PR 62831, first tagged in 0.173.0-alpha.3) keeps a handler's onFailure in the handler it hashes
+# to trust a hook (protocol hooks.rs L162-165, hooks discovery.rs L738-746, and Codex's own test at L1432 that `block`
+# changes the hash); 0.173.0-alpha.2 and every Codex before it have no such field, ignore it, and hash the handler
+# without it. The guard carries "onFailure": "block", which keeps it fail-closed, so an upgrade across that line changes
+# the guard's hash, and Codex skips the guard until the person approves it again (discovery.rs L954-960). The vectors
+# are the research script's, which reproduces discovery's hook_hash and version_for_toml at both tags.
+
+USER_GUARD = doctor.codex_user_declaration(REPO_HOOKS)["PreToolUse"][0]  # the guard as setup declares it in Codex
+ON_FAILURE_VECTORS = [
+    ("0.171.0-alpha.13.2", "block", "sha256:dddf4ef2159d7699206fccbf52d211c2be78de73371b8702ea5395334e29fa4c"),
+    ("0.173.0", "block", "sha256:14d88e3a62a0b573cc2df5f1b84f1f42af72a53f9acbb16d4b0df33a74452008"),
+    ("0.171.0-alpha.13.2", "continue", "sha256:dddf4ef2159d7699206fccbf52d211c2be78de73371b8702ea5395334e29fa4c"),
+    ("0.173.0", "continue", "sha256:d6556d0d875e71e877314403714059344358eeb6a99a44c59d7529c549713bec"),
+]
+
+
+@pytest.mark.parametrize("version,policy,expected", ON_FAILURE_VECTORS)
+def test_codex_hashes_the_guard_as_the_codex_of_that_version_does(version, policy, expected):
+    handler = {**USER_GUARD["hooks"][0], "onFailure": policy}
+    assert doctor.codex_hook_hash("PreToolUse", USER_GUARD["matcher"], handler, version) == expected
+
+
+def test_the_guard_as_setup_declares_it_is_the_one_the_vectors_pin():
+    assert USER_GUARD["hooks"][0]["onFailure"] == "block"
+    assert doctor.codex_hook_hash("PreToolUse", USER_GUARD["matcher"], USER_GUARD["hooks"][0], CODEX) == ON_FAILURE_VECTORS[0][2]
+    assert doctor.codex_hook_hash("PreToolUse", USER_GUARD["matcher"], USER_GUARD["hooks"][0], "0.173.0") == ON_FAILURE_VECTORS[1][2]
+
+
+@pytest.mark.parametrize("version,hashes", [
+    ("0.160.0", False), ("0.171.0", False), ("0.171.0-alpha.13.2", False), ("0.172.0", False), ("0.173.0-alpha.1", False),
+    ("0.173.0-alpha.2", False), ("0.173.0-alpha.3", True), ("0.173.0-alpha.4.1", True), ("0.173.0-alpha.10", True),
+    ("0.173.0", True), ("0.173.1", True), ("0.174.0-alpha.1", True), ("1.0.0", True)])
+def test_the_hash_covers_on_failure_from_0_173_0_alpha_3(version, hashes):
+    """By the tags' own source: alpha.2 hashes the handler without the field, alpha.3 with it, and so does each after."""
+    assert doctor.hashes_on_failure(version) is hashes
+
+
+@pytest.mark.parametrize("version", ["", None, "codex-cli 0.173.0", "0.173", "latest", "0.173.0-", "0.173.0-alpha..3"])
+def test_what_is_no_codex_version_is_refused(version):
+    with pytest.raises(ValueError):
+        doctor.hashes_on_failure(version)
+    with pytest.raises(ValueError):
+        doctor.codex_hook_hash("PreToolUse", USER_GUARD["matcher"], USER_GUARD["hooks"][0], version)
+
+
+def _package(folder: Path, version: str, body: str = "exit 0", entrypoint: str = "bin/codex") -> Path:
+    """A Codex as the desktop app ships it: bin/codex in a folder whose codex-package.json names the version."""
+    (folder / "bin").mkdir(parents=True)
+    (folder / "codex-package.json").write_text(json.dumps({"layoutVersion": 1, "version": version, "entrypoint": entrypoint}))
+    return _exe(folder / "bin" / "codex", body)
+
+
+def test_codex_version_is_what_codex_says_else_the_package_it_ships_in(tmp_path, monkeypatch):
+    monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 1.0)
+    assert doctor.codex_version(str(_exe(tmp_path / "a" / "codex", "echo 'codex-cli 0.173.0'"))) == "0.173.0"
+    assert doctor.codex_version(str(_exe(tmp_path / "b" / "codex", "echo 'codex-cli 0.171.0-alpha.13.2'"))) == "0.171.0-alpha.13.2"
+    assert doctor.codex_version(str(_package(tmp_path / "c", "0.173.0-alpha.4"))) == "0.173.0-alpha.4"  # it says none
+    assert doctor.codex_version(str(_package(tmp_path / "d", "0.172.0", "sleep 30"))) == "0.172.0"     # too slow to say
+    assert doctor.codex_version(str(_package(tmp_path / "e", "0.172.0", "echo 'codex-cli 0.173.0'"))) == "0.173.0"
+    assert doctor.codex_version(str(_package(tmp_path / "f", "0.172.0", entrypoint="bin/other"))) == ""  # not its package
+    assert doctor.codex_version(str(_exe(tmp_path / "g" / "codex", "echo 'Codex'"))) == ""
+    assert doctor.codex_version(str(tmp_path / "missing" / "codex")) == ""
+
+
+def test_each_codex_on_the_mac_is_asked_its_version_once(tmp_path, monkeypatch):
+    """The desktop app runs the Codex it ships, and the one on PATH may be another: each is asked, once by its real
+    path. A launcher that outlived its app, or that fails, is passed over as find_client passes it over; the Codex the
+    doctor runs is named even when it cannot say."""
+    monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 1.0)
+    first = _exe(tmp_path / "path" / "codex", "echo 'codex-cli 0.171.0-alpha.13.2'")
+    app = _package(tmp_path / "app" / "codex-cli", "0.173.0", "echo 'codex-cli 0.173.0'")
+    link = tmp_path / "link" / "codex"
+    link.parent.mkdir()
+    link.symlink_to(first)
+    stale, broken = _exe(tmp_path / "stale" / "codex", "sleep 30"), _exe(tmp_path / "broken" / "codex", "exit 1")
+    found = doctor.codex_versions(str(first), which=lambda name: str(link), locations=[str(stale), str(app), str(broken)])
+    assert found == [(str(first), "0.171.0-alpha.13.2"), (str(app), "0.173.0")]
+    assert doctor.codex_versions(str(stale), which=lambda name: None, locations=[]) == [(str(stale), "")]
+
+
+def test_the_version_the_guard_is_judged_by_is_one_every_codex_here_shares():
+    assert doctor.codex_trust_version([("/a/codex", CODEX), ("/b/codex", "0.172.0")]) == (CODEX, None)
+    assert doctor.codex_trust_version([("/a/codex", "0.173.0"), ("/b/codex", "0.174.0-alpha.1")]) == ("0.173.0", None)
+    version, check = doctor.codex_trust_version([("/a/codex", CODEX), ("/b/codex", "0.173.0")])
+    assert version == "" and check.status == "fail" and check.name == "codex hook trust" and not doctor.waits_on_person(check)
+    assert all(said in check.detail for said in (CODEX, "/a/codex", "0.173.0", "/b/codex", "onFailure"))
+    version, check = doctor.codex_trust_version([("/a/codex", CODEX), ("/b/codex", "")])
+    assert version == "" and check.status == "unknown" and "cannot tell which Codex /b/codex is" in check.detail
+    assert doctor.codex_trust_version([])[1].status == "unknown"
+
+
+def test_after_an_upgrade_to_codex_0_173_the_guard_needs_one_new_approval(tmp_path):
+    """The user-level hooks as approved under Codex 0.171: trusted there; under 0.173.0 only the guard's hash has
+    changed, so the line names the guard alone, says why, and says where its one new approval is given, an approval
+    that waits on the person."""
+    home, config = user_level(tmp_path)
+    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX).status == "ok"
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version="0.173.0")
+    assert check.status == "fail" and doctor.waits_on_person(check)
+    assert "hooks.json:pre_tool_use:0:0 approved before the upgrade to Codex 0.173.0" in check.detail
+    assert all(said in check.detail for said in ("onFailure", "one new approval", "Codex's Settings > Hooks"))
+    assert not re.search(r"session_start:|user_prompt_submit:|stop:", check.detail)
+    plugin = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, version="0.173.0")
+    assert plugin.status == "fail" and "pre_tool_use:0:0 approved before the upgrade to Codex 0.173.0" in plugin.detail
+
+
+def test_an_approval_given_under_codex_0_173_holds_there_and_is_no_approval_of_an_older_codex(tmp_path):
+    home, config = user_level(tmp_path, version="0.173.0")
+    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version="0.173.0").status == "ok"
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX)
+    assert check.status == "fail" and "hooks.json:pre_tool_use:0:0 modified" in check.detail and "upgrade" not in check.detail
+
+
+def test_the_doctor_judges_the_guard_by_the_version_codex_says(machine, monkeypatch, capsys):
+    """End to end: the doctor asks Codex its version and judges the approvals by the hash that Codex computes; with a
+    second Codex on the Mac on the other side of 0.173.0-alpha.3, no one approval holds in both, and it says so."""
+    home, fakebin, _ = machine
+    assert doctor.main([]) == 0
+    capsys.readouterr()
+    script = fakebin / "codex"
+    script.write_text(script.read_text().replace(f"codex-cli {CODEX}", "codex-cli 0.173.0"))
+    assert doctor.main([]) == 1
+    line = codex_lines(capsys)["codex hook"]
+    assert line.split()[0] == "fail" and "pre_tool_use:0:0 approved before the upgrade to Codex 0.173.0" in line
+    older = _package(home / "Applications" / "codex-cli", CODEX, f"echo 'codex-cli {CODEX}'")
+    monkeypatch.setattr(doctor, "KNOWN_LOCATIONS", {**doctor.KNOWN_LOCATIONS, "codex": (str(older),)})
+    assert doctor.main([]) == 1
+    line = codex_lines(capsys)["codex hook"]
+    assert line.split()[0] == "fail" and str(script) in line and "~/Applications/codex-cli/bin/codex" in line
+
+
+@pytest.mark.parametrize("policy,problem", [(None, False), ("block", False), ("continue", False), ("stop", True),
+                                            ("Block", True), (True, True)])
+def test_codex_reads_no_hooks_file_that_names_an_on_failure_it_does_not_know(policy, problem):
+    """From 0.173.0-alpha.3 Codex reads a handler's onFailure as continue or block, and refuses the whole file for any
+    other value; before it, it ignored the field."""
+    hook = {"type": "command", "command": "x", **({} if policy is None else {"onFailure": policy})}
+    said = doctor.codex_hooks_problem({"hooks": {"PreToolUse": [{"hooks": [hook]}]}})
+    assert bool(said) is problem and ("onFailure" in said if problem else said == "")
 
 @pytest.mark.parametrize("text", ["[a\nx = 1\n", "x = 1\nnot a key\n", 'x = [1,\n2\n', "[a]\nx = 1\n[a]\ny = 2\n", "x =\n",
                                   "[a] y = 1\n"])
@@ -650,7 +795,7 @@ def test_a_narrower_declaration_of_the_persons_is_named_with_what_mends_it(tmp_p
     declared["PreToolUse"] = [{"matcher": "Bash|Write|Edit", "hooks": [
         {"type": "command", "timeout": 5, "command": '"${HOME}/.synthesis/v5/bin/synthesis-hook" pre-tool-use'}]}]
     home, config = user_level(tmp_path, declared=declared)
-    detail = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home).detail
+    detail = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX).detail
     assert "edit your own" in detail and "--codex-user-hooks again" not in detail
 
 
@@ -662,7 +807,7 @@ def test_plugin_copies_setup_switched_off_with_nothing_declared_in_their_place_a
     mark = "  # synthesis-setup: codex-user-hooks"
     text = "".join(f'[hooks.state."{key}"]{mark}\nenabled = false{mark}\n' for key in trusted_state())
     (home / "config.toml").write_text(text)
-    check = doctor.check_codex_trust(REPO_HOOKS, doctor.read_toml(text), PLUGIN_ID, None, home)
+    check = doctor.check_codex_trust(REPO_HOOKS, doctor.read_toml(text), PLUGIN_ID, None, home, version=CODEX)
     assert check.status == "fail" and not doctor.waits_on_person(check)
     assert "switched off by setup" in check.detail and "disabled" not in check.detail
 
@@ -675,7 +820,7 @@ def test_the_persons_own_unreadable_hooks_file_is_a_warning_of_its_own_while_the
     home = tmp_path / "codex"
     home.mkdir()
     (home / "hooks.json").write_text(text)
-    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, None, home)
+    check = doctor.check_codex_trust(REPO_HOOKS, {"hooks": {"state": trusted_state()}}, PLUGIN_ID, None, home, version=CODEX)
     assert check.status == "ok"
     warning = doctor.check_codex_hooks_file(home)
     assert warning.status == "warn" and "hooks.json" in warning.detail
@@ -688,7 +833,7 @@ def test_a_user_level_hook_declared_twice_fails_since_it_runs_twice(tmp_path):
     declared = doctor.codex_user_declaration(REPO_HOOKS)
     declared["Stop"].append({"hooks": [{"type": "command", "timeout": 5, "command": '"${HOME}/.synthesis/v5/bin/synthesis-hook" stop'}]})
     home, config = user_level(tmp_path, declared=declared)
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX)
     assert check.status == "fail" and "Stop runs 2 times" in check.detail and not doctor.waits_on_person(check)
 
 
@@ -718,7 +863,7 @@ def test_the_strict_reader_reads_what_toml_allows_beside_those():
                                   "hooks = { state = {} }\n"])
 def test_hook_state_held_as_an_inline_table_is_named_not_a_crash(tmp_path, text):
     """R1-16 (p09): the doctor's Codex checks stopped with a traceback on valid TOML."""
-    check = doctor.check_codex_trust(REPO_HOOKS, doctor.read_toml(text), PLUGIN_ID, None, tmp_path)
+    check = doctor.check_codex_trust(REPO_HOOKS, doctor.read_toml(text), PLUGIN_ID, None, tmp_path, version=CODEX)
     assert check.status == "fail" and "inline table" in check.detail and not doctor.waits_on_person(check)
 
 
@@ -760,7 +905,7 @@ def test_a_user_level_guard_that_does_not_run_as_the_plugins_never_reads_as_ok(t
     declared = doctor.codex_user_declaration(REPO_HOOKS)
     declared["PreToolUse"][0]["hooks"][0]["command"] = command
     home, config = user_level(tmp_path, declared=declared)
-    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home).status == "fail"
+    assert doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX).status == "fail"
 
 
 def test_a_user_level_guard_without_the_fail_closed_tail_is_named_as_a_fault(tmp_path):
@@ -769,7 +914,7 @@ def test_a_user_level_guard_without_the_fail_closed_tail_is_named_as_a_fault(tmp
     declared = doctor.codex_user_declaration(REPO_HOOKS)
     declared["PreToolUse"][0]["hooks"][0]["command"] = HOOK_CALL
     home, config = user_level(tmp_path, declared=declared)
-    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home)
+    check = doctor.check_codex_trust(REPO_HOOKS, config, PLUGIN_ID, None, home, version=CODEX)
     assert check.status == "fail" and not doctor.waits_on_person(check)
     assert "pre_tool_use:0:0 differs from the plugin's PreToolUse: edit your own" in check.detail
 
@@ -789,7 +934,7 @@ def test_claude_fail_closed_judges_the_oldest_claude_code_on_the_mac(tmp_path):
         path.write_text("#!/bin/sh\necho 2.1.316\n")
         path.chmod(0o755)
         bins.append(str(path))
-    assert doctor.claude_installs(which=lambda name: bins[0], locations=[str(tmp_path / "*" / "claude")]) == bins
+    assert doctor.installs("claude", which=lambda name: bins[0], locations=[str(tmp_path / "*" / "claude")]) == bins
 
 def test_codex_hooks_feature():
     assert doctor.check_codex_features({"features": {"hooks": True}}).status == "ok"
@@ -1058,9 +1203,12 @@ def test_git_hooks_path_is_report_only(tmp_path):
 
 # ---- end to end, with fake harness CLIs ---------------------------------------
 
-def fake_cli(bin_dir: Path, name: str, payload, skills=None, version="2.1.316 (Claude Code)") -> None:
-    """A harness CLI that prints its listing and, asked with --version, its version; with `skills`, it also answers
-    app-server skills/list."""
+VERSIONS = {"codex": f"codex-cli {CODEX}"}  # as Codex says it (codex-rs cli: clap names its package); others say a Claude Code's
+
+
+def fake_cli(bin_dir: Path, name: str, payload, skills=None, version=None) -> None:
+    """A harness CLI that prints its listing and, asked with --version, its version (by default as that harness says
+    it, VERSIONS); with `skills`, it also answers app-server skills/list."""
     data = bin_dir / f"{name}.json"
     data.write_text(json.dumps(payload))
     script = bin_dir / name
@@ -1076,7 +1224,7 @@ if sys.argv[1:2] == ["app-server"]:
             print(json.dumps({{"id": 1, "result": json.loads({answer!r})}}), flush=True)
             break
 elif sys.argv[1:2] == ["--version"]:
-    print({version!r})
+    print({version or VERSIONS.get(name, '2.1.316 (Claude Code)')!r})
 else:
     sys.stdout.write(open({str(data)!r}).read())
 """)
@@ -1694,7 +1842,7 @@ def codex_listings(fakebin: Path, limited, whole) -> Path:
         (fakebin / f"codex-{name}.json").write_text(json.dumps(value))
         return f'cat "{fakebin}/codex-{name}.json"'
     _exe(fakebin / "codex", f'''case "$*" in
-  --version) exit 0;;
+  --version) echo "codex-cli {CODEX}";;
   "{LIMITED}") echo "$*" >> "{log}"; {answer("limited", limited)};;
   "{WHOLE}") echo "$*" >> "{log}"; {answer("whole", whole)};;
   *) exec "{fakebin}/codex-other" "$@";;
@@ -1929,13 +2077,14 @@ def test_a_stale_codex_launcher_on_path_is_skipped(tmp_path, monkeypatch):
 def test_version_probe_is_bounded_closes_stdin_and_reaps(tmp_path, monkeypatch):
     hung = _exe(tmp_path / "codex", "read line; sleep 30")
     start = time.monotonic()
-    assert doctor._version_ok(str(hung), timeout=0.3) == "slow"                  # no answer, which is not an error
+    assert doctor._version_probe(str(hung), timeout=0.3)[0] == "slow"            # no answer, which is not an error
     assert time.monotonic() - start < 5
     monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 2.5)                            # the limit is read when the probe runs
     start = time.monotonic()
-    assert doctor._version_ok(str(hung)) == "slow" and time.monotonic() - start >= 2.4
-    assert doctor._version_ok(str(_exe(tmp_path / "broken", "exit 3"))) is False
-    assert doctor._version_ok(str(_exe(tmp_path / "fine"))) is True
+    assert doctor._version_probe(str(hung))[0] == "slow" and time.monotonic() - start >= 2.4
+    assert doctor._version_probe(str(_exe(tmp_path / "broken", "exit 3"))) == (False, "")
+    assert doctor._version_probe(str(_exe(tmp_path / "fine"))) == (True, "")
+    assert doctor._version_probe(str(_exe(tmp_path / "says", "echo 'codex-cli 0.173.0'"))) == (True, "codex-cli 0.173.0\n")
 
 
 def test_a_codex_that_is_slow_to_say_its_version_is_still_the_codex_on_this_machine(tmp_path, monkeypatch):
@@ -1955,6 +2104,8 @@ def test_a_codex_that_is_slow_to_say_its_version_is_still_the_codex_on_this_mach
 
 
 def test_the_doctor_looks_at_a_codex_whose_version_probe_was_slow(machine, monkeypatch, capsys):
+    """Every Codex line is looked at. Its hook trust line alone cannot tell, since Codex trusts the guard by a hash its
+    own version decides (A54), and no version came in time: it is unknown, never ok, and never a failure."""
     _, fakebin, _ = machine
     script = fakebin / "codex"
     script.write_text(script.read_text().replace("import json, sys\n", "import json, sys, time\nif sys.argv[1:] == ['--version']:\n    time.sleep(30)\n", 1))
@@ -1962,7 +2113,8 @@ def test_the_doctor_looks_at_a_codex_whose_version_probe_was_slow(machine, monke
     assert doctor.main([]) == 0
     lines = codex_lines(capsys)
     assert {"codex plugin", "codex package", "codex hooks", "codex hook", "codex skill", "codex board"} <= set(lines)
-    assert [line for line in lines.values() if line.split()[0] != "ok"] == []
+    assert {name: line.split()[0] for name, line in lines.items() if line.split()[0] != "ok"} == {"codex hook": "unknown"}
+    assert "cannot tell which Codex" in lines["codex hook"] and str(script) in lines["codex hook"]
 
 
 def test_a_codex_that_answers_nothing_is_named_on_a_machine_with_no_other_harness(machine, monkeypatch, capsys):
@@ -1984,7 +2136,8 @@ def test_a_stale_launcher_beside_a_codex_that_answers_is_passed_over_without_a_w
     """The probe exists for a launcher that outlived its app: where another install answers, that one is Codex."""
     home, fakebin, _ = machine
     stale = _exe(home / "stale" / "codex", "sleep 30")
-    quick = _exe(home / "quick" / "codex", f'[ "$1" = "--version" ] && exit 0\nexec "{fakebin}/codex" "$@"')  # a shell says its version at once
+    quick = _exe(home / "quick" / "codex", f'[ "$1" = "--version" ] && echo "codex-cli {CODEX}" && exit 0\nexec '
+                 f'"{fakebin}/codex" "$@"')  # a shell says its version at once
     monkeypatch.setattr(doctor, "PROBE_TIMEOUT", 3)
     monkeypatch.setattr(doctor, "KNOWN_LOCATIONS", {**doctor.KNOWN_LOCATIONS, "codex": (str(quick),)})
     monkeypatch.setenv("PATH", os.pathsep.join([str(stale.parent), os.environ["PATH"]]))

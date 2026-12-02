@@ -68,14 +68,24 @@ def test_no_other_event_blocks_on_a_hook_failure():
             for group in groups for handler in group["hooks"] if "onFailure" in handler] == []
 
 
-def test_codex_reads_every_hook_of_the_shared_file_and_hashes_the_guard_as_before():
-    """Codex reads all of a hooks.json or none of it. With the field it read all four and listed the guard's hash as
-    without it (its handler has no deny_unknown_fields), so an approval given before 5.21.0 still holds."""
+def test_codex_reads_every_hook_of_the_shared_file_and_hashes_the_guards_setting_from_0_173():
+    """Codex reads all of a hooks.json or none of it, and reads all four with the field. Before 0.173.0-alpha.3 its
+    handler had no such field and ignored it (no deny_unknown_fields), so it hashed the guard as without it; from then
+    it keeps the field in the handler it hashes (codex-rs PR 62831, A54), so the guard's hash changes with an upgrade
+    across it, and the hooks without the field hash alike on both sides."""
     group = HOOKS["PreToolUse"][0]
     guard = group["hooks"][0]
     assert guard.get("onFailure") == "block" and doctor.codex_hooks_problem({"hooks": HOOKS}) == ""
     without = {key: value for key, value in guard.items() if key != "onFailure"}
-    assert doctor.codex_hook_hash("PreToolUse", group["matcher"], guard) == doctor.codex_hook_hash("PreToolUse", group["matcher"], without)
+    for before in ("0.171.0-alpha.13.2", "0.172.0", "0.173.0-alpha.2"):
+        assert doctor.codex_hook_hash("PreToolUse", group["matcher"], guard, before) == \
+            doctor.codex_hook_hash("PreToolUse", group["matcher"], without, before)
+    for since in ("0.173.0-alpha.3", "0.173.0", "0.174.0-alpha.17"):
+        assert doctor.codex_hook_hash("PreToolUse", group["matcher"], guard, since) != \
+            doctor.codex_hook_hash("PreToolUse", group["matcher"], without, since)
+    for event in ("SessionStart", "UserPromptSubmit", "Stop"):
+        hook, matcher = HOOKS[event][0]["hooks"][0], HOOKS[event][0].get("matcher")
+        assert doctor.codex_hook_hash(event, matcher, hook, "0.171.0") == doctor.codex_hook_hash(event, matcher, hook, "0.173.0")
 
 
 def test_muse_reads_its_own_manifest_whose_hooks_carry_only_fields_it_accepts():

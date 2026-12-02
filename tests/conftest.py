@@ -197,7 +197,8 @@ def codex_seat(isolated_home):
     config.toml approves them; the plugin is in Codex's own cache, its copies switched on and approved in the panel too;
     a session's rollout is in Codex's sessions folder. Nothing is written in the synthesis home, so a runtime installs
     into it as into an empty one. A test changes `state` (each hook's state by its key) or `extra` (more of config.toml)
-    and calls `restate()`; `keyed(events, prefix)` approves each hook of a declaration as it stands."""
+    and calls `restate()`; `keyed(events, prefix)` approves each hook of a declaration as it stands, by the hash the Codex
+    that recorded the session's rollout (0.171.0) computes."""
     from types import SimpleNamespace
     from synthesis import doctor
     hooks = json.loads((Path(__file__).resolve().parents[1] / "hooks" / "hooks.json").read_text(encoding="utf-8"))
@@ -208,8 +209,9 @@ def codex_seat(isolated_home):
     declared = doctor.codex_user_declaration(hooks)
     (home / "hooks.json").write_text(json.dumps({"hooks": declared}, indent=2), encoding="utf-8")
 
-    def keyed(events: dict, prefix: str) -> dict:
-        return {f"{prefix}:{doctor._snake(event)}:{gi}:{hi}": {"trusted_hash": doctor.codex_hook_hash(event, group.get("matcher"), hook)}
+    def keyed(events: dict, prefix: str, version: str = "0.171.0") -> dict:
+        return {f"{prefix}:{doctor._snake(event)}:{gi}:{hi}": {"trusted_hash": doctor.codex_hook_hash(event, group.get("matcher"), hook,
+                                                                                                  version)}
                 for event, groups in events.items() for gi, group in enumerate(groups) for hi, hook in enumerate(group["hooks"])}
     session = "0a1b2c3d-0000-4000-8000-0000000a4100"
     record = home / "sessions" / "2026" / "12" / "01" / f"rollout-2026-12-01T16-58-00-{session}.jsonl"

@@ -167,12 +167,29 @@ def test_the_proof_reads_config_toml_only_where_a_user_level_copy_runs_as_the_pl
     real = codex.read_toml
     monkeypatch.setattr(codex, "read_toml", lambda *given, **how: read.append(given) or real(*given, **how))
     _declared_otherwise(codex_seat)
-    assert [codex.stands_down(codex_seat.home, codex_seat.hooks, e) for e in EVENTS] == [False] * 4 and read == []
+    assert [codex.stands_down(codex_seat.home, codex_seat.hooks, e, "0.171.0") for e in EVENTS] == [False] * 4 and read == []
     (codex_seat.home / "hooks.json").write_text(json.dumps({"hooks": codex_seat.declared}), encoding="utf-8")
-    assert [codex.stands_down(codex_seat.home, codex_seat.hooks, e) for e in EVENTS] == [False] * 4 and len(read) == 4
+    assert [codex.stands_down(codex_seat.home, codex_seat.hooks, e, "0.171.0") for e in EVENTS] == [False] * 4 and len(read) == 4
     codex_seat.state.update(codex_seat.user)                                     # approved again as declared now
     codex_seat.restate()
-    assert all(codex.stands_down(codex_seat.home, codex_seat.hooks, e) for e in EVENTS)
+    assert all(codex.stands_down(codex_seat.home, codex_seat.hooks, e, "0.171.0") for e in EVENTS)
+
+
+def test_a_session_of_a_codex_that_hashes_the_guards_setting_judges_where_its_approval_is_older(codex_seat, tmp_path):
+    """A54: the copy stands down only while the user-level copy is trusted under the hash the Codex running the session
+    computes, the one its rollout names. Codex 0.173.0 hashes the guard's onFailure, so the approvals given under 0.171
+    leave its guard skipped there: the plugin's copy of the guard judges, and the other three, whose hashes are the same
+    on both sides, stand down."""
+    meta = {"type": "session_meta", "payload": {"id": codex_seat.session, "cli_version": "0.173.0"}}
+    codex_seat.record.write_text(json.dumps(meta) + "\n", encoding="utf-8")
+    peer_says()
+    for event in EVENTS:
+        code, said = run(event, payload(codex_seat, event, cwd=str(tmp_path)), codex_seat.folder)
+        assert code == 0 and ((JUDGED[event] in said) if event == "PreToolUse" else said == ""), event
+    codex_seat.state.update(codex_seat.keyed(codex_seat.declared, f"{os.path.realpath(codex_seat.home)}{os.sep}hooks.json",
+                                             "0.173.0"))  # approved again in Codex 0.173.0
+    codex_seat.restate()
+    assert run("PreToolUse", payload(codex_seat, "PreToolUse", cwd=str(tmp_path)), codex_seat.folder) == (0, "")
 
 
 def typed(prompt):
