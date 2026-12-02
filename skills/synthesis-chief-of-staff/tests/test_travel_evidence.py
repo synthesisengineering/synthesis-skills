@@ -476,3 +476,13 @@ def test_the_text_report_says_what_elapsed_and_what_is_not_established(tmp_path)
                         "registered as planned (no actual arrival or attendance established), 4 facts not established")
     assert lines[1] == "  ELAPSED Mon 2026-12-07 09:00 Review with the design board"
     assert lines[2].startswith('          - not established: no exact address: the location reads "Bell House"')
+
+
+def test_the_exit_codes_say_what_an_elapsed_events_gaps_do():
+    """Review round 1, item 8: "Exit 0 when every in-person event is whole" was false once an elapsed event's facts not
+    established exited 0 as well; the script's help and the reference say what exit 0 means."""
+    reference = (SCRIPT.parents[1] / "references" / "in-person-travel.md").read_text(encoding="utf-8")
+    for text in (SCRIPT.read_text(encoding="utf-8"), reference):
+        words = " ".join(text.split())
+        assert "every in-person event is whole" not in words
+        assert "Exit 0 when no in-person event lacks travel that can still be worked out" in words
