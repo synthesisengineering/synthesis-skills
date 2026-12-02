@@ -90,7 +90,7 @@ or set `SYNTHESIS_TEST_CHROMIUM` to one; without it they skip locally, and CI re
 (`SYNTHESIS_REQUIRE_CHROMIUM=1`):
 
 ```bash
-npx --yes @puppeteer/browsers install chrome-headless-shell@stable --path ~/.cache/synthesis/browsers
+npx --yes @puppeteer/browsers@3.2.7 install chrome-headless-shell@stable --path ~/.cache/synthesis/browsers
 ```
 
 On a machine with the plugin installed, `synthesis doctor` checks the installed side:

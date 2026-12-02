@@ -6,9 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.40.0] - 2026-12-02
 
-- **CI runs the suite in nine jobs** (guard-hardening's, carried here): the core's tests in six parts and the skills'
-  in three, after a hosted macOS job was cancelled at the ten-minute limit on 5.39.0's main run; each part took at
-  most 245 seconds timed side by side on a Mac. The lint that every test file runs in exactly one job holds it.
+- **CI installs Chrome's headless shell with one exact version of its installer**, @puppeteer/browsers 3.2.7,
+  the same as AGENTS.md's local command, a lint test holding both: unnamed, npx ran 3.3.1 eighty-eight seconds after
+  npm published it, before npm served its tarball, and three skills jobs failed on the 404 (2026-12-02).
 
 - **The context doctor's tests pass across midnight** (A52). Two helpers in its test file took a date as a default
   argument, fixed when the module loaded, so a suite collected before midnight and run past it failed 11 tests. They
