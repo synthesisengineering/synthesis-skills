@@ -714,13 +714,14 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     others = _invited_today(tool, tool_input, config)  # a meeting on today has an approval of its own; no window covers it
     if isinstance(others, str):
         return others
-    kind = "send-same-day" if others else "send"
+    taken, gone = _removes(tool, tool_input), _deletes(tool, tool_input)  # people off a meeting, a meeting deleted: each
+    kind = "send-same-day" if others else "send-deletes-event" if gone else "send-removes-guests" if taken else "send"  # its own
     timed = _time_without_calendar([t for _, t in _strings(tool_input)], config, session) if to_a_person(tool, tool_input, config) else None
     if timed and timed.startswith("fresh_calendar"):
         return timed
-    entry = None if files or others or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))  # what
-    # a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a path
-    # or a url holds then), and no meeting on today
+    # What a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a
+    # path or a url holds then), no meeting on today, nothing that takes people off a meeting and no delete.
+    entry = None if files or others or taken or gone or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
     if timed is not None and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
         _void("send", subject)  # one message, one release: a second copy asks again
         if entry:  # and a batch's entry for it is spent with it, given back if the call is held
@@ -736,7 +737,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         _void("send", subject)
         _void("send-time", subject)
         return None
-    if not others and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
+    if not (others or taken or gone) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
         mark = sends.log(chan, tool, summary, "window", session)  # counted at once, so no other call takes the same send
         _after(lambda: sends.settle(mark), lambda: sends.undo(mark))
         if timed is not None:
@@ -750,9 +751,10 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
     handed = ((", ".join(dict.fromkeys([*_file_refs(tool_input), *(t for k, t in _strings(tool_input) if FETCHES.search(k))])) or "a file") + "".join(
         f" to {k} {t}" for k, t in _strings(tool_input) if k.lower().endswith("id") and not FETCHES.search(k)))[:200]
-    code = approvals.request(kind, subject, f"{'SAME-DAY meeting' if others else tool}: {'uploads ' + handed if upload else text[:120]}")
+    said = "SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else tool
+    code = approvals.request(kind, subject, f"{said}: {'uploads ' + handed if upload else text[:120]}")
     reshape = RESHAPE if _reshapes_calendar(tool, tool_input) else ""
-    if upload and not others:
+    if upload and not others and not taken and not gone:
         return (f"This call uploads {handed} by {tool}, handing it to that tool's service. It needs the principal's approval of this "
                 f"exact call: show them the file and where it goes, with this code, in one message, and ask them to type "
                 f"{approvals.how(code)}. Then make this identical call again." + reshape + (" The approval covers each file as it "
@@ -763,7 +765,18 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         return (f"This {what}. A meeting is "
                 "not added to today by an agent's choice, and a requester's timing is their preference: propose another day "
                 "unless the principal asked for today. If they did, show them the exact event and ask them to type "
-                f"{approvals.how(code)} for this same-day meeting. Then make this identical call again." + reshape)
+                f"{approvals.how(code)} for this same-day meeting. Then make this identical call again."
+                + (f" It may also take people off the meeting: {taken}." if taken else "") + reshape)
+    if gone:
+        return (f"This deletes an existing event: {gone}. Deleting a meeting that has guests waits for the principal's "
+                "approval of this exact call, notifications on or off (the principal's ruling of 2026-12-02): show them the "
+                f"exact event and who is on it, and ask them to type {approvals.how(code)}. Then make this identical call "
+                "again." + reshape)
+    if taken:
+        return (f"This may take people off an existing meeting: {taken}. A change that removes guests from a meeting waits for "
+                "the principal's approval of this exact call, notifications on or off (the principal's ruling of 2026-12-02): "
+                f"show them the exact event and who goes, and ask them to type {approvals.how(code)}. Then make this identical "
+                "call again." + reshape)
     return ("Sending needs the principal's approval of this exact message. Show them the exact text and recipient with this code, "
             f"in one message, and ask them to type {approvals.how(code)}: it is their only approval, so ask them for no other "
             "go-ahead (2026-11-17). Then make this identical call again." + reshape
@@ -1144,6 +1157,7 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
 # requester had said "tomorrow or Monday". The principal approved every invitation, and no approval said it was today.
 
 START_KEYS = frozenset({"start", "start_time", "startTime", "start_datetime", "startDateTime", "start_date", "startDate"})
+END_KEYS = frozenset({"end", "end_time", "endTime", "end_datetime", "endDateTime", "end_date", "endDate"})
 ADDRESS = _Pattern(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 WRITTEN = _Pattern(r"\b(?:(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?|([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?)\s+(\d{4})\b")  # 9 November 2026; Nov 9, 2026
@@ -1153,15 +1167,43 @@ def _today() -> date:
     return date.today()
 
 
-def _starts(value):
-    """Every start a calendar call names: flat, nested ({"dateTime": ...}) and inside a list of events."""
+def _starts(value, keys=START_KEYS):
+    """Every start (with END_KEYS, every end) a calendar call names: flat, nested ({"dateTime": ...}) and inside a list
+    of events."""
     for key, item in value.items() if isinstance(value, dict) else ():
-        if key in START_KEYS:
+        if key in keys:
             yield from (str(v) for v in (item.values() if isinstance(item, dict) else [item]) if isinstance(v, str))
         else:
-            yield from _starts(item)
+            yield from _starts(item, keys)
     for item in value if isinstance(value, list) else ():
-        yield from _starts(item)
+        yield from _starts(item, keys)
+
+
+def _zones(event, shared: dict) -> tuple:
+    """(the time zones an event names that this machine reads, the names it cannot read, such as a Windows one): its own,
+    and one named once for the whole call (`shared`), never another event's."""
+    zones, unread = [], []
+    for key, text in [*_strings(event), *shared.items()]:
+        if re.search(r"time_?zone", key, re.I):
+            try:
+                from zoneinfo import ZoneInfo
+                zones.append(ZoneInfo(text))
+            except (KeyError, ValueError, OSError):
+                unread.append(text)
+    return zones, unread
+
+
+def _instant(text: str, zones):
+    """The moment, in seconds, a time a calendar call or the holds ledger writes names: with no offset, in the first zone
+    named, else this machine's, and none where `zones` is None (a zone named that this machine cannot read); None for one
+    it cannot read."""
+    try:
+        moment = datetime.fromisoformat(text.strip().replace("Z", "+00:00").replace(" ", "T", 1))
+        if moment.tzinfo is None and zones is None:
+            return None
+        return (moment if moment.tzinfo or not zones else moment.replace(tzinfo=zones[0])).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 GUESTS = _Pattern(r"attend|guest|invite|particip", re.I)
@@ -1184,12 +1226,61 @@ def _invitees(value, inside: bool = False):
         yield from (a for a in ADDRESS.findall(value.lower()) if not a.endswith("@resource.calendar.google.com"))
 
 
-def _keys(value):
+GUEST_LIST = _Pattern(r"attendees|guests|invitees|participants", re.I)  # a field that holds an event's whole guest list
+REMOVES = _Pattern(r"remov", re.I)
+
+
+def _taken(value, inside: bool = False):
+    """What a call names under a field that removes guests: one whose name says it removes, that is a guest field or
+    lies under one, as `_invitees` reads guests (and leaves these out)."""
     for key, item in value.items() if isinstance(value, dict) else ():
-        yield key
-        yield from _keys(item)
+        here = inside or bool(GUESTS.search(key))
+        if here and REMOVES.search(key) and item not in (None, "", [], {}):
+            yield item
+        else:
+            yield from _taken(item, here)
     for item in value if isinstance(value, list) else ():
-        yield from _keys(item)
+        yield from _taken(item, inside)
+
+
+CALENDAR_DELETE = _Pattern(r"(?:delete|cancel|remove)[_-]events?$")
+
+
+def _deletes(tool: str, tool_input) -> str | None:
+    """Why a calendar call that deletes an existing event waits for the principal's code, or None: his ruling of
+    2026-12-02 has deleting a meeting that has guests wait for his code, notifications on or off, and whether an event
+    has guests the guard cannot read, so every delete waits but one of holds the agent placed that it can show have none
+    (`_own_hold`, as a delete asks it)."""
+    action = str(tool_input.get("action", "")).lower() if isinstance(tool_input, dict) else ""
+    if not (CALENDAR_DELETE.search(tool) or CALENDAR_WRITE.search(tool) and action in ("delete", "cancel")):
+        return None
+    return None if _own_hold(tool_input, deleting=True) else "it cancels it for everyone on it, and who is the guard cannot read"
+
+
+def _removes(tool: str, tool_input) -> str | None:
+    """Who a calendar write to an existing event may take off it, or None for one that takes off no one: the principal's
+    ruling of 2026-12-02 has any change that removes guests from a meeting wait for his code, notifications on or off.
+    A guest list it sets replaces the event's, and who is on the event now the guard cannot read, so any list counts,
+    an empty one too; a field that names people to remove counts, by the addresses it names. A field that only adds, a
+    null one and a create take off no one."""
+    if not CALENDAR_WRITE.search(tool) or _makes(tool, tool_input):
+        return None
+    taken = list(_taken(tool_input))
+    named = list(dict.fromkeys(a for _, text in _strings(taken) for a in ADDRESS.findall(text.lower())))
+    sets = any(isinstance(item, list) for key, item in _fields(tool_input) if GUEST_LIST.fullmatch(key))
+    said = [f"it names {', '.join(named) or 'people it gives no address for'} to go"] * bool(taken) + [
+        "it sets the guest list, which replaces the event's: whoever is on it now and not in that list goes, and the guard "
+        "cannot read who that is, so read the event and name them"] * sets
+    return "; ".join(said) or None
+
+
+def _fields(value):
+    """(key, value) for every field in a call, nested parts included."""
+    for key, item in value.items() if isinstance(value, dict) else ():
+        yield key, item
+        yield from _fields(item)
+    for item in value if isinstance(value, list) else ():
+        yield from _fields(item)
 
 
 def _events(value):
@@ -1203,21 +1294,141 @@ def _events(value):
 
 HOLDS_READER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "synthesis-chief-of-staff",
                             "scripts", "holds_state.py")
+EVENT_ID = _Pattern(r"(?:event_?)?id", re.I)  # a field naming a call's event, read alike by the record and _own_hold
 
 
-def _own_hold(event: dict) -> bool:
-    """Whether the event a call names is a hold the agent placed that is in force today. The chief of staff's
-    holds ledger is the one record of which calendar entries are the agent's own, and its own reader is asked
-    (a copy of its rules here once missed expiry and a day's release). A reader or a ledger that cannot be read
-    proves nothing, so the move is approved like any other."""
-    named = {text for key, text in _strings(event) if re.fullmatch(r"(?:event_?)?id", key, re.I)}
+def _own_hold(event: dict, deleting: bool = False) -> bool:
+    """Whether the event a call names is a hold the agent placed that is in force today and that the guard can show has no
+    guests; for a delete (`deleting`: the principal's ruling of 2026-12-02), whether every event it names is, or is
+    one day (`<id>_<start>`) of, a hold the ledger still holds, past its day or not, that it can show has none. The
+    chief of staff's holds ledger is the one record of which calendar entries are the agent's own, and its own
+    reader is asked (a copy of its rules here once missed expiry and a day's release). The ledger records a hold as
+    guest-less for good, so on it alone a hold an approved update gave a guest would move to today with no code
+    (A59, a design read's finding); the guard's own record says the rest: no write it let through gave the hold, one
+    day of it or its series guests, and the hold was first placed after that record began and after every such write
+    whose event it could not name; and no create that named guests before it was placed named its window (a create
+    names no id: review round 1, finding 4), nor, where one did, does it carry a window it cannot read. A reader, a
+    ledger or a record that cannot be read, or a place with no date it can read, proves nothing, so the move is
+    approved like any other."""
+    named = {text for key, text in _strings(event) if EVENT_ID.fullmatch(key)}
     try:
         ledger = type(os)("holds_state")
         with open(HOLDS_READER, encoding="utf-8") as source:
             exec(compile(source.read(), HOLDS_READER, "exec"), ledger.__dict__)  # no import: nothing is written beside it
-        return bool(named) and any(hold.get("id") in named for hold in ledger.current(ledger.load_events(), _today()))
+        events = ledger.load_events()
+        holds = [hold.get("id") for hold in (ledger.releasable(events) if deleting else ledger.current(events, _today()))]
+        held = {h for h in holds if isinstance(h, str) and (h in named or deleting and any(n.startswith(h + "_") for n in named))}
+        if not held or deleting and not all(any(n == h or n.startswith(h + "_") for h in held) for n in named):
+            return False
+        (given, since, made), placed, spans = _guests_given(), {}, {}
+        for record in events:  # each hold's first place and every window the ledger gives it; an id that is no text names none
+            hold = record.get("id") if isinstance(record.get("id"), str) else None
+            if hold in held and record.get("event") == "place":
+                at = datetime.fromisoformat(str(record.get("ts")).replace("Z", "+00:00")).timestamp()
+                placed[hold] = min(at, placed.get(hold, at))
+            if hold in held and record.get("event") in ("place", "amend") and "start" in record:
+                spans.setdefault(hold, []).append((_instant(str(record["start"]), []), _instant(str(record.get("end", "")), [])))
+        # an id given guests that is the hold, one day of it, or the series of a hold kept under one day's id (<id>_<start>);
+        # a create to a second past the place's date counts, since the ledger dates a place to the second (round 2, item c)
+        return all(placed[h] >= since and not any(g == h or g.startswith(h + "_") or h.startswith(g + "_") for g in given)
+                   and not _made_with_guests(spans.get(h, []), [w for w in made if w[0] <= placed[h] + 1]) for h in held)
     except Exception:  # noqa: BLE001
         return False
+
+
+def _made_with_guests(spans: list, made: list) -> bool:
+    """Whether a hold whose ledger windows are `spans` ((start, end) in seconds, None where unread) may be an event a
+    create made with guests before it was placed (`made`: (moment, from, to)): one of its windows is theirs, or, while
+    there are any, it carries none the guard can read."""
+    return bool(made) and (not spans or any(s is None for s, _ in spans) or any(
+        round(s) == round(f) and (e is None or t is None or round(e) == round(t)) for s, e in spans for _, f, t in made))
+
+
+def _guests_file():
+    return paths.approvals() / "calendar-guests.jsonl"
+
+
+def _guests_given() -> tuple:
+    """(each event id a calendar write the guard let through gave guests, the moment before which it cannot show that any
+    event had none, the windows creates that named guests made: (moment, from, to)). The moment is the latest of the
+    record's start lines and of the writes whose event it could not name; an id line never moves it. A record with no
+    line yet is begun now, which only the hook can do (the sealed folder); one that cannot be read or begun, or that
+    holds no start line, raises."""
+    file = _guests_file()
+    try:
+        text = file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        text = ""
+    if not text.strip():
+        _note_guests([], begin=True)
+        text = file.read_text(encoding="utf-8")
+    given, bounds, made, begun = set(), [], [], False
+    for line in filter(str.strip, text.splitlines()):
+        entry = json.loads(line)
+        at = float(entry["at"])
+        if "from" in entry:  # a create that named guests, by the window it made
+            made.append((at, float(entry["from"]), None if entry.get("to") is None else float(entry["to"])))
+        elif "id" not in entry:
+            bounds.append(at)
+            begun = begun or entry.get("begun") is True
+        elif isinstance(entry["id"], str):
+            given.add(entry["id"])
+        else:
+            raise ValueError(f"{file} names an event by no text")
+    if not begun:
+        raise ValueError(f"{file} holds no start line")
+    return given, max(bounds), made
+
+
+def _note_guests(entries: list, begin: bool = False) -> None:
+    """Add these lines to the sealed record, each with the moment: an event id a calendar write gave guests, the window
+    a create that named guests made, or {} for a write whose event the guard cannot name. A start line comes first in a
+    record that holds nothing yet, or where `begin` asks for one. Appended, a line in each write, so that two hooks at
+    once never lose one."""
+    file, now = _guests_file(), time.time()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    handle = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        for entry in [{"begun": True}] * (begin or not os.fstat(handle).st_size) + entries:
+            os.write(handle, (json.dumps({"at": now, **entry}) + "\n").encode("utf-8"))
+    finally:
+        os.close(handle)
+
+
+def _gives_guests(tool: str, tool_input) -> None:
+    """A calendar write that names a guest is recorded, once it is let through, as giving guests to each event it names;
+    a create, which names no id until it is made, by the window of each event it makes with them; any other write that
+    names none, as giving them to an event the guard cannot name (A59). The first calendar write the guard sees begins
+    the record, so a hold placed from then on can be shown to have none (review round 1)."""
+    if CALENDAR_WRITE.search(tool) and not _guests_file().exists():
+        try:
+            _note_guests([])
+        except OSError:  # a process that cannot write the sealed folder begins nothing, and _own_hold shows nothing
+            pass
+    if CALENDAR_WRITE.search(tool) and any(_invitees(tool_input)):
+        lines = [{"id": i} for i in sorted({text for key, text in _strings(tool_input) if EVENT_ID.fullmatch(key)})]
+        if _makes(tool, tool_input):
+            events = list(_events(tool_input)) or [tool_input]
+            shared = {k: v for k, v in tool_input.items() if isinstance(v, str)} if isinstance(tool_input, dict) else {}
+            alone = not any(any(_invitees(e)) for e in events)  # guests named for the whole call: every event it makes has them
+            lines += [w for e in events if alone or any(_invitees(e)) for w in [_window(e, shared)] if w]
+        if lines or not _makes(tool, tool_input):
+            _after(lambda: _note_guests(lines or [{}]))
+
+
+def _makes(tool: str, tool_input) -> bool:
+    """Whether a calendar write makes a new event, which no call names by an id until it is made."""
+    action = str(tool_input.get("action", "")).lower() if isinstance(tool_input, dict) else ""
+    return bool(re.search(r"create[_-]events?$", tool)) or action == "create"
+
+
+def _window(event, shared: dict):
+    """{"from": seconds, "to": seconds or None}: the window of an event a call makes; None where its start cannot be
+    read (a date in words, a time with no offset in a zone this machine does not know)."""
+    zones, unread = _zones(event, shared)
+    start, end = (next((t for t in (_instant(s, None if unread else zones) for s in _starts(event, keys)) if t is not None),
+                       None) for keys in (START_KEYS, END_KEYS))
+    return {"from": start, "to": end} if start is not None else None
 
 
 TRAVEL_READER = os.path.join(os.path.dirname(HOLDS_READER), "travel_check.py")
@@ -1311,19 +1522,13 @@ def _invited_today(tool: str, tool_input: dict, config: dict) -> int | str:
     shared = {k: v for k, v in tool_input.items() if isinstance(v, str)}  # a zone named once for the whole call
     count = 0
     for event in list(_events(tool_input)) or [tool_input]:
-        zones, unread = [], []
-        for key, text in [*_strings(event), *shared.items()]:  # an event's own zone, never another event's
-            if re.search(r"time_?zone", key, re.I):
-                try:
-                    from zoneinfo import ZoneInfo
-                    zones.append(ZoneInfo(text))
-                except (KeyError, ValueError, OSError):  # a name this machine does not know, such as a Windows one
-                    unread.append(text)
+        zones, unread = _zones(event, shared)  # an event's own zone, never another event's
         when = {_falls(start, zones, bool(unread)) for start in _starts(event)}
         invited = {a for a in set(_invitees(event)) - own if not any(fnmatch.fnmatchcase(a, m.lower()) for m in mine)}
-        listed = any(re.fullmatch(r"attendees|guests|invitees|participants", key, re.I) for key in _keys(event))
-        others = len(invited) or (-1 if moves and not listed and not _own_hold(event) else 0)
-        if not others or not when & {"today", "unknown"} or any(fnmatch.fnmatchcase(a, e.lower()) for a in invited for e in exempt):
+        listed = any(isinstance(item, list) for key, item in _fields(event) if GUEST_LIST.fullmatch(key))  # null leaves them
+        soon = when & {"today", "unknown"}  # the ledger and the guard's record are asked only of a move that may land today
+        others = len(invited) or (-1 if moves and not listed and soon and not _own_hold(event) else 0)
+        if not others or not soon or any(fnmatch.fnmatchcase(a, e.lower()) for a in invited for e in exempt):
             continue
         if "today" not in when:
             return (f"This event's start names a time zone this machine cannot read ({unread[0]}), so it cannot tell "
@@ -6115,7 +6320,7 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
     ("approvals", "_expire _file _ledger _spend alone answered apply consume grant_from_prompt one_code put_back remember request void"),
-    ("guards", "_record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
+    ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
     ("checkout", "_append _staged_commit _tree_commit index_set log_claims snapshot snapshot_paths"),
@@ -9134,6 +9339,22 @@ ACTING_APPS = {**dict.fromkeys(("systemuiserver", "com.apple.systemuiserver", "b
                                 "com.runningwithcrayons.alfred", "osascript"), OTHER)}
 SENDING_APPS = {"messages": "messages", "com.apple.mobilesms": "messages", "com.apple.ichat": "messages", "mail": "email",
                 "com.apple.mail": "email", "microsoft outlook": "email", "com.microsoft.outlook": "email"}
+# A59's review round 2: a script that wrote to the Calendar app ran with no code. Its writes, as AppleScript and as
+# JavaScript for Automation write them: a delete, a make or a set (a variable's set too, which the guard cannot tell from
+# an event's property), an assignment in JavaScript; each said with the ruling it falls under.
+CALENDAR_APPS = frozenset({"calendar", "ical", "com.apple.ical"})
+OSA_CALENDAR = (_Pattern(r"\b(?:delete|make|set|move|duplicate)\b", re.I),
+                _Pattern(r"\.\s*(?:delete|make|push|move|duplicate)\s*\(|(?<![=!<>])=(?![=>])"))
+OSA_DELETES = (_Pattern(r"\bdelete\b", re.I), _Pattern(r"\.\s*delete\s*\("))
+OSA_CALENDAR_SAYS = {
+    "removes": "takes people off a meeting through the Calendar app: a change that removes guests from a meeting waits for "
+               "the principal's approval of this exact command, notifications on or off (the principal's ruling of 2026-12-02)",
+    "deletes": "deletes events through the Calendar app: deleting a meeting that has guests waits for the principal's approval "
+               "of this exact command, notifications on or off (the principal's ruling of 2026-12-02), and whether these have "
+               "guests the guard cannot read",
+    "writes": "makes or changes events through the Calendar app (one moved to today or given a guest among them), which the "
+              "guard cannot judge as it judges a calendar connector's write, so it waits for the principal's approval of this "
+              "exact command"}
 OSA_KEYS = _Pattern(r"\bkeystroke\b|\bkey\s+code\b|\bkey\s+(?:down|up)\b|\bkey(?:Code|Down|Up)\b", re.I)
 SE_VERBS = _Pattern(r"\bclick\b|\bperform\b|\bselect\b|\bset\s+(?:the\s+)?(?:value|focused|selected)\b|\bconfirm\b|\bpick\b"
                       r"|\b(?:in|de)crement\b|\.value\s*=(?!=)|\bAX(?:Press|Confirm)\b", re.I)  # System Events' UI verbs, where it is named
@@ -9258,8 +9479,8 @@ def _app_name(name: str) -> str:
 
 def _osa_judge(text: str, jxa: bool):
     """(channel, what it does, the words it types or sends) for an AppleScript or JavaScript for Automation script
-    that presses keys or clicks, sends, runs code in another app, or cannot be read; None for one that does none of
-    these."""
+    that presses keys or clicks, sends, runs code in another app, writes to the Calendar app, or cannot be read; None for
+    one that does none of these."""
     if len(text) > SCRIPT_LIMIT:
         return "desktop", UNREAD_OSA + " (one larger than the guard reads)", ""
     code, literals, whole = _osa_code(text, jxa)
@@ -9288,6 +9509,10 @@ def _osa_judge(text: str, jxa: bool):
     if OSA_OTHER.search(code) or (re.search(r"\bopen\s*location\b|\bopenLocation\b", code, re.I) and any(map(AUTOMATION_URL.match, literals))) or any(
             re.search(r"\.(?:command|tool)\s*$", lit) for lit in literals):
         return "desktop", OTHER + " (a terminal, a page script, an automation link or a .command file)", ""
+    if any(a in CALENDAR_APPS for a in apps) and OSA_CALENDAR[jxa].search(code):  # the Calendar app's writes (A59, round 2)
+        gone = OSA_DELETES[jxa].search(code)
+        return "calendar", OSA_CALENDAR_SAYS["removes" if gone and re.search(r"\battendees?\b", code, re.I) else "deletes" if gone
+                                             else "writes"], ""
     if re.search(r"\bsend\b", code, re.I):
         chan = next((SENDING_APPS[a] for a in apps if a in SENDING_APPS), "messages")
         return chan, f"sends through {next((a for a in apps if a in SENDING_APPS), 'an app')}", "\n\n".join(sent)
@@ -10830,10 +11055,12 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
     from synthesis import sends
     if sends.own_repo(sends.tool_repo(tool_input), config):
         return False
-    # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change.
+    # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change. One that
+    # may take people off a meeting, and a delete, wait whatever their notifications (the principal's rulings, 2026-12-02).
     quiet = _quiet_calendar_write(tool, tool_input) and _invited_today(tool, tool_input, config) == 0
     return (((is_send_tool(tool, config) or sends.says(tool, config)) and not quiet)
-            or (tool.rsplit("__", 1)[-1] == "send_message" and routed(tool, tool_input)) or _hands_over(tool, tool_input))
+            or (tool.rsplit("__", 1)[-1] == "send_message" and routed(tool, tool_input)) or _hands_over(tool, tool_input)
+            or _removes(tool, tool_input) is not None or _deletes(tool, tool_input) is not None)
 
 
 # Where a Drive call puts content decides whether it waits (5.27.1; the principal's question of 2026-11-19): a gate exists
@@ -11811,6 +12038,8 @@ def _check_mcp(calls: list, command: str, config: dict, session: dict | None) ->
     with approvals.alone():
         if approvals.consume("send", subject, session):
             sends.log(sends.channel(tools[0], {}), "shell", summary, "approval", session)
+            if any(not t or CALENDAR_WRITE.search(t) for t, _, _, _ in unsure):  # what it gives guests to cannot be said (A59)
+                _after(lambda: _note_guests([{}]))
             return None
         code = approvals.request("send", subject, summary)
     return (f"This command calls {', '.join(tools)} on a local MCP server ({'; '.join(dict.fromkeys(h for _, h, _, _ in unsure))}), "
@@ -11893,7 +12122,7 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if timed:
             code = approvals.request("send-time", subject, f"a time in its words and no calendar read: {summary[:120]}")
             return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code))
-        if all(sends.covered(c, [text], _project(session), config) for c in chans):
+        if "calendar" not in chans and all(sends.covered(c, [text], _project(session), config) for c in chans):
             marks = [sends.log(c, "shell", summary, "window", session) for c in chans]  # counted at once, under the lock
             _after(lambda: [sends.settle(m) for m in marks], lambda: [sends.undo(m) for m in marks])
             if timed is not None:
@@ -11905,10 +12134,11 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
                 _void("send-time", subject)
             return None
         code = approvals.request("send", subject, summary)
-    lead = (f"This command {'; '.join(dict.fromkeys(acts))}; it runs in {', '.join(dirs)}. A key, a click or code run in another "
-            "app can send a message in the principal's name, and the guard cannot see which app or box it reaches"
-            if chans == ["desktop"] else f"This command posts to {', '.join(chans)} on the principal's behalf; it runs in "
-            f"{', '.join(dirs)}" + (f". It also {'; '.join(dict.fromkeys(acts))}" if "desktop" in chans else ""))
+    lead = (f"This command {'; '.join(dict.fromkeys(acts))}; it runs in {', '.join(dirs)}" + (". A key, a click or code run in "
+            "another app can send a message in the principal's name, and the guard cannot see which app or box it reaches"
+            if chans == ["desktop"] else "") if set(chans) <= {"desktop", "calendar"} else f"This command posts to {', '.join(chans)} on "
+            f"the principal's behalf; it runs in {', '.join(dirs)}" + (f". It also {'; '.join(dict.fromkeys(acts))}"
+                                                                     if {"desktop", "calendar"} & set(chans) else ""))
     return (f"{lead}. Show them the exact command and its message and ask them to type {approvals.how(code)}. Then run the "
             "identical command again from any directory: the approval binds where it runs, not where the shell started.")
 
@@ -12862,7 +13092,9 @@ def _unread_line(command: str, cwd: str, session: dict | None, why: str, hint: s
 def _connector(tool: str, tool_input: dict, config: dict, cwd: str, session: dict | None) -> str | None:
     """A connector's call, judged: the account it acts as first, so no approval is spent on the wrong account, then the
     travel rule, then the send rules for a call that sends or the upload rule for one that does not. A shell command
-    that calls a local MCP server's tool is judged by this too (5.24.0)."""
+    that calls a local MCP server's tool is judged by this too (5.24.0). A calendar write that names a guest is
+    recorded as such if it is let through, whichever rule lets it (A59)."""
+    _gives_guests(tool, tool_input)
     reason = routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
     return reason or check_travel(tool, tool_input, config) or (
         check_send(tool, tool_input, config, session) if _sends(tool, tool_input, config) else check_upload(tool, tool_input))

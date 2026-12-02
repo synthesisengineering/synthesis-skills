@@ -3805,8 +3805,43 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.41.0 joins guard-hardening's set (H13, H3/H4 and H14, each itemized above, on main 5.39.0 at core 28,711 and
 # plugin 61,218: core 983 more, plugin 983 more) with A55 and A47/A54 on 5.40.0: core 28,792 + 983 = 29,775, plugin
 # 61,570 + 983 = 62,553, measured the same.
-CORE_BUDGET = 29775
-PLUGIN_BUDGET = 62553
+# A59 (a finding of the guard-hardening design read: a hold an approved update gave a guest stayed the agent's own in the
+# holds ledger, which records a hold as guest-less for good, and would move to today with notifications off and no
+# code), each 72 more, all in guards.py. _own_hold 13: its docstring 4 (the guard's own record says the rest), and 9 for its 1
+# return: the record asked only of a hold the call names, each hold's first place as the ledger dates it, and no write
+# naming the hold or one day of it. EVENT_ID 1, the one reading of an event's id field for the record and _own_hold.
+# _guests_file 4, _guests_given 25 and _note_guests 14, new with their 2 blank lines each: the sealed record's path, its
+# reading (begun when it holds no line; every line read, or nothing is shown; the ids, and the moment before which no
+# hold can be shown to have none) and its appends, a line in each write. _gives_guests 10, new with its 2 blank lines: a
+# calendar write that names a guest, recorded once it is let through. _connector 2 (its docstring 1, the call 1);
+# _check_mcp 2 (an approved command whose calendar call it cannot read); _invited_today 1 (the ledger and the record
+# asked only of a move that may land today).
+# A59's review round 1 (a null guest field read as a guest list, the record begun late and its start set by any line, a
+# hold made with guests, one kept under one day's id of a series given guests) and the principal's ruling of 2026-12-02
+# (a change that removes guests from a meeting waits for his code), each 118 more: guards.py 116, sends.py 2. guards.py:
+# _fields 7 in place of _keys 6, 1, and GUEST_LIST 1 with its 2 blank lines, 3 (a guest field is a guest list only when
+# it holds a list, finding 1); _gives_guests 11 (the record begun at the first calendar write, finding 3; a create's
+# windows, finding 4); _guests_given 7 (start lines and unnamed writes alone set the start, and a record with none raises,
+# finding 5; a create's window lines) and _note_guests 1 (a start line first where the record holds nothing); _own_hold 7
+# (each hold's windows, and the series of a hold kept under one day's id, finding 6); new with their 2 blank lines,
+# _made_with_guests 8, _makes 6, _window 9, _zones 14 (from _invited_today, 7 fewer) and _instant 13, and END_KEYS 1 with
+# _starts 1 (the ends); for the ruling, REMOVES 1, _taken 13 and _removes 17, new with their 2 blank lines, _sends 2 and
+# _judged_send 8 (a code of its own, which no window or batch covers, and its words). sends.py: _unspendable 2 (a batch
+# refuses a write that takes people off a meeting).
+# The principal's ruling of 2026-12-02 on deletes (deleting a meeting that has guests waits for his code), each 23 more:
+# guards.py 22, sends.py 1. guards.py: CALENDAR_DELETE 1 with its 2 blank lines, 3, and _deletes 9, new with its 2, 11
+# (a delete or cancel of an existing event, whatever its notifications and tool); _own_hold 3 (asked for a delete: the
+# holds the ledger still holds, named by their id or one day's, every event the call names among them; its docstring 2);
+# _judged_send 5 (the delete's words; its code, kept from a window and a batch, in its lines). sends.py: _unspendable 1
+# (a batch refuses a delete).
+# A59's review round 2 (a script osascript ran that wrote to the Calendar app went with no code; a create in the same
+# second as a place was dropped), each 22 more, all in guards.py: the Calendar app's writes 16 (their comment 3,
+# CALENDAR_APPS 1, OSA_CALENDAR 2 and OSA_DELETES 1, each script language's verbs, and OSA_CALENDAR_SAYS 9, the rulings'
+# words); _osa_judge 4 (a readable script that names Calendar or iCal and writes, on a channel of its own); _own_hold 1
+# (a create up to a second past the place's date, its comment; placed + 1 in its line); check_outgoing 1 (its hold leads
+# with the script's words; no send window for them, in its line).
+CORE_BUDGET = 30010
+PLUGIN_BUDGET = 62788
 
 
 def _lines(files):
