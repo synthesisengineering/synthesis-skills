@@ -19,8 +19,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   writes the release's own text and, where it rewrote a launcher, compiles the release as the install does after it;
   where that code cannot (a release before 5.24.0 has no `refresh_launchers`; the run fails or does not end), the
   install writes its own text over whatever the run wrote, as before, and its line says so, why (the run's last line on
-  stderr, or the limit), and that a session start, or the release launcher's `--install-only --tag v<version>` on its
-  grant, writes the release's own with no code, where `synthesis install` would ask one. Launchers still come before the
+  stderr, or the limit), and that a session start writes the release's own with no code, where `synthesis install`
+  would ask one (the release launcher's `--install-only` would too: the guard grants it only where the launchers are
+  the installed runtime's own). Launchers still come before the
   compile, and an install that would change nothing still asks nothing (A48). `synthesis doctor --json` gives each check
   `waits_on_person`, the doctor's own rule. The release's closing check runs
   `~/.synthesis/v5/bin/synthesis doctor --json`, the launcher the install just wrote, in a process of its own for up to

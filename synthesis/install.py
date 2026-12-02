@@ -660,11 +660,11 @@ def install(plugin_root: Path, first_only: bool = False, git_hooks: bool = False
     if not config.exists():
         config.write_text("{}\n", encoding="utf-8")
     said = f"synthesis runtime {wanted} at {home / 'current'}"
-    if ours:  # and the step that mends it with no code, where `synthesis install` asks one (A55's review round 1, finding 1)
-        tag = ".".join(map(str, version(home / "current")))
+    if ours:  # and the step that mends it with no code, where `synthesis install` asks one (A55's review round 1, finding 1);
+        # never the release launcher's --install-only, which the guard grants only where the launchers are the installed
+        # runtime's own, so in this state it waits for a code too (round 2, open-list A)
         said += (f"; its launchers are this installer's, not the release's own, whose refresh_launchers could not write them "
-                 f"({ours}): a session start writes the release's own with no code"
-                 + (f", as does `{home / 'bin' / 'synthesis-release'} --install-only --tag v{tag}`" if tag else ""))
+                 f"({ours}): a session start writes the release's own with no code")
     return said
 
 

@@ -276,9 +276,9 @@ Since A55 the release finishes with the installed runtime's own code:
   it compiles the release, as the install does after it. Where the release's code cannot (before
   5.24.0 it has no `refresh_launchers`; the run fails or does not end), the install writes its
   own text over whatever the run wrote, as every install did before, and its line says so: why
-  (the run's last line on stderr, or the limit), and that a session start, or
-  `~/.synthesis/v5/bin/synthesis-release --install-only --tag vX.Y.Z` on the launcher's grant,
-  writes the release's own with no code. The installed doctor then fails `hook script` and says
+  (the run's last line on stderr, or the limit), and that a session start writes the release's
+  own with no code. Not `~/.synthesis/v5/bin/synthesis-release --install-only`: the guard grants
+  that line only where the launchers are the installed runtime's own, so here it waits for a code. The installed doctor then fails `hook script` and says
   to run install, and `synthesis install` would ask a code for the same thing.
 - **The doctor.** The closing check runs `~/.synthesis/v5/bin/synthesis doctor --json`, the
   launcher the install just wrote, in a process of its own, for up to ten minutes (the doctor

@@ -3614,8 +3614,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # call the installer before makes, and the closing check took a report whatever exit came with it), the core 17 more and
 # the plugin 22, no guard decision changed. synthesis/install.py 17: _pinned_run 6 (its docstring 1; an interpreter not
 # pinned, said, 2; the run on one line, 1 fewer; its limit reached, said, 2; its last line on stderr, or its exit, 2);
-# install 6 (its line built, and on a fallback the launchers named as this installer's, why, and the steps that write
-# the release's own with no code); refresh_launchers 3 (its docstring: the installer before's call, under its lock, and
+# install 6 (its line built, and on a fallback the launchers named as this installer's, why, and the session start
+# that writes the release's own with no code, with why the release launcher's --install-only is no such step, from
+# review round 2); refresh_launchers 3 (its docstring: the installer before's call, under its lock, and
 # the contract a frozen copy holds); _install_locked 2 (its docstring 1; the release's run's reason kept and returned 1);
 # _compiled reads the reason in its line. Beyond the core: skills/synthesis-skills-manager/scripts/release.py 5:
 # installed_doctor 5 (its docstring 1; a report whose exit disagrees with it, no verdict on one line, 4).

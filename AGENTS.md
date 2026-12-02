@@ -153,7 +153,7 @@ can rewrite it. So, with any login that can act on this repository:
   installs the stable runtime from the clone (its staged copy must hold the tag's listing before `current` moves; an
   install that would change nothing asks nothing; the launchers are then the installed runtime's own, written by its
   `refresh_launchers` in a process of its own, or by the running installer where that code cannot, its line then
-  saying so and naming the step that writes the release's own with no code) and runs the
+  saying so and that a session start writes the release's own with no code) and runs the
   installed runtime's doctor, never its own older one: `~/.synthesis/v5/bin/synthesis doctor --json` in a process of
   its own, what waits on the person being what that doctor says waits, and a doctor that cannot run, does not finish,
   prints no report the release can read or exits otherwise than that report says leaving the release not complete
