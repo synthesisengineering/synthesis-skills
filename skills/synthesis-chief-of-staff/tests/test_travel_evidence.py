@@ -235,6 +235,20 @@ def test_a_walk_measured_to_a_place_the_host_has_since_moved_from_covers_nothing
     assert lunch(tmp_path, MORNING, respaced, AFTERNOON)[0] == 0
 
 
+def test_two_records_for_one_event_and_start_are_refused_whatever_their_order(tmp_path):
+    """Review round 1, item 6: with two walks for one lunch the first one won, so the file's order decided the verdict (four
+    minutes first passed, fourteen first refused). Two walks for one event and start are not read, and neither are two
+    rides for one event, start and way, of which the last had won the same way."""
+    assert lunch(tmp_path)[0] == 0 and dinner(tmp_path, VAN, DINNER, TAXI)[0] == 0       # one of each is read: the control
+    longer = {**WALK, "there": {**WALK["there"], "minutes": 14}}
+    for walks in ([WALK, longer], [longer, WALK]):
+        code, said = check(tmp_path, [MORNING, LUNCH, AFTERNOON], cross={"local": walks}, first=NEXT, today=DAY)
+        assert code == 2 and "two walks" in said and "Lunch with the visiting partners" in said and "Traceback" not in said, said
+    taxi = dict(RIDE, ride="Taxi to the partners dinner")
+    code, said = check(tmp_path, [VAN, DINNER, TAXI], cross={"arranged": [RIDE, taxi]}, first=NEXT, today=DAY)
+    assert code == 2 and "two ways there" in said and "Dinner with the partners" in said and "Traceback" not in said, said
+
+
 def test_a_walk_that_matches_no_event_is_said_and_flags_nothing_by_itself(tmp_path):
     code, report = lunch(tmp_path, MORNING, AFTERNOON)
     assert code == 0 and report["unmatched"] == [{"event": WALK["event"], "start": WALK["start"], "way": "walk"}]
