@@ -3,7 +3,10 @@
 test of what holds instead, with a test for each finding the probes did not cover: Gmail pairs only what it can prove,
 no version takes another's text, a point moves out of a unit it no longer belongs to, his words are only the prompts
 that answer a version, the write names its units and checks them all before it writes one, every hold the guard words
-is read, and nothing the harvester reads makes it raise. Invented records only."""
+is read, and nothing the harvester reads makes it raise. Then the tests of what fixing them found: a draft tool's
+point waits for what he sent, a message of his counts as sent only where his sent mail holds it, and an error the
+harvester did not expect, or a write that stops partway, ends in exit 2 with a line that quotes no record. Invented
+records only."""
 
 from __future__ import annotations
 
@@ -13,8 +16,8 @@ from pathlib import Path
 import pytest
 
 from voice_fixtures import (CLIENT_ACCOUNT, CODEX_GMAIL, GMAIL_DRAFT, GMAIL_SEND, PERSONAL_ACCOUNT, SLACK_SEND, Claude, Codex, World,
-                            email, git, granted, hold, launch_transcript, ledger, load, slack)
-from test_voice_gmail import DRAFT, HIS, THREAD, Connector
+                            batch, email, git, granted, hold, launch_transcript, ledger, load, slack)
+from test_voice_gmail import DRAFT, HIS, IN_SENT, THREAD, Connector
 
 from synthesis import approvals, guards
 
@@ -126,11 +129,11 @@ def test_only_a_draft_the_guard_released_is_paired_with_what_he_sent(world):
     s.write()
     ledger("2026-11-16T15:03:10Z", GMAIL_DRAFT, two, "approval", s.sid)
     world.export()
-    connector = Connector({"get_gmail_thread_content": THREAD})
+    connector = Connector({"get_gmail_thread_content": THREAD, "search_gmail_messages": IN_SENT})
     after = by_code(harvest.harvest(gmail=connector)["points"])
     assert (after["8a9b0c"]["response"], after["8a9b0c"]["sent"]) == ("edit-requested", None)  # never made, never paired
     assert (after["9b0c1d"]["response"], after["9b0c1d"]["sent"]["text"]) == ("edited-himself", HIS)
-    assert [tool for tool, _ in connector.asked] == ["get_gmail_thread_content"]
+    assert [tool for tool, _ in connector.asked] == ["get_gmail_thread_content", "search_gmail_messages"]
 
 
 # --- probe 4, should-fix 6: every hold the guard words is read -----------------------------------------------------
@@ -159,7 +162,9 @@ def test_a_send_time_hold_is_a_version_shown_and_goes_on_its_own_code(world):
 def test_each_hold_the_guard_words_is_read_with_its_kind(tmp_path):
     send = guards.check_send(SLACK_SEND, slack("A plain note.", channel="C0OTHER001"), {})
     timed = guards.check_send(SLACK_SEND, slack("Meet at 4pm today.", channel="C0OTHER001"), {"fresh_calendar": {}})
-    upload = tmp_path / "plan.txt"
+    from synthesis import paths
+    upload = paths.outbox() / "plan.txt"  # the one folder the connector reads a file from
+    upload.parent.mkdir(parents=True, exist_ok=True)
     upload.write_text("a plan\n", encoding="utf-8")
     uploads = guards.check_send("mcp__workspace-mcp__update_drive_file", {"file_id": "f1", "file_path": str(upload)}, {})
     unbacked = approvals.unbacked("the session's transcript could not be read", "4c4c4c")
@@ -324,9 +329,89 @@ def test_a_drafts_folder_revision_that_is_not_utf8_is_read_with_replacement(worl
     assert sorted(p["response"] for p in points) == ["superseded", "unresolved"]
 
 
-def test_the_dry_run_is_a_command_the_guard_reads_and_lets_run():
-    """From the skill's folder, as its Procedure runs it: the guard reads the program and its own modules and finds no
-    write that may land in a protected folder, so it asks no code (the 5.40.0 guard could not read it in its time)."""
-    verdict = guards.check("Bash", {"command": "python3 -s scripts/voice_harvest.py --since 2026-12-01"}, {}, str(SKILL),
+def test_the_dry_run_of_the_runtimes_own_copy_runs_with_no_code():
+    """As the Procedure runs it: the runtime's own copy of the harvester, by its absolute path, with -s. The guard lets a
+    script of the release it runs from run as the release holds it (here the checkout is that release). Any other copy,
+    a checkout's or a plugin folder's, reads the sealed send records through synthesis's own paths, so the guard must
+    prove it writes none of them; the installed 5.41.0 guard could not read one in its time and asked for a code."""
+    script = SKILL / "scripts" / "voice_harvest.py"
+    verdict = guards.check("Bash", {"command": f"python3 -s {script} --since 2026-12-01"}, {}, str(SKILL),
                            {"session_id": "dry-run", "transcript_path": ""})
     assert verdict is None, verdict
+
+
+# --- found while fixing round 1: a draft tool's point waits for what he sent ----------------------------------------
+
+
+def test_a_released_gmail_draft_is_unresolved_and_a_draft_made_in_its_place_is_never_what_he_sent(world):
+    s = Claude(world, "client")
+    one = email(DRAFT, thread="18c0000000000aaa")
+    two = email("<p>Jordan, Thursday it is.</p>", thread="18c0000000000aaa")
+    s.held("t1", GMAIL_DRAFT, one, "2026-11-16T15:00:00.000Z", "1c2d3e")
+    s.prompt("Shorter, and draft it in the window.", "2026-11-16T15:01:00.000Z")
+    s.went("t2", GMAIL_DRAFT, two, "2026-11-16T15:02:00.000Z", said="Draft created! Draft ID: r-101")
+    s.write()
+    ledger("2026-11-16T15:02:00Z", GMAIL_DRAFT, two, "window", s.sid)
+    world.export()
+    point = by_code(harvest.harvest()["points"])["1c2d3e"]
+    assert (point["response"], point["sent"], point["draft"], point["lane"]) == ("replaced-window", None, None, "principal")
+
+
+def test_a_batch_entry_that_makes_a_draft_waits_for_what_he_sent(world):
+    s = Claude(world, "client")
+    given = email(DRAFT, thread="18c0000000000aaa")
+    s.prompt("approve 7d7d7d", "2026-11-16T13:10:00.000Z")
+    s.write()
+    digest = batch([{"tool": GMAIL_DRAFT, "input": given}], "7d7d7d", s.sid, "2026-11-16T13:08:00Z", "2026-11-16T13:10:00Z",
+                   {0: "2026-11-16T13:11:00Z"})
+    ledger("2026-11-16T13:11:00Z", GMAIL_DRAFT, given, f"batch:{digest[:12]}:0", s.sid)
+    world.export()
+    point = next(p for p in harvest.harvest()["points"] if p["source"] == "batch")
+    assert (point["response"], point["sent"], point["draft"]["how"], point["lane"]) == (
+        "unresolved", None, f"batch:{digest[:12]}:0", "principal")
+    paired = next(p for p in harvest.harvest(gmail=Connector({"get_gmail_thread_content": THREAD, "search_gmail_messages": IN_SENT}))[
+        "points"] if p["source"] == "batch")
+    assert (paired["response"], paired["sent"]["text"]) == ("edited-himself", HIS)
+
+
+# --- found while fixing round 1: an error ends in exit 2, and its line quotes no record ------------------------------
+
+
+@pytest.mark.parametrize("error", [KeyError, TypeError, ValueError, AttributeError])
+def test_an_error_the_harvester_did_not_expect_exits_2_and_its_line_quotes_no_record(world, monkeypatch, capsys, error):
+    def broken(*args, **kwargs):
+        raise error("Jordan, the vendor missed the feed again.")
+    monkeypatch.setattr(harvest, "harvest", broken)
+    assert harvest.main([]) == 2
+    said = capsys.readouterr()
+    assert error.__name__ in said.err and "vendor" not in said.err + said.out
+    assert "nothing was written" in said.err
+
+
+def test_a_rule_origins_file_that_is_no_json_is_named_with_its_line(world, capsys):
+    origins = world.tmp / "origins.jsonl"
+    origins.write_text('{"rule": "no exclamation marks", "code": "1a1a1a"}\nnot json\n', encoding="utf-8")
+    world.export()
+    assert harvest.main(["--origins", str(origins)]) == 2
+    assert f"{origins}:2" in capsys.readouterr().err
+
+
+def test_a_write_that_stops_partway_says_how_far_it_got_and_the_same_command_finishes_it(world, monkeypatch, capsys):
+    sent_slack(world, "client", "A client note.", "3a3a3a")
+    sent_slack(world, "personal", "A personal note.", "4b4b4b", at="2026-11-16T17:00")
+    world.export()
+    real, done = harvest.os.replace, []
+
+    def full(made, target):  # the disk fills after the first file is in place
+        if done:
+            raise OSError(28, "No space left on device", str(target))
+        real(made, target)
+        done.append(target)
+    monkeypatch.setattr(harvest.os, "replace", full)
+    assert harvest.main(["--write"]) == 2
+    monkeypatch.setattr(harvest.os, "replace", real)
+    said = capsys.readouterr().err
+    assert "PARTLY WRITTEN" in said and "1 of 4 files" in said and "No space left on device" in said
+    assert [f.name for f in world.spaces.rglob(".*") if f.is_file()] == []  # no file left half-written beside one
+    assert harvest.main(["--write"]) == 0
+    assert len(ids(world.client)) == 1 and len(ids(world.personal)) == 1
