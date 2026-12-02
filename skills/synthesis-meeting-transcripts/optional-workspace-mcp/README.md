@@ -102,8 +102,12 @@ every sandboxed shell may write. With no runtime copy installed it names its own
 refuses when a sandboxed shell may write that copy, as synthesis's own seal read judges it
 (the one `synthesis doctor --seal` makes; a copy it cannot judge counts as writable). The
 refusal prints the line that works: setup's `python3 <checkout>/skills/synthesis-onboarding/scripts/setup.py plugin`,
-which installs the runtime, then the runtime's copy of the installer. The doctor fails a
-unit that runs any other copy while the runtime's is installed, and names that installer.
+which installs the runtime, then the runtime's copy of the installer; or run the installer
+from a copy outside the write area. The doctor fails a unit that runs any other copy while
+the runtime's is installed, a release's own folder among them (the next release removes
+it), and names that installer. With no runtime copy installed, it fails a unit on a copy a
+sandboxed shell may write, judged as the installer judges one, and where that judgment
+cannot be had it says the check is unknown.
 
 **The most common failure is a stale unit path.** Move or remove the copy the unit
 names, and the unit still points at the old location: the supervisor exits `78`
