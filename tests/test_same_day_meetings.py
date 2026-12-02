@@ -806,3 +806,99 @@ def test_a_create_in_the_same_second_as_a_hold_was_placed_still_counts(isolated_
     second = datetime.fromtimestamp(int(at)).astimezone().isoformat(timespec="seconds")  # as holds_state.py dates a place
     _ledger(isolated_home, monkeypatch, _places("made", ts=second, **window), began=None)
     assert same_day(_moves("made"))
+
+
+# --- A61 (2026-12-02): a calendar write made by curl, wget or HTTPie, or by Zapier's write action -----------------------
+# Each was held for a code but judged as any send: a send window covered one signed as the window asks, so a change that
+# took guests off a meeting, a delete or a meeting put on today went through with no code of its own, against the
+# principal's rulings of 2026-12-02 and the same-day rule; a batch could hold Zapier's; and the guard's record of the
+# events calendar writes gave guests never heard of any of them, nor of an approved AppleScript calendar write. Each is
+# now a calendar write the guard cannot judge as it judges a calendar connector's: it waits for the principal's code for
+# that exact call or command, which no window or batch covers, and once let through it is recorded as giving guests to an
+# event the guard cannot name, so no hold placed before it moves to today or is deleted with no code.
+
+ZAPIER = "mcp__552d__execute_zapier_write_action"
+SIGNATURE = "Helperbot, sent under standing direction"
+WINDOWED = {**CONFIG, "send_window_signatures": ["Helperbot"]}
+
+
+def calendar_write(reason) -> bool:
+    return bool(reason) and "calendar" in reason.lower() and "approve followed by the code" in reason
+
+
+def zap(api: str, action: str, **params) -> dict:
+    return {"selected_api": api, "action": action, "params": {"description": SIGNATURE, **params}}
+
+
+def web(command: str) -> dict:
+    return {"command": command}
+
+
+@pytest.mark.parametrize("call", [
+    zap("GoogleCalendarCLIAPI", "update_event", calendarid="primary", eventid="e1", attendees=[]),
+    zap("GoogleCalendarCLIAPI", "delete_event", calendarid="primary", eventid="e1"),
+    zap("GoogleCalendarCLIAPI", "quick_add_event", calendarid="primary", text="Sync with a@example.com today at 4pm"),
+    zap("MicrosoftOutlookCLIAPI", "event", subject="Sync", start_date_time=f"{TODAY}T16:00:00"),
+    zap("MicrosoftTeamsCLIAPI", "add_attendee", meeting="m1", email="a@example.com"),
+    zap("CalendlyCLIAPI", "cancel_scheduled_event", uuid="abc"),
+])
+def test_a_send_window_never_covers_a_zapier_calendar_write(call):
+    sends.open_window(1, ["all"], count=5)
+    reason = guards.check(ZAPIER, call, WINDOWED, cwd="/tmp")
+    assert calendar_write(reason) and "zapier" in reason.lower(), reason
+    _approve(reason)
+    assert guards.check(ZAPIER, call, WINDOWED, cwd="/tmp") is None
+    assert calendar_write(guards.check(ZAPIER, call, WINDOWED, cwd="/tmp"))  # one code, one call
+
+
+def test_a_zapier_write_to_another_app_keeps_the_window():
+    sends.open_window(1, ["all"], count=5)
+    assert guards.check(ZAPIER, zap("SlackCLIAPI", "channel_message", channel="C1", text=SIGNATURE), WINDOWED, cwd="/tmp") is None
+
+
+CALENDAR_WEB = [
+    "curl -X PATCH https://www.googleapis.com/calendar/v3/calendars/primary/events/e1 -H 'Content-Type: application/json' "
+    f"-d '{{\"attendees\": [], \"description\": \"{SIGNATURE}\"}}'",
+    f"curl --request DELETE https://graph.microsoft.com/v1.0/me/events/AAMkAG -d 'comment={SIGNATURE}'",
+    f"curl -X POST 'https://graph.microsoft.com/v1.0/me/events/AAMkAG/cancel' --json '{{\"comment\": \"{SIGNATURE}\"}}'",
+    f"wget -qO- --method=PATCH --body-data='{{\"summary\": \"{SIGNATURE}\"}}' https://www.googleapis.com/calendar/v3/calendars/primary/events/e1",
+    f"curl -X PUT https://p01-caldav.icloud.com/1234/calendars/home/e1.ics --data-binary 'SUMMARY:{SIGNATURE}'",
+    f"curl -X POST https://api.calendly.com/scheduled_events/abc/cancellation -d '{{\"reason\": \"{SIGNATURE}\"}}'",
+    f"http PATCH https://graph.microsoft.com/v1.0/me/events/AAMkAG subject='{SIGNATURE}'",
+]
+
+
+@pytest.mark.parametrize("command", CALENDAR_WEB)
+def test_a_send_window_never_covers_a_calendar_write_to_a_web_api(command):
+    sends.open_window(1, ["all"], count=5)
+    reason = guards.check("Bash", web(command), WINDOWED, cwd="/tmp")
+    assert calendar_write(reason) and "web api" in reason.lower() and "This command ;" not in reason, reason
+    _approve(reason)
+    assert guards.check("Bash", web(command), WINDOWED, cwd="/tmp") is None
+
+
+def test_a_web_write_to_another_service_keeps_the_window_and_a_calendar_read_runs():
+    sends.open_window(1, ["all"], count=5)
+    note = f"curl -X POST https://api.example.com/v1/notes -d '{{\"text\": \"{SIGNATURE}\"}}'"
+    assert guards.check("Bash", web(note), WINDOWED, cwd="/tmp") is None
+    read = "curl -s 'https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-09T00:00:00Z'"
+    assert guards.check("Bash", web(read), CONFIG, cwd="/tmp") is None
+
+
+@pytest.mark.parametrize("tool, call", [
+    ("Bash", web("curl -X PATCH https://www.googleapis.com/calendar/v3/calendars/primary/events/hold-1 "
+                 "-d '{\"attendees\": [{\"email\": \"a@example.com\"}]}'")),
+    (ZAPIER, zap("GoogleCalendarCLIAPI", "update_event", calendarid="primary", eventid="hold-1", attendees=["a@example.com"])),
+    ("Bash", osa('tell application "Calendar"\n  tell (first event of calendar "Work" whose summary is "Hold")\n'
+                 '    make new attendee at end of attendees with properties {email:"a@example.com"}\n  end tell\nend tell')),
+])
+def test_an_approved_calendar_write_the_guard_cannot_read_is_recorded(isolated_home, monkeypatch, tool, call):
+    """Whatever such a write gives guests to the guard cannot say, so once let through it is recorded as a write to an
+    event it cannot name, which no hold placed before it outlives as the agent's own."""
+    _ledger(isolated_home, monkeypatch, _places("hold-1"))
+    assert _moves("hold-1") is None  # the agent's own hold, with no guests
+    reason = guards.check(tool, call, CONFIG, cwd="/tmp")
+    assert reason and "approve followed by the code" in reason, reason
+    _approve(reason)
+    assert guards.check(tool, call, CONFIG, cwd="/tmp") is None
+    assert same_day(_moves("hold-1"))
