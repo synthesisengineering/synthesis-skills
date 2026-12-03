@@ -4037,10 +4037,79 @@ ROOT = Path(__file__).resolve().parents[1]
 # --gmail refused unless local. voice_gmail.py 16: pairs 24, each message of his that his sent mail holds paired with
 # the last draft released before it, new; _paired 13, the pairing itself, moved out of pair, which is 17 fewer, now
 # pairs for one draft; complete 4 fewer, each thread read once for all its drafts. Measured: plugin 64,319 + 50 = 64,369.
-# 5.44.0 carries A56 and L3 onto 5.43.0: the core 30,449 + 2 (L3's carried skill and its NO_HELP names) = 30,451, and
-# the plugin 63,560 + 33 (A56) + 1,816 (L3, measured on 5.41.0 as 62,553 to 64,369) = 65,409.
+# Then the plugin 706 more for the operations seat's report of 2026-12-02 (A62): a Monday plan named an overlap between a
+# Wednesday workshop and the principal's standing 1:1 in prose, both stayed on the calendar, and the Wednesday brief read
+# "nothing open" for the missed meeting; the core is as it was (30,010). synthesis-chief-of-staff's conflicts.py 602, new,
+# each function with its 2 blank lines: the shebang and docstring 26 (what a conflict is, its record, its close on evidence,
+# missed and its dispositions, the four commands and the exit codes); the imports 13 (6 of the standard library, the
+# bytecode guard and the scripts' folder ahead of occurrences and slot_check, and 2 blank lines); the constants 7 (the
+# refusals' name, stop, LIVE, the actions each side allows, STEPS and the head words, after a blank line); notice_of 8 (the
+# principal's minimum notice, a number of hours or refused); context 7; reopens 8 (whether a conflict seen starts an
+# episode: none yet, the last closed on a change read back with its overlap back, or settled and now at another time;
+# another Mac's sight of one still open is the same episode); fold 14 (each conflict's episodes, each with its proposals,
+# steps and what the calendar showed, another Mac's detection of an open one joining it, and the scans); names 5; side_of 17 (one meeting of a conflict, its copies,
+# people and what the principal can do: move or cancel their own, decline another's or ask its organizer); overlap 8;
+# now_of 5; read_after 18 (a read made at or after the overlap began that holds both meetings: one the scan is given, or a
+# whole read the inventory recorded since, since an unchanged read is recorded once a day); detect 23 (each conflict of a
+# meeting the principal accepted or organizes, not over, recorded once, and again only when reopens says so; a
+# look-alike left to reconcile); progress 8 (proposed, approved, offered, sent); consent_of 21
+# (each person a change asks: confirmed after the change, by a reply or in a change request, declined, carried over or
+# awaiting); owed_by 7; judge 75 (the conflict as it stands: missed on a read after the start, applied on a change read back
+# with what it owes, settled on consent, on each side's disposition or on the principal's words, open, late or a gap, and
+# each observation not yet recorded); disposition 34 (a side of a missed overlap: attended or let go, or its replacement
+# through its stages, found on the calendar at its time with each person it owes); span 4; plan_of 8; said 33 (what it
+# waits for, and the one line a brief carries); inventory 8 (the mark a scan covers, and the latest whole read); report
+# 25 (the conflicts, the calendars that leave them unknown, and whether the last scan covers the inventory); scan 26 (the
+# reads it is given, each detection and observation appended under the lock, and a scan entry when the inventory moved);
+# chosen 11; checked 33 (the slot check over the reads given, the moving meeting's copies and what was declined or cancelled
+# left out; a refusal, an entry in the way or a time outside working hours is no alternative); propose 38 (the side and
+# action each meeting allows, a passed occurrence declined or cancelled by no one, a new time ahead and checked); step 29
+# (each step with its evidence, attended and let-go only for a side of a missed overlap, a reply only from a person the
+# change asks, the same step twice recorded once); text 25; main 45; the closing guard 13. synthesis-daily-rituals'
+# ritual_state.py 68: the docstring 5; COS 1; _plans 9 with its 2 blank lines, 11, less choices' 4 (its plan-finding lines
+# and the two of its docstring now _plans'), 7; conflicts 52 with its 2 blank lines, 54 (the setting held to a readiness
+# folder from a fixed place; the ledger read through conflicts.py show at the registrar's clock; a scan that does not cover
+# the inventory, or an inventory not read on the record's day, refused; each unsettled conflict carried in the day's plan
+# by its id, with its disposition, read again after its start, and, missed, each side's disposition under way, or refused
+# by name; a clean outcome past a decision deadline nobody met or over a calendar not read refused; its line); cmd_record 1.
+# meeting_briefs.py 22: the docstring's conflict lines 2 (the exit codes in their line); conflicts_of 10 with its 2 blank
+# lines, 12; judge 5 (the conflicts read with the brief records, and each BRIEF entry's own); report 3 (the BRIEF line's
+# conflict, each conflict's line, the count in the summary); main's exit code in its line. synthesis-meeting-prep's
+# brief.py 14: the ledger's import 1; prep 3 (the conflicts handed in, its docstring, the conflict as what keeps it open);
+# conflicts_of 5 with its 2 blank lines, 7 (the ledger read once a run); assemble 1 (the meeting's own conflicts, in the
+# principal's brief only); lines_of 2 (the Conflict row, first). ROWS and assemble's view and prep lines in their lines.
+# Measured: core 30,010, plugin 63,056 + 706 = 63,762.
+# Then the plugin 47 more for A62's review round 1 (2026-12-02), item by item; the core is as it was (30,010).
+# conflicts.py 43. Blocker 1, checked 6: an entry at exactly the slot's hours refused, which the slot check takes for the
+# slot itself (its search 2, its refusal 3), and its docstring 1. Blocker 2, consent_of 2 (a reply counted only while the
+# meeting stands at its proposal's time 1, its docstring 1) and judge 1 (the settled line names where the moved meeting
+# stands now). Should-fix E, disposition 2 (a replacement whose time passed off the calendar is late, said with what
+# settles it) and judge 1 (the conflict late with it). Should-fix F, step 6 (the side named binds a step to that meeting's
+# latest proposal; without one a step is refused while a replacement stands for each side). Blocker 4, inventory 2 (the
+# latest whole read tried, failed or not, beside the latest read, 1; its docstring 1) and report 1 (`attempted`
+# reported). Should-fix D, through 10 with its 2 blank lines, 12 (the end of a past day in the principal's zone, or none
+# for today), report 4 (a past day judged by the conflicts and reads known by its end, as of then, 3, and the clock it is
+# judged by 1) and main 2 (show's --through, and the report it asks for). Should-fix S and M, said 4 (a stale conflict's
+# line says to read the day again 2; whom each missed side owes 1; the owner closing the applied and missed lines 1).
+# occurrences.py 1: entries' docstring (`upto`, the entries made before it; the filter, and fold's bound, in their lines).
+# ritual_state.py 3: should-fix D, --through asked for a day before the registrar's own 1; blocker 3, a side still owed
+# holding back a clean record alone, named in its refusal and in the line (4), less the 3 it took among what refuses
+# outright, 1; should-fix E, a late missed conflict's refusal naming its wait 1. Should-fix G (a given read's read_at, or
+# none, in scan and read_after) and blocker 4's record (the read tried) take no line of their own; C is the reference's.
+# Measured: core 30,010, plugin 63,762 + 47 = 63,809.
+# Then the plugin 9 more for A62's review round 2 (2026-12-02), item by item; the core is as it was (30,010).
+# ritual_state.py 8. The blocker, conflicts 6: what refuses outright on the record's own day, a missing recommended
+# disposition and a read only before a passed start, gathered as one list in the 3 lines that refused them (0), then
+# refused outright today or, for a past day judged by its end, held back from a clean outcome alone 4 (the branch 1, its
+# collection 1, `else` 1, today's refusal 1); each named in the clean refusal 1 and in the line, `by that day's end`, 1.
+# The module's docstring 1 and conflicts' docstring 1 (a past day's close records partial over the two). R8, the stale
+# read's refusal names `read_at` and why, in its lines. conflicts.py 1: R8, said's stale brief line names `read_at` 1.
+# Measured: core 30,010, plugin 63,809 + 9 = 63,818.
+# 5.44.0 carries A56, L3 and A62 onto 5.43.0: the core 30,449 + 2 (L3's carried skill and its NO_HELP names) = 30,451,
+# and the plugin 63,560 + 33 (A56) + 1,816 (L3, measured on 5.41.0 as 62,553 to 64,369) + 762 (A62: 706, 47 and 9 above)
+# = 66,171.
 CORE_BUDGET = 30451
-PLUGIN_BUDGET = 65409
+PLUGIN_BUDGET = 66171
 
 
 def _lines(files):

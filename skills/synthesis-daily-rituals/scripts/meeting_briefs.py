@@ -13,6 +13,8 @@ meetings a workspace flags for lead time. This reads the day's calendar read and
   UNCLEAR        invited and not answered, answered maybe, not among the attendees, or answered both ways
   DECLINED, HOLD, ENDED, NOT A MEETING (no one else on it, out of office, focus time, all day and free, cancelled)
   PACK           a pack of today that no meeting to brief has
+  OPEN, APPLIED, MISSED  with --store, each calendar conflict not settled (the Chief of Staff's conflicts.py), until it
+                 is: its meetings' BRIEF lines name it, and a missed one carries its owed replacement (A62)
 
     meeting_briefs.py --events today.json --packs <folder of prep packs> [--name NAME ...]
         [--config ~/.synthesis/chief-of-staff/preferences.json] [--now YYYY-MM-DDTHH:MM] [--store <readiness folder>] [--json]
@@ -28,7 +30,7 @@ strings or {"dateTime"} / {"date"}), `status`, `eventType`, `transparency`, `org
 `displayName`, `responseStatus`, `optional`, `self`, `resource`) and `description`. The preferences give `timezone`,
 `principal_addresses`, the hold title and the personal markers (synthesis-chief-of-staff); `--name` adds the principal's
 name as agendas write it. It reads those and the packs of the day, and writes nothing. Exit 0: every calendar read and
-no answer waits. 1: a meeting's attendance is unclear. 2: a calendar was not read (the report still prints), or an
+no answer waits. 1: a meeting's attendance is unclear, or a conflict is not settled. 2: a calendar was not read (the report still prints), or an
 input cannot be read, so nothing is judged and one line on the error stream says why.
 """
 from __future__ import annotations
@@ -304,6 +306,18 @@ def evidence(args, briefs: list) -> None:
                 b["pack"].update(action="refresh", briefed=None)
 
 
+def conflicts_of(args) -> list:
+    """With --store, each unsettled calendar conflict the Chief of Staff's ledger keeps (conflicts.py), so the brief
+    carries it until it is settled: a conflict before its start, and a missed one with its owed replacement (A62)."""
+    script = Path(__file__).resolve().parents[2] / "synthesis-chief-of-staff" / "scripts" / "conflicts.py"
+    done = subprocess.run([sys.executable, "-s", str(script), "show", "--store", str(args.store), "--json",
+                           *(["--config", str(args.config)] if args.config else []), *(["--now", args.now] if args.now else [])],
+                          capture_output=True, text=True)
+    if not done.stdout.lstrip().startswith("{"):
+        stop(f"the conflict records in {args.store} cannot be read ({(done.stderr.strip().splitlines() or ['no answer'])[-1]})")
+    return json.loads(done.stdout)["conflicts"]
+
+
 def principal(prefs: dict, given_now=None):
     """(the hold's title, the personal markers, the principal's addresses, the zone, now in it) from the preferences,
     each held to its form; the Day Sweep reads them the same way (day_sweep.py)."""
@@ -380,8 +394,13 @@ def judge(args, read, prefs: dict) -> dict:
                                 "under_way": bool(record["start"] and record["start"] <= now), "agenda": agenda,
                                 "links": links_of(record["description"]), "people": sorted(record["others"].values())})
     left = assign(result["brief"], packs_of(Path(args.packs), day), Path(args.packs), day)
+    result["conflicts"] = []
     if getattr(args, "store", None):
         evidence(args, result["brief"])
+        result["conflicts"] = conflicts_of(args)
+    for b in result["brief"]:  # each conflict a meeting to brief is a side of, by the provider id of either copy
+        b["conflicts"] = [{"id": c["id"], "state": c["state"]} for c in result["conflicts"]
+                          if set(b["ids"]) & {k.split("|", 1)[1] for s in c["sides"] for k in s["keys"]}]
     result["packs_unmatched"] = []
     for pack in left:
         twin = next((b for b in result["brief"] if pack["title"] == norm(b["title"]) or pack["slug"] == slug(b["title"])), None)
@@ -423,9 +442,11 @@ def report(result: dict) -> list:
         lines.append(entry("BRIEF", b) + f" · {role} · {pack['action']} {pack['path']}"
                      + (f" at {pack['briefed']}" if pack["briefed"] else "") + (f"; moved: {pack['moved']}" if pack["moved"] else "")
                      + (f"; early: missing {', '.join(seen['early'])}" if seen.get("early") else "")
-                     + (f"; changed since it was written: {', '.join(seen['changed'])}" if seen.get("changed") else ""))
+                     + (f"; changed since it was written: {', '.join(seen['changed'])}" if seen.get("changed") else "")
+                     + "".join(f"; conflict {c['id']} {c['state']}" for c in b.get("conflicts") or []))
         lines += [" " * 14 + f"agenda: {line}" for line in b["agenda"]] or [" " * 14 + "agenda: none in the invitation"]
         lines += [" " * 14 + f"link: {link}" for link in b["links"]]
+    lines += [f"{c['state'].upper():<13} {c['summary']}" for c in result.get("conflicts") or []]  # each until it is settled
     for word, group in GROUPS:
         lines += [entry(word, e) + (f": {e['why']}" if e.get("why") else "") for e in result[group]]
     lines += [f"{'PACK':<13} {p['path']}: {p['why']}" for p in result["packs_unmatched"]]
@@ -435,7 +456,8 @@ def report(result: dict) -> list:
                      f"{name} {len(result[group])}" for name, group in (("unclear", "unclear"), ("declined", "declined"),
                                                                        ("holds", "holds"), ("ended", "ended"),
                                                                        ("not meetings", "not_meetings")))
-                 + f"; calendars read {len(read)} of {len(read) + len(gaps)}" + (f", not read {len(gaps)}" if gaps else ""))
+                 + f"; calendars read {len(read)} of {len(read) + len(gaps)}" + (f", not read {len(gaps)}" if gaps else "")
+                 + (f"; conflicts unsettled {len(result['conflicts'])}" if result.get("conflicts") else ""))
     return lines
 
 
@@ -465,7 +487,7 @@ def main(argv=None) -> int:
              "not a day without meetings")
     result = judge(args, read, prefs)
     print(json.dumps(result, indent=2, default=str) if args.json else "\n".join(report(result)))
-    return 2 if result["calendars"]["not_read"] else 1 if result["unclear"] else 0
+    return 2 if result["calendars"]["not_read"] else 1 if result["unclear"] or result["conflicts"] else 0
 
 
 if __name__ == "__main__":

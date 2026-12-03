@@ -76,12 +76,16 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
      tasks with its deadline ([briefs.md](../../synthesis-meeting-prep/references/briefs.md)).
    - **The inventory and its lead times.** Reconcile the same read and plan again:
      `python3 -s <cos>/scripts/occurrences.py reconcile --store <store> --read <this read> --trigger sweep`,
+     `python3 -s <cos>/scripts/conflicts.py scan --store <store> --read <this read> --owner <this seat>`,
      `python3 -s <meeting-prep>/scripts/readiness.py discover --store <store>`,
      `python3 -s <meeting-prep>/scripts/readiness.py status --record --store <store>` and
      `python3 -s <rituals>/scripts/lead_times.py plan --store <store> --workspace <W> --trigger sweep`. The sweep's two
      days never take back how far the morning's read reached. A `MOVED` step re-dates its item in the plan; a `LATE` step
      or a `NUDGE` group goes into the report's first lines; a deliverable that reopened is named with why. A meeting new
-     since the last read whose work starts past tomorrow is read through its horizon before the plan is trusted.
+     since the last read whose work starts past tomorrow is read through its horizon before the plan is trusted. A new
+     calendar conflict gets its recommended disposition (`conflicts.py propose`) and joins the plan's
+     `## Calendar conflicts: needs your attention` by its id; one whose start has passed is `MISSED` only on a read
+     made after it, this one given to the scan with its `read_at`, and then names what became of each side (A62).
    - **Travel**, where the workspace checks it: `travel_check.py` over today and the next six days, as the mid-day sync
      runs it ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)), with
      `--inventory <store>` so travel follows the principal's actual attendance; an event whose travel is already over
@@ -110,7 +114,7 @@ Each sweep is its own record, as many in a day as were run, and none opens or cl
 day-sweep [--outcome partial] --count read=<sources read> --count gaps=<n> --count cleanup=<accounts cleaned>
 --pointer <the session log>`. The record holds the counts; the per-account detail lives in the session log it points
 to. A source not read makes the outcome partial. The record is held to the critical deadlines, the travel, the day's
-choices and its commitments, as a mid-day sync's is.
+choices, its calendar conflicts and its commitments, as a mid-day sync's is.
 
 ## Beside other seats
 

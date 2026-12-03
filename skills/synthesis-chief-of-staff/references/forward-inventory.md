@@ -1,13 +1,14 @@
 # The forward inventory
 
 Read at every reconcile (an invitation, an amendment, each day-start, day-close, Day Sweep and weekly review), before
-changing any occurrence, and when a meeting's attendance or place is in question.
+changing any occurrence, when a meeting's attendance or place is in question, and whenever two meetings overlap.
 `<cos>` is the runtime's copy of this skill, `$HOME/.synthesis/v5/current/skills/synthesis-chief-of-staff`.
 `<store>` is the workspace's readiness folder, a folder of its private knowledge repository (`meeting-readiness/`
 beside `meeting-preps/` is the usual place), never a shared or public one.
 
 Contents: What it owns · The store and its journals · Reconcile · One occurrence, known by its provider's id ·
-People, rooms and busy mirrors · Attendance, and travel by it · Changing one occurrence · The setting · Why.
+People, rooms and busy mirrors · Attendance, and travel by it · Changing one occurrence · Conflicts, carried until
+settled · The setting · Why.
 
 ## What it owns
 
@@ -23,7 +24,7 @@ The principal asked on 2026-11-30 (R13, requirement 11) that the work around a m
 
 ## The store and its journals
 
-Four append-only journals live under `<store>`, each written by one script and read by the others:
+Five append-only journals live under `<store>`, each written by one script and read by the others:
 
 | Journal | Written only by | What it holds |
 |---|---|---|
@@ -31,6 +32,7 @@ Four append-only journals live under `<store>`, each written by one script and r
 | `work/<host>.jsonl` | `readiness.py` (synthesis-meeting-prep) | each deliverable, its versions, the sources checked for them, its prerequisites, claims and hand edits |
 | `schedule/<host>.jsonl` | `lead_times.py` (synthesis-daily-rituals) | each step's dates when they change, and each nudge sent |
 | `briefs/<host>.jsonl` | `brief.py` (synthesis-meeting-prep) | each brief's sources, agenda items, facts, searches, staged actions and versions written, the restricted subjects, and each meeting's closed loop |
+| `conflicts/<host>.jsonl` | `conflicts.py` | each calendar conflict as first seen, its proposals, each step of its follow-through with its evidence, what the calendar showed of it, and each scan |
 
 Each machine appends only to its own file (`<host>` is `SYNTHESIS_HOST`, or the machine's name with a short hash), so
 two Macs that sync the workspace's records through git never write one file. A reader takes every machine's file and
@@ -188,6 +190,103 @@ and a reply recorded on one stands against a reconcile on the other that had not
 person's consent alone, with the calendar's answer it speaks over; the request's state is the calendar's to say.
 The same request made twice records nothing; the same change asked again after one ended is a new request. Series changes keep the guardian's rules: preview occurrence by
 occurrence, split rather than move, and read back every date the write touched ([calendar-guardian.md](calendar-guardian.md)).
+
+## Conflicts, carried until settled
+
+An overlap of two meetings that take the principal's time, one of them accepted or organized by the principal, is a
+conflict, and `conflicts.py` keeps it as a record from first sight until it is settled (A62, the operations seat's report
+of 2026-12-02: a Monday plan named an overlap between a Wednesday workshop and a standing 1:1 in prose, both stayed on
+the calendar, the principal told the other person a minute before the start, and Wednesday's brief showed nothing
+open). Every ritual that reconciles runs the scan right after the reconcile, given the read the reconcile took:
+
+```bash
+python3 -s <cos>/scripts/conflicts.py scan --store <store> --read <the read> --owner <the seat responsible for the calendar>
+python3 -s <cos>/scripts/conflicts.py show --store <store> [--all] [--through YYYY-MM-DD] [--json]
+python3 -s <cos>/scripts/conflicts.py propose --store <store> --conflict <cf-id> --side "<account>|<id>" --action move|cancel|decline|ask [--start YYYY-MM-DDTHH:MM --end YYYY-MM-DDTHH:MM --read <the read>] --why "<why this side, and this>"
+python3 -s <cos>/scripts/conflicts.py step --store <store> --conflict <cf-id> --step approved|told|offered|sent|confirmed|attended|let-go|decided [--side "<account>|<id>"] [--who <email>] --evidence "<what shows it, quoted, with when>"
+```
+
+**What is a conflict.** The inventory's own `conflicts`: two meetings, both planned or conditional and timed, that
+overlap, at least one planned, the overlap not over when it is first seen. An invitation accepted on one calendar while
+its copy on another still waits for an answer is accepted, and one side, since its copies are linked. A private busy
+mirror, focus time and the principal's other own blocks, a hold, a declined invitation (an optional one included) and a
+cancelled meeting are no side of a conflict; their time is still taken when an alternative is checked. Two entries of
+one title at one time that no id links are named `LOOKS ALIKE` by reconcile and are not recorded as a conflict. Its id
+(`cf-` and eight hex digits) comes from the two meetings' work keys, so each scan finds the same conflict again and
+records it once; it is recorded again only when its overlap returns after a change the calendar showed, or at another
+time.
+
+**What its record holds.** Both meetings by key, provider id and each copy, with their organizer, their people and
+answers; what each side allows: the principal's own meeting is moved or cancelled (this occurrence, which asks or tells
+its required people), another's is declined (which moves no one: its group keeps its time) or its organizer is asked to
+move it; the owner (`--owner`, the seat responsible for the calendar, else the scanning seat), kept from first sight;
+and the decision deadline: the principal's `meeting_defaults.minimum_notice_hours` (24 where unset) before the earlier
+start, or the moment it was first seen when that is already past. A proposal (`propose`) is the recommended
+disposition: its side, its action, the people it affects and `--why`. A move or an ask carries the new time, which must
+be ahead and pass the slot check over the read given, with the moving meeting's own copies and what was declined or
+cancelled left out: a time the check refuses, one that runs into any entry (another meeting, a busy mirror, focus time)
+or stands at exactly its hours, and one outside working hours is no alternative. The slot check takes one entry at the
+slot's own hours for the slot checked again, as its other callers need; with the moving meeting's copies already out,
+`conflicts.py` refuses such an entry, naming it (review round 1). A decline or a cancel takes no time. Another organizer's meeting is
+never moved or cancelled by a proposal, nor the principal's own declined; a newer proposal replaces the last and needs
+its own approval.
+
+**It goes to the principal as a proposal.** The day's plan puts each open conflict as a choice with its consequences and
+the recommendation (synthesis-daily-rituals, `references/plan-format.md`), and `step approved` records the principal's
+approval of that exact proposal, in their words. A proposal is never the action: the calendar write, the RSVP or the
+message to an organizer goes out only on the send guard's own code for it, and a move of one occurrence is planned with
+`occurrences.py change` ("Changing one occurrence", above) before it is written.
+
+**Stages, each its own.** `proposed`, `approved`, `offered` (an alternative put to the person, a possible time: no
+reschedule), `sent` (the change or the request went out: still no reschedule), `applied` (the calendar shows it, read
+back) and `confirmed` (each person a move of the principal's own meeting asks accepted it after the change, or said so in
+a reply, `step confirmed --who`, or in its change request; an acceptance the first read after the move finds may be from
+before it, and counts for nothing, and a reply counts only while the calendar shows the meeting at the proposal's time,
+the time the reply agreed to). `told` records a heads-up to the person and moves no stage. `approved`, `offered`, `sent`
+and `confirmed` bind to the latest proposal for the meeting `--side` names, or without it to the latest proposal; once
+a missed overlap has a replacement proposed for each side, a step without `--side` is refused.
+
+**What closes it, and nothing else.** A change the calendar shows, read back by a reconcile and the scan after it: a side
+moved, declined, cancelled or no longer a meeting. It is settled at once when no one's consent is needed (a decline, a
+cancellation, another organizer's own move) and otherwise once each person the move asks has confirmed. Or the
+principal's own words (`step decided`). A side missing from a read of its days closes nothing: look it up by its id. A
+message sent, an offer, a heads-up and a promise to reschedule close nothing.
+
+**Missed.** Once a read made after the overlap began still holds both meetings, the overlap is missed: a read given to
+the scan (`--read`) saved with its `read_at`, made after the start (one with no `read_at` may be an earlier read passed
+again, and proves nothing), or a whole read the inventory recorded since. The inventory records an unchanged read once a day, so the scan is always given the read it follows;
+until a read like that exists, a conflict past its start is a gap (`stale`), never missed and never closed. A missed
+conflict needs each side's disposition: `attended`, or `let-go` in the principal's words, each with `--side`; or a
+replacement, a move proposed after the overlap began, through its stages: `applied` when the calendar shows a meeting
+the principal plans to attend at that time with each person it owes (the missed occurrence moved there, or a new
+meeting, whose acceptances count at once), `confirmed` when each has accepted. A replacement whose time passes before
+the calendar shows it makes the conflict late, as an open conflict past its decision deadline is. It settles once every
+side has its disposition, or on the principal's own words.
+
+**What it prints.** `scan` and `show` give each conflict (`OPEN`, `APPLIED` or `MISSED`): both meetings with their people
+and options, the proposal, each step with its evidence, the decision deadline, the owner and what it waits for; `scan`
+adds a `SETTLED` line for each it closed. `--json` gives each conflict's `id`, `state` (open, applied, missed or
+settled), `stage`, `late` (open past its decision deadline with no approval, or missed with a replacement past its time
+off the calendar), `stale`, `gone`, `overlap`, `deadline`, `owner`, `sides` (each with its `options` and, once missed,
+its `disposition`), `proposal`, `steps`, `consent`, `applied`, `missed`, `settled`, `waits` and `summary` (the one line a
+brief carries: a conflict past its start, its day read only before it, says to read that day again and save that read
+with its `read_at`, since one saved without it proves nothing after the start; a missed one names whom each side owes
+and the owner), and the report's `inventory` (its mark, its latest whole read, and `attempted`, the
+latest tried, failed or not), `scanned`, `fresh` (the last scan covers the inventory as it stands) and `gaps`. `show
+--through YYYY-MM-DD` judges a past day by the conflicts and reads known by its end, as of then, for a close recorded
+after that day. Exit 0 when nothing is unsettled, 1 when
+something is, 2 for a gap or a conflict past its start whose day was read only before it (the report still prints), or
+a refusal in one line. A ritual is not recorded while an unsettled conflict is dropped (synthesis-daily-rituals,
+`references/scripts.md`), and the day-start briefs and each meeting's own brief carry it (`meeting_briefs.py --store`,
+and synthesis-meeting-prep's `brief.py`).
+
+```text
+OPEN      cf-1a2b3c4d Wed 2026-12-16 10:30-11:00: Pat / Casey weekly [pat@example.com|pc-1216] and Pricing workshop [pat@example.com|ws-1216]
+          Pat / Casey weekly 10:30-11:00, the principal's, with Casey Lee (casey@example.com, accepted): move this occurrence: asks Casey Lee; cancel this occurrence: tells Casey Lee
+          Pricing workshop 10:30-12:30, Morgan Hale's, with Jordan Park (jordan@example.com, accepted), Morgan Hale (morgan@partner.example, accepted), Riley Chen (riley@partner.example, accepted) and 1 more: decline this occurrence: moves no one, and its 4 people keep their time; ask Morgan Hale to move it, with its 4 people
+          proposal: move Pat / Casey weekly to Thu 2026-12-17 10:00-10:30, affects Casey Lee (proposed): a standing 1:1 moves more easily than a one-off workshop; slot check OK
+          decide by Tue 2026-12-15 10:30 · owner ops-seat · waits: the principal's approval of the proposal, by Tue 2026-12-15 10:30
+```
 
 ## The setting
 

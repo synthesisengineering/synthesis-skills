@@ -15,6 +15,7 @@
       "travel_check": true,
       "recordings": {"provider": "the recorder the workspace uses"},
       "commitment_check": {"from": "2026-12-01"},
+      "conflict_check": {"store": "~/workspaces/work/knowledge/meeting-readiness"},
       "lapse_register": "~/workspaces/work/knowledge/records/lapse-register.md",
       "relied_on": [
         {"what": "the intake form on the shared address", "by": "the sales team",
