@@ -273,6 +273,11 @@ def arranged(path: Path, zone) -> tuple:
             stop(f"{what} gives a start or a ride's start that is no date and time")
     for w in walks:  # a walk the principal keeps for an event whose invitation is another's (A60, 2026-12-02)
         what = f'the cross-reference\'s walk for "{w.get("event") or "an event"}"'
+        if "program" in w:
+            program = w["program"]
+            if not (isinstance(program, dict) and all(isinstance(program.get(k), str) and program[k].strip()
+                    for k in ("calendar", "id", "source")) and confirmation(program.get("on"), program["source"], today)):
+                stop(f"{what} names a host program: give its calendar and event id, and the day (on) and source of the agenda linking it")
         confirmed = w.get("confirmed") if isinstance(w.get("confirmed"), dict) else {}
         if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "place", "measured"))
                 and confirmation(confirmed.get("on"), confirmed.get("source"), today) and all(
@@ -372,7 +377,13 @@ def judge(args, config: dict, read: dict) -> dict:
         except SystemExit as exc:
             stop(f'the start or end of "{summary}": ' + str(exc.code).split(": ", 1)[-1])
         others += [(a, summary, id(entry))] if a else []  # every timed entry, a trip included: what a night runs into the next morning
-        spans += [(a, b, summary, id(entry))] if a and b and busy(entry) else []  # what a walk beside an event must fit between
+        # A provider's all-day end is exclusive. An opaque day occupies the walk just as a timed meeting does.
+        lo, hi = a, b
+        if not a and not b and entry.get("end") and (span := slot.whole_days(entry)):
+            lo = datetime.combine(span[0], time.min, zone)
+            hi = datetime.combine(span[1] + timedelta(days=1), time.min, zone)
+        if lo and hi and lo < hi and str(entry.get("status", "")).lower() != "cancelled":
+            spans.append((lo, hi, summary, entry, busy(entry)))
         if a and b and any(x["ride_key"] == (norm(summary), a) for x in cross):  # the host's ride: a way, never an event to reach
             rides[(norm(summary), a)] = {"start": a, "end": b, "entry": id(entry)}
             continue
@@ -492,17 +503,28 @@ def judge(args, config: dict, read: dict) -> dict:
             planned = [{"fact": f"{way}: a {w['minutes']}-minute walk {end} {w[end]}", "evidence": f"the principal's private record, its "
                         f"minutes from {walked['measured']}, confirmed on {confirmed['on']}: {confirmed['source']}"}
                        for way, w, end in (("there", there, "from"), ("back", back, "to"))]
-            for way, w, lo, hi in (("there", there, c["start"] - timedelta(minutes=there["minutes"]), c["start"]),
-                                   ("back", back, c["end"], c["end"] + timedelta(minutes=back["minutes"]))):
+            leave, returned = c["start"] - timedelta(minutes=there["minutes"]), c["end"] + timedelta(minutes=back["minutes"])
+            program, verified = walked.get("program"), {}
+            if program:
+                parents = [id(e) for a, b, _, e, _ in spans if a <= leave and returned <= b and e.get("id") == program["id"]
+                           and (e.get("calendar") or e.get("account")) == program["calendar"]]
+                if len(parents) != 1:
+                    lacks.append("the host program on the private walk does not identify one calendar occurrence covering both walks")
+                else:
+                    ours.add(parents[0])
+                    verified["program"] = {k: program[k] for k in ("id", "calendar", "on", "source")}
+                    planned.append({"fact": "the host program includes this outing", "evidence": f'{program["on"]}: {program["source"]}'})
+            for way, w, lo, hi in (("there", there, leave, c["start"]), ("back", back, c["end"], returned)):
                 lacks += [f"the private walk {way} is {w['minutes']} minutes, over the {local} the policy calls local: it needs travel "
                           "blocks"] if w["minutes"] > local else []
-                hit = min(((a, b, s) for a, b, s, i in spans if i not in ours and a < hi and b > lo
-                           and (a, b, norm(s)) != (c["start"], c["end"], c["title"])), default=None)
-                lacks += [f'the walk {way} ({w["minutes"]} min) does not fit: "{hit[2]}" runs {slot.hm(hit[0])} to {slot.hm(hit[1])}, '
-                          f"and the walk {'leaves' if way == 'there' else 'ends'} {slot.hm(lo if way == 'there' else hi)}"] if hit else []
+                hits = sorted({(a, b, label) for a, b, label, entry, held in spans if held and id(entry) not in ours and a < hi and b > lo})
+                for a, b, label in hits:
+                    hours = f"{slot.hm(a)} to {slot.hm(b)}" if a.date() == b.date() else f"{a:%Y-%m-%d %H:%M} to {b:%Y-%m-%d %H:%M}"
+                    lacks.append(f'the walk {way} ({w["minutes"]} min) does not fit: "{label}" runs {hours}, '
+                                 f"and the walk {'leaves' if way == 'there' else 'ends'} {slot.hm(lo if way == 'there' else hi)}")
             found["local"] = {"place": walked["place"], "there": there, "back": back, "measured": walked["measured"],
-                              "confirmed": confirmed, "cross_reference": str(args.arranged)}
-            close(c, found, lacks, unplaced, c["end"] + timedelta(minutes=back["minutes"]), planned)
+                              "confirmed": confirmed, "cross_reference": str(args.arranged), **verified}
+            close(c, found, lacks, unplaced, returned, planned)
             continue
         if not hosted and (bare or (stands and not stands[1])):  # local or none: no blocks to check
             close(c, found, lacks, unplaced, (c["end"] + timedelta(minutes=int(stands[2] or 0))) if stands and c["start"] else dusk,

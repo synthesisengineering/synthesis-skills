@@ -4,6 +4,8 @@ Release notes for 1.1.0 to 2.0.0 and the skill's relationship to other skills.
 
 ## Release notes
 
+**Version 2.10.0** recognizes an outing listed in the host’s program. The travel check reports each independent meeting that overlaps either walk.
+
 **Version 2.9.0** (2026-12-02) carries a calendar conflict by record until it is settled (A62). An operations seat
 reported that a Monday plan named an overlap between a Wednesday workshop and the principal's standing 1:1 in prose:
 both stayed on the calendar, the principal told the other person a minute before the start, and the Wednesday brief

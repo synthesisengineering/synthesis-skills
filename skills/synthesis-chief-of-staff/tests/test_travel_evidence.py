@@ -266,6 +266,38 @@ def test_a_walk_that_does_not_fit_beside_the_meetings_around_it_keeps_the_gap(tm
     assert code == 1 and any("said twice" in item for item in found(report, twice)["lacks"])
 
 
+def test_a_host_program_can_cover_lunch_but_never_hides_independent_meetings(tmp_path):
+    program = entry("host-day", "Venue program", "09:00", "17:00", day=NEXT)
+    check_in = entry("weekly-instance", "Weekly check-in", "11:55", "12:05", day=NEXT)
+    check_in["recurringEventId"] = "weekly-series"
+    huddle = entry("huddle", "Team huddle", "13:02", "13:15", day=NEXT)
+    agenda = {"calendar": ME, "id": "host-day", "on": "2026-11-30", "source": "Host agenda lists the partners lunch inside the program"}
+    walk = dict(WALK, program=agenda)
+    code, report = lunch(tmp_path, program, LUNCH, walk=walk)
+    assert code == 0 and found(report, LUNCH)["local"]["program"] == agenda
+    for events in ([program, LUNCH, check_in, huddle], [huddle, check_in, LUNCH, program]):
+        code, report = lunch(tmp_path, *events, walk=walk)
+        gaps = " ".join(found(report, LUNCH)["lacks"])
+        assert code == 1 and "Weekly check-in" in gaps and "Team huddle" in gaps and "Venue program" not in gaps
+    code, report = lunch(tmp_path, program, LUNCH, check_in)
+    gaps = " ".join(found(report, LUNCH)["lacks"])
+    assert code == 1 and "Venue program" in gaps and "Weekly check-in" in gaps
+    daily = dict(program, start={"date": NEXT}, end={"date": "2026-12-09"})
+    assert lunch(tmp_path, daily, LUNCH, walk=walk)[0] == 0
+    assert lunch(tmp_path, daily, LUNCH)[0] == 1                         # an opaque, all-day entry still holds time
+    outside = dict(daily, id="different-busy-day", summary="Independent booking")
+    code, report = lunch(tmp_path, daily, LUNCH, outside, walk=walk)
+    assert code == 1 and all("Independent booking" in why for why in found(report, LUNCH)["lacks"])
+    assert lunch(tmp_path, daily, LUNCH, dict(outside, transparency="transparent"), walk=walk)[0] == 0
+    for other in (dict(program, id="other"), dict(program, calendar="another@example.com"),
+                  dict(program, start=at(NEXT, "12:01")), dict(program, end=at(NEXT, "13:02"))):
+        code, report = lunch(tmp_path, other, LUNCH, walk=walk)
+        assert code == 1 and any("program" in why.lower() for why in found(report, LUNCH)["lacks"])
+    for changed in ({"source": ""}, {"on": "2999-01-01"}, {"calendar": ""}, {"id": ""}):
+        code, error = lunch(tmp_path, program, LUNCH, walk=dict(WALK, program={**agenda, **changed}))
+        assert code == 2 and "program" in error
+
+
 def test_a_walk_measured_to_a_place_the_host_has_since_moved_from_covers_nothing(tmp_path):
     """Review round 1, item 4: the host moved the lunch to a venue across town at the same time, and the four-minute walk
     still covered it. The record names the place the walk was measured to; another location is another trip."""

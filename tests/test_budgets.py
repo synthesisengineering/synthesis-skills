@@ -4109,7 +4109,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # and the plugin 63,560 + 33 (A56) + 1,816 (L3, measured on 5.41.0 as 62,553 to 64,369) + 762 (A62: 706, 47 and 9 above)
 # = 66,171.
 CORE_BUDGET = 30451
-PLUGIN_BUDGET = 66171
+# A65 adds 22 net lines to travel_check.py: 5 validate optional agenda evidence, 6 net index clock and date-only spans,
+# and 11 net resolve the named program, report every independent conflict and retain its evidence. Core is unchanged.
+PLUGIN_BUDGET = 66193
 
 
 def _lines(files):

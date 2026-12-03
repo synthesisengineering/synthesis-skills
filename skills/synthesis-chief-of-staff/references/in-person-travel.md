@@ -189,6 +189,12 @@ the host's, so it can carry no `Travel:` line (A60, 2026-12-02). The same cross-
   day the check runs (the clock's, so a record written today about a past day is read), and `source`, where it was given.
 - One walk to an event and start: two are not read (exit 2), whichever comes first.
 
+When the host's agenda puts the outing inside a daylong program, the private walk can carry a `program` record.
+Copy the calendar and occurrence id from the calendar read. Give the date and source of the agenda that includes
+the outing. For example, `{"calendar":"me@example.com","id":"workshop-day-one","on":"2026-11-30","source":"Host agenda lists the noon lunch as part of the workshop"}`.
+The identified occurrence must contain the outing and both walks. The JSON result records the matched program.
+Each independent booking that overlaps a walk still appears, including recurring meetings and busy date-only entries.
+
 The event then needs no line of its own and no blocks, as `Travel: local, N min walk` in its own description would, and
 more is asked of the record: each way within `local_minutes`, and each clear of every entry that holds the principal's
 time. The walk there runs from its minutes before the start to the start, the walk back from the end for its minutes,
