@@ -1942,7 +1942,8 @@ def test_the_tests_reach_no_harness_folder_the_shell_names(tmp_path):
     real = tmp_path / "a-seats-claude-folder"
     real.mkdir()
     env = {**os.environ, "CLAUDE_CONFIG_DIR": str(real), "XDG_DATA_HOME": str(tmp_path / "data"),
-           "SYNTHESIS_CLAUDE_DESKTOP_DIR": str(tmp_path / "desktop")}
+           "SYNTHESIS_CLAUDE_DESKTOP_DIR": str(tmp_path / "desktop"),  # pytest found where this process found it: the
+           "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}    # fixture's HOME moves a user site (CI's Apple Python)
     here = Path(__file__).resolve().parent
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(here / "test_onboarding_collections.py")
                            + "::test_core_alone_is_a_choice_and_installs_the_guard"], env=env, capture_output=True, text=True, timeout=300)
