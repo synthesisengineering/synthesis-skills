@@ -4173,7 +4173,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE_BUDGET = 30451
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
-PLUGIN_BUDGET = 66419
+# A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
+# and 7 in slot_check to retain the precision needed at the boundaries of a walk.
+PLUGIN_BUDGET = 66473
 
 
 def _lines(files):

@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - Chief of staff 2.10.0 recognizes a host program that includes a scheduled outing. A private walk can cite the
   program's calendar occurrence and agenda. The travel check reports every independent meeting overlapping the walk.
+  It distinguishes bookings with identical names and times, includes separate transfers and date-only entries,
+  and asks for dated occurrences or a complete calendar read when the available evidence cannot establish a clear walk.
 
 - Meeting prep and executive communication keep each question with the full outcome its requester needs. A draft
   distinguishes a pilot from delivery across every requested system and gives the owner and next check for an

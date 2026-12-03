@@ -193,7 +193,12 @@ When the host's agenda puts the outing inside a daylong program, the private wal
 Copy the calendar and occurrence id from the calendar read. Give the date and source of the agenda that includes
 the outing. For example, `{"calendar":"me@example.com","id":"workshop-day-one","on":"2026-11-30","source":"Host agenda lists the noon lunch as part of the workshop"}`.
 The identified occurrence must contain the outing and both walks. The JSON result records the matched program.
-Each independent booking that overlaps a walk still appears, including recurring meetings and busy date-only entries.
+Use the event's source calendar. A read of one calendar can name it once in its header. Each independent booking
+that overlaps a walk still appears, including another booked transfer. A travel block can stand for this outing when
+its `For:` line names the outing. Bookings with the same title and times are distinguished by calendar and occurrence.
+Save dated instances of recurring meetings, including their moved times. The read must cover every calendar it lists
+and both walks through the return. An end exactly at midnight occupies the previous day. A date-only booking with
+no end occupies its start day. An explicit date-only end is exclusive and falls after the start.
 
 The event then needs no line of its own and no blocks, as `Travel: local, N min walk` in its own description would, and
 more is asked of the record: each way within `local_minutes`, and each clear of every entry that holds the principal's
