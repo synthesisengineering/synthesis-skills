@@ -42,17 +42,24 @@ def stop(message: str):
     raise SystemExit(f"slot_check: {message}")
 
 
-def moment(value, zone: ZoneInfo):
-    """A start or end in the principal's zone; None for an all-day entry, which holds no clock time."""
+def moment(value, zone: ZoneInfo, *, precise: bool = False):
+    """A timestamp in the principal's zone, or None for a date. Slot checks use minutes; travel needs exact instants."""
     if isinstance(value, dict):
         value = value.get("dateTime") or value.get("date_time") or value.get("date")
     if not isinstance(value, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", value.strip()):
         return None
+    text = value.strip().replace("Z", "+00:00").replace(" ", "T", 1)
+    fraction = re.search(r"(?<=\d\d:\d\d:\d\d\.)(\d+)", text)
+    if fraction:
+        if precise and fraction[0][6:].strip("0"):
+            stop(f"{value!r} exceeds the microsecond precision available for comparing calendar times")
+        text = text[:fraction.start()] + fraction[0][:6].ljust(6, "0") + text[fraction.end():]  # Python 3.9 reads 3 or 6 digits
     try:
-        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00").replace(" ", "T", 1))
+        parsed = datetime.fromisoformat(text)
     except ValueError:
         stop(f"{value!r} is not a time this can read; write YYYY-MM-DDTHH:MM")
-    return (parsed.astimezone(zone) if parsed.tzinfo else parsed.replace(tzinfo=zone)).replace(second=0, microsecond=0)
+    local = parsed.astimezone(zone) if parsed.tzinfo else parsed.replace(tzinfo=zone)
+    return local if precise else local.replace(second=0, microsecond=0)
 
 
 def whole_days(entry: dict):

@@ -56,8 +56,10 @@ import html
 import json
 import re
 import sys
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical
@@ -174,7 +176,7 @@ def days(entry: dict, a, b):
     """The first and last day an entry covers; None when it has no start, which makes it no event. An all-day end
     names the day after its last, as calendars give it, and a timed entry that ends at midnight ends the day before."""
     if a:
-        return a.date(), max(a, (b or a) - timedelta(minutes=1)).date()
+        return a.date(), max(a, (b or a) - timedelta.resolution).date()
     try:
         first, last = (date.fromisoformat(str(v.get("date") if isinstance(v, dict) else v)[:10])
                        for v in (entry.get("start"), entry.get("end") or entry.get("start")))
@@ -182,7 +184,27 @@ def days(entry: dict, a, b):
         if entry.get("start"):
             stop(f"the start or end of {str(entry.get('summary'))!r} is not a date or a time this can read")
         return None
-    return first, max(first, last - timedelta(days=1))
+    if not entry.get("end"):
+        return first, first
+    if b or last <= first:
+        stop(f'the date-only entry "{entry.get("summary")}" needs an exclusive end date after its start')
+    return first, last - timedelta(days=1)
+
+
+class Booking(NamedTuple):
+    """One calendar occurrence as read. The row identifies it even in a read without provider IDs."""
+    start: datetime
+    end: datetime
+    title: str
+    calendar: str
+    occurrence: str
+    row: int
+    busy: bool
+
+
+def walk_time(at: datetime, show_day: bool = False) -> str:
+    clock = at.time().isoformat(timespec="auto" if at.second or at.microsecond else "minutes")
+    return f"{at.date()} {clock}" if show_day else clock
 
 
 def norm(title) -> str:
@@ -266,13 +288,19 @@ def arranged(path: Path, zone) -> tuple:
                  "arrival exception is whole minutes with its reason, on a way there, and a night the host arranges is said on a way back"
                  + (f'; the confirmation "{e["confirmed"]}" is what fails' if not held else ""))
         try:
-            e["key"], e["ride_key"] = ((norm(e[name]), slot.moment(e[at], zone)) for name, at in (("event", "start"), ("ride", "ride_start")))
+            e["key"], e["ride_key"] = ((norm(e[name]), slot.moment(e[at], zone, precise=True)) for name, at in
+                                       (("event", "start"), ("ride", "ride_start")))
         except SystemExit:
             e["key"] = None
         if e["key"] is None or None in (e["key"][1], e["ride_key"][1]):
             stop(f"{what} gives a start or a ride's start that is no date and time")
     for w in walks:  # a walk the principal keeps for an event whose invitation is another's (A60, 2026-12-02)
         what = f'the cross-reference\'s walk for "{w.get("event") or "an event"}"'
+        if "program" in w:
+            program = w["program"]
+            if not (isinstance(program, dict) and all(isinstance(program.get(k), str) and program[k].strip()
+                    for k in ("calendar", "id", "source")) and confirmation(program.get("on"), program["source"], today)):
+                stop(f"{what} names a host program: give its calendar and event id, and the day (on) and source of the agenda linking it")
         confirmed = w.get("confirmed") if isinstance(w.get("confirmed"), dict) else {}
         if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "place", "measured"))
                 and confirmation(confirmed.get("on"), confirmed.get("source"), today) and all(
@@ -282,7 +310,7 @@ def arranged(path: Path, zone) -> tuple:
                  "and its other end (`there`: `from`, `back`: `to`), where the minutes come from (`measured`), and the principal's "
                  "confirmation: the day it was given, no later than today, and where (`confirmed`: `on`, `source`)")
         try:
-            w["key"] = (norm(w["event"]), slot.moment(w["start"], zone))
+            w["key"] = (norm(w["event"]), slot.moment(w["start"], zone, precise=True))
         except SystemExit:
             w["key"] = (None, None)
         if w["key"][1] is None:
@@ -330,7 +358,7 @@ def judge(args, config: dict, read: dict) -> dict:
         stop("the preferences hold no travel_policy: no policy, no check")
     zone = ZoneInfo(str(config.get("timezone") or "UTC"))
     try:
-        now = slot.moment(args.now, zone) if args.now else None
+        now = slot.moment(args.now, zone, precise=True) if args.now else None
     except SystemExit:
         now = None
     if args.now and not now:
@@ -345,9 +373,22 @@ def judge(args, config: dict, read: dict) -> dict:
         covered = [date.fromisoformat(str(read["window"][key])[:10]) for key in ("from", "through")]
     except (TypeError, KeyError, ValueError):
         stop('the calendar read must say which days it covers: {"window": {"from": ..., "through": ...}, "events": [...]}')
-    if covered[0] > first or covered[1] < last:
-        stop(f"the calendar read does not cover {first} through {last} (it covers {covered[0]} through {covered[1]}); "
-             "read the calendar for those days first")
+
+    def require_days(begin: date, end: date) -> None:
+        if covered[0] > begin or covered[1] < end:
+            stop(f"the calendar read does not cover {begin} through {end} (it covers {covered[0]} through {covered[1]}); "
+                 "read the calendar for those days first")
+
+    require_days(first, last)
+    calendars = read.get("calendars", [])
+    if "calendars" in read and not (isinstance(calendars, list) and calendars and
+                                    all(isinstance(c, dict) and c.get("id") for c in calendars)):
+        stop('the calendar list must identify each source calendar and whether it was read')
+    unread = [str(c["id"]) for c in calendars if c.get("read") is not True]
+    if unread:
+        stop("calendar coverage is incomplete: read " + ", ".join(unread))
+    sources = {str(c["id"]) for c in calendars}
+    sole_calendar = next(iter(sources)) if len(sources) == 1 else ""
     title = str(policy.get("block_title") or "Travel").lower()
     cross, walks = arranged(args.arranged, zone) if args.arranged else ([], [])
     away = absences(args.inventory, config, zone) if args.inventory else None
@@ -365,24 +406,36 @@ def judge(args, config: dict, read: dict) -> dict:
     entries = read.get("events")
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         stop('the calendar read\'s "events" is not a list of entries, so it cannot be judged: save the read again')
-    for entry in entries:
+    for row, entry in enumerate(entries, 1):
         summary, said = str(entry.get("summary") or "an event"), lines(entry.get("description"))
+        holds_time = busy(entry)
+        if entry.get("recurrence") and not entry.get("recurringEventId"):
+            if holds_time or place(tidy(entry.get("location")), policy) == "away":
+                stop(f'"{summary}" is a recurring series: read its dated instances covering the travel window')
+            continue
         try:
-            a, b = slot.moment(entry.get("start"), zone), slot.moment(entry.get("end"), zone)
+            a, b = (slot.moment(entry.get(bound), zone, precise=True) for bound in ("start", "end"))
         except SystemExit as exc:
             stop(f'the start or end of "{summary}": ' + str(exc.code).split(": ", 1)[-1])
-        others += [(a, summary, id(entry))] if a else []  # every timed entry, a trip included: what a night runs into the next morning
-        spans += [(a, b, summary, id(entry))] if a and b and busy(entry) else []  # what a walk beside an event must fit between
+        others += [(a, summary, row)] if a else []  # every timed entry, a trip included: what a night runs into the next morning
+        # A provider's all-day end is exclusive. An opaque day occupies the walk just as a timed meeting does.
+        lo, hi = a, b
+        span = days(entry, a, b)
+        if not a and span:
+            lo = datetime.combine(span[0], time.min, zone)
+            hi = datetime.combine(span[1] + timedelta(days=1), time.min, zone)
+        if lo and hi and lo < hi and str(entry.get("status", "")).lower() != "cancelled":
+            spans.append(Booking(lo, hi, summary, str(entry.get("calendar") or sole_calendar), str(entry.get("id") or ""), row, holds_time))
         if a and b and any(x["ride_key"] == (norm(summary), a) for x in cross):  # the host's ride: a way, never an event to reach
-            rides[(norm(summary), a)] = {"start": a, "end": b, "entry": id(entry)}
+            rides[(norm(summary), a)] = {"start": a, "end": b, "entry": row}
             continue
         if is_block(summary, said, title):  # with clock times or without: a block all day is a block, a workshop all day is an event
             names = [" ".join(name.lower().split()).strip("\"'“”‘’ .:;,!") for name in said.get("for", "").splitlines()]
-            blocks += [{"start": a, "end": b, "said": said, "names": names, "entry": id(entry), "summary": summary,
+            blocks += [{"start": a, "end": b, "said": said, "names": names, "entry": row, "summary": summary,
                         "own": me(entry.get("organizer"))}] if a and b else []
             continue
         loose += [(a, b, summary)] if a and b and (TRIP.search(summary) or title in summary.lower()) else []
-        span, spot = days(entry, a, b), tidy(entry.get("location"))
+        spot = tidy(entry.get("location"))
         absent = away and away(entry)
         if absent and span:  # the principal goes nowhere for it: no trip, whatever its location says
             shown = {"summary": summary, "start": a.isoformat() if a else span[0].isoformat(), "why": absent}
@@ -486,23 +539,39 @@ def judge(args, config: dict, read: dict) -> dict:
         elif stands[2] and int(stands[2]) > local:
             lacks.append(f"{stands[2]} minutes is over the {local} the policy calls local: it needs travel blocks")
         if walked:  # each way within the local minutes and clear of every entry that holds the principal's time
-            walked["used"], ours = True, {b["entry"] for b in blocks if any(s is c for s in b["serves"])}
+            walked["used"] = True
+            ours = {b["entry"] for b in blocks if c["title"] in b["names"] and any(s is c for s in b["serves"])}
             there, back = walked["there"], walked["back"]
             confirmed = walked["confirmed"]
             planned = [{"fact": f"{way}: a {w['minutes']}-minute walk {end} {w[end]}", "evidence": f"the principal's private record, its "
                         f"minutes from {walked['measured']}, confirmed on {confirmed['on']}: {confirmed['source']}"}
                        for way, w, end in (("there", there, "from"), ("back", back, "to"))]
-            for way, w, lo, hi in (("there", there, c["start"] - timedelta(minutes=there["minutes"]), c["start"]),
-                                   ("back", back, c["end"], c["end"] + timedelta(minutes=back["minutes"]))):
+            leave, returned = c["start"] - timedelta(minutes=there["minutes"]), c["end"] + timedelta(minutes=back["minutes"])
+            require_days(leave.date(), (returned - timedelta.resolution).date())  # neither walk occupies its right endpoint
+            program, verified = walked.get("program"), {}
+            if program:
+                parents = [s for s in spans if (s.calendar, s.occurrence) == (program["calendar"], program["id"])]
+                if len(parents) != 1 or parents[0].start > leave or parents[0].end < returned:
+                    lacks.append("the host program on the private walk does not identify one calendar occurrence covering both walks")
+                else:
+                    ours.add(parents[0].row)
+                    verified["program"] = {k: program[k] for k in ("id", "calendar", "on", "source")}
+                    planned.append({"fact": "the host program includes this outing", "evidence": f'{program["on"]}: {program["source"]}'})
+            for way, w, lo, hi in (("there", there, leave, c["start"]), ("back", back, c["end"], returned)):
                 lacks += [f"the private walk {way} is {w['minutes']} minutes, over the {local} the policy calls local: it needs travel "
                           "blocks"] if w["minutes"] > local else []
-                hit = min(((a, b, s) for a, b, s, i in spans if i not in ours and a < hi and b > lo
-                           and (a, b, norm(s)) != (c["start"], c["end"], c["title"])), default=None)
-                lacks += [f'the walk {way} ({w["minutes"]} min) does not fit: "{hit[2]}" runs {slot.hm(hit[0])} to {slot.hm(hit[1])}, '
-                          f"and the walk {'leaves' if way == 'there' else 'ends'} {slot.hm(lo if way == 'there' else hi)}"] if hit else []
+                hits = sorted({(s.start, s.end, s.title, s.calendar, s.occurrence or f"row {s.row}") for s in spans
+                               if s.busy and s.row not in ours and s.start < hi and s.end > lo})
+                alike = Counter((a, b, label) for a, b, label, _, _ in hits)
+                for a, b, label, calendar, occurrence in hits:
+                    crosses_day = a.date() != b.date()
+                    hours = f"{walk_time(a, crosses_day)} to {walk_time(b, crosses_day)}"
+                    identity = " [" + "|".join(filter(None, (calendar, occurrence))) + "]" if alike[a, b, label] > 1 else ""
+                    lacks.append(f'the walk {way} ({w["minutes"]} min) does not fit: "{label}" runs {hours}, '
+                                 f"and the walk {'leaves' if way == 'there' else 'ends'} {walk_time(lo if way == 'there' else hi)}{identity}")
             found["local"] = {"place": walked["place"], "there": there, "back": back, "measured": walked["measured"],
-                              "confirmed": confirmed, "cross_reference": str(args.arranged)}
-            close(c, found, lacks, unplaced, c["end"] + timedelta(minutes=back["minutes"]), planned)
+                              "confirmed": confirmed, "cross_reference": str(args.arranged), **verified}
+            close(c, found, lacks, unplaced, returned, planned)
             continue
         if not hosted and (bare or (stands and not stands[1])):  # local or none: no blocks to check
             close(c, found, lacks, unplaced, (c["end"] + timedelta(minutes=int(stands[2] or 0))) if stands and c["start"] else dusk,
