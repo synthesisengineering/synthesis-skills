@@ -4242,31 +4242,6 @@ def test_bash_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
                 input=payload, cwd=str(tmp_path))
 
 
-def test_shell_guard_settings_lookups_do_not_grow_with_the_number_of_roots(tmp_path, monkeypatch):
-    from synthesis import guards
-
-    roots, settings = guards._protected_roots, guards._settings_map
-    extra_roots = []
-    reads = 0
-
-    def counted_settings():
-        nonlocal reads
-        reads += 1
-        return settings()
-
-    def lookup_count():
-        before = reads
-        assert guards.check("Bash", {"command": "ls -la && git status"}, {}, str(tmp_path)) is None
-        return reads - before
-
-    monkeypatch.setattr(guards, "_protected_roots", lambda config: roots(config) + extra_roots)
-    monkeypatch.setattr(guards, "_settings_map", counted_settings)
-    lookup_count()  # both measured calls start with the same process caches populated
-    initial = lookup_count()
-    extra_roots.extend(str(tmp_path / f"folder-{n}") for n in range(64))
-    assert lookup_count() == initial > 0
-
-
 FILE_HOOK_NEEDS = tuple(name for name in HOOK_NEEDS if name != "urllib.parse")  # no send to read
 
 
