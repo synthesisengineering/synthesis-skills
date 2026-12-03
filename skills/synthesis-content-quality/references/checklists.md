@@ -91,6 +91,8 @@ Threshold calibrates by genre per the reader briefing: strict for technical or t
 - [ ] A person, event, framework or privately shared outline the reader has not seen, named without an introduction where it first matters (in email and Slack too: [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) binding rule 6)
 
 - [ ] Open the answer, linked section or forwarded note on its own. Can the intended reader identify the referent and make the decision it asks of them?
+- [ ] Write down the answer or next action, then point to the words that support it. For a definition or policy, can a reader apply it to a fresh case? If the reader can only repeat the illustration, specify the missing criterion.
+- [ ] For a website or publication audit, apply the test to every FAQ answer and each item readers use alone, including alerts, corrections and detached graphics. Check the text and labels that travel with the item. A page loading successfully establishes that it opens.
 - [ ] Read any earlier material on that reader's actual path. Leave an explained callback, deliberate reveal or familiar specialist term in place.
 - [ ] For a real gap, quote the passage and identify the smallest detail or link it needs. If the answer turns on an unknown audience, state the condition.
 
