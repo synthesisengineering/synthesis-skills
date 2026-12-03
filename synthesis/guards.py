@@ -19,20 +19,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 
 from synthesis import approvals, paths
-
-
-class _Pattern:
-    """A regular expression compiled the first time a call uses it, not as the guard loads: a normal call uses few of
-    them, and compiling every one as the module loaded was most of the hook's cost (the coordinator, 2026-11-16). Its
-    first use keeps the compiled pattern's own methods, so each later call goes straight to them."""
-    def __init__(self, pattern: str, flags: int = 0):
-        self.pattern, self._flags = pattern, flags
-
-    def __getattr__(self, name: str):  # only a name it does not hold yet
-        compiled = re.compile(self.pattern, self._flags)
-        vars(self).update((n, getattr(compiled, n)) for n in ("search", "match", "fullmatch", "finditer", "findall", "sub", "subn", "split",
-                                                                "flags", "groups", "groupindex"))
-        return getattr(compiled, name)
+from synthesis.patterns import LazyPattern as _Pattern
 
 DEFAULT_SEND_TOOLS = [
     "mcp__*slack*send_message*", "mcp__*slack*schedule_message*", "mcp__*gmail*send*",
@@ -7931,8 +7918,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     """One reading of a command: the reason it is refused, or None. A shell script it runs, by a shell, by its path or
     sourced, is read as the command lines it holds, three scripts deep (22.21)."""
     codes, home, store = approvals.pending(), os.path.expanduser("~"), paths.line_allowances()
-    raw = _protected_roots(config)
-    inherited = [r for r in raw if _settings_map().get(r, ("",))[0] not in ("startup", "snapshots", "program")]  # a harness's own variables name these (22.26)
+    raw, settings_by_path = _protected_roots(config), _settings_map()
+    inherited = [r for r in raw if settings_by_path.get(r, ("",))[0] not in ("startup", "snapshots", "program")]  # a harness's own variables name these (22.26)
 
     low = text.casefold()
 
@@ -8017,7 +8004,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         missed = missed or next((f"imports {f}, which the same line writes" for f, _ in files[1:] if _real(f) in written), "")  # finding 3
         said = [w for at, w in enumerate(words[1:], 1) if head not in PROMPTED and not MESSAGE.fullmatch(words[at - 1]) and not (
             w[:1] == "-" and MESSAGE.fullmatch(w.split("=", 1)[0])) and not any(f(_real(os.path.join(where, os.path.expanduser(w)))) for f in (_own, lambda x: _own(x, True), _material))]
-        kept = [r for r in raw if _settings_map().get(r, ("",))[0] != "program"] if ran and "program" in _kinds_at(ran) else raw  # a launcher names where its program is (22.26)
+        kept = [r for r in raw if settings_by_path.get(r, ("",))[0] != "program"] if ran and "program" in _kinds_at(ran) else raw  # a launcher names where its program is (22.26)
         while True:  # a protected file a program's own Python text names only to read it is none it must be proven against (H14 R2-2)
             named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
                 [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked)

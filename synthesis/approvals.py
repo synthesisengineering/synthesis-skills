@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 from synthesis import paths
+from synthesis.patterns import LazyPattern
 
 TTL_SECONDS = 15 * 60
 ONE = r"\d[0-9a-f]{5}\b"  # the shape request() issues: no English word fits
@@ -39,10 +40,10 @@ NOT = r"(?:n['’]t|\b(?:not|never|no|cannot|dont|cant|wont))"  # "don't approve
 # is not a code ends the list: "approve code <code>", the form hook text is rewritten to, approves nothing
 # (hook._defuse), and neither does pasted context that opens the next line with a code. A negation before the
 # word, across any space, line break or removed block, is part of the match so that it can be refused.
-CODE = re.compile(rf"(?:({NOT})[\s/]+)?\bapprove{GAP}+({ONE}(?:(?:{GAP}*,{GAP}*(?:and{GAP}+)?|{GAP}+and{GAP}+|{GAP}+){ONE})*)",
+CODE = LazyPattern(rf"(?:({NOT})[\s/]+)?\bapprove{GAP}+({ONE}(?:(?:{GAP}*,{GAP}*(?:and{GAP}+)?|{GAP}+and{GAP}+|{GAP}+){ONE})*)",
                   re.IGNORECASE)
 # A harness wraps what it inserts into a prompt in a pair of tags: a closing tag, or the start of an opening one.
-TAG = re.compile(r"<(?:(/)([^\W\d][\w.:-]*)\s*>|([^\W\d][\w.:-]*)(?=[\s/>]))")
+TAG = LazyPattern(r"<(?:(/)([^\W\d][\w.:-]*)\s*>|([^\W\d][\w.:-]*)(?=[\s/>]))")
 CUT = " / "  # stands where a wrapped block was: it ends a list and parts the word from a code
 NOT_TYPED = ("isMeta", "isSidechain", "isCompactSummary", "isVisibleInTranscriptOnly", "isSynthetic", "toolUseResult")
 
@@ -214,15 +215,15 @@ def typed_text(prompt: str) -> str:
 # before it and no quoted line; and no question mark and no word that makes it conditional, changes it or puts it off
 # where it bears on the line: in its paragraph, or for a list's item in the item and the lines before the list, since
 # each item answers its own question. Several codes after one approve, and several approvals on one line, still count.
-PLAIN = re.compile(r"(?:[\s*_~`/\u2022\u00b7.,:;!()\[\]\u2013\u2014-]|<[^<>\n]*>|\d{1,3}[.)]|(?:yes|yeah|yep|yup|ok|okay|"
+PLAIN = LazyPattern(r"(?:[\s*_~`/\u2022\u00b7.,:;!()\[\]\u2013\u2014-]|<[^<>\n]*>|\d{1,3}[.)]|(?:yes|yeah|yep|yup|ok|okay|"
                    r"sure|please|pls|fine|good|great|perfect|thanks|thank you|alright|all right|go ahead|looks good|"
                    r"lgtm|confirmed|also|and|no|i|hereby)\b)*", re.IGNORECASE)
-DOUBT = re.compile(r"[?\uff1f]|\b(?:if|unless|but|except|once|when|whenever|after|before|until|till|provided|providing|"
+DOUBT = LazyPattern(r"[?\uff1f]|\b(?:if|unless|but|except|once|when|whenever|after|before|until|till|provided|providing|"
                    r"assuming|pending|whether|though|although|however|instead|otherwise|wait|hold|later|first|yet|maybe|"
                    r"perhaps|should|would|could|might)\b", re.IGNORECASE)
-ENDS = re.compile(r"[.!?;:](?=\s)")  # where a sentence ends inside a line
+ENDS = LazyPattern(r"[.!?;:](?=\s)")  # where a sentence ends inside a line
 QUOTES = ("\u201c\u201d", "\u00ab\u00bb", "\u2018\u2019")  # an opening mark with no closing one after it: a quotation is open
-ITEM = re.compile(r"(?m)^[ \t]*(?:\d{1,3}[.)]|[-*\u2022])[ \t]")  # a line that starts a list's item
+ITEM = LazyPattern(r"(?m)^[ \t]*(?:\d{1,3}[.)]|[-*\u2022])[ \t]")  # a line that starts a list's item
 
 
 def typed_codes(prompt: str) -> list[str]:
@@ -543,7 +544,7 @@ def _prompt(record: dict, session_id: str) -> tuple[float, list]:
     return datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp(), texts
 
 
-STAMP = re.compile(r'"(?:timestamp|recorded_at)"\s*:\s*(?:"([^"]{10,40})"|(\d{10,19}))')
+STAMP = LazyPattern(r'"(?:timestamp|recorded_at)"\s*:\s*(?:"([^"]{10,40})"|(\d{10,19}))')
 OLD_RUN, SLACK_SECONDS = 200, 600  # with no position: this many lines in a row, older than the window by this much, end it
 MARGIN = 16 << 20  # read this far before the position the grant records: the prompt line may be written before the hook runs
 

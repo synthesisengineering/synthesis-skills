@@ -19,6 +19,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   for each part. Daily rituals surfaces refusals and overdue checks. Meeting prep 2.4.0, executive communication
   2.2.0 and daily rituals 3.26.0.
 
+- The shell guard reads the settings map once while classifying protected paths. An ordinary shell command
+  previously repeated that lookup for each path in the list. The approval and send readers now share the
+  guard's regular-expression helper and compile each pattern the first time they use it.
+
 ## [5.44.0] - 2026-12-02
 
 - **A release declares Codex's hooks with the setup of the runtime it installed** (A56). The release tool runs from the
