@@ -10,16 +10,19 @@ staged, a send recorded as sent only when its source shows it; a private brief f
 and nothing principal-only or restricted in a pack others read; and the meeting's decisions and commitments written
 once to the owning project and carried into the next meeting. Meeting prep owns the brief, so this script keeps its
 records in the workspace's readiness folder, in a journal of its own, and keeps each deliverable's versions, sources
-and prerequisites through readiness.py's commands (references/briefs.md).
+and prerequisites through readiness.py's commands (references/briefs.md). An item keeps the question asked whole, and an
+answer that covers less stands only as an interim milestone beside the full outcome (A63).
 
     brief.py restrict --store DIR --subject ID --terms T,... --people EMAIL,... --source TEXT [common]
     brief.py source --store DIR --key OCC [--artifact NAME] --id ID --kind KIND --supports FACT (--read-at TIME |
         --expected [--due TIME]) [--source-version V] [--access ok|partial|none] [--range R] [--provider WHO]
         [--account ACCOUNT] [--link URL] [--query Q] [--item ID,...] [--scope SCOPE] [--subject ID] [--context] [--quoted]
-    brief.py item --store DIR --key OCC --id ID --question Q --decider WHO --due TIME (--asked-by WHO --request TEXT |
-        --inferred) [--needs KIND] [--deliverable NAME] [--dependents WHO;...] [--scope SCOPE] [--subject ID] [common]
+    brief.py item --store DIR --key OCC --id ID --question Q --decider WHO --due TIME (--asked-by WHO --request TEXT
+        --asked-on DATE [--relayed-from WHO] | --inferred) ([--population WHO] [--systems S,...] [--proof WHAT] |
+        --names-none) [--needs KIND] [--deliverable NAME] [--dependents WHO;...] [--scope SCOPE] [--subject ID] [common]
     brief.py fact --store DIR --key OCC --id ID --item ID --kind KIND [--measure NAME] --says TEXT --source ID
-        [--scope SCOPE] [--subject ID] [common]
+        [--scope SCOPE] [--subject ID] [--date DATE | --undated --owner WHO --missing WHAT --settle-by DATE]
+        [--population WHO] [--systems S,...] [--proof WHAT] [--interim] [common]
     brief.py search --store DIR --key OCC --id ID (--item ID --in WHERE --query Q --found N [--outside] | --read RANGE
         --source ID | --gap TEXT) [common]
     brief.py action --store DIR --key OCC --artifact NAME --id ID --state STATE [--kind KIND --to EMAIL,... --what TEXT
@@ -33,8 +36,8 @@ and prerequisites through readiness.py's commands (references/briefs.md).
 
 common: [--config PREFS] [--now YYYY-MM-DDTHH:MM] [--by SEAT] [--json]. A record prints RECORDED, UNCHANGED (a retry:
 nothing written) or HELD (another seat's claim: nothing written, exit 1); write and close print WROTE or UNCHANGED with
-the file; status prints UPDATE, EARLY, CURRENT or UNWRITTEN for each brief, then HELD, APPROVE, OPEN and SEARCH lines
-for what waits. Exit 0; 1 when held, or when status finds something waiting; 2 when it refuses, said in one line.
+the file; status prints UPDATE, EARLY, CURRENT or UNWRITTEN for each brief, then REFUSE, HELD, APPROVE, OPEN and SEARCH
+lines for what waits. Exit 0; 1 when held, or when status finds something waiting; 2 when it refuses, said in one line.
 """
 from __future__ import annotations
 
@@ -45,7 +48,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
@@ -80,6 +83,9 @@ LAST_LOOK = timedelta(minutes=30)
 SHOWN = 3  # entries one line of the core shows; the rest are listed under Evidence
 ROWS = ("Conflict", "Held for your send", "For your approval", "Waiting on", "Carried from")  # built from records besides its facts
 LABEL = {"changed": "UPDATE", "early": "EARLY", "current": "CURRENT", "unwritten": "UNWRITTEN"}
+DIMS = ("population", "systems", "proof")  # what an asked question covers, each answer matched to it (A63)
+PLACEHOLDER = re.compile(r"\W*(?:t\W?b\W?[acd]|to be (?:announced|confirmed|decided|determined)|unknown|unclear|n/?a|none|nobody|no one|"
+                         r"someone|anyone|pending|todo|to do|\?+|-+|x+)\W*", re.I)  # an owner or missing evidence that names nothing
 
 
 # ---- helpers ----------------------------------------------------------------------------------------------------------
@@ -112,6 +118,24 @@ def listed(value, sep: str = ",", lower: bool = False) -> list:
 
 def at(ctx: dict, value, what: str) -> str:
     return inv.when(value, ctx["zone"], what).isoformat()
+
+
+def day(value, what: str) -> str:
+    """A day the caller gives, YYYY-MM-DD, kept as a day."""
+    try:
+        return date.fromisoformat(str(value).strip()).isoformat()
+    except ValueError:
+        stop(f"{what} reads {value!r}: write YYYY-MM-DD")
+
+
+def on(value: str) -> str:
+    """A day kept as YYYY-MM-DD, with its weekday."""
+    return f"{date.fromisoformat(value):%a %Y-%m-%d}"
+
+
+def folded(text) -> str:
+    """Words compared as a reader compares them: case and spacing aside."""
+    return " ".join(str(text or "").casefold().split())
 
 
 def moment(ctx: dict, value) -> datetime:
@@ -378,21 +402,36 @@ def needed(value):
 def item(ctx: dict, args) -> tuple:
     okey, r, seen = meeting(ctx, args.key)
     iid = slug(args.id, "--id")
-    if args.inferred and (args.asked_by or args.request):
-        stop("--inferred is a contribution no one asked for: it takes no --asked-by or --request")
+    if args.inferred and (args.asked_by or args.request or args.asked_on or args.relayed_from):
+        stop("--inferred is a contribution no one asked for: it takes no --asked-by, --request, --asked-on or --relayed-from")
     if not args.inferred and not (args.asked_by or args.request):
         stop("say whether the item was asked for (--asked-by, and --request quoted with when) or is an --inferred contribution")
-    if not args.inferred and not (args.asked_by and args.request):
-        stop("a request names who asked (--asked-by) and where, quoted with when (--request)")
+    if not args.inferred and not (args.asked_by and args.request and args.asked_on):
+        stop("a request names who asked (--asked-by), where, quoted with when (--request), and the day it was asked (--asked-on)")
+    asked_on = args.asked_on and day(args.asked_on, "--asked-on")
+    if asked_on and asked_on > f"{ctx['now']:%Y-%m-%d}":
+        stop(f"--asked-on {asked_on} is after today: a question is recorded once it has been asked")
+    rec, named, given = records(ctx).get(part(okey, "item", iid), {}), [d for d in DIMS if getattr(args, d)], listed(args.systems)
+    systems = [s for n, s in enumerate(given) if folded(s) not in {folded(x) for x in given[:n]}]  # each once, case and spacing aside
+    held = named or [d for d in DIMS if rec.get(d)]
+    if args.names_none and held:
+        stop(f"--names-none says the question names no population, systems or proof, and this item records {and_list(held)}")
+    if not (args.inferred or held or args.names_none or rec.get("names_none")):
+        stop("an asked question keeps what it covers: the population it covers (--population), the systems it names "
+             "(--systems) and the proof asked for (--proof), or --names-none when it names none of them")
     deliverable = args.deliverable and slug(args.deliverable, "--deliverable")
     if deliverable and (*okey, deliverable, "", "") not in inv.records(ctx["store"]):
         stop(f"{deliverable} is no deliverable recorded for {args.key}: promise it first (readiness.py promise)")
     sets = {"question": words(args.question, "--question"), "decider": words(args.decider, "--decider"),
             "due": at(ctx, words(args.due, "--due"), "--due"), "needs": needed(args.needs), "deliverable": deliverable,
             "dependents": listed(args.dependents, ";") or None, "inferred": bool(args.inferred),
-            "request": {} if args.inferred else {"asked_by": words(args.asked_by, "--asked-by"), "source": words(args.request, "--request")},
-            "scope": scope(args.scope), "subject": known(ctx, args.subject)}
-    return put(ctx, part(okey, "item", iid), "item", sets, artifact="pack")
+            "request": {} if args.inferred else {"asked_by": words(args.asked_by, "--asked-by"), "source": words(args.request, "--request"),
+                                                 "asked_on": asked_on, **({"relayed_from": words(args.relayed_from, "--relayed-from")}
+                                                                          if args.relayed_from else {})},
+            "population": args.population and words(args.population, "--population"), "systems": systems or None,
+            "proof": args.proof and words(args.proof, "--proof"), "names_none": args.names_none, "scope": scope(args.scope),
+            "subject": known(ctx, args.subject)}
+    return put(ctx, part(okey, "item", iid), "item", sets, artifact="pack", clears=("names_none",) if named else ())
 
 
 def fact(ctx: dict, args) -> tuple:
@@ -406,9 +445,57 @@ def fact(ctx: dict, args) -> tuple:
     for name, ident, how in (("item", args.item, "brief.py item"), ("source", args.source, "brief.py source")):
         if part(okey, name, str(ident or "")) not in recs:
             stop(f"no {name} {ident} is recorded for {args.key}: {how} first")
+    it = recs[part(okey, "item", args.item)]
+    stray = [d for d in DIMS if getattr(args, d) and not it.get(d)]
+    if stray:
+        stop(f"item {args.item} records no {and_list(stray)}: an answer says what it covers of what its question asks, so record "
+             f"that on the item first (brief.py item --{stray[0]}), or leave it off the answer")
+    if args.interim and not asks(it):
+        stop(f"item {args.item} names no population, systems or proof for an interim milestone to cover less of: record its scope")
+    rec = recs.get(part(okey, "fact", fid), {})
+    answer, cleared = outcome(ctx, args, rec)
     sets = {"item": args.item, "kind": args.kind, "measure": args.measure and args.measure.strip().lower(),
-            "says": words(args.says, "--says"), "source": args.source, "scope": scope(args.scope), "subject": known(ctx, args.subject)}
-    return put(ctx, part(okey, "fact", fid), "fact", sets, artifact="pack", clears=() if args.kind == "measure" else ("measure",))
+            "says": words(args.says, "--says"), "source": args.source, "scope": scope(args.scope), "subject": known(ctx, args.subject),
+            **answer}
+    clears = (() if args.kind == "measure" else ("measure",)) + cleared
+    after = {k: v for k, v in {**rec, **{k: v for k, v in sets.items() if v is not None}}.items() if k not in clears}
+    mine = [(i, f) for i, f in of(recs, okey, "fact").items() if i != fid and f["item"] == args.item]
+    w = whole(it, sorted(mine + [(fid, after)]), of(recs, okey, "source"))
+    twice = [(s, [i for i in ids if i != fid]) for s, ids in (w["by"] if w else {}).items() if fid in ids and len(ids) > 1]
+    if twice:  # a settled or moved outcome is the same fact restated, so the reply gives one outcome for each part
+        stop(f"{twice[0][1][0]} already gives the full outcome" + (f" for {twice[0][0]}" if twice[0][0] else "") + f": restate "
+             f"{twice[0][1][0]} with what changed (brief.py fact --id {twice[0][1][0]}), never a second fact for it")
+    return put(ctx, part(okey, "fact", fid), "fact", sets, artifact="pack", clears=clears)
+
+
+def outcome(ctx: dict, args, rec: dict) -> tuple:
+    """An answer's outcome and what it covers (A63): its date, or undated with who owns it, the evidence still missing
+    and the next date to settle it, an interim milestone labelled so, and the population, systems and proof it covers;
+    (what to set, what to clear). A fact with none of them is evidence, not an answer. Its owner and missing evidence name
+    something, and its next date to settle it is still to come."""
+    if args.date and (args.undated or args.owner or args.missing or args.settle_by):
+        stop("an answer gives its --date, or is --undated with its --owner, --missing and --settle-by: not both")
+    for flag, value, names in (("--owner", args.owner, "who owns it"), ("--missing", args.missing, "the evidence still missing")):
+        if value is not None and PLACEHOLDER.fullmatch(value.strip()):
+            stop(f"{flag} reads {value!r}, a placeholder: name {names}")
+    settle = args.settle_by and day(args.settle_by, "--settle-by")
+    if settle and settle < f"{ctx['now']:%Y-%m-%d}":
+        stop(f"--settle-by {settle} has passed: the next date to settle it is today or later, so ask its owner for it")
+    sets = {"date": args.date and day(args.date, "--date"), "undated": args.undated, "owner": args.owner and words(args.owner, "--owner"),
+            "missing": args.missing and words(args.missing, "--missing"), "settle_by": settle,
+            "interim": args.interim, "population": args.population and words(args.population, "--population"),
+            "systems": listed(args.systems) or None, "proof": args.proof and words(args.proof, "--proof")}
+    clears = (("undated", "owner", "missing", "settle_by") if args.date else ("date",) if args.undated else ()) + (
+        ("interim",) if (args.date or args.undated) and not args.interim else ())
+    after = {k: v for k, v in {**rec, **{k: v for k, v in sets.items() if v is not None}}.items() if k not in clears}
+    if after.get("undated") and not all(after.get(k) for k in ("owner", "missing", "settle_by")):
+        stop("an undated answer names who owns it (--owner), the evidence still missing (--missing) and the next date to settle "
+             "it (--settle-by)")
+    if not after.get("undated") and any(after.get(k) for k in ("owner", "missing", "settle_by")):
+        stop("--owner, --missing and --settle-by describe an --undated answer")
+    if not (after.get("date") or after.get("undated")) and any(after.get(k) for k in ("population", "systems", "proof", "interim")):
+        stop("--population, --systems, --proof and --interim say what an answer covers: give its --date, or say it is --undated")
+    return sets, clears
 
 
 def search(ctx: dict, args) -> tuple:
@@ -453,10 +540,11 @@ def reach(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, to: list) -> No
     found = path and path.is_file() and shareable(ctx, path.read_text(encoding="utf-8"), to)
     if found:
         stop(f"the {art} carries what its readers may not see: line {found[0].line}: {found[0].message}")
-    changes = readers and standing(ctx, okey, r, seen, art, recs, work)["changes"]
-    if changes:
-        stop(f"the {art} is out of date with its records ({', '.join(c['id'] for c in changes)}): write it again before it is "
+    st = standing(ctx, okey, r, seen, art, recs, work) if readers else None
+    if st and st["changes"]:
+        stop(f"the {art} is out of date with its records ({', '.join(c['id'] for c in st['changes'])}): write it again before it is "
              "sent or shared")
+    narrower(art, (st["view"] if st else assemble(ctx, okey, r, seen, art, sorted(to), recs, work, None, 0))["refused"])
 
 
 def action(ctx: dict, args) -> tuple:
@@ -599,22 +687,39 @@ def deadlines(ctx: dict) -> dict:
     return {tuple(e["key"]): e for e in inv.entries(ctx["store"], "schedule") if e.get("kind") == "deadline"}
 
 
+def support_gap(it: dict, f: dict, sources: dict) -> str:
+    """Why a fact cannot establish the requested outcome, even when its date and coverage match."""
+    actual = "measure:" + f["measure"] if f["kind"] == "measure" else f["kind"]
+    if it.get("needs") and it["needs"] != actual:
+        return "kind"
+    src = sources.get(f["source"])
+    if not src or src.get("expected") or src.get("access") == "none":
+        return "unread"
+    return "quoted" if src.get("quoted") else ""
+
+
 def judged(iid: str, it: dict, facts: dict, sources: dict, searches: dict) -> dict:
     """An item, its evidence, and whether that evidence answers its question: a fact of the kind it needs, from a source
-    read whole; a failed search stays open until a bounded read or a named gap."""
+    read whole; a failed search stays open until a bounded read or a named gap. An item that asks about a population,
+    systems or a proof is answered only by its full outcome, dated, and an undated fact answers nothing (A63)."""
     kind, _, measure = (it.get("needs") or "").partition(":")
     need = measure or FACTS.get(kind, "evidence")
     mine = sorted((fid, f) for fid, f in facts.items() if f["item"] == iid)
+    answers = whole(it, mine, sources)
     good, why, other = [], [], {}
     for fid, f in mine:
-        src = sources.get(f["source"], {})
-        if kind and (f["kind"] != kind or kind == "measure" and f.get("measure") != measure):
+        if answers is not None and not f.get("date"):
+            continue  # whole already describes undated outcomes and missing dates for a scoped question
+        problem = support_gap(it, f, sources)
+        if problem == "kind":
             other.setdefault(f.get("measure") if f["kind"] == "measure" == kind else FACTS[f["kind"]], []).append(fid)
-        elif src.get("quoted"):
+        elif problem == "quoted":
             why.append(f"{fid} is seen only quoted in a reply ({f['source']}): read the original message")
-        elif src.get("expected") or src.get("access") == "none":
+        elif problem == "unread":
             why.append(f"{fid} rests on {f['source']}, which is not read")
-        else:
+        elif f.get("undated"):
+            why.append(f"{fid} is undated ({unsettled(f)})")
+        elif answers is None or fid in answers["full"]:
             good.append(fid)
     why = [f"{and_list(ids)} " + (f"count{'s' if len(ids) == 1 else ''} {word}, never a stand-in for {need}" if kind == "measure" else
                                   f"{'is' if len(ids) == 1 else 'are each'} {word}, not {need}") for word, ids in sorted(other.items())] + why
@@ -624,10 +729,94 @@ def judged(iid: str, it: dict, facts: dict, sources: dict, searches: dict) -> di
         if s.get("item") == iid and not s.get("found"):
             why.append(f"{sid}: a named gap: {s['gap']}" if s.get("gap") else f"{sid} read directly: {s['read']}" if s.get("read")
                        else f"{sid} found nothing in {s['where']}: make a bounded read or name the gap")
-    return {"id": iid, **{k: it.get(k) for k in ("question", "decider", "needs", "deliverable", "due", "scope", "subject")},
+    answered = bool(good) if answers is None else bool(answers["full"]) and not answers["refused"] and set(answers["full"]) <= set(good)
+    why = why if answers is None else answers["refused"] + answers["why"] + why
+    return {"id": iid, **{k: it.get(k) for k in ("question", "decider", "needs", "deliverable", "due", "scope", "subject", "population",
+                                                 "systems", "proof", "names_none")},
             "dependents": it.get("dependents") or [], "request": it.get("request") or None, "inferred": bool(it.get("inferred")),
-            "evidence": [fid for fid, _ in mine], "answered": bool(good),
-            "why": None if good else f"missing {need}: " + ("; ".join(why) or "no fact of it recorded")}
+            "evidence": [fid for fid, _ in mine], "answered": answered, "refused": answers["refused"] if answers else [],
+            "asks": answers is not None, "full": answers["full"] if answers else [], "milestones": answers["milestones"] if answers else [],
+            "why": None if answered else f"missing {'a dated full outcome' if answers else need}: " + ("; ".join(why) or "no fact of it recorded")}
+
+
+def whole(it: dict, mine: list, sources: dict):
+    """A63: the answers to an item matched to the population, systems and proof it asks about. An answer (a fact with its
+    outcome: a date, or undated) that covers less cannot stand as the answer: it is an interim milestone, labelled so,
+    beside the full outcome for each system named, one each, dated, or undated with its owner, the evidence still missing
+    and the next date to settle it. A fact with no outcome is evidence, shown after the answers and labelled so. None for
+    an item that asks about none of them: judged as before."""
+    asked = [d for d in DIMS if it.get(d)]
+    answers = [(fid, f) for fid, f in mine if (f.get("date") or f.get("undated")) and not support_gap(it, f, sources)]
+    if not asked:
+        return None
+    parts, refused, by, later = it.get("systems") or [None], [], {}, []
+    for fid, f in answers:
+        theirs = {folded(s) for s in f.get("systems") or []}
+        hit = [s for s in parts if s is None or folded(s) in theirs]
+        short = [f"{f.get(d) or 'no ' + d} where {it[d]} was asked" for d in ("population", "proof")
+                 if d in asked and folded(f.get(d)) != folded(it[d])] + ([] if hit else [
+                     f"{and_list(f.get('systems') or ['no system'])}, none of {and_list(parts)}"])
+        if short and not f.get("interim"):
+            refused.append(f"{fid} covers {'; '.join(short)}: it cannot stand as the answer; restate it with --interim, beside the full "
+                           "outcome")
+        elif not short and f.get("interim"):
+            refused.append(f"{fid} covers all that was asked" + (f" of {and_list(hit)}" if it.get("systems") else "")
+                           + ": it is the full outcome, not an interim milestone; restate it with its --date, or --undated, and without "
+                           "--interim: the label clears only with its outcome restated")
+        elif f.get("interim"):
+            later.append(f"{fid} is an interim milestone, " + (on(f["date"]) if f.get("date") else "undated"))
+        else:
+            for s in hit:
+                by.setdefault(s, []).append(fid)
+    for s in parts:
+        named = f" for {s}" if s else ""
+        if len(by.get(s, [])) > 1:
+            refused.append(f"{and_list(by[s])} each give the full outcome{named}: restate the one that stands, and each other with "
+                           "--interim and the narrower coverage it gives")
+        elif answers and s not in by:
+            carry = " ".join(f'--{d} "{v}"' for d, v in (("population", it.get("population")), ("systems", s), ("proof", it.get("proof"))) if v)
+            refused.append(f"the full outcome{named} is missing: record it with {carry} and its --date, or --undated with its owner, the "
+                           "missing evidence and the next date to settle it")
+    full = sorted({ids[0] for ids in by.values() if len(ids) == 1})
+    undated = [fid + (f" ({and_list(s for s in parts if s and by.get(s) == [fid])})" if it.get("systems") else "")
+               + f" is undated ({unsettled(f)})" for fid, f in answers if fid in full and f.get("undated")]
+    return {"refused": refused, "full": full, "by": by, "milestones": [fid for fid, f in answers if f.get("interim")],
+            "why": undated + later + ([] if answers else ["no fact gives the outcome yet"])}
+
+
+def asks(it: dict) -> bool:
+    """Whether an item's question names its scope: a population, systems or a proof (A63)."""
+    return any(it.get(d) for d in DIMS)
+
+
+def covered(x: dict) -> str:
+    """What an item asks about, or an answer covers: its population, its systems and its proof (A63)."""
+    return "; ".join(v for v in (x.get("population"), and_list(x["systems"]) if x.get("systems") else "", x.get("proof")) if v)
+
+
+def unsettled(f: dict) -> str:
+    """An undated outcome's owner, the evidence still missing and the next date to settle it (A63)."""
+    return f"owner: {f['owner']}; missing: {f['missing']}; next date to settle it: {on(f['settle_by'])}"
+
+
+def told(fid: str, f: dict, item: dict) -> str:
+    """A fact as a brief or a room's pack says it, with its date, or undated with its owner, the evidence still missing and
+    the next date to settle it; under a question that names its scope, an answer with its label, an interim milestone or
+    the full outcome, and what it covers, and any other fact labelled evidence (A63)."""
+    if not (f.get("date") or f.get("undated")):
+        return f"Evidence: {f['says']}" if item["asks"] else f["says"]
+    if fid not in item["full"] and fid not in item["milestones"]:
+        label = f"Evidence ({FACTS[f['kind']]}): " if item["asks"] else ""
+        return label + (f"{on(f['date'])}: {f['says']}" if f.get("date") else f"Undated: {f['says']} ({unsettled(f)})")
+    head = ("Interim milestone, less than asked" if f.get("interim") else "Full outcome") + (f" ({covered(f)})" if covered(f) else "")
+    return f"{head}, {on(f['date'])}: {f['says']}" if f.get("date") else f"{head}, undated: {f['says']} ({unsettled(f)})"
+
+
+def narrower(art: str, refused: list) -> None:
+    """A brief or reply that would answer less than was asked is refused (A63): its first such answer, and how many more."""
+    if refused:
+        stop(f"the {art} would answer less than was asked about {refused[0][0]}: {refused[0][1]}"
+             + (f" ({len(refused) - 1} more: brief.py status names each)" if len(refused) > 1 else ""))
 
 
 def pending(ctx: dict, okey: tuple, recs: dict, work: dict) -> list:
@@ -802,16 +991,18 @@ def assemble(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, readers: lis
     hidden = [s["terms"] for _, s in sorted(subs.items()) if private and any(p not in s["people"] for p in room)]
     sources, facts, items, searches = (of(recs, okey, n) for n in ("source", "fact", "item", "search"))
     open_to = lambda rec: admits(rec, readers, room, ours, subs)  # noqa: E731
-    facts_in = {fid: f for fid, f in facts.items() if open_to(effective(f, sources, items))}
-    sources_in = {sid: s for sid, s in sources.items() if open_to(s)}
     items_in = {iid: i for iid, i in items.items() if open_to(i)}
+    facts_in = {fid: f for fid, f in facts.items() if f["item"] in items_in and open_to(effective(f, sources, items))}  # with its question
+    sources_in = {sid: s for sid, s in sources.items() if open_to(s)}
     named = {s.get("subject") for s in [*sources.values(), *items.values()]} | {effective(f, sources, items)["subject"] for f in facts.values()}
     held_out = sorted(s for s in named if s and private and not open_to({"subject": s}))
     shown = {"sources": sorted(sources_in), "facts": sorted(facts_in), "items": sorted(items_in)}
     actions = pending(ctx, okey, recs, work)
     standing = [c for c in conflicts_of(ctx) if any("|".join(okey) in s["keys"] for s in c["sides"])] if private else []
+    weighed = {iid: judged(iid, i, facts_in, sources_in, searches) for iid, i in items_in.items()}
     view = {"private": private, "readers": readers, "ours": ours, "room": room, "hidden": hidden, "sources_in": sources_in, "conflicts": standing,
-            "facts_in": facts_in, "items": {iid: judged(iid, i, facts_in, sources_in, searches) for iid, i in items_in.items()},
+            "facts_in": facts_in, "items": weighed,
+            "refused": [(iid, why) for iid, j in weighed.items() for why in j["refused"]],
             "searches": searches, "held_out": held_out, "actions": actions,
             "missing": [{"id": sid, "supports": s["supports"], "due": s.get("due")} for sid, s in sorted(sources_in.items()) if s.get("expected")],
             "read": {sid: s for sid, s in sources.items() if not s.get("expected")}, "shown": shown,
@@ -932,13 +1123,17 @@ def lines_of(ctx: dict, view: dict, work: dict, okey: tuple, art: str, r: dict, 
 
 
 def room_block(ctx: dict, view: dict) -> str:
-    agenda = [f"- {i['id']}: {i['question']} ({i['decider']} decides by {shown(ctx, i['due'])})" for i in view["items"].values()]
-    facts = []
-    for f in view["facts_in"].values():
-        link = view["sources_in"].get(f["source"], {}).get("link")
-        facts.append(f"- {f['says']}" + (" ([{}]({}))".format(f["source"], link) if link else ""))
-    rows = (["## Agenda", "", *agenda, ""] if agenda else []) + (["## What the room has", "", *facts, ""] if facts else [])
-    return "\n".join(rows).rstrip("\n") or "Nothing is recorded for this room yet."
+    """A room's pack: each question its readers may read, and under it its facts; under a question that names its scope,
+    its full outcome first, then each interim milestone, then the evidence, and that it has no full outcome yet (A63)."""
+    rows = []
+    for i in view["items"].values():
+        rows += [f"- {i['id']}: {i['question']} ({i['decider']} decides by {shown(ctx, i['due'])})"]
+        rows += [f"  - No full outcome yet ({covered(i)})"] if i["asks"] and not i["full"] else []
+        for _, fid, f in sorted((0 if fid in i["full"] or not i["asks"] else 1 if fid in i["milestones"] else 2, fid, f)
+                                for fid, f in view["facts_in"].items() if f["item"] == i["id"]):
+            link = view["sources_in"].get(f["source"], {}).get("link")
+            rows.append(f"  - {told(fid, f, i)}" + (" ([{}]({}))".format(f["source"], link) if link else ""))
+    return "\n".join(["## Agenda", "", *rows]) if rows else "Nothing is recorded for this room yet."
 
 
 def evidence_block(ctx: dict, view: dict, overflow: list) -> str:
@@ -962,8 +1157,8 @@ def evidence_block(ctx: dict, view: dict, overflow: list) -> str:
         name = "[{}]({})".format(sid, s["link"]) if s.get("link") else sid
         rows.append(f"- {name}: {how}, {state}: {s['supports']}")
     if view["private"]:
-        rows += [f"- fact {fid} for {f['item']}: {f['says']} ({FACTS[f['kind']] if f['kind'] != 'measure' else f.get('measure')}, "
-                 f"from {f['source']})" for fid, f in view["facts_in"].items()]
+        rows += [f"- fact {fid} for {f['item']}: {told(fid, f, view['items'][f['item']])} "
+                 f"({FACTS[f['kind']] if f['kind'] != 'measure' else f.get('measure')}, from {f['source']})" for fid, f in view["facts_in"].items()]
     return "\n".join(plain(view["hidden"], line, "- restricted matter, kept out of this brief") for line in rows + [f"- {x}" for x in overflow])
 
 
@@ -1085,6 +1280,7 @@ def write(ctx: dict, args) -> tuple:
     pending = recs.get(part(okey, "pending", artifact=art))
     briefed = re.search(r"(?m)^\*\*Briefed:\*\* (.*)$", old or "")
     view = assemble(ctx, okey, r, seen, art, readers, recs, work, prior, current)  # as the version there is
+    narrower(art, view["refused"])
     text = compose(ctx, r, view, old, prior, pending, args, title, briefed and briefed.group(1), path, work, okey, art)
     if text != old:  # a new version: its Briefed line and its prep status are the new version's
         view = assemble(ctx, okey, r, seen, art, readers, recs, work, prior, current + 1)
@@ -1149,7 +1345,7 @@ def status(ctx: dict, args) -> dict:
     found, recs, work = seen["occurrences"], records(ctx), inv.records(ctx["store"])
     only = meeting(ctx, args.key)[0] if args.key else None
     keys = {k[:2] for k in recs if k[0]} | {tuple(v["next"].split("|", 1)) for k, v in recs.items() if k[4] == "loop" and v.get("next")}
-    out = {"now": ctx["at"], "briefs": [], "items": [], "sources": [], "searches": [], "actions": [], "gaps": []}
+    out = {"now": ctx["at"], "briefs": [], "items": [], "sources": [], "searches": [], "actions": [], "gaps": [], "lapsed": []}
     for okey in sorted(k for k in keys if not only or k == only):
         rec = found.get("|".join(okey))
         if not rec:
@@ -1172,9 +1368,12 @@ def status(ctx: dict, args) -> dict:
                                   "path": versions[-1][1]["path"] if versions else None, "version": versions[-1][0] if versions else None,
                                   "changes": st["changes"], "missing": view["missing"], "surface": surface, "usable": view["usable"],
                                   "refresh": refresh(ctx, r, of(recs, okey, "source")), "next_check": view["next"],
-                                  "prep_status": view["prep"], "carried": view["carried"]})
+                                  "prep_status": view["prep"], "carried": view["carried"],
+                                  "refused": [{"item": iid, "why": why} for iid, why in view["refused"]]})
         full = standing(ctx, okey, r, seen, "pack", recs, work)["view"]
         out["items"] += [{**base, **i} for i in full["items"].values()]
+        out["lapsed"] += [{**base, "id": fid, "item": f["item"], "owner": f["owner"], "settle_by": f["settle_by"]}  # its next date passed
+                          for fid, f in full["facts_in"].items() if f.get("undated") and f["settle_by"] < f"{ctx['now']:%Y-%m-%d}"]
         out["sources"] += [{**base, "id": sid, **clean(s)} for sid, s in of(recs, okey, "source").items()]
         out["searches"] += [{**base, "id": sid, **clean(s), "state": "found" if s.get("found") else "gap" if s.get("gap") else (
             "read" if s.get("read") else "open")} for sid, s in of(recs, okey, "search").items()]
@@ -1193,13 +1392,16 @@ def status_text(ctx: dict, out: dict) -> list:
         lines += [" " * 13 + "changed: " + change_text(ctx, c) for c in b["changes"]]
         lines += [" " * 13 + "missing: " + ", ".join(f"{m['id']} ({m['supports']})" for m in b["missing"])] if b["missing"] else []
         lines += [" " * 13 + b["surface"]["text"]] if b["surface"] else []
+    lines += [f"{'REFUSE':<13}{x['item']} · {b['title']} · {b['artifact']}: {x['why']}" for b in out["briefs"] for x in b["refused"]]
+    lines += [f"{'LAPSED':<13}{x['item']} · {x['title']} · {x['id']}: its next date to settle it, {shown(ctx, x['settle_by'])}, has "
+              f"passed: ask {x['owner']} and restate it" for x in out["lapsed"]]
     for a in out["actions"]:
         if a["waiting"]:
             lines.append(f"{'HELD' if a['held'] else 'APPROVE':<13}{a['id']} · {a['title']} · {a['artifact']} to {', '.join(a['to'] or [])}, "
                          + ("held for your send" if a["held"] else "staged for your approval") + f" by {shown(ctx, a['deadline'])}; "
                          f"review it from {shown(ctx, a['review_from'])}" + ("; past its deadline and not shown sent" if a["late"] else ""))
     lines += [f"{'OPEN':<13}{i['id']} · {i['title']} · {i['question']} · {i['decider']} decides by {shown(ctx, i['due'])} · {i['why']}"
-              for i in out["items"] if not i["answered"]]
+              for i in out["items"] if not i["answered"] and not i["refused"]]
     return lines + [f"{'SEARCH':<13}{s['id']} · {s['title']} · for {s['item']}: nothing found in {s['where']}: a search that finds "
                     "nothing proves nothing; make a bounded read or name the gap" for s in out["searches"] if s["state"] == "open"]
 
@@ -1381,11 +1583,15 @@ def main(argv=None) -> int:
     for flag in ("--expected", "--context", "--quoted"):
         commands["source"].add_argument(flag, action="store_true", default=None)
     for flag in ("--question", "--decider", "--due", "--needs", "--deliverable", "--dependents", "--asked-by", "--request", "--scope",
-                 "--subject"):
+                 "--subject", "--asked-on", "--relayed-from", "--population", "--systems", "--proof"):
         commands["item"].add_argument(flag)
     commands["item"].add_argument("--inferred", action="store_true", help="a useful contribution no one asked for")
-    for flag in ("--item", "--kind", "--measure", "--says", "--source", "--scope", "--subject"):
+    commands["item"].add_argument("--names-none", action="store_true", default=None, help="its question names no population, systems or proof")
+    for flag in ("--item", "--kind", "--measure", "--says", "--source", "--scope", "--subject", "--date", "--owner", "--missing",
+                 "--settle-by", "--population", "--systems", "--proof"):
         commands["fact"].add_argument(flag)
+    for flag in ("--undated", "--interim"):
+        commands["fact"].add_argument(flag, action="store_true", default=None)
     for flag in ("--item", "--query", "--read", "--source", "--gap"):
         commands["search"].add_argument(flag)
     commands["search"].add_argument("--in", dest="where", help="where it looked")
@@ -1411,8 +1617,9 @@ def main(argv=None) -> int:
     if args.command == "status":
         out = status(ctx, args)
         print(json.dumps(out, indent=2, sort_keys=True) if args.json else "\n".join(status_text(ctx, out)))
-        return 1 if (out["gaps"] or any(b["evidence"] != "current" for b in out["briefs"]) or any(a["waiting"] for a in out["actions"])
-                     or any(not i["answered"] for i in out["items"]) or any(s["state"] == "open" for s in out["searches"])) else 0
+        return 1 if (out["gaps"] or out["lapsed"] or any(b["evidence"] != "current" or b["refused"] for b in out["briefs"])
+                     or any(a["waiting"] for a in out["actions"]) or any(not i["answered"] for i in out["items"])
+                     or any(s["state"] == "open" for s in out["searches"])) else 0
     code, result = {"restrict": restrict, "source": source, "item": item, "fact": fact, "search": search, "action": action,
                     "write": write, "capture": capture, "close": close}[args.command](ctx, args)
     if args.json:

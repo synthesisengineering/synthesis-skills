@@ -91,8 +91,10 @@ header, the status and the evidence; the rest is written around them.
 10. Evidence — below the core, behind links (written).
 
 The core, 1 to 9, fits one screen (R14, R15). A room's pack (`--for
-room`) carries the agenda and what the room may read, nothing
-principal-only or restricted (R16).
+room`) carries each question with what the room may read beneath it,
+a scoped question's full outcome first and its interim milestones and
+evidence after, each labelled, nothing principal-only or restricted
+(R16).
 
 ## Standup / sync (15 minutes or less)
 

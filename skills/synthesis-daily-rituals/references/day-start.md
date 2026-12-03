@@ -202,7 +202,10 @@ Inbox cleanup is a chief-of-staff duty, and its reach follows the seat that invo
   decision it affects go to the principal while the change can still help, ahead of the step under way when its meeting
   starts sooner; an `EARLY` brief whose sources are still missing names them in the reply. Each `HELD` line is a
   deliverable held for the principal's own send, with its deadline, and each `APPROVE` line an action waiting for the
-  principal's approval: both go into the plan's tasks with their dates.
+  principal's approval: both go into the plan's tasks with their dates. Each `REFUSE` line is an answer that covers less
+  than its question asked, which `brief.py write` refuses: set it right as the line says before the brief is written
+  (synthesis-meeting-prep, `references/briefs.md`, "The question asked, answered whole"). Each `LAPSED` line is an
+  undated outcome whose next date to settle it has passed: ask its owner, restate it, and put the ask in the plan's tasks.
 
 ## 5. PR Review Queue
 

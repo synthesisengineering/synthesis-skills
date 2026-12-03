@@ -230,7 +230,7 @@ def test_an_early_brief_marks_its_missing_sources_and_is_updated_in_place_never_
                    "--now", "2026-12-15T07:37")
     desk.brief("item", *occ, "--id", "scope", "--question", "Is phase 2 still in scope?", "--decider", "Riley Chen",
                "--due", "2026-12-15T09:00", "--asked-by", "Riley Chen", "--request", "Riley's invitation, 2026-12-12: 'confirm the scope'",
-               "--now", "2026-12-15T07:38")
+               "--asked-on", "2026-12-12", "--names-none", "--now", "2026-12-15T07:38")
     early = desk.brief("write", *occ, "--purpose", "Confirm the project's scope with the client.",
                        "--ask", "Riley's confirmation that phase 2 stays in.", "--now", "2026-12-15T07:40")
     path = Path(early["path"])
@@ -294,7 +294,8 @@ def test_an_items_parts_stay_apart_a_request_apart_from_an_inferred_contribution
     floor = (*OCC, "--id", "floor", "--question", "Hold the 2027 floor at the Q4 discount?", "--decider", "Dana Fox",
              "--due", "2026-12-15T10:00", "--needs", "acceptance", "--deliverable", "pricing-sheet",
              "--dependents", "Jordan Rivers (sales);the partner's finance team")
-    asked = ("--asked-by", "Dana Fox", "--request", "Dana's email, 2026-12-10 09:12: 'bring the sheet and your recommendation'")
+    asked = ("--asked-by", "Dana Fox", "--request", "Dana's email, 2026-12-10 09:12: 'bring the sheet and your recommendation'",
+             "--asked-on", "2026-12-10", "--names-none")
     desk.refused("item", *floor, *now, word="--inferred")                                  # neither asked for nor inferred
     desk.refused("item", *floor, *asked, "--inferred", *now, word="--inferred")            # and never both
     desk.refused("item", *floor, "--asked-by", "Dana Fox", *now, word="--request")
@@ -309,7 +310,8 @@ def test_an_items_parts_stay_apart_a_request_apart_from_an_inferred_contribution
     assert {k: items["floor"][k] for k in ("question", "decider", "deliverable", "dependents", "due", "request", "inferred")} == {
         "question": "Hold the 2027 floor at the Q4 discount?", "decider": "Dana Fox", "deliverable": "pricing-sheet",
         "dependents": ["Jordan Rivers (sales)", "the partner's finance team"], "due": "2026-12-15T10:00:00-05:00",
-        "request": {"asked_by": "Dana Fox", "source": "Dana's email, 2026-12-10 09:12: 'bring the sheet and your recommendation'"},
+        "request": {"asked_by": "Dana Fox", "source": "Dana's email, 2026-12-10 09:12: 'bring the sheet and your recommendation'",
+                    "asked_on": "2026-12-10"},
         "inferred": False}
     assert (items["churn"]["inferred"], items["churn"]["request"], items["floor"]["evidence"]) == (True, None, [])
 
@@ -550,7 +552,8 @@ def test_a_participants_correction_after_the_overnight_brief_reaches_the_same_pa
                "--read-at", "2026-12-14T21:40", "--source-version", "revision 14", "--account", ACCOUNT, "--now", "2026-12-14T21:56")
     desk.brief("item", *OCC, "--id", "floor", "--question", "Hold the 2027 pricing floor at the Q4 discount?", "--decider", "Dana Fox",
                "--due", "2026-12-15T10:00", "--needs", "acceptance", "--asked-by", "Dana Fox",
-               "--request", "Dana's email, 2026-12-10 09:12: 'come with a recommendation on the floor'", "--now", "2026-12-14T21:57")
+               "--request", "Dana's email, 2026-12-10 09:12: 'come with a recommendation on the floor'", "--asked-on", "2026-12-10",
+               "--names-none", "--now", "2026-12-14T21:57")
     desk.brief("fact", *OCC, "--id", "q4-discount", "--item", "floor", "--kind", "measure", "--measure", "discount",
                "--says", "the Q4 discount total is 15%", "--source", "finance-export", "--now", "2026-12-14T21:58")
     overnight = desk.brief("write", *OCC, *AIMS, "--now", "2026-12-14T22:00")
@@ -606,7 +609,8 @@ def test_a_tab_that_needs_access_is_read_as_far_as_allowed_or_its_provider_named
              "--supports", "Q3 sales by vendor", "--item", "sales", "--account", ACCOUNT)
     desk.brief("item", "--key", CKEY, "--id", "sales", "--question", "Which vendor drove more Q3 sales?", "--decider", "the principal",
                "--due", "2026-12-16T14:00", "--needs", "measure:sales", "--deliverable", "comparison", "--asked-by", "the principal",
-               "--request", "the principal's note, 2026-12-15 09:00", "--now", "2026-12-15T18:09")
+               "--request", "the principal's note, 2026-12-15 09:00", "--asked-on", "2026-12-15", "--names-none",
+               "--now", "2026-12-15T18:09")
     desk.brief("source", *model, *summary, "--now", "2026-12-15T18:11")
     desk.brief("source", *model, *sales, "--now", "2026-12-15T18:12")
     desk.brief("fact", "--key", CKEY, "--id", "clicks", "--item", "sales", "--kind", "measure", "--measure", "clicks",
@@ -666,7 +670,7 @@ def test_a_restricted_subject_and_a_vendor_meeting_that_share_people_get_packs_e
                "--read-at", "2026-12-09T20:41", "--account", ACCOUNT, "--link", "https://docs.example.com/budget-2027", *now)
     desk.brief("item", "--key", vr, "--id", "renew", "--question", "Renew for 2027 at the quoted price?", "--decider", "Jordan Rivers",
                "--due", "2026-12-10T11:00", "--needs", "acceptance", "--scope", "room", "--asked-by", "Lee Park",
-               "--request", "Lee Park's invitation, 2026-12-05", *now)
+               "--request", "Lee Park's invitation, 2026-12-05", "--asked-on", "2026-12-05", "--names-none", *now)
     for ident, says, source, scope in (("quoted", "the vendor quotes $48,000 for 2027", "quote", ("--scope", "room")),
                                        ("ceiling", "the budget holds $44,000 for this line", "budget", ("--scope", "internal")),
                                        ("walk-away", "walk away above $46,000", "budget", ("--scope", "principal")),
