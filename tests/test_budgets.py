@@ -4174,7 +4174,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # The doctor adds 19 lines to carry the affected hook events from its finding to the local wait note.
 # C9 adds 16 core lines. Two name the desktop bundle and its CLI, eleven read both host versions once per command,
 # and three let doctor report the versions together and identify an incompatible or unreadable host.
-CORE_BUDGET = 30496
+# A53 adds 23 installer lines. Twelve identify previous repair folders, three include their archival in a changed
+# install's approval, five validate and prepare the archive before switching, and four retire inactive copies.
+# Two former archive lines are replaced by one.
+CORE_BUDGET = 30519
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4184,7 +4187,8 @@ CORE_BUDGET = 30496
 # 31 onboarding lines recognize the earlier installer's marked settings, verify the exact TOML edit and back it up on uninstall.
 # C9 adds those 16 core lines, two in setup to check the desktop host before approval, and ten in the root test
 # configuration to isolate the real app and give the regression tests their own desktop executable.
-PLUGIN_BUDGET = 66574
+# A53's 23 lines are all in the core installer.
+PLUGIN_BUDGET = 66597
 
 
 def _lines(files):

@@ -322,6 +322,94 @@ def test_the_code_buys_the_change_a_differing_release_folder_is_rebuilt_and_curr
     assert not [p for p in (world["v5"] / "releases").iterdir() if p.name.startswith(".") and p.name != ".install.lock"]
 
 
+def test_a_short_bridge_copy_stops_before_switching_the_live_runtime(world, monkeypatch):
+    home, release = world["v5"], world["release"]
+    _finder_file(world)
+    checked, real_copy = [], shutil.copytree
+
+    def short_copy(source, target, *args, **kwargs):
+        copied = real_copy(source, target, *args, **kwargs)
+        if Path(target).parent == home / "releases" and Path(target).name.startswith(".bridge."):
+            checked.append(Path(target))
+            (Path(target) / "synthesis" / "__init__.py").write_bytes(b"")
+        return copied
+
+    monkeypatch.setattr(install, "_approve", lambda request, said, session: None)
+    monkeypatch.setattr(shutil, "copytree", short_copy)
+    with pytest.raises(install.Refused, match="copy of the staged runtime"):
+        install.install(ROOT)
+    assert len(checked) == 1 and not checked[0].exists()
+    assert (home / "current").resolve(strict=True) == release
+    assert (release / ".DS_Store").is_file()
+    assert (release / "synthesis" / "__init__.py").read_bytes() == (ROOT / "synthesis" / "__init__.py").read_bytes()
+
+
+def test_a_retry_after_an_archive_write_failure_retires_only_the_previous_bridge(world, monkeypatch):
+    home, release = world["v5"], world["release"]
+    _finder_file(world)
+    finder_bytes = (release / ".DS_Store").read_bytes()
+    expected = install.package_digest(ROOT)
+    real_replace = os.replace
+
+    def volume_full(source, target):
+        if Path(source) == release and Path(target).parent == home / "archive":
+            raise OSError("fixture volume is full")
+        return real_replace(source, target)
+
+    monkeypatch.setattr(install, "_approve", lambda request, said, session: None)
+    with monkeypatch.context() as disk:
+        disk.setattr(os, "replace", volume_full)
+        with pytest.raises(OSError, match="fixture volume is full"):
+            install.install(ROOT)
+    bridge = (home / "current").resolve(strict=True)
+    assert bridge.parent == home / "releases" and bridge.name.startswith(".bridge.")
+    assert install.package_digest(bridge) == expected and (release / ".DS_Store").read_bytes() == finder_bytes
+    unrelated = home / "releases" / ".bridge.notes"
+    unrelated.mkdir()
+    (unrelated / "notes").write_text("keep")
+    assert install.install(ROOT).endswith(str(home / "current"))
+    assert (home / "current").resolve(strict=True) == release and install.package_digest(release) == expected
+    archived, = (home / "archive").glob("release-*")
+    assert (archived / ".DS_Store").read_bytes() == finder_bytes
+    assert not bridge.exists() and (unrelated / "notes").read_text() == "keep"
+    preserved, = (home / "archive").glob("interrupted-bridge.*")
+    assert install.package_digest(preserved) == expected
+    assert "unchanged" in install.install(ROOT)
+
+
+def test_a_leftover_repair_copy_is_preserved_on_approval_and_records_outside_it_stay_put(world, monkeypatch):
+    home, release = world["v5"], world["release"]
+    previous = home / "releases" / ".bridge.1212.aabbccdd"
+    shutil.copytree(release, previous)
+    (previous / "operator-note").write_text("retain the record")
+    unmarked = home / "releases" / ".bridge.1313.aabbccdd"
+    unmarked.mkdir()
+    (unmarked / "note").write_text("unrelated")
+    _asks(world, ROOT)
+    assert previous.is_dir() and (home / "current").resolve() == release
+    requests = []
+    monkeypatch.setattr(install, "_approve", lambda request, said, session: requests.append(said))
+    install.install(ROOT)
+    assert len(requests) == 1 and "archives 1" in requests[0]
+    archived, = (home / "archive").glob("interrupted-bridge.*")
+    assert (archived / "operator-note").read_text() == "retain the record" and not previous.exists()
+    assert (unmarked / "note").read_text() == "unrelated" and (home / "current").resolve() == release
+    assert "unchanged" in install.install(ROOT) and len(requests) == 1
+
+
+def test_an_unusable_archive_refuses_the_repair_before_current_moves(world, monkeypatch):
+    home, release = world["v5"], world["release"]
+    _finder_file(world)
+    archive = home / "archive"
+    archive.write_text("kept from backup")
+    monkeypatch.setattr(install, "_approve", lambda request, said, session: None)
+    with pytest.raises(install.Refused, match="archive must be a directory"):
+        install.install(ROOT)
+    assert archive.read_text() == "kept from backup" and (home / "current").resolve(strict=True) == release
+    assert not list((home / "releases").glob(".bridge.*"))
+
+
+
 def test_a_switch_to_a_release_whose_folder_changed_since_it_ran_rebuilds_that_folder_first(world, monkeypatch):
     """An earlier release's folder, changed while another release runs: switching back on the code links `current` to the
     staged copy, never to the changed folder."""
