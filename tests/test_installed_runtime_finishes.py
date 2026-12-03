@@ -14,6 +14,7 @@ person, by the installed doctor's own rule (the release's side: the skills manag
 tests/test_skills_manager_release_doctor.py).
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -188,9 +189,13 @@ def test_a_release_whose_code_cannot_write_its_launchers_gets_the_installers_own
 # The release after it must answer, and none of that release's own tests runs the installer before it: a release that
 # renamed refresh_launchers or changed its argument would pass its own CI while the tool before it fell back. A release
 # that changes REFRESH adds its text here beside the earlier ones; none is edited.
+# Each key is the SHA-256 of the call in the published install.py, so editing an earlier call also changes its digest.
 FROZEN_REFRESH = {
-    "5.41.0's installer": ("import pathlib, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, str(pathlib.Path(sys.argv[1]).parent))\n"
-                           "from synthesis import install\ninstall.refresh_launchers(pathlib.Path(sys.argv[2]))"),
+    # First shipped in v5.41.0.
+    "5bbb3c64a757251303723d685790e1198f101ca8b2923005d2581ad0eb4a2451": (
+        "import pathlib, sys\nsys.dont_write_bytecode = True\nsys.path.insert(0, str(pathlib.Path(sys.argv[1]).parent))\n"
+        "from synthesis import install\ninstall.refresh_launchers(pathlib.Path(sys.argv[2]))"
+    ),
 }
 
 
@@ -208,13 +213,18 @@ def _stale(home: Path) -> None:
         path.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
 
 
+@pytest.mark.parametrize("digest", FROZEN_REFRESH)
+def test_each_frozen_call_matches_its_published_bytes(digest):
+    assert hashlib.sha256(FROZEN_REFRESH[digest].encode("utf-8")).hexdigest() == digest
+
+
 def test_the_call_this_installer_sends_is_one_every_later_release_is_held_to():
     assert install.REFRESH in FROZEN_REFRESH.values(), "REFRESH changed: add its text to FROZEN_REFRESH beside the others"
 
 
 @pytest.mark.parametrize("stale", [True, False], ids=["launchers to rewrite", "launchers already its own"])
-@pytest.mark.parametrize("sender", list(FROZEN_REFRESH))
-def test_the_call_an_earlier_installer_sends_is_answered_by_this_trees_package(home, sender, stale):
+@pytest.mark.parametrize("digest", FROZEN_REFRESH)
+def test_the_call_an_earlier_installer_sends_is_answered_by_this_trees_package(home, digest, stale):
     """Run against the tree's package as installed: every launcher is this tree's own afterwards. The call's own imports
     write no compiled code; refresh_launchers compiles the package when it rewrote a launcher, and only then."""
     install.install(ROOT)
@@ -223,7 +233,7 @@ def test_the_call_an_earlier_installer_sends_is_answered_by_this_trees_package(h
         _stale(home)
     before = {path: os.lstat(path).st_mtime_ns for path, _ in _launchers(home)}
     shutil.rmtree(package / "__pycache__")
-    done = _frozen_call(home, FROZEN_REFRESH[sender], python)
+    done = _frozen_call(home, FROZEN_REFRESH[digest], python)
     assert done.returncode == 0, done.stderr
     assert _holds(home, marked=False) == []
     if stale:
