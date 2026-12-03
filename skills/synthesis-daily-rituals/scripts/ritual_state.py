@@ -573,8 +573,8 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
         lacks += [f"  {c['id']}: not carried in the day's plan; put it under `## Calendar conflicts: needs your attention`, by its id"
                   ] if c["id"] not in carried else []
         held = [(c["id"], "no recommended disposition", "conflicts.py propose")] * (c["state"] == "open" and not c["proposal"]) + [
-            (c["id"], "past its start, its day read only before it", f"read {c['overlap']['start'][:10]} again, reconcile it and "
-             f"run {again}")] * bool(c["stale"])
+            (c["id"], "past its start, its day read only before it", f"read {c['overlap']['start'][:10]} again, save that read with "
+             f"its read_at (one saved without it proves nothing after the start), reconcile it and run {again}")] * bool(c["stale"])
         if past:  # what a past day lacked by its end, nothing done since can give it: it holds back a clean close alone
             unheld += held
         else:

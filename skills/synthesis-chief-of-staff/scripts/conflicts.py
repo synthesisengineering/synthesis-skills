@@ -350,8 +350,9 @@ def said(c: dict, zone) -> tuple:
                  else "the calendar to show the change, read back") + f", by {by}"
         waits = ("past its decision deadline: " if c["late"] else "") + waits
     plan = plan_of(c, zone)
-    head = (f"open past its start, its day read only before it: read {c['overlap']['start'][:10]} again, reconcile it and give the "
-            "scan that read" if c["stale"] else f"open{' past its decision deadline' if c['late'] else ''}")  # what to do, for a brief
+    head = (f"open past its start, its day read only before it: read {c['overlap']['start'][:10]} again, save that read with "
+            "its read_at, reconcile it and give it to the scan" if c["stale"]  # what to do, for a brief: a bare read proves nothing
+            else f"open{' past its decision deadline' if c['late'] else ''}")
     state = {"open": f"{head}; {plan} ({c['stage'] or 'not proposed'}); decide by "
                      f"{by}; owner {c['owner']}", "applied": f"applied; waits for {waits}; owner {c['owner']}",
              "missed": f"missed; {waits}; owner {c['owner']}",
