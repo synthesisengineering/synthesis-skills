@@ -4108,8 +4108,74 @@ ROOT = Path(__file__).resolve().parents[1]
 # 5.44.0 carries A56, L3 and A62 onto 5.43.0: the core 30,449 + 2 (L3's carried skill and its NO_HELP names) = 30,451,
 # and the plugin 63,560 + 33 (A56) + 1,816 (L3, measured on 5.41.0 as 62,553 to 64,369) + 762 (A62: 706, 47 and 9 above)
 # = 66,171.
+# A63 was measured against the feature base before 5.44.0 landed. Its itemized additions follow.
+# Then the plugin 133 more, all in synthesis-meeting-prep's brief.py, for the operations seat's report of 2026-12-02 (A63):
+# a draft reply answered a question about every new order across both ordering systems, and one about the full archive in
+# two named applications, with a pilot date for one team and an index date, so the requester would have asked again; the
+# core is as it was (30,010). The docstring 3: the A63 sentence 1, the item's usage 1 (the day asked, the relay and what
+# it asks about) and the fact's 1 (an answer's outcome and what it covers); REFUSE among the status's labels, in their
+# lines. day 6 with its 2 blank lines, 8 (a day given as YYYY-MM-DD, kept as a day: the day asked, an answer's date and
+# the next date to settle it); on 3 with its 2 blank lines, 5 (a day with its weekday, as the brief says it); folded 3
+# with its 2 blank lines, 5 (words compared with case and spacing aside). item 6: the day asked read, and refused when
+# after today, 3; the request's day asked and the decision maker it was relayed from 2; the population, systems and
+# proof 1; the inferred item's refusal and the request's, in their lines. fact 3: its answer's outcome read 1, the
+# record's fields 1 and what it clears 1. outcome 21 with its 2 blank lines, 23, new: the docstring 3; a date beside an
+# undated answer's details refused 2; what it sets 4 and clears 2 (restating the outcome restates the label); the record
+# as it would stand 1; undated without its owner, missing evidence and next date refused 3, those without undated 2, and
+# what an answer covers without its outcome 2; its def and return 2. reach 1: a send or share refused when its pack, or
+# an unwritten pack's recipients, would read an answer that cannot stand; its out-of-date check, from the same standing,
+# in its lines. judged 5: the docstring 1; whole asked of the item 1; the keys of what an item asks about 1; answered by
+# the full outcome, dated, 1; the refusals and what keeps it open first in its why 1; the facts weighed and its result,
+# in their lines. whole 40 with its 2 blank lines, 42, new: the docstring 5; what is asked and the answers, and none for
+# an item with neither, 4; the parts, one for each system named, 1; each fact that gives no outcome under a question that
+# names its scope refused, since it would be read as the answer, 2; each answer's systems, the parts it covers and how it
+# covers less 6; less, unlabelled, refused 2, a full answer labelled interim refused 3, an interim milestone listed 2,
+# and a full answer given its parts 3; each part with two full answers or none refused 7; the full answers 1, each
+# undated one with its owner, missing evidence and next date 2, and its result 1; its def 1. unsettled 3 with its 2 blank
+# lines, 5 (an undated outcome's owner, missing evidence and next date); told 8 with its 2 blank lines, 10 (a fact as the
+# brief and a room's pack say it: an answer labelled, with what it covers and its date, or undated); narrower 5 with its 2
+# blank lines, 7 (a brief or reply that would answer less than was asked refused: its first answer, and how many more).
+# assemble 3: each item its readers see an answer of judged, one hidden from them included, 2; the refusals the view
+# holds 1. write 1 (refused before it writes); status 1 (each brief's refusals); status_text 1 (a REFUSE line each; an
+# OPEN line for the others, in its line). main 4: the fact's new options 1 and its two switches 2; the exit code, 1 also
+# for a refusal, wrapped 1. A room's pack's answers by question, the full outcome first, and the evidence's labels, in
+# their lines. Measured: core 30,010, plugin 63,762 + 133 = 63,895.
+# Then the plugin 58 more, all in brief.py, for A63's review round 1 (2026-12-02), item by item; the core is as it was
+# (30,010). Blocker 1, 8: assemble 1 fewer (the items its readers see first, a fact shown only with its question, and each
+# of those items judged, 1 line in place of 2); judged 1 (whether it names its scope, and its full outcome's facts);
+# covered 3 with its 2 blank lines, 5 (what an item asks about or an answer covers), for which told gives 1 back;
+# room_block 4 (its docstring 2; each question's row in the loop over the questions, in place of the agenda and the two
+# sections; the line saying a scoped question has no full outcome yet 1; its facts beneath it ranked, the full outcome
+# first, then each interim milestone, then the evidence, 2 lines in place of 1). Blocker 2, 17: fact 7 (its item read 1;
+# a population, systems or proof the item does not record refused 4; an interim milestone under an item that names no
+# scope refused 2); judged 2 (an undated fact answers nothing); whole run only for a scoped item, in its lines; asks 3 with
+# its 2 blank lines, 5; told 3 (its docstring 1; under an item that names no scope, a fact with its date, or undated, 2).
+# Blocker 3, 2 fewer: whole's refusal of a fact with no outcome, gone; told's evidence label in its line. Blocker 4, 8:
+# item 1 (its systems once each, case and spacing aside); fact 7 (the record read on a line of its own 1; the fact as it
+# would stand 1; the answer check over the item's other answers 1; the parts it would give twice 1; a second full outcome
+# for a part refused, naming the fact to restate, 3); whole's parts and their facts in its result, in its line. S1, 4:
+# whole's refusals each one line longer, saying how to clear them (a narrower answer restated with --interim; the label
+# that clears only with its outcome restated; the one that stands restated; the coverage words a missing full outcome
+# carries). S2, 13: PLACEHOLDER 2; outcome 7 (its docstring 1; a placeholder owner or missing evidence refused 3; the next
+# date read, and refused before today, 3; ctx in its signature and the date in its sets, in their lines); status 2 (each
+# undated outcome whose next date has passed); status_text 2 (a LAPSED line each); main's exit code, 1 for a lapsed
+# outcome too, in its line. S5, 10: DIMS 1; item 8 (the record, the coverage given and the systems given read 1; what it
+# holds 1; --names-none over a recorded scope refused 2; an asked item with neither refused 3; names_none in its record,
+# the subject on a line of its own, 1); main 1 (--names-none); names_none among judged's keys, in its line. Measured: core
+# 30,010, plugin 63,895 + 58 = 63,953.
+# A63 reply evidence, 16 additional lines in brief.py: 11 for the shared check of fact kind and supporting source
+# including its two separating lines, 1 to pass sources when considering a second fact, 1 to retain the qualifying
+# milestones, 1 to label dated evidence in briefs and replies, and 2 to handle undated status once. Core stays at 30,010.
+# On the released base the same 207 lines give 66,171 + 207 = 66,378; core remains at 30,451.
+# A65 adds 22 net lines to travel_check.py: 5 validate optional agenda evidence, 6 net index clock and date-only spans,
+# and 11 net resolve the named program, report every independent conflict and retain its evidence. Core is unchanged.
+# The two changes together add 207 + 22 = 229 lines to 66,171.
 CORE_BUDGET = 30451
-PLUGIN_BUDGET = 66171
+# A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
+# 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
+# A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
+# and 7 in slot_check to retain the precision needed at the boundaries of a walk.
+PLUGIN_BUDGET = 66473
 
 
 def _lines(files):

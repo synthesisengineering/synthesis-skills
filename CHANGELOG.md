@@ -4,6 +4,21 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.44.1] - 2026-12-03
+
+- Chief of staff 2.10.0 recognizes a host program that includes a scheduled outing. A private walk can cite the
+  program's calendar occurrence and agenda. The travel check reports every independent meeting overlapping the walk.
+  It distinguishes bookings with identical names and times, includes separate transfers and date-only entries,
+  and asks for dated occurrences or a complete calendar read when the available evidence cannot establish a clear walk.
+
+- Meeting prep and executive communication keep each question with the full outcome its requester needs. A draft
+  distinguishes a pilot from delivery across every requested system and gives the owner and next check for an
+  undated outcome. A scoped question records what would answer it using `--needs`. The private brief, room reply
+  and send preparation use the same evidence. An offer or a partially read register leaves an acceptance open.
+  Moving a fact between questions preserves its actual scope. Concurrent writers can record only one full outcome
+  for each part. Daily rituals surfaces refusals and overdue checks. Meeting prep 2.4.0, executive communication
+  2.2.0 and daily rituals 3.26.0.
+
 ## [5.44.0] - 2026-12-02
 
 - **A release declares Codex's hooks with the setup of the runtime it installed** (A56). The release tool runs from the

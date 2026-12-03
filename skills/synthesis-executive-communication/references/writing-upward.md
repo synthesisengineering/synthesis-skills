@@ -8,6 +8,7 @@ intact, and resents one that corrects them, however accurate it is.
 Contents:
 - The rule
 - The edits that make a sound case acceptable
+- Answer the question that was asked
 - What drafts get wrong
 - Pre-send check
 
@@ -56,6 +57,35 @@ powerful reader.
 13. **Make it read as a person's email.** No document title or byline; a subject tied to the meeting it
     serves; thanks and your normal signature. Senior readers discount anything that looks machine-assembled.
 
+## Answer the question that was asked
+
+A decision question names its scope: who or what it covers (every team, every new order, the full archive), the
+systems or applications it names, and the proof it asks for (checked automatically, usable inside the application). A
+reply that answers a narrower question leaves the reader to ask again, however accurate each line of it is, and a
+question relayed from someone more senior goes back up the same way.
+
+- **Keep the question whole.** Before drafting, write down who asked, whose question it is when it was relayed, the
+  day it was asked, the population it covers, the systems it names and the proof it asks for. Answer that question,
+  in those words.
+- **Match each answer to it.** For each date or status in the draft, say what it covers: the same population, each
+  system named, the same proof. A pilot for one team does not answer "every team"; an index that stands on its own
+  does not answer "delivered into both applications."
+- **Keep a narrower answer as an interim milestone, labelled so.** It can help the reader, as long as it is never read
+  as the answer.
+- **Give the full outcome for each system named, dated or undated.** A date when there is one. When there is none,
+  say so plainly, and name who owns it, the evidence still missing and the next date it will be settled.
+
+The example, invented for this page: a manager relays her director's two questions, when every new order will be
+checked automatically across both ordering systems, and when the full eligible archive will be usable in two named
+applications. A draft gives the date one team starts a pilot and the date keyword indexing finishes: both accurate,
+neither an answer. The reply that works says that checking every new order on both systems has no date yet, and names
+the second system's outstanding event feed, its owner and the date of a forecast; gives the date the archive is
+targeted to be usable in the first application, and says the second is undated pending permissions, with its owner's
+review date; and labels the pilot and the indexing dates as interim milestones.
+
+Meeting prep's `brief.py` makes the same check of a brief and of a reply prepared through it (synthesis-meeting-prep,
+references/briefs.md, "The question asked, answered whole"); any other reply gets it by hand, in the pre-send check.
+
 ## What drafts get wrong
 
 - **A milestone that contradicts reality.** Check the product's real status before framing a milestone; a
@@ -65,10 +95,15 @@ powerful reader.
 - **The "of course" analogy from the reader's past.**
 - **Edges a peer would accept and a powerful reader resents:** a correction in the subject line, a gotcha,
   instructions about their meeting.
+- **An accurate answer to a narrower question:** a pilot date for "every team," an index date for "usable in both
+  applications." The reader has to ask again.
 
 ## Pre-send check
 
 - **First line:** does it give the reader what they asked for, as a success, in their words?
+- **The question as asked:** each answer covers the population, systems and proof the question named; anything
+  narrower is labelled an interim milestone, and the full outcome is dated, or undated with its owner, the missing
+  evidence and the next date to settle it.
 - **Correction scan:** remove any sentence that implies their premise was wrong; rewrite negative
   constructions in the positive form.
 - **Agency:** options with a recommendation and a decision for them to make; nothing about how to run their

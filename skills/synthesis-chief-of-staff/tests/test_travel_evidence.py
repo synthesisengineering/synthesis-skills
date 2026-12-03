@@ -45,11 +45,12 @@ def entry(key: str, summary: str, start: str, end: str, location: str = "", desc
             "attendees": [] if own else [{"email": ME, "self": True, "responseStatus": "accepted"}]}
 
 
-def check(tmp_path, events, *args, cross=None, first=DAY, days=1, today=DAY, config=CONFIG):
+def check(tmp_path, events, *args, cross=None, first=DAY, days=1, today=DAY, config=CONFIG, calendars=None, window=None):
     prefs, read = tmp_path / "preferences.json", tmp_path / "events.json"
     prefs.write_text(json.dumps(config), encoding="utf-8")
     through = (date.fromisoformat(first) + timedelta(days=days - 1)).isoformat()
-    read.write_text(json.dumps({"window": {"from": first, "through": through}, "calendars": [{"id": ME, "account": ME, "read": True}],
+    calendars = [{"id": ME, "account": ME, "read": True}] if calendars is None else calendars
+    read.write_text(json.dumps({"window": window or {"from": first, "through": through}, "calendars": calendars,
                                 "events": list(events)}), encoding="utf-8")
     extra = []
     if cross is not None:
@@ -264,6 +265,133 @@ def test_a_walk_that_does_not_fit_beside_the_meetings_around_it_keeps_the_gap(tm
     twice = dict(LUNCH, description="Travel: local, 4 min walk")
     code, report = lunch(tmp_path, MORNING, twice, AFTERNOON)
     assert code == 1 and any("said twice" in item for item in found(report, twice)["lacks"])
+
+
+def test_a_host_program_can_cover_lunch_but_never_hides_independent_meetings(tmp_path):
+    program = entry("host-day", "Venue program", "09:00", "17:00", day=NEXT)
+    check_in = entry("weekly-instance", "Weekly check-in", "11:55", "12:05", day=NEXT)
+    check_in["recurringEventId"] = "weekly-series"
+    huddle = entry("huddle", "Team huddle", "13:02", "13:15", day=NEXT)
+    agenda = {"calendar": ME, "id": "host-day", "on": "2026-11-30", "source": "Host agenda lists the partners lunch inside the program"}
+    walk = dict(WALK, program=agenda)
+    code, report = lunch(tmp_path, program, LUNCH, walk=walk)
+    assert code == 0 and found(report, LUNCH)["local"]["program"] == agenda
+    for events in ([program, LUNCH, check_in, huddle], [huddle, check_in, LUNCH, program]):
+        code, report = lunch(tmp_path, *events, walk=walk)
+        gaps = " ".join(found(report, LUNCH)["lacks"])
+        assert code == 1 and "Weekly check-in" in gaps and "Team huddle" in gaps and "Venue program" not in gaps
+    code, report = lunch(tmp_path, program, LUNCH, check_in)
+    gaps = " ".join(found(report, LUNCH)["lacks"])
+    assert code == 1 and "Venue program" in gaps and "Weekly check-in" in gaps
+    daily = dict(program, start={"date": NEXT}, end={"date": "2026-12-09"})
+    assert lunch(tmp_path, daily, LUNCH, walk=walk)[0] == 0
+    assert lunch(tmp_path, daily, LUNCH)[0] == 1                         # an opaque, all-day entry still holds time
+    outside = dict(daily, id="different-busy-day", summary="Independent booking")
+    code, report = lunch(tmp_path, daily, LUNCH, outside, walk=walk)
+    assert code == 1 and all("Independent booking" in why for why in found(report, LUNCH)["lacks"])
+    assert lunch(tmp_path, daily, LUNCH, dict(outside, transparency="transparent"), walk=walk)[0] == 0
+    for other in (dict(program, id="other"), dict(program, calendar="another@example.com"),
+                  dict(program, start=at(NEXT, "12:01")), dict(program, end=at(NEXT, "13:02"))):
+        code, report = lunch(tmp_path, other, LUNCH, walk=walk)
+        assert code == 1 and any("program" in why.lower() for why in found(report, LUNCH)["lacks"])
+    for changed in ({"source": ""}, {"on": "2999-01-01"}, {"calendar": ""}, {"id": ""}):
+        code, error = lunch(tmp_path, program, LUNCH, walk=dict(WALK, program={**agenda, **changed}))
+        assert code == 2 and "program" in error
+
+
+PROGRAM_DAY = entry("day-instance", "Host program", "09:00", "17:00", day=NEXT)
+AGENDA = {"calendar": ME, "id": "day-instance", "on": "2026-11-30", "source": "Host agenda includes lunch"}
+PROGRAM_WALK = {**WALK, "program": AGENDA}
+
+
+def test_a_separately_booked_transfer_on_the_walk_remains_busy(tmp_path):
+    transfer = entry("station", "Travel to the station", "11:57", "12:07", day=NEXT)
+    for directions in ("", "For: Later train"):
+        code, report = lunch(tmp_path, PROGRAM_DAY, LUNCH, dict(transfer, description=directions), walk=PROGRAM_WALK)
+        gaps = found(report, LUNCH)["lacks"]
+        assert code == 1 and len(gaps) == 1 and "walk there" in gaps[0] and "Travel to the station" in gaps[0]
+    ours = dict(transfer, summary="Travel to lunch", description=f"For: {LUNCH['summary']}")
+    assert lunch(tmp_path, PROGRAM_DAY, LUNCH, ours, walk=PROGRAM_WALK)[0] == 0
+
+
+def test_walk_uses_the_event_calendar_and_the_single_calendar_header(tmp_path):
+    secondary = "other@example.com"
+    rows = [{k: v for k, v in event.items() if k != "calendar"} for event in (PROGRAM_DAY, LUNCH)]
+    options = {"first": NEXT, "cross": {"local": [PROGRAM_WALK]}}
+    code, report = check(tmp_path, rows, calendars=[{"id": ME, "read": True}], **options)
+    assert code == 0 and found(report, LUNCH)["local"]["program"] == AGENDA
+    code, report = check(tmp_path, rows, calendars=[{"id": secondary, "account": ME, "read": True}], **options)
+    trip = found(report, LUNCH)
+    assert code == 1 and "program" not in trip["local"]
+    assert sum('"Host program"' in message for message in trip["lacks"]) == 2
+
+
+def test_identical_times_and_titles_keep_each_bookings_occurrence_id(tmp_path):
+    secondary = "other@example.com"
+    a = entry("dentist", "Busy", "11:57", "11:59", day=NEXT)
+    b = dict(a, id="call", calendar=secondary)
+    options = {"first": NEXT, "cross": {"local": [PROGRAM_WALK]}, "calendars": [{"id": c, "read": True} for c in (ME, secondary)]}
+    before = None
+    for twins in ((a, b), (b, a)):
+        code, report = check(tmp_path, [PROGRAM_DAY, LUNCH, *twins], **options)
+        gaps = found(report, LUNCH)["lacks"]
+        assert code == 1 and len(gaps) == 2 and all("Busy" in message for message in gaps)
+        assert any("dentist" in message and ME in message for message in gaps)
+        assert any("call" in message and secondary in message for message in gaps)
+        assert before is None or gaps == before
+        before = gaps
+
+
+def test_date_only_busy_defaults_to_one_day_and_a_reversed_host_covers_nothing(tmp_path):
+    day = dict(PROGRAM_DAY, id="blackout", summary="Blackout", start={"date": NEXT})
+    del day["end"]
+    code, report = lunch(tmp_path, PROGRAM_DAY, day, LUNCH, walk=PROGRAM_WALK)
+    assert code == 1 and sum("Blackout" in gap for gap in found(report, LUNCH)["lacks"]) == 2
+    for end in (DAY, NEXT):
+        wrong = dict(PROGRAM_DAY, start={"date": NEXT}, end={"date": end})
+        code, error = lunch(tmp_path, wrong, LUNCH, walk=PROGRAM_WALK)
+        assert code == 2 and "Host program" in error and "end" in error
+
+
+def test_a_walk_needs_every_touched_day_and_each_declared_calendar(tmp_path):
+    unread = [{"id": ME, "read": True}, {"id": "other@example.com", "read": False, "error": "unavailable"}]
+    code, report = check(tmp_path, [PROGRAM_DAY, LUNCH], first=NEXT, cross={"local": [PROGRAM_WALK]}, calendars=unread)
+    assert code == 2 and "other@example.com" in report
+    for start, end, missing in (("23:30", "23:58", "2026-12-09"), ("00:02", "00:45", DAY)):
+        outing = dict(LUNCH, start=at(NEXT, start), end=at(NEXT, end))
+        walk = {**WALK, "start": outing["start"]}
+        code, error = lunch(tmp_path, outing, walk=walk)
+        assert code == 2 and missing in error
+        options = {"from": min(NEXT, missing), "through": max(NEXT, missing)}
+        assert check(tmp_path, [outing], first=NEXT, cross={"local": [walk]}, window=options)[0] == 0
+    midnight = dict(LUNCH, start=at(NEXT, "23:20"), end=at(NEXT, "23:56"))
+    assert lunch(tmp_path, midnight, walk=dict(WALK, start=midnight["start"]))[0] == 0
+
+
+def test_walk_requires_expanded_recurring_occurrences_and_uses_the_moved_time(tmp_path):
+    old = entry("weekly", "Weekly call", "11:57", "11:59", day="2026-12-01")
+    master = dict(old, recurrence=["RRULE:FREQ=WEEKLY"])
+    code, error = lunch(tmp_path, PROGRAM_DAY, LUNCH, master, walk=PROGRAM_WALK)
+    assert code == 2 and "Weekly call" in error and "instance" in error
+    instance = dict(old, id="weekly-on-tuesday", recurringEventId="weekly", originalStartTime={"dateTime": at(NEXT, "11:57")})
+    assert lunch(tmp_path, PROGRAM_DAY, LUNCH, dict(instance, start=at(NEXT, "14:00"), end=at(NEXT, "14:30")), walk=PROGRAM_WALK)[0] == 0
+    moved_in = dict(instance, start=at(NEXT, "11:57"), end=at(NEXT, "11:59"), originalStartTime={"dateTime": at(NEXT, "14:00")})
+    code, report = lunch(tmp_path, PROGRAM_DAY, LUNCH, moved_in, walk=PROGRAM_WALK)
+    assert code == 1 and "Weekly call" in found(report, LUNCH)["lacks"][0]
+
+
+def test_walk_and_program_intervals_preserve_provider_timestamp_precision(tmp_path):
+    booking = entry("call", "Brief call", "11:40", "11:56", day=NEXT)
+    assert lunch(tmp_path, PROGRAM_DAY, LUNCH, booking, walk=PROGRAM_WALK)[0] == 0
+    for fraction in ("5", "500000000"):
+        edge = f"{NEXT}T11:56:00.{fraction}-05:00"
+        code, report = lunch(tmp_path, PROGRAM_DAY, LUNCH, dict(booking, end=edge), walk=PROGRAM_WALK)
+        assert code == 1 and "11:56:00.5" in found(report, LUNCH)["lacks"][0]
+    code, report = lunch(tmp_path, dict(PROGRAM_DAY, start=edge), LUNCH, walk=PROGRAM_WALK)
+    assert code == 1 and "program" not in found(report, LUNCH)["local"]
+    code, error = lunch(tmp_path, PROGRAM_DAY, LUNCH, dict(booking, end=f"{NEXT}T11:56:00.0000001-05:00"), walk=PROGRAM_WALK)
+    assert code == 2 and "precision" in error
+
 
 
 def test_a_walk_measured_to_a_place_the_host_has_since_moved_from_covers_nothing(tmp_path):
