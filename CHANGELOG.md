@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.44.1] - 2026-12-03
 
 - Chief of staff 2.10.0 recognizes a host program that includes a scheduled outing. A private walk can cite the
   program's calendar occurrence and agenda. The travel check reports every independent meeting overlapping the walk.
