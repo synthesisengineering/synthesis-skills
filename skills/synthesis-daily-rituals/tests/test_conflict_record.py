@@ -216,6 +216,22 @@ def test_a_conflict_past_its_start_whose_day_was_read_only_before_it_is_refused_
     assert code != 0 and cid in refusal and "read" in refusal and "again" in refusal
 
 
+def test_a_stale_conflicts_refusal_names_read_at_which_a_read_saved_without_it_lacks(seat):
+    """Review round 2, R8: the refusal said only to read the day again, reconcile it and run the scan; a read saved
+    without its read_at proves nothing after a start, so the same refusal came back with nothing to say why."""
+    cid = seat.monday()
+    morning = seat.reconcile(week(WED), f"{WED}T07:30")
+    seat.scan(f"{WED}T07:31", morning)
+    seat.plan(WED, cid)
+    bare = seat.tmp / "read-bare.json"
+    bare.write_text(json.dumps(week(WED)), encoding="utf-8")  # Wednesday read again at 11:00, saved without the time it was made
+    done = seat.run(OCCURRENCES, "reconcile", "--store", seat.store, "--read", bare, "--trigger", "sweep", "--now", f"{WED}T11:00")
+    assert done.returncode == 0, done.stderr
+    assert [c["stale"] for c in seat.conflicts("scan", "--now", f"{WED}T11:00", "--read", bare, codes=(2,))["conflicts"]] == [True]
+    code, refusal = seat.record(WED, f"{WED}T11:01", direction="midday")
+    assert code != 0 and cid in refusal and "past its start" in refusal and "read_at" in refusal
+
+
 def test_a_missed_overlap_keeps_a_clean_record_waiting_on_each_sides_disposition_and_a_partial_one_names_them(seat, capsys):
     """Review round 1, blocker 3 (probes B, B2): with the principal still in the workshop nothing true can be said of it
     yet, and a partial mid-day sync or day-end was refused as well. A clean record waits for each side's disposition; a

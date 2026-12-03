@@ -500,6 +500,17 @@ def test_the_brief_line_of_a_conflict_past_its_start_read_only_before_it_says_to
     assert conflict["stale"] and f"read {WED} again" in conflict["summary"]
 
 
+def test_the_brief_line_of_a_stale_conflict_names_read_at_which_a_read_saved_without_it_lacks(tmp_path):
+    """Review round 2, R8: the line said only to read the day again, reconcile it and give the scan that read; a read
+    saved without its read_at proves nothing after a start, so the same line came back with nothing to say why."""
+    desk = Desk(tmp_path)
+    desk.reconcile(week(window=(WED, THU)), f"{WED}T07:30")
+    desk.scan(f"{WED}T07:31")
+    bare = desk.reconcile(week(window=(WED, THU)), f"{WED}T11:00", trigger="sweep")  # read again after 10:30, saved with no read_at
+    conflict = only(desk.scan(f"{WED}T11:01", "--read", bare, codes=(2,)))
+    assert conflict["stale"] and f"read {WED} again" in conflict["summary"] and "read_at" in conflict["summary"]
+
+
 def test_the_brief_line_of_a_missed_overlap_names_who_each_side_owes_and_the_owner(tmp_path):
     """Should-fix M: the missed summary dropped the person affected and the owner, both of which the request wanted in
     the brief."""
