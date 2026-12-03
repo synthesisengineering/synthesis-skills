@@ -51,3 +51,13 @@ Invented for illustration.
 **3. A targeted question with a real decision.** An update ends: "Thoughts? Would love everyone's input!" Nothing is pending, so the line invites replies nobody needs. Where a decision really is open, ask for it: "Before Thursday's vote I need one answer from the branch managers: can each branch staff Saturdays from 10 to 2 on the current schedule? If any can't, I'll propose two branches instead of three." The question has a specific answer, the people asked can give it, and the writer says what they will do with it.
 
 **4. A privately shared outline.** A team update says: "We'll follow Maya's five steps for the migration." Maya sent the outline to the writer alone; nobody else on the team has seen it. If the plan depends on the order, give the stages from the outline: who does what, what each produces, and where the decision passes from one person to the next. If only the third step matters to this team ("edits pause for an hour while the data copies"), say that directly and drop the reference to five steps.
+
+## Where the reader starts
+
+A reader who searches for a question can arrive inside an FAQ. A colleague may receive one forwarded paragraph. Someone returning to a guide a month later may remember the task and have forgotten the example. Read the heading and the answer, the message that arrived, or the section the link opens. Brief that person with the few words they need to understand the decision.
+
+**An answer from search.** A grading FAQ opens with “Keep the brass key.” Someone who asked why an article receives five ratings has to guess what a key has to do with scoring. Answer the question first. A strong ending can lift an average while the opening still misleads readers. Show what each rating lets an editor change or keep. Readers who want a worked story can follow a descriptive link.
+
+**A forwarded instruction.** “Please use the second window” leaves a copy editor unable to choose a filing time if the hours appear only in the production lead's notes. Supply the verified hours in the instruction. In a continuous note whose first paragraph lists both windows, keep the short reference. If the hours are unknown, ask the writer which window they mean before adding a time.
+
+**A specialist's starting point.** Readers of a survey methods journal can work with a confidence interval. The same readers cannot identify “the revised baseline” if only the study team knows which period it used. Ask the writer to name the comparison period. For passengers reading about a transit vote, a range from 47% to 57% matters because the survey leaves majority support uncertain. Give that practical meaning where it matters. If the publication or audience is unknown, make the advice conditional.
