@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.3.0"
+  version: "2.4.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -42,6 +42,7 @@ Rules 1 to 5 are section 5, "What the skill refuses"; the rest come from the pre
 15. **A send is sent when its source shows it.** Draft, staged, approved, sent and acknowledged stay distinct; an approval is of the version the principal read, a principal-only send waits for the principal, and nothing is recorded sent on anyone's word.
 16. **A pack others read carries nothing principal-only or restricted, and keeps the readers it was first written for:** write it with `brief.py write --for room` and check it with `prep_lint.py --share`.
 17. **Close the loop once.** `brief.py close` writes the decisions and commitments to the owning project once and carries each commitment into the next meeting's dependencies; a summary is never the words said.
+18. **Answer the question asked, whole.** `brief.py item` keeps who asked, for whom and when, and the population, systems and proof asked, or that it names none; an answer that covers less is an interim milestone beside the full outcome for each system named, dated or undated with its owner, the missing evidence and the next date to settle it. A reply drafted outside a brief meets the same rule.
 
 ## Contents
 
@@ -56,7 +57,7 @@ Rules 1 to 5 are section 5, "What the skill refuses"; the rest come from the pre
 - [references/readiness.md](references/readiness.md): the readiness records (`readiness.py`): keys and files, the six states and what ready needs, each command, and each dependency's owner and clock. Read it before preparing work that spans more than the meeting's day, before calling a pack ready, and at each ritual that runs it.
 - [references/debrief-loop.md](references/debrief-loop.md): section 3, the debrief loop, moved whole from this file. Read it after the meeting, when a transcript or notes exist.
 - [references/prep-loop.md](references/prep-loop.md): section 2, the prep loop, moved whole from this file. Read it before preparing any meeting.
-- [references/briefs.md](references/briefs.md): the brief pipeline (`brief.py`): sources and their reads, the early brief, items and facts, staged actions, a room's pack, closing the loop. Read it before drafting a brief, and after the meeting.
+- [references/briefs.md](references/briefs.md): the brief pipeline (`brief.py`): sources and their reads, the early brief, items and facts, the question asked and its answers, staged actions, a room's pack, closing the loop. Read it before drafting a brief or a reply to a decision question, and after the meeting.
 - 5. What the skill refuses: below.
 
 ## 5. What the skill refuses

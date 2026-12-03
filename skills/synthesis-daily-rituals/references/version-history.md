@@ -16,6 +16,14 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.26.0 — The day-start sets each refused answer right
+
+The first review of A63 (2026-12-02) found that meeting prep's brief reference asked the day-start to set each `REFUSE`
+line of `brief.py status` right before writing the brief, while the day-start's own step to reconcile each brief named
+only `UPDATE`, `EARLY`, `HELD` and `APPROVE`. The step now names `REFUSE`, an answer that covers less than its question
+asked, which the brief's write refuses, and `LAPSED`, an undated outcome whose next date to settle it has passed, whose
+owner is asked again (synthesis-meeting-prep 2.4.0, references/briefs.md, "The question asked, answered whole").
+
 ## v3.25.0 — A calendar conflict carried until it is settled
 
 On 2026-12-02 an operations seat reported (A62) that a Monday plan named an overlap between a Wednesday workshop and the

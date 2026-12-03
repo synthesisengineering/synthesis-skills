@@ -35,7 +35,12 @@ For every meeting, in order:
    fill a material gap with a guess presented as fact (factor 62).
 2a. **Keep research, action and decision apart.** Record each agenda item with `brief.py item`: its question, decision
    maker, due time, the deliverable promised for it and the people who depend on it, and whether it was asked for
-   (`--asked-by`, `--request`) or is a contribution no one asked for (`--inferred`). Each fact behind it is
+   (`--asked-by`, `--request`, `--asked-on`, and `--relayed-from` when someone passes it on) or is a contribution no one
+   asked for (`--inferred`). Keep the question asked whole, with the population, systems and proof it names
+   (`--population`, `--systems`, `--proof`, or `--names-none` when it names none), and give each answer its outcome,
+   dated or undated with its owner, the missing evidence and the next date to settle it; an answer that covers less is
+   `--interim`, beside the full outcome, and a fact with no outcome is evidence, shown after the answers
+   ([briefs.md](briefs.md), "The question asked, answered whole"). Each fact behind it is
    `brief.py fact`, of its own kind: a permission, a proposed outcome, a cost estimate, a planned release, actual spend,
    an acceptance and a publication are different facts, and one measure is never a stand-in for another. Read past a
    quoted reply to the original. A search that finds nothing is `brief.py search` until it ends in a bounded direct

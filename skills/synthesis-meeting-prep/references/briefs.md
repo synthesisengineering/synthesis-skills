@@ -6,8 +6,8 @@ meeting, when its record exists. `brief.py` keeps the records; this file is its 
 `<store>` is the workspace's readiness folder, the one the readiness records use ([readiness.md](readiness.md)).
 
 Contents: What it is for · Who owns what · Its records · The commands · Refresh before drafting · The early meeting ·
-Research, action and decision · The preparatory work and what waits for the principal · Owners and clocks in the brief ·
-The private brief and a room's pack · Closing the loop · The rituals · Why.
+Research, action and decision · The question asked, answered whole · The preparatory work and what waits for the
+principal · Owners and clocks in the brief · The private brief and a room's pack · Closing the loop · The rituals · Why.
 
 ## What it is for
 
@@ -38,8 +38,8 @@ record's own name last:
 | Record | Key | Holds |
 |---|---|---|
 | A source | `[account, id, "", "", "source:<id>"]` | its kind, the fact it supports, its read time (or `expected`, not read yet, with when the full sweep reads it), its version, the account that read it, its access, range and provider, its link, the query that found it, the items it bears on, its scope and restricted subject, and whether it was seen only quoted in a reply |
-| An item | `[account, id, "", "", "item:<id>"]` | its question, decision maker, due time, what answers it, the deliverable promised for it, the people who depend on it, and the request behind it or that it is inferred |
-| A fact | `[account, id, "", "", "fact:<id>"]` | its item, kind (and what a measure counts), what it says, its source, scope and restricted subject |
+| An item | `[account, id, "", "", "item:<id>"]` | its question, decision maker, due time, what answers it, the deliverable promised for it, the people who depend on it, the request behind it (who asked and where, the day it was asked, and the decision maker it was relayed from) or that it is inferred, and the population, systems and proof it asks about, or that it names none |
+| A fact | `[account, id, "", "", "fact:<id>"]` | its item, kind (and what a measure counts), what it says, its source, scope and restricted subject; and for an answer, its date, or that it is undated with its owner, the evidence still missing and the next date to settle it, the population, systems and proof it covers, and whether it is an interim milestone |
 | A search | `[account, id, "", "", "search:<id>"]` | its item, where it looked, its query and what it found; then the bounded read that ended it, or the named gap |
 | An action | `[account, id, artifact, "", "action:<id>"]` | its kind, readers, the exact action, its deadline and review hours, whether it is principal-only, its state and each step's evidence |
 | A version written | `[account, id, artifact, "<n>", "built"]` | when it was written and last confirmed against its meeting, its path and the readers it was written for, every source, fact and item it was built from and which of them its readers could see, and a digest of each block it wrote |
@@ -63,8 +63,8 @@ or when `status` finds something waiting; 2 when refused, with one line on the e
 python3 -s <meeting-prep>/scripts/brief.py restrict --store <store> --subject <id> --terms "<word>,<word>" --people "<address>,<address>" --source "<where it was said, with when>"
 python3 -s <meeting-prep>/scripts/brief.py source --store <store> --key "<account>|<id>" --id <source> --kind <kind> --supports "<the fact it supports>" --read-at YYYY-MM-DDTHH:MM [--source-version "<its version>"] [--account <the account read with>] [--access ok|partial|none] [--range "<the part read>"] [--provider "<who can give access>"] [--link <url>] [--query "<the search>"] [--item <item>,...] [--scope room|internal|principal] [--subject <id>] [--context] [--quoted] [--artifact <deliverable>]
 python3 -s <meeting-prep>/scripts/brief.py source --store <store> --key "<account>|<id>" --id <source> --kind <kind> --supports "<what it would support>" --expected [--due YYYY-MM-DDTHH:MM]
-python3 -s <meeting-prep>/scripts/brief.py item --store <store> --key "<account>|<id>" --id <item> --question "<the question>" --decider "<who decides>" --due YYYY-MM-DDTHH:MM (--asked-by "<who>" --request "<the request, quoted, with when>" | --inferred) [--needs <kind>|measure:<what it counts>] [--deliverable <deliverable>] [--dependents "<who>;<who>"] [--scope <scope>] [--subject <id>]
-python3 -s <meeting-prep>/scripts/brief.py fact --store <store> --key "<account>|<id>" --id <fact> --item <item> --kind <kind> [--measure <what it counts>] --says "<the fact>" --source <source> [--scope <scope>] [--subject <id>]
+python3 -s <meeting-prep>/scripts/brief.py item --store <store> --key "<account>|<id>" --id <item> --question "<the question>" --decider "<who decides>" --due YYYY-MM-DDTHH:MM (--asked-by "<who>" --request "<the request, quoted, with when>" --asked-on YYYY-MM-DD [--relayed-from "<the decision maker it was relayed from>"] | --inferred) ([--population "<whom or what it covers>"] [--systems "<system>,<system>"] [--proof "<the proof asked for>"] | --names-none) [--needs <kind>|measure:<what it counts>] [--deliverable <deliverable>] [--dependents "<who>;<who>"] [--scope <scope>] [--subject <id>]
+python3 -s <meeting-prep>/scripts/brief.py fact --store <store> --key "<account>|<id>" --id <fact> --item <item> --kind <kind> [--measure <what it counts>] --says "<the fact>" --source <source> [--scope <scope>] [--subject <id>] [--date YYYY-MM-DD | --undated --owner "<who owns it>" --missing "<the evidence still missing>" --settle-by YYYY-MM-DD] [--population "<whom or what it covers>"] [--systems "<system>,<system>"] [--proof "<the proof it gives>"] [--interim]
 python3 -s <meeting-prep>/scripts/brief.py search --store <store> --key "<account>|<id>" --id <search> --item <item> --in "<where it looked>" --query "<the search>" --found <n> [--outside]
 python3 -s <meeting-prep>/scripts/brief.py search --store <store> --key "<account>|<id>" --id <search> (--read "<the bounded range read>" --source <source> | --gap "<what is missing, and who could say>")
 python3 -s <meeting-prep>/scripts/brief.py action --store <store> --key "<account>|<id>" --artifact <deliverable> --id <action> --state draft|staged --kind send|share|spend|file|deploy|credentials --to "<address>,..." --what "<exactly what is done>" --deadline YYYY-MM-DDTHH:MM [--review-hours <n>] [--principal-only]
@@ -84,11 +84,13 @@ who it waits on, a loop carried in, a search for one of its items or the meeting
 or its file), `EARLY`
 (sources it has not read yet), `CURRENT` or `UNWRITTEN`, with its
 meeting, version and file, and under it each change, each missing source and how long is left to surface the change.
-Then a `HELD` line for each action held for the principal's own send, an `APPROVE` line for each one staged for the
-principal's approval, an `OPEN` line for each item its evidence does not answer, and a `SEARCH` line for each search
-that found nothing and has not ended. `--json` gives `briefs` (each with `evidence`, `changes`, `missing`, `surface`,
-`usable`, `next_check`, `prep_status`, `refresh` and `carried`), `items`, `sources`, `searches`, `actions`, `gaps` and
-`counts`.
+Then a `REFUSE` line for each answer a brief or pack would give that cannot stand ("The question asked, answered
+whole"), a `LAPSED` line for each undated outcome whose next date to settle it has passed, a `HELD` line for each action held for the principal's own send, an `APPROVE` line for each one staged for the
+principal's approval, an `OPEN` line for each other item its evidence does not answer, and a `SEARCH` line for each
+search that found nothing and has not ended. `--json` gives `briefs` (each with `evidence`, `changes`, `missing`,
+`surface`, `usable`, `next_check`, `prep_status`, `refresh`, `carried` and `refused`), `items` (each with what it asks
+about, or `names_none`, whether it `asks`, its `full` outcome's facts and `refused`), `sources`, `searches`, `actions`,
+`gaps`, `lapsed` and `counts`.
 
 ## Refresh before drafting
 
@@ -131,8 +133,8 @@ state, and its `**Briefed:**` line moves only when what the brief says moves.
 
 Requirement 5. Each agenda item (`item`) keeps its question, decision maker, due time, the deliverable promised for it
 (which the readiness records must hold) and the people who depend on it apart, each in a field of its own. A request
-explicitly made names who asked and where, quoted with when (`--asked-by`, `--request`); a useful contribution no one
-asked for is `--inferred`, and the two never mix.
+explicitly made names who asked and where, quoted with when (`--asked-by`, `--request`), and the day it was asked
+(`--asked-on`); a useful contribution no one asked for is `--inferred`, and the two never mix.
 
 Each fact behind an item (`fact`) is of one kind: a permission, a proposed outcome (`proposal`), a cost estimate
 (`estimate`), a planned release, actual spend (`spend`), an acceptance, a publication, a measure (with what it counts)
@@ -145,6 +147,54 @@ in it, with who can provide it.
 A search that finds nothing proves nothing: `search --found 0` keeps its item open until it ends in a bounded direct
 read (`--read`, naming the range read and the source recorded for it) or a named gap (`--gap`, what is missing and who
 could say).
+
+## The question asked, answered whole
+
+A63, the operations seat's report of 2026-12-02, and its first review. An asked item keeps the question whole: who asked
+and where, the day it was asked (`--asked-on`, never a day still to come) and, when someone passes on another's
+question, the decision maker it was relayed from (`--relayed-from`). It records the question's scope: the population
+it covers (`--population`: every team, every new order, the full eligible archive), the systems or applications it
+names (`--systems`, each once, case and spacing aside) and the proof it asks for (`--proof`: checked automatically,
+usable inside the application), or `--names-none` when the question names none of them, so a seat that misses the
+scope is stopped rather than left unchecked. A scope recorded later replaces that statement.
+
+An answer is a fact with its outcome: the day it is or will be so (`--date`), or `--undated` with who owns it
+(`--owner`), the evidence still missing (`--missing`) and the next date to settle it (`--settle-by`, today or later).
+The owner and the missing evidence name something: a placeholder such as "TBD", "unknown" or "n/a" is refused. To an
+item that names a scope, an answer says what it covers in the same words: its `--population`, the `--systems` of the
+question it covers and its `--proof`, and only those the item records (`fact` refuses the rest). A fact with no outcome
+is evidence: it answers nothing and is shown after the answers, labelled so (`Evidence:`).
+
+- An answer that covers less than was asked (another population, none of the systems named, another proof, or a part
+  of the scope it leaves unsaid) cannot stand as the answer. It is restated `--interim` and shown as an interim
+  milestone, less than asked; an interim milestone is said only under a question that names its scope.
+- The full outcome stands beside it for each system the question names, one answer each: dated, or undated with its
+  owner, the missing evidence and the next date to settle it. A full answer is never labelled interim; the label
+  clears only when its outcome is restated.
+- A settled or moved outcome is the same fact restated: record it again under its id, with the new date or the undated
+  details, its words and the source that says so. A second fact giving the full outcome for a part is refused as it is
+  recorded, naming the fact to restate, so the reply gives one outcome for each part.
+- The item is answered only once each part of its full outcome is dated, from a source read whole; until then its open
+  line names each undated part, with its owner, the missing evidence and the next date, and each interim milestone.
+  A proposal dated for every shop is still evidence when the question asks which shops accepted. A secondhand account
+  of acceptance stays evidence too. The reply leaves the outcome open until a source supports it.
+- Under an item that names no scope a fact is judged as any other: a dated one shows its date and an undated one its
+  owner, missing evidence and next date, and neither is labelled the full outcome or an interim milestone. An undated
+  fact answers no question.
+
+`status` names each answer that cannot stand on a `REFUSE` line (`refused` in `--json`), for the brief and for each
+pack whose readers see it, and each undated outcome whose next date has passed on a `LAPSED` line naming its owner
+(`lapsed` in `--json`), and exits 1 while either stands. Each refusal says how to clear it. `write` refuses a brief or
+pack that would answer less than was asked, and a send or share of a reply refuses the same, for the readers the pack
+was written for or, before it is written, the readers it goes to: a full outcome kept from a pack's readers leaves its
+interim milestones alone there. A room's pack puts each fact under its own question: under a question that names its
+scope, the full outcome first, then each interim milestone, then the evidence, and `No full outcome yet`, with what the
+question asks, when it has none; a fact whose question its readers may not see stays out of the pack with it.
+
+A reply drafted outside a brief, in mail or chat, is held to the same rule by hand: keep the question whole, match each
+answer to the population, systems and proof asked, label a narrower one as an interim milestone, and give the full
+outcome dated, or undated with its owner, the missing evidence and the next date to settle it
+(synthesis-executive-communication, references/writing-upward.md, "Answer the question that was asked").
 
 ## The preparatory work and what waits for the principal
 
@@ -261,7 +311,9 @@ The rituals run the pipeline at their brief steps (synthesis-daily-rituals, `ref
   moved to another day is matched to its one brief by the meeting's id, and a room's pack is never taken for the
   principal's brief. It also lists each calendar conflict not yet settled, and names it on its meetings' lines.
 - At day-start, the first meeting's early brief comes from a focused sweep before the sync; after the sync, `brief.py
-  status` names each brief to update in place and each change to surface before its meeting.
+  status` names each brief to update in place, each change to surface before its meeting, each answer that cannot
+  stand (`REFUSE`), set right before the brief is written, and each undated outcome whose next date has passed
+  (`LAPSED`), its owner asked again.
 - The Day Sweep reconciles each brief with what it read the same way.
 - At day-end, tonight's briefs are written through `brief.py`, so the morning tells a correction from a reread, and
   each meeting that ended today with a record is closed.
@@ -273,4 +325,10 @@ sources and the meeting: a brief that predates a decisive message, an attachment
 that first appears after its deadline. Judge success by what the principal can do in the room. On 2026-12-02 an
 operations seat found a brief written for a standing 1:1 that a workshop overlapped: no usable minutes, "nothing open",
 and a recommendation to catch up next time, while the 1:1 had been missed and a replacement promised (A62). A brief now
-carries the conflict until the calendar or the principal settles it.
+carries the conflict until the calendar or the principal settles it. The same day, the operations seat found a draft
+reply that answered when every new order would be checked automatically across two ordering systems, and when a full
+archive would be usable in two named applications, with a pilot date for one team and an index date: both accurate,
+and the requester would have had to ask again (A63). An item now keeps the question whole, and an answer that covers
+less stands only as an interim milestone beside the full outcome. Its first review found a narrow answer reaching the
+reply through another item, answers labelled the full outcome unmatched, evidence refused and a moved date with no way
+out; a room's pack now puts each fact under its own question.
