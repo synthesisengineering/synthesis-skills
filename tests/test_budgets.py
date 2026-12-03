@@ -3949,8 +3949,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # outright, 1; should-fix E, a late missed conflict's refusal naming its wait 1. Should-fix G (a given read's read_at, or
 # none, in scan and read_after) and blocker 4's record (the read tried) take no line of their own; C is the reference's.
 # Measured: core 30,010, plugin 63,762 + 47 = 63,809.
+# Then the plugin 9 more for A62's review round 2 (2026-12-02), item by item; the core is as it was (30,010).
+# ritual_state.py 8. The blocker, conflicts 6: what refuses outright on the record's own day, a missing recommended
+# disposition and a read only before a passed start, gathered as one list in the 3 lines that refused them (0), then
+# refused outright today or, for a past day judged by its end, held back from a clean outcome alone 4 (the branch 1, its
+# collection 1, `else` 1, today's refusal 1); each named in the clean refusal 1 and in the line, `by that day's end`, 1.
+# The module's docstring 1 and conflicts' docstring 1 (a past day's close records partial over the two). R8, the stale
+# read's refusal names `read_at` and why, in its lines. conflicts.py 1: R8, said's stale brief line names `read_at` 1.
+# Measured: core 30,010, plugin 63,809 + 9 = 63,818.
 CORE_BUDGET = 30010
-PLUGIN_BUDGET = 63809
+PLUGIN_BUDGET = 63818
 
 
 def _lines(files):

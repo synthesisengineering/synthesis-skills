@@ -269,8 +269,9 @@ adds a `SETTLED` line for each it closed. `--json` gives each conflict's `id`, `
 settled), `stage`, `late` (open past its decision deadline with no approval, or missed with a replacement past its time
 off the calendar), `stale`, `gone`, `overlap`, `deadline`, `owner`, `sides` (each with its `options` and, once missed,
 its `disposition`), `proposal`, `steps`, `consent`, `applied`, `missed`, `settled`, `waits` and `summary` (the one line a
-brief carries: a conflict past its start, its day read only before it, says to read that day again; a missed one names
-whom each side owes and the owner), and the report's `inventory` (its mark, its latest whole read, and `attempted`, the
+brief carries: a conflict past its start, its day read only before it, says to read that day again and save that read
+with its `read_at`, since one saved without it proves nothing after the start; a missed one names whom each side owes
+and the owner), and the report's `inventory` (its mark, its latest whole read, and `attempted`, the
 latest tried, failed or not), `scanned`, `fresh` (the last scan covers the inventory as it stands) and `gaps`. `show
 --through YYYY-MM-DD` judges a past day by the conflicts and reads known by its end, as of then, for a close recorded
 after that day. Exit 0 when nothing is unsettled, 1 when

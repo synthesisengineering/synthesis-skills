@@ -32,7 +32,9 @@ replacement promised is accepted. `meeting_briefs.py --store` carries each unset
 and a clean one past a decision deadline nobody met or while a side of a missed one waits on its disposition. Review
 round 1 kept the record possible on the days that need it most: a partial one stands while a side's fate is still
 unknown or the calendar could not be read, and a close written the next morning is judged by what was known by its
-day's end.
+day's end. Review round 2 let that close record partial over what its day lacked by its end, a recommended disposition
+or a read after a start, which nothing done since can give it and a clean close still cannot claim; and a stale read's
+refusal and brief line say to save the new read with its `read_at`, since one saved without it proves nothing.
 
 ## v3.24.0 — An elapsed day's travel, registered as what it was
 

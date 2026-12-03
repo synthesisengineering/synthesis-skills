@@ -32,8 +32,9 @@ ritual is not recorded (the invitation to that evening had been put as a bare ac
 A workspace that turns the conflict check on (`"conflict_check": {"store": "<its readiness folder>"}`) has every
 ritual but the weekly review read the calendar conflicts the Chief of Staff's `conflicts.py` keeps: none is recorded
 while the last scan predates the inventory's latest read, or an unsettled conflict is missing from the day's plan,
-lacks its recommended disposition or is past its start with its day read only before it, and none clean while one was
-missed with a side left without its disposition (A62, 2026-12-02: a Monday plan's overlap was missed on Wednesday).
+lacks its recommended disposition or is past its start with its day read only before it (a past day's close, judged by
+its end, records only partial over these two), and none clean while one was missed with a side left without its
+disposition (A62, 2026-12-02: a Monday plan's overlap was missed on Wednesday).
 For a workspace that turns prompt reconciliation on (`"prompt_reconcile": {"records": ["<folder>"]}`,
 with `"from": "YYYY-MM-DD"` for the first day it applies) a day-end record runs
 `synthesis sessions prompts` itself over that day and those folders: a clean outcome is refused while
@@ -540,10 +541,11 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
     """The line `record` prints about calendar conflicts, or a refusal, for a workspace that turns the check on
     (`"conflict_check": {"store": "<its readiness folder>"}`): the ledger's last scan covers the inventory's latest read,
     made on the record's day; each unsettled conflict is named in the day's plan, has a recommended disposition and is read
-    again once its start has passed; a clean outcome is refused past a decision deadline nobody met, while a side of a
-    missed overlap waits on its disposition, or over a calendar not read (A62, 2026-12-02: a Monday plan's overlap was
-    missed on Wednesday, its brief showing nothing open). Only a missing key or `false` turns it off; a weekly review,
-    which writes no day's plan, is not held to it."""
+    again once its start has passed, which last two, for a past day judged as of its end, hold back a clean outcome alone;
+    a clean outcome is refused past a decision deadline nobody met, while a side of a missed overlap waits on its
+    disposition, or over a calendar not read (A62, 2026-12-02: a Monday plan's overlap was missed on Wednesday, its brief
+    showing nothing open). Only a missing key or `false` turns it off; a weekly review, which writes no day's plan, is not
+    held to it."""
     wanted = rituals.settings(rituals.config(), workspace).get("conflict_check", False)
     if wanted is False or direction == "weekly-review":
         return ""
