@@ -8,6 +8,7 @@ and optionally a workspace's repositories or an organization's configuration.
     python3 setup.py org --org-repo URL [--personal-source PATH]
     python3 setup.py sandbox [--dry-run]  # stage the guard's two administrator files; prints the command for each
     python3 setup.py dsh [--remove] [--dry-run]   # synthesis's adapter into DeepSeek Harness, only when asked (C9)
+    python3 setup.py codex-hooks --plugin-root PATH   # the guard's hooks declared in Codex's own hooks.json (a release's)
     python3 setup.py uninstall [--dry-run]
 
 Every step is safe to rerun: finished work is reported, not redone. Questions go to the
@@ -766,8 +767,8 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
     known."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
-    raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
-    try:
+    try:  # a file that is no UTF-8 is one Codex would not read, named as such (A56's review round 2)
+        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
         data = json.loads(raw) if raw is not None else {"hooks": {}}
         problem = doctor.codex_hooks_problem(data)
     except ValueError as exc:
@@ -1622,7 +1623,8 @@ def remove_dsh(dry_run: bool = False, session: dict | None = None) -> list:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="setup.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
-    parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh"))
+    parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh",
+                                                                    "codex-hooks"))
     parser.add_argument("--clients", default="", help="default claude,codex,muse (or what the organization asks for)")
     parser.add_argument("--ref", default="", help="marketplace ref: stable (default for new installs), main or vX.Y.Z")
     parser.add_argument("--git-hooks", action="store_true", help="run the commit check for every repository")
@@ -1648,8 +1650,21 @@ def main(argv=None) -> int:
     parser.add_argument("--session", default="", help="the session the principal types an install's or an uninstall's code in, "
                         "where a runtime is already installed (default: this shell's own)")
     parser.add_argument("--remove", action="store_true", help="dsh: take synthesis's adapter out of DeepSeek Harness")
+    parser.add_argument("--plugin-root", default="", help="codex-hooks: the Codex plugin folder whose hooks/hooks.json it declares")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "codex-hooks":  # a release's declaration, made by the runtime it installed, in a process of its own (A56)
+        if not args.plugin_root:
+            parser.error("codex-hooks names --plugin-root, the Codex plugin folder whose hooks it declares")
+        try:
+            print("\n".join(codex_hooks(Path(args.plugin_root), args.dry_run)))
+        except SetupError as exc:
+            print(exc)
+            return 1
+        except (OSError, ValueError) as exc:  # a hooks.json it cannot read or decode: a refusal, said (review round 1, S3)
+            print(f"codex hooks: {exc}")
+            return 1
+        return 0
     try:  # the collections asked for, checked before anything changes; with none asked for, those chosen before
         picked = collections_wanted(args.collections, args.command)
     except SetupError as exc:

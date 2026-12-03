@@ -3971,8 +3971,145 @@ ROOT = Path(__file__).resolve().parents[1]
 # 1; a method word read before the first word that parses as an address 1); _web_call 6 (each address judged by what of
 # it the shell leaves written: its host kept, this machine's MCP server left to its own judge). guards.py: check_outgoing
 # 1 (the message read from the words as written, its comment).
-CORE_BUDGET = 30449
-PLUGIN_BUDGET = 63560
+# A56 (a release declared Codex's hooks with its own copy's setup, the release before's, so a change to the declaration
+# landed one release late), the plugin's 25 more, none in the core: release.py 14, setup.py 11. release.py:
+# installed_codex_hooks 15, new with its 2 blank lines, 17 (the installed runtime's setup run in a process of its own, and
+# what it declares or why it could not); main 3 fewer (the declaration asked of it, in place of the old try). setup.py:
+# main 11 (the codex-hooks command and its --plugin-root, 2, and its dispatch before anything else is asked, 9).
+# A56's review round 1 (a child that started and failed named as one that could not start, one that printed nothing
+# counted as declared, a hooks.json setup could not read ending in a traceback), the plugin's 8 more: release.py 4,
+# setup.py 4. release.py: installed_codex_hooks 2 (each failure named as it failed, and an empty answer declaring
+# nothing); its stage in the module docstring 1; DOCTOR_SECONDS's comment 1 (the declaration held to the same bound).
+# setup.py: main 3 (an unreadable or undecodable hooks.json a refusal on one line); the usage block 1 (codex-hooks).
+# The learning send guard's L3, its first part (2026-12-02): synthesis-voice-learning 1.0.0, a skill of its own, whose
+# three scripts add 1,608 to the plugin; the core is unchanged. scripts/voice_harvest.py 1,008: its docstring, the
+# imports with the one-line refusal where no runtime is beside it, and the constants (the hold's code and refusal, the
+# fields that carry no prose, the plan, marker, link and transcript patterns) 88; the small readers 116 (Refused, the
+# hold's code, a call's words, his typed words and quoted lines, the ledger's summary as the guard writes it, times, a
+# call's input as an object, its conversation, a point's id, a draft tool, a sender's name); Records 120 (the config,
+# the send records read only, the Slack transcripts by TS and channel, routing); the guarded sessions 249 (Codex's own
+# calls, the test for a session worth reading whole, one reading for main and sub-agent sessions, one point per
+# version, the reasons a version is kept out, the call a held script showed, the sends that ran, the text a code let
+# through, a session's point and its response); batches 39; plans, transcripts and drafts folders 223 (Markdown files,
+# fences, sent markers, pairing with the reason each miss is counted under, routing, plan drafts read before any is
+# paired, file times, git versions, drafts-folder chains); the harvest 141 (rule origins, the harvest, the principal's
+# addresses, the report, the write that adds and replaces by id); main 32. scripts/voice_codex.py 423: its docstring and
+# constants 32; the tokenizer 130 (escapes, regular expressions, strings and templates); the literal reader 131; the
+# bindings 83 (a name bound once, assigned, changed in a part, a const list's names, parameters); calls 47.
+# scripts/voice_gmail.py 177: its docstring and constants 34; the thread reader 31; his own words to the quoted history
+# 19; pairing 56 (the thread a draft is in, the read through the connector, the pair); completing the points 29; the
+# connector 8. Measured: plugin 62,553 + 1,608 = 64,161.
+# Its review round 1 (2026-12-02), 156 more, all in the skill's scripts; the core is unchanged. voice_harvest.py 127:
+# the docstring and constants 11 (the responses asked again once an approval could not be backed and left unresolved
+# until his sent message shows, a point moved to the unit it now belongs to, the units the config names, exit 2's one
+# line; where a hold begins in Claude Code's, Codex's and the messages sender's words, the wordings that tell each kind
+# of hold, a pasted prompt's marks and length); Partial 7, a write that stopped partway, new with its 2 blank lines,
+# and Refused 3 fewer; holds 15, each hold of a result with its code and kind, new, and hold_code 1 fewer; pasted 6,
+# new; _key 12, a conversation's key with an email's subject where it starts a thread of its own, new; _answers 11, the
+# holds and sends right after each prompt, new; _held 5, one version for each of a script's holds, in order;
+# _harvest_session 1 and _ran 1, a ledger line taking only the call whose words give its summary; _recover 6 fewer, the
+# order path gone; _session_point 6, his words kept, or a pointer with its reason, the unbacked hold's re-ask and a draft
+# tool's point waiting for what he sent; _batch_points 2, a draft spent from a batch; _origins 3 and harvest 3, a file
+# that is no JSON named, with its line; write 30, every unit's files checked before any is written, a point moved or
+# withdrawn, an emptied month removed, every file's text made first and a stop partway reported; _replace 5, nothing
+# left beside a file that failed; _where 8, an error's type and place, never its words, new; main 11, --write refused
+# without the config's knowledge_roots and each failure's exit. voice_codex.py 11: calls split in two, _calls 42 and
+# calls 16, so a reader that fails on any script names each call with no text rather than raise. voice_gmail.py 18: the
+# docstring and constants 8 (only the thread its own call names, a message counted as sent only where his sent mail
+# holds it, the listing's and Message-ID's patterns); own_words 1 fewer, the forwarded-message markers in its pattern;
+# _when 5, an ISO time as well; is_draft 2, only a draft the guard released; thread_of 10 fewer, the subject search gone,
+# and _shown_at 7 fewer with it; in_sent 10, a message of his found in his sent mail by its Message-ID, new; pair 5,
+# exactly one such message after the draft, from his addresses or the draft's own account; complete 6, a sent-mail
+# search that fails counted. Measured: plugin 64,161 + 156 = 64,317.
+# Then core and plugin each 2 more: install.STABLE_SKILL_SCRIPTS 1, the runtime carries synthesis-voice-learning, so
+# the harvester, which reads the sealed send records, runs from the runtime's copy as its Procedure names it, the one
+# copy the guard lets run with no code; guards.NO_HELP 1, its two modules, voice_codex.py and voice_gmail.py, which the
+# harvester imports and which are no script, answer no help request. Measured: core 29,775 + 2 = 29,777, plugin
+# 64,317 + 2 = 64,319.
+# Its review round 2 (2026-12-02), 50 more, all in the skill's scripts; the core is unchanged. voice_harvest.py 34:
+# _key 5 fewer, a conversation whatever its subject; _digest 4, a call's digest, new, for the rule that a hold or send of
+# another call to the same people does not take the place of a version whose own call went later (_session_point 3
+# more for it, as many fewer in its rule for his words, which keeps a prompt's text only where what followed goes on
+# with the version and with no conversation of another unit, and names why it keeps a pointer); Records 10, two roots
+# that share a folder name refused 5, and route's docstring 3 and 2 lines more, an account that names a workspace
+# deciding and a Slack channel no single root holds left unrouted, never the session's unit; _placed 9, a held or sent
+# call's conversation and unit, new; _local 12, this Mac's own connector address, new with its 2 blank lines; main 4,
+# --gmail refused unless local. voice_gmail.py 16: pairs 24, each message of his that his sent mail holds paired with
+# the last draft released before it, new; _paired 13, the pairing itself, moved out of pair, which is 17 fewer, now
+# pairs for one draft; complete 4 fewer, each thread read once for all its drafts. Measured: plugin 64,319 + 50 = 64,369.
+# Then the plugin 706 more for the operations seat's report of 2026-12-02 (A62): a Monday plan named an overlap between a
+# Wednesday workshop and the principal's standing 1:1 in prose, both stayed on the calendar, and the Wednesday brief read
+# "nothing open" for the missed meeting; the core is as it was (30,010). synthesis-chief-of-staff's conflicts.py 602, new,
+# each function with its 2 blank lines: the shebang and docstring 26 (what a conflict is, its record, its close on evidence,
+# missed and its dispositions, the four commands and the exit codes); the imports 13 (6 of the standard library, the
+# bytecode guard and the scripts' folder ahead of occurrences and slot_check, and 2 blank lines); the constants 7 (the
+# refusals' name, stop, LIVE, the actions each side allows, STEPS and the head words, after a blank line); notice_of 8 (the
+# principal's minimum notice, a number of hours or refused); context 7; reopens 8 (whether a conflict seen starts an
+# episode: none yet, the last closed on a change read back with its overlap back, or settled and now at another time;
+# another Mac's sight of one still open is the same episode); fold 14 (each conflict's episodes, each with its proposals,
+# steps and what the calendar showed, another Mac's detection of an open one joining it, and the scans); names 5; side_of 17 (one meeting of a conflict, its copies,
+# people and what the principal can do: move or cancel their own, decline another's or ask its organizer); overlap 8;
+# now_of 5; read_after 18 (a read made at or after the overlap began that holds both meetings: one the scan is given, or a
+# whole read the inventory recorded since, since an unchanged read is recorded once a day); detect 23 (each conflict of a
+# meeting the principal accepted or organizes, not over, recorded once, and again only when reopens says so; a
+# look-alike left to reconcile); progress 8 (proposed, approved, offered, sent); consent_of 21
+# (each person a change asks: confirmed after the change, by a reply or in a change request, declined, carried over or
+# awaiting); owed_by 7; judge 75 (the conflict as it stands: missed on a read after the start, applied on a change read back
+# with what it owes, settled on consent, on each side's disposition or on the principal's words, open, late or a gap, and
+# each observation not yet recorded); disposition 34 (a side of a missed overlap: attended or let go, or its replacement
+# through its stages, found on the calendar at its time with each person it owes); span 4; plan_of 8; said 33 (what it
+# waits for, and the one line a brief carries); inventory 8 (the mark a scan covers, and the latest whole read); report
+# 25 (the conflicts, the calendars that leave them unknown, and whether the last scan covers the inventory); scan 26 (the
+# reads it is given, each detection and observation appended under the lock, and a scan entry when the inventory moved);
+# chosen 11; checked 33 (the slot check over the reads given, the moving meeting's copies and what was declined or cancelled
+# left out; a refusal, an entry in the way or a time outside working hours is no alternative); propose 38 (the side and
+# action each meeting allows, a passed occurrence declined or cancelled by no one, a new time ahead and checked); step 29
+# (each step with its evidence, attended and let-go only for a side of a missed overlap, a reply only from a person the
+# change asks, the same step twice recorded once); text 25; main 45; the closing guard 13. synthesis-daily-rituals'
+# ritual_state.py 68: the docstring 5; COS 1; _plans 9 with its 2 blank lines, 11, less choices' 4 (its plan-finding lines
+# and the two of its docstring now _plans'), 7; conflicts 52 with its 2 blank lines, 54 (the setting held to a readiness
+# folder from a fixed place; the ledger read through conflicts.py show at the registrar's clock; a scan that does not cover
+# the inventory, or an inventory not read on the record's day, refused; each unsettled conflict carried in the day's plan
+# by its id, with its disposition, read again after its start, and, missed, each side's disposition under way, or refused
+# by name; a clean outcome past a decision deadline nobody met or over a calendar not read refused; its line); cmd_record 1.
+# meeting_briefs.py 22: the docstring's conflict lines 2 (the exit codes in their line); conflicts_of 10 with its 2 blank
+# lines, 12; judge 5 (the conflicts read with the brief records, and each BRIEF entry's own); report 3 (the BRIEF line's
+# conflict, each conflict's line, the count in the summary); main's exit code in its line. synthesis-meeting-prep's
+# brief.py 14: the ledger's import 1; prep 3 (the conflicts handed in, its docstring, the conflict as what keeps it open);
+# conflicts_of 5 with its 2 blank lines, 7 (the ledger read once a run); assemble 1 (the meeting's own conflicts, in the
+# principal's brief only); lines_of 2 (the Conflict row, first). ROWS and assemble's view and prep lines in their lines.
+# Measured: core 30,010, plugin 63,056 + 706 = 63,762.
+# Then the plugin 47 more for A62's review round 1 (2026-12-02), item by item; the core is as it was (30,010).
+# conflicts.py 43. Blocker 1, checked 6: an entry at exactly the slot's hours refused, which the slot check takes for the
+# slot itself (its search 2, its refusal 3), and its docstring 1. Blocker 2, consent_of 2 (a reply counted only while the
+# meeting stands at its proposal's time 1, its docstring 1) and judge 1 (the settled line names where the moved meeting
+# stands now). Should-fix E, disposition 2 (a replacement whose time passed off the calendar is late, said with what
+# settles it) and judge 1 (the conflict late with it). Should-fix F, step 6 (the side named binds a step to that meeting's
+# latest proposal; without one a step is refused while a replacement stands for each side). Blocker 4, inventory 2 (the
+# latest whole read tried, failed or not, beside the latest read, 1; its docstring 1) and report 1 (`attempted`
+# reported). Should-fix D, through 10 with its 2 blank lines, 12 (the end of a past day in the principal's zone, or none
+# for today), report 4 (a past day judged by the conflicts and reads known by its end, as of then, 3, and the clock it is
+# judged by 1) and main 2 (show's --through, and the report it asks for). Should-fix S and M, said 4 (a stale conflict's
+# line says to read the day again 2; whom each missed side owes 1; the owner closing the applied and missed lines 1).
+# occurrences.py 1: entries' docstring (`upto`, the entries made before it; the filter, and fold's bound, in their lines).
+# ritual_state.py 3: should-fix D, --through asked for a day before the registrar's own 1; blocker 3, a side still owed
+# holding back a clean record alone, named in its refusal and in the line (4), less the 3 it took among what refuses
+# outright, 1; should-fix E, a late missed conflict's refusal naming its wait 1. Should-fix G (a given read's read_at, or
+# none, in scan and read_after) and blocker 4's record (the read tried) take no line of their own; C is the reference's.
+# Measured: core 30,010, plugin 63,762 + 47 = 63,809.
+# Then the plugin 9 more for A62's review round 2 (2026-12-02), item by item; the core is as it was (30,010).
+# ritual_state.py 8. The blocker, conflicts 6: what refuses outright on the record's own day, a missing recommended
+# disposition and a read only before a passed start, gathered as one list in the 3 lines that refused them (0), then
+# refused outright today or, for a past day judged by its end, held back from a clean outcome alone 4 (the branch 1, its
+# collection 1, `else` 1, today's refusal 1); each named in the clean refusal 1 and in the line, `by that day's end`, 1.
+# The module's docstring 1 and conflicts' docstring 1 (a past day's close records partial over the two). R8, the stale
+# read's refusal names `read_at` and why, in its lines. conflicts.py 1: R8, said's stale brief line names `read_at` 1.
+# Measured: core 30,010, plugin 63,809 + 9 = 63,818.
+# 5.44.0 carries A56, L3 and A62 onto 5.43.0: the core 30,449 + 2 (L3's carried skill and its NO_HELP names) = 30,451,
+# and the plugin 63,560 + 33 (A56) + 1,816 (L3, measured on 5.41.0 as 62,553 to 64,369) + 762 (A62: 706, 47 and 9 above)
+# = 66,171.
+CORE_BUDGET = 30451
+PLUGIN_BUDGET = 66171
 
 
 def _lines(files):

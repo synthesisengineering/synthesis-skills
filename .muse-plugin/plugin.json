@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "synthesis-skills",
   "displayName": "Synthesis Skills",
-  "version": "5.43.0",
+  "version": "5.44.0",
   "description": "Synthesis engineering workflows for durable human-agent work across Muse, Claude Code, Codex, and other Agent Skills runtimes.",
   "compat": {
     "source": "native",
@@ -285,6 +285,10 @@
       {
         "id": "synthesis-tree-of-thought",
         "path": "skills/synthesis-tree-of-thought/SKILL.md"
+      },
+      {
+        "id": "synthesis-voice-learning",
+        "path": "skills/synthesis-voice-learning/SKILL.md"
       },
       {
         "id": "synthesis-voice-profiler",

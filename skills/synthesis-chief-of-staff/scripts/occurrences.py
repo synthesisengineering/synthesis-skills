@@ -88,10 +88,11 @@ def seat(given: str = "") -> str:
     return given or next((os.environ[k] for k in SEATS if os.environ.get(k)), "unknown")
 
 
-def entries(store: Path, journal: str) -> list:
+def entries(store: Path, journal: str, upto=None) -> list:
     """Every entry of one journal, from every machine's file, in the order they were made: by time, then file, then
-    line. A last line still being written (no newline yet) is left for the next read; any other line that is no entry
-    stops the read, since nothing is judged on a journal that cannot be read whole."""
+    line; with `upto`, those made before it (a past day judged by what was known by its end). A last line still being
+    written (no newline yet) is left for the next read; any other line that is no entry stops the read, since nothing is
+    judged on a journal that cannot be read whole."""
     found = []
     for path in sorted((store / journal).glob("*.jsonl")):
         try:
@@ -107,7 +108,7 @@ def entries(store: Path, journal: str) -> list:
                 found.append((made, path.name, n, entry))
             except (ValueError, KeyError, TypeError):
                 stop(f"{path}:{n} is no journal entry: look at it; nothing is judged on a journal that cannot be read whole")
-    return [entry for *_, entry in sorted(found, key=lambda f: f[:3])]
+    return [f[3] for f in sorted(found, key=lambda f: f[:3]) if upto is None or f[0] < upto]
 
 
 @contextmanager
@@ -294,13 +295,13 @@ def load_read(path, ctx: dict) -> dict:
 
 # ---- the inventory as it stands ----------------------------------------------------------------------------------------
 
-def fold(store: Path) -> dict:
+def fold(store: Path, upto=None) -> dict:
     """The journal folded: each occurrence's latest record with when it was first seen and when its material last
     changed, each calendar's reads, what someone said of the principal's attendance, and each change request, whose
     consents merge person by person so that two machines' entries both stand: a consent confirmed in a reply stands
     against a reconcile that did not know of it, and gives way only to a decline the calendar shows after it."""
     occurrences, reads, said, requests = {}, {}, {}, {}
-    for e in entries(store, "occurrences"):
+    for e in entries(store, "occurrences", upto):
         kind = e.get("kind")
         if kind == "occurrence":
             prior = occurrences.get(e["key"]) or {}
