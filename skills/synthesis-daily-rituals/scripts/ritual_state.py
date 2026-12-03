@@ -553,9 +553,9 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
                f"its conflicts can neither be checked nor count as off and this ritual is not recorded. In {rituals.state_dir() / 'config.json'}, "
                f'under workspaces.{workspace}, write "conflict_check": {{"store": "<the folder occurrences.py reconciles into>"}}, from the '
                "root (`/`) or the home folder (`~`); only false, or no key at all, turns it off")
-    again = f"conflicts.py scan --store {store} --read <that read> (synthesis-chief-of-staff)"
+    again, past = f"conflicts.py scan --store {store} --read <that read> (synthesis-chief-of-staff)", day < now().date().isoformat()
     done = subprocess.run([sys.executable, "-s", str(COS), "show", "--store", os.path.expanduser(store), "--json", "--now",
-                           now().isoformat(timespec="minutes"), *(["--through", day] if day < now().date().isoformat() else [])],
+                           now().isoformat(timespec="minutes"), *(["--through", day] if past else [])],
                           capture_output=True, text=True)  # a past day, by the conflicts and reads known by its end
     try:
         found = json.loads(done.stdout)
@@ -568,29 +568,35 @@ def conflicts(workspace: str, day: str, direction: str, outcome: str, pointer=No
                f"so the conflicts are not known as of {day} and this ritual is not recorded: reconcile today's calendar read "
                f"(occurrences.py), then run {again}")
     plans, _ = _plans(workspace, day, direction, pointer)
-    carried, lacks = "\n".join(_shown(p.read_text(encoding="utf-8", errors="replace")) for p in plans), []
+    carried, lacks, unheld = "\n".join(_shown(p.read_text(encoding="utf-8", errors="replace")) for p in plans), [], []
     for c in unsettled:
         lacks += [f"  {c['id']}: not carried in the day's plan; put it under `## Calendar conflicts: needs your attention`, by its id"
                   ] if c["id"] not in carried else []
-        lacks += [f"  {c['id']}: no recommended disposition; conflicts.py propose"] if c["state"] == "open" and not c["proposal"] else []
-        lacks += [f"  {c['id']}: past its start, its day read only before it; read {c['overlap']['start'][:10]} again, reconcile it and "
-                  f"run {again}"] if c["stale"] else []
+        held = [(c["id"], "no recommended disposition", "conflicts.py propose")] * (c["state"] == "open" and not c["proposal"]) + [
+            (c["id"], "past its start, its day read only before it", f"read {c['overlap']['start'][:10]} again, reconcile it and "
+             f"run {again}")] * bool(c["stale"])
+        if past:  # what a past day lacked by its end, nothing done since can give it: it holds back a clean close alone
+            unheld += held
+        else:
+            lacks += [f"  {i}: {what}; {how}" for i, what, how in held]
     if lacks:
         refuse(f"{len(unsettled)} unsettled conflict(s), and what carries them is not whole, so this ritual is not recorded:\n"
                + "\n".join(lacks) + "\nA conflict stays in each brief until it is settled: on the calendar, read back, with the consent "
                "of each person a move asks, or in the principal's own words (synthesis-chief-of-staff, references/forward-inventory.md)")
     late = [c for c in unsettled if c["late"]]
     owed = [(c, s) for c in unsettled if c["state"] == "missed" for s in c["sides"] if s["disposition"]["state"] == "owed"]
-    if (late or owed or found["gaps"]) and outcome in CLEAN:  # what only the principal can settle holds back a clean record alone
+    if (late or owed or unheld or found["gaps"]) and outcome in CLEAN:  # what only the principal can settle holds back a clean record alone
         refuse(f"outcome {outcome!r} would claim the conflicts are all in hand:\n" + "\n".join(
             [f"  {c['id']}: " + (f"past its decision deadline, {c['deadline'][:16]}, with no decision from the principal"
                                  if c["state"] == "open" else c["waits"]) for c in late]
             + [f"  {c['id']}: missed, and {s['title']} has no disposition; propose its replacement (conflicts.py propose), or record it "
                "attended or let go in the principal's words (conflicts.py step)" for c, s in owed]
+            + [f"  {i}: {what} by that day's end, which nothing done since changes" for i, what, _ in unheld]
             + [f"  {g}" for g in found["gaps"]]) + "\nAsk the principal now, and record --outcome partial, which names them")
     return (f"\nconflicts: {len(unsettled)} unsettled, each carried in today's plan" if unsettled else "\nconflicts: none unsettled") + (
         f"; {len(late)} past its decision deadline with no decision from the principal" if late else "") + (
-        f"; owed a disposition: {', '.join(s['title'] for _, s in owed)}" if owed else "")
+        f"; owed a disposition: {', '.join(s['title'] for _, s in owed)}" if owed else "") + (
+        f"; by that day's end: {', '.join(f'{i} {what}' for i, what, _ in unheld)}" if unheld else "")
 
 
 def commitments(workspace: str, day: str, outcome: str, sweep=None) -> str:
