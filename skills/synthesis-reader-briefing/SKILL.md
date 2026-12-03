@@ -1,6 +1,6 @@
 ---
 name: synthesis-reader-briefing
-description: "Brief the reader before drafting a public article from internal material: who reads it and what they lack. Use to plan or start an article."
+description: "Identify what intended readers already know. Use before drafting a public article and to check whether a linked answer, forwarded message or technical note makes sense at its point of entry."
 license: "CC0-1.0"
 depends_on: []
 metadata:
