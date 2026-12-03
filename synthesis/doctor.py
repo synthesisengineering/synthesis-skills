@@ -134,13 +134,20 @@ def run_hook(home: Path, payload: dict, run=subprocess.run, env: dict | None = N
     return decision.get("permissionDecision") == "deny", str(decision.get("permissionDecisionReason", "")), ms
 
 
-def background_priority() -> bool:
-    """True when this process runs at background priority, as a launchd Background job or under `taskpolicy -b`
-    does. macOS throttles it, so a latency it measures says nothing about the hook at normal priority."""
-    if sys.platform != "darwin":
-        return os.getpriority(os.PRIO_PROCESS, 0) >= 10
-    pri = subprocess.run(["ps", "-o", "pri=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
-    return pri.isdigit() and int(pri) <= 4
+def background_priority() -> bool | None:
+    """Read the process priority, or return None when the OS cannot report it.
+    macOS throttles a background job, so its timing cannot establish normal-priority latency."""
+    try:
+        if sys.platform != "darwin":
+            return os.getpriority(os.PRIO_PROCESS, 0) >= 10
+        probe = subprocess.run(["ps", "-o", "pri=", "-p", str(os.getpid())], capture_output=True,
+                               text=True, timeout=2)
+        value = probe.stdout.strip()
+        if probe.returncode or not value.isdecimal():
+            return None
+        return int(value) <= 4
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 def check_self_test(home: Path, runs: int = 3, run=subprocess.run, background=background_priority) -> Check:
@@ -152,12 +159,15 @@ def check_self_test(home: Path, runs: int = 3, run=subprocess.run, background=ba
     denied, reason = results[-1][0], results[-1][1]
     if not denied or "recursive delete" not in reason:
         return Check("fail", "hook self-test", f"the stable hook let `rm -rf ~` through ({reason or 'no decision'})")
-    if ms > HOOK_BUDGET_MS and background():
-        return Check("info", "hook self-test", f"denied `rm -rf ~` in {ms:.0f} ms at background priority, which macOS "
-                     f"throttles; the {HOOK_BUDGET_MS} ms budget is for a normal call")
-    if ms > HOOK_BUDGET_MS:
-        return Check("warn", "hook self-test", f"denied `rm -rf ~` in {ms:.0f} ms, over the {HOOK_BUDGET_MS} ms budget")
-    return Check("ok", "hook self-test", f"denied `rm -rf ~` in {ms:.0f} ms")
+    timing = f"denied `rm -rf ~` in {ms:.0f} ms"
+    if ms <= HOOK_BUDGET_MS:
+        return Check("ok", "hook self-test", timing)
+    priority = background()
+    if priority is None:
+        return Check("warn", "hook self-test", f"{timing}. Process priority is unknown, so the {HOOK_BUDGET_MS} ms budget could not be assessed.")
+    if priority:
+        return Check("info", "hook self-test", f"{timing} at background priority. The {HOOK_BUDGET_MS} ms budget is for a normal call.")
+    return Check("warn", "hook self-test", f"{timing}, over the {HOOK_BUDGET_MS} ms budget")
 
 
 def check_home_self_test(home: Path, harness: str, folder: Path, run=subprocess.run) -> Check:

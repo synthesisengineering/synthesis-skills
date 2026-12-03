@@ -145,6 +145,36 @@ def test_a_claude_homes_self_test_runs_the_stable_hook_as_that_homes_sessions_ru
     assert env["CLAUDE_CONFIG_DIR"] == str(folder) and payload["transcript_path"].startswith(str(folder / "projects") + os.sep)
 
 
+@pytest.mark.parametrize("response", ["denied", "timeout", "unsuccessful", "malformed"])
+def test_slow_hook_reports_time_when_macos_priority_is_unavailable(monkeypatch, tmp_path, response):
+    def priority(argv, **kwargs):
+        assert argv[:2] == ["ps", "-o"]
+        if response == "denied":
+            raise PermissionError("process listing unavailable")
+        if response == "timeout":
+            raise subprocess.TimeoutExpired(argv, 1)
+        if response == "unsuccessful":
+            return subprocess.CompletedProcess(argv, 1, "4", "")
+        return subprocess.CompletedProcess(argv, 0, "?", "")
+
+    monkeypatch.setattr(doctor.sys, "platform", "darwin")
+    monkeypatch.setattr(doctor.subprocess, "run", priority)
+    monkeypatch.setattr(doctor, "run_hook", lambda *args: (True, "recursive delete", 80))
+    result = doctor.check_self_test(tmp_path, runs=1)
+    assert result.status == "warn" and "80 ms" in result.detail
+    assert "priority" in result.detail and "50 ms" in result.detail
+
+
+def test_priority_read_is_unnecessary_for_a_fast_check_or_a_guard_failure(monkeypatch, tmp_path):
+    def unexpected():
+        pytest.fail("queried priority before deciding the guard outcome")
+
+    monkeypatch.setattr(doctor, "run_hook", lambda *args: (True, "recursive delete", 10))
+    assert doctor.check_self_test(tmp_path, runs=1, background=unexpected).status == "ok"
+    monkeypatch.setattr(doctor, "run_hook", lambda *args: (False, "no decision", 80))
+    assert doctor.check_self_test(tmp_path, runs=1, background=unexpected).status == "fail"
+
+
 def test_background_priority_is_read_from_the_os():
     assert doctor.background_priority() is False  # this test process runs at normal priority
     if sys.platform == "darwin":
