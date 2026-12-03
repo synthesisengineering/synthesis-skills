@@ -4,6 +4,99 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.44.0] - 2026-12-02
+
+- **A release declares Codex's hooks with the setup of the runtime it installed** (A56). The release tool runs from the
+  installed runtime, the release before's, and declared the guard's hooks in Codex's own `hooks.json` with that copy's
+  setup, so a change to the declaration landed one release late: 5.36.0's install copied the new plugin commands' folder
+  argument into the file, and Codex dropped its approval of three hooks. Now, once it has installed the runtime, the
+  release runs that runtime's own `setup.py codex-hooks --plugin-root <the Codex folder it verified>` in a process of its
+  own; a setup that cannot start, does not finish, refuses or prints nothing leaves the release not complete, each named
+  as it failed, and a Codex hooks.json setup cannot read or decode is a refusal said on one line. From the
+  release after the one that ships this, since a release runs the installed runtime's tool. Skills manager 3.11.0 and
+  onboarding 3.13.0.
+- **A new skill, synthesis-voice-learning 1.0.0: the evaluation set of a send guard that learns the principal's voice
+  from his answers to agent drafts.** Its harvester (`scripts/voice_harvest.py`), a local program with no model,
+  rebuilds each version of a message shown to the principal and what he did with it, a decision point, from the
+  records on the Mac: the session archive, each Codex rollout for the calls its code-mode scripts made, the v5 send
+  records read only (the sends ledger, the granted codes, batches), and each knowledge root's daily plans, synced
+  Slack transcripts and drafts folder with its git history. A version is one the send guard held for a code, read with
+  the kind of hold its wording names (a send, a time with no fresh calendar read, an upload, an approval the record
+  could not back, a same-day meeting, typed words, the messages sender), a batch's entry, a plan's fenced draft or a
+  drafts folder's revision; what followed it is his response: approved unchanged, an edit request with his words,
+  superseded, asked again under a new code once expired or once his approval could not be backed, replaced by a batch
+  or a send window, edited and sent by himself, dropped, or unresolved where what went out is not on the Mac (a draft
+  the guard released among them). Versions of one conversation form a chain, whatever its subject. A prompt is his
+  words on a version only when the holds and sends right after it go on with that version's conversation and every
+  conversation among them routes to that version's unit; any other prompt, a dropped version's among them, and one
+  carrying pasted text, is kept as a pointer with its reason. A ledger line takes only a call whose words give its
+  summary, and a code-mode version with no text of its own takes only the send whose digest its code's grant holds.
+  Only messages to a person count, as the guard reads the call; calendar, documents, tickets, shell posts, browser and
+  computer-use typing and the messages sender's single texts are counted, not kept. Third parties' words are never
+  copied: a thread is kept by its ids, a line he quoted by its place, a sent message only when its author is the
+  sender its marker names. Each point goes to the deletion unit of its conversation (the knowledge root of the
+  workspace its account, its Slack channel or its sent message's transcript names, else of its session or file); an
+  account that names a workspace with no root, and a Slack channel no root's transcripts hold, leave it unrouted
+  rather than in the session's unit; a thread on an always-preserve list goes to the principal's own root; a point no
+  single root takes is counted and never written, and two roots that share a folder name are refused. A rule-origins
+  file marks the pairs his written rules came from. The dry run prints counts only, and runs from the runtime's own
+  copy with no code: the runtime carries the skill (`install.STABLE_SKILL_SCRIPTS`), and the guard names its two
+  modules, which are no script, among those that answer no help request (`guards.NO_HELP`). `--write` needs the
+  config's `knowledge_roots`, checks every unit's files before it writes any, replaces a point only by its id, so a
+  record pruned since loses nothing written, and moves a point this harvest routes elsewhere out of the unit it left.
+  Every failure exits 2 with a line that quotes no record. `scripts/voice_codex.py` reads a held call's argument from
+  a code-mode script's literals as JavaScript reads them and guesses nothing it would take running the script to know.
+  `scripts/voice_gmail.py`, read only on his ruling (`--gmail`, this Mac's own connector only), pairs a draft the
+  guard released with the one message he sent after it in the thread its own call names, where his sent mail holds
+  exactly one and no later draft takes it, through the workspace-mcp connector. The skill is in the chief-of-staff
+  collection, whose collections file names the harvester as needing the whole set; it is listed in the README (74
+  skills), the Muse manifest and the skill router.
+- **A calendar conflict that involves a meeting the principal accepted or organizes is carried by record until it is
+  settled, never dropped from a brief** (A62). An operations seat reported on 2026-12-02 that a Monday plan named an
+  overlap between a Wednesday workshop and the principal's standing 1:1, in prose: both stayed on the calendar, he told
+  the other person a minute before the start, and the Wednesday brief showed no usable minutes, "nothing open" and a
+  recommendation to catch up next time, though the ritual instructions already asked for a movable side and a drafted
+  resolution. Now:
+  - The Chief of Staff's `conflicts.py` keeps each conflict the forward inventory shows (two meetings at once, one
+    accepted or the principal's own, not yet over) as a record in the workspace's readiness folder: both meetings by id
+    with their people, what each side allows, the people a proposal affects, the owner (the responsible seat) and a
+    decision deadline the principal's minimum notice before the earlier start, or at once when that has passed. `scan`
+    runs after each reconcile, given the read it follows; `propose` records the recommended disposition, a new time only
+    one the slot check passes, that runs into no entry and stands at no other entry's exact hours (the slot check itself
+    still takes one entry at the slot's own hours for the slot checked again, for its other callers), and never a move of
+    another organizer's meeting (declining it moves no one); `step` records approved, told, offered, sent, confirmed,
+    attended, let-go and decided, each with its evidence, and approved, offered, sent and confirmed name the meeting they
+    are for with `--side` (refused without it while a replacement stands for each side). A busy mirror, focus time, a hold, a declined invitation and a look-alike are no side of a conflict, and
+    their time is no alternative; an invitation accepted on one calendar with its answer pending on another is accepted,
+    and one side.
+  - It goes to the principal as a proposal, never the action: a calendar write stays under the send guard's own codes.
+    It closes only on a change the calendar shows, read back, with the consent of each person a move asks (their
+    acceptance after the change, or a recorded reply, which counts only while the calendar shows the meeting at the
+    proposal's time, the time it agreed to; an acceptance carried over from before the move is none), or on the
+    principal's own words. A heads-up, an offer or a sent request closes nothing, offered, sent, applied and confirmed
+    are each a stage of their own, and a side missing from a read closes nothing.
+  - A read made after the overlap began that still holds both records it missed (the inventory records an unchanged read
+    once a day, so the scan is given its read, which proves a miss only by its own `read_at`); until there is one, the
+    conflict is a gap, and its brief line says to read the day again and save that read with its `read_at`, since one
+    saved without it proves nothing after the start. Each side then needs its disposition: attended, let go in the
+    principal's words, or a replacement, open until the calendar shows it and each person it asks has accepted; a
+    replacement whose time passes before it reaches the calendar makes the conflict late. A missed conflict's brief line
+    names whom each side owes and the owner.
+  - A workspace that sets `"conflict_check": {"store": "<its readiness folder>"}` has `ritual_state.py record` refuse a
+    day-start, mid-day sync, Day Sweep or day-end while the last scan does not cover the day's read (a read that failed
+    counts, and makes the outcome partial), or while an unsettled conflict is missing from the day's plan, lacks its
+    recommended disposition, or is past its start with its day read only before it (its refusal, as the brief line does,
+    says to save the new read with its `read_at`); a clean one is refused past a decision deadline nobody met, while a
+    side of a missed overlap waits on its disposition, or over a calendar not read, and a partial one names them. A
+    close written after its day is judged by the conflicts and reads known by that day's end
+    (`conflicts.py show --through`), and what the day lacked by then, a recommended disposition or a read after a start,
+    holds back only a clean close, since nothing done since gives it; a partial one names it.
+    `meeting_briefs.py --store` carries each unsettled conflict, and meeting prep's `brief.py` gives a meeting's own
+    brief a Conflict row and never says nothing is open while one stands.
+
+  Chief of staff 2.9.0, daily rituals 3.25.0, meeting prep 2.3.0. The plugin's line budget rises by the 762 lines,
+  itemized; the core's is as it was.
+
 ## [5.43.0] - 2026-12-02
 
 - **Upgrading: a calendar write by Zapier or by a shell's web call waits for a code of its own that no window or batch

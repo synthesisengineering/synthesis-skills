@@ -16,6 +16,26 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.25.0 — A calendar conflict carried until it is settled
+
+On 2026-12-02 an operations seat reported (A62) that a Monday plan named an overlap between a Wednesday workshop and the
+principal's standing 1:1, in prose: both stayed on the calendar, the principal told the other person a minute before the
+start, and the Wednesday brief showed nothing open for the missed meeting, though the day-start already asked for each
+collision's movable side and the day-end for drafted reschedule notes. Nothing carried the overlap from one ritual to the
+next but words. Each ritual that reconciles the calendar now runs the Chief of Staff's `conflicts.py scan` (2.9.0),
+given the read it follows, which records each conflict by its id; each open one gets its recommended disposition and
+stands in the plan under `## Calendar conflicts: needs your attention` until the calendar shows it settled, read back,
+with each person's consent, or the principal decides it, and a missed one names what became of each side until the
+replacement promised is accepted. `meeting_briefs.py --store` carries each unsettled conflict, and meeting prep's brief
+(2.3.0) carries its own and never says nothing is open while one is. A workspace that sets `conflict_check` has
+`ritual_state.py record` refuse a ritual while a conflict is dropped from the day's plan or left without what carries it,
+and a clean one past a decision deadline nobody met or while a side of a missed one waits on its disposition. Review
+round 1 kept the record possible on the days that need it most: a partial one stands while a side's fate is still
+unknown or the calendar could not be read, and a close written the next morning is judged by what was known by its
+day's end. Review round 2 let that close record partial over what its day lacked by its end, a recommended disposition
+or a read after a start, which nothing done since can give it and a clean close still cannot claim; and a stale read's
+refusal and brief line say to save the new read with its `read_at`, since one saved without it proves nothing.
+
 ## v3.24.0 — An elapsed day's travel, registered as what it was
 
 On 2026-12-02 an operations seat could not register a real close or day-start (A60): events whose travel was already

@@ -92,6 +92,7 @@ Pick the synthesis skill that owns a request and load it. Most synthesis skills 
 - Review an explicitly authorized local Messages or WhatsApp window: `../synthesis-local-messaging/SKILL.md`. Loading this route grants no discovery, collection, or send authority.
 - Compose or send agent correspondence: `../synthesis-agent-correspondence/SKILL.md`
 - Enforce outbound-message safety: `../synthesis-message-guard/SKILL.md`
+- Learn the principal's voice from their answers to agent drafts (the send critic's evaluation set): `../synthesis-voice-learning/SKILL.md`
 - Govern disclosure: `../synthesis-disclosure-policy/SKILL.md`
 
 ### Reasoning and execution quality

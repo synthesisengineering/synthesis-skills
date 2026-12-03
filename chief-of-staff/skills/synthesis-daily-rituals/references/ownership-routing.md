@@ -43,4 +43,11 @@ opportunity to reverse it: the seat uses its full intelligence and
 context toward the principal's best interests, and asks whenever doubt
 exceeds the very small.
 
+A collision of two meetings, one the principal accepted or organizes, is carried by the Chief of Staff's conflict
+ledger, not by a report's words (A62): `conflicts.py scan` records it with the seat responsible for the calendar as its
+owner (`--owner`), and the seat's proposal (`conflicts.py propose`) names the movable side, what it does with it and why
+(`--why`), for the principal to approve or reverse. Another organizer's meeting is never the side a proposal moves:
+declining it moves no one. synthesis-chief-of-staff's `references/forward-inventory.md`, "Conflicts, carried until
+settled", holds the record.
+
 The coordination bus is the board: `synthesis msg <session id | project:<id>> "<text>"`.

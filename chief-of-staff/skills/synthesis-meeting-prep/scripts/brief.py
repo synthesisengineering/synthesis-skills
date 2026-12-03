@@ -53,6 +53,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "synthesis-chief-of-staff" / "scripts")]
 import occurrences as inv  # noqa: E402  the inventory, and the journals' format and fold
 import prep_lint  # noqa: E402  the share check, as the linter reads a pack
+import conflicts as ledger  # noqa: E402  the calendar conflicts a brief carries until they are settled (A62)
 
 inv.NAME = "brief"
 stop = inv.stop
@@ -77,7 +78,7 @@ HEADER = re.compile(r"^[ \t]*(?:\*\*)?(?:When|Who|Event|Briefed):(?:\*\*)?")  # 
 NAMELESS = "no address: "  # a guest the calendar names with no address: a reader no scope or subject admits
 LAST_LOOK = timedelta(minutes=30)
 SHOWN = 3  # entries one line of the core shows; the rest are listed under Evidence
-ROWS = ("Held for your send", "For your approval", "Waiting on", "Carried from")  # built from records besides its facts
+ROWS = ("Conflict", "Held for your send", "For your approval", "Waiting on", "Carried from")  # built from records besides its facts
 LABEL = {"changed": "UPDATE", "early": "EARLY", "current": "CURRENT", "unwritten": "UNWRITTEN"}
 
 
@@ -649,17 +650,20 @@ def pending(ctx: dict, okey: tuple, recs: dict, work: dict) -> list:
     return rows
 
 
-def prep(ctx: dict, okey: tuple, art: str, sources: dict, work: dict, version: int, live: bool = False, hidden: list = ()) -> str:
+def prep(ctx: dict, okey: tuple, art: str, sources: dict, work: dict, version: int, live: bool = False, hidden: list = (),
+         conflicts: list = ()) -> str:
     """The prep status: what keeps the deliverable open, in the readiness records' own terms (references/readiness.md).
     In the file itself (`live` false) a check of this very deliverable, a review, approval, legal check or test done
-    for one version, is named without its state: stating its state would change the text it checked."""
+    for one version, is named without its state: stating its state would change the text it checked. A calendar
+    conflict the meeting is a side of keeps it open until the conflict is settled: nothing is open is never said then."""
     prereqs = {k[4]: v for k, v in sorted(work.items()) if k[:3] == (*okey, art) and k[4] and not k[3]}
     decision = next((p for p in prereqs.values() if p.get("kind") == "decision" and p.get("status", "open") not in SETTLED), None)
     if decision:
         return plain(hidden, f"waiting for {decision['owner']}'s decision: {decision['owes']}", "waiting for a decision of restricted "
                      "matter, kept out of this brief")
     missing = sorted(sid for sid, s in sources.items() if s.get("expected"))
-    reasons = [f"early: {len(missing)} source{'s' if len(missing) > 1 else ''} not read yet ({', '.join(missing)})"] if missing else []
+    reasons = [f"the calendar conflict {c['id']} is {c['state']}, not settled" for c in conflicts]
+    reasons += [f"early: {len(missing)} source{'s' if len(missing) > 1 else ''} not read yet ({', '.join(missing)})"] if missing else []
     own = [f"{pid} ({p.get('owner')})" for pid, p in prereqs.items() if p.get("kind") in CONTENT and not live]
     for pid, p in prereqs.items():
         status, bound = p.get("status", "open"), p.get("for_version")
@@ -715,6 +719,13 @@ def next_check(ctx: dict, r: dict, okey: tuple, art: str, sources: dict, work: d
         return {"at": future[0][0].isoformat(), "why": future[0][1], "text": f"{shown(ctx, future[0][0].isoformat())}, {future[0][1]}"}
     undated = [why for t, why in found if t is None]
     return {"at": None, "why": undated[0] if undated else None, "text": undated[0] if undated else "none: the meeting is under way or over"}
+
+
+def conflicts_of(ctx: dict) -> list:
+    """The calendar conflicts not settled, as the Chief of Staff's ledger keeps them (conflicts.py), read once a run."""
+    if "conflicts" not in ctx:
+        ctx["conflicts"] = ledger.report({**ctx, "notice": ledger.notice_of(ctx["prefs"]), "given": []})["conflicts"]
+    return ctx["conflicts"]
 
 
 def bearing(items: dict, ids) -> list:
@@ -798,7 +809,8 @@ def assemble(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, readers: lis
     held_out = sorted(s for s in named if s and private and not open_to({"subject": s}))
     shown = {"sources": sorted(sources_in), "facts": sorted(facts_in), "items": sorted(items_in)}
     actions = pending(ctx, okey, recs, work)
-    view = {"private": private, "readers": readers, "ours": ours, "room": room, "hidden": hidden, "sources_in": sources_in,
+    standing = [c for c in conflicts_of(ctx) if any("|".join(okey) in s["keys"] for s in c["sides"])] if private else []
+    view = {"private": private, "readers": readers, "ours": ours, "room": room, "hidden": hidden, "sources_in": sources_in, "conflicts": standing,
             "facts_in": facts_in, "items": {iid: judged(iid, i, facts_in, sources_in, searches) for iid, i in items_in.items()},
             "searches": searches, "held_out": held_out, "actions": actions,
             "missing": [{"id": sid, "supports": s["supports"], "due": s.get("due")} for sid, s in sorted(sources_in.items()) if s.get("expected")],
@@ -806,7 +818,7 @@ def assemble(ctx: dict, okey: tuple, r: dict, seen: dict, art: str, readers: lis
             "basis": {sid: clean(s) for sid, s in sources.items()}, "said": {fid: clean(f) for fid, f in facts.items()},
             "asked": {iid: clean(i) for iid, i in items.items()}, "usable": usable(ctx, r, seen, hidden), "carried": carried(recs, okey),
             "next": next_check(ctx, r, okey, art, sources_in, work, actions, deadlines(ctx), live, hidden),
-            "prep": prep(ctx, okey, art, sources_in, work, version, live, hidden)}
+            "prep": prep(ctx, okey, art, sources_in, work, version, live, hidden, standing)}
     overlaps = sorted([x["start"], x["end"], x["title"]] for x in (seen["occurrences"][k] for k in r["conflicts"]))
     searched = {sid: clean(s) for sid, s in searches.items() if s.get("item") in items_in}
     view["rows"] = {**{label: digest(line) for label, line in lines_of(ctx, view, work, okey, art, r, []) if label in ROWS},
@@ -881,6 +893,8 @@ def lines_of(ctx: dict, view: dict, work: dict, okey: tuple, art: str, r: dict, 
     approval, who it waits on, the open items, what stays out, and what a closed loop carried in. What carries a word of
     a restricted matter whose people are not all of this room stands in its place, never the word."""
     rows, veil = [], lambda text: plain(view["hidden"], text)
+    if view.get("conflicts"):  # until each is settled: the other meeting, where the conflict stands and what it waits on
+        rows.append(("Conflict", "**Conflict:** " + capped([veil(c["summary"]) for c in view["conflicts"]], overflow, "conflict")))
     if view["missing"]:
         dues = [m["due"] for m in view["missing"] if m["due"]]
         rows.append(("Missing sources", "**Missing sources:** " + ", ".join(veil(f"{m['id']} ({m['supports']})") for m in view["missing"])
