@@ -326,6 +326,62 @@ def test_a_close_recorded_after_midnight_counts_the_read_of_its_own_day(seat):
     assert code == 0, refusal
 
 
+def test_a_close_written_after_its_day_records_partial_over_an_overlap_that_began_after_the_days_last_read(seat, capsys):
+    """Review round 2, the blocker (probes R1, R1b): judged by what was known by its end, a day whose overlap began after
+    its last read stays past its start with its day read only before it, and the read made after midnight that the
+    refusal asked for is left out of that day; nothing let even a partial close record. After its day, that holds back
+    only a clean close, and a partial one names it."""
+    cid = seat.monday()
+    seat.conflicts("step", "--conflict", cid, "--step", "approved", "--now", f"{MON}T10:00", "--evidence", "Pat, Mon 10:00: 'yes'")
+    morning = seat.reconcile(week(WED, THU), f"{WED}T07:30")  # the day's last read, before the 10:30 start
+    seat.scan(f"{WED}T07:31", morning)
+    seat.plan(WED, cid)
+    assert seat.record(WED, f"{WED}T07:40")[0] == 0
+    again = seat.reconcile(week(WED, THU), f"{THU}T08:00", trigger="sweep")  # Wednesday read again on Thursday, as asked
+    seat.scan(f"{THU}T08:01", again)
+    capsys.readouterr()
+    code, refusal = seat.record(WED, f"{THU}T08:05", "--outcome", "partial", direction="day-end")
+    assert code == 0, refusal
+    assert f"by that day's end: {cid} past its start" in capsys.readouterr().out
+    code, refusal = seat.record(WED, f"{THU}T08:06", direction="day-end")
+    assert code != 0 and cid in refusal and "past its start" in refusal and "--outcome partial" in refusal
+
+
+def test_a_close_recorded_after_midnight_records_partial_over_an_overlap_that_began_after_the_days_last_read(seat):
+    cid = seat.monday()
+    seat.conflicts("step", "--conflict", cid, "--step", "approved", "--now", f"{MON}T10:00", "--evidence", "Pat, Mon 10:00: 'yes'")
+    morning = seat.reconcile(week(WED, THU), f"{WED}T07:30")
+    seat.scan(f"{WED}T07:31", morning)
+    seat.plan(WED, cid)
+    late = seat.reconcile(week(WED, THU), f"{THU}T00:15", trigger="sweep")  # Wednesday read again at a quarter past midnight
+    seat.scan(f"{THU}T00:16", late)
+    code, refusal = seat.record(WED, f"{THU}T00:20", "--outcome", "partial", direction="day-end")
+    assert code == 0, refusal
+
+
+def test_a_close_written_after_its_day_records_partial_over_a_conflict_proposed_after_midnight(seat, capsys):
+    """Review round 2, the blocker (probe R2): a conflict an invitation brought at 21:00, proposed at 07:50 the next
+    morning, had no recommended disposition by its day's end, and the proposal that would give it one was left out."""
+    quiet = {"window": {"from": WED, "through": "2026-12-24"}, "calendars": [WORK], "events": [BUDGET]}
+    wednesday = seat.reconcile(quiet, f"{WED}T07:30")
+    seat.scan(f"{WED}T07:31", wednesday)
+    seat.plan(WED)
+    assert seat.record(WED, f"{WED}T07:40")[0] == 0
+    pitch = {**BUDGET, "id": "pp-1218", "summary": "Partner pitch", "start": at(FRI, "11:00"), "end": at(FRI, "12:00"),
+             "iCalUID": "pp-1218@example.com", "attendees": [ME, attendee("Ivy Chen", "ivy@partner.example")]}
+    board = {**BUDGET, "id": "bp-1218", "summary": "Board prep", "start": at(FRI, "11:30"), "end": at(FRI, "12:30"),
+             "iCalUID": "bp-1218@example.com", "attendees": [ME, attendee("Ari Shah", "ari@example.com")]}
+    invited = seat.reconcile({**quiet, "events": [BUDGET, pitch, board]}, f"{WED}T21:00", trigger="invitation")
+    cid = seat.scan(f"{WED}T21:01", invited)[0]["id"]
+    seat.plan(WED, cid)
+    seat.conflicts("propose", "--conflict", cid, "--side", "pat@example.com|bp-1218", "--action", "move", "--start",
+                   "2026-12-21T10:00", "--end", "2026-12-21T11:00", "--read", invited, "--why", "the prep can move", "--now", f"{THU}T07:50")
+    capsys.readouterr()
+    code, refusal = seat.record(WED, f"{THU}T08:00", "--outcome", "partial", direction="day-end")
+    assert code == 0, refusal
+    assert f"by that day's end: {cid} no recommended disposition" in capsys.readouterr().out
+
+
 def test_day_end_puts_a_conflict_found_at_the_close_in_the_plan_the_record_reads(seat):
     """Review round 1, should-fix C (probe C): day-end.md put a conflict found at the close "in tomorrow's plan", while the
     record reads the plan of the day being closed, so following the reference was refused. The reference names the plan
