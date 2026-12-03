@@ -4171,13 +4171,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # and 11 net resolve the named program, report every independent conflict and retain its evidence. Core is unchanged.
 # The two changes together add 207 + 22 = 229 lines to 66,171.
 # The doctor adds ten lines for a bounded priority read, refused or invalid results and an explicit latency warning.
-CORE_BUDGET = 30461
+# The doctor adds 19 lines to carry the affected hook events from its finding to the local wait note.
+CORE_BUDGET = 30480
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
 # and 7 in slot_check to retain the precision needed at the boundaries of a walk.
 # Four onboarding preview lines identify the inspected marketplace ref and explain the conditional refusal.
-PLUGIN_BUDGET = 66487
+PLUGIN_BUDGET = 66506
 
 
 def _lines(files):

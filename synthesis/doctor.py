@@ -59,6 +59,17 @@ class Check(NamedTuple):
     detail: str
 
 
+class CodexHookFailure(Check):
+    """Carry the affected events to the local wait note alongside the three public report fields."""
+    affected_hooks: tuple
+
+    @classmethod
+    def from_events(cls, detail, events):
+        result = cls("fail", "codex hook trust", detail)
+        result.affected_hooks = tuple(_snake(event) for event in EVENTS if event in events)
+        return result
+
+
 def _short(path) -> str:
     text, home = str(path), str(Path.home())
     return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
@@ -868,12 +879,14 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
             others.append(f"{_short(file)}:{found[0][0]} differs from the plugin's {event}: {mended}")
         else:
             declared += [(event, where, group, hook) for where, group, hook in found]
+    affected = set(EVENTS) - {event for event, _, _, _ in declared}
     sides, unnamed = {}, [path for path, version in versions if not version]
     for path, version in versions:
         if version:  # the first Codex on each side of the release that began to hash onFailure
             sides.setdefault(hashes_on_failure(version), (path, version))
     if len(sides) > 1:
         (new, newer), (old, older) = sides[True], sides[False]
+        affected.add("PreToolUse")
         others.append(f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its onFailure and Codex {older} "
                       f"({_short(old)}) by one that does not, so the guard, which carries one, runs in only the one whose hash "
                       f"was approved last: update Codex {older} or remove it")
@@ -882,9 +895,12 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
         state = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {})
         said = {_trust_problem(state, event, group.get("matcher"), hook, version) for version in judged}
         undecided += [f"{_short(file)}:{where}"] if len(said) > 1 else []
-        problems += [f"{_short(file)}:{where} {said.pop()}"] if len(said) == 1 and said != {""} else []
+        if len(said) == 1 and said != {""}:
+            problems.append(f"{_short(file)}:{where} {said.pop()}")
+            affected.add(event)
     if problems or others:
-        return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
+        detail = "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else []))
+        return CodexHookFailure.from_events(detail, affected)
     if undecided:
         who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
         return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
@@ -2260,8 +2276,11 @@ def _note_waits(home: Path, checks: list, began: float) -> None:
         def change(old, check=check, plugin=plugin, harness=harness):
             mine, line = old if old and old["version"] == __version__ else None, check or plugin
             if check is not None and check.status in ("ok", "warn", "fail"):
-                named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
-                waiting = [] if check.status != "fail" else named if named and "none of its hooks" not in check.detail else hooks
+                if isinstance(check, CodexHookFailure):
+                    waiting = check.affected_hooks
+                else:
+                    named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
+                    waiting = [] if check.status != "fail" else named if named and "none of its hooks" not in check.detail else hooks
                 struck, now = mine["struck"] if mine else {}, time.time()  # the clock is read under the note's lock
                 waiting = [e for e in waiting if not began < struck.get(e, 0) <= now]
                 return {"at": began, "waiting": waiting, "struck": {}, "said": check.detail[:300] if waiting else "", "untold": False}

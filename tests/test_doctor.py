@@ -1556,6 +1556,26 @@ def test_the_hooks_that_wait_are_the_ones_the_checks_own_line_names(machine):
         assert paths.waits(home)[name]["waiting"] == []
 
 
+@pytest.mark.parametrize("missing,mixed,expected", [
+    (("SessionStart", "Stop"), False, ["session_start", "stop"]),
+    ((), True, ["pre_tool_use"]),
+    (("Stop",), True, ["pre_tool_use", "stop"]),
+])
+def test_doctor_saves_the_events_affected_by_an_incomplete_install_or_mixed_versions(tmp_path, missing, mixed, expected):
+    declared = doctor.codex_user_declaration(REPO_HOOKS)
+    for event in missing:
+        del declared[event]
+    home, config = user_level(tmp_path, declared=declared)
+    versions = [(CODEX_BIN, CODEX)]
+    if mixed:
+        versions.append(("/opt/second/codex", "0.173.0"))
+    check = trust(home, config, versions=versions)
+    assert check.status == "fail" and not doctor.waits_on_person(check)
+    record_home = tmp_path / "state"
+    doctor._note_waits(record_home, [check], time.time())
+    assert paths.waits(record_home)["codex hook trust"]["waiting"] == expected
+
+
 def test_a_harness_the_run_could_not_look_at_keeps_its_own_date_and_says_nothing_after_a_day(machine):
     """Review of 5.14.0, findings 3 and 7: an entry the run did not look at was carried into a note dated now, so
     it never aged (Codex removed from the machine waited for ever, with a banner every evening), and a look that
