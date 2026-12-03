@@ -4175,7 +4175,8 @@ CORE_BUDGET = 30451
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
 # and 7 in slot_check to retain the precision needed at the boundaries of a walk.
-PLUGIN_BUDGET = 66473
+# Four onboarding preview lines identify the inspected marketplace ref and explain the conditional refusal.
+PLUGIN_BUDGET = 66477
 
 
 def _lines(files):

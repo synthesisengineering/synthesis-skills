@@ -317,20 +317,17 @@ folders from its own files and publishes them as the `collections` branch of thi
 | Writing | `synthesis-skills-writing` | article-refresh, article-writing, clean-text, content-distribution, content-framing, content-quality, creative-writer, disclosure-policy, executive-communication, fact-checking, link-research, promotion-gate, reader-briefing, response-merger, text-provenance, voice-profiler, writing-craft, writing-pitfalls |
 | Chief of staff | `synthesis-skills-chief-of-staff` | absence-coordination, agent-correspondence, catchup-ledger, chief-of-staff, concise-messaging, daily-rituals, fleet-secrets, inbox-cleanup, local-messaging, mac-sync, machine-sync, meeting-prep, meeting-transcripts, message-exports, message-guard, quick-answers, repo-guard, slack-sync, voice-learning |
 
-Each harness's own commands install a collection from the published branch too; here,
-engineering. Claude Code installs the core with a collection, as its declared dependency. Codex
-and Muse resolve no dependencies between plugins, so their lines install the core too:
+To install engineering in one harness, use its block below. Claude Code installs the core
+as a dependency. Muse needs both plugins. For Codex, setup installs both through Codex and
+declares the four hooks in its settings. Approve them in Settings > Hooks when prompted.
 
 ```bash
 # Claude Code
 claude plugin marketplace add synthesisengineering/synthesis-skills@collections
 claude plugin install synthesis-skills-engineering@synthesis-collections
 
-# Codex: no hook runs until setup declares the guard's four in ~/.codex/hooks.json:
-# curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex --collections core,engineering
-codex plugin marketplace add synthesisengineering/synthesis-skills --ref collections
-codex plugin add synthesis-skills-core@synthesis-collections
-codex plugin add synthesis-skills-engineering@synthesis-collections
+# Codex
+curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex --collections core,engineering
 
 # Muse
 muse plugins marketplace add synthesis-collections https://github.com/synthesisengineering/synthesis-skills.git#collections
@@ -349,11 +346,8 @@ claude plugin marketplace update synthesis-collections
 claude plugin update synthesis-skills-core@synthesis-collections
 claude plugin update synthesis-skills-engineering@synthesis-collections
 
-# Codex; a collections install made with 5.40.0 or earlier also runs, once, the plugin step:
-# curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex --collections core,engineering
-codex plugin marketplace upgrade synthesis-collections
-codex plugin add synthesis-skills-core@synthesis-collections
-codex plugin add synthesis-skills-engineering@synthesis-collections
+# Codex, including collections installed with 5.40.0 or earlier
+curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin --clients codex --collections core,engineering
 
 # Muse: a plugin installed from a marketplace is removed and installed again
 muse plugins marketplace update synthesis-collections

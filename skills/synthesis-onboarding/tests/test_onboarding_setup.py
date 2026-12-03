@@ -1543,6 +1543,19 @@ def test_the_persons_own_text_in_codexs_hooks_file_comes_back_byte_for_byte(tmp_
     assert (home / "hooks.json").read_text(encoding="utf-8") == hooks
 
 
+@pytest.mark.parametrize("name, ref", [(setup.PLUGIN, "v5.40.0"), (setup.PLUGIN, "stable"), (setup.doctor.CORE, "")])
+def test_preview_reports_when_the_inspected_plugin_would_prevent_declaration(tmp_path, monkeypatch, name, ref):
+    home = codex_home(tmp_path, monkeypatch, config=f'[marketplaces.synthesis-engineering]\nref = "{ref}"\n')
+    plugin = plugin_folder(tmp_path / "inspected", PLUGIN_HOOKS, {"name": name, "version": "5.40.0"})
+    before = files(home)
+    notes = setup.codex_hooks(plugin, dry_run=True)
+    assert len(notes) == 1
+    assert name in notes[0] and "would refuse" in notes[0] and "if the install selects" in notes[0]
+    if ref:
+        assert ref in notes[0]
+    assert files(home) == before and backups() == []
+
+
 def test_a_dry_run_says_what_it_would_do_and_writes_nothing(tmp_path, monkeypatch):
     home = codex_home(tmp_path, monkeypatch, config="[features]\nhooks = true\n" + switched(plugin_keys()))
     before = files(home)

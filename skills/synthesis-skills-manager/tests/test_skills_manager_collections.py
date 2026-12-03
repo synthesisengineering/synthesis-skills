@@ -665,8 +665,8 @@ def test_the_tree_a_release_commits_holds_exactly_the_built_files(tmp_path):
 
 def test_the_readme_lists_each_collection_with_its_plugin_its_skills_and_its_install_lines():
     """The table is what someone choosing a collection reads, so it is held to the data: a skill that changes collection
-    changes the table in the same pull request. Setup's option comes first; the harnesses' own lines name the branch and
-    the marketplace the data names, and each installs the core, which carries the guard (C8)."""
+    changes the table in the same pull request. Setup's option comes first. Codex uses it for both install and update so the core and its hooks are installed
+    together. Claude and Muse use the published marketplace, including the core that carries the guard (C8)."""
     section = (ROOT / "README.md").read_text(encoding="utf-8").split("### Pick your collections", 1)[1]
     section = section.split("\n### ", 1)[0]
     rows = {found.group(1): found.group(2).split(", ")
@@ -677,12 +677,16 @@ def test_the_readme_lists_each_collection_with_its_plugin_its_skills_and_its_ins
     market, branch = SPEC["marketplace"]["name"], SPEC["branch"]
     for line in ("onboard.sh | sh -s -- plugin --collections writing", "setup.py plugin --collections engineering",
                  f"claude plugin marketplace add synthesisengineering/synthesis-skills@{branch}",
-                 f"codex plugin marketplace add synthesisengineering/synthesis-skills --ref {branch}",
                  f"muse plugins marketplace add {market} {WHOLE}.git#{branch}",
                  f"claude plugin install synthesis-skills-engineering@{market}",
-                 f"codex plugin add synthesis-skills-core@{market}", f"muse plugins install synthesis-skills-core@{market}",
+                 f"muse plugins install synthesis-skills-core@{market}",
                  "muse plugins approve synthesis-skills-core"):
         assert line in section, line
+    codex_setup = ("curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh"
+                   " | sh -s -- plugin --clients codex --collections core,engineering")
+    assert section.splitlines().count(codex_setup) == 2
+    assert f"codex plugin marketplace add synthesisengineering/synthesis-skills --ref {branch}" not in section
+    assert f"codex plugin marketplace upgrade {market}" not in section
     assert "without the hooks" not in section and "no hooks" not in section
 
 

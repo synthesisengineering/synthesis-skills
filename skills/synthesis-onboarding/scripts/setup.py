@@ -779,9 +779,13 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
     if not wanted:
         raise SetupError(f"codex hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
     manifest = paths.read_json(Path(plugin_root) / ".codex-plugin" / "plugin.json")
-    if manifest.get("hooks") != {} and not dry_run:  # a dry run installs nothing, so the plugin it would declare from is not this one
+    if manifest.get("hooks") != {}:
         name = manifest.get("name") or PLUGIN
         ref, market = (configured_ref("codex"), MARKETPLACE) if name == PLUGIN else (None, doctor.COLLECTIONS)
+        if dry_run:
+            channel = f" (marketplace ref {ref})" if ref else ""
+            return [f"codex hooks: setup would refuse to declare a second copy of the hooks if the install selects "
+                    f"the inspected {name}{channel}. Its manifest does not verify that the plugin leaves the hooks to setup."]
         raise SetupError(f"codex hooks: the plugin Codex holds ({name} {manifest.get('version') or 'of no version'}, "
                          f"in {plugin_root}) still has Codex load its own copies of the guard's hooks (its "
                          ".codex-plugin/plugin.json does not declare `\"hooks\": {}`), and declaring them in hooks.json "
