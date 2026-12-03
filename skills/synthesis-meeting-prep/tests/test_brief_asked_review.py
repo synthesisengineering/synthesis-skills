@@ -12,10 +12,12 @@ Committed before each fix.
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from pathlib import Path
 
 from test_brief import ACCOUNT, BRIEF, one
-from test_brief_asked import (AIMS, ASKED, ATLAS_A, ATLAS_B, DELIVERY, INDEX, KEY, NOW, OCC, TEAMS, UNIVERSAL, answer, answered_desk,
+from test_brief_asked import (AIMS, ASKED, ATLAS_A, ATLAS_B, DELIVERY, INDEX, KEY, NOW, OCC, SEND, TEAMS, UNIVERSAL, answer, answered_desk,
                               refusals, review_desk, scoped)
 
 
@@ -153,6 +155,69 @@ def test_a_proposed_date_cannot_fill_an_acceptance_slot_in_a_reply_or_private_br
     assert len(shown) == 2 and "Full outcome" in shown[0] and accepted in shown[0] and "Evidence" in shown[1] and proposed in shown[1]
 
 
+def test_untyped_question_and_partial_register_leave_the_outcome_open(tmp_path):
+    desk = answered_desk(tmp_path)
+    question = (*OCC, "--id", "consent", "--question", "When did every shop accept?", "--population", "all shops",
+                "--decider", "Project lead", "--due", "2027-04-29T10:00", "--scope", "room", *ASKED)
+    desk.brief("item", *question, *NOW)
+    coverage = (*OCC, "--item", "consent", "--population", "all shops", "--date", "2027-05-07")
+    desk.brief("fact", *coverage, "--id", "offer", "--kind", "proposal", "--source", "pilot-plan",
+               "--says", "A date was proposed.", *NOW)
+    def standing():
+        return one(desk.status(NOW[1], "--key", KEY)["items"], id="consent")
+
+    assert not standing()["answered"] and standing()["full"] == []
+    assert "--needs" in standing()["why"]
+    desk.brief("item", *question, "--needs", "acceptance", *NOW)
+    desk.brief("source", *OCC, "--id", "cover", "--kind", "document", "--supports", "The cover of the register",
+               "--access", "partial", "--range", "Cover page only", "--account", ACCOUNT, "--read-at", "2027-04-27T13:50",
+               "--scope", "room", *NOW)
+    desk.brief("fact", *coverage, "--id", "cover-note", "--kind", "acceptance", "--source", "cover",
+               "--says", "The cover says the shops accepted.", *NOW)
+    item = standing()
+    assert not item["answered"] and not item["full"] and "partial" in item["why"]
+    received = room(desk, NOW[1])
+    assert any("No full outcome yet (all shops)" in row for row in received)
+    assert all("Evidence" in next(row for row in received if text in row) for text in ("A date was proposed", "The cover says"))
+    private = Path(desk.brief("write", *OCC, *AIMS, *NOW)["path"]).read_text()
+    assert "Evidence" in next(row for row in private.splitlines() if row.startswith("- fact cover-note "))
+    assert desk.brief("action", *SEND, *NOW)["record"]["state"] == "staged"
+    desk.brief("fact", *coverage, "--id", "decision", "--kind", "acceptance", "--source", "pilot-plan",
+               "--says", "The complete signed register records acceptance.", *NOW)
+    assert standing()["answered"] and standing()["full"] == ["decision"]
+
+
+def test_a_fact_cannot_carry_foreign_coverage_when_reassigned(tmp_path):
+    desk = answered_desk(tmp_path)
+    desk.brief("fact", *ATLAS_A, *NOW)
+    desk.brief("item", *OCC, "--id", "system-only", "--question", "When does Atlas A release?", "--systems", "Atlas A",
+               "--decider", "Project lead", "--needs", "planned-release", "--due", "2027-04-29T10:00", *ASKED, *NOW)
+    desk.refused("fact", *OCC, "--id", "atlas-a", "--item", "system-only", "--kind", "planned-release",
+                 "--says", "The full eligible archive reaches Atlas A.", "--source", "atlas-a-plan", *NOW, word="records no")
+    target = one(desk.status(NOW[1], "--key", KEY)["items"], id="system-only")
+    assert not target["answered"] and not target["full"]
+    assert "atlas-a" in one(desk.status(NOW[1], "--key", KEY)["items"], id="archive")["evidence"]
+
+
+def test_concurrent_facts_can_fill_the_same_requested_outcome_only_once(tmp_path):
+    desk = answered_desk(tmp_path)
+    ready = Barrier(2)
+
+    def record(fid):
+        ready.wait(timeout=30)
+        return desk.run(BRIEF, "fact", *OCC, "--id", fid, "--item", "archive", "--kind", "planned-release",
+                        "--source", "atlas-a-plan", "--says", "All eligible entries are scheduled for Atlas A.",
+                        "--date", "2027-05-20", "--population", "the full eligible archive", "--systems", "Atlas A",
+                        "--proof", "usable inside the application", *NOW, by=f"seat-{fid}")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(record, ("plan", "release")))
+    assert sorted(result.returncode for result in results) == [0, 2]
+    assert "already gives the full outcome" in next(result.stderr for result in results if result.returncode)
+    item = one(desk.status(NOW[1], "--key", KEY)["items"], id="archive")
+    assert len(item["full"]) == 1 and item["full"][0] in {"plan", "release"}
+
+
 def test_evidence_behind_a_scoped_question_stands_after_its_answers_and_never_holds_an_early_brief(tmp_path):
     """Blocker 3 (probes P4b, P4c): the prep loop has a seat record each fact behind an item by its kind, yet a scoped
     question refused every one, and the way out labelled a cost estimate an interim milestone. Evidence now stands: shown
@@ -206,7 +271,7 @@ def test_a_changed_full_outcome_is_the_same_fact_restated_and_a_second_one_is_re
         "## Evidence", 1)[1]
     assert "Thu 2027-05-27: The full eligible archive is now targeted to be usable in Atlas A on May 27" in evidence
     assert "Tue 2027-06-15: Every new order on both systems is checked automatically from June 15" in evidence
-    twice = desk.brief("item", *OCC, "--id", "delivery", "--question", "When is the archive delivered into Atlas A?", "--decider",
+    twice = desk.brief("item", *OCC, "--id", "delivery", "--needs", "planned-release", "--question", "When is the archive delivered into Atlas A?", "--decider",
                        "Robin Shaw", "--due", "2027-04-29T10:00", "--systems", "Atlas A,atlas  a", "--proof",
                        "delivered into the application", *ASKED, "--now", "2027-04-27T14:47")
     assert twice["record"]["systems"] == ["Atlas A"]                                                   # O5

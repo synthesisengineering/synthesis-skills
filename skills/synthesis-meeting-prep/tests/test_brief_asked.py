@@ -33,11 +33,11 @@ READ = {"window": {"from": "2027-04-26", "through": "2027-06-30"}, "calendars": 
         "events": [REVIEW]}
 MIRA = "Mira's message, 2027-04-27 09:40: 'Robin asked me two things for Thursday'"
 ASKED = ("--asked-by", "Mira Santos", "--request", MIRA, "--asked-on", "2027-04-27", "--relayed-from", "Robin Shaw (Mira's director)")
-ORDERS = ("--id", "orders", "--question", "When will every new order be checked automatically across both ordering systems, even "
+ORDERS = ("--id", "orders", "--needs", "planned-release", "--question", "When will every new order be checked automatically across both ordering systems, even "
           "if nobody changes it?", "--decider", "Robin Shaw", "--due", "2027-04-29T10:00", "--scope", "room",
           "--population", "every new order", "--systems", "first ordering system,second ordering system",
           "--proof", "checked automatically, even if nobody changes it")
-ARCHIVE = ("--id", "archive", "--question", "When will the full eligible archive be usable in Atlas A and Atlas B?", "--decider",
+ARCHIVE = ("--id", "archive", "--needs", "planned-release", "--question", "When will the full eligible archive be usable in Atlas A and Atlas B?", "--decider",
            "Robin Shaw", "--due", "2027-04-29T10:00", "--scope", "room", "--population", "the full eligible archive",
            "--systems", "Atlas A,Atlas B", "--proof", "usable inside the application")
 AIMS = ("--purpose", "Answer the two questions Mira relayed from Robin.", "--ask", "Mira's go-ahead to send the answers on to Robin.")
@@ -214,8 +214,8 @@ def scoped(tmp_path, *item) -> Desk:
     return desk
 
 
-TEAMS = ("--id", "teams", "--question", "When will every team use the new intake form?", "--population", "every team")
-DELIVERY = ("--id", "delivery", "--question", "When is the archive delivered into Atlas A and Atlas B?", "--systems", "Atlas A,Atlas B",
+TEAMS = ("--id", "teams", "--needs", "planned-release", "--question", "When will every team use the new intake form?", "--population", "every team")
+DELIVERY = ("--id", "delivery", "--needs", "planned-release", "--question", "When is the archive delivered into Atlas A and Atlas B?", "--systems", "Atlas A,Atlas B",
             "--proof", "delivered into the application")
 NOW = ("--now", "2027-04-27T14:00")
 

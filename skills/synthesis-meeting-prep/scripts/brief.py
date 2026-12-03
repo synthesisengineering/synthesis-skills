@@ -226,16 +226,20 @@ def put(ctx: dict, key: tuple, op: str, sets: dict, artifact: str = "", clears: 
     """Append one entry for one record when it changes it, under the journal's lock: (exit code, result). An option not
     given keeps what is recorded; a deliverable another seat claims in the readiness records is left as it is (exit 1)."""
     with inv.held(ctx["store"], JOURNAL) as append:
-        rec = records(ctx).get(key, {})
-        changes = {k: v for k, v in sets.items() if v is not None and rec.get(k) != v}
-        changes.update({k: None for k in clears if rec.get(k) is not None and k not in changes})
-        if not changes:
-            return 0, {"recorded": False, "key": list(key), "record": clean(rec)}
-        whose = artifact and claimed(ctx, key[:2], artifact)
-        if whose:
-            return 1, {"recorded": False, "held_by": whose, "key": list(key)}
-        append([{"v": 1, "at": ctx["at"], "by": ctx["by"], "op": op, "key": list(key), "set": changes}])
-        return 0, {"recorded": True, "key": list(key), "record": clean({**rec, **changes})}
+        return append_change(ctx, append, records(ctx).get(key, {}), key, op, sets, artifact, clears)
+
+
+def append_change(ctx, append, rec, key, op, sets, artifact, clears):
+    """Compare and append using the caller's locked journal view."""
+    changes = {k: v for k, v in sets.items() if v is not None and rec.get(k) != v}
+    changes.update({k: None for k in clears if rec.get(k) is not None and k not in changes})
+    if not changes:
+        return 0, {"recorded": False, "key": list(key), "record": clean(rec)}
+    whose = artifact and claimed(ctx, key[:2], artifact)
+    if whose:
+        return 1, {"recorded": False, "held_by": whose, "key": list(key)}
+    append([{"v": 1, "at": ctx["at"], "by": ctx["by"], "op": op, "key": list(key), "set": changes}])
+    return 0, {"recorded": True, "key": list(key), "record": clean({**rec, **changes})}
 
 
 def claimed(ctx: dict, okey: tuple, artifact: str):
@@ -441,31 +445,32 @@ def fact(ctx: dict, args) -> tuple:
         stop(f"--kind reads {args.kind!r}: one of {', '.join(FACTS)}")
     if (args.kind == "measure") != bool(str(args.measure or "").strip()):
         stop("--measure names what a measure counts (sales, clicks), and only a measure takes one")
-    recs = records(ctx)
-    for name, ident, how in (("item", args.item, "brief.py item"), ("source", args.source, "brief.py source")):
-        if part(okey, name, str(ident or "")) not in recs:
-            stop(f"no {name} {ident} is recorded for {args.key}: {how} first")
-    it = recs[part(okey, "item", args.item)]
-    stray = [d for d in DIMS if getattr(args, d) and not it.get(d)]
-    if stray:
-        stop(f"item {args.item} records no {and_list(stray)}: an answer says what it covers of what its question asks, so record "
-             f"that on the item first (brief.py item --{stray[0]}), or leave it off the answer")
-    if args.interim and not asks(it):
-        stop(f"item {args.item} names no population, systems or proof for an interim milestone to cover less of: record its scope")
-    rec = recs.get(part(okey, "fact", fid), {})
-    answer, cleared = outcome(ctx, args, rec)
-    sets = {"item": args.item, "kind": args.kind, "measure": args.measure and args.measure.strip().lower(),
-            "says": words(args.says, "--says"), "source": args.source, "scope": scope(args.scope), "subject": known(ctx, args.subject),
-            **answer}
-    clears = (() if args.kind == "measure" else ("measure",)) + cleared
-    after = {k: v for k, v in {**rec, **{k: v for k, v in sets.items() if v is not None}}.items() if k not in clears}
-    mine = [(i, f) for i, f in of(recs, okey, "fact").items() if i != fid and f["item"] == args.item]
-    w = whole(it, sorted(mine + [(fid, after)]), of(recs, okey, "source"))
-    twice = [(s, [i for i in ids if i != fid]) for s, ids in (w["by"] if w else {}).items() if fid in ids and len(ids) > 1]
-    if twice:  # a settled or moved outcome is the same fact restated, so the reply gives one outcome for each part
-        stop(f"{twice[0][1][0]} already gives the full outcome" + (f" for {twice[0][0]}" if twice[0][0] else "") + f": restate "
-             f"{twice[0][1][0]} with what changed (brief.py fact --id {twice[0][1][0]}), never a second fact for it")
-    return put(ctx, part(okey, "fact", fid), "fact", sets, artifact="pack", clears=clears)
+    with inv.held(ctx["store"], JOURNAL) as append:
+        recs = records(ctx)
+        for name, ident, how in (("item", args.item, "brief.py item"), ("source", args.source, "brief.py source")):
+            if part(okey, name, str(ident or "")) not in recs:
+                stop(f"no {name} {ident} is recorded for {args.key}: {how} first")
+        it = recs[part(okey, "item", args.item)]
+        rec = recs.get(part(okey, "fact", fid), {})
+        answer, cleared = outcome(ctx, args, rec)
+        sets = {"item": args.item, "kind": args.kind, "measure": args.measure and args.measure.strip().lower(),
+                "says": words(args.says, "--says"), "source": args.source, "scope": scope(args.scope), "subject": known(ctx, args.subject),
+                **answer}
+        clears = (() if args.kind == "measure" else ("measure",)) + cleared
+        after = {k: v for k, v in {**rec, **{k: v for k, v in sets.items() if v is not None}}.items() if k not in clears}
+        stray = [d for d in DIMS if after.get(d) and not it.get(d)]
+        if stray:
+            stop(f"item {args.item} records no {and_list(stray)}: keep the fact with its question, record the scope actually asked "
+                 "on the destination item, or add a separate evidence fact there without claiming an outcome")
+        if after.get("interim") and not asks(it):
+            stop(f"item {args.item} names no population, systems or proof for an interim milestone to cover less of: record its scope")
+        mine = [(i, f) for i, f in of(recs, okey, "fact").items() if i != fid and f["item"] == args.item]
+        w = whole(it, sorted(mine + [(fid, after)]), of(recs, okey, "source"))
+        twice = [(s, [i for i in ids if i != fid]) for s, ids in (w["by"] if w else {}).items() if fid in ids and len(ids) > 1]
+        if twice:  # a settled or moved outcome is the same fact restated, so the reply gives one outcome for each part
+            stop(f"{twice[0][1][0]} already gives the full outcome" + (f" for {twice[0][0]}" if twice[0][0] else "") + f": restate "
+                 f"{twice[0][1][0]} with what changed (brief.py fact --id {twice[0][1][0]}), never a second fact for it")
+        return append_change(ctx, append, rec, part(okey, "fact", fid), "fact", sets, "pack", clears)
 
 
 def outcome(ctx: dict, args, rec: dict) -> tuple:
@@ -690,11 +695,17 @@ def deadlines(ctx: dict) -> dict:
 def support_gap(it: dict, f: dict, sources: dict) -> str:
     """Why a fact cannot establish the requested outcome, even when its date and coverage match."""
     actual = "measure:" + f["measure"] if f["kind"] == "measure" else f["kind"]
-    if it.get("needs") and it["needs"] != actual:
+    if asks(it) and not it.get("needs"):
+        return "unspecified"
+    if any(f.get(d) and not it.get(d) for d in DIMS):
+        return "scope"
+    if it.get("needs") and it["needs"] != actual and not (asks(it) and f.get("undated") and actual == "statement"):
         return "kind"
     src = sources.get(f["source"])
-    if not src or src.get("expected") or src.get("access") == "none":
+    if not src or not src.get("read_at") or src.get("expected") or src.get("access") == "none":
         return "unread"
+    if src.get("access") == "partial":
+        return "partial"
     return "quoted" if src.get("quoted") else ""
 
 
@@ -713,6 +724,12 @@ def judged(iid: str, it: dict, facts: dict, sources: dict, searches: dict) -> di
         problem = support_gap(it, f, sources)
         if problem == "kind":
             other.setdefault(f.get("measure") if f["kind"] == "measure" == kind else FACTS[f["kind"]], []).append(fid)
+        elif problem == "unspecified":
+            continue  # the item names the missing kind once below
+        elif problem == "scope":
+            why.append(f"{fid} has coverage outside this question; keep it as evidence or correct its item")
+        elif problem == "partial":
+            why.append(f"{fid} rests on a partial read of {f['source']}; read the whole source")
         elif problem == "quoted":
             why.append(f"{fid} is seen only quoted in a reply ({f['source']}): read the original message")
         elif problem == "unread":
@@ -723,6 +740,8 @@ def judged(iid: str, it: dict, facts: dict, sources: dict, searches: dict) -> di
             good.append(fid)
     why = [f"{and_list(ids)} " + (f"count{'s' if len(ids) == 1 else ''} {word}, never a stand-in for {need}" if kind == "measure" else
                                   f"{'is' if len(ids) == 1 else 'are each'} {word}, not {need}") for word, ids in sorted(other.items())] + why
+    if answers is not None and not it.get("needs"):
+        why.append("record the kind of outcome this question asks for with --needs")
     why += [f"{sid} has no access" + (f": {s['provider']} can provide it" if s.get("provider") else "")
             for sid, s in sorted(sources.items()) if iid in (s.get("items") or []) and s.get("access") == "none"]
     for sid, s in sorted(searches.items()):

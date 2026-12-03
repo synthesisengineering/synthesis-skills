@@ -9,44 +9,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - Chief of staff 2.10.0 recognizes a host program that includes a scheduled outing. A private walk can cite the
   program's calendar occurrence and agenda. The travel check reports every independent meeting overlapping the walk.
 
-- **A brief or a reply answers the decision question that was asked, never a narrower one** (A63). An operations seat
-  reported on 2026-12-02 that a draft reply answered when every new order would be checked automatically across both
-  ordering systems, and when the full eligible archive would be usable in two named applications, with a pilot date for
-  one team and an index date: both accurate, and the requester would have had to ask again. Now:
-  - Meeting prep's `brief.py item` keeps the asked question whole: who asked and where, the day it was asked
-    (`--asked-on`, now required of an asked item and never a day still to come), the decision maker it was relayed from
-    (`--relayed-from`), and the population it covers, the systems or applications it names (each once) and the proof
-    asked for (`--population`, `--systems`, `--proof`), or `--names-none` when the question names none, so a missed
-    scope is stopped rather than left unchecked.
-  - An answer is a fact with its outcome, `--date`, or `--undated` with its `--owner`, the evidence still `--missing`
-    (neither a placeholder such as "TBD") and the next date to settle it (`--settle-by`, today or later), and it says the
-    population, systems and proof it covers, only of what its item records. One that covers less (another population,
-    none of the systems named, another proof, or a part left unsaid) cannot stand as the answer unless it is labelled
-    `--interim`; the full outcome stands beside it for each system named, one answer each, dated or undated, and a full
-    answer is never labelled interim. A settled or moved outcome is the same fact restated: a second full outcome for a
-    part is refused as it is recorded, naming the fact to restate. A fact with no outcome is evidence, shown after the
-    answers. The item is answered only once each part is dated, from a source read whole; until then its open line
-    names each undated part's owner, missing evidence and next date, and each interim milestone. Under an item that
-    names no scope a fact is judged as before and shows its date; an undated fact answers no question.
-  - `status` names each answer that cannot stand on a `REFUSE` line, for the brief and for each pack whose readers see
-    it (`refused` in `--json`), and each undated outcome whose next date has passed on a `LAPSED` line (`lapsed`), and
-    exits 1; each refusal says how to clear it. `write` refuses such a brief or pack, and a send or share of a reply
-    refuses the same for its readers, so a full outcome kept from them never leaves its interim milestones alone there.
-    A room's pack puts each fact under its own question: under a scoped question its full outcome first, then its
-    interim milestones, then its evidence, each labelled, and `No full outcome yet` when it has none; a fact whose
-    question its readers may not see stays out with it.
-  - Executive communication binds the rule (binding rule 10), with the method in writing upward: keep the question whole,
-    match each answer to it, keep a narrower one as an interim milestone labelled so, and give the full outcome for each
-    system named, dated or undated with its owner, the missing evidence and the next date to settle it; its description
-    now names replies to decision questions. Meeting prep binds it too (binding rule 18), and its brief reference holds
-    a reply drafted outside a brief to it by hand. The daily rituals' day-start sets each `REFUSE` line right before
-    writing a brief and asks the owner of each `LAPSED` outcome again.
-
-  A proposed date and a secondhand account stay under evidence when the question asks for acceptance. The room's
-  reply and the private brief use the same decision as status, leaving room for the actual acceptance.
-
-  Meeting prep 2.4.0, executive communication 2.2.0, daily rituals 3.26.0. The plugin's line budget rises by the 207
-  lines, itemized; the core's is as it was.
+- Meeting prep and executive communication keep each question with the full outcome its requester needs. A draft
+  distinguishes a pilot from delivery across every requested system and gives the owner and next check for an
+  undated outcome. A scoped question records what would answer it using `--needs`. The private brief, room reply
+  and send preparation use the same evidence. An offer or a partially read register leaves an acceptance open.
+  Moving a fact between questions preserves its actual scope. Concurrent writers can record only one full outcome
+  for each part. Daily rituals surfaces refusals and overdue checks. Meeting prep 2.4.0, executive communication
+  2.2.0 and daily rituals 3.26.0.
 
 ## [5.44.0] - 2026-12-02
 

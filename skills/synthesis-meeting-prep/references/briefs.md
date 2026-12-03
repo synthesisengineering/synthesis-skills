@@ -176,6 +176,10 @@ is evidence: it answers nothing and is shown after the answers, labelled so (`Ev
   recorded, naming the fact to restate, so the reply gives one outcome for each part.
 - The item is answered only once each part of its full outcome is dated, from a source read whole; until then its open
   line names each undated part, with its owner, the missing evidence and the next date, and each interim milestone.
+  Use `--needs` to say which kind of fact settles a scoped question. Until the kind is recorded, the brief keeps the
+  question open and shows the facts as evidence. A partial read can support a note but cannot establish the outcome.
+  A direct, complete source can establish that an outcome is still undated. Record the owner's statement as such,
+  with the missing evidence and next date to check, until a fact of the requested kind establishes the date.
   A proposal dated for every shop is still evidence when the question asks which shops accepted. A secondhand account
   of acceptance stays evidence too. The reply leaves the outcome open until a source supports it.
 - Under an item that names no scope a fact is judged as any other: a dated one shows its date and an undated one its

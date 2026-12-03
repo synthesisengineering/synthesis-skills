@@ -4171,7 +4171,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # and 11 net resolve the named program, report every independent conflict and retain its evidence. Core is unchanged.
 # The two changes together add 207 + 22 = 229 lines to 66,171.
 CORE_BUDGET = 30451
-PLUGIN_BUDGET = 66400
+# A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
+# 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
+PLUGIN_BUDGET = 66419
 
 
 def _lines(files):
