@@ -260,10 +260,21 @@ def inside(version: str) -> bool:
 def version_of(binary: str) -> str:
     """What `<dsh> --version` prints, stdin closed and bounded in time; '' where that is no version."""
     try:
-        said = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL).stdout
+        said = subprocess.run([binary, "--version"], capture_output=True, text=True, errors="replace", check=True, timeout=30, stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     return said.strip() if _key(said.strip()) else ""
+
+
+def host_versions(binary: str | None, desktop: bool) -> dict:
+    """Version of each host used for installation or loading in the desktop profile."""
+    versions = {"command": version_of(binary) if binary else ""}
+    app = Path(paths.DSH_DESKTOP_APP)
+    if desktop and app.exists():
+        cli = app / paths.DSH_CLI_IN_APP
+        same_command = binary and os.path.realpath(binary) == os.path.realpath(cli)
+        versions["desktop app"] = versions["command"] if same_command else version_of(str(cli))
+    return versions
 
 
 def package_files(folder) -> dict:

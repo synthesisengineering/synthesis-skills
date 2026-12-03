@@ -108,6 +108,37 @@ def test_a_dsh_outside_the_line_the_adapter_is_written_for_is_named(mac, tmp_pat
     assert found["dsh version"].status == "warn" and version in found["dsh version"].detail and dsh.ENGINES in found["dsh version"].detail
 
 
+@pytest.mark.parametrize(("reported", "code", "grade"), [
+    ("0.2.2-rc.1", 0, "warn"), ("0.2.2-rc.6", 0, "ok"),
+    ("0.2.2-rc.6", 1, "unknown"), ("unreadable", 0, "unknown"), (None, None, "unknown"),
+])
+def test_doctor_checks_the_desktop_host_independently(mac, tmp_path, dsh_desktop_cli, reported, code, grade):
+    if reported is not None:
+        dsh_desktop_cli.write_text(f"#!/bin/sh\necho {reported}\nexit {code}\n")
+        dsh_desktop_cli.chmod(0o755)
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path)))
+    version = found["dsh version"]
+    assert version.status == grade, version.detail
+    assert "0.2.2-rc.5" in version.detail and "desktop app" in version.detail
+    assert (reported if grade != "unknown" else "no version") in version.detail
+    assert found["dsh"].detail.startswith(dsh.NOT_PROTECTED)
+
+
+def test_doctor_reads_a_shared_desktop_host_executable_once(mac, tmp_path, dsh_desktop_cli, monkeypatch):
+    command = fake_dsh(tmp_path)
+    dsh_desktop_cli.symlink_to(command)
+    calls, version_of = [], dsh.version_of
+
+    def observed(path):
+        calls.append(path)
+        return version_of(path)
+
+    monkeypatch.setattr(dsh, "version_of", observed)
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: command))
+    assert calls == [command] and found["dsh version"].status == "ok"
+    assert "desktop app" in found["dsh version"].detail
+
+
 def test_a_patch_that_runs_sessions_at_full_access_is_a_warning(mac, tmp_path):
     (mac / ".dsh" / "cordis.patch.yml").write_text(
         "- id: sandbox-policy\n  config:\n    mode: danger-full-access\n", encoding="utf-8")

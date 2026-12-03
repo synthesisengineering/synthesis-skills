@@ -1584,15 +1584,17 @@ def install_dsh(source: Path = REPO, dry_run: bool = False, session: dict | None
     binary = doctor.find_client("dsh")
     if not binary:
         raise SetupError("dsh: no DeepSeek Harness command here (dsh on PATH, or the desktop app's own CLI), so nothing was installed")
-    version, files, folder = dsh.version_of(binary), dsh_files(source), dsh.home()
-    if not dsh.inside(version):
-        raise SetupError(f"dsh: {binary} is version {version or '(none read)'}, outside the line the adapter is written for "
-                         f"({dsh.ENGINES}), so nothing was installed")
+    folder = dsh.home()
     profiles, patch = [p for p in dsh.PROFILES if (folder / "profiles" / p).is_dir()], folder / "cordis.patch.yml"
+    for host, version in dsh.host_versions(binary, "desktop" in profiles).items():
+        if not dsh.inside(version):
+            raise SetupError(f"dsh: {host} reports {version or 'no version'}. The adapter requires {dsh.ENGINES}. "
+                             "Nothing was installed.")
     if not profiles:
         raise SetupError(f"dsh: neither the desktop nor the web profile is under {folder} yet: open the DeepSeek Harness app or "
                          "run `dsh web` once, then run this again")
     before = patch.read_text(encoding="utf-8") if patch.is_file() else None
+    files = dsh_files(source)
     after, bundle = _with_block(before or "", patch), {name: Path(path).read_bytes() for name, path in files.items()}
     named, many = json.loads(bundle["package.json"]), " and ".join(profiles) + f" profile{'s' * (len(profiles) > 1)}"
     tarball = paths.install_dir() / "dsh" / f"{dsh.PACKAGE}-{named['version']}.tgz"

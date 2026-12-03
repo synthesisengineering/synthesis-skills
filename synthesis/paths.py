@@ -289,10 +289,12 @@ def codex_root(thread: str) -> str:
 # Where a harness's own command is found besides PATH, in each vendor's stable install locations (2026-10-30): the
 # doctor and the release tool look there, and the guard holds an agent's write there for the principal's code (22.26).
 PROGRAM_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
+DSH_DESKTOP_APP = "/Applications/DeepSeek Harness.app"
+DSH_CLI_IN_APP = "Contents/Resources/runtime/cli/bin/dsh"
 PROGRAM_PLACES = {"codex": tuple(f"/Applications/{app}.app/Contents/Resources/{p}" for p in ("codex-cli/bin/codex", "codex")
                                  for app in ("ChatGPT", "Codex")),
                   "claude": ("~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude",),
-                  "dsh": ("/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",)}  # the desktop app's own CLI
+                  "dsh": (f"{DSH_DESKTOP_APP}/{DSH_CLI_IN_APP}",)}  # the desktop app's own CLI
 
 
 def codex_home() -> Path:

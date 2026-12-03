@@ -2168,14 +2168,17 @@ def dsh_checks(home: Path, find=None) -> list:
     folder, binary = Path(mine.get("home") or dsh.home()), (find or (lambda: find_client("dsh")))()
     if not binary and not mine and not folder.is_dir():
         return []
-    version, profiles = dsh.version_of(binary) if binary else "", [p for p in mine.get("profiles") or [] if p in dsh.PROFILES]
-    found = (f"dsh {version or '(it says no version)'} at {_short(binary)}" if binary else "no dsh command on PATH or in the "
+    profiles = [p for p in mine.get("profiles") or [] if p in dsh.PROFILES]
+    versions = dsh.host_versions(binary, "desktop" in profiles or (folder / "profiles" / "desktop").is_dir())
+    details = ", ".join(f"{host} {version or '(no version)'}" for host, version in versions.items())
+    grade = "unknown" if "" in versions.values() else "ok"
+    if any(version and not dsh.inside(version) for version in versions.values()):
+        grade = "warn"
+    found = (f"dsh {versions['command'] or '(it says no version)'} at {_short(binary)}" if binary else "no dsh command on PATH or in the "
              "desktop app") + (f"; the adapter is installed in its {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}"
                                if profiles else "; synthesis's adapter is not installed (setup.py dsh installs it, on the principal's code)")
     checks = [Check("warn", "dsh", f"{dsh.NOT_PROTECTED}; {found}"),
-              Check("unknown", "dsh version", "no version read from dsh") if not version else
-              Check("ok", "dsh version", f"{version}, inside the line the adapter is written for ({dsh.ENGINES})") if dsh.inside(version) else
-              Check("warn", "dsh version", f"{version} is outside the line the adapter is written for ({dsh.ENGINES}): dsh does not load it")]
+              Check(grade, "dsh version", f"{details}. The adapter requires {dsh.ENGINES} in each host.")]
     checks += [_dsh_plugin(folder, mine, profiles)] if mine else []
     texts = {path: _text(path) for path in [folder / "cordis.patch.yml"] + [folder / "profiles" / p / "cordis.patch.yml" for p in dsh.PROFILES]}
     full = [_short(path) for path, text in texts.items() if dsh.setting(text, "sandbox-policy", "config.mode") == dsh.FULL]

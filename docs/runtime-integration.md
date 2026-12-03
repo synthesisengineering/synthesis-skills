@@ -1585,8 +1585,10 @@ whose log holds no prompt the principal typed, so a code typed in the parent doe
 
 ### Installing it
 
-Only when asked. `setup.py dsh` finds dsh (on `PATH`, or the desktop app's own CLI), refuses a release outside the line
-the adapter declares in `engines.dsh` (from 0.2.2-rc.5 to the next patch line), builds the bundle as npm packs one, with
+Only when asked. `setup.py dsh` finds the command that installs the adapter. When a desktop profile and the desktop app
+are both present, setup also reads the app's bundled command version. A desktop app and a command on `PATH` can be at
+different releases. Each must report a version inside `engines.dsh` (from 0.2.2-rc.5 to the next patch line) before
+setup offers installation or changes a profile. The doctor shows both versions. Setup builds the bundle as npm packs one, with
 `tarfile`, so the same files give the same bytes, and waits for the principal's code. It then installs the bundle into
 the `desktop` and `web` profiles that are here with `dsh plugin --profile <p> add <tarball>`, reads the installed bytes
 back from `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/`, keeps the adapter's row on in

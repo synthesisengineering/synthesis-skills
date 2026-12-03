@@ -177,6 +177,42 @@ def test_a_dsh_outside_the_line_the_adapter_is_written_for_is_refused_before_any
     assert "0.2.2-rc.1" in out and dsh.ENGINES in out and calls(log) == ["--version"] and not record()
 
 
+@pytest.mark.parametrize("arguments", [["dsh", "--dry-run"], ["dsh"]], ids=["preview", "install"])
+def test_an_older_desktop_host_refuses_both_profiles_before_any_change(harness, tmp_path, monkeypatch, capsys,
+                                                                      dsh_desktop_cli, arguments):
+    log = fake_dsh(tmp_path, monkeypatch)
+    dsh_desktop_cli.write_text("#!/bin/sh\necho 0.2.2-rc.1\n")
+    dsh_desktop_cli.chmod(0o755)
+    approvals = []
+    monkeypatch.setattr(setup, "_dsh_approve", lambda *args: approvals.append(args))
+    before = sorted(harness.rglob("*"))
+    result = setup.main(arguments)
+    report = capsys.readouterr().out
+    assert result == 1, report
+    assert "desktop app" in report and "0.2.2-rc.1" in report and dsh.ENGINES in report
+    assert calls(log) == ["--version"] and approvals == []
+    assert sorted(harness.rglob("*")) == before and not record()
+
+
+def test_a_supported_desktop_and_web_install_through_the_selected_command(harness, tmp_path, monkeypatch, dsh_desktop_cli):
+    log = fake_dsh(tmp_path, monkeypatch)
+    dsh_desktop_cli.write_text('#!/bin/sh\n[ "$1" = --version ] || exit 2\necho 0.2.2-rc.6\n')
+    dsh_desktop_cli.chmod(0o755)
+    assert setup.main(["dsh"]) == 0
+    assert record()["profiles"] == ["desktop", "web"]
+    assert [line.split()[:4] for line in calls(log)] == [
+        ["--version"], ["plugin", "--profile", "desktop", "add"], ["plugin", "--profile", "web", "add"],
+    ]
+
+
+def test_a_web_only_preview_checks_the_web_command(harness, tmp_path, monkeypatch, capsys, dsh_desktop_cli):
+    (harness / "profiles" / "desktop").rename(harness / "unused-desktop-profile")
+    log = fake_dsh(tmp_path, monkeypatch)
+    assert setup.main(["dsh", "--dry-run"]) == 0
+    assert "into the web profile" in capsys.readouterr().out and calls(log) == ["--version"]
+    assert not record()
+
+
 def test_with_no_desktop_or_web_profile_here_nothing_is_installed(tmp_path, monkeypatch, capsys):
     (Path(os.environ["HOME"]) / ".dsh" / "profiles" / "headless").mkdir(parents=True)
     monkeypatch.setattr(setup, "_dsh_approve", lambda subject, said, session: None)

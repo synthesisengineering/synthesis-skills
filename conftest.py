@@ -42,9 +42,19 @@ def no_deepseek_harness_of_this_mac(tmp_path, monkeypatch):
     """No test, a skill's included, runs this Mac's DeepSeek Harness command or reads its home (C9): the doctor runs
     `dsh --version` wherever it finds dsh, and the desktop app carries one. A test that needs dsh names its own."""
     monkeypatch.setenv("SYNTHESIS_DSH_BIN", "")
+    monkeypatch.setattr("synthesis.paths.DSH_DESKTOP_APP", tmp_path / "harness" / "DeepSeek Harness.app")
     monkeypatch.setenv("DSH_HOME", str(tmp_path / "harness" / "dsh"))
     for key in ("DSH_SESSION_ID", "DSH_SHELL", "DSH_PROFILE", "DSH_PROFILE_DIR"):
         monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture
+def dsh_desktop_cli():
+    """Path for a test to supply the desktop app's own executable, independently of the command on PATH."""
+    from synthesis import paths
+    cli = paths.DSH_DESKTOP_APP / "Contents/Resources/runtime/cli/bin/dsh"
+    cli.parent.mkdir(parents=True)
+    return cli
 
 
 @pytest.fixture(autouse=True)

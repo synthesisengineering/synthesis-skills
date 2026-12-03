@@ -4172,7 +4172,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # The two changes together add 207 + 22 = 229 lines to 66,171.
 # The doctor adds ten lines for a bounded priority read, refused or invalid results and an explicit latency warning.
 # The doctor adds 19 lines to carry the affected hook events from its finding to the local wait note.
-CORE_BUDGET = 30480
+# C9 adds 16 core lines. Two name the desktop bundle and its CLI, eleven read both host versions once per command,
+# and three let doctor report the versions together and identify an incompatible or unreadable host.
+CORE_BUDGET = 30496
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4180,7 +4182,9 @@ CORE_BUDGET = 30480
 # Four onboarding preview lines identify the inspected marketplace ref and explain the conditional refusal.
 # Nine onboarding lines keep shared files on a client refusal and finish their removal after a successful retry.
 # 31 onboarding lines recognize the earlier installer's marked settings, verify the exact TOML edit and back it up on uninstall.
-PLUGIN_BUDGET = 66546
+# C9 adds those 16 core lines, two in setup to check the desktop host before approval, and ten in the root test
+# configuration to isolate the real app and give the regression tests their own desktop executable.
+PLUGIN_BUDGET = 66574
 
 
 def _lines(files):

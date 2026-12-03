@@ -360,7 +360,9 @@ doctor's other `dsh` lines say. What each step needs first is the principal's:
 - **A model key** in dsh, for a model that calls tools: a DeepSeek platform key, or an Anthropic or OpenAI key through
   dsh's provider list. Whether the key a Mac already holds still works is unknown until it is tried.
 - **dsh inside the adapter's line** (`>=0.2.2-rc.5 <0.2.3-0`): the desktop app's update, its DMG, or
-  `npx @deepseek-ai/dsh@0.2.2-rc.5 web` with Node 24.9 or later. `pnpm` on `PATH`, which `dsh plugin` runs.
+  `npx @deepseek-ai/dsh@0.2.2-rc.5 web` with Node 24.9 or later. Read the desktop app's version too when testing its
+  profile. Updating the command on `PATH` leaves the app's bundled runtime at its own version. `dsh plugin` needs `pnpm`
+  on `PATH`.
 - **His settings:** whether dsh uploads session logs to DeepSeek (Settings, General; on by default with the official
   API); whether dsh keeps loading `~/.agents/skills` until the run passes; the `workspace-write` default kept, since full
   access voids approvals there; telemetry (`DSH_TELEMETRY_DISABLED`).
