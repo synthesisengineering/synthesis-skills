@@ -4170,12 +4170,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # A65 adds 22 net lines to travel_check.py: 5 validate optional agenda evidence, 6 net index clock and date-only spans,
 # and 11 net resolve the named program, report every independent conflict and retain its evidence. Core is unchanged.
 # The two changes together add 207 + 22 = 229 lines to 66,171.
-CORE_BUDGET = 30451
+# R8: sharing the guard's compile-on-use pattern helper costs 5 net lines: 16 in patterns.py,
+# 13 removed from guards.py and one import each in approvals.py and sends.py. Core 30,456, plugin 66,478.
+CORE_BUDGET = 30456
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
 # and 7 in slot_check to retain the precision needed at the boundaries of a walk.
-PLUGIN_BUDGET = 66473
+PLUGIN_BUDGET = 66478
 
 
 def _lines(files):
@@ -4199,7 +4201,7 @@ HOOK_NEEDS = ("json", "os", "re", "signal", "sys", "time",                      
               "urllib.parse")                                                     # sends.py
 
 
-def test_the_guard_compiles_no_pattern_as_it_loads():
+def test_shell_hook_modules_compile_no_patterns_as_they_load():
     """A normal call uses few of the guard's regular expressions, and compiling every one of them as the module loaded
     was most of its load (the coordinator, 2026-11-16: the hook's normal call over 50 ms; 125 compiles took 9.4 ms of a
     12 ms load, and `ls -la && git status` uses 18 of them). Each is compiled the first time a call uses it, and answers
@@ -4214,12 +4216,13 @@ def test_the_guard_compiles_no_pattern_as_it_loads():
              "    made.append(sys._getframe(2).f_code.co_filename)\n"  # what called re.compile, re.search and the rest
              "    return real(*a, **k)\n"
              "re._compile = counted\n"
-             "import synthesis.guards\n"
-             "print(sum(f.endswith('guards.py') for f in made))\n")
+             "from synthesis import approvals, guards, sends\n"
+             "owners = ('/synthesis/guards.py', '/synthesis/approvals.py', '/synthesis/sends.py', '/synthesis/patterns.py')\n"
+             "print(sum(f.endswith(owners) for f in made))\n")
     done = subprocess.run([sys.executable, "-I", "-S", "-c", probe, str(ROOT)], capture_output=True, text=True, timeout=120)
     assert (done.returncode, done.stdout.strip()) == (0, "0"), done.stdout + done.stderr
-    from synthesis import guards
-    lazy, real = guards._Pattern(r"(?P<a>a)(b)?", re.I), re.compile(r"(?P<a>a)(b)?", re.I)
+    from synthesis.patterns import LazyPattern
+    lazy, real = LazyPattern(r"(?P<a>a)(b)?", re.I), re.compile(r"(?P<a>a)(b)?", re.I)
     assert lazy.pattern == real.pattern and "search" not in vars(lazy)  # nothing compiled before its first use
     assert lazy.search("xAb").groups() == real.search("xAb").groups() and lazy.match("ab")[0] == "ab" and lazy.fullmatch("A")
     assert [m.span() for m in lazy.finditer("aAb")] == [m.span() for m in real.finditer("aAb")] and lazy.findall("ab a") == real.findall("ab a")

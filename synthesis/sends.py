@@ -16,6 +16,7 @@ import unicodedata
 import urllib.parse
 
 from synthesis import paths
+from synthesis.patterns import LazyPattern
 
 MAX_HOURS = 12  # Rajiv's ruling, 2026-10-13
 # A window holds its planned sends and closes after the last (2026-10-27: one ran on for hours past them).
@@ -54,7 +55,7 @@ COMMANDS = [
 ]  # an osascript send is read by the guard's reading of its script (`guards.osa_send`), across its lines
 API = {"gh": "github", "bkt": "bitbucket", "glab": "gitlab"}
 WEB = {"curl", "wget", "http", "https", "xh", "xhs"}
-LOCAL = re.compile(r"(?:localhost|127\.0\.0\.1|\[?::1\]?|[\w.-]+\.localhost|[\w.-]+\.test)\.?$", re.I)  # any case, a trailing dot
+LOCAL = LazyPattern(r"(?:localhost|127\.0\.0\.1|\[?::1\]?|[\w.-]+\.localhost|[\w.-]+\.test)\.?$", re.I)  # any case, a trailing dot
 
 
 def _words(name: str) -> list:
@@ -127,7 +128,7 @@ def _origin(cwd: str) -> str:
 # the principal's rulings of 2026-12-02 and the same-day rule keep for a code of its own; as the "web" channel a send
 # window covered it. A host or path that names a calendar or CalDAV, or a path step that names events, meetings,
 # bookings, appointments or attendees, as Google Calendar, Microsoft Graph, CalDAV and Calendly name theirs, is a calendar.
-CALENDAR_PATH = re.compile(r"calend|caldav|(?:^|/)(?:[\w.-]*_)?(?:events?|meetings?|bookings?|appointments?|attendees?)(?:/|$)", re.I)
+CALENDAR_PATH = LazyPattern(r"calend|caldav|(?:^|/)(?:[\w.-]*_)?(?:events?|meetings?|bookings?|appointments?|attendees?)(?:/|$)", re.I)
 # A61's review round 1: curl's short options run together (`-sX DELETE`, `-sd '{…}'`) went unread, and so did a post to
 # an address the shell fills in, so either went with no code. Each client's options that take an argument are set aside
 # as it reads them: a short one ends its cluster, the rest of the cluster or the next word its argument.
@@ -144,7 +145,7 @@ LONG_TAKES = {"curl": {"--url", "--config", "--oauth2-bearer", "--aws-sigv4", "-
                        "--history-print", "--default-scheme", "--boundary", "--ssl", "--ciphers", "--raw", "--bearer",
                        "--http-version", "--resolve", "--interface", "--unix-socket", "--max-headers", "--response-charset",
                        "--response-mime", "--cert-key-pass"}}
-CALENDAR_HOST = re.compile(r"calend|caldav|(?:^|\.)(?:googleapis\.com|graph\.microsoft\.com|outlook\.office(?:365)?\.com|"
+CALENDAR_HOST = LazyPattern(r"calend|caldav|(?:^|\.)(?:googleapis\.com|graph\.microsoft\.com|outlook\.office(?:365)?\.com|"
                            r"calendly\.com|cal\.com|icloud\.com|zoom\.us)$", re.I)  # a host whose unread path may be a calendar's
 HTTPIE = ("http", "https", "xh", "xhs")
 
@@ -263,7 +264,7 @@ def asked(hours, channels: str, project: str, count=0) -> dict:
             "project": str(project), "sends": count}
 
 
-CAT = re.compile(r"\s*cat\s+(['\"]?)([^'\"\s]+)\1\s*")
+CAT = LazyPattern(r"\s*cat\s+(['\"]?)([^'\"\s]+)\1\s*")
 
 
 def _substitutions(word: str) -> tuple[list, str]:
@@ -447,7 +448,7 @@ def describe(w: dict) -> str:
 # chat facebook.com lists links to /messages/e2ee/t/<id>/), and so are the two sites'.
 CONVERSATIONS = (("facebook.com", r"/messages/(?:e2ee/)?t/[\w.-]+", "messenger"),
                  ("messenger.com", r"/(?:e2ee/)?t/[\w.-]+", "messenger"))
-HANDLE = re.compile(r"\+[1-9][0-9]{6,14}|[^\s@,]+@[^\s@,]+\.[^\s@,]+")  # what messages_send.py takes: +<country code><number>, or an address
+HANDLE = LazyPattern(r"\+[1-9][0-9]{6,14}|[^\s@,]+@[^\s@,]+\.[^\s@,]+")  # what messages_send.py takes: +<country code><number>, or an address
 KINDS = ('none of the four kinds: a connector call {"tool", "input"}, a browser send {"channel", "to", "text"}, and a '
          'messages send by --to {"channel": "messages", "to", "text"} or by --members {"channel": "messages", "members", '
          '"service", "chat", "text"}, each with nothing else')
@@ -605,7 +606,7 @@ INVISIBLE = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x18
              (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0x16FE4, 0x16FE4), (0x1D159, 0x1D159), (0xE0100, 0xE01EF))
 
 
-BLANK_NAMES = re.compile(r"\b(?:BLANK|FILLER|JOINER|SUBJOINER|CONJOINER|SELECTOR)\b")  # round 4, #8: U+13441, U+2D7F, U+1BC9D...
+BLANK_NAMES = LazyPattern(r"\b(?:BLANK|FILLER|JOINER|SUBJOINER|CONJOINER|SELECTOR)\b")  # round 4, #8: U+13441, U+2D7F, U+1BC9D...
 
 
 def _escaped(text: str) -> str:
@@ -922,8 +923,8 @@ def _run_key(run) -> str:
 # run the guard never saw (another session's runpy). A ticket now names the harness whose hook filed it (its nearest
 # ancestor that is no shell, interpreter or the hook's launcher) and the command line its run's process shows; only a
 # process of that harness whose own command line, as the system shows it, ends so takes it.
-NOT_HARNESS = re.compile(r"-?(?:sh|bash|zsh|dash|fish|ksh|tcsh|csh)|env|python[\d.]*|synthesis-hook", re.I)
-SHARED = re.compile(r"login|sshd.*|tmux.*|screen|launchd|systemd|init|Terminal|iTerm2?|Code( Helper.*)?|gnome-terminal.*|konsole|xterm"
+NOT_HARNESS = LazyPattern(r"-?(?:sh|bash|zsh|dash|fish|ksh|tcsh|csh)|env|python[\d.]*|synthesis-hook", re.I)
+SHARED = LazyPattern(r"login|sshd.*|tmux.*|screen|launchd|systemd|init|Terminal|iTerm2?|Code( Helper.*)?|gnome-terminal.*|konsole|xterm"
                     r"|alacritty|kitty|wezterm.*|ghostty", re.I)  # above every program a terminal, a remote login or a multiplexer runs
 
 
