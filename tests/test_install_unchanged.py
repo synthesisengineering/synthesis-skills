@@ -131,6 +131,44 @@ def test_git_hooks_already_pointed_at_the_commit_check_change_nothing(world):
     assert "unchanged" in install.install(ROOT, git_hooks=True) and approvals.pending() == []
 
 
+def test_an_existing_git_hooks_directory_is_preserved_until_its_replacement_is_approved(world):
+    configured = world["tmp"] / "team-hooks"
+    configured.mkdir()
+    gitconfig = Path(os.environ["GIT_CONFIG_GLOBAL"])
+    assert gitconfig.parent == world["tmp"]
+    subprocess.run(["git", "config", "--file", str(gitconfig), "core.hooksPath", str(configured)], check=True)
+    before = gitconfig.read_bytes()
+
+    assert "unchanged" in install.install(ROOT) and approvals.pending() == []
+    _asks(world, ROOT, git_hooks=True)
+    assert install.hooks_path_values() == [str(configured)] and gitconfig.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", ["file link", "named pipe"])
+def test_the_release_file_comparison_reports_a_replaced_note_without_opening_it(tmp_path, monkeypatch, kind):
+    folder = tmp_path / "package"
+    folder.mkdir()
+    note, copy = folder / "note.txt", folder / "copy.txt"
+    for path in (note, copy):
+        path.write_bytes(b"Release notes\n")
+    expected = {path.name: install._blob(path) for path in (note, copy)}
+    assert install._differences(folder, expected) == []
+    note.unlink()
+    if kind == "file link":
+        note.symlink_to(copy.name)
+    else:
+        os.mkfifo(note)
+
+    original_open = Path.open
+
+    def open_regular_file(path, *args, **kwargs):
+        assert path != note, f"the file comparison tried to open the {kind}"
+        return original_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_regular_file)
+    assert install._differences(folder, expected) == ["differs note.txt"]
+
+
 # ---- anything that would change still asks ---------------------------------------------------------------------------
 
 def test_a_source_with_a_changed_file_still_asks(world):
