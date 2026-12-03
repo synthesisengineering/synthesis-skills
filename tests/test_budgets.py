@@ -4178,7 +4178,9 @@ CORE_BUDGET = 30480
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
 # and 7 in slot_check to retain the precision needed at the boundaries of a walk.
 # Four onboarding preview lines identify the inspected marketplace ref and explain the conditional refusal.
-PLUGIN_BUDGET = 66506
+# Nine onboarding lines keep shared files on a client refusal and finish their removal after a successful retry.
+# 31 onboarding lines recognize the earlier installer's marked settings, verify the exact TOML edit and back it up on uninstall.
+PLUGIN_BUDGET = 66546
 
 
 def _lines(files):
