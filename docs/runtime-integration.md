@@ -1541,6 +1541,9 @@ run (`skills/synthesis-agent-conformance/references/audit.md`) is what will show
   `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps.
 - **Skills.** The bundle carries synthesis's skills, and a second row of dsh's own `dsh-skill-filesystem` lists them
   (`providerName: synthesis`, no default roots); dsh reads their `SKILL.md` unchanged.
+- **Starting without a Synthesis project.** A fresh DeepSeek chat keeps other project names and workday summaries
+  on the Mac. Board messages stay unread until the chat selects a project. It gets a short notice when the
+  local doctor has a hook warning or a send window is open. Selecting a project enables its brief and waiting mail.
 
 ### The record, and when an approval counts there
 
@@ -1594,7 +1597,9 @@ whose log holds no prompt the principal typed, so a code typed in the parent doe
 
 ### Installing it
 
-Only when asked. `setup.py dsh` finds dsh (on `PATH`, or the desktop app's own CLI), refuses a release outside the line
+Only when asked. With an initialized desktop profile, `setup.py dsh` prefers the command inside the desktop app.
+Quit the app before adding or removing desktop plugins. The standalone npm command manages web plugins.
+`SYNTHESIS_DSH_BIN` selects an explicit command. Setup refuses a release outside the line
 the adapter declares in `engines.dsh` (from 0.2.2-rc.5 to the next patch line), builds the bundle as npm packs one, with
 `tarfile`, so the same files give the same bytes, and waits for the principal's code. It then installs the bundle into
 the `desktop` and `web` profiles that are here with `dsh plugin --profile <p> add <tarball>`, reads the installed bytes
