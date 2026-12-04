@@ -4,7 +4,7 @@ workspace-mcp reads a local file (a mail attachment given as a path, a Drive upl
 own attachment folder and the folders ALLOWED_FILE_DIRS names. An agent stages outgoing attachments in one
 folder, the synthesis outbox, so start.sh makes that folder and names it there.
 
-No server is started: a stand-in `uvx` in a temporary HOME records what it was started with and exits.
+Stand-ins in a temporary HOME record the server command and the manual launcher's call to nohup.
 """
 from __future__ import annotations
 
@@ -28,19 +28,26 @@ def executable(path: Path, body: str) -> None:
 def start(tmp_path: Path, foreground: bool = True, **extra: str):
     """Run start.sh under /bin/bash; returns (its result, the environment the server got, its arguments)."""
     home, record = tmp_path / "home", tmp_path / "started"
-    executable(home / ".local" / "bin" / "uvx",
-               f'env > "{record}.env"\nprintf "%s\\n" "$*" > "{record}.args"\n: > "{record}.done"\n')
-    # By hand, start.sh waits two seconds before it looks at the server: wait for the record instead.
-    executable(home / ".local" / "bin" / "sleep", f'while [ ! -f "{record}.done" ]; do /bin/sleep 0.05; done\n')
+    uvx = home / ".local" / "bin" / "uvx"
+    executable(uvx, f'env > "{record}.env"\nprintf "%s\\n" "$*" > "{record}.args"\n')
+    # Apple's nohup requires a login console. Record and forward its exact arguments so the same
+    # manual-mode contract runs in headless CI. The launcher's real two-second wait is bounded.
+    executable(uvx.with_name("nohup"), f'printf "%s\\n" "$1" > "{record}.nohup"\nexec "$@"\n')
     secret = tmp_path / "client-secret.json"
     secret.write_text("{}\n", encoding="utf-8")
     environment = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C", "LC_ALL": "C",
                    "XDG_STATE_HOME": str(tmp_path / "state"), "GOOGLE_CLIENT_SECRET_PATH": str(secret),
                    "WORKSPACE_MCP_FOREGROUND": "1" if foreground else "0", **extra}
-    for name in ("env", "args", "done"):  # a run before this one in the same test
+    for name in ("env", "args", "nohup"):  # a run before this one in the same test
         Path(f"{record}.{name}").unlink(missing_ok=True)
     result = subprocess.run(["/bin/bash", str(START)], env=environment, text=True, capture_output=True, check=False,
                             timeout=30)
+    detached = Path(f"{record}.nohup")
+    if foreground:
+        assert not detached.exists()
+    else:
+        assert detached.is_file(), result.stdout + result.stderr
+        assert detached.read_text(encoding="utf-8").splitlines() == [str(uvx)]
     lines = Path(f"{record}.env").read_text(encoding="utf-8").splitlines()
     served = dict(line.split("=", 1) for line in lines if "=" in line)
     return result, served, Path(f"{record}.args").read_text(encoding="utf-8")

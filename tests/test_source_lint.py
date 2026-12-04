@@ -547,12 +547,13 @@ def test_the_expression_reader_reads_as_github_does():
 
 
 def route(*, os: str = "macos-latest", event: str = "pull_request", head="org/repo", actor: str = "maintainer",
-          again: str = "", listed='["maintainer"]'):
+          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[m-o]*"):
     """Where the test job runs, for a run started by `actor` and this attempt of it by `again` (a re-run), from a pull
     request whose code is on `head` (None: GitHub sent no pull request payload) or from a push."""
     github = {"event_name": event, "actor": actor, "triggering_actor": again or actor, "repository": "org/repo",
               "event": {"pull_request": {"head": {"repo": {"full_name": head}}}} if event == "pull_request" and head else {}}
-    contexts = {"matrix": {"os": os}, "github": github, "vars": {} if listed is None else {"SELF_HOSTED_MAC_ACTORS": listed}}
+    variables = {} if listed is None else {"SELF_HOSTED_MAC_SKILL_ACTORS": listed}
+    contexts = {"matrix": {"os": os, "part": part}, "github": github, "vars": variables}
     return github_expression(ci_workflow()["jobs"]["test"]["runs-on"], contexts)
 
 
@@ -570,13 +571,22 @@ def route(*, os: str = "macos-latest", event: str = "pull_request", head="org/re
     ("an empty variable", dict(event="push", head=None, listed=""), "macos-latest"),
     ("an empty list", dict(event="push", head=None, listed="[]"), "macos-latest"),
 ])
-def test_only_a_listed_maintainers_own_macos_jobs_are_routed_to_a_self_hosted_mac(why, run, runs_on):
+def test_only_a_listed_maintainers_own_macos_skill_jobs_are_routed_to_a_self_hosted_mac(why, run, runs_on):
     """Routing only, never a control: a pull request can rewrite the workflow, so what keeps other people's code off
     the Mac lives in the repository's settings and on the Mac. The routing keeps to the rule that what anyone else
     relies on runs on GitHub's machines: a job goes to the self-hosted Mac only when the repository variable
-    SELF_HOSTED_MAC_ACTORS names both the person who started the run and the person who started this attempt of it,
+    SELF_HOSTED_MAC_SKILL_ACTORS names both the person who started the run and the person who started this attempt of it,
     and the code is this repository's own (a push, or a pull request from one of its branches)."""
     assert route(**run) == runs_on, why
+
+
+def test_only_the_three_verified_skill_parts_use_the_headless_mac():
+    parts = ci_workflow()["jobs"]["test"]["strategy"]["matrix"]["part"]
+    verified = {"skills/synthesis-[a-l]*", "skills/synthesis-[m-o]*", "skills/synthesis-[p-z]*"}
+    assert verified.issubset(parts)
+    for part in [*parts, "skills/new-part"]:
+        expected = SELF_HOSTED_MAC if part in verified else "macos-latest"
+        assert route(part=part) == expected, part
 
 
 def test_a_malformed_list_of_maintainers_fails_the_run_instead_of_routing_it():
