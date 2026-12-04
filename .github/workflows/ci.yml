@@ -7,11 +7,10 @@ name: CI
 # job nears the limit even on a slow runner.
 # tests/test_source_lint.py fails if any test_*.py under skills/ would not be collected.
 #
-# Where the macOS jobs run. When the repository variable SELF_HOSTED_MAC_ACTORS (a JSON list of GitHub logins) names
-# both the person who started the run and the person who started this attempt of it, and the code is the repository's
-# own (a push, or a pull request from one of its branches), the macOS jobs run on a self-hosted Mac. Every other job,
-# every fork's and every other collaborator's included, runs on GitHub's machines. That is routing, not a control: a
-# pull request can rewrite this file. What keeps other people's code off a self-hosted machine holds whatever the file
+# The three named skill groups can run on a headless Mac. SELF_HOSTED_MAC_SKILL_ACTORS is a repository variable
+# containing a JSON list of GitHub logins. Both the original actor and the actor requesting this attempt must be
+# listed, and the changes must come from a branch of this repository. Other jobs use the standard GitHub runners.
+# A pull request can rewrite its workflow. What keeps other people's code off a self-hosted machine holds whatever the file
 # says: the repository's setting that every outside contributor's run waits for a maintainer, who approves it only
 # after reading what the pull request changes under .github/, and a check on the machine itself before each job.
 
@@ -33,8 +32,9 @@ jobs:
   test:
     runs-on: >-
       ${{ matrix.os == 'macos-latest'
-      && contains(fromJSON(vars.SELF_HOSTED_MAC_ACTORS || '[]'), github.actor)
-      && contains(fromJSON(vars.SELF_HOSTED_MAC_ACTORS || '[]'), github.triggering_actor)
+      && contains(fromJSON('["skills/synthesis-[a-l]*", "skills/synthesis-[m-o]*", "skills/synthesis-[p-z]*"]'), matrix.part)
+      && contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.actor)
+      && contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.triggering_actor)
       && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
       && fromJSON('["self-hosted", "macOS", "ARM64"]')
       || matrix.os }}
