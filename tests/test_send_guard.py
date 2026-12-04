@@ -581,6 +581,33 @@ def _route_attachment():
             "content": base64.b64encode(_route_png()).decode("ascii")}
 
 
+def test_read_only_failure_before_final_dispatch_preserves_one_exact_approval(scratch):
+    """The staged chart's verification can fail without entering the sender. Once entered, a lost reply never
+    refunds its grant. Exercise the real request, prompt grant, send check and spent receipt in the fixture home."""
+    call = {**MAIL, "body": ROUTE_IMAGE, "thread_id": "invented-thread", "attachments": [_route_attachment()]}
+    _approve(guards.check(SEND, call, CONFIG))
+    attempted = []
+    def deliver(observed, verify):
+        verify()  # a separate read-only staging check, before entering the exact send operation
+        refusal = guards.check(SEND, observed, CONFIG)
+        if refusal:
+            return refusal
+        attempted.append(observed)
+        raise TimeoutError("fixture lost the transport response")
+    def interrupted():
+        raise ValueError("saved image position unavailable")
+    with pytest.raises(ValueError, match="image position"):
+        deliver(call, interrupted)
+    assert not attempted
+    changed = {**call, "body": ROUTE_IMAGE.replace("Two bands", "Three bands")}
+    assert "approve" in deliver(changed, lambda: None)
+    assert not attempted
+    with pytest.raises(TimeoutError, match="transport response"):
+        deliver(call, lambda: None)
+    assert attempted == [call]
+    assert "approve" in guards.check(SEND, call, CONFIG)  # the provider may have delivered; the attempt remains spent
+
+
 @pytest.mark.parametrize("tool", [SEND, "mcp__workspace-mcp__draft_gmail_message"])
 @pytest.mark.parametrize("json_list", [True, False])
 def test_accessible_inline_png_takes_exact_approval_even_during_a_window(tool, json_list, scratch):

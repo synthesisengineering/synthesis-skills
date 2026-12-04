@@ -4189,7 +4189,10 @@ CORE_BUDGET = 31935
 # Private travel associations add 98 net lines to travel_check.py. Two document the input, seven form the occurrence
 # key, and 20 validate the private records. Indexing and binding the saved rows uses 22. Fourteen check the host and
 # personal reservation and competing directions, 28 check and explain the selected travel legs, and five retain the evidence.
-PLUGIN_BUDGET = 68055
+# Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
+# message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
+# print a private capture's status or fingerprint without sending or opening a grant.
+PLUGIN_BUDGET = 68217
 
 
 def _lines(files):
