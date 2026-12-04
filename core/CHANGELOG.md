@@ -4,6 +4,14 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.45.1] - 2026-12-04
+
+- A new DeepSeek Harness chat keeps other projects' names, board messages and ritual details out of
+  its startup and compaction context. Messages addressed to the session stay unread until it selects
+  a project. The first prompt in an unbound chat receives the same privacy protection.
+- On a Mac with a DeepSeek desktop profile, setup selects the command bundled with the desktop app.
+  An explicit command selection still takes precedence. A web-only installation can use the standalone command.
+
 ## [5.45.0] - 2026-12-03
 
 - **Changes to trusted policy files require approval.** The guard checks changes to the files it relies on for
