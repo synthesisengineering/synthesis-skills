@@ -247,6 +247,35 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
 
 ## Integration from a clean checkout (2026-12-01)
 
+### Publish a checkpoint and continue in the same workspace
+
+Run `synthesis handoff --records-only CONTEXT.md sessions/YYYY-MM.md` from the current chat. Give literal
+file names relative to its bound canonical project. Claim the files first. The command commits the selected
+changes with the usual hooks, publishes just their commits, then reads back the remote branch and compares
+the selected files. A commit that also contains an unselected file needs reconciliation. A failed readback
+leaves the outcome open. Read the branch again before attempting another publication.
+
+The process can make a temporary Git checkout for integration. It keeps the current chat open in its original
+workspace, leaves claims and unread mail with their owner, and leaves other sessions' staging and working files
+in place. This operation needs the harness's ordinary permission to write the records and publish to their
+configured upstream. A full cross-machine handoff also syncs conversation archives and carried mail.
+
+**If a Codex chat has already moved**, compare its last native turn before the switch with its first turn after.
+The private session archive's `workspace` metadata records changes of directory and permission profile, including
+a return. Earlier archives may need the original native turn contexts. Check the native session ID, original
+workspace directory, explicit workspace roots when available, write entries and policy fingerprint. The source
+repository on a worktree attachment can sit inside the original workspace. Confirm the binding, claims and unread
+mail through Synthesis separately. A changed directory and an intact project binding can occur together.
+
+Use a harness recovery control only if it offers that exact workspace and preserves the shared checkout.
+Codex's **Hand off → Local** can move Git state and select a local branch. If it offers a nested repository,
+or someone else's edits would move, leave it untouched. Verify the directory and permissions in a fresh native
+turn after recovery. A shell changing directory establishes only where that command ran. Claude Code and DeepSeek
+can use the same record publisher from their existing workspace. Verify location and permissions through the
+native evidence each exposes. Missing permission evidence leaves restoration unverified.
+
+### Integrate a full handoff
+
 On 2026-12-01 several sessions with disjoint claims shared one checkout of a records repository. The checkout's main
 and the remote's main had both moved on. One session's tracked edits and untracked files, one of them at a path the
 remote now tracked with other bytes, blocked another session's merge and push, and nothing kept each session's work

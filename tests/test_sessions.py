@@ -97,6 +97,28 @@ def test_an_export_reads_only_what_is_new_and_waits_for_a_line_still_being_writt
     assert len(rows) == first + 1 and [r["seq"] for r in rows] == list(range(first + 1))
 
 
+def test_codex_workspace_history_keeps_the_return_and_a_permission_only_change(harness):
+    owner = "01a18a2b-0000-7000-8000-000000000003"
+    native = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" / f"rollout-2026-10-30T10-00-00-{owner}.jsonl"
+    original = harness["work"]
+    temp = str(Path(original) / "checkpoint")
+    def context(n, cwd, write):
+        profile = {"file_system": {"entries": [{"access": "write", "path": {"type": "path", "path": write}}]}}
+        return {"type": "turn_context", "timestamp": f"2026-10-30T10:00:0{n}Z",
+                "payload": {"turn_id": str(n), "cwd": cwd, "workspace_roots": [cwd], "permission_profile": profile}}
+    _jsonl(native, [{"type": "session_meta", "timestamp": "2026-10-30T10:00:00Z", "payload": {"id": owner, "cwd": original}},
+                    context(1, original, original), context(2, original, original), context(3, temp, temp)])
+    sessions.export_file("codex", native)
+    _jsonl(native, [context(4, original, temp), context(5, original, original)])
+    sessions.export_file("codex", native)
+    rows = [r for r in sessions.records(_meta(native)["folder"]) if r.get("source") == "workspace"]
+    assert [r["turn_id"] for r in rows] == ["1", "3", "4", "5"]
+    assert [r["data"]["cwd"] for r in rows] == [original, temp, original, original]
+    assert rows[0]["data"] == rows[-1]["data"]
+    assert rows[2]["data"]["write_entries"] == [{"type": "path", "path": temp}]
+    assert rows[2]["data"]["policy_sha256"] != rows[-1]["data"]["policy_sha256"]
+
+
 def test_codex_keeps_each_prompt_once_and_its_screenshots_as_files(harness):
     url = "data:image/png;base64," + PNG
     native = _jsonl(Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" /

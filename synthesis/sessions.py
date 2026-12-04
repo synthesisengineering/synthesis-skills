@@ -656,6 +656,19 @@ def _codex(row: dict, s: _Session):
             yield s.once({"at": at, "kind": "system", "source": "instructions", "text": p["instructions"]})
     elif t == "turn_context":
         s.model = p.get("model") or s.model
+        if isinstance(p.get("cwd"), str) and p["cwd"]:
+            # Preserve a return to an earlier workspace too. The usual once() records each distinct value only once.
+            workspace = {k: p[k] for k in ("cwd", "workspace_roots") if k in p}
+            policies = {k: p[k] for k in ("permission_profile", "sandbox_policy", "approval_policy") if k in p}
+            if policies:
+                workspace["policy_sha256"] = hashlib.sha256(json.dumps(policies, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            profile = p.get("permission_profile")
+            fs = profile.get("file_system") if isinstance(profile, dict) else None
+            if isinstance(fs, dict) and isinstance(fs.get("entries"), list):
+                workspace["write_entries"] = [e["path"] for e in fs["entries"] if isinstance(e, dict) and e.get("access") == "write" and "path" in e]
+            if s.meta.get("last_codex_workspace") != workspace:
+                s.meta["last_codex_workspace"] = workspace
+                yield {"at": at, "kind": "meta", "source": "workspace", "turn_id": p.get("turn_id"), "data": workspace}
         yield s.once({"at": at, "kind": "meta", "source": "turn_context", "data": {
             k: p[k] for k in ("model", "effort", "approval_policy", "sandbox_policy", "cwd", "summary") if k in p}})
     elif t == "response_item" and kind == "message":

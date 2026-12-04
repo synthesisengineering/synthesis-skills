@@ -4179,7 +4179,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # A68 adds 66 lines to the core and plugin. Image attributes and the PNG signature take 29 including
 # their spacing, HTML rendering 3, passing image references through the message check 4, matching attachments
 # and their MIME types 21, checking inline base64 3, checking the staged file while hashing 5, and the send path 1.
-CORE_BUDGET = 31857
+# Scoped project checkpoints add 78 net lines: 5 in the CLI, 44 to resolve claimed project records and read back
+# their published contents, 16 to select only their commits during integration, and 13 to retain native workspace changes.
+CORE_BUDGET = 31935
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4187,7 +4189,7 @@ CORE_BUDGET = 31857
 # Private travel associations add 98 net lines to travel_check.py. Two document the input, seven form the occurrence
 # key, and 20 validate the private records. Indexing and binding the saved rows uses 22. Fourteen check the host and
 # personal reservation and competing directions, 28 check and explain the selected travel legs, and five retain the evidence.
-PLUGIN_BUDGET = 67977
+PLUGIN_BUDGET = 68055
 
 
 def _lines(files):

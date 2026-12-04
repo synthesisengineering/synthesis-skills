@@ -330,7 +330,7 @@ def _recent_conversation(pid: str, session_id: str) -> list[str]:
         f"  [{r.get('harness')} {sessions.short(str(r.get('session')), known)}] {sessions.render(r, 400)}" for r in turns]
 
 
-def _handoff_repo(repo: Path, files: list[str], message: str, session) -> tuple[bool, list[str]]:
+def _handoff_repo(repo: Path, files: list[str], message: str, session, *, records=()) -> tuple[bool, list[str]]:
     """One repository: the session's changed files in it committed (a checkpoint, every hook running), its own commits
     published (from a clean checkout of the upstream when the branch holds anyone else's or has fallen behind: R15),
     then the checkout landed on the upstream where nothing of anyone's would be touched; what waits is said."""
@@ -338,18 +338,24 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session) -> tuple[
     why = integrate.stopped(repo)
     if why:
         return False, [why]
+    branch = _out(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+    remote, merge = _out(repo, "config", f"branch.{branch}.remote"), _out(repo, "config", f"branch.{branch}.merge")
+    if records and (not remote or remote == "." or not merge.startswith("refs/heads/")):
+        return False, [f"{repo}: no upstream for this checkpoint; nothing committed."]
+    if records and integrate.operation(repo):
+        return False, [f"{repo}: a Git operation is in progress; nothing committed."]
     done = ""
     if files:
         sha, why = integrate.checkpoint(repo, files, message, session.session)
         if why:
             return False, [why]
         done = f"{repo}: committed {len(files)} file(s) at {sha[:12]}"
-    branch = _out(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
-    remote, merge = _out(repo, "config", f"branch.{branch}.remote"), _out(repo, "config", f"branch.{branch}.merge")
     if not remote or remote == "." or not merge.startswith("refs/heads/"):
         return False, [done] * bool(done) + [f"{repo}: branch {branch} has no upstream, so nothing was pushed and no other machine can see it."]
     target = merge[len("refs/heads/"):]
-    ok, count, alone, why = integrate.publish(repo, branch, remote, target, session.session, session.claims)
+    expected = _out(repo, "rev-parse", "--verify", "HEAD") if records else ""
+    ok, count, alone, why = integrate.publish(repo, branch, remote, target, session.session, session.claims,
+                                              records=records, expected=expected)
     if not ok:
         return False, [done] * bool(done) + [why]
     if not count:
@@ -360,8 +366,46 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session) -> tuple[
     else:
         line = (f"{done} and" if done else f"{repo}:") + (f" published {count} commit(s) of this session from a clean checkout "
                                                           f"of {remote}/{target}, on top of what others pushed")
+    if records:
+        observed = _out(repo, "ls-remote", "--exit-code", remote, merge).split()
+        if len(observed) != 2 or observed[1] != merge:
+            return False, [line, "The remote did not verify its branch. Read it back before retrying."]
+        tip = observed[0]
+        if _git(repo, "diff", "--quiet", expected, tip, "--", *records, env=LITERAL).returncode or _changed(repo, list(records)):
+            return False, [line, "The selected records differ at readback. Check the remote and working copy before retrying."]
+        return True, [f"Published {len(records)} project record(s) at {remote}/{target} {tip}."]
     said = integrate.land(repo, f"refs/remotes/{remote}/{target}", f"{remote}/{target}", f"the checkout {repo}", session.session)[1]
     return True, [line] + [said] * (not said.startswith("The checkout"))  # "already at" needs no line
+
+
+def publish_records(session_id: str, names: list[str], message: str) -> tuple[bool, list[str]]:
+    """Publish literal files of the bound project, from any workspace, keeping the chat, claims and inbox in place."""
+    from synthesis import checkout
+    session = board.load(session_id)
+    project_dir = find(session.project) if session and session.reachable and session.project and Path(session.project).name == session.project else None
+    if not project_dir or not names:
+        return False, ["A checkpoint needs one bound, locatable project and its selected record names."]
+    project_dir = project_dir.resolve()
+    repo = checkout.repo_of(str(project_dir))
+    if not repo:
+        return False, ["The bound project has no Git checkout."]
+    repo = Path(repo).resolve()
+    records = []
+    for name in dict.fromkeys(names):
+        rel = Path(name)
+        path = project_dir / rel
+        if (rel.is_absolute() or not rel.parts or ".." in rel.parts or any(p.casefold() == ".git" for p in rel.parts) or path.resolve() != path or
+                board.GLOB.intersection(name) or (path.exists() and not path.is_file()) or checkout.repo_of(str(path)) != str(repo)):
+            return False, [f"Select a literal project-relative file in the canonical checkout: {name}"]
+        if (not any(board.overlaps(c, str(path)) for c in session.claims) or
+                board.holders(str(path), exclude=session_id, root=paths.codex_root(session_id))):
+            return False, [f"This session needs the active claim on {name}."]
+        records.append(str(path.relative_to(repo)))
+    changed = [path for _, path in _changed(repo, records)]
+    for path in set(records) - set(changed):
+        if not _out(repo, "log", "-1", "--format=%H", "--", path) and _git(repo, "ls-files", "--error-unmatch", "--", path, env=LITERAL).returncode:
+            return False, [f"{path} has no tracked or pending record to publish."]
+    return _handoff_repo(repo, changed, message, session, records=tuple(records))
 
 
 def _carry_out(session) -> tuple:
