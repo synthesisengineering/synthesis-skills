@@ -976,6 +976,41 @@ def test_a_session_bound_to_no_project_is_told_at_its_start_which_projects_have_
     assert "bound to no project" not in bound
 
 
+def test_unbound_dsh_keeps_other_work_local_at_start_compaction_and_first_prompt(tmp_path, monkeypatch, capsys):
+    from synthesis import hook, rituals, sends
+
+    monkeypatch.setenv("DSH_SESSION_ID", "trial")
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    monkeypatch.setattr(rituals, "session_line", lambda cwd: "ritual for sample-workspace")
+    monkeypatch.setattr(hook, "_unguarded_note", lambda: "hook warning for sample-installation")
+    board.touch("sender", project="sample-mailbox", harness="claude-code")
+    board.touch("trial", harness="dsh")
+    board.message("project:sample-mailbox", "sender", "sample project letter", durable=True)
+    board.message("trial", "sender", "sample direct letter")
+    sends.open_window(1, ["github"], project="sample-window", count=1)
+    folder = tmp_path / "trial-workspace"
+    folder.mkdir()
+    payload = {"session_id": "trial", "cwd": str(folder)}
+    for source in ("startup", "compact"):
+        assert hook.session_start({**payload, "source": source}) == 0
+        context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+        assert "Local time" in context and "send window" in context.lower()
+        assert "hook warning" in context and "sample-installation" not in context
+        assert all(text not in context for text in ("sample-mailbox", "sample-window", "sample-workspace", "sample direct letter", "synthesis inbox"))
+    assert hook.user_prompt_submit(payload) == 0
+    context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert "send window" in context.lower()
+    assert "sample direct letter" not in context and "sample-window" not in context
+    assert [m["text"] for m in board.inbox("trial")] == ["sample direct letter"]
+
+    board.touch("trial", project="sample-mailbox")
+    assert hook.user_prompt_submit(payload) == 0
+    bound = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    assert "sample project letter" in bound and "sample direct letter" in bound
+    assert "sample-window" not in bound
+    assert board.inbox("trial", "sample-mailbox") == []
+
+
 def test_the_hint_names_exactly_the_projects_whose_mail_a_session_that_binds_now_would_find(isolated_home, tmp_path):
     """2026-11-12, a review: the hint left out mail more than a day old sent while no session was on its project, and
     durable mail an earlier session had read, though the inbox of a session that bound to the project held both."""

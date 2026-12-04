@@ -99,6 +99,7 @@ def session_start(payload, plugin=""):
     known = board.load(session_id)
     session = board.touch(session_id, harness=paths.harness(payload), cwd=payload.get("cwd") or None,
                           briefed=known.project if known else "")
+    unbound_dsh = session.harness == "dsh" and not session.project
     notes = [time.strftime("Local time: %A %Y-%m-%d %H:%M %Z (%z), from the session-start hook.")]
     notes += [n for n in [_upgrade_note(session_id, known)] if n]
     project_dir = project.find(session.project) if session.project else None
@@ -106,7 +107,7 @@ def session_start(payload, plugin=""):
     run = autopilot.brief(payload)
     try:  # one ritual line: last close, streak, workdays never closed, weekly review owed (R5.1)
         from synthesis import rituals
-        line = rituals.session_line(str(payload.get("cwd") or os.getcwd()))
+        line = "" if unbound_dsh else rituals.session_line(str(payload.get("cwd") or os.getcwd()))
     except Exception:
         line = ""  # a ritual line must never cost a session its start
     notes += [n for n in (run, line) if n]
@@ -120,14 +121,19 @@ def session_start(payload, plugin=""):
         notes += project.carried_note(session.project, project_dir) if project_dir else []
     except OSError:
         pass  # a project's inbox must never cost a session its start
-    unread = board.inbox(session_id, session.project)
+    unread = [] if unbound_dsh else board.inbox(session_id, session.project)
     notes += [f"{len(unread)} unread board message(s): run `synthesis inbox`."] if unread else []
-    kept = [] if session.project else board.waiting(session_id)
+    kept = [] if session.project or unbound_dsh else board.waiting(session_id)
+    if unbound_dsh:
+        notes.append("Select a Synthesis project to include its brief and board mail in this chat.")
     notes += [f"This session is bound to no project, so mail addressed to one does not reach it. Mail it has not read is "
               f"waiting for: {', '.join(kept[:8])}{f' and {len(kept) - 8} more' if len(kept) > 8 else ''}. If this session works on one of them, `synthesis resume "
               f"{kept[0]}` binds it and delivers the mail."] if kept else []
     _ran(payload, "session_start")  # this hook is running: struck before the note is read, so a harness's own start does not name it
-    notes += [n for n in (_window_note(), _unguarded_note()) if n]
+    guard_note = _unguarded_note()
+    if unbound_dsh and guard_note:
+        guard_note = "Synthesis has a hook warning on this Mac. Run the local Synthesis doctor for details."
+    notes += [n for n in (_window_note(session.harness, session.project), guard_note) if n]
     newer = _newer_plugin_note(plugin)
     return _emit("SessionStart", context="\n\n".join(notes + [newer] * bool(newer)), message=newer)
 
@@ -189,9 +195,11 @@ def _unguarded_note() -> str:
         return ""  # a note must never cost a session its start
 
 
-def _window_note() -> str:
+def _window_note(harness: str, project: str) -> str:
     from synthesis import sends
     window = sends.window()
+    if window and harness == "dsh" and (not project or window.get("project", "") not in ("", project)):
+        return "A Synthesis send window is open. Its details are available locally."
     return sends.describe(window) if window else ""
 
 
@@ -279,15 +287,19 @@ def user_prompt_submit(payload):
                     "or the main chat.")
               for c in ([] if shut else approvals.mentioned(prompt)) if c in waiting and c not in typed]
     session_id = paths.session_id(payload)
+    me = board.load(session_id) if session_id else None
+    project_id = me.project if me else ""
     if session_id:
-        me = board.load(session_id)
         notes += [n for n in [_away_note(me), _upgrade_note(session_id, me)] if n]
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
             from synthesis import project
             found = project.find(me.project)
             notes += [project.brief(found)] if found else []
             board.touch(session_id, briefed=me.project)
-        unread = board.inbox(session_id, me.project if me else "")
+        unread = board.inbox(session_id, project_id)
+        if unread and harness == "dsh" and not project_id:
+            notes.append(f"{len(unread)} local board message(s) await project selection.")
+            unread = []  # leave the messages on the board until this chat is bound
         board.mark_read_messages(session_id, unread[:5])  # only what is shown; the rest stay for `synthesis inbox`
         cut = "\n[cut: {} more characters; `synthesis inbox --recent 24` shows it whole]"
         notes += [f"Board message from {m['from']} to {m['to']}:\n{m['text'][:1500]}"
@@ -295,7 +307,7 @@ def user_prompt_submit(payload):
         if len(unread) > 5:
             notes.append(f"{len(unread) - 5} more unread: run `synthesis inbox`.")
         notes += _carried_since(session_id, me)
-    notes += [n for n in [_window_note()] if n]  # every session sees an open window (Rajiv, 2026-10-13)
+    notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window
     return _emit("UserPromptSubmit", context="\n\n".join(notes))
 
 

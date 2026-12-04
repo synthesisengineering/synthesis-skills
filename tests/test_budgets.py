@@ -4172,12 +4172,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # The two changes together add 207 + 22 = 229 lines to 66,171.
 # R8: sharing the guard's compile-on-use pattern helper costs 5 net lines: 16 in patterns.py,
 # 13 removed from guards.py and one import each in approvals.py and sends.py. Core 30,456, plugin 66,478.
-CORE_BUDGET = 31773
+# C9: doctor.py adds 6 net lines to select the desktop command for an initialized desktop profile:
+# 1 to keep the candidates, 2 for the DeepSeek check and local import, 3 for the profile check, reason and ordering.
+# C9 adds 12 net lines in hook.py: 6 for unbound startup and its local warning, 2 for the send-window notice,
+# and 4 to keep directed mail unread until the DeepSeek session has a project.
+CORE_BUDGET = 31791
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
 # and 7 in slot_check to retain the precision needed at the boundaries of a walk.
-PLUGIN_BUDGET = 67795
+PLUGIN_BUDGET = 67813
 
 
 def _lines(files):
