@@ -126,6 +126,26 @@ def test_destructive_commands_follow_the_same_reading(where, command, blocked):
     assert (_check(command, where) is not None) is blocked, command
 
 
+@pytest.mark.parametrize("line,readable", [
+    ("cat > notes.txt <<'END'\nhello\nEND\ncat notes.txt", True),
+    ("echo 'unfinished", False),
+])
+def test_one_shell_read_collects_commands_inputs_and_file_writes(tmp_path, line, readable):
+    cwd = str(tmp_path)
+    separate_feeds, separate_writes, separate_bodies = [], [], {}
+    separate, ok = guards._parse(line, cwd, feeds=separate_feeds)
+    try:
+        guards._commands(line, cwd, writes=separate_writes, bodies=separate_bodies)
+    except guards.Unreadable:
+        assert not readable
+    feeds, writes, bodies = [], [], {}
+    combined, combined_ok = guards._parse(line, cwd, feeds=feeds, writes=writes, bodies=bodies)
+    assert (combined, combined_ok, feeds, writes, bodies) == (separate, ok, separate_feeds, separate_writes, separate_bodies)
+    assert combined_ok is readable
+    if readable:
+        assert any(feeds) and writes and bodies[str(tmp_path / "notes.txt")].strip() == "hello"
+
+
 def test_reading_a_long_command_stays_fast(where, pace):
     elsewhere, _ = where
     commands = [c.replace("{site}", "x") for c in RUNS + DATA + PUSHES] + ["cat <<'EOF' > f.md\n" + "line of text\n" * 2000 + "EOF"]

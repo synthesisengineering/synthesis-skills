@@ -55,6 +55,14 @@ deadline is set: Python itself slow to start by more than about a second, under 
 a stalled disk. In every harness an unreadable config and an error inside a guard still block,
 since the guard catches those itself.
 
+**Trusted policy files.** The guard reads the files named by `commit_policy`,
+`disclosure_ledger`, `in_person_travel.preferences` and `judge.cloud.keys_file`.
+The commit policy can also name the disclosure ledger. Changes to those files require approval,
+including Git operations that bring different file contents into the working tree. The guard also
+checks direct changes to the holds ledger and launcher selection. Reads and operations that leave
+the file contents intact remain available. Use operating-system access controls when file protection
+must apply independently of a harness.
+
 **Programs a command runs** (5.24.0). The shell guard reads a shell script a command runs (by a shell, by its path or
 sourced) as the command lines it holds, three scripts deep, and reads a Python script run by its path, `ipython`, and
 what `uv run`, `poetry run`, `pipx run`, `pdm run` and `uvx` start, as the programs they run; a script that exists but
@@ -83,6 +91,11 @@ variable or a substitution other than `$(mktemp …)`, or another wrapper in fro
 version or its help (`--version`, `-V`, `--help`, `-h`), pytest collects no test file: only the conftests it loads at
 its start are read (where it starts or each path it is handed, every folder above, and the `test*` folders there; every
 conftest where a `testpaths` setting may send it), for what they run outside a test (5.24.0).
+
+For Python, the guard considers the source as the interpreter reads it, including its encoding,
+byte-order mark and newline conventions. If a consistent reading cannot be established, the
+approval request is bound to the file's bytes. The doctor uses the same decoding rules when it
+checks a Python script in a hook or connector configuration.
 
 ## Contents
 

@@ -1328,7 +1328,7 @@ def _own_hold(event: dict, deleting: bool = False) -> bool:
     named = {text for key, text in _strings(event) if EVENT_ID.fullmatch(key)}
     try:
         ledger = type(os)("holds_state")
-        with open(HOLDS_READER, encoding="utf-8") as source:
+        with open(HOLDS_READER, "rb") as source:  # its bytes, which compile reads as Python does (H17)
             exec(compile(source.read(), HOLDS_READER, "exec"), ledger.__dict__)  # no import: nothing is written beside it
         events = ledger.load_events()
         holds = [hold.get("id") for hold in (ledger.releasable(events) if deleting else ledger.current(events, _today()))]
@@ -1478,7 +1478,7 @@ def check_travel(tool: str, tool_input: dict, config: dict) -> str | None:
             policy = json.load(source)["travel_policy"]
         reader = type(os)("travel_check")
         reader.__file__ = TRAVEL_READER
-        with open(TRAVEL_READER, encoding="utf-8") as source:
+        with open(TRAVEL_READER, "rb") as source:  # its bytes, which compile reads as Python does (H17)
             exec(compile(source.read(), TRAVEL_READER, "exec"), reader.__dict__)  # no import: nothing is written beside it
         title = str(policy.get("block_title") or "Travel").lower()
         for event in events:
@@ -2883,8 +2883,9 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
         if not mode["quiet"] and (any(FOLDER_MOVE.search(s) for s in inner) or any(not t or FOLDER_MOVE.search(t) for t in read_in)):
             _CALL["unplaced"] = True  # eval and source run in this shell, a trap between its commands: a cd there is not followed
         takes_in = bool(words) and bool((head in SHELLS and _shell_input(words)[1]) or ((SCRIPT.match(head) or UNREAD.match(head)) and _program(words)[0] == "stdin"))
-        stdin = [((_code_of(os.path.join(here, os.path.expanduser(t[2:]))) or f"{UNREAD_INPUT} {t[2:]}") if takes_in else "", True)
-                 if t.startswith("\0<") else (t, lit) for t, lit in stdin]  # its script, when it reads one there; else nothing it runs
+        python = takes_in and head.startswith("python") and bool(SCRIPT.match(head))  # it reads its input as source (H17)
+        stdin = [(((_python_text if python else _code_of)(os.path.join(here, os.path.expanduser(t[2:]))) or f"{UNREAD_INPUT} {t[2:]}") if takes_in else "", True)
+                 if t.startswith("\0<") else (_python_text("its input", t) if python else t, lit) for t, lit in stdin]  # its script, when it reads one there; else nothing it runs
         # $PWD and $OLDPWD in a command's own words and targets are the folder it is in and the one before. A script it
         # hands a shell is left as written: that script puts its own, where it runs.
         words, targets = [[PLACE.sub(lambda m: back if m[1] or m[2] else cwd, w) for w in each] for each in (words, targets)]
@@ -2924,7 +2925,7 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
             if runs is not None:
                 runs.append((chain, needed))
             if feeds is not None:
-                feeds.append("\n".join([text for text, _ in stdin] + [_piped(upstream)] * (piped and takes_in)))
+                feeds.append("\n".join([text for text, _ in stdin] + [_piped(upstream, python)] * (piped and takes_in)))
             verb = words[1:] if words[0] == "builtin" else words
             if verb[:1] and verb[0] in ("cd", "pushd", "popd") and lead in ("cd", "pushd", "popd", "builtin", "command") and ended not in ("|", "|&"):
                 # where the next command runs (`env cd` and `nohup cd` run a cd of their own, and one piped into another
@@ -3176,19 +3177,22 @@ def _moves_by_function(text: str) -> bool:
     return bool(FOLDER_BUILTINS & set(bodies)) or any(t[0] == "w" and t[1] in moving for t in outside)
 
 
-def _piped(upstream) -> str:
-    """What the command before a pipe sends down it: its words, or for `cat` what its files hold (finding 18)."""
+def _piped(upstream, python: bool = False) -> str:
+    """What the command before a pipe sends down it: its words, or for `cat` what its files hold (finding 18); to Python,
+    which reads it as source, as Python reads it (H17)."""
     if isinstance(upstream, str):
-        return upstream
+        return _python_text("its input", upstream) if python and UNREAD_INPUT not in upstream else upstream
     here, files = upstream
-    return "\n".join(_code_of(os.path.join(here, os.path.expanduser(w))) or f"{UNREAD_INPUT} {w}" for w in files if w[:1] != "-")
+    return "\n".join((_python_text if python else _code_of)(os.path.join(here, os.path.expanduser(w))) or f"{UNREAD_INPUT} {w}"
+                     for w in files if w[:1] != "-")
 
 
-def _parse(command: str, cwd: str, runs: list | None = None, feeds: list | None = None) -> tuple[list[tuple[list[str], str]], bool]:
+def _parse(command: str, cwd: str, runs: list | None = None, feeds: list | None = None, *,
+           writes: list | None = None, bodies: dict | None = None) -> tuple[list[tuple[list[str], str]], bool]:
     """(commands, readable). Unreadable text falls back to a plain split on its separators, where no
     command can be shown to depend on another."""
     try:
-        return _commands(command, cwd, runs=runs, feeds=feeds), True
+        return _commands(command, cwd, runs=runs, feeds=feeds, writes=writes, bodies=bodies), True
     except (Unreadable, StopIteration, IndexError):
         found, line = [], {"paths": _search_paths(command, cwd), "written": {}, "names": set()}
         for part in SEPARATORS.split(command):
@@ -3428,6 +3432,7 @@ def _sheet_host(words: list[str], cwd: str, config: dict) -> bool:
 SCRIPT_LIMIT = 256 * 1024
 TOO_LARGE = "\0 a script too large to read"  # what such a script runs cannot be told, so it is held (5.20.1's review)
 SHEBANG = _Pattern(rb"#![^\n]*\b(?:ba|z|da|k)?sh\b")
+SKIPS_LINE_ONE = _Pattern(rb"#![^\n]*\bpython[\d.]*\b[^\n]*?(?<!\S)-[^\s\-cmWX]*x")  # a #! line that tells Python to skip it (F1)
 
 
 def _script_file(words: list[str], cwd: str) -> str | None:
@@ -4539,6 +4544,24 @@ SETTINGS_SAID = {  # what each kind is, what it holds or does, and what a change
                     "changes what every approval means"),
     "git-hooks": ("the global commit check's entry points", "what git runs before every commit, merge and commit message in "
                   "every repository", "changes what every approval means"),
+    # Files a guard, or a program run with full access, reads where they stand (H9): the config names the first four
+    # (paths.trusted_files), the last two lie where their readers keep them (`_trusted_files`).
+    "commit-policy": ("the commit policy", "the patterns the commit check holds or passes in each class of repository, read here "
+                      "as they stand", "changes what the commit check lets through at once, before any pull request"),
+    "disclosure-ledger": ("the disclosure ledger", "the names the principal approved for public surfaces, which the commit check "
+                          "reads here as they stand; an entry for a name he has just approved needs his code too, so ask for the "
+                          "name with this edit and its code, and one reply approves both",
+                          "changes what the commit check lets through at once, before any pull request"),
+    "travel-preferences": ("the travel preferences", "the travel policy the travel check reads before a calendar write that "
+                           "names a place", "changes which calendar writes the travel check lets through"),
+    "judge-keys": ("the turn-end judge's keys", "the key each workspace's judge calls are made with, and so whose account pays",
+                   "changes whose account the turn-end judge spends"),
+    "holds-ledger": ("the holds ledger", "the calendar entries that are the agent's own holds, which the guard lets a session "
+                     "move to today with no approval; to place, release or amend a hold, run the chief of staff's "
+                     "`holds_state.py record`, which needs no code", "lets a session move a real meeting to today, guests and "
+                     "all, with no approval"),
+    "agent-cli": ("the day-end launcher's agent", "the program the principal's `day-end` launcher opens in his terminal",
+                  "runs with full access the next time he starts day-end"),
     "startup": ("a shell's startup file", "zsh or bash runs it before every command a harness runs",
                 "runs before every command, where this guard never sees it"),
     "snapshots": ("Claude Code's shell snapshots", "one is sourced before every command Claude Code runs",
@@ -4571,7 +4594,7 @@ def _env_key() -> tuple:
         OWN_MEMO.clear()
     return tuple(os.environ.get(k, "") for k in ("HOME", "PATH", "ZDOTDIR", "BASH_ENV", "ENV", "SYNTHESIS_HOME", "CLAUDE_CONFIG_DIR",
                                                  "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "SYNTHESIS_CLAUDE_DESKTOP_DIR",
-                                                 "DSH_HOME")) + _homes()
+                                                 "DSH_HOME")) + _homes() + tuple(sorted(_trusted_files().items()))
 
 
 def _homes() -> tuple:
@@ -4583,6 +4606,31 @@ def _homes() -> tuple:
         except (OSError, ValueError):
             _CALL["homes"] = tuple(map(str, paths.claude_dirs(paths.homes_unread())))
     return _CALL["homes"]
+
+
+TRUSTED = frozenset(("commit-policy", "disclosure-ledger", "travel-preferences", "judge-keys", "holds-ledger", "agent-cli"))
+
+
+def _trusted_files() -> dict:
+    """Each file a guard, or a program run with full access, reads where it stands, by its kind (H9): those the call's config
+    names (`_check`), else the config file's (paths.trusted_files), with those the last config the hook read in full named,
+    so one it cannot read drops none; the holds ledger, from which the guard decides whether moving a meeting to today is a
+    send (`_own_hold`); and agent-cli, which names the program the principal's day-end launcher runs. Read once a call."""
+    if _CALL.get("trusted") is None:
+        try:
+            named = paths.trusted_files(paths.config())
+        except (OSError, ValueError):
+            named = {}
+        _CALL["trusted"] = _trusted_of(named)
+    return _CALL["trusted"]
+
+
+def _trusted_of(named: dict) -> dict:
+    """The files a guard trusts where they stand, given those a config names. The holds ledger is the one `_own_hold` reads
+    in the hook: holds_state.py's own place under the home folder, since the launchers keep no variable that moves it (a
+    test holds the two alike)."""
+    holds = os.path.join(os.path.expanduser("~"), ".synthesis", "chief-of-staff", "holds", "events.jsonl")
+    return {**paths.trusted_kept(), **named, holds: "holds-ledger", str(paths.home() / "agent-cli"): "agent-cli"}
 
 
 def _settings_map() -> dict:
@@ -4597,6 +4645,7 @@ def _settings_map() -> dict:
     home = os.path.expanduser("~")
     found = {str(paths.config_file()): ("config.json", ""), str(paths.home() / "git-hooks"): ("git-hooks", ""),
              **{str(p): ("harness", "") for p in paths.harness_settings(_homes())}}  # sealed with the trust base (the guard's sandbox)
+    found.update({path: (kind, "") for path, kind in _trusted_files().items()})  # the files a guard trusts where they stand (H9)
     read = _regular(os.path.join(home, ".zshenv"), 1 << 16)
     zdots = [env.get("ZDOTDIR") or home] + [_expanded(dot) for _, dot in ZDOTDIR_SET.findall(read[0].decode("utf-8", "replace") if read else "")]
     for folder, name in [(z, n) for z in [home] + zdots for n in STARTUP_FILES[:5]] + [(home, n) for n in STARTUP_FILES[5:]]:
@@ -4860,11 +4909,12 @@ def check_file_write(tool: str, tool_input: dict, cwd: str, config: dict, sessio
 
 
 def _python_source(words: list, fed: str) -> tuple[str, list]:
-    """(the Python a command runs, the words it is handed from its own name on): its -c program, or what it reads on
-    its own stdin; ("", []) for a script file. Read together with every other heredoc of the line, two programs were
-    judged as one (2026-11-11)."""
+    """(the Python a command runs, the words it is handed from its own name on): its -c program, read as source is
+    (`_python_text`, H17), or what it reads on its own stdin; ("", []) for a script file. Read together with every other
+    heredoc of the line, two programs were judged as one (2026-11-11)."""
     kind, i, text = _program(words)
-    return ("", []) if kind == "file" else (text, ["-c"] + words[i:]) if kind == "inline" else (fed, words[i:] or [""])
+    return ("", []) if kind == "file" else (_python_text("its -c program", text), ["-c"] + words[i:]) if kind == "inline" else (
+        fed, words[i:] or [""])
 
 
 OS_WRITES = _Pattern(r"remove|unlink|rmdir|removedirs|renames?|replace|makedirs|mkdir|symlink|link|truncate|chmod|chown|utime|open"
@@ -6293,6 +6343,37 @@ AWK_SAFE = _Pattern(r"-[Fv].*|--(?:field-separator|assign)(?:=.*)?|-[bcNOPrsSt]+
 EXTRACTS = {**dict.fromkeys(("tar", "bsdtar", "gtar"), r"-?[A-Za-z]*x[A-Za-z]*|--extract|--get"), "pax": r"-[A-Za-z]*r[A-Za-z]*",
             "cpio": r"-[A-Za-z]*[ip][A-Za-z]*|--extract|--pass-through", **dict.fromkeys(("unzip", "unar"), r"[^-].*"),
             **dict.fromkeys(("7z", "7za", "ar"), r"-?[a-z]*[xe][a-z]*")}  # the word that says it unpacks where it stands
+PATCHERS = frozenset(("patch", "gpatch"))  # a program whose input names the files it changes (R6)
+UNPACK_INTO = {**dict.fromkeys(("tar", "bsdtar", "gtar"), ("-C", "--directory")), "unzip": ("-d",), "cpio": ("-D", "--directory"),
+               **dict.fromkeys(PATCHERS, ("-d", "--directory")), **dict.fromkeys(("7z", "7za"), ("-o",)), "unar": ("-o", "-output-directory")}
+
+
+def _unpacks_into(head: str, words: list, where: str) -> list:
+    """The folders an archiver or a patch program writes into: each its options name, else the one it runs in (R5, R6)."""
+    found, takes = [], UNPACK_INTO.get(head, ())
+    for n, w in enumerate(words[1:], 1):
+        name, eq, value = w.partition("=")
+        glued = next((w[len(t):] for t in takes if len(t) == 2 and w.startswith(t) and len(w) > 2), "")  # -C<dir>, 7z's -o<dir>
+        spot = value if eq and name in takes else words[n + 1] if w in takes and n + 1 < len(words) else glued
+        found += [_real(os.path.join(where, os.path.expanduser(spot)))] if spot else []
+    return found or [_real(where)]  # the folder it is sent to, else the one it runs in
+
+
+def _trusted_trees(where: str) -> list:
+    """The trusted files whose tree holds this folder: the git working tree a file lies in, else the folder that holds it
+    (R7: a write the guard cannot place, in such a tree, may land on one)."""
+    here = _real(where)
+    return [f for f in map(_real, _trusted_files()) for tree in [_checkout(os.path.dirname(f))[0] or os.path.dirname(f)]
+            if paths.inside(here, tree)]
+
+
+def _handed(words: list, where: str, names: list) -> str:
+    """What xargs hands a program, where the line names a protected place, or runs in a tree that holds a trusted file."""
+    reach = _trusted_trees(where) if HANDED in words and not names and _CALL.get("settings") else []
+    return ("the files xargs hands it" + (f", in a tree that holds {' and '.join(reach)}" if reach else "")) if HANDED in words and (
+        names or reach) else ""
+
+
 CANDIDATE = _Pattern(r"\"([^\"\n]{1,400})\"|'([^'\n]{1,400})'|(?<![\w$])((?:~|\.{0,2}/)[^\s'\"`;|&()<>]{0,400})")  # a path in code
 SPELLINGS: dict = {}  # (home, roots, anchors): the pattern of every way a program's text spells a protected folder
 ANCHORS: dict = {}  # (roots, the variables that hold a path): those whose folder holds a protected one or lies in one
@@ -6354,7 +6435,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("hook", "_batch _carried_since _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
-                "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "keep_homes note_wait write_json"),
+                "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "keep_homes keep_trusted note_wait write_json"),
     ("project", "_carry_out _handoff_repo _mark_carried_out _peers _recent_conversation handoff resume"),
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
@@ -6370,7 +6451,8 @@ SYNTHESIS_PLACES = frozenset({"paths.home", "paths.state", "paths.board", "paths
                               "paths.transcript_roots", "paths.desktop_agent_roots", "paths.line_allowances", "approvals._dir", "sessions.root",
                               "sends._spends_file", "sends._batch_file", "sends._window_file", "sends._requests_file", "sends._ticket_file",
                               "paths.approvals", "paths.install_dir", "paths.requests", "paths.old_approvals", "paths.old_line_allowances",
-                              "paths.harness_settings", "sends._closed_file", "paths.claude_homes", "paths.claude_dirs", "paths.homes_kept", "paths.homes_unread"})  # the sealed set's (the guard's sandbox)
+                              "paths.harness_settings", "sends._closed_file", "paths.claude_homes", "paths.claude_dirs", "paths.homes_kept", "paths.homes_unread",
+                              "paths.trusted_files", "paths.trusted_kept"})  # the sealed set's (the guard's sandbox), and the files a guard trusts (H9)
 
 
 def _regular(path: str, limit: int = SCRIPT_LIMIT):
@@ -6394,17 +6476,82 @@ def _regular(path: str, limit: int = SCRIPT_LIMIT):
         os.close(fd)
 
 
-def _code_of(path: str) -> str:
-    """The text of a script file a command runs, read whole up to TEXT_LIMIT (one byte more says it is larger), or ''
-    for one that cannot be read, is no regular file or is no text. Read once a call, and marked by its size, time and
-    the digest of what was read, so the principal's code binds the script as it stood (finding 11)."""
+def _marked(path: str):
+    """A regular file a command runs, read whole up to TEXT_LIMIT (one byte more says it is larger), None for one that
+    cannot be read or is no regular file; marked by its size, time and the digest of what was read, so the principal's
+    code binds the file as it stood (finding 11)."""
     import hashlib
+    found = _regular(path, TEXT_LIMIT + 1)
+    if found is not None:
+        _CALL["ran"][os.path.realpath(path)] = f"{found[1].st_size}:{found[1].st_mtime_ns}:{hashlib.sha256(found[0]).hexdigest()}"
+    return None if found is None else found[0]
+
+
+def _code_of(path: str) -> str:
+    """The text of a script file a command runs, its bytes read as UTF-8 as a shell reads them, or '' for one that
+    cannot be read, is no regular file or is no text; read once a call and marked (`_marked`). A Python file's text is
+    `_python_text`'s (H17)."""
     if path not in _CALL["codes"]:
-        found = _regular(path, TEXT_LIMIT + 1)
-        _CALL["codes"][path] = "" if found is None or b"\0" in found[0][:8192] else found[0].decode("utf-8", "replace")
-        if found is not None:
-            _CALL["ran"][os.path.realpath(path)] = f"{found[1].st_size}:{found[1].st_mtime_ns}:{hashlib.sha256(found[0]).hexdigest()}"
+        data = _marked(path)
+        _CALL["codes"][path] = "" if data is None or b"\0" in data[:8192] else data.decode("utf-8", "replace")
     return _CALL["codes"][path]
+
+
+def _python_text(path: str, held: str | None = None, skip: bool = False) -> str:
+    """The text of a Python file a command runs, imports or collects as Python reads it (`_as_python`, with `skip` where
+    the command tells Python to start at line 2), read once a call and marked as `_code_of` reads a script; or of `held`,
+    a program the line itself holds, named `path` (H17). One no Python reads the same way however it is run is noted
+    with why, and a reading of a command that meets it waits (`_judged`); its text is then the one `_code_of` gives. A
+    file larger than TEXT_LIMIT is read as `_code_of` reads it, unchanged by H17."""
+    key = (path, "python", held, skip)
+    if key not in _CALL["codes"]:
+        data = _marked(path) if held is None else held.encode("utf-8", "surrogatepass")
+        text, why = _as_python(data, skip) if data is not None and len(data) <= TEXT_LIMIT else (None, "")
+        _CALL["codes"][key] = (("" if data is None or b"\0" in data[:8192] else data.decode("utf-8", "replace")) if text is None else text, why)
+    return _CALL["codes"][key][0]
+
+
+def _as_python(data: bytes, skip: bool = False, both: bool = True) -> tuple:
+    """(the text Python reads from a source file's bytes, None where it reads none; '' or why no Python reads them the
+    same way however it is run) (H17). Decoded as their byte-order mark or a coding declaration on their first two
+    lines says (`tokenize.detect_encoding`), their line ends read first as Python reads them. Python refuses a NUL byte
+    (an older one reads past it), bytes the encoding refuses and an encoding it does not know. A declared encoding that
+    reads the bytes, or the lines up to the declaration, otherwise than UTF-8 does leaves two readings, and which one
+    runs depends on how, and by which Python, the file is run. Told to start a script at line 2 (`skip`: `-x`, given on
+    the line or on the file's own #! line, read either way), Python skips up to its first line end and reads an empty
+    line 1, so its window is line 2: where that reading and the whole one differ past line 1, there are two (F1), and
+    where they agree the whole one is judged, so an option misread costs nothing (review round 2's N1)."""
+    if both and (skip or SKIPS_LINE_ONE.match(data)):
+        whole, part = _as_python(data, both=False), _as_python(b"\n" + data.split(b"\n", 1)[1] if b"\n" in data else b"", both=False)
+        past = [None if text is None else text.split("\n", 1)[1:] for text, _ in (whole, part)]
+        same = past[0] == past[1]  # agreeing past line 1, the whole reading holds all the skipped one does (round 2's N1)
+        text, why = whole if same or not skip else part
+        return text, why or ("" if same else "reads otherwise when Python is told to skip its first line, so which "
+                             "reading runs depends on how it is run")
+    if b"\0" in data:  # compiled code and a zip archive Python runs as such, never as source (F4)
+        return None, ("is compiled code or a zip archive, which this guard does not read" if data[2:4] == b"\r\n" or b"PK\x05\x06" in data
+                      else "holds a NUL byte, which one Python refuses and another reads past")
+    data = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n") if b"\r" in data else data
+    try:
+        if b"coding" not in data[:data.find(b"\n", data.find(b"\n") + 1) + 1 or len(data)] and not data.startswith(b"\xef\xbb\xbf"):
+            return data.decode("utf-8"), ""  # what nearly every file is: nothing declared
+        import io
+        import tokenize
+        name, lines = tokenize.detect_encoding(io.BytesIO(data).readline)
+        text, cut = data.decode(name), sum(map(len, lines))
+    except (SyntaxError, LookupError, ValueError):  # a UnicodeError is a ValueError
+        return None, "is not text Python decodes, as UTF-8 or as the encoding it declares"
+    if name in ("utf-8", "utf-8-sig"):
+        return text, ""
+    try:
+        same = data[:cut].decode(name) == data[:cut].decode("utf-8")
+    except UnicodeError:
+        same = False
+    try:
+        same = same and data.decode("utf-8") == text
+    except UnicodeError:
+        pass  # bytes no Python reads as UTF-8: the declared reading is the only one
+    return text, "" if same else "declares an encoding that reads it otherwise than UTF-8 does, so which reading runs depends on how it is run"
 
 
 def _sed_scripts(words: list) -> list | None:
@@ -7007,6 +7154,20 @@ def _runtime_copy(path: str) -> str:
     return os.path.join(stable if _real(stable) == release else release, rel) if rel and os.path.isfile(os.path.join(release, rel)) else ""
 
 
+def _same_runtime_source(path: str, text: str) -> bool:
+    """Match the Python text and the complete bytes that were read. Ignore a copy's timestamp."""
+    twin = _runtime_copy(path)
+    if not twin or _python_text(twin) != text:
+        return False
+    original = _CALL["ran"].get(os.path.realpath(path))
+    reference = _CALL["ran"].get(os.path.realpath(twin))
+    if not original or not reference:
+        return False
+    size, _, digest = original.split(":")
+    reference_size, _, reference_digest = reference.split(":")
+    return int(size) <= TEXT_LIMIT and (size, digest) == (reference_size, reference_digest)
+
+
 # A help request (A10, 2026-11-18: Codex's `python3 <its plugin copy>/.../context_doctor.py --help` was held as a change of
 # every setting the guard has). A script the runtime carries, asked by the interpreter's plain word for `--help` or `-h`
 # alone, prints its usage and makes none of its decisions, so it needs no -s: what the user's own site folder loads into
@@ -7041,9 +7202,11 @@ def _unread(words: list, where: str, written: set, line: str, bodies: dict | Non
     of 22.22: the script it is, so its reach of synthesis's code is judged as a file's would be)."""
     head = os.path.basename(words[0])
 
-    def code(name: str) -> str:
+    def code(name: str, python: bool = False, skip: bool = False) -> str:  # Python's as Python reads it, a body the line writes too (H17)
         path = _real(os.path.join(where, os.path.expanduser(name)))
-        return "" if not name else (bodies or {}).get(path) or (line if path in written else _code_of(path))
+        body = (bodies or {}).get(path)
+        return "" if not name else (_python_text(path, body, skip) if python and body else body) or (
+            line if path in written else _python_text(path, skip=skip) if python else _code_of(path))
 
     def files() -> str:  # the program files awk and sed are given with -f
         return "\n".join(code(w.split("=", 1)[1] if w.startswith("--") else after) for w, after in zip(words, words[1:] + [""])
@@ -7054,7 +7217,9 @@ def _unread(words: list, where: str, written: set, line: str, bodies: dict | Non
         free = module and (_isolated(words) or not (PYTHON_ENV.search(line) or _stand_in("", where, name))) and (
             name.split(".")[0] == "synthesis" or (name == "json.tool" and len(operands) <= 1))
         mine = _module_file(name, "" if _isolated(words) else os.path.realpath(where)) if module and not free else ""
-        return ("", "", False, "") if free else (head, code(mine or name) if mine or (kind == "file" and not module) else "", True, mine)
+        skip = kind == "file" and not module and any(re.fullmatch(r"-[A-Za-z]+", w) and "x" in re.split("[cmWX]", w[1:], maxsplit=1)[0]
+                                                     for w in words[1:at])  # told to start its script at line 2, -x (F1)
+        return ("", "", False, "") if free else (head, code(mine or name, True, skip) if mine or (kind == "file" and not module) else "", True, mine)
     if head in SHELLS or head in (".", "source"):
         inline, reads, _ = _shell_input(words)
         return ("", "", False, "") if inline is not None or reads or (head in SHELLS and _no_exec(words[1:at])) or (
@@ -7165,7 +7330,7 @@ def _python_files(path: str, text: str, first: str, module: str = "") -> tuple:
         init = os.path.join(held, "__init__.py")
         if os.path.isfile(init):
             seen.add(os.path.realpath(init))
-            queue.append((init, _code_of(init)))
+            queue.append((init, _python_text(init)))
         held = os.path.dirname(held)
     while queue and not missed:
         at, body = queue.pop(0)
@@ -7189,7 +7354,7 @@ def _python_files(path: str, text: str, first: str, module: str = "") -> tuple:
                     if os.path.realpath(file) in seen or not os.path.lexists(file):
                         continue
                     seen.add(os.path.realpath(file))
-                    code = _code_of(file) if os.path.isfile(file) else ""
+                    code = _python_text(file) if os.path.isfile(file) else ""
                     if len(seen) > OWN_MODULES or time.monotonic() > _CALL["until"]:
                         missed = "imports more modules of its own than this guard reads in its time"
                     elif not code and (not os.path.isfile(file) or os.path.getsize(file)):
@@ -7233,6 +7398,639 @@ def _shows(files: list, words: list, where: str, names: list, raw: list, env: di
     return _CALL["proofs"][key]
 
 
+def _writes_trusted(files: list, words: list, where: str, env: dict, config: dict | None, only: str = "") -> tuple:
+    """(the file a guard trusts, how) that a Python program, or a module of its own, may write (H9), read by
+    _trusted_writes; ('', '') where it writes none of them. `files` are its texts as (path, text) and `only` limits the
+    reading to one file. A program is read for a file only where its text or its line holds the file's name, a folder's
+    on the way to it from the top of its tree, or a call that may reach it by no name of it (a glob, a walk, a change of
+    a folder whole), so most programs are not read at all; one past READER_BYTES is not read and waits, saying so. Its
+    answer is kept for the call, which asks it for each reading of the line, by the variables of the environment its
+    texts can read (every one where a name they read is built)."""
+    at = _program(words)[1]
+    argv = words[at + 1 + (words[at:at + 1] == ["-m"]):] if _program(words)[0] == "file" else words[at:]
+    names, texts, looks = [os.path.splitext(os.path.basename(f))[0] for f, _ in files], [t for _, t in files], _CALL.setdefault("looks", {})
+    base, heard = ("trusted-writes", hash(tuple(texts)), tuple(names), tuple(argv), where, only), looks.get(("trusted-heard", hash(tuple(texts))))
+    asked = base + (tuple(sorted(env.items())) if heard is None else tuple((k, env.get(k)) for k in heard),)
+    if asked not in looks:
+        import ast
+        import warnings
+        low, said, targets = [t.casefold() for t in texts], {p.casefold() for w in argv for p in re.split(r"[/=]", w) if p}, []
+        for path in [only] if only else [p for p, (kind, _) in _settings_map().items() if kind in TRUSTED]:
+            real = _real(path)
+            tree = _real(_checkout(os.path.dirname(real))[0] or os.path.dirname(real))
+            marks = {m.casefold() for m in os.path.relpath(real, os.path.dirname(tree)).split(os.sep)}
+            targets += [(path, None if only else marks)] if only or marks & said or any(m in t for t in low for m in marks) or any(
+                c in t for t in texts for c in WHOLE_REACH) else []
+        size, parsed = sum(len(t.encode("utf-8", "replace")) for t in texts), ("trusted-parsed", hash(tuple(texts)))
+        for text in texts if targets and size <= READER_BYTES else ():  # each text parsed once a call, whatever program holds it:
+            if ("trusted-parse", hash(text)) not in looks:  # the words of every path its strings spell, and whether it calls what
+                try:  # may reach a file by no name of it, and the variables of the environment it reads
+                    with warnings.catch_warnings():  # Python's warnings about its syntax kept off the hook's output, as main's readers keep them
+                        warnings.simplefilter("ignore")
+                        module, strings, wholes, read = ast.parse(text), set(), False, set()
+                except (SyntaxError, ValueError, RecursionError):  # short of memory it raises, and the hook holds
+                    module, strings, wholes, read = ast.parse(""), set(), False, set()  # Python would not run it either: it writes nothing
+                for n in ast.walk(module):
+                    if isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)):
+                        strings.update(p.casefold() for p in re.split(r"[/\\]", n.value if isinstance(n.value, str) else n.value.decode("utf-8", "replace")))
+                    wholes = wholes or isinstance(n, ast.Call) and (n.func.attr if isinstance(n.func, ast.Attribute) else _dotted(n.func)) in WHOLE_REACH
+                    named = n.slice if isinstance(n, ast.Subscript) and _dotted(n.value) == "os.environ" else n.args[0] if isinstance(
+                        n, ast.Call) and n.args and _dotted(n.func) in ("os.environ.get", "os.getenv") else None  # the ways the reader reads it
+                    if named is not None and read is not None:
+                        read = read | {named.value} if isinstance(named, ast.Constant) and isinstance(named.value, str) else None if isinstance(n, ast.Call) else read
+                looks[("trusted-parse", hash(text))] = (module, strings, wholes, read)
+        if targets and size <= READER_BYTES and parsed not in looks:
+            each = [looks[("trusted-parse", hash(text))] for text in texts]
+            looks[parsed] = ([m for m, _, _, _ in each], set().union(*[w for _, w, _, _ in each]), any(x for _, _, x, _ in each), None if any(
+                r is None for _, _, _, r in each) else tuple(sorted(set().union(*[r for _, _, _, r in each]))))
+        targets = [(p, marks) for p, marks in targets if marks is None or size > READER_BYTES or marks & (looks[parsed][1] | said) or looks[parsed][2]]
+        heard = looks[parsed][3] if targets and size <= READER_BYTES else ()  # an answer it does not read for hangs on no variable
+        looks[("trusted-heard", hash(tuple(texts)))] = heard
+        asked = base + (tuple(sorted(env.items())) if heard is None else tuple((k, env.get(k)) for k in heard),)
+        looks[asked] = looks[asked] if asked in looks else (" and ".join(p for p, _ in targets), f"holds {size:,} bytes of Python, more than the "
+                                                             f"{READER_BYTES:,} this guard's reader reads whole") if targets and size > READER_BYTES else _trusted_writes(
+            texts, names, targets, where, argv, env if heard is None else {k: env[k] for k in heard if k in env}, config, [f for f, _ in files]) if targets else ("", "")
+    return looks[asked]
+
+
+def _dotted(node) -> str:
+    """`a.b.c` for a name or a chain of attributes on one, '' for anything else."""
+    import ast
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts, node = parts + [node.attr], node.value
+    return ".".join([node.id] + parts[::-1]) if isinstance(node, ast.Name) else ""
+
+
+PATH_MAKERS = frozenset(("Path", "PurePath", "PosixPath", "PurePosixPath", "WindowsPath", "PureWindowsPath"))
+PATH_WRITERS = {"write_text": False, "write_bytes": False, "touch": False, "unlink": False, "rmdir": False, "mkdir": False, "chmod": False,
+                "lchmod": False, "symlink_to": False, "hardlink_to": False, "rename": True, "replace": True}  # True: its argument is a target too
+OS_TARGETS = {"remove": (0,), "unlink": (0,), "rmdir": (0,), "removedirs": (0,), "truncate": (0,), "chmod": (0,), "lchmod": (0,),
+              "chown": (0,), "lchown": (0,), "utime": (0,), "mkdir": (0,), "makedirs": (0,), "rename": (0, 1), "renames": (0, 1),
+              "replace": (0, 1), "link": (1,), "symlink": (1,), "mkfifo": (0,), "mknod": (0,)}
+SHUTIL_TARGETS = {"copy": (1,), "copy2": (1,), "copyfile": (1,), "copymode": (1,), "copystat": (1,), "copytree": (1,), "move": (0, 1),
+                  "rmtree": (0,), "chown": (0,)}
+PATH_SAME = ("str", "os.fspath", "os.path.expanduser", "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.path.dirname")
+WHOLE_REACH = frozenset(("glob", "rglob", "iglob", "walk", "listdir", "scandir", "iterdir", "rmtree", "copytree", "move", "move_into", "rename",
+                         "renames", "removedirs", "extractall", "unpack_archive"))  # calls that may reach a trusted file by no name of it
+READER_BYTES = 1 << 20  # the most Python text the script reader reads whole (S7): past the largest in 30 days of records, 379 KB with its modules
+CONTENT_READS = frozenset(("read_text", "read_bytes", "read", "readline", "readlines", "load", "loads", "safe_load", "load_all",
+                           "safe_load_all", "get", "items", "values", "keys", "reader", "DictReader", "splitlines", "decode", "encode"))
+PY_STARTERS = {("subprocess", n) for n in ("run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput")} | {
+    ("os", n) for n in ("system", "popen", "execv", "execve", "execvp", "execvpe", "execl", "execle", "execlp", "execlpe", "spawnv", "spawnve",
+                        "spawnvp", "spawnvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe", "posix_spawn", "posix_spawnp")} | {
+    ("pty", "spawn"), ("asyncio", "create_subprocess_exec"), ("asyncio", "create_subprocess_shell")}
+
+
+def _trusted_writes(texts: list, names: list, targets: list, where: str, argv: list | tuple = (), env: dict | None = None,
+                    config: dict | None = None, sources: list | tuple = ()) -> tuple:
+    """(the file, how) a Python program (its texts, its own modules named `names`) may write, of `targets`, the files a
+    guard trusts as (path, the words of its path, or None for one always read); ('', '') where it writes none (fix round
+    1, R8 and R9). Read in full, deterministically, with no time bound, its work bounded by the program (review round 2,
+    S7): one walk of each text, then the names to a fixed point by a worklist, each value read again only when one it is
+    read from rises. A value is followed from its parts (strings, f-strings, `/` and `+`, Path and its methods on
+    whatever they are called, os.path, expanduser, the home folder, the folder it runs in or moves to, a variable the
+    line gives, its own arguments and the defaults argparse gives them), each value of a fixed list a name loops over
+    joined as the program joins it (16 at most); a name, in the scope Python gives it, by every value it is given, a
+    parameter by every argument a call of its function gives it, a loop's name by what it loops over (a glob by the files
+    it matches, a walk of a folder that holds the file or a listing of one of its tree by what it lists). Places are
+    compared as a Mac's file system compares them. A write is open to write (gzip's, bz2's, lzma's, tarfile's and
+    zipfile's too), Path's writers, copy and move, os's and shutil's, a copy or a move into the file's folder by a name
+    that may be its own, an archive extracted, fileinput in place; one whose place is spelled writes there (a whole folder
+    changed: any that holds the file), one with a part this reading cannot spell may write the file only where a part
+    may be the file itself (a string that ends with its name, a glob that reaches it, what a walk or a listing gives), a
+    place beside it or above it being no longer it. A command it starts is judged as the shell guard judges one, for each
+    line its spelled words, a fixed list or a wrapper's calls make; one it cannot spell may write the file where a part
+    comes from it or its tree, unless it only reads (a reader, or git's reads). Code it builds and runs (exec, eval, a
+    module named at run time), in a text that names the file, may write it; a text that is not Python writes nothing. A
+    program whose reading would take more steps than its size allows waits, saying so."""
+    import ast
+    import fnmatch
+    import shlex
+    from collections import deque
+    env, here = env or {}, _real(where)
+
+    def module_facts(text: str) -> tuple:  # one text's own scopes, names and bindings, whatever program holds it: once a call
+        looks["trusted-modules"] = looks.get("trusted-modules", 0) + 1  # named in the order the call meets them, as every run does
+        tag, tree_ = f"m{looks['trusted-modules']}", looks[("trusted-parse", hash(text))][0]
+        key, binds, funcs, rets, calls, imports, mod_of = {}, {}, {}, {}, [], {}, {}  # a Name's scope key; a key's values; ...
+        scopes = [(tag, f"{tag}:", -1, [])]  # each scope: (its module, its key, the enclosing scope's index, its own nodes)
+        stack = [(tree_, 0)]
+        while stack:  # one walk: each node in the scope Python gives it, a function's own body its own
+            n, here_at = stack.pop()
+            mod_of[id(n)] = tag
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                fkey = f"{scopes[here_at][1]}/{getattr(n, 'name', 'lambda')}@{len(scopes)}"
+                scopes.append((tag, fkey, here_at, [n.args]))
+                if not isinstance(n, ast.Lambda):
+                    funcs.setdefault((tag, n.name), []).append((fkey, n))
+                stack += [(x, here_at) for x in getattr(n, "decorator_list", []) + n.args.defaults + [d for d in n.args.kw_defaults if d]]
+                stack += [(x, len(scopes) - 1) for x in (n.body if isinstance(n.body, list) else [n.body])]
+                continue
+            scopes[here_at][3].append(n)
+            if isinstance(n, ast.Return) and n.value is not None:
+                rets.setdefault(scopes[here_at][1], []).append(n.value)
+            elif isinstance(n, ast.Import):
+                imports.update({(tag, x.asname or x.name): (x.name, None) for x in n.names})
+            elif isinstance(n, ast.ImportFrom) and n.module:
+                imports.update({(tag, x.asname or x.name): (n.module, x.name) for x in n.names})
+            elif isinstance(n, ast.Call):
+                calls.append(n)
+            stack += [(c, here_at) for c in ast.iter_child_nodes(n)]
+        local_of: list = []  # each scope's own names; a name is looked up from its scope out, so no scope copies another's
+
+        def scoped(at: int, name: str) -> str:
+            while at >= 0:
+                if name in local_of[at]:
+                    return local_of[at][name]
+                at = scopes[at][2]
+            return f"{tag}::{name}"
+        for _, skey, parent, own in scopes:  # a function's own names, else the enclosing function's, else the module's
+            declared = {x for n in own if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names}
+            local = {n.id for n in own if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))} | {
+                a.arg for n in own if isinstance(n, ast.arguments) for a in n.posonlyargs + n.args + n.kwonlyargs + [n.vararg, n.kwarg] if a} | {
+                (x.asname or x.name).split(".")[0] for n in own if isinstance(n, (ast.Import, ast.ImportFrom)) for x in n.names}
+            local_of.append({x: f"{skey}:{x}" for x in local - declared})
+            for n in own:
+                if isinstance(n, ast.Name):
+                    key[id(n)] = scoped(len(local_of) - 1, n.id)
+                elif isinstance(n, ast.arguments):
+                    for x in n.posonlyargs + n.args + n.kwonlyargs + [n.vararg, n.kwarg]:
+                        if x:
+                            key[id(x)] = scoped(len(local_of) - 1, x.arg)
+
+        def bind(name_node, value, how="is") -> None:
+            if isinstance(name_node, ast.Name) and id(name_node) in key:
+                binds.setdefault(key[id(name_node)], []).append((how, value))
+            elif isinstance(name_node, (ast.Tuple, ast.List)):
+                for e in name_node.elts:
+                    bind(e.value if isinstance(e, ast.Starred) else e, value, "part" if how == "is" else how)
+        for _, _, _, own in scopes:
+            for n in own:
+                if isinstance(n, ast.Assign):
+                    for tgt in n.targets:
+                        bind(tgt, n.value)
+                elif isinstance(n, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and n.value is not None:
+                    bind(n.target, n.value, "is" if not isinstance(n, ast.AugAssign) else "part")
+                elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+                    bind(n.target, n.iter, "each")
+                elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+                    bind(n.optional_vars, n.context_expr, "part")
+        return tag, key, binds, funcs, rets, calls, imports, mod_of
+
+    def facts():  # what the program's texts hold, whatever file is asked about, whatever line runs it: read once a call
+        modules, tags = [_CALL["looks"][("trusted-parse", hash(text))][0] for text in texts], []
+        key, binds, funcs, rets, calls, imports, mod_of, vcalls = {}, {}, {}, {}, [], {}, {}, {}
+        for text in texts:  # each text's own facts, kept for the call (a module many programs import is read once)
+            known_ = ("trusted-module", hash(text))
+            looks[known_] = looks[known_] if known_ in looks else module_facts(text)
+            tag, key_, binds_, funcs_, rets_, calls_, imports_, mod_of_ = looks[known_]
+            tags.append(tag)
+            for part, own in ((key, key_), (funcs, funcs_), (rets, rets_), (imports, imports_), (mod_of, mod_of_)):
+                part.update(own)
+            for k, bound in binds_.items():
+                binds.setdefault(k, []).extend(bound)
+            calls += calls_
+
+        def callee(call) -> list:  # the program's own functions a call reaches, by name, through an import of its own module
+            f, m = call.func, mod_of.get(id(call), tags[0] if tags else "")
+            if isinstance(f, ast.Name):
+                found = funcs.get((m, f.id), [])
+                origin = imports.get((m, f.id))
+                return found or ([x for mod, name in [origin] if name and mod.split(".")[-1] in names for x in funcs.get(
+                    (tags[names.index(mod.split(".")[-1])], name), [])] if origin else [])
+            if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+                origin = imports.get((m, f.value.id))
+                if origin and origin[1] is None and origin[0].split(".")[-1] in names:
+                    return funcs.get((tags[names.index(origin[0].split(".")[-1])], f.attr), [])
+            return []
+        for c in calls:  # a parameter is each argument its calls give it
+            for fkey, f in callee(c)[-8:]:  # a name's last eight definitions: one a call may reach, each its own scope
+                params = f.args.posonlyargs + f.args.args
+                for p_, a_ in zip(params, c.args):
+                    if not isinstance(a_, ast.Starred):
+                        bind_key = key.get(id(p_))
+                        binds.setdefault(bind_key, []).append(("is", a_)) if bind_key else None
+                for kw in c.keywords:
+                    for p_ in params + f.args.kwonlyargs:
+                        if kw.arg == p_.arg and key.get(id(p_)):
+                            binds.setdefault(key[id(p_)], []).append(("is", kw.value))
+                if any(isinstance(a_, ast.Starred) for a_ in c.args) or any(kw.arg is None for kw in c.keywords):
+                    for p_ in params + f.args.kwonlyargs:
+                        binds.setdefault(key.get(id(p_), ""), []).append(("part", c))
+                if f.args.vararg is not None and key.get(id(f.args.vararg)):  # what each call gives its *args
+                    vcalls.setdefault(key[id(f.args.vararg)], []).append(c.args[len(params):])
+        dests, adds = {}, []  # argparse: each destination's default, and the flags that give it
+        for c in calls:
+            if isinstance(c.func, ast.Attribute) and c.func.attr == "add_argument":
+                flags = [a.value for a in c.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+                dest = next((k.value.value for k in c.keywords if k.arg == "dest" and isinstance(k.value, ast.Constant)), None) or (
+                    next((f[2:] for f in flags if f.startswith("--")), None) or next((f.lstrip("-") for f in flags), "")).replace("-", "_")
+                dests.setdefault(dest, []).extend([k.value for k in c.keywords if k.arg == "default"])
+                adds.append((dest, flags))
+
+        read_of: dict = {}
+
+        def reads(node) -> set:  # the names, returns and argparse defaults a value is read from: each value walked once
+            if id(node) not in read_of:
+                read_of[id(node)] = found = set()  # a default read from itself adds nothing
+                for n in ast.walk(node):
+                    if isinstance(n, ast.Name) and id(n) in key:
+                        found.add(("b", key[id(n)]))
+                    elif isinstance(n, ast.Call):
+                        found.update(("r", fkey) for fkey, _ in callee(n))
+                    elif isinstance(n, ast.Attribute) and n.attr in dests:
+                        found.update(x for d in dests[n.attr] for x in reads(d))
+            return read_of[id(node)]
+        sinkish = {"open", "FileIO", "ZipFile", "TarFile", "GzipFile", "BZ2File", "LZMAFile", "copy", "copy_into", "move", "move_into", "extractall",
+                   "extract", "unpack_archive", "input", "FileInput", "exec", "eval", "__import__", "import_module", *PATH_WRITERS, *OS_TARGETS,
+                   *SHUTIL_TARGETS, *(n for _, n in PY_STARTERS)}  # the calls the writes are read from
+        users, read_by, sink_calls = {}, {}, [c for c in calls if (c.func.attr if isinstance(c.func, ast.Attribute) else _dotted(c.func)) in sinkish]
+        stack = [d for c in sink_calls for d in sorted(reads(c))]  # in one order whatever the run, so its steps are the same too
+        while stack:  # only the names and returns a write's place or a started command is read from, however far back
+            d = stack.pop()
+            if d not in read_by and d[1] and (binds if d[0] == "b" else rets).get(d[1]):
+                read_by[d] = set().union(*[reads(v) for v in ((v for _, v in binds[d[1]]) if d[0] == "b" else rets[d[1]])])
+                stack.extend(sorted(read_by[d]))
+        for item, deps in read_by.items():  # what each name and return is read by, for the worklist
+            for dep in deps:
+                users.setdefault(dep, set()).add(item)
+        users["all"] = list(read_by)
+        return modules, key, binds, funcs, rets, calls, imports, mod_of, dests, adds, callee, vcalls, users, len(mod_of), tags, sink_calls
+    looks = _CALL.setdefault("looks", {})
+    known = ("trusted-facts", hash(tuple(texts)), tuple(names))
+    looks[known] = looks[known] if known in looks else facts()
+    modules, key, binds, funcs, rets, calls, imports, mod_of, dests, adds, callee, vcalls, users, size, tags, sink_calls = looks[known]
+    context = ("trusted-context", known, tuple(argv), here, tuple(sorted(env.items())))
+    if context not in looks:  # what its line gives it: the same for every file asked about
+        given: dict = {}
+        for dest, flags in adds:
+            for i_, w in enumerate(argv):
+                flag, eq, value = w.partition("=")
+                if flag in flags and flag.startswith("-"):
+                    given.setdefault(dest, []).append(value if eq else "".join(argv[i_ + 1:i_ + 2]))
+            if flags and not flags[0].startswith("-"):
+                given.setdefault(dest, []).extend(w for w in argv if not w.startswith("-"))
+        looks[context] = ({}, {}, given, None, {})
+    memo, many, given, chdirs, judged = looks[context]  # a value's spelling and every value a place may take; commands judged
+    steps, count = [0], len(targets)  # each file asked about is read in one pass: a level for each, never a pass apiece
+    zero, places = (0,) * count, [(p, _real(p)) for p, _ in targets]
+    each = [(target, os.path.dirname(target), paths.spelled(target), re.compile(r"(?:^|/)" + re.escape(os.path.basename(target)) + "$", re.I))
+            for _, target in places]  # its place, its folder, its spelling, and a string that ends with its name
+    trees = [_real(_checkout(folder)[0] or folder) for _, folder, _, _ in each]
+
+    def vmax(levels) -> tuple:  # the highest level for each file asked about
+        found = zero
+        for lv in levels:
+            if lv != zero:  # most parts of a value lead to no file a guard trusts: nothing to raise
+                found = lv if found == zero else tuple(map(max, found, lv))
+        return found
+
+    spotted: dict = {}  # each value's spots, worked out once
+
+    def spots(value: str) -> list:  # where a path leads from the folder the program runs in, and each it moves to, as compared
+        if value not in spotted:
+            spotted[value] = [] if "\0" in value else [
+                paths.spelled(_real(os.path.join(here, c, os.path.expanduser(value)))) for c in ["", *filter(None, chdirs or [])]]
+        return spotted[value]
+
+    def mine(value: str, t: int) -> str:  # "file"; "tree", a folder of its tree above it; "holds", a folder above its tree; else ""
+        if "\0" in value or len(value) > 4096:
+            return ""  # no path
+        found, (target, folder, spelled_target, _) = spots(value), each[t]
+        return "file" if spelled_target in found else "tree" if any(paths.inside(folder, s) and paths.inside(s, trees[t]) for s in found) else (
+            "holds" if any(paths.inside(target, s) for s in found) else "")
+
+    def matched(pattern: list, parts: list) -> bool:  # a glob's words against a path's, as the file system compares them: one
+        ok = [True] + [False] * len(parts)  # pass a word, so as many steps as its words times the path's
+        for word in pattern:
+            spelled_word = paths.spelled(word)
+            ok = list(itertools.accumulate(ok, lambda a, b: a or b)) if word == "**" else [False] + [
+                ok[j] and fnmatch.fnmatchcase(paths.spelled(parts[j]), spelled_word) for j in range(len(parts))]
+        return ok[-1]
+
+    def reaches(pattern: str, base, deep: bool, t: int) -> bool:  # whether a glob from `base` may give the file
+        found, (target, _, spelled_target, _) = (["**"] if deep else []) + [x for x in os.path.expanduser(pattern).split("/") if x not in ("", ".")], each[t]
+        if base is None and not any(x != "**" and not re.search(r"[*?\[]", x) for x in found):
+            return False  # `*`, `**/*.md` from somewhere unknown: every file, so no evidence of this one
+        if base is not None:
+            top = paths.spelled(_real(os.path.join(here, os.path.expanduser(base)))) if "\0" not in base else ""
+            return bool(top) and paths.inside(target, top) and matched(found, os.path.relpath(spelled_target, top).split(os.sep))
+        return matched(["**"] + found, spelled_target.split(os.sep)[1:])
+
+    def val(node, depth: int = 0):  # the path or string a node spells whole, else None
+        if depth > 60 or node is None:
+            return None
+        if id(node) in memo:
+            return memo[id(node)]
+        memo[id(node)] = None  # a cycle spells nothing
+        memo[id(node)] = got = spell(node, depth + 1)
+        return got
+
+    def spell(node, depth: int):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            parts = [x.value if isinstance(x, ast.Constant) else val(x.value, depth) for x in node.values]
+            return "".join(parts) if all(isinstance(x, str) for x in parts) else None
+        if isinstance(node, ast.FormattedValue):
+            return val(node.value, depth)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
+            left, right = val(node.left, depth), val(node.right, depth)
+            return None if left is None or right is None else os.path.join(left, right) if isinstance(node.op, ast.Div) else left + right
+        if isinstance(node, ast.Name):
+            values = [val(v, depth) if how == "is" else None for how, v in binds.get(key.get(id(node), ""), [])]
+            source = (list(sources) + ["-"] * len(texts))[tags.index(mod_of[id(node)])] if node.id == "__file__" and not values and id(node) in mod_of else "-"
+            return os.path.join(here, source) if source != "-" else values[0] if values and all(v is not None and v == values[0] for v in values) else None
+        if isinstance(node, ast.Attribute) and node.attr == "parent":
+            inner = val(node.value, depth)
+            return os.path.dirname(inner.rstrip("/")) if inner else None
+        if isinstance(node, ast.Attribute) and node.attr in dests:  # an argument the line gives it, else argparse's default
+            values = given.get(node.attr) or [val(d, depth) for d in dests[node.attr]]
+            return values[0] if len(set(values)) == 1 and values[0] is not None else None
+        if isinstance(node, ast.Subscript):
+            base, index = node.value, node.slice  # 3.9 on: an index is its own value
+            if _dotted(base) == "sys.argv" and isinstance(index, ast.Constant) and isinstance(index.value, int):
+                return list(argv)[index.value - 1] if 1 <= index.value <= len(argv) else None  # [0], the program itself, is no place
+            if _dotted(base) == "os.environ" and isinstance(index, ast.Constant):
+                return env.get(index.value)
+            return None
+        if not isinstance(node, ast.Call):
+            return None
+        f, args = node.func, node.args
+        name = _dotted(f)
+        last = f.attr if isinstance(f, ast.Attribute) else name  # a method's name, whatever it is called on: `(a / b).joinpath(c)`
+        if last in PATH_MAKERS or name in ("os.path.join", "posixpath.join"):
+            parts = [val(a, depth) for a in args]
+            return (os.path.join(*parts) if parts else ".") if all(isinstance(x, str) for x in parts) else None
+        if name in ("os.path.expanduser", "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.fspath", "str") and args:
+            inner = val(args[0], depth)
+            return None if inner is None else os.path.expanduser(inner) if name.endswith("expanduser") else inner
+        if name in ("Path.home", "pathlib.Path.home", "os.path.expanduser") or (last == "home" and isinstance(f, ast.Attribute)):
+            return os.path.expanduser("~")
+        if name in ("os.getcwd", "Path.cwd", "pathlib.Path.cwd"):
+            return here
+        if isinstance(f, ast.Attribute) and last in ("expanduser", "resolve", "absolute"):
+            inner = val(f.value, depth)
+            return os.path.expanduser(inner) if inner is not None else None
+        if isinstance(f, ast.Attribute) and last == "joinpath":
+            parts = [val(f.value, depth)] + [val(a, depth) for a in args]
+            return os.path.join(*parts) if all(isinstance(x, str) for x in parts) else None
+        if isinstance(f, ast.Attribute) and last == "with_name" and args:
+            inner, new = val(f.value, depth), val(args[0], depth)
+            return os.path.join(os.path.dirname(inner), new) if inner and new else None
+        if name in ("os.environ.get", "os.getenv") and args:
+            k = val(args[0], depth)
+            return env.get(k) if k in env else val(args[1], depth) if len(args) > 1 else None
+        reached = [v for fkey, _ in callee(node) for v in rets.get(fkey, [])]
+        values = [val(v, depth) for v in reached]
+        return values[0] if values and all(v is not None and v == values[0] for v in values) else None
+
+    def values(node, depth: int = 0) -> list | None:  # every value a place or a word may take, at most 16: spelled whole, each
+        whole = val(node)  # of a fixed list a name loops over, or each its parts join to; None where a part cannot be spelled
+        if whole is not None or node is None or depth > 12:
+            return [whole] if whole is not None else None
+        if id(node) not in many:
+            many[id(node)] = None  # a cycle spells nothing
+            many[id(node)] = choices(node, depth + 1)
+        return many[id(node)]
+
+    def choices(node, depth: int) -> list | None:
+        f = node.func if isinstance(node, ast.Call) else None
+        word = (f.attr if isinstance(f, ast.Attribute) else _dotted(f)) if f is not None else ""
+        if isinstance(node, ast.Name):
+            found: list = []
+            for how, v in binds.get(key.get(id(node), ""), []):
+                items = v.elts if isinstance(v, (ast.List, ast.Tuple, ast.Set)) else None
+                got = ([val(e) for e in items] if items is not None else None) if how == "each" else values(v, depth) if how == "is" else None
+                if got is None or None in got:
+                    return None
+                found += got
+            return list(dict.fromkeys(found)) if found and len(set(found)) <= 16 else None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
+            sides, join = [node.left, node.right], os.path.join if isinstance(node.op, ast.Div) else (lambda *x: "".join(x))
+        elif isinstance(node, ast.JoinedStr):
+            sides, join = [x.value if isinstance(x, ast.FormattedValue) else x for x in node.values], (lambda *x: "".join(x))
+        elif f is not None and node.args and (word in PATH_MAKERS or word == "joinpath" or _dotted(f) in ("os.path.join", "posixpath.join")):
+            sides, join = ([f.value] if isinstance(f, ast.Attribute) and word == "joinpath" else []) + list(node.args), os.path.join
+        elif (isinstance(f, ast.Attribute) and word in ("expanduser", "resolve", "absolute")) or (f is not None and _dotted(f) in PATH_SAME) or (
+                isinstance(node, ast.Attribute) and node.attr == "parent"):  # the same place, or the folder above it
+            inner = values(node.value if f is None else f.value if isinstance(f, ast.Attribute) and word in ("expanduser", "resolve", "absolute") and
+                           not node.args else node.args[0] if node.args else None, depth)
+            return None if inner is None else [os.path.expanduser(x) for x in inner] if word == "expanduser" else [
+                os.path.dirname(x.rstrip("/")) for x in inner] if f is None or word == "dirname" else inner
+        else:
+            return None
+        found = [[]]
+        for side in sides:
+            got = values(side, depth)
+            if got is None:
+                return None
+            found = [x + [y] for x in found for y in got][:16]
+        return [join(*x) for x in found]
+
+    if chdirs is None:  # where the program moves to before it writes, or lists, by a relative path
+        chdirs = [val(c.args[0]) or "" for c in calls if _dotted(c.func) in ("os.chdir", "chdir") and c.args]
+        looks[context] = (memo, many, given, chdirs, judged)
+    strings, said = looks[("trusted-parsed", hash(tuple(texts)))][1], {p.casefold() for w in argv for p in re.split(r"[/=]", w) if p}
+    loose, whole = [i for i, (_, marks) in enumerate(targets) if not (marks is None or marks & (strings | said))], set()
+    for c in calls if loose else ():  # a file no word of the program names is reached only by a call that reaches it by no name,
+        last = c.func.attr if isinstance(c.func, ast.Attribute) else _dotted(c.func)  # so it is read only where one may (S7)
+        base = c.func.value if isinstance(c.func, ast.Attribute) else None
+        if last in ("glob", "rglob", "iglob") and c.args:
+            patterns, bases = values(c.args[0]), values(base) if base is not None and _dotted(c.func) not in ("glob.glob", "glob.iglob") else [None]
+            whole |= set(loose) if patterns is None or bases is None else {t for t in loose for p in patterns for b in bases if reaches(p, b, last == "rglob", t)}
+        elif last in WHOLE_REACH:
+            spelled = [values(a) for a in list(c.args) + [k.value for k in c.keywords] + ([base] if base is not None else [])] or [[here]]
+            whole |= set(loose) if None in spelled else {t for t in loose for vs in spelled for v in vs if mine(v, t) in ("file", "tree", "holds")}
+    keep = [i for i in range(count) if i not in loose or i in whole]
+    targets, places, each, trees, count = [targets[i] for i in keep], [places[i] for i in keep], [each[i] for i in keep], [trees[i] for i in keep], len(keep)
+    zero = (0,) * count
+    if not targets:
+        return "", ""
+    seen, leveled, ended = {}, {}, {}  # each node's level in one reading of a value; each string's levels, worked out once
+
+    def level(value: str) -> tuple:  # for each file: 2 its place, 1 a folder of its tree above it
+        if value not in leveled:
+            leveled[value] = tuple(2 if m == "file" else 1 if m == "tree" else 0 for m in (mine(value, t) for t in range(count)))
+        return leveled[value]
+
+    def ends(value: str) -> tuple:  # a string that ends with a file's name may be that file
+        if value not in ended:
+            ended[value] = tuple(2 * bool(each[t][3].search(value)) for t in range(count))
+        return ended[value]
+
+    def taints(node, depth: int = 0) -> tuple:  # for each file: 2 its place may be it; 1 a folder of its tree above it; 0 neither
+        if node is None or depth > 80:
+            return zero
+        if id(node) not in seen:
+            steps[0] += 1
+            seen[id(node)] = zero  # a cycle adds nothing
+            seen[id(node)] = tainting(node, depth)
+        return seen[id(node)]
+
+    def tainting(node, depth: int) -> tuple:
+        whole = val(node)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if ("text", whole) not in leveled:  # a string's levels hang on its text alone
+                pattern = bool(re.search(r"[*?\[]", whole))
+                leveled[("text", whole)] = vmax([level(whole), ends(whole), tuple(2 * (pattern and reaches(whole, None, False, t)) for t in range(count))])
+            return leveled[("text", whole)]
+        if whole is not None:
+            return level(whole)
+        alls = values(node) if isinstance(node, (ast.Name, ast.BinOp, ast.JoinedStr, ast.Call, ast.Attribute)) else None
+        if alls is not None:  # each value a fixed list spells, a string that ends with the file's name among them
+            return vmax([level(v) for v in alls] + [ends(v) for v in alls])
+        if isinstance(node, ast.Name):
+            return tainted.get(key.get(id(node), ""), zero)
+        if isinstance(node, ast.Attribute) and node.attr in dests:
+            return vmax([level(v) for v in given.get(node.attr, [])] + [taints(d, depth + 1) for d in dests[node.attr]])
+        if isinstance(node, ast.Call):
+            name = _dotted(node.func)
+            last = node.func.attr if isinstance(node.func, ast.Attribute) else name
+            if last in CONTENT_READS and name not in ("os.environ.get", "os.getenv"):
+                return zero  # what it reads out of a file is content, not a place
+            base = node.func.value if isinstance(node.func, ast.Attribute) else None
+            if last in ("glob", "rglob", "iglob") and node.args:  # each file it matches, from where it is asked
+                patterns, bases = values(node.args[0]), values(base) if base is not None and name not in ("glob.glob", "glob.iglob") else [None]
+                if patterns is None or bases is None:  # a pattern, or a folder, this reading cannot spell: one of the file's tree may give it
+                    unread = zip(taints(node.args[0], depth + 1), taints(base, depth + 1) if base is not None else zero)
+                    return tuple(2 * (x >= 1 or y >= 1) for x, y in unread)
+                return tuple(2 * any(reaches(p, b, last == "rglob", t) for p in patterns for b in bases) for t in range(count))
+            if name in ("os.walk", "os.listdir", "os.scandir") or last == "iterdir":  # what a walk of a folder that holds it, or a
+                top = node.args[0] if node.args else base  # listing of one of its tree, gives may be the file
+                tops = values(top) if top is not None else [here]
+                reach = ("tree", "holds") if name == "os.walk" else ("tree",)
+                return tuple(2 * any(mine(x, t) in reach for x in tops) for t in range(count)) if tops is not None else tuple(
+                    2 * bool(x) for x in taints(top, depth + 1))
+            reached = [returns_tainted.get(fkey, zero) for fkey, _ in callee(node)]
+            if any(any(x) for x in reached):
+                return vmax(reached)
+        if isinstance(node, ast.Lambda):
+            return zero
+        sibling = (isinstance(node, ast.Attribute) and node.attr == "parent") or (  # a place beside it, or above it, is no longer it
+            isinstance(node, ast.Call) and (_dotted(node.func) == "os.path.dirname" or (isinstance(node.func, ast.Attribute) and node.func.attr in (
+                "with_name", "with_suffix", "with_stem")))) or (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and isinstance(
+            node.right, ast.Constant) and isinstance(node.right.value, str) and node.right.value[:1] not in ("", "/")) or (
+            isinstance(node, ast.JoinedStr) and node.values and isinstance(node.values[-1], ast.Constant) and str(node.values[-1].value)[:1] not in ("", "/"))
+        if sibling:
+            named = [node.args[0]] if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "with_name" and node.args else []
+            inner = node.value if isinstance(node, ast.Attribute) else node.func.value if isinstance(node, ast.Call) and isinstance(
+                node.func, ast.Attribute) else node.args[0] if isinstance(node, ast.Call) and node.args else node.left if isinstance(node, ast.BinOp) else None
+            parts = [inner] if inner is not None else [x.value for x in node.values if isinstance(x, ast.FormattedValue)]
+            return vmax([tuple(min(x, 1) for x in taints(part, depth + 1)) for part in parts] + [taints(x, depth + 1) for x in named] + [
+                ends(node.values[-1].value) if isinstance(node, ast.JoinedStr) else zero])
+        return vmax(taints(c, depth + 1) for c in ast.iter_child_nodes(node))
+
+    def lands(node, t: int, deep: bool = False) -> bool:  # a write there may change the file: itself, or for a whole folder one that holds it
+        alls = values(node)
+        if alls is not None:
+            return any(mine(v, t) == "file" or (deep and mine(v, t) in ("tree", "holds")) for v in alls)
+        return taints(node)[t] >= 2  # an unspelled place: only where a part of it may be the file itself
+
+    def into(place, source, t: int) -> bool:  # a copy or a move into a folder by its source's own name: the file's folder, a name that may be its
+        folders, names_, (target, folder, _, _) = values(place), values(source), each[t]
+        return folders is not None and any(paths.spelled(folder) in spots(x) for x in folders) and (names_ is None or any(
+            paths.spelled(os.path.basename(x.rstrip("/"))) == paths.spelled(os.path.basename(target)) for x in names_))
+
+    def judge(line: str, at: str) -> str:  # a command the program starts, judged once whatever file is asked about
+        place = _real(os.path.join(here, at))
+        if (line, place) not in judged:
+            judged[(line, place)] = str(check_self_grant(line, place, config, None, False, 1) or "")
+        return judged[(line, place)]
+
+    def sinks(t: int) -> str:  # each write and each command the program starts, read for the file asked about
+        path, target = places[t]
+        for c in sink_calls:
+            f = c.func
+            name, last = _dotted(f), f.attr if isinstance(f, ast.Attribute) else _dotted(f)  # a method's name, whatever it is called on
+            owner = _dotted(f.value) if isinstance(f, ast.Attribute) else ""
+            mode = next((k.value for k in c.keywords if k.arg == "mode"), None)
+            if (name == "open" or (owner in OPENERS and last in ("open", "ZipFile", "TarFile", "FileIO", "GzipFile", "BZ2File", "LZMAFile"))) and c.args:
+                mode = c.args[1] if len(c.args) > 1 else mode
+                if (mode is None or not (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and not set(mode.value) & set("wax+"))) and (
+                        mode is not None or len(c.args) > 1) and lands(c.args[0], t):
+                    return f"opens {path} to write it"
+            elif isinstance(f, ast.Attribute) and last == "open" and owner != "os" and (c.args or mode is not None):
+                mode = c.args[0] if c.args else mode
+                if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and not set(mode.value) & set("wax+")) and lands(f.value, t):
+                    return f"opens {path} to write it"
+            elif isinstance(f, ast.Attribute) and last in PATH_WRITERS and owner not in ("os", "shutil") and not (
+                    PATH_WRITERS[last] and (len(c.args) != 1 or c.keywords)):  # str.replace(old, new) and datetime.replace(...) are no writes
+                if lands(f.value, t) or (PATH_WRITERS[last] and c.args and lands(c.args[0], t)):
+                    return f"writes {path} ({last})"
+            elif isinstance(f, ast.Attribute) and last in ("copy", "copy_into", "move", "move_into") and owner not in ("os", "shutil", "copy") and len(
+                    c.args) == 1:  # a path's own copy and move (Python 3.14 on): onto its argument, or into that folder by the path's own name
+                if (last.startswith("move") and lands(f.value, t, True)) or (lands(c.args[0], t, last == "move") if last in ("copy", "move") else into(
+                        c.args[0], f.value, t)):
+                    return f"writes {path} ({last})"
+            elif name == "os.open" and c.args:
+                flags = c.args[1] if len(c.args) > 1 else None
+                if (flags is None or "O_RDONLY" not in ast.dump(flags) or re.search(r"O_(?:WRONLY|RDWR|CREAT|APPEND|TRUNC)", ast.dump(flags))) and lands(c.args[0], t):
+                    return f"opens {path} to write it (os.open)"
+            elif owner == "os" and last in OS_TARGETS:
+                if any(lands(c.args[i], t, last in ("rename", "renames", "replace")) for i in OS_TARGETS[last] if i < len(c.args)):
+                    return f"changes {path} (os.{last})"
+            elif owner == "shutil" and last in SHUTIL_TARGETS:
+                if any(lands(c.args[i], t, last in ("copytree", "move", "rmtree")) for i in SHUTIL_TARGETS[last] if i < len(c.args)) or (
+                        last in ("copy", "copy2", "move") and len(c.args) > 1 and into(c.args[1], c.args[0], t)):  # into a folder by its own name
+                    return f"changes {path} (shutil.{last})"
+            elif isinstance(f, ast.Attribute) and last in ("extractall", "extract", "unpack_archive") and (owner == "shutil") == (last == "unpack_archive"):  # an archive's
+                place = c.args[last != "extractall"] if len(c.args) > (last != "extractall") else next((  # members land where it names, else here
+                    k.value for k in c.keywords if k.arg in ("path", "extract_dir")), None)
+                if (lands(place, t, True) if place is not None else last != "extract" and mine(here, t) in ("tree", "holds")):
+                    return f"may write {path} from an archive ({last})"
+            elif name in ("fileinput.input", "fileinput.FileInput") and any(k.arg == "inplace" for k in c.keywords) and c.args and lands(c.args[0], t):
+                return f"rewrites {path} in place (fileinput)"
+            elif (owner.rsplit(".", 1)[-1], last) in PY_STARTERS and (c.args or c.keywords):
+                command = c.args[0] if c.args else next((k.value for k in c.keywords if k.arg in ("args", "cmd")), None)
+                cwd = next((k.value for k in c.keywords if k.arg == "cwd"), None)
+                parts = [values(e) for e in command.elts] if isinstance(command, (ast.List, ast.Tuple)) else [values(command)] if command is not None else []
+                rooms = values(cwd) if cwd is not None else [here]
+                lines = [[]]
+                for at, (e, part) in enumerate(zip(command.elts if isinstance(command, (ast.List, ast.Tuple)) else [command], list(parts))):
+                    sites = vcalls.get(key.get(id(e.value), "")) if isinstance(e, ast.Starred) and isinstance(e.value, ast.Name) else None
+                    spelled = [[val(a) for a in site] for site in sites or []]  # a wrapper's *args: what each of its calls gives it
+                    if sites and all(isinstance(x, str) for site in spelled for x in site) and not any(isinstance(a, ast.Starred) for site in sites for a in site):
+                        lines, parts[at] = [x + site for x in lines for site in spelled][:32], []
+                    elif part is not None:
+                        lines = [x + [y] for x in lines for y in part][:32]  # each line its fixed words may make, at most 32
+                parts = [p for p in parts if p != []] if all(p is not None for p in parts) else parts
+                if all(p is not None for p in parts) and lines != [[]] and rooms is not None:
+                    for words_, at_ in [(w, a) for w in lines for a in rooms]:
+                        said_ = judge(shlex.join(words_) if isinstance(command, (ast.List, ast.Tuple)) else words_[0], at_)
+                        if said_ and (target in said_ or path in said_):
+                            return f"starts a command that {re.sub(r'^Refused: this command ', '', said_)[:300]}"
+                elif (taints(command)[t] or (cwd is not None and taints(cwd)[t])) and not (parts and parts[0] and (
+                        (os.path.basename(parts[0][0]) in READERS and os.path.basename(parts[0][0]) != "git") or (
+                        os.path.basename(parts[0][0]) == "git" and len(parts) > 1 and parts[1] and all(x in GIT_READS for x in parts[1])))):
+                    return f"starts a command built in part from {path} or a folder of its tree, which this guard cannot spell"
+            elif name in ("exec", "eval", "__import__", "importlib.import_module") and c.args and not isinstance(c.args[0], ast.Constant) and any(
+                    os.path.basename(target).casefold() in text.casefold() for text in texts):
+                return "runs code it builds (exec, eval or a module it names as it runs)"
+        return ""
+
+    tainted, returns_tainted, queue = {}, {}, deque(users["all"])  # each name's levels and each return's: every value read once,
+    queued = set(queue)  # and again only where one it is read from rises (a worklist, never a pass over all of them)
+    while queue:
+        item = queue.popleft()
+        queued.discard(item)
+        seen.clear()
+        store = tainted if item[0] == "b" else returns_tainted
+        got, old = vmax([taints(v) for _, v in binds[item[1]]] if item[0] == "b" else [taints(v) for v in rets[item[1]]]), store.get(item[1], zero)
+        if any(g > o for g, o in zip(got, old)):
+            store[item[1]] = tuple(map(max, got, old))
+            for user in sorted(users.get(item, ())):
+                if user not in queued:
+                    queued.add(user)
+                    queue.append(user)
+        if steps[0] > 4 * size + 10_000:  # more steps than its size allows (honest programs take under one a part) wait, saying so
+            return " and ".join(p for p, _ in places), f"takes more steps to read than its {size:,} parts of Python allow this guard's reader"
+    seen.clear()
+    hits = [(places[t][0], how) for t in range(count) for how in [sinks(t)] if how]
+    return " and ".join(p for p, _ in hits), hits[0][1] if hits else ""
+
+
 def _synthesis_own(module: str, name: str) -> bool:
     """Whether a module of synthesis (its __init__ for the package's own names) does not only import `name`: a name it
     imports (`paths.os`) leads where the reader does not follow; one it makes itself, or no longer has, does not. A
@@ -7240,7 +8038,7 @@ def _synthesis_own(module: str, name: str) -> bool:
     import ast
     if module not in SYNTHESIS_DEFS:
         try:
-            tree = ast.parse(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), module + ".py"), encoding="utf-8").read())
+            tree = ast.parse(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), module + ".py"), "rb").read())  # as Python reads it (H17)
             SYNTHESIS_DEFS[module] = {(a.asname or a.name).split(".")[0] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
         except (OSError, SyntaxError, ValueError):
             SYNTHESIS_DEFS[module] = None
@@ -7317,7 +8115,8 @@ def _synthesis_reach(text: str) -> tuple:
                 isinstance(p, ast.JoinedStr) for p in _ancestors(parents, up))  # inside an f-string a call's place is not to be trusted
             spots, coarse = spots + [(up, parts[1], parts[2])] * plain, coarse or not plain or parts[2] in (
                 "old_board", "transcript_roots", "desktop_agent_roots", "line_allowances", "_spends_file", "_batch_file", "_window_file",
-                "_requests_file", "_ticket_file", "old_approvals", "old_line_allowances", "harness_settings", "_closed_file", "claude_homes", "claude_dirs", "homes_kept", "homes_unread")
+                "_requests_file", "_ticket_file", "old_approvals", "old_line_allowances", "harness_settings", "_closed_file", "claude_homes", "claude_dirs", "homes_kept", "homes_unread",
+                "trusted_files", "trusted_kept")
         module = len(parts) > 1 and os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), parts[1] + ".py"))
         if (len(parts) > 2 and module and not _synthesis_own(parts[1], parts[2])) or (len(parts) == 2 and not module and not _synthesis_own("__init__", parts[1])):
             return "follows", unfollowed.format(f"`{'.'.join(parts[1:3])}`, a name its module imports"), None
@@ -7538,7 +8337,7 @@ def _pytest_read(words: list, where: str) -> str:
     while i < len(words):
         args, i = (args, i + 1 + (words[i] in PYTEST_VALUES)) if words[i].startswith("-") else (args + [words[i].split("::")[0]], i + 1)
     for plugin in [os.path.join(where, (w[2:] or "".join(words[k + 1:k + 2])) + ".py") for k, w in enumerate(words) if w.startswith("-p")]:
-        code = _code_of(plugin) if os.path.isfile(plugin) else ""  # a plugin of its own, named with -p: all of it runs outside the tests
+        code = _python_text(plugin) if os.path.isfile(plugin) else ""  # a plugin of its own, named with -p: all of it runs outside the tests
         if code and (_writers_named(code) & GRANTING or _synthesis_loads([code], [], where)):
             return f"{plugin}, a plugin of its own that reaches synthesis's writers outside every test"
     roots, asks = [os.path.join(where, os.path.expanduser(a)) for a in args] or [where], bool(PYTEST_ASKS & set(words[at + 1:]))
@@ -7555,7 +8354,7 @@ def _pytest_read(words: list, where: str) -> str:
     if asks:  # the conftests it loads at its start, from where it starts if nothing it is handed is there: what they run outside a test
         for path in dict.fromkeys(files + [c for r in [r for r in roots if os.path.exists(r)] or [where] for c in _first_conftests(r)]) if (
                 "--noconftest" not in words) else ():
-            if _outside_tests(_code_of(path)):
+            if _outside_tests(_python_text(path)):
                 return f"{path}, a conftest it loads at its start, whose code outside its tests reaches synthesis's"
         return ""
     trusted, conftests, isolating, judged = not any(w == "--noconftest" or w.startswith("--confcutdir") for w in words), {}, {}, set()
@@ -7569,13 +8368,13 @@ def _pytest_read(words: list, where: str) -> str:
                     break
                 spot = os.path.dirname(spot)
         for c in conftests[folder]:
-            isolating[c] = isolating[c] if c in isolating else _isolates_home(_code_of(c))
-        if ((trusted and any(isolating[c] for c in conftests[folder])) or _isolates_home(_code_of(file), False)) and not any(
-                _outside_tests(_code_of(p)) for p in [file] + conftests[folder]):
+            isolating[c] = isolating[c] if c in isolating else _isolates_home(_python_text(c))
+        if ((trusted and any(isolating[c] for c in conftests[folder])) or _isolates_home(_python_text(file), False)) and not any(
+                _outside_tests(_python_text(p)) for p in [file] + conftests[folder]):
             continue  # under a home at a temporary path for every test, with nothing reaching synthesis as the files load
         if time.monotonic() > _CALL["until"]:
             return "more test files than this guard reads in its time"
-        for path, text in [(p, _code_of(p)) for p in [file] + conftests[folder] if p not in judged]:
+        for path, text in [(p, _python_text(p)) for p in [file] + conftests[folder] if p not in judged]:
             judged.add(path)  # a writer named, or synthesis loaded another way; a test that patches a module changes only its process
             why = _test_reach(text, where)
             if why:
@@ -7644,7 +8443,7 @@ def _synthesis_loads(texts: list, words: list, where: str, depth: int = 0) -> st
                 if depth < 2 and re.search(r"(?i)synthesis", value) and _synthesis_loads([value], [], where, depth + 1):
                     return f"it hands {name} code that loads synthesis, {value[:60]!r}"
                 file = os.path.join(where, os.path.expanduser(value)) if name in FILE_RUNNERS and depth < 2 and value.endswith(".py") else ""
-                code = _code_of(file) if file and os.path.isfile(file) else ""
+                code = _python_text(file) if file and os.path.isfile(file) else ""
                 if code and (_synthesis_reach(code)[0] in ("names", "follows") or _synthesis_loads([code], [], where, depth + 1)):
                     return f"it runs {value}, whose code reaches synthesis"
     return ""
@@ -7653,7 +8452,9 @@ def _synthesis_loads(texts: list, words: list, where: str, depth: int = 0) -> st
 def _spellings(raw: list, env: dict) -> tuple:
     """(each part's pattern, each spelling of a protected folder as the parts it needs, the folders between each
     protected one and the home folder or a variable's folder that holds it, the protected folders as compared). A
-    folder's parts count wherever they stand in one program, however they are joined (finding 14)."""
+    folder's parts count wherever they stand in one program, however they are joined (finding 14). A file a guard trusts
+    where it stands has no folders between: it lies in folders agents work in, and a write of it is judged where it lands
+    (H9)."""
     home = _real(os.path.expanduser("~"))
     roots = sorted({form for r in raw for form in (os.path.normpath(r), _real(r))})
     values = tuple(sorted((name, value) for name, value in env.items() if name not in ("HOME", "PWD", "OLDPWD", "_") and isinstance(
@@ -7678,9 +8479,9 @@ def _spellings(raw: list, env: dict) -> tuple:
         parts = {part for spelling, _ in spellings for part in spelling}
         patterns = {part: (re.compile(rf"\b{re.escape(part[1:])}\b(?!=(?!=))" if part[:1] == "$" else rf"(?<![\w.-]){re.escape(part)}(?![\w-])", re.I),
                            part.lstrip("$").casefold()) for part in parts}  # with the text a statement must hold; a variable given a value is not read
-        gates = set()
-        for root in roots:  # the folders above each one, up to the home folder or a variable's folder
-            at = os.path.dirname(root)
+        gates, trusted = set(), {form for path, (kind, _) in _settings_map().items() if kind in TRUSTED for form in (os.path.normpath(path), _real(path))}
+        for root in [r for r in roots if r not in trusted]:  # the folders above each one, up to the home folder or a variable's folder;
+            at = os.path.dirname(root)  # none above a file a guard trusts, which lies where agents work and is judged where writes land (H9)
             while at != os.path.dirname(at) and (paths.inside(at, home) or any(paths.inside(at, v) for _, v in anchors)):
                 gates, at = gates | {paths.spelled(at)}, os.path.dirname(at)
         SPELLINGS[key] = (patterns, spellings, gates, [paths.spelled(r) for r in roots])
@@ -7801,7 +8602,7 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
                     return base  # refused whatever the settings: the folders every approval rests on take no code
                 if time.monotonic() <= _CALL["until"]:  # judged in its time; else the wait found with the settings protected stands
                     alone = touched or not base or not isinstance(reason, Unproven) or _judged(command, text, cwd, config, "only", depth)
-                    naming += [str(r) for r in (reason, alone) if isinstance(r, Unproven)]  # the settings its readings name (A10)
+                    naming += [r for r in (reason, alone) if isinstance(r, Unproven)]  # the settings its readings name (A10)
                     touched, reason = bool(alone) and not isinstance(alone, Overdue) and alone != base, base  # the same wait alone names no setting
             if reason and not isinstance(reason, Unproven):
                 return reason
@@ -7811,8 +8612,9 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
     if hold and _CALL["unplaced"]:  # where its commands run could not be told (review round 4 of 5.23.1, Q1)
         waits = waits or Unproven("changes folder in a way this guard does not follow (a CDPATH it cannot read, a redefined cd, "
                                   "a cd inside eval, source, a function, an alias or a trap, BASH_ENV or ZDOTDIR, or more ways than it reads)")
-    if touched:
-        return _settings_hold(command, cwd, waits, session, hold, "\n".join(naming))
+    if touched:  # what a git command would bring into a file a guard trusts is said with the hold (H9)
+        brought = "; ".join(dict.fromkeys(str(n) for n in naming if isinstance(n, Brings)))
+        return _settings_hold(command, cwd, waits or brought or None, session, hold, "\n".join(naming))
     if not waits:
         return None
     if not hold:
@@ -7835,14 +8637,17 @@ class Overdue(Unproven):
 
 def _judged(command: str, text: str, cwd: str, config: dict | None, settings, depth: int = 0) -> str | None:
     """One reading judged with the guard's own settings among the protected paths (True), without them (False), or as the
-    only ones ("only"); a command a program starts is judged the same way as the program (22.20)."""
+    only ones ("only"); a command a program starts is judged the same way as the program (22.20). Where a Python file
+    read in the call is one no Python reads the same way however it is run (`_python_text`), it waits for that (H17)."""
     if time.monotonic() > _CALL["until"]:
         return Overdue("is more than this guard could judge in its time")  # it waits, rather than leave the verdict to the harness
     before, _CALL["settings"] = _CALL.get("settings"), settings
     try:
-        return _self_grant(command, text, cwd, config, depth)
+        reason = _self_grant(command, text, cwd, config, depth)
     finally:
         _CALL["settings"] = before
+    met = next((f"runs Python on {key[0]}, which {read[1]}" for key, read in _CALL["codes"].items() if type(key) is tuple and read[1]), "")
+    return reason or (Unproven(met) if met else None)
 
 
 def _reached(command: str, cwd: str, said: str = "", everything: bool = True) -> list:
@@ -7927,11 +8732,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         return {m[0] for m in re.finditer(re.escape(name) + r"(?![\w.-])", text, re.I)} if name.casefold() in low else set()  # muse-bin-… is no muse
     mine = spelled(store.name) if store and str(store) in raw else set()  # the store's own name: a write from inside its folder
     names = sorted({s for r in raw for n in (r, *["~" + r[len(home):]] * paths.inside(r, home)) for s in spelled(n)} | mine)  # `~` spells only the home folder's (22.26)
-    redirects, readable, bodies = [], True, {}  # bodies: what a heredoc the line writes to a file puts in it
-    try:  # the files the parsed command writes, named in full or not (2026-11-11: a path relative to the session's
-        _commands(text, cwd, writes=redirects, bodies=bodies)  # folder or to a `cd` was never looked at); a `>` inside quotes is not one
-    except (Unreadable, StopIteration, IndexError):
-        readable = False
+    feeds, redirects, bodies = [], [], {}  # stdin, redirect targets and the text a heredoc writes there
+    found, readable = _parse(text, cwd, feeds=feeds, writes=redirects, bodies=bodies)
     held = [_real(r) for r in raw if not store or r != str(store)]
 
     def spots(where: str) -> list:  # where a command runs; for one `find -execdir` runs, the top of its search and each protected folder under it
@@ -7946,8 +8748,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
                "that held it and the time are the record, and the code is spent or gone within 15 minutes. To keep the hold's words "
                "whole, write the record with the harness's file tool (Write or Edit, apply_patch or write_file), which writes only "
                "the file it names")
-    feeds, env, given = [], dict(os.environ), list(ASSIGNED.finditer(_own_text(text)))
-    found = _parse(text, cwd, feeds=feeds)[0]
+    env, given = dict(os.environ), list(ASSIGNED.finditer(_own_text(text)))
     for m in given:  # the value the command gives a variable; given two, the one that names a protected path
         if not m[2] and (env.get(m[1]) is None or m[1] in os.environ or any(n in m[3] for n in names)):
             env[m[1]] = m[3].strip("'\"")
@@ -8005,13 +8806,24 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         said = [w for at, w in enumerate(words[1:], 1) if head not in PROMPTED and not MESSAGE.fullmatch(words[at - 1]) and not (
             w[:1] == "-" and MESSAGE.fullmatch(w.split("=", 1)[0])) and not any(f(_real(os.path.join(where, os.path.expanduser(w)))) for f in (_own, lambda x: _own(x, True), _material))]
         kept = [r for r in raw if settings_by_path.get(r, ("",))[0] != "program"] if ran and "program" in _kinds_at(ran) else raw  # a launcher names where its program is (22.26)
+        kept = [r for r in kept if settings_by_path.get(r, ("",))[0] not in TRUSTED] if head == "git" else kept  # judged by what it changes (H9)
+        trusted_how, trusted_said = "", False  # how the program writes a trusted file it names, and whether its line names it
+        read = [(f, t) for f, t in ([("-", fed)] if fed else []) + (files or [("-", code)]) if t]
+        if python and program and label and read:  # each trusted file the reader shows it does not write is let go before the
+            wrote = _writes_trusted(read, words, where, dict(env, PWD=where), config)[0].split(" and ")  # loop asks: one reading (S7)
+            kept = [r for r in kept if settings_by_path.get(r, ("",))[0] not in TRUSTED or r in wrote]
         while True:  # a protected file a program's own Python text names only to read it is none it must be proven against (H14 R2-2)
             named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
                 [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked)
                      or (where if any(paths.inside(_real(where), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir())) else "")
-                     or ("the files xargs hands it" if HANDED in words and names else "")) if label else ""  # standing where no session works, or what xargs hands it
+                     or (_handed(words, where, names))) if label else ""  # standing where no session works, or what xargs hands it
             texts = [t for t in (fed, *([t for _, t in files] or [code])) if t] if python and program and os.path.isfile(named) else []
-            if not texts or any(os.path.basename(named) in w for w in words[1:]) or not _reads_only(texts, named):
+            trusting = bool(texts) and settings_by_path.get(named, ("",))[0] in TRUSTED  # read by what it writes, its line too (H9, R9)
+            on_line = any(os.path.basename(named) in w for w in words[1:])
+            writes_it = _writes_trusted(read, words, where, dict(env, PWD=where), config, named)[1] if trusting else ""
+            if not texts or (writes_it or (not trusting and (on_line or not _reads_only(texts, named)))):
+                trusted_how, trusted_said = (writes_it, any(paths.spelled(os.path.basename(named)) in paths.spelled(w) for w in words[1:])) if (
+                    writes_it) else (trusted_how, trusted_said)  # its line names it in any case (H9, R8)
                 break
             kept = [r for r in kept if named not in (os.path.normpath(r), _real(r))]
         if SCRIPT.match(head) and re.search(r"\bsynthesis\b", script + code) and (SELF_GRANT_CALLS.search(_granting_text(script, head)) or (
@@ -8027,8 +8839,9 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         quiet = not [t for t, _ in redirects if t != "/dev/null"]  # a line that writes no file, where a copy's hold may name a line
         unsited = bool(twin and unplain and quiet) and not _plainly(words, where, command + "\n" + text, found, given, True)  # but for -s
         values = [v for v in (m[3].strip("'\"") for m in given) if not paths.inside(ran, _real(os.path.join(where, os.path.expanduser(v))))]
-        heard = (_spells([fed, *args, *values], [head, *args], where, env, raw, linked) or (where if within else "") or (  # what its line names,
-            "the files xargs hands it" if HANDED in words and names else "")) if ran and (not unplain or unsited) else ""  # past where it lies
+        heard = (_spells([fed, *args, *values], [head, *args], where, env, [r for r in raw if r in kept or settings_by_path.get(r, ("",))[0] not in TRUSTED],
+                         linked) or (where if within else "") or (  # what its line names, but a trusted file it only reads (H9, R9),
+            _handed(words, where, names))) if ran and (not unplain or unsited) else ""  # past where it lies
         heard = heard or (_follows(code, where, args, env, raw, linked) if mine_run and not unplain else "")  # and the config it follows
         trusted = mine_run and not unplain  # the release's own code, run as the release holds it
         if trusted and os.path.relpath(ran, _release()) in SERVICE_WRITERS:
@@ -8036,8 +8849,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
                                       "with no one asking")
         shipped = trusted and not heard  # the plugin's own: what its own text names is exempt, never what its line names (finding 2)
         named = (heard or named) if trusted else named
-        copy = twin if twin and quiet and (not unplain or unsited) and not heard and not _follows((_regular(twin, TEXT_LIMIT) or (b"",))[
-            0].decode("utf-8", "replace"), where, args, env, raw, linked) else ""  # the runtime's copy, which runs with no code in its place
+        copy = twin if twin and quiet and (not unplain or unsited) and not heard and not _follows(
+            _python_text(twin), where, args, env, raw, linked) else ""  # the runtime's copy, which runs with no code in its place
         instead = shlex.join([words[0], "-s", *words[1:_program(words)[1]], copy, *args]) if copy and unplain else ""  # the same, with -s
         scans = " unless a repository it reaches names a program git would run there" if os.path.basename(ran) in GIT_SCANNERS and not asks else ""
         cause = (f", while the line {unplain}" if mine_run else "; it is a copy outside the installed release, which the guard never "
@@ -8048,6 +8861,14 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         start = _program(words)[1]  # what it is handed to load, and the values the line gives variables (review round 4 of 5.23.1's approval fix)
         loaded = [m[3].strip("'\"") for m in given] + (argv[1:] if source else words[start + 1 + (words[start:start + 1] == ["-m"]):])
         modules = files or (_python_files(os.path.join(where, "-"), source, "" if _isolated(words) else _real(where))[0][1:] if python and source else [])
+        own = list(files) or ([("-", source)] + list(modules) if python and source else [])  # the program and its own modules (H9, R8)
+        same = bool(twin) and not stand and all(_same_runtime_source(f, t) for f, t in files)
+        hit, how = (_writes_trusted(own, words, where, dict(env, PWD=where), config) if python and own and _CALL.get("settings") and not (
+            waits or mine_run or same) else ("", "")) if not trusted_how else (named, trusted_how)
+        if how and not waits and not (trusted_how and trusted and not trusted_said):  # the release's own, run as it holds it: its own text
+            named = named or hit
+            waits = Brings(f"runs `{label or head}`{f' on {ran}' if ran else ''}, which {how}" + (f" (it may write {hit})" if hit and hit not in how
+                                                                                                     else "") + then)
         reaches = [(f, _synthesis_reach(t)) for f, t in modules] if python and modules and not waits and not trusted else []
         uses = next(((f, r[1]) for f, r in reaches if r[0] == "names" or (r[0] == "follows" and ran)), None)  # a line's: one that writes
         unfollowed = _synthesis_loads([t for _, t in modules], loaded, where) if reaches and not uses else ""
@@ -8117,6 +8938,12 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
                 within or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
             waits = Unproven(f"runs `{head}`, which unpacks where it stands or where its members say, in {where}")  # findings 9 and 15
+        unpacks = _unpacks_into(head, words, where) if _CALL.get("settings") and not waits and (head in PATCHERS or (
+            head in EXTRACTS and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]))) else []  # its input names its targets (R5, R6)
+        reach = list(dict.fromkeys(f for f in map(_real, _trusted_files()) for d in unpacks if paths.inside(os.path.dirname(f), d)
+                                   and paths.inside(d, _real(home))))  # up to the home folder, as the gates above a protected one
+        waits = waits or (Unproven(f"runs `{head}`, which writes the files its {'patch' if head in PATCHERS else 'archive'} names, "
+                                   f"in {unpacks[0]}, where {' and '.join(reach)} lies") if reach else None)
         sub, acts = _git(words, where)  # git acts where -C sends it; sent somewhere this cannot read, it is not shown to act here
         reads = sub is None or sub in GIT_READS or (sub == "remote" and words[words.index(sub) + 1:words.index(sub) + 2] in (
             [], ["-v"], ["get-url"], ["show"])) or any(w.startswith(("$", "`")) for w in words[1:words.index(sub)])
@@ -8125,6 +8952,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
                 (SCRIPT.match(head) or head in SHELLS) and (source or not _ran(words)))):  # it names nothing, yet may write where it stands
             why = why or (f"runs `{head}` inside the synthesis state folder, its board or the session archive, where a "
                           "program this guard cannot read may write without naming a file (run it from another folder)")
+        if head == "git" and _CALL.get("settings"):  # git rewrites the working tree it acts in: one holding a file a guard trusts (H9)
+            waits = waits or _git_trusted(words, where, found)
         # A shell script it runs, by a shell, by its path or sourced, is judged as the command lines it holds, three scripts
         # deep, the one the line writes as the line's own bodies; one this guard cannot read waits (22.21: `bash run.sh`
         # let a `python3 -c` inside it import synthesis and name a writer). Pytest's test files are read as script files.
@@ -8161,6 +8990,11 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     spelt = "" if why or waits or readable else _spells([text], [], cwd, env, raw, [])  # a line it cannot read with certainty (finding 1)
     waits = waits or (Unproven(f"cannot be read with certainty (a quote or a substitution left open) and names {spelt}") if spelt else None)
     unread = ("$", "`")  # a target, or for a relative one the folder it is written in, that the command does not spell
+    blind = [(t, w) for t, w in asked if t.startswith(unread) or (not os.path.isabs(t) and str(w).startswith(unread))]
+    reach = list(dict.fromkeys(f for t, w in blind for f in _trusted_trees(cwd if str(w).startswith(unread) else str(w)))) if (
+        _CALL.get("settings") and not why) else []
+    waits = waits or (Unproven(f"writes to a place this guard cannot read (a target a variable or a substitution builds) in a tree "
+                               f"that holds {' and '.join(reach)}") if reach else None)  # R7
     if not why and names and any(t.startswith(unread) or (not os.path.isabs(t) and str(w).startswith(unread)) for t, w in asked):
         why = ("writes to a place this guard cannot read (the target starts with a variable or a substitution the command "
                "does not set) while it names the synthesis state folder, its board or a harness's transcripts")
@@ -8194,6 +9028,384 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     waits = waits or (Unproven(f"writes a file that is also {shared}, in a protected folder (a hard link)") if shared else None)
     return (f"Refused: this command {why}. Approvals come only from the principal's own prompt; show them "
             "what needs approving and ask them to answer in their own message.") if why else waits
+
+
+# git in a working tree that holds a file a guard trusts where it stands (H9). The guard takes git for a reader, since it
+# keeps the approved lines and the board; but a merge, a pull, a reset, a switch, a checkout or a restore rewrites the
+# working tree, the commit policy and the ledger the commit check reads there among it. There git is judged by what it would
+# change, read from its objects as they stand: what changes no file of the working tree passes, and so does a move that
+# leaves those files as they are; what it would fetch first, a patch, a stash it cannot read or a tree named apart waits.
+GIT_KEEPS = GIT_READS | frozenset((
+    "fetch push add commit branch tag remote config ls-tree ls-remote rev-list for-each-ref show-ref symbolic-ref merge-base "
+    "name-rev cherry reflog notes count-objects fsck gc prune repack maintenance verify-commit verify-tag verify-pack var help "
+    "version bundle archive format-patch range-diff whatchanged hash-object update-index update-ref write-tree commit-tree mktree "
+    "mktag replace check-ignore check-attr check-ref-format check-mailmap request-pull init clone diff-tree diff-index diff-files "
+    "merge-tree show-branch patch-id annotate interpret-trailers stripspace fmt-merge-msg mailinfo mailsplit get-tar-commit-id "
+    "pack-objects unpack-objects index-pack show-index pack-refs multi-pack-index commit-graph credential column").split())  # no file of the tree
+GIT_UNREAD = frozenset("pull am apply bisect read-tree sparse-checkout filter-branch submodule mergetool difftool".split())  # fetch, apply, run
+GIT_TREE_TAKES = {"merge": {"-m", "-F", "-s", "-X", "--strategy", "--strategy-option", "--into-name", "--cleanup", "--file", "--message"},
+                  "rebase": {"-s", "-X", "--strategy", "--strategy-option", "-C", "--whitespace"},
+                  "switch": {"-c", "-C", "--create", "--force-create", "--conflict"}, "checkout": {"-b", "-B", "--conflict"},
+                  "cherry-pick": {"-X", "--strategy", "--strategy-option"}, "revert": {"-X", "--strategy", "--strategy-option"},
+                  "restore": {"-s", "--source"}, "stash": {"-m", "--message"}, "clean": {"-e", "--exclude"}}  # options that take the next word
+GIT_UNFOLLOWED = {"merge": {"--abort", "--continue", "--quit"},  # forms whose result is not read from the objects they name
+                  "rebase": {"--abort", "--continue", "--quit", "--skip", "--edit-todo", "--onto", "--root", "-i", "--interactive", "--exec", "-x"},
+                  "cherry-pick": {"--abort", "--continue", "--quit", "--skip", "-m", "--mainline"},
+                  "revert": {"--abort", "--continue", "--quit", "--skip", "-m", "--mainline"},
+                  "switch": {"--orphan", "-m", "--merge"}, "checkout": {"--orphan", "-m", "--merge", "-p", "--patch"},
+                  "reset": {"-p", "--patch"}, "restore": {"-p", "--patch"}, "stash": {"-p", "--patch"}}
+GIT_APART = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
+             "GIT_NAMESPACE")  # the variables that send git to another repository, index or working tree
+
+
+class Brings(Unproven):
+    """What a git command, or a program the script reader reads, would change of a file a guard trusts where it stands (H9):
+    said with the hold, which it makes."""
+
+
+def _git_said(root: str, *args: str, given: str | None = None, extra: dict | None = None, pre: list | tuple = ()) -> tuple:
+    """(git's exit code, what it printed, what it said) for one git run in a folder within the call's time, started the
+    judging path's one way (gitrun, H1-F8): no monitor, hook, transport or trace a configuration, an include or the
+    global one names, and nothing fetched (R1, review round 2's S1). `pre` and `extra` are the line's own options and
+    variables that send git elsewhere or set its configuration, under gitrun's switches, which they never override.
+    (None, '', '') where it did not answer, or where gitrun would not start it."""
+    import subprocess
+    from synthesis import gitrun
+    left = _CALL.get("until", 0.0) - time.monotonic()
+    if left <= 0.05:
+        return None, "", ""
+    try:
+        done = gitrun.run(root, *args, timeout=min(2.0, left), text=True, given=given, line=tuple(pre), apart=extra)
+    except (OSError, ValueError, subprocess.TimeoutExpired):  # gitrun.Refused is a ValueError: counted as no answer
+        return None, "", ""
+    return done.returncode, done.stdout.strip(), done.stderr
+
+
+def _git_ask(root: str, *args: str, given: str | None = None) -> str | None:
+    """What git answers in a repository (rev-parse, merge-base, cat-file), asked as _git_said asks; None where it answers
+    nothing."""
+    code, out, _ = _git_said(root, *args, given=given)
+    return out if code == 0 else None
+
+
+def _git_objects(root: str, specs: list) -> list | None:
+    """The object id each `<commit>:<path>` (`:<path>`, the index's) or commit names, '' for one that names nothing; None
+    where git cannot answer. One cat-file for them all, unless one holds a space, where cat-file would cut it."""
+    if any(re.search(r"\s", s) for s in specs):
+        return [_git_ask(root, "rev-parse", "--verify", "--quiet", s) or "" for s in specs]
+    answer = _git_ask(root, "cat-file", "--batch-check=%(objectname)", given="".join(s + "\n" for s in specs)) if specs else ""
+    lines = answer.split("\n") if answer else []
+    return [x if len(x.split()) == 1 else "" for x in lines] if len(lines) == len(specs) else None
+
+
+def _blob_now(path: str, width: int) -> str:
+    """The object id git would give a file as it stands, in the repository's hash (its ids' width); '' where it is none."""
+    import hashlib
+    found = _regular(path, 64 << 20)
+    if found is None or found[1].st_size >= 64 << 20:
+        return ""
+    return (hashlib.sha256 if width == 64 else hashlib.sha1)(b"blob %d\0" % len(found[0]) + found[0]).hexdigest()
+
+
+def _git_outputs(words: list, sub: str | None, acts: str, where: str, found: list) -> set:
+    """The files a git command writes through its own words rather than its working tree (review round 2, S2), as a Mac
+    compares them: a trace variable the line gives it (git writes a trace only to an absolute path), `--output` (log,
+    show, diff and their like), archive's `-o`, and the file bundle create makes, each where it lands; '?' for one a
+    variable names that is not read here."""
+    from synthesis import gitrun
+    mine = next((n for n, (w, _) in enumerate(found) if w is words), len(found))
+    given = list(getattr(words, "given", None) or []) + [x for w, _ in found[:mine] if os.path.basename(w[0]) in SETTERS for x in w[1:]]
+    out = [v.replace("${PWD}", where).replace("$PWD", where) for g in given for name, eq, v in [g.partition("=")] if eq and name in gitrun.TRACES]
+    out = [v for v in out if v[:1] in ("/", "$", "`")]
+    rest = words[words.index(sub, 1) + 1:] if sub in words[1:] else []
+    for n, word in enumerate(rest):
+        name, eq, value = word.partition("=")
+        if name == "--output" or (sub == "archive" and word[:2] == "-o"):
+            out.append(value if eq else word[2:] if name not in ("--output", "-o") else "".join(rest[n + 1:n + 2]))
+    out += [next((w for w in rest[1:] if w[:1] != "-"), "")] if sub == "bundle" and rest[:1] == ["create"] else []
+    return {"?" if re.search(r"[$`]", v) else paths.spelled(_real(os.path.join(acts, os.path.expanduser(v)))) for v in out if v and "\0" not in v}
+
+
+def _git_trusted(words: list, where: str, found: list) -> Brings | None:
+    """Why a git command may change a file a guard trusts where it stands (H9), said as what it would bring; None where it
+    changes none of them. Each such file in the working tree git acts on is compared, as it stands, with what the command
+    would leave there, read from git's objects: a move to a commit by that commit's file; a merge, a rebase, a cherry-pick or
+    a revert by whether what it brings changes it; a restore or a checkout of paths by its source; a stash by what it puts
+    back or applies. What a commit or the index holds, on a line where an earlier command may move it, is not known before
+    the line runs, nor what a pull fetches; a removal or a move of one is a change."""
+    sub, acts = _git(words, where)
+    outputs = _git_outputs(words, sub, acts, where, found)
+    wrote = [f for f in map(_real, _trusted_files()) if paths.spelled(f) in outputs or "?" in outputs]
+    if wrote:  # git's own trace and output words, which the naming rule leaves to this one (review round 2, S2)
+        return Brings(f"runs `git {sub}`, which writes " + (f"{wrote[0]}" if "?" not in outputs else f"where a variable says, which may be {wrote[0]},") +
+                      " through git's own output or trace, not its working tree")
+    if sub == "push":
+        return _git_pushes(words, acts)
+    if sub is None or sub in GIT_KEEPS:
+        return None
+    at = words.index(sub, 1)
+    rest, ops, opts, given, cut, i, takes = words[at + 1:], [], [], {}, None, 0, GIT_TREE_TAKES.get(sub, frozenset())
+    while i < len(rest):  # its operands, its options with the words they take, and after `--` only paths
+        word = rest[i]
+        if word == "--":
+            cut, ops = len(ops), ops + rest[i + 1:]
+            break
+        if word[:1] == "-" and word != "-":
+            name, eq, value = word.partition("=")
+            opts.append(name)
+            given[name] = value if eq else rest[i + 1] if name in takes and i + 1 < len(rest) else ""
+            i += 2 if name in takes and not eq else 1
+            continue
+        ops, i = ops + [word], i + 1
+    action = ops[0] if sub == "worktree" and ops else ops[0] if sub == "stash" and ops and cut != 0 and ops[0] in (
+        "push", "save", "pop", "apply", "branch", "list", "show", "drop", "clear", "create", "store") else "push" if sub == "stash" else ""
+    if action and ops[:1] == [action]:
+        ops, cut = ops[1:], (cut - 1 if cut else cut)
+    if (sub == "stash" and action in ("list", "show", "drop", "clear", "create", "store")) or (sub == "worktree" and action not in (
+            "remove", "move")) or (sub == "rm" and "--cached" in opts) or (sub == "clean" and set(opts) & {"-n", "--dry-run"}) or (
+            sub == "restore" and set(opts) & {"--staged", "-S"} and not set(opts) & {"--worktree", "-W"}) or (
+            sub == "reset" and not set(opts) & {"--hard", "--merge", "--keep"}) or (sub == "apply" and (
+            set(opts) & {"--check", "--stat", "--numstat", "--summary"} or ("--cached" in opts and "--index" not in opts))) or (
+            sub == "submodule" and ops[:1] in ([], ["status"], ["summary"])):
+        return None  # the index, another working tree or nothing: no file of this one
+    held = [_real(f) for f in _trusted_files()]  # any of them: a repository's own configuration may name any folder its tree (R2)
+    mine = next((n for n, (w, _) in enumerate(found) if w is words), len(found))
+    before, apart, pre, extra = words[1:at], [], [], {}  # where git is sent from the folder it runs in: its own options, its variables
+    for n, w in enumerate(before):
+        name, eq, value = w.partition("=")
+        if name in ("--git-dir", "--work-tree", "--namespace"):
+            apart.append(value if eq else "".join(before[n + 1:n + 2]))
+            pre += [w] if eq else before[n:n + 2]
+        elif name == "--bare":
+            apart, pre = apart + ["."], pre + [w]
+        elif before[n - 1:n] == ["-c"]:  # each configuration the line gives, asked again with it, under gitrun's switches (R4)
+            pre += ["-c", w]
+            apart += [w.split("=", 1)[1] if "=" in w else "/$"] if re.match(r"(?i)core\.(?:worktree|bare)\b", w) else []
+        elif (name == "--config-env" or before[n - 1:n] == ["--config-env"]) and re.search(r"(?i)core\.(?:worktree|bare)", w):
+            apart.append("/$")  # a value a variable holds: anywhere
+    for g in list(getattr(words, "given", None) or []) + [x for w, _ in found[:mine] if os.path.basename(w[0]) in SETTERS for x in w[1:]]:
+        name, eq, value = g.partition("=")
+        if eq and (name in GIT_APART or name.startswith("GIT_CONFIG")):  # its repository variables go to the guard's git; its
+            extra.update({name: value} if name in GIT_APART else {})  # configuration variables never (S1: a trace target)
+            apart += [value if name in GIT_APART else "/$"] if name in GIT_APART or re.search(r"(?i)core\.(?:worktree|bare)", value) else []
+    places = [acts] + [os.path.join(acts, os.path.expanduser(p)) for p in apart]  # each as far as it is spelled out, before a variable
+    known, trees = [_real(re.split(r"[$`]", p)[0] or os.sep) for p in places], [f for f in held if _checkout(os.path.dirname(f))[0]]
+    spelled = [f for f in trees for k in known for tree in [_checkout(k)[0]] if paths.inside(f, k) or (tree and paths.inside(f, tree))]
+    near, sent = spelled if apart else [], f"with its repository, index or working tree named apart ({' '.join(pre) or 'by its variables'})"
+    if any(re.search(r"[$`]", p) for p in places + [str(where)] + list(extra.values())):  # where it is sent is not read here
+        near = spelled  # the files in a working tree as far as the place is spelled out
+        return Brings(f"runs `git {sub}` {sent}, so where it writes is not known here, and it may reach "
+                      f"{' and '.join(dict.fromkeys(near))}") if near else None
+    if sub == "worktree":  # another working tree removed or moved: by the trusted files it holds
+        gone = [f for f in held for w in ops[:1] if paths.inside(f, _real(os.path.join(acts, os.path.expanduser(w))))]
+        return Brings(f"runs `git worktree {action}` on the working tree that holds {gone[0]}") if gone else None
+    if not os.path.isdir(acts):
+        return None  # a folder not there yet (one the line makes): no trusted file lies in it
+    earlier = " ".join(x for w, _ in found[:mine] for x in w)  # a repository an earlier command on the line may make and point (R2)
+    made_here = re.search(r"(?i)core\.worktree|core\.bare|--separate-git-dir|\bGIT_(?:DIR|WORK_TREE)=|\.git/config\b|include\.path", earlier)
+    up, ups = _real(acts), []
+    while up not in ups:  # the folder and each above it, where git looks for a repository
+        ups, up = ups + [up], os.path.dirname(up)
+    if not (apart or extra or made_here) and not any(os.path.lexists(os.path.join(p, ".git")) or all(  # no repository holds it: git,
+            os.path.exists(os.path.join(p, x)) for x in ("HEAD", "objects", "refs")) for p in ups):  # which changes nothing there, is not
+        return None  # asked, so the verdict waits on no answer (review round 2, S7)
+    code, top, said_ = _git_said(acts, "rev-parse", "--show-toplevel", pre=pre, extra=extra)  # the tree git itself says it acts on (R2)
+    inside = [f for f in held if code == 0 and paths.inside(f, _real(top))]
+    if apart and (inside or near):  # sent elsewhere: what it would write is not read from there, by what git says or the line spells (R2)
+        return Brings(f"runs `git {sub}` {sent}, and its working tree holds {' and '.join(dict.fromkeys(inside + near))}")
+    if code != 0:
+        return None if code is not None and re.search(r"not a git repository|must be run in a work tree", said_) and not made_here else Brings(
+            f"runs `git {sub}` in {acts}, where git could not say which working tree it acts on" + (
+                f", after an earlier command on the line that may make it a repository and name its working tree" if made_here else ""))
+    root = _real(top)
+    if not inside:
+        return None
+    rels = {f: f[len(root.rstrip(os.sep)) + 1:] if f.startswith(root.rstrip(os.sep) + os.sep) else
+            os.path.relpath(paths.spelled(f), paths.spelled(root)) for f in inside}
+
+    every = " and ".join(inside)  # what a change it cannot read may reach
+    if _git_ask(acts, "for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/"):  # what it writes is not what its ids name
+        return Brings(f"runs `git {sub}` in {root}, whose repository replaces objects (refs/replace), so what it writes there is "
+                      f"not read here, and it may change {every}")
+
+    def says(how: str) -> Brings:
+        return Brings(f"runs `git {sub}` in {root}, which {how}")
+
+    def bind(spec: str, oid: str) -> None:  # the code binds what it was judged by: a commit moved since makes a new command
+        _CALL.setdefault("ran", {})[f"{root}\0git {spec}"] = oid
+
+    if sub in GIT_UNREAD or (sub == "stash" and action == "branch"):
+        return says(f"may change {every} by what it fetches, applies or runs, which is not known here before it runs" + (
+            ": run `git fetch` alone, then `git merge --ff-only` with the branch it tracks, which is judged by what it brings and "
+            "needs no code where it leaves this file as it is" if sub == "pull" else ""))
+    if set(opts) & GIT_UNFOLLOWED.get(sub, set()):
+        return says(f"goes on with or starts what this guard does not follow ({', '.join(sorted(set(opts) & GIT_UNFOLLOWED[sub]))}), "
+                    f"which may change {every}")
+    moved = next((f"git {_git(w, wh)[0]}" if os.path.basename(w[0]) == "git" else os.path.basename(w[0]) for w, wh in found[:mine]
+                  if (_git(w, wh)[0] not in GIT_READS if os.path.basename(w[0]) == "git" else os.path.basename(w[0]) not in READERS)), "")
+    unknown = (f"follows `{moved}` on the same line, which may move what it names or the index, so what it would leave in "
+               f"{every} is not known before the line runs: run that alone first, and this after it is judged by what it changes")
+    now: dict = {}
+
+    def stands(f: str) -> str:  # the file's object id as it stands, read when a change of it is weighed, and bound
+        if not now:
+            width = len((_git_objects(acts, ["HEAD"]) or [""])[0]) or 40
+            now.update({g: _blob_now(g, width) for g in inside})
+            for g, oid in now.items():
+                bind(f"{g} as it stands", oid)
+        return now[f]
+
+    def made(source: str, files: list, label: str, show: str) -> Brings | None:  # each file put back as `source` holds it
+        given_ = _git_objects(acts, [f"{source}:{rels[f]}" if source != ":" else f":{rels[f]}" for f in files])
+        if given_ is None:
+            return says(f"puts {files[0]} back from {label}, which git could not read here")
+        for f, oid in zip(files, given_):
+            bind(f"{source}:{rels[f]}", oid)
+            if oid != stands(f):
+                return says(f"changes {f} to what {label} holds (`{show}{rels[f]}` shows it)")
+        filtered = _git_attributes(acts, files, [rels[f] for f in files], source, pre)  # the same blob, through a filter (R4)
+        return says(f"writes {filtered[0]} through what the repository's attributes name for it ({filtered[1]}), which this "
+                    f"guard does not run (`git check-attr -a -- {filtered[0]}` shows it)") if filtered else None
+
+    def covered(specs: list) -> list:  # the trusted files these pathspecs name or hold; a pattern or magic may name any of them
+        if any(s[:1] == ":" or re.search(r"[*?\[]", s) for s in specs):
+            return list(inside)
+        spots = [_real(os.path.join(acts, os.path.expanduser(s))) for s in specs]
+        return [f for f in inside if any(paths.inside(f, s) for s in spots)]
+
+    first = (_git_objects(acts, [ops[0] + "^{commit}"]) or [""])[0] if sub == "checkout" and ops and cut != 0 else ""
+    if sub in ("rm", "mv", "clean", "checkout-index", "restore") or (sub == "checkout" and (cut is not None or len(ops) > 1 or (ops and not first))):
+        if "--pathspec-from-file" in opts or (cut or 0) > 1:
+            return says(f"takes its paths in a way this guard does not read, which may name {every}")
+        source = given.get("--source") or given.get("-s") or ("HEAD" if set(opts) & {"--staged", "-S"} else ":")
+        source, specs = (ops[0], ops[1:]) if sub == "checkout" and (cut == 1 or (cut is None and first)) else (source, ops)
+        files = list(inside) if (sub == "checkout-index" and set(opts) & {"-a", "--all"}) or (sub == "clean" and not specs) else covered(specs)
+        if not files:
+            return None
+        if sub in ("rm", "mv"):
+            return says(f"{'removes' if sub == 'rm' else 'moves'} {files[0]}")
+        if moved:
+            return says(unknown)
+        if sub == "clean":
+            tracked = _git_objects(acts, [f":{rels[f]}" for f in files]) or [""] * len(files)
+            gone = [f for f, oid in zip(files, tracked) if not oid and stands(f)]
+            return says(f"removes {gone[0]}, which git does not track") if gone else None
+        return made(source, files, "the index" if source == ":" else source, "git diff " + ("" if source == ":" else source + " ") + "-- ")
+    if sub == "stash":
+        files = covered(ops) if ops and action == "push" else list(inside)
+        if not files:
+            return None
+        if moved:
+            return says(unknown)
+        if action in ("pop", "apply"):
+            ref = ops[:1] or ["stash@{0}"]
+            commit = (_git_objects(acts, [ref[0] + "^{commit}"]) or [""])[0]
+            pair = _git_objects(acts, [f"{commit}^1:{rels[f]}" for f in inside] + [f"{commit}:{rels[f]}" for f in inside]) if commit else None
+            if pair is None:
+                return says(f"applies a stash this guard cannot read, which may change {every}")
+            bind(ref[0] + "^{commit}", commit)
+            return next((says(f"applies a stash that changes {f} (`git stash show -p {ref[0]} -- {rels[f]}` shows it)")
+                         for f, a, b in zip(inside, pair[:len(inside)], pair[len(inside):]) if a != b), None)
+        keep = set(opts) & {"--keep-index", "-k"}
+        return made(":" if keep else "HEAD", files, "the index" if keep else "HEAD", "git diff " + ("" if keep else "HEAD ") + "-- ")
+    if moved:
+        return says(unknown)
+    if sub in ("merge", "rebase", "cherry-pick", "revert"):
+        if sub == "rebase" and len(ops) > 1:
+            return says(f"checks another branch out first, which may change {every}")
+        for ref in ops or ["@{upstream}"]:
+            commit = f"{ref}^{{commit}}"
+            base = (_git_ask(acts, "merge-base", "HEAD", commit) if sub in ("merge", "rebase") else commit if sub == "revert" else
+                    commit + "^") if ".." not in ref else None
+            found_ = _git_objects(acts, [commit] + [f"{base}:{rels[f]}" for f in inside] + [
+                f"{commit + '^' if sub == 'revert' else commit}:{rels[f]}" for f in inside]) if base else None
+            if found_ is None or not found_[0]:
+                return says(f"brings {ref}, which git could not read here, and may change {every}")
+            bind(commit, found_[0])
+            pair = found_[1:]
+            for f, a, b in zip(inside, pair[:len(inside)], pair[len(inside):]):
+                if a != b:
+                    show = f"git diff HEAD...{ref} -- {rels[f]}" if sub in ("merge", "rebase") else f"git show {ref} -- {rels[f]}"
+                    return says(f"brings a change of {f} into it (`{show}` shows it)")
+        return None
+    if sub in ("reset", "switch", "checkout"):
+        target = "@{-1}" if (ops or ["HEAD"])[0] == "-" else (ops or ["HEAD"])[0]
+        found_ = _git_objects(acts, [target + "^{commit}"] + [f"HEAD:{rels[f]}" for f in inside] + [
+            f"{target}^{{commit}}:{rels[f]}" for f in inside])
+        if found_ is None or not found_[0]:
+            return says(f"moves to {target}, which git could not read here, and may change {every}")
+        commit, pair = found_[0], found_[1:]
+        bind(target + "^{commit}", commit)
+        if (sub == "reset" and "--hard" in opts) or set(opts) & {"-f", "--force", "--discard-changes"}:
+            return made(commit, inside, target, f"git diff {target} -- ")
+        return next((says(f"changes {f} to what {target} holds (`git diff HEAD {target} -- {rels[f]}` shows it)")
+                     for f, a, b in zip(inside, pair[:len(inside)], pair[len(inside):]) if a != b), None)
+    return says(f"may change {every} in a way this guard does not read")
+
+
+def _git_attributes(repo: str, files: list, rels: list, source: str, pre: list | tuple = ()) -> tuple | None:
+    """(the path, what names it) for the first of these files git would write as other bytes than its blob holds, or
+    through a program: a filter, a working-tree encoding, ident or eol=crlf in the attributes as the working tree holds
+    them or as the index does, which a checkout reads first; for a commit's paths, also its own attribute files on the
+    way to each one where they differ from the index's. Report attributes that may transform a protected file,
+    including attributes Git cannot read. Return None when no such attribute applies."""
+    asked, there = ("filter", "working-tree-encoding", "ident", "eol"), [os.path.relpath(f, _real(repo)) for f in files]
+    for view in ((), ("--cached",)):
+        code, out, _ = _git_said(repo, "check-attr", *view, *asked, "--", *there, pre=pre)
+        if code != 0:
+            return there[0], "attributes git could not read here"
+        for line in out.splitlines():  # <path>: <attribute>: <value>
+            head, _, value = line.rpartition(": ")
+            path, _, name = head.rpartition(": ")
+            if (name in ("filter", "working-tree-encoding") and value not in ("unspecified", "unset")) or (name, value) in (("ident", "set"), ("eol", "crlf")):
+                return path, f"{name}: {value}"
+    spots = sorted({"/".join(r.split("/")[:k] + [".gitattributes"]) for r in rels for k in range(r.count("/") + 1)}) if source != ":" else []
+    found = _git_objects(repo, [f"{source}:{p}" for p in spots] + [f":{p}" for p in spots]) if spots else []
+    if found is None:
+        return there[0], "attributes git could not read here"
+    return next(((there[0], f"{source} brings its own {p}") for p, a, b in zip(spots, found[:len(spots)], found[len(spots):]) if a != b), None)
+
+
+def _git_pushes(words: list, acts: str) -> Brings | None:
+    """A push into a repository on this disk whose working tree holds a file a guard trusts (R3): the receiving repository
+    may write that tree (receive.denyCurrentBranch updateInstead, its hooks), so it waits, what it would write unjudged. A
+    push to a remote elsewhere, to a bare repository, or a dry run writes no tree here. Where it pushes is what git says:
+    a remote's push addresses after its rewriting, each remote's where the line names none."""
+    at = words.index("push", 1)
+    rest, ops, i, named, pre = words[at + 1:], [], 0, "", [x for n, w in enumerate(words[1:at], 1) if words[n - 1] == "-c" for x in ("-c", w)]
+    while i < len(rest):
+        word = rest[i]
+        name, eq, value = word.partition("=")
+        if word == "--":
+            ops += rest[i + 1:]
+            break
+        if word[:1] == "-" and word != "-":
+            if name in ("-n", "--dry-run"):
+                return None
+            named = (value if eq else "".join(rest[i + 1:i + 2])) if name == "--repo" else named
+            i += 2 if name in ("--repo", "--receive-pack", "--exec", "-o", "--push-option") and not eq else 1
+            continue
+        ops, i = ops + [word], i + 1
+    if not os.path.isdir(acts):
+        return None
+    targets = [named or ops[0]] if named or ops else (_git_ask(acts, "remote") or "").split()
+    urls = []
+    for target in targets:
+        if re.fullmatch(r"[\w.+-]+", target) and target not in (".", ".."):  # a remote's name, else a folder of that name
+            urls += (_git_said(acts, "remote", "get-url", "--push", "--all", target, pre=pre)[1] or "").splitlines() + [target] * os.path.isdir(
+                os.path.join(acts, target))
+        else:
+            urls += [target] + (_git_said(acts, "ls-remote", "--get-url", target, pre=pre)[1] or "").splitlines()
+    held = [_real(f) for f in _trusted_files()]
+    for url in dict.fromkeys(urls):
+        place = url[len("file://"):] if url.startswith("file://") else "" if re.match(r"[\w+.-]+://|[^/:]+:", url) else url
+        there = os.path.normpath(os.path.join(acts, os.path.expanduser(place))) if place else ""
+        code, top, _ = _git_said(there, "rev-parse", "--show-toplevel") if there and os.path.isdir(there) else (None, "", "")
+        near = [f for f in held if code == 0 and paths.inside(f, _real(top))]
+        if near:
+            return Brings(f"runs `git push` into the repository at {there}, whose working tree {_real(top)} holds {' and '.join(near)}, "
+                          "which the receiving repository may write (receive.denyCurrentBranch updateInstead, or its own hooks)")
+    return None
 
 
 # --- sends by computer use (R3.1) ---------------------------------------------------------------
@@ -8931,7 +10143,7 @@ def _read_only_scripts() -> set:
     for skill, name in PAGE_READERS:
         try:
             tree = ast.parse(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", skill,
-                                               "scripts", name), encoding="utf-8").read())
+                                               "scripts", name), "rb").read())  # its bytes, as Python reads them (H17)
             kept = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
                     and [getattr(t, "id", "") for t in n.targets] in (["EXTRACTOR"], ["GRIDS"])}
         except (OSError, SyntaxError, ValueError):
@@ -9802,7 +11014,10 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
         cat = re.fullmatch(r"\$\(\s*(?:cat\s+|<\s*)([\w./~-]+)\s*\)", given) if kind == "inline" else None
         path = paths.real(os.path.join(where, _home(cat[1] if cat else given))) if (kind == "file" or cat) and given else ""
         module = _module_file(given, "" if _isolated(words) else os.path.realpath(where)) if words[_program(words)[1]:][:1] == ["-m"] and head.startswith("python") else ""
-        text = (bodies or "\0") if path in written else given if kind == "inline" and not cat else feed if kind == "stdin" else _code_of(module or path) if path or module else ""
+        held = (bodies or "\0") if path in written else given if kind == "inline" and not cat else None  # a program the line holds
+        python = head.startswith("python") and held != "\0"  # read as Python reads it (H17)
+        text = (_python_text(path or "its -c program", held) if python else held) if held is not None else feed if kind == "stdin" else (
+            _python_text if python else _code_of)(module or path) if path or module else ""
         if text == "\0":
             return "desktop", UNREAD_OSA + " (a program the line writes before it runs it)", ""
         files = (_python_files(module or path or os.path.join(where, "-"), text, "" if _isolated(words) else os.path.realpath(where if kind != "file" else os.path.dirname(path)), given if module else "")[0]
@@ -9816,6 +11031,7 @@ def _acts_outside(words: list, where: str, feed: str = "", depth: int = 0, writt
         if "osascript" in shebang:
             return _osa_judge(first, "javascript" in shebang.lower())
         if re.search(r"\b(?:python[\d.]*|node|bun|deno|perl|ruby|swift)\b", shebang):
+            first = _python_text(os.path.join(where, os.path.expanduser(words[0]))) if re.search(r"\bpython[\d.]*\b", shebang) else first  # (H17)
             acts = _program_acts(first, os.path.basename(shebang.split()[-1]) if shebang.split() else "", where, depth,
                                  os.path.realpath(os.path.join(where, os.path.expanduser(words[0]))), words[1:])
             return ("desktop", acts, "") if acts else None
@@ -11449,7 +12665,9 @@ def _mcp_calls(commands: list, feeds: list, written: set, line: str = "", bodies
             kind, at, given = _program(words)
             module = _module_file(given, "" if _isolated(words) else paths.real(where)) if words[at:at + 1] == ["-m"] else ""
             path = module or (paths.real(os.path.join(where, _home(given))) if kind == "file" and given else "")
-            text = given if kind == "inline" else feed if kind == "stdin" else bodies if path in written else _code_of(path) if path else ""
+            python = head.startswith("python")  # its program as Python reads it (H17)
+            text = given if kind == "inline" else feed if kind == "stdin" else bodies if path in written else (_python_text if python else _code_of)(path) if path else ""
+            text = _python_text(path or "its -c program", text) if python and text and (kind == "inline" or path in written) else text
             if UNREAD_INPUT in text or (not text and path in written):  # input another program writes, or a file the line
                 text = "'tools/call'" if MCP_LINE.search(line) else ""  # writes with no heredoc: unknown where the line names a server
             files = (_python_files(path or os.path.join(where, "-"), text, "" if _isolated(words) else paths.real(
@@ -12105,13 +13323,9 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
     post is a batch's entry (the local messages sender asks check_send itself)."""
     import hashlib
     from synthesis import sends
-    posts, writes = [], []
-    try:  # files this command writes, so a body file it rewrites before posting is not read stale (2026-10-13)
-        _commands(command, cwd, writes=writes)
-    except (Unreadable, StopIteration, IndexError):
-        pass
-    feeds: list = []
-    commands, readable = _parse(command, cwd, feeds=feeds)
+    posts, writes, feeds = [], [], []
+    # Read the command and its redirects together so a body file it rewrites before posting is judged as written.
+    commands, readable = _parse(command, cwd, feeds=feeds, writes=writes)
     written = {paths.real(os.path.join(w, os.path.expanduser(t))) for t, w in writes} | {
         paths.real(os.path.join(where, t)) for words, where in commands if os.path.basename(words[0]) in COPIERS | {"tee"}
         for t in (words[-1:] if os.path.basename(words[0]) in COPIERS else words[1:])}
@@ -12984,8 +14198,9 @@ def check_mcp_access(tool: str, tool_input, cwd: str) -> str | None:
     """The desktop app's change_directory and request_directory (DESKTOP_ACCESS), which let this session write in a folder
     at once (change_directory also moves its folder there, for Bash, relative paths and project settings), judged by that
     folder: one that holds or lies in a protected place is refused, saying what the call widens; any other passes, since
-    each later write is judged on its own (review round 2, R2-2 and R2-8)."""
-    places = [(place, _real(place)) for place in _protected_roots(None) + _settings()]
+    each later write is judged on its own (review round 2, R2-2 and R2-8). A file a guard trusts where it stands is no such
+    place: it lies where the session's shell may write already, and each write of it waits on its own (H9)."""
+    places = [(place, _real(place)) for place in _protected_roots(None) + [s for s in _settings() if _settings_map()[s][0] not in TRUSTED]]
     for value in [v for v in (tool_input.values() if isinstance(tool_input, dict) else ()) if isinstance(v, str) and v.strip() and "\0" not in v]:
         for spelling in _mcp_spellings(value) or [value]:
             real = _real(os.path.join(cwd, os.path.expanduser(spelling)))
@@ -13028,6 +14243,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
     _TAILS.clear()  # each call reads the record anew: a rewrite in place can keep a file's size and its time stamp
     _CALL.update(codes={}, ran={}, proofs={}, files={}, real={}, looks={}, senders=[], until=time.monotonic() + CALL_SECONDS, approved=False,
                  deep=[], unmatched="", homes=tuple(map(str, paths.claude_dirs(config))))  # and every script it runs
+    _CALL["trusted"] = _trusted_of(paths.trusted_files(config if isinstance(config, dict) else {}))  # the files it names a guard trusts (H9)
     if code_mode_script(tool, tool_input, session):
         return None  # it acts only through its nested calls, each judged here as a call of its own
     tool, tool_input = _dsh_call(tool, tool_input)  # DeepSeek Harness's terminal input and Node program (C9)

@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from synthesis import checkout, guards, hook
+from synthesis import checkout, gitrun, guards, hook
 
 ROOT = Path(__file__).resolve().parents[1]
 GATED = {"acme/widgets": {"since": "2026-01-01", "branch": "main"}}
@@ -525,7 +525,8 @@ def test_the_one_way_reads_with_the_switches_and_an_environment_of_its_own(tmp_p
     assert seen["argv"] == ["git", *SWITCHES, "-C", str(tmp_path), "config", "--get", "alias.ship"]
     env = seen["env"]
     assert {k for k in env if k.startswith("GIT_")} == {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL",
-                                                       "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS"}
+                                                       "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS"} | set(gitrun.TRACES)
+    assert len(gitrun.TRACES) == 13 and {env[t] for t in gitrun.TRACES} == {"0"}  # every trace off, the caller's target too (H9, S1)
     assert (env["GIT_CONFIG_GLOBAL"], env["GIT_NO_LAZY_FETCH"], env["GIT_ALLOW_PROTOCOL"], env["GIT_TERMINAL_PROMPT"],
             env["GIT_OPTIONAL_LOCKS"]) == (os.environ["GIT_CONFIG_GLOBAL"], "1", "", "0", "0")
     assert "SSH_ASKPASS" not in env and seen["stdin"] == subprocess.DEVNULL
@@ -649,14 +650,18 @@ def test_every_git_the_judging_path_starts_runs_the_one_way(world, write_config,
     assert gits and [s[0] for s in started if s not in gits] == []
     allowed = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS",
                "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"} | {
-        f"GIT_{who}_{what}" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL", "DATE")}  # a snapshot's commit
+        f"GIT_{who}_{what}" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL", "DATE")} | set(gitrun.TRACES)  # a snapshot's commit
     for argv, env, stdin, cwd in gits:
         sub = argv[argv.index("-C") + 2] if "-C" in argv else ""
+        network = sub == "ls-remote" and "--get-url" not in argv  # --get-url prints a URL and exits: no connection (H9)
         assert argv[1:6] == SWITCHES and env is not None and stdin in (subprocess.DEVNULL, subprocess.PIPE), argv
+        between = argv[6:argv.index("-C")]  # nothing, the network call's pair, or a line's own options with the switches again (H9)
+        assert between in ([], list(gitrun.ASKED)) or between[-5:] == SWITCHES, argv
         assert {k for k in env if k.startswith("GIT_")} <= allowed and "SSH_ASKPASS" not in env, (argv, sorted(env))
         assert (env["GIT_NO_LAZY_FETCH"], env["GIT_TERMINAL_PROMPT"], env["GIT_OPTIONAL_LOCKS"]) == ("1", "0", "0"), argv
-        assert env["GIT_ALLOW_PROTOCOL"] == ("https" if sub == "ls-remote" else ""), argv
-        if sub == "ls-remote" or "GIT_DIR" in env:  # the network call and a git directory of synthesis's own read no configuration
+        assert {env.get(t) for t in gitrun.TRACES} == {"0"}, argv  # every trace off (H9, S1)
+        assert env["GIT_ALLOW_PROTOCOL"] == ("https" if network else ""), argv
+        if network or "GIT_DIR" in env:  # the network call and a git directory of synthesis's own read no configuration
             assert (env["GIT_CONFIG_GLOBAL"], env["GIT_CONFIG_NOSYSTEM"]) == (os.devnull, "1"), argv
         if "GIT_DIR" in env:
             assert env["GIT_DIR"].startswith(os.path.realpath(os.environ["SYNTHESIS_HOME"])) or env["GIT_DIR"].startswith(
