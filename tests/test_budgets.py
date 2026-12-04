@@ -4177,7 +4177,10 @@ CORE_BUDGET = 30456
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
 # and 7 in slot_check to retain the precision needed at the boundaries of a walk.
-PLUGIN_BUDGET = 66478
+# Private travel associations add 98 net lines to travel_check.py. Two document the input, seven form the occurrence
+# key, and 20 validate the private records. Indexing and binding the saved rows uses 22. Fourteen check the host and
+# personal reservation and competing directions, 28 check and explain the selected travel legs, and five retain the evidence.
+PLUGIN_BUDGET = 66576
 
 
 def _lines(files):

@@ -304,6 +304,110 @@ AGENDA = {"calendar": ME, "id": "day-instance", "on": "2026-11-30", "source": "H
 PROGRAM_WALK = {**WALK, "program": AGENDA}
 
 
+HOLD = entry("my-program-hold", "Reserved for the workshop", "09:00", "17:00", own=True, day=NEXT)
+RESERVATION = {"calendar": ME, "id": HOLD["id"], "on": "2026-11-30", "source": "My calendar reservation for the host agenda"}
+RESERVED_WALK = {**WALK, "program": {**AGENDA, "reservation": RESERVATION}}
+
+
+def test_linked_schedule_hold_and_host_program_exempt_only_the_two_named_occurrences(tmp_path):
+    rows = [PROGRAM_DAY, LUNCH, HOLD]
+    assert lunch(tmp_path, *rows, walk=PROGRAM_WALK)[0] == 1
+    code, report = lunch(tmp_path, *rows, walk=RESERVED_WALK)
+    assert code == 0, found(report, LUNCH)["lacks"]
+    assert found(report, LUNCH)["local"]["program"]["reservation"] == RESERVATION
+    meeting = entry("separate", HOLD["summary"], "11:58", "12:05", own=True, day=NEXT)
+    code, report = lunch(tmp_path, *rows, meeting, walk=RESERVED_WALK)
+    gaps = found(report, LUNCH)["lacks"]
+    assert code == 1 and len(gaps) == 1 and "11:58" in gaps[0]
+
+
+@pytest.mark.parametrize("change", [
+    {"id": "other-instance"}, {"organizer": {"email": HOST}}, {"end": at(NEXT, "12:30")},
+    {"attendees": [{"email": "guest@example.com"}]}, {"attendeesOmitted": True},
+])
+def test_a_missing_foreign_partial_or_attended_hold_cannot_clear_the_walk(tmp_path, change):
+    code, report = lunch(tmp_path, PROGRAM_DAY, LUNCH, {**HOLD, **change}, walk=RESERVED_WALK)
+    assert code == 1 and "reservation" in " ".join(found(report, LUNCH)["lacks"])
+    assert "reservation" not in found(report, LUNCH)["local"].get("program", {})
+
+
+BLOCK_LINK = {"calendar": ME, "id": REVIEW["id"], "event": REVIEW["summary"], "start": REVIEW["start"],
+              "there": {"calendar": ME, "id": WALK_IN["id"]}, "back": {"calendar": ME, "id": WALK_BACK["id"]},
+              "confirmed": {"on": "2026-11-30", "source": "The principal confirmed the two saved travel blocks"}}
+EXTERNAL = {**REVIEW, "description": "The host's invitation."}
+PRIVATE_IN, PRIVATE_BACK = ({**b, "visibility": "private"} for b in (WALK_IN, WALK_BACK))
+
+
+def test_exact_private_blocks_supply_the_marker_for_an_external_invitation(tmp_path):
+    rows = [PRIVATE_IN, EXTERNAL, PRIVATE_BACK]
+    code, missing = check(tmp_path, rows)
+    assert code == 1 and "no travel line" in " ".join(found(missing, EXTERNAL)["lacks"])
+    code, report = check(tmp_path, rows, cross={"blocks": [BLOCK_LINK]})
+    assert code == 0, report
+    trip = found(report, EXTERNAL)
+    assert (trip["leave"], trip["arrive"], trip["home"]) == ("08:20", "08:45", "10:25")
+    assert trip["private_blocks"]["confirmed"] == BLOCK_LINK["confirmed"]
+    assert trip["private_blocks"]["there"] == BLOCK_LINK["there"] and trip["private_blocks"]["back"] == BLOCK_LINK["back"]
+
+
+@pytest.mark.parametrize("change", [
+    {"id": "another-block"}, {"organizer": {"email": HOST}}, {"visibility": "public"},
+    {"transparency": "transparent"}, {"status": "cancelled"},
+    {"description": WALK_LINES.replace("For: Review with the design board", "For: Other outing")},
+])
+def test_unverified_block_never_falls_back_to_a_nearby_booking(tmp_path, change):
+    substitute = {**PRIVATE_IN, "id": "nearby", "summary": "Travel: another reservation"}
+    rows = [{**PRIVATE_IN, **change}, EXTERNAL, PRIVATE_BACK, substitute]
+    code, report = check(tmp_path, rows, cross={"blocks": [BLOCK_LINK]})
+    assert code == 1 and any("private block" in gap for gap in found(report, EXTERNAL)["lacks"])
+
+
+def test_private_link_preserves_route_arrival_and_overnight_return_checks(tmp_path):
+    late = {**PRIVATE_IN, "start": at(DAY, "08:59"), "end": at(DAY, "09:05"),
+            "description": WALK_LINES.replace("Route: on foot along Orchard Rd", "").replace("08:45", "09:05")}
+    night = {**PRIVATE_BACK, "start": at(DAY, "23:45"), "end": at(NEXT, "00:35")}
+    code, report = check(tmp_path, [late, EXTERNAL, night], cross={"blocks": [BLOCK_LINK]}, days=2,
+                         config={**CONFIG, "travel_policy": {**CONFIG["travel_policy"], "latest_return": "23:30"}})
+    gaps = " ".join(found(report, EXTERNAL)["lacks"])
+    assert code == 1 and "Route:" in gaps and "09:05" in gaps and "home at 00:35" in gaps
+
+
+def test_private_leg_ids_direction_and_confirmation_must_match_the_saved_occurrences(tmp_path):
+    rows = [PRIVATE_IN, EXTERNAL, PRIVATE_BACK]
+    for change in ({"back": BLOCK_LINK["there"]}, {"start": "later"}, {"confirmed": {"on": DAY, "source": ""}}):
+        code, reason = check(tmp_path, rows, cross={"blocks": [{**BLOCK_LINK, **change}]})
+        assert code == 2 and "private blocks" in reason
+    swapped = {**BLOCK_LINK, "there": BLOCK_LINK["back"], "back": BLOCK_LINK["there"]}
+    code, report = check(tmp_path, rows, cross={"blocks": [swapped]})
+    assert code == 1 and "wrong side" in " ".join(found(report, EXTERNAL)["lacks"])
+    for change in ({"calendar": "other@example.com"}, {"id": "other-invitation"}):
+        code, report = check(tmp_path, rows, cross={"blocks": [{**BLOCK_LINK, **change}]})
+        assert code == 1 and "no travel line" in " ".join(found(report, EXTERNAL)["lacks"])
+        assert [x["way"] for x in report["unmatched"]] == ["blocks"]
+    code, report = check(tmp_path, rows + [PRIVATE_IN], cross={"blocks": [BLOCK_LINK]})
+    assert code == 1 and "private block there" in " ".join(found(report, EXTERNAL)["lacks"])
+
+
+def test_elapsed_private_blocks_retain_the_source_of_the_plan(tmp_path):
+    code, report = check(tmp_path, [EXTERNAL, PRIVATE_IN, PRIVATE_BACK], "--now", at(DAY, "15:00"),
+                         cross={"blocks": [BLOCK_LINK]})
+    proof = found(report, EXTERNAL)["elapsed"]
+    assert code == 0 and proof["actual"] is None
+    assert any(BLOCK_LINK["confirmed"]["source"] in fact["evidence"] for fact in proof["planned"])
+
+
+def test_unlabeled_private_legs_cannot_double_as_travel_for_a_simultaneous_invitation(tmp_path):
+    def unlabel(block):
+        return {**block, "description": block["description"].split("\n", 1)[1]}
+
+    other = {**REVIEW, "id": "other", "summary": "Independent meeting"}
+    for invites in ([other, EXTERNAL], [EXTERNAL, other]):
+        code, report = check(tmp_path, [unlabel(PRIVATE_IN), *invites, unlabel(PRIVATE_BACK)], cross={"blocks": [BLOCK_LINK]})
+        assert code == 1 and found(report, EXTERNAL)["lacks"] == []
+        assert all("no travel block" in reason and "private travel record" in reason for reason in found(report, other)["lacks"])
+        assert len(found(report, other)["lacks"]) == 2
+
+
 def test_a_separately_booked_transfer_on_the_walk_remains_busy(tmp_path):
     transfer = entry("station", "Travel to the station", "11:57", "12:07", day=NEXT)
     for directions in ("", "For: Later train"):
