@@ -336,6 +336,7 @@ def pre_tool_use(payload, began=None):
             try:
                 config, unreadable = paths.config(), None
                 paths.keep_homes(config)  # the Claude folders it names, for a call judged while it cannot be read (C2)
+                paths.keep_trusted(config)  # and the files it names that a guard reads where they stand (H9)
             except (OSError, ValueError) as exc:
                 config, unreadable = paths.homes_unread(), exc
             if unreadable is not None and not guards.file_tool(tool):  # held: a shell, a send, a browser, and every MCP tool

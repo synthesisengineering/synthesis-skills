@@ -325,10 +325,12 @@ there with no item here fails:
   else /), and nowhere it cannot know; a link a shell could point elsewhere, at any depth of the
   path, a folder link among them, as writable; and, one level deep, each file a script such a
   command runs names (a text file starting with `#!`, or one handed to a shell or an
-  interpreter, read up to 1 MiB, its full-line comments passed over), named with its chain:
+  interpreter, read up to 1 MiB, its full-line comments passed over; a Python one, `.py` or a
+  `#!` line naming Python, read as Python reads it too, H17), named with its chain:
   `<where> runs <script>, which runs <file>` where the read sees the file run or it is a program
   by its kind, `which reads or writes <file>` where it is only named. A launch agent file this
-  user cannot read, and a script that cannot be read whole, is named with why, and with nothing
+  user cannot read, a script that cannot be read whole, and a Python one Python would not decode
+  are named with why, and with nothing
   else found that line is unknown, never ok. A session's shell outside every sandbox is itself
   a failure.
 - `dsh`, `dsh version`, `dsh plugin`, `dsh sandbox`, `dsh session-log upload`, `dsh skill roots`, `dsh record`:

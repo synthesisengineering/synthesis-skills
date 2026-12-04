@@ -125,6 +125,63 @@ def old_line_allowances(config: dict) -> Path | None:
     return Path(os.path.expanduser(str(given))) if given else None
 
 
+TRUSTED_KEPT = "trusted-files.json"  # in approvals(): the files the last config the hook read in full named for a guard to trust
+
+
+def trusted_files(config: dict) -> dict:
+    """{path: kind} of each file the config names that a guard reads where it stands, so that a write there waits for the
+    principal's code (H9): the commit policy and the disclosure ledger the commit check reads (`commit_policy`, and
+    `disclosure_ledger`, else the ledger the policy itself names, in the commit check's own order), the travel preferences
+    the travel check reads (`in_person_travel.preferences`) and the keys the turn-end judge calls with
+    (`judge.cloud.keys_file`). Only an absolute or `~/` path names one; a folder is none."""
+    travel, judge = config.get("in_person_travel"), config.get("judge")
+    cloud = judge.get("cloud") if isinstance(judge, dict) else None
+    found = {}
+    for value, kind in ((config.get("commit_policy"), "commit-policy"),
+                        (config.get("disclosure_ledger") or _policy_ledger(config.get("commit_policy")), "disclosure-ledger"),
+                        (travel.get("preferences") if isinstance(travel, dict) else None, "travel-preferences"),
+                        (cloud.get("keys_file") if isinstance(cloud, dict) else None, "judge-keys")):
+        path = os.path.normpath(os.path.expanduser(value.strip())) if isinstance(value, str) else ""
+        if os.path.isabs(path) and not os.path.isdir(path):
+            found[path] = kind
+    return found
+
+
+def _policy_ledger(policy) -> str | None:
+    """The ledger a commit policy names itself (`disclosure_ledger`), read from its one line as the commit check's reader
+    reads it; None where it names none or cannot be read, which the commit check refuses."""
+    if not isinstance(policy, str) or not policy.strip():
+        return None
+    import re
+    try:
+        with open(os.path.expanduser(policy.strip()), encoding="utf-8") as handle:
+            found = re.search(r"(?m)^disclosure_ledger\s*:.*$", handle.read())  # as the commit check reads it, the whole file (R13)
+        if not found:
+            return None
+        from synthesis import yamlish
+        value = yamlish.load_mapping(found[0], strict=True).get("disclosure_ledger")
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return value if isinstance(value, str) else None
+
+
+def keep_trusted(config: dict) -> None:
+    """The hook's record, in the sealed approvals folder, of the files a config it read in full names for a guard to trust
+    (H9): what stays held while the config cannot be read. A record that cannot be written stays as it was."""
+    try:
+        found = trusted_files(config)
+        if read_json(approvals() / TRUSTED_KEPT).get("files") != found:
+            write_json(approvals() / TRUSTED_KEPT, {"files": found})
+    except (ValueError, OSError):
+        pass
+
+
+def trusted_kept() -> dict:
+    """The files the last config the hook read in full named for a guard to trust (`keep_trusted`), by their kinds."""
+    listed = read_json(approvals() / TRUSTED_KEPT).get("files")
+    return {p: k for p, k in listed.items() if os.path.isabs(p) and isinstance(k, str)} if isinstance(listed, dict) else {}
+
+
 def read_json(path: Path) -> dict:
     """A small state file's object; {} when it is missing, unreadable or not an object."""
     try:

@@ -359,7 +359,9 @@ Where the synthesis config carries `in_person_travel`, the guard refuses a calen
 event at a place, or gives one a place (under `location`, `where`, `place` or `venue`, written out or as a
 structure), when the call carries no `Travel:` line. It asks for no approval:
 do steps 1 to 5 above and make the call again. It reads the call alone, so it cannot see whether the blocks
-exist; the check above does (synthesis-message-guard, `references/config.md`, "A meeting at a place").
+exist; the check above does (synthesis-message-guard, `references/config.md`, "A meeting at a place"). It
+reads the travel policy from the preferences file that key names, where it stands, so an agent's edit of that
+file waits for the principal's code of that edit (H9): show them the change, and ask for the code the hold gives.
 
 ## In the daily rituals
 

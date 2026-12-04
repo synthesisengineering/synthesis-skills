@@ -17,14 +17,15 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, v5]
+    # A push to the release candidate checks out its own SHA. The PR run also tests GitHub's merge commit.
+    branches: [main, v5, hardening/public-release]
 
 permissions:
   contents: read  # every job's token reads the repository and nothing more; no job here uses a secret
 
 concurrency:
   # A new push to a pull request cancels the run still going for the old one, so a self-hosted Mac never works through
-  # superseded runs first. A push to main or v5 is a group of its own and always runs whole.
+  # superseded runs first. Each push run is a group of its own and always runs whole.
   group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: true
 

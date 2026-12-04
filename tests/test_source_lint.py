@@ -611,6 +611,14 @@ def test_ci_jobs_get_a_token_that_only_reads_no_secret_and_no_base_branch_trigge
     assert workflow["jobs"]["ci"]["runs-on"] == "ubuntu-latest"
 
 
+def test_the_release_candidate_push_checks_out_its_event_commit():
+    workflow = ci_workflow()
+    assert "hardening/public-release" in workflow["on"]["push"]["branches"]
+    steps = workflow["jobs"]["test"]["steps"]
+    checkout, = [step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")]
+    assert "ref" not in checkout.get("with", {})
+
+
 def test_a_new_push_to_a_pull_request_cancels_its_run_and_a_push_to_main_runs_whole():
     """A self-hosted Mac would otherwise work through every superseded run of a pull request before the newest."""
     concurrency = ci_workflow()["concurrency"]
@@ -942,3 +950,141 @@ def test_the_collection_rules_find_none_two_unknown_and_a_dependency_out_of_boun
         "both: in writing and engineering", "doubled: in writing and writing", "none: in no collection",
         "twice: in writing and writing", "unknown: in design", "crossing (engineering) depends on plain (writing)",
         "loader (writing) depends on base (core), which its scripts load from beside it"]
+
+
+# ---- A guard module reads a Python file's text only as Python reads it (H17) -------------------------------------
+
+# Python decodes a source file as its byte-order mark or coding declaration says, so a guard reader that read one as
+# UTF-8 was shown something other than the code Python runs. `guards._python_text` reads a Python file's text as Python
+# does. Every other way a guard module opens a file to read it is listed here, by the function that opens it, with what
+# it opens. A new opening, or another count, fails until a Python file's text is read with _python_text, or the
+# file is listed here with what it is.
+GUARD_MODULES = ("guards", "sandbox", "hook", "paths", "worktree", "gitrun")  # gitrun: the one way the judging path runs git
+OPENERS = frozenset({"_code_of", "_marked", "_regular", "open", "fdopen", "read_text", "read_bytes", "open_code", "FileIO", "getline",
+                     "getlines", "mmap", "ZipFile"})
+AS_PYTHON = frozenset({"guards._python_text", "guards._as_python"})  # the one reader of a Python file's text, and its decoding
+NOT_PYTHON = {
+    "guards._acts_outside": ({"_code_of": 3}, "a Lua file Hammerspoon runs; the program file of an interpreter other than Python; "
+                                              "a program run by its path, for its #! line (a Python one's text is _python_text's)"),
+    "guards._as_run": ({"_regular": 1}, "a program's first bytes, for its #! line"),
+    "guards._blob_now": ({"_regular": 1}, "the exact bytes of a Git blob, including binary files, for its object ID"),
+    "guards._calendar_reads": ({"open": 1}, "a session's transcript"),
+    "guards._catalog_dates": ({"open": 1}, "a catalog's text (H1-F8's)"),
+    "guards._checkout": ({"open": 2}, "a worktree's .git file and its commondir"),
+    "guards._code_of": ({"_marked": 1}, "a script's bytes, as a shell reads them"),
+    "guards._compiled": ({"_regular": 1}, "a program's first four bytes, its magic number"),
+    "guards._curl_config": ({"_code_of": 1}, "curl's config file"),
+    "guards._follows": ({"_regular": 1}, "a workspace's YAML, JSON or TOML settings"),
+    "guards._git_config": ({"_regular": 1}, "a git config file"),
+    "guards._git_scopes": ({"_code_of": 2}, "a worktree's .git file and its commondir"),
+    "guards._grant_release": ({"_regular": 1}, "the plugin's manifest"),
+    "guards._guests_given": ({"read_text": 2}, "the guard's record of calendar writes"),
+    "guards._harness_copy": ({"open": 1}, "a program's bytes, for their digest"),
+    "guards._http_body": ({"_code_of": 2}, "a body curl or an HTTP client sends from a file"),
+    "guards._installed": ({"_regular": 1}, "a launcher's first bytes"),
+    "guards._launcher": ({"read_text": 1}, "a launcher the runtime wrote"),
+    "guards._marked": ({"_regular": 1}, "the bytes _code_of and _python_text read, each as its kind of file is read"),
+    "guards._mcp_calls": ({"_code_of": 2}, "a body an HTTP client reads on its input; the program file of an interpreter other "
+                                           "than Python"),
+    "guards._module_path_is_synthesis": ({"_regular": 2}, "a synthesis package's files, compared byte for byte with the guard's own"),
+    "guards._named_files": ({"_regular": 1}, "each file a command names, for its digest"),
+    "guards._osa_files": ({"_code_of": 1}, "an AppleScript or JavaScript file osascript runs"),
+    "guards._osa_source": ({"_code_of": 1}, "an AppleScript or JavaScript file osascript runs"),
+    "guards._own_hold": ({"open": 1}, "the holds ledger's reader, the release's own, its bytes compiled as Python reads them"),
+    "guards._piped": ({"_code_of": 1}, "what cat sends down a pipe to a program other than Python"),
+    "guards._posted_bodies": ({"_code_of": 1}, "a body a program posts from a file"),
+    "guards._published_head": ({"read_text": 1}, "the guard's record of a deploy"),
+    "guards._pytest_read": ({"_regular": 1}, "pytest's config files, for a testpaths setting"),
+    "guards._read_only_scripts": ({"open": 1}, "the release's own page readers, their bytes parsed as Python reads them"),
+    "guards._recipe": ({"_code_of": 2}, "a makefile, and a package.json"),
+    "guards._record_deploys": ({"read_bytes": 2}, "the guard's record of a deploy"),
+    "guards._regular": ({"open": 1}, "the file every reader names, opened without waiting"),
+    "guards._scanned_folders": ({"_code_of": 1}, "a workspace's repos.yaml"),
+    "guards._script_file": ({"_regular": 2}, "a shell script, as the shell reads it"),
+    "guards._self_grant": ({"_code_of": 1, "_regular": 2}, "a shell script it runs, marked as it stands; a script's #! line; "
+                           "a shell script's first byte"),
+    "guards._settings_given": ({"_regular": 1}, "a settings file Claude Code is handed"),
+    "guards._settings_map": ({"_regular": 1}, "the home folder's .zshenv"),
+    "guards._sha256": ({"open": 1}, "a file's bytes, for their digest"),
+    "guards._shared_tabs": ({"open": 1}, "a session's transcript"),
+    "guards._synthesis_own": ({"open": 1}, "synthesis's own module, its bytes parsed as Python reads them"),
+    "guards._tail": ({"open": 1}, "a session's transcript"),
+    "guards._unread": ({"_code_of": 1}, "the script of a program other than Python"),
+    "guards._walk": ({"_code_of": 2}, "a script a shell sources; what a program other than Python reads on its input"),
+    "guards.check_deploy": ({"read_text": 1}, "the guard's record of a deploy"),
+    "guards.check_travel": ({"open": 2}, "the principal's preferences; the travel check's reader, the release's own, its bytes "
+                                         "compiled as Python reads them"),
+    "sandbox._commands": ({"read_bytes": 1}, "a launch agent's plist"),
+    "sandbox._delete": ({"read_bytes": 1}, "a file the sandbox's broker deletes, kept to put back"),
+    "sandbox._files": ({"read_bytes": 1}, "a folder's files, kept to compare"),
+    "sandbox._outranked": ({"read_bytes": 1, "read_text": 1}, "a managed preferences plist, and a settings drop-in's JSON"),
+    "sandbox._script": ({"fdopen": 1, "open": 1}, "a script a hook, an MCP server or a launch agent runs, as the shell reads it; "
+                                                  "a Python one's text also through guards._as_python"),
+    "sandbox.codex_config": ({"read_text": 1}, "Codex's config.toml"),
+    "sandbox.judge": ({"read_text": 2}, "an administrator file and its staged copy"),
+    "sandbox.managed_hooks_hold": ({"read_text": 1}, "Codex's managed requirements TOML"),
+    "hook._carried_since": ({"read_text": 1}, "the hook's record of carried messages"),
+    "hook._upgrade_note": ({"read_text": 1}, "the upgrade log"),
+    "paths._policy_ledger": ({"open": 1}, "the YAML commit policy, read for the configured ledger path"),
+    "paths.codex_root": ({"open": 1}, "a Codex rollout's first line"),
+    "paths.config": ({"read_text": 1}, "synthesis's config"),
+    "paths.read_json": ({"read_text": 1}, "a JSON file"),
+}
+
+
+def file_openings(source: str) -> dict:
+    """{function: {opener: count}}: each reference a module's source makes to a way of opening a file to read it, by the
+    top-level function or class it is in ('<module>' at its top). A reference, not only a call: `read = _code_of` opens
+    a file too. An open or fdopen whose mode only writes ('w', 'a', 'x', with no 'r' or '+'), and os.open with
+    O_WRONLY and no flag that reads, open nothing to read and are left out."""
+    import ast
+    tree = ast.parse(source)
+
+    def only_writes(call) -> bool:
+        func = call.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+        if name not in ("open", "fdopen"):
+            return False
+        at = 0 if isinstance(func, ast.Attribute) and not (isinstance(func.value, ast.Name) and func.value.id in ("os", "io", "codecs")) else 1
+        mode = call.args[at] if len(call.args) > at else next((k.value for k in call.keywords if k.arg in ("mode", "flags")), None)
+        if isinstance(mode, ast.Constant) and isinstance(mode.value, str):  # a Path's open takes its mode first
+            return not set(mode.value) & set("r+")
+        flags = {n.attr for n in ast.walk(mode) if isinstance(n, ast.Attribute)} if mode is not None else set()
+        return "O_WRONLY" in flags and not flags & {"O_RDWR", "O_RDONLY"} and not any(isinstance(n, ast.Invert) for n in ast.walk(mode))
+    left_out = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call) and only_writes(n)}
+    left_out |= {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}  # the module a reader is taken from: `mmap` of mmap.mmap
+    found: dict = {}
+
+    def visit(node, owner: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            here = child.name if owner == "<module>" and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else owner
+            name = child.id if isinstance(child, ast.Name) else child.attr if isinstance(child, ast.Attribute) else ""
+            if name in OPENERS and isinstance(child.ctx, ast.Load) and id(child) not in left_out:
+                found.setdefault(here, {})[name] = found.get(here, {}).get(name, 0) + 1
+            visit(child, here)
+    visit(tree, "<module>")
+    return found
+
+
+def test_no_guard_module_reads_a_python_file_but_as_python_reads_it():
+    found = {f"{module}.{function}": counts for module in GUARD_MODULES
+             for function, counts in file_openings((ROOT / "synthesis" / f"{module}.py").read_text(encoding="utf-8")).items()
+             if f"{module}.{function}" not in AS_PYTHON}
+    assert found == {name: counts for name, (counts, _) in NOT_PYTHON.items()}, (
+        "a guard module opens a file this list does not name, or names it another number of times: read a Python "
+        "file's text with guards._python_text; list any other file here with what it is")
+
+
+def test_the_reading_rule_counts_each_way_to_open_a_file_and_spares_writes():
+    source = ("import os\nfrom pathlib import Path\n\n\n"
+              "def reads(p):\n    return _code_of(p) + open(p).read() + Path(p).read_text() + str(_regular(p, 1)) + str(_marked(p))\n\n\n"
+              "def later(p):\n    read = _code_of\n    return read(p) + open(p, 'rb').read().decode() + os.fdopen(os.open(p, os.O_RDONLY)).read()\n\n\n"
+              "def writes(p):\n    open(p, 'a').write('x')\n    os.close(os.open(p, os.O_WRONLY | os.O_CREAT))\n    Path(p).open('w')\n"
+              "    os.fdopen(3, mode='wb')\n\n\n"
+              "def python(p):\n    return _python_text(p)\n\n\n"
+              "def others(p):\n    io.open_code(p)\n    io.FileIO(p)\n    linecache.getline(p, 1)\n    linecache.getlines(p)\n"
+              "    mmap.mmap(3, 0)\n    zipfile.ZipFile(p)\n    os.open(p, os.O_RDWR & ~os.O_WRONLY)\n\n\n"  # review round 1 of H17, F3
+              "READ = Path('x').read_bytes()\n")
+    assert file_openings(source) == {"reads": {"_code_of": 1, "open": 1, "read_text": 1, "_regular": 1, "_marked": 1},
+                                     "later": {"_code_of": 1, "open": 2, "fdopen": 1}, "<module>": {"read_bytes": 1},
+                                     "others": {"open_code": 1, "FileIO": 1, "getline": 1, "getlines": 1, "mmap": 1, "ZipFile": 1, "open": 1}}

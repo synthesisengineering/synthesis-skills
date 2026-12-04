@@ -237,6 +237,15 @@ when granted, and never granted under a code the hook filed), the close mark of
   for the principal's code of that call.
 - **The installer** refuses, naming the folder, where it cannot write the sealed runtime,
   rather than install half of it.
+- **Trusted policy files.** The guard requires approval for edits to the configured commit policy,
+  disclosure ledger, travel preferences and judge keys. It also checks direct changes to the holds
+  ledger and launcher selection. Read-only access is available. When a Git operation would change
+  a trusted file, the prompt identifies the affected file. Fetching first lets the guard inspect a
+  specific revision. The approved holds-ledger helper must match the installed release byte for byte.
+- **Python source.** When inspecting a script or local module, the guard honors Python's encoding
+  declaration, byte-order mark and newline conventions. If it cannot establish the interpreter's
+  reading, it requests approval bound to the source bytes. The doctor uses the same reader for
+  Python programs used by hooks and connectors.
 - **A Muse session gets no approval** until Muse's sandbox is shown to seal the folders:
   its prompt hook grants nothing, a grant made elsewhere lets nothing through there, and a
   held call says to make it in a Claude Code or Codex session.
@@ -1622,15 +1631,21 @@ a transport, a credential helper, a promisor remote's fetch), and a repository's
 worktree's own and the global one are within an agent's reach. Since the guard git audit of 2026-12-02 (H1-F8), none of
 them starts while the guard judges:
 
-- **One way to start git** (`synthesis/gitrun.py`). Every git the judging path starts runs
-  `git --no-replace-objects -c core.fsmonitor=false -c core.hooksPath=/dev/null -C <folder> <subcommand>`, with the
-  hook's environment less git's own variables (but `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`, which say which
-  configuration files the agent's own git reads) and less `SSH_ASKPASS`, plus `GIT_NO_LAZY_FETCH=1`, an empty
-  `GIT_ALLOW_PROTOCOL` (no transport at all), `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` and `LC_ALL=C`, and stdin
-  closed. It runs only reads that start no hook, filter or monitor: `rev-parse`, `config` and `remote` in their reading
-  forms, `symbolic-ref` of one ref, `show-ref`, `for-each-ref`, `grep` with `--untracked` or a revision, and
-  `show <rev>:<path>`; any other raises, and the call is held. It keeps the checkout's and the user's configuration,
-  since the PR gate reads aliases, push settings and `insteadOf` as the agent's own git will.
+- **One way to start git** (`synthesis/gitrun.py`). Every git the judging path starts runs `git --no-replace-objects -c
+  core.fsmonitor=false -c core.hooksPath=/dev/null -C <folder> <subcommand>`, with the hook's environment less git's own
+  variables (but `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`, which say which configuration files the agent's own git
+  reads) and less `SSH_ASKPASS`, plus `GIT_NO_LAZY_FETCH=1`, an empty `GIT_ALLOW_PROTOCOL` (no transport at all),
+  `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, every trace variable git reads (`GIT_TRACE`, `GIT_TRACE2` and their
+  eleven siblings) set to `0` above any configuration's target, and `LC_ALL=C`, and stdin closed. It runs only reads
+  that start no hook, filter or monitor: `rev-parse`, `config` and `remote` in their reading forms, `symbolic-ref` of
+  one ref, `show-ref`, `for-each-ref`, `grep` with `--untracked` or a revision, `show <rev>:<path>`, `cat-file
+  --batch-check`, `merge-base` of the commits it is given, `check-attr` of the working tree's or the index's attributes,
+  and `ls-remote --get-url`, which prints a remote's URL after its rewriting and exits without a connection; any other
+  raises, and the call is held. A line H9 judges is asked as it sends git: its own `-c` pairs and `--git-dir`,
+  `--work-tree`, `--namespace` and `--bare` follow the switches, which follow them again, so they stay on top of
+  anything those set, an include included, and its variables that name another repository, index or working tree join
+  the environment under the variables above; any other option or variable raises. It keeps the checkout's and the user's
+  configuration, since the PR gate reads aliases, push settings and `insteadOf` as the agent's own git will.
   `tests/test_guard_git_runs_nothing.py` holds every module on the judging path to it (a source lint) and every process
   the hook's events start (a census).
 - **The tag check asks GitHub, never the checkout.** Whether a push makes, moves or deletes a version tag of a

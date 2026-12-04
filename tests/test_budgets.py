@@ -4172,12 +4172,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # The two changes together add 207 + 22 = 229 lines to 66,171.
 # R8: sharing the guard's compile-on-use pattern helper costs 5 net lines: 16 in patterns.py,
 # 13 removed from guards.py and one import each in approvals.py and sends.py. Core 30,456, plugin 66,478.
-CORE_BUDGET = 30456
+CORE_BUDGET = 31773
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
 # and 7 in slot_check to retain the precision needed at the boundaries of a walk.
-PLUGIN_BUDGET = 66478
+PLUGIN_BUDGET = 67795
 
 
 def _lines(files):

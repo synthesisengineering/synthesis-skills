@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.1"
+  version: "2.1.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -24,7 +24,7 @@ reference is spelled.
 The class letters (P, A, X) and the names of the five tests are load-bearing: agent rules elsewhere cite them.
 
 1. **Class P, published precedent,** may be restated in the same register on the person's public surfaces. Precedent covers the fact, not the entity.
-2. **Class A, approval required,** is default deny. Each approval is appended to the ledger with evidence in the same change, so the same question is never asked twice.
+2. **Class A, approval required,** is default deny. Each approval is appended to the ledger with evidence in the same change, so the same question is never asked twice. Where the synthesis guard reads the ledger in place, an agent's edit of it waits for the person's code: make the edit before asking, and ask for the approval with the entry and its code, so one reply approves both.
 3. **Class X, protected,** is not published even with casual approval: negative statements about identifiable parties, operational and business specifics, NDA material, other people's private information, anything sourced from private context. A request to publish gets an explicit challenge naming the risk.
 4. **Apply the five tests (precedent, provenance, negativity, identification, aggregation) to anything that names or could identify a real party.** When any test is uncertain, the answer is Class A or X: ask, never assume.
 5. **An agent's knowledge of a fact is not evidence the fact is public,** and identifying descriptions are governed exactly like names.
