@@ -270,9 +270,16 @@ mail through Synthesis separately. A changed directory and an intact project bin
 Use a harness recovery control only if it offers that exact workspace and preserves the shared checkout.
 Codex's **Hand off → Local** can move Git state and select a local branch. If it offers a nested repository,
 or someone else's edits would move, leave it untouched. Verify the directory and permissions in a fresh native
-turn after recovery. A shell changing directory establishes only where that command ran. Claude Code and DeepSeek
-can use the same record publisher from their existing workspace. Verify location and permissions through the
-native evidence each exposes. Missing permission evidence leaves restoration unverified.
+turn after recovery. A chat can already belong to the right sidebar project while its primary checkout is elsewhere.
+Moving its sidebar entry or changing a shell's directory cannot establish recovery. A coordinated switch to the
+Codex CLI can request a working root with `codex resume --cd <original-directory> <session-id>`. Confirm the other
+client is idle and inspect a fresh native turn before relying on it. This does not restore the desktop attachment.
+
+Claude Code's private workspace records retain the owning session's directory and the permission mode on rows
+that report it. Child transcripts do not determine the parent's workspace. DeepSeek's native hook payload can
+report the working directory, sandbox mode, primary sandbox root and additional writable roots. An unavailable
+sandbox is unknown. Both harnesses can run the shared publisher in their current workspace. Compare only fields
+the harness actually reports and keep transcripts and permission details private.
 
 ### Integrate a full handoff
 

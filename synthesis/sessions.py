@@ -578,6 +578,25 @@ def _queued(a: dict, row: dict) -> list:
 
 
 def _claude(row: dict, s: _Session):
+    cwd = row.get("cwd")
+    observe = (row.get("type") == "user" and not row.get("isSidechain") and row.get("sessionId") == s.session
+               and isinstance(cwd, str) and bool(cwd))
+    for rec in _claude_records(row, s):
+        if observe and rec:
+            observe = False
+            previous = s.meta.get("last_claude_workspace", {})
+            workspace = {"cwd": cwd}
+            mode = row.get("permissionMode")
+            if isinstance(mode, str) and mode:
+                workspace["permissionMode"] = mode
+            # Sparse rows report no new mode. Annotating a normal record preserves every existing citation number.
+            if previous.get("cwd") != cwd or ("permissionMode" in workspace and previous != workspace):
+                s.meta["last_claude_workspace"] = rec["workspace"] = workspace
+                rec["workspace_event_id"] = row.get("uuid")
+        yield rec
+
+
+def _claude_records(row: dict, s: _Session):
     t, at = row.get("type"), row.get("timestamp")
     s.cwd = row.get("cwd") if isinstance(row.get("cwd"), str) and row.get("cwd") else s.cwd
     if t in ("user", "assistant"):

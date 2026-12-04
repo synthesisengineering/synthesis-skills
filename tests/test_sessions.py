@@ -97,6 +97,29 @@ def test_an_export_reads_only_what_is_new_and_waits_for_a_line_still_being_writt
     assert len(rows) == first + 1 and [r["seq"] for r in rows] == list(range(first + 1))
 
 
+def test_claude_workspace_history_uses_the_owning_session_and_reported_modes(harness):
+    native, original = harness["claude"], harness["work"]
+    temporary = str(Path(original) / "checkpoint")
+
+    def event(number, cwd, **fields):
+        return {"type": "user", "sessionId": "c1", "timestamp": f"2026-10-30T10:00:0{number}Z",
+                "uuid": f"event-{number}", "cwd": cwd, "message": {"role": "user", "content": "Continue."}, **fields}
+
+    _jsonl(native, [event(1, original, permissionMode="default"), event(2, original),
+                    event(3, temporary, isSidechain=True), event(4, temporary, sessionId="other"),
+                    event(5, temporary)])
+    sessions.export_file("claude-code", native)
+    _jsonl(native, [event(6, original), event(7, original, permissionMode="plan"), event(8, original, permissionMode="plan")])
+    sessions.export_file("claude-code", native)
+    rows = sessions.records(_meta(native)["folder"])
+    assert [(r["workspace_event_id"], r["workspace"]) for r in rows if "workspace" in r] == [
+        ("event-1", {"cwd": original, "permissionMode": "default"}), ("event-5", {"cwd": temporary}),
+        ("event-6", {"cwd": original}), ("event-7", {"cwd": original, "permissionMode": "plan"})]
+    assert [r["seq"] for r in rows] == list(range(8))
+    assert sessions.export_file("claude-code", native, again=True) == 0
+    assert sessions.records(_meta(native)["folder"]) == rows
+
+
 def test_codex_workspace_history_keeps_the_return_and_a_permission_only_change(harness):
     owner = "01a18a2b-0000-7000-8000-000000000003"
     native = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" / f"rollout-2026-10-30T10-00-00-{owner}.jsonl"

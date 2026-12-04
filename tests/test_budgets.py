@@ -4181,7 +4181,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # and their MIME types 21, checking inline base64 3, checking the staged file while hashing 5, and the send path 1.
 # Scoped project checkpoints add 78 net lines: 5 in the CLI, 44 to resolve claimed project records and read back
 # their published contents, 16 to select only their commits during integration, and 13 to retain native workspace changes.
-CORE_BUDGET = 31935
+# Claude workspace evidence adds 19 lines in sessions.py: six select the owning session and an existing
+# record, nine compare and attach its reported directory and mode, and four separate the original record reader.
+CORE_BUDGET = 31954
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4192,7 +4194,7 @@ CORE_BUDGET = 31935
 # Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
 # message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
 # print a private capture's status or fingerprint without sending or opening a grant.
-PLUGIN_BUDGET = 68217
+PLUGIN_BUDGET = 68236
 
 
 def _lines(files):
