@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.45.2] - 2026-12-04
+
+- The guard reads Python identifiers in scripts and inline commands using the spelling Python assigns to each name.
+  It preserves string values and filenames and identifies files by their original bytes. When the guard cannot
+  verify that the two readings have the same meaning, it asks for approval.
+
 ## [5.45.1] - 2026-12-04
 
 - A new DeepSeek Harness chat keeps other projects' names, board messages and ritual details out of
