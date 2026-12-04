@@ -104,7 +104,36 @@ def _strings(value, key: str = "", leave: frozenset = frozenset()):
         yield key, value
 
 
-def _rendered(markup: str, breaks_ok: bool) -> tuple[str, str, list[str]]:
+PNG_HEADER = b"\x89PNG\r\n\x1a\n"
+
+
+def _inline_image_alt(attrs, inline_pngs: set, problems: list) -> str:
+    """Read a Gmail image as a recipient who has images hidden. Its CID must also have one verified attachment."""
+    fields = dict(attrs)
+    if len(fields) != len(attrs) or fields.keys() - {"src", "alt", "width", "height", "style"}:
+        problems.append("an inline image takes one src, alt and optional width, height and style")
+    src, alt = fields.get("src") or "", " ".join((fields.get("alt") or "").split())
+    if src[:4].lower() != "cid:" or not CONTENT_ID.fullmatch(src[4:]):
+        problems.append("an inline image must name an attached PNG with src=\"cid:its-content-id\"")
+    else:
+        inline_pngs.add(src[4:])
+    if not alt or alt.lower() in {"image", "picture", "photo", "png"}:
+        problems.append("give the inline PNG alternative text that describes what the reader needs from it")
+    for key in ("width", "height"):
+        if key in fields and not re.fullmatch(r"[1-9][0-9]*", fields[key] or ""):
+            problems.append(f"image {key} must be a positive integer in pixels")
+    for declaration in (fields.get("style") or "").lower().split(";"):
+        prop, _, value = (s.strip() for s in declaration.partition(":"))
+        if declaration.strip() and not (
+                prop == "display" and value in {"inline", "inline-block", "block"} or
+                prop in {"width", "height", "max-width", "max-height"} and
+                (value == "auto" or re.fullmatch(r"[1-9][0-9]*px|(?:[1-9][0-9]?|100)%", value))):
+            problems.append("inline image style may set only visible display and ordinary image dimensions")
+            break
+    return " " + alt + " "
+
+
+def _rendered(markup: str, breaks_ok: bool, inline_pngs: set | None = None) -> tuple[str, str, list[str]]:
     """The text an HTML part shows (entities decoded, tags gone); that text followed by its link targets, which
     rules read, so a branding link counts as branding and no phrase is split (2026-10-13); and what in it email
     must not carry."""
@@ -113,6 +142,9 @@ def _rendered(markup: str, breaks_ok: bool) -> tuple[str, str, list[str]]:
     text, links, problems, stack, blocks = [], [], [], [], ("p", "div", "li", "blockquote")
 
     def start(tag, attrs, closed=False):
+        if tag == "img" and inline_pngs is not None:
+            text.append(_inline_image_alt(attrs, inline_pngs, problems))
+            return  # img is a void element
         problems.extend([f"unsupported HTML element <{tag}>"] if tag not in HTML_TAGS else [])
         problems.extend(["a <br> breaks a paragraph; start a new <p> instead"] if tag == "br" and not breaks_ok else [])
         for name, value in attrs:
@@ -262,7 +294,8 @@ def temporary_addresses(texts: list, config: dict):
     return sorted(found)
 
 
-def message_problems(tool: str, tool_input: dict, config: dict, chans: set | None = None, session: dict | None = None) -> list[str]:
+def message_problems(tool: str, tool_input: dict, config: dict, chans: set | None = None, session: dict | None = None,
+                     *, files: dict | None = None, inline_pngs: set | None = None) -> list[str]:
     """Why this outgoing message can't go as written, before anyone is asked to approve it. A register rule naming
     channels holds only there (2026-10-27: a line that fits scheduling went out on Jira answers). An address that can
     change is released only by the principal's approval of the address itself, which the message's own never is."""
@@ -271,11 +304,14 @@ def message_problems(tool: str, tool_input: dict, config: dict, chans: set | Non
     breaks_ok = (bool(fmt.get("allow_line_breaks_in_paragraphs")) or sends.matches(tool, sends.DOCUMENT_EDITS)  # a document's own
                  or tool.rsplit("__", 1)[-1] in DRIVE_PLACES)  # lines, a Drive file's too (review round 2 of 5.27.1, finding A)
     strings, html_format = list(_strings(tool_input)), tool_input.get("body_format") == "html"
+    inline_pngs = set() if inline_pngs is None else inline_pngs
+    gmail_html = html_format and tool.rsplit("__", 1)[-1] in FILE_MAIL_TOOLS
     texts, html_parts, problems = [], [], []
     for key, text in strings:
         texts.append(text)
         if key in HTML_FIELDS or (html_format and key in BODY_FIELDS) or LOOKS_HTML.search(text):
-            shown, with_links, markup = _rendered(text, breaks_ok)
+            image_body = gmail_html and key == "body" and text == tool_input.get("body")
+            shown, with_links, markup = _rendered(text, breaks_ok, inline_pngs if image_body else None)
             texts.append(with_links)  # markup and entities must not hide a banned phrase (2026-07-29)
             html_parts.append((key, shown, markup))
     held = temporary_addresses(texts, config)
@@ -335,10 +371,11 @@ def message_problems(tool: str, tool_input: dict, config: dict, chans: set | Non
         if official and any(i and str(i).lower() in raw.lower() for i in person.get("identifiers", [])) and any(
                 k not in ADDRESSED and re.search(rf"\b{re.escape(official)}\b", t) for k, t in strings):
             problems.append(f"this message involves someone who goes by {preferred}; write {preferred}, not {official}")
-    return problems + _unread_files(tool, tool_input)
+    return problems + _unread_files(tool, tool_input, files if not problems else None, inline_pngs=inline_pngs)
 
 
-def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole: bool = True) -> list[str]:
+def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole: bool = True,
+                  *, inline_pngs: set | None = None) -> list[str]:
     """Why a workspace-connector call would not attach or upload what it names, judged as the connector reads it. A
     file is judged as it reads one: the path whole (it resolves a relative one in its own folder and expands no
     `~`), links followed, letters as written, the file inside the outbox or the connector's default attachment
@@ -347,7 +384,7 @@ def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole:
     `whole`, which shows it can be read), and one that cannot be read is a problem."""
     name = tool.rsplit("__", 1)[-1]
     key, given = FILE_DRIVE_TOOLS.get(name), tool_input.get("attachments") if name in FILE_MAIL_TOOLS else None
-    if not key and given is None:
+    if not key and given is None and not inline_pngs:
         return []
     try:  # some clients send the list as its JSON text, which the connector reads too: a list's text and no other
         parsed = json.loads(given) if isinstance(given, str) else None
@@ -394,7 +431,7 @@ def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole:
                                "attachment's `path`, and file this send again")
 
     def unread(file: str, what: str = "the attachment", who: str = "the mail connector",
-               give: str = "as the attachment's `path`, and file this send again") -> str:
+               give: str = "as the attachment's `path`, and file this send again", *, png: bool = False) -> str:
         if "\0" in file:  # it names no file, and a newer Python raises where such a path is resolved
             return f"{what} {file!r} holds a NUL character, which names no file: {stage}{give}"
         real = os.path.realpath(file)
@@ -407,10 +444,12 @@ def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole:
                     "or a folder above it marks secrets (a .env, key or credentials file): leave it out and tell the principal")
         why = why or ("" if real.startswith(roots) else f"is outside the folders {who} reads")
         try:
-            if not why and bound is not None:
-                bound[real] = _sha256(real, until, whole)
+            if not why and (bound is not None or png):
+                digest = _sha256(real, until, whole and bound is not None, png=png)
+                if bound is not None:
+                    bound[real] = digest
         except (OSError, ValueError) as exc:
-            return f"{what} {file} cannot be read ({exc.strerror or exc})"
+            return f"{what} {file} cannot be read ({getattr(exc, 'strerror', None) or exc})"
         return why and f"{what} {file} {why}: {stage}{give}"
 
     named, remote = tool_input.get(key) if key else None, tool_input.get("file_url") if key == "file_path" else None
@@ -438,6 +477,7 @@ def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole:
     if given is not None and not isinstance(given, list):
         problems.append("`attachments` is neither a list of entries nor the JSON text of one, and the mail connector "
                         "refuses any other shape: give a list with one entry for each file and file this send again")
+    seen_pngs = set()
     for place, entry in enumerate(given if isinstance(given, list) else [], 1):
         if not isinstance(entry, dict):
             problems.append(f"attachment {place} is not an object{rule}")
@@ -445,6 +485,20 @@ def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole:
         sources = [k for k in ENTRY_KEYS[:3] if (k in entry if k == "url" else entry.get(k))]  # a `url` key leads, even empty
         shown, cid = entry.get("filename"), entry.get("content_id")
         which = f"attachment {place}" + (f" ({shown})" if isinstance(shown, str) and shown and not CONTROL.search(shown) else "")
+        ident = str(cid).strip().strip("<>").strip() if cid else ""
+        png = bool(inline_pngs and ident in inline_pngs)
+        if png:
+            if ident in seen_pngs:
+                problems.append(f"more than one attachment has inline image Content-ID {ident}")
+            seen_pngs.add(ident)
+            mime = entry.get("mime_type")
+            path = entry.get("path")
+            inferred = (not mime and sources == ["path"] and isinstance(path, str) and "\0" not in path
+                        and os.path.realpath(path).lower().endswith(".png"))
+            if not (isinstance(mime, str) and mime.lower() == "image/png" or inferred):
+                problems.append(f"{which} must have MIME type image/png")
+            if sources == ["url"]:
+                problems.append(f"{which} must supply the inline PNG bytes as an outbox file or base64 content")
         unknown, url = ", ".join(f"`{k}`" for k in entry if k not in ENTRY_KEYS), entry.get("url")
         set_here = [f"`{k}`" for k in ("error", "_resolved_bytes") if k in entry]
         if set_here:
@@ -463,7 +517,7 @@ def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole:
                             "entry out: it takes letters, digits, '.', '_', '+', '-' and '@', led by a letter or a digit, in "
                             "angle brackets or not. Give one such and file this send again")
         if sources == ["path"]:  # with no `filename` it sends a file under the name of the one its path leads to
-            fault, file = unread(str(entry["path"])), str(entry["path"])
+            fault, file = unread(str(entry["path"]), png=png), str(entry["path"])
             real = "" if fault or entry.get("filename") else os.path.basename(os.path.realpath(file))
             problems.append(fault or real != os.path.basename(file) and real and (
                 f"{which} is a link, {file}, to a file named {real}, and the mail connector sends a file it reaches "
@@ -480,17 +534,23 @@ def _unread_files(tool: str, tool_input: dict, bound: dict | None = None, whole:
             fault = ("has none of `path`, `content` and `url`" + (f" ({unknown}: not read)" if unknown else "") if not sources
                      else "has an empty `url`" if sources == ["url"]
                      else "gives `content` with no `filename`" if not entry.get("filename")
-                     else "" if _standard_base64(entry["content"]) else "gives `content` that is not standard base64")
+                     else "" if _standard_base64(entry["content"], png=png)
+                     else "needs standard base64 PNG content" if png else "gives `content` that is not standard base64")
             problems.append(fault and f"{which} {fault}{rule}")
+    for missing in sorted((inline_pngs or set()) - seen_pngs):
+        problems.append(f"inline image Content-ID {missing} has no matching PNG attachment")
     return [p for p in problems if p]
 
 
-def _standard_base64(text) -> bool:
+def _standard_base64(text, *, png: bool = False) -> bool:
     """Whether the connector's decoder gives back the bytes this encodes. It skips every letter outside the standard
     alphabet, so URL-safe text or a `data:` prefix decodes to other bytes, or to nothing it can attach."""
     import base64
     try:
-        return isinstance(text, str) and base64.b64decode("".join(text.split()), validate=True) is not None
+        if not isinstance(text, str):
+            return False
+        data = base64.b64decode("".join(text.split()), validate=True)
+        return not png or data.startswith(PNG_HEADER)
     except ValueError:
         return False
 
@@ -498,7 +558,7 @@ def _standard_base64(text) -> bool:
 HASH_SECONDS = 2.0  # of the 5 a pre-tool-use hook is given: a harness passes over a hook that runs past its time
 
 
-def _sha256(file: str, until: float, whole: bool = True) -> str:
+def _sha256(file: str, until: float, whole: bool = True, *, png: bool = False) -> str:
     """The hash of a file's bytes (of its first byte alone when not `whole`), read before `until`: a file that takes
     longer is one the guard cannot bind. A read on a stalled disk or mount blocks inside one call, past any check made
     between chunks, so the read runs in a daemon thread the guard stops waiting for at `until`, and the thread checks
@@ -513,6 +573,11 @@ def _sha256(file: str, until: float, whole: bool = True) -> str:
         try:
             digest = hashlib.sha256()
             with open(file, "rb") as handle:
+                if png:
+                    header = handle.read(len(PNG_HEADER))
+                    if header != PNG_HEADER:
+                        raise ValueError("missing PNG signature")
+                    digest.update(header)
                 for chunk in iter(lambda: handle.read(1 << 20), b"") if whole else [handle.read(1)]:
                     digest.update(chunk)
                     if time.monotonic() >= until:
@@ -688,7 +753,8 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         session = sends.ticket(run)
     files: dict = {}  # each file the connector will read, with the hash of its bytes: an approval of a path alone let
     # a copy replaced in the outbox after the principal's code go out in its place (as the iMessage sender binds a photo)
-    problems = message_problems(tool, tool_input, config, session=session) or _unread_files(tool, tool_input, files)
+    inline_pngs = set()
+    problems = message_problems(tool, tool_input, config, session=session, files=files, inline_pngs=inline_pngs)
     if problems:
         return "This message can't go out as written: " + "; ".join(problems[:6]) + "."
     for ref in _file_refs(tool_input):  # a file named by reference: its bytes bound as an attachment's (finding 5)
@@ -726,7 +792,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         _void("send", subject)
         _void("send-time", subject)
         return None
-    if not (others or taken or gone or zap) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
+    if not (others or taken or gone or zap or inline_pngs) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
         mark = sends.log(chan, tool, summary, "window", session)  # counted at once, so no other call takes the same send
         _after(lambda: sends.settle(mark), lambda: sends.undo(mark))
         if timed is not None:

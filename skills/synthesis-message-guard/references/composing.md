@@ -147,6 +147,15 @@ A `send_message` tool counts as email when it carries `to`, `cc`, `bcc`, `subjec
 `htmlBody` or `body_format`; one that carries a `session_id` is a session-to-session
 message and not correspondence at all.
 
+For an inline PNG in an individual Gmail draft or send, use `body_format: html` and give the image
+and its attachment the same Content-ID. For example, `<img src="cid:routes" alt="The two routes meet at the library." width="320">`
+uses an attachment with `content_id: routes` and `mime_type: image/png`. Supply its bytes as a staged
+file or as standard base64 with a filename. Put the conclusion in the body as well so it reaches
+plain-text readers. Image width and height can be positive pixel counts. Inline styling can set
+display, width, height and their maximum sizes. Remote image sources are refused.
+Show the reader-facing text and the image to the principal together. An inline image takes its own
+approval even during a send window. Changing the bytes, description or Content-ID requires a fresh approval.
+
 The workspace connector reads an attachment given as a `path` from its own disk, and only
 from the folders it was started to read, so a file is staged in the outbox
 (`~/.synthesis/v5/outbox`) before the call is made. A path is judged as the connector

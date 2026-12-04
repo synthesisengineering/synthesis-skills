@@ -559,6 +559,96 @@ def test_a_send_window_lets_no_unreadable_file_through_and_spends_no_send_on_it(
     assert _attached(staged, config=config) is None and sends.window() == {}
 
 
+def _route_png(brightness=180):
+    """A complete invented two-band grayscale PNG, also usable in a MIME round trip."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    pixels = bytes([0] + [40] * 6 + [brightness] * 6) * 8
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 12, 8, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b""))
+
+
+ROUTE_IMAGE = ('<p>The plan is attached.</p><p><img src="cid:routes@guide" alt="Two bands mark the routes." '
+               'width="320" style="display: block; max-width: 100%; height: auto;"></p>')
+
+
+def _route_attachment():
+    return {"filename": "routes.png", "mime_type": "image/png", "content_id": "<routes@guide>",
+            "content": base64.b64encode(_route_png()).decode("ascii")}
+
+
+@pytest.mark.parametrize("tool", [SEND, "mcp__workspace-mcp__draft_gmail_message"])
+@pytest.mark.parametrize("json_list", [True, False])
+def test_accessible_inline_png_takes_exact_approval_even_during_a_window(tool, json_list, scratch):
+    entry = _route_attachment()
+    def message(image, body=ROUTE_IMAGE):
+        return {**MAIL, "body": body, "attachments": json.dumps([image]) if json_list else [image]}
+    config = {**CONFIG, "send_window_signatures": ["The plan is attached"]}
+    sends.open_window(1, ["email"], count=1)
+    _approve(guards.check(tool, message(entry), config))
+    other = {**entry, "content": base64.b64encode(_route_png(60)).decode("ascii")}
+    assert "approve" in guards.check(tool, message(other), config)
+    assert "approve" in guards.check(tool, message(entry, ROUTE_IMAGE.replace("Two bands", "Two lines")), config)
+    assert guards.check(tool, message(entry), config) is None
+    assert "approve" in guards.check(tool, message(entry), config)
+    assert "1 of 1 sends left" in sends.describe(sends.window())
+
+
+def test_inline_png_staged_path_binds_the_file_and_uses_the_connectors_inferred_type(scratch):
+    file = paths.outbox() / "routes.png"
+    file.write_bytes(_route_png())
+    call = {**MAIL, "body": ROUTE_IMAGE, "attachments": [{"path": str(file), "content_id": "routes@guide"}]}
+    _approve(guards.check(SEND, call, CONFIG))
+    file.write_bytes(_route_png(60))
+    assert "approve" in guards.check(SEND, call, CONFIG)
+    file.write_bytes(b"Tuesday")
+    assert "PNG" in guards.check(SEND, call, CONFIG)
+    file.write_bytes(_route_png())
+    assert guards.check(SEND, call, CONFIG) is None
+
+
+@pytest.mark.parametrize("case", ["missing", "wrong-id", "duplicate-id", "wrong-type", "untyped-content",
+                                  "non-png", "fetched-file", "external-src", "no-alt", "layout", "other-tool"])
+def test_inline_png_refuses_unmatched_sources_and_inaccessible_images(case, scratch):
+    entry, body, tool = _route_attachment(), ROUTE_IMAGE, SEND
+    entries = [entry]
+    if case == "missing":
+        entries = []
+    elif case == "wrong-id":
+        entry["content_id"] = "legend"
+    elif case == "duplicate-id":
+        entries.append({**entry, "content_id": "routes@guide"})
+    elif case == "wrong-type":
+        entry["mime_type"] = "application/pdf"
+    elif case == "untyped-content":
+        del entry["mime_type"]
+    elif case == "non-png":
+        entry["content"] = "dGV4dA=="
+    elif case == "fetched-file":
+        del entry["content"]
+        entry["url"] = "https://files.example.com/routes.png"
+    elif case == "external-src":
+        body = body.replace("cid:routes@guide", "https://files.example.com/routes.png")
+    elif case == "no-alt":
+        body = body.replace("Two bands mark the routes.", "  ")
+    elif case == "layout":
+        body = body.replace("display: block", "display: none")
+    elif case == "other-tool":
+        tool = DRAFT
+    reason = guards.check(tool, {**MAIL, "body": body, "attachments": entries}, CONFIG)
+    assert reason and "approve" not in reason and not approvals.pending(), case
+
+
+def test_inline_png_alt_text_is_part_of_the_readable_message(scratch):
+    call = {**MAIL, "body": ROUTE_IMAGE.replace("Two bands mark the routes.", "Sorry for the &#100;elay."),
+            "attachments": [_route_attachment()]}
+    assert "delay-apology" in guards.check(SEND, call, CONFIG)
+
+
 def test_the_composing_reference_lists_this_check_with_the_words_the_guard_blocks_with(scratch, monkeypatch):
     composing = (Path(__file__).resolve().parents[1] / "skills" / "synthesis-message-guard" / "references" / "composing.md")
     listed = " ".join(composing.read_text(encoding="utf-8").split())
