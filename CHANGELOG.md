@@ -4,6 +4,23 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.46.0] - 2026-12-04
+
+- A chat can publish selected project records with `synthesis handoff --records-only` from its current
+  workspace. Other writers keep their staged changes, working files, claims and mail. Private session records
+  retain workspace changes that Codex and Claude Code report, so the owner can identify the original directory.
+- Reader briefing and content quality check what a reader can understand from one FAQ answer, a forwarded message
+  or a technical note opened directly. The check credits a specialist's field knowledge and the context a reader
+  encounters in continuous prose.
+- Day-start and day-end use saved private travel arrangements to check both legs of a trip to an external
+  invitation. A calendar hold for the host program can be linked to its occurrence. Independent bookings still
+  show up when they overlap a walk.
+- A Gmail message can include an inline PNG with alternative text and a plain-text explanation. The send guard
+  checks that its Content-ID matches the attachment and binds the approval to the image bytes and description.
+- Correspondence can compare a reviewed Gmail draft or Slack message and files with fresh provider records.
+  A verified interruption before dispatch can return to the approved send. If dispatch may have happened,
+  the workflow checks the destination and the delivered content before another attempt.
+
 ## [5.45.1] - 2026-12-04
 
 - A new DeepSeek Harness chat keeps other projects' names, board messages and ritual details out of

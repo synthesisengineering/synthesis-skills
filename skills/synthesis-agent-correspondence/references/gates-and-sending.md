@@ -78,6 +78,12 @@ reconcile the actual share before any retry. Use each exposed tool's normal guar
 only separate calls. [Gmail draft lifecycle](https://developers.google.com/workspace/gmail/api/guides/drafts)
 and [Slack file completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/).
 
+Check which operation actually shares the file. In the Slack connector, `slack_send_message` takes a
+`draft_id` to delete the draft after posting. Its message arguments have no attachment field.
+`slack_send_message_draft` can attach files already uploaded without a channel. For a direct share,
+`slack_complete_file_upload` takes the allocated file ID, destination, message as `initial_comment`,
+and optional thread. Use the approved account and check the resulting post and file together.
+
 Use HTML paragraphs by default and avoid rendered line breaks inside prose
 paragraphs. The principal may explicitly choose plain text or intentional line
 structure through the message-guard owner's formatting policy. This choice
