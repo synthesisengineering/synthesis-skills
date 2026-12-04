@@ -200,6 +200,12 @@ Save dated instances of recurring meetings, including their moved times. The rea
 and both walks through the return. An end exactly at midnight occupies the previous day. A date-only booking with
 no end occupies its start day. An explicit date-only end is exclusive and falls after the start.
 
+If the principal also reserved the host program on their own calendar, add a `reservation` inside `program`.
+Give the reservation's own `calendar`, occurrence `id`, confirmation date `on` and `source` connecting that hold
+to the same program. The checker verifies that both occurrences cover both walks. The reservation must be busy,
+organized by the principal, and show every attendee. A guest makes it a separate booking. Every independent
+meeting still occupies its time, even one with the same title as the reservation.
+
 The event then needs no line of its own and no blocks, as `Travel: local, N min walk` in its own description would, and
 more is asked of the record: each way within `local_minutes`, and each clear of every entry that holds the principal's
 time. The walk there runs from its minutes before the start to the start, the walk back from the end for its minutes,
@@ -208,6 +214,28 @@ shows cancelled, free or declined by the principal holds no time. A walk and the
 host's ride, say the event's travel twice: keep one. A walk that matches no event in the days judged is listed with the
 unmatched arrangements, `"way": "walk"`. In `--json` the event carries `local`: the place, the two ways, `measured`, the
 confirmation and the file, which `elapsed` names as its evidence.
+
+## Private travel blocks for an external invitation
+
+When the principal has booked both legs of a trip on their own calendar, keep the link in their private
+`--arranged` file. The host can leave the invitation as issued. Copy each calendar and occurrence ID from the
+saved read. Record who confirmed that those two blocks serve this invitation and when.
+
+```json
+{"blocks": [{
+  "calendar": "desk@example.com", "id": "dinner-occurrence",
+  "event": "Visitors dinner", "start": "2026-12-02T19:00:00-05:00",
+  "there": {"calendar": "personal@example.com", "id": "train-out"},
+  "back": {"calendar": "personal@example.com", "id": "train-home"},
+  "confirmed": {"on": "2026-12-01", "source": "The principal confirmed the two train bookings in chat"}
+}]}
+```
+
+The read must identify an outside organizer and match the invitation's recorded title, start and occurrence. Each named leg must be
+a private, busy travel block the principal organized, with all attendees shown and no guests. A `For:` line,
+when present, must agree. The checker reads the route and times from those exact blocks, including the arrival
+cushion, the return after midnight and the next morning's first commitment. A missing leg is reported. A changed
+invitation start needs fresh confirmation. An elapsed trip records the confirmed plan with its source.
 
 ## A venue's address from the principal's own block
 
