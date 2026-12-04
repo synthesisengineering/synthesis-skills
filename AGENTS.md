@@ -101,10 +101,10 @@ Codex's settings and catalog, instruction adapters and durable storage.
 
 ## CI on a self-hosted Mac
 
-The macOS jobs of a run that someone the repository variable `SELF_HOSTED_MAC_ACTORS` names
-started, on a branch of this repository, run on a self-hosted Mac; every other job runs on
-GitHub's machines. That routing in `.github/workflows/ci.yml` is no control: a pull request
-can rewrite it. So, with any login that can act on this repository:
+The three macOS skill-test groups can run on a maintainer’s headless Mac. The repository
+variable `SELF_HOSTED_MAC_SKILL_ACTORS` must list both the person who started the run and
+whoever requested this attempt. The code must come from a branch of this repository.
+Other jobs use GitHub’s machines. A pull request can rewrite `.github/workflows/ci.yml`. So, with any login that can act on this repository:
 
 - never approve a fork's workflow run without reading every change it makes under `.github/`;
 - never push another person's unreviewed commits to a branch of this repository;
