@@ -482,7 +482,7 @@ def test_the_one_way_refuses_a_git_that_may_start_a_program(tmp_path):
     neither is a reading subcommand in a form that writes, pages or reaches past its folder."""
     from synthesis import gitrun, paths
     where = str(tmp_path)
-    for args in (["status"], ["diff"], ["diff", "--cached"], ["cat-file", "--batch-check"], ["cat-file", "-p", ":a.txt"],
+    for args in (["status"], ["diff"], ["diff", "--cached"], ["cat-file", "--batch"], ["cat-file", "-p", ":a.txt"],
                  ["update-index", "--refresh"], ["grep", "-e", "x"], ["grep", "-e", "x", "--cached", "HEAD"],
                  ["grep", "-O", "-e", "x", "HEAD"], ["grep", "--textconv", "-e", "x", "HEAD"], ["grep", "--recurse-submodules", "-e", "x", "HEAD"],
                  ["show", "HEAD"], ["show", "--textconv", "HEAD:a.txt"], ["config", "core.fsmonitor", "x"], ["config", "--add", "a.b", "c"],
@@ -505,6 +505,14 @@ def test_the_one_way_refuses_a_git_that_may_start_a_program(tmp_path):
         gitrun.run(where, "rev-parse", "HEAD", env={"GIT_DIR": where})  # no variables but where a git directory of its own writes
     with pytest.raises(gitrun.Refused):
         gitrun.run(where, "status", "--ignore-submodules=all", own=own, env={"GIT_CONFIG_GLOBAL": where})
+
+
+def test_the_one_way_reads_git_object_metadata(template):
+    repo = template / "repo"
+    object_id = _setup(template, repo, "rev-parse", "HEAD:a.txt").stdout.strip()
+    result = gitrun.run(str(repo), "cat-file", "--batch-check", given="HEAD:a.txt\n", text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{object_id} blob 4\n"
 
 
 def test_the_one_way_reads_with_the_switches_and_an_environment_of_its_own(tmp_path, monkeypatch):
