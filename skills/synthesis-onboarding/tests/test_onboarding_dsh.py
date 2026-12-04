@@ -31,6 +31,8 @@ if args in (["--version"], ["-V"]):
 if args[:2] != ["plugin", "--profile"] or len(args) < 5 or {fail!r}:
     sys.exit(1)
 profile, verb, spec = args[2], args[3], args[4]
+if profile == "desktop" and not {manages_desktop!r}:
+    sys.exit('error: profile "desktop" is managed exclusively by the Electron application')
 folder = os.path.join(os.environ.get("DSH_HOME") or os.path.expanduser("~/.dsh"), "profiles", profile)
 manifest_file = os.path.join(folder, "package.json")
 manifest = json.load(open(manifest_file)) if os.path.exists(manifest_file) else {{}}
@@ -67,10 +69,11 @@ def harness(tmp_path, monkeypatch):
     return home
 
 
-def fake_dsh(tmp_path, monkeypatch, version="0.2.2-rc.5", fail=False):
+def fake_dsh(tmp_path, monkeypatch, version="0.2.2-rc.5", fail=False, manages_desktop=True):
     log, tool = tmp_path / "dsh.log", tmp_path / "bin" / "dsh"
-    tool.parent.mkdir(exist_ok=True)
-    tool.write_text(FAKE.format(python=sys.executable, log=str(log), version=version, fail=fail), encoding="utf-8")
+    tool.parent.mkdir(parents=True, exist_ok=True)
+    tool.write_text(FAKE.format(python=sys.executable, log=str(log), version=version, fail=fail,
+                                manages_desktop=manages_desktop), encoding="utf-8")
     tool.chmod(0o755)
     monkeypatch.setenv("SYNTHESIS_DSH_BIN", str(tool))
     return log
@@ -94,6 +97,32 @@ def test_setup_finds_dsh_on_path_or_inside_the_desktop_app(tmp_path, monkeypatch
     found = setup.doctor.find_client("dsh")
     assert found == str(tmp_path / "bin" / "dsh") and setup.dsh_version(found) == "0.2.2-rc.5"
     assert calls(log) == ["--version"]
+
+
+def test_desktop_profile_uses_its_bundled_command_when_npm_is_also_installed(harness, tmp_path, monkeypatch):
+    npm_log = fake_dsh(tmp_path / "npm", monkeypatch, manages_desktop=False)
+    npm = Path(os.environ["SYNTHESIS_DSH_BIN"])
+    app_log = fake_dsh(tmp_path / "app", monkeypatch)
+    app = Path(os.environ["SYNTHESIS_DSH_BIN"])
+    monkeypatch.delenv("SYNTHESIS_DSH_BIN")
+    monkeypatch.setenv("PATH", str(npm.parent) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setitem(paths.PROGRAM_PLACES, "dsh", (str(app),))
+    monkeypatch.setitem(setup.doctor.KNOWN_LOCATIONS, "dsh", (str(app),))
+
+    assert setup.main(["dsh"]) == 0
+    assert record()["profiles"] == ["desktop", "web"]
+    assert setup.main(["dsh", "--remove"]) == 0
+    for profile in ("desktop", "web"):
+        assert any(line.startswith(f"plugin --profile {profile} add ") for line in calls(app_log))
+        assert f"plugin --profile {profile} remove {dsh.PACKAGE}" in calls(app_log)
+    assert not calls(npm_log)
+
+    assert setup.doctor.find_client("dsh", locations=[]) == str(npm)
+    monkeypatch.setenv("SYNTHESIS_DSH_BIN", str(npm))
+    assert setup.doctor.find_client("dsh") == str(npm)
+    monkeypatch.delenv("SYNTHESIS_DSH_BIN")
+    (harness / "profiles" / "desktop").rename(tmp_path / "unused-desktop")
+    assert setup.doctor.find_client("dsh") == str(npm)
 
 
 def test_it_installs_into_the_desktop_and_web_profiles_only_with_dshs_own_command(harness, tmp_path, monkeypatch, capsys):

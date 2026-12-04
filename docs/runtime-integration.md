@@ -1585,7 +1585,9 @@ whose log holds no prompt the principal typed, so a code typed in the parent doe
 
 ### Installing it
 
-Only when asked. `setup.py dsh` finds dsh (on `PATH`, or the desktop app's own CLI), refuses a release outside the line
+Only when asked. With an initialized desktop profile, `setup.py dsh` prefers the command inside the desktop app.
+Quit the app before adding or removing desktop plugins. The standalone npm command manages web plugins.
+`SYNTHESIS_DSH_BIN` selects an explicit command. Setup refuses a release outside the line
 the adapter declares in `engines.dsh` (from 0.2.2-rc.5 to the next patch line), builds the bundle as npm packs one, with
 `tarfile`, so the same files give the same bytes, and waits for the principal's code. It then installs the bundle into
 the `desktop` and `web` profiles that are here with `dsh plugin --profile <p> add <tarball>`, reads the installed bytes

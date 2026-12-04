@@ -968,9 +968,15 @@ def find_client(name: str, which=shutil.which, locations=None) -> str | None:
         value = os.environ[CLIENT_ENV[name]]
         path = os.path.abspath(os.path.expanduser(value)) if value else ""
         return path if path and os.path.isfile(path) and os.access(path, os.X_OK) else None
+    candidates = [which(name)] + [p for c in (KNOWN_LOCATIONS[name] if locations is None else locations)
+                                  for p in _expand(c)]
+    if name == "dsh":
+        from synthesis import dsh
+        if (dsh.home() / "profiles" / "desktop").is_dir():
+            # Only the command shipped inside the app can manage its desktop profile.
+            candidates.sort(key=lambda path: path not in paths.PROGRAM_PLACES.get("dsh", ()))
     seen, slow = set(), None
-    for candidate in [which(name)] + [p for c in (KNOWN_LOCATIONS[name] if locations is None else locations)
-                                      for p in _expand(c)]:
+    for candidate in candidates:
         path = os.path.abspath(os.path.expanduser(candidate)) if candidate else ""
         if not path or os.path.realpath(path) in seen or not (os.path.isfile(path) and os.access(path, os.X_OK)):
             continue

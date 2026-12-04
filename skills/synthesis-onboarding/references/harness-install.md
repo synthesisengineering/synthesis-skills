@@ -531,8 +531,10 @@ synthesis claims no protection in DeepSeek Harness (`dsh`) until its adapter's l
 (`docs/runtime-integration.md`, DeepSeek Harness): every line below says what is installed, never that dsh is guarded.
 Setup never installs it on its own; `setup.py dsh` does, and only:
 
-1. Finds dsh: `SYNTHESIS_DSH_BIN`, `dsh` on `PATH`, or the desktop app's own CLI
-   (`/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`), and reads `dsh --version`. A release
+1. Reads the selected command's `dsh --version`. An explicit `SYNTHESIS_DSH_BIN` selects the command.
+   With an initialized desktop profile on a Mac, setup prefers the command bundled in the app
+   (`/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`). Quit DeepSeek Desktop before
+   installing or removing its plugins. The standalone npm command can manage the web profile. A release
    outside the line the adapter declares in `engines.dsh` (`>=0.2.2-rc.5 <0.2.3-0`) is refused before anything changes.
 2. Builds the adapter bundle from the plugin folder: `.dsh-plugin/` (its tests left out), synthesis's skills and both
    licenses, packed as npm packs a tarball, with `tarfile`, so the same files give the same bytes.
