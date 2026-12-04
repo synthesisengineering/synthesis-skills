@@ -1,6 +1,7 @@
 """Python identifier spelling in ordinary source and in the guard's source readers."""
 import ast
 import hashlib
+import shlex
 
 import pytest
 
@@ -80,3 +81,23 @@ def test_template_exposes_the_original_spelling_of_an_expression():
     source = '''t"{ｓｃｏｒｅ}"'''
     view, why = guards._inspected_python(source.encode())
     assert view is None and why
+
+
+@pytest.mark.parametrize("entry", ["file", "inline"])
+@pytest.mark.parametrize(("source", "needs_review"), [
+    ('ｓｃｏｒｅ = 2\nprint(f"{ｓｃｏｒｅ!r}")', False),
+    pytest.param('ｓｃｏｒｅ = 2\nprint(t"{ｓｃｏｒｅ}")', True,
+                 marks=pytest.mark.skipif(not hasattr(ast, "TemplateStr"), reason="requires Python template strings")),
+])
+def test_shell_decision_for_ordinary_formatted_values(tmp_path, entry, source, needs_review):
+    if entry == "file":
+        path = tmp_path / "scores.py"
+        path.write_text(source, encoding="utf-8")
+        command = "python3 scores.py"
+    else:
+        command = shlex.join(["python3", "-c", source])
+    reason = guards.check("Bash", {"command": command}, {}, cwd=str(tmp_path))
+    if needs_review:
+        assert reason and "Python names" in reason
+    else:
+        assert reason is None

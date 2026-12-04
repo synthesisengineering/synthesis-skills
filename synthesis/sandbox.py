@@ -721,7 +721,7 @@ def _script(path: str, handed: bool) -> tuple:
             text, why = data.decode("utf-8", "replace"), ""
             if path.endswith(".py") or re.match(rb"#![^\n]*\bpython", data):
                 from synthesis import guards
-                read, why = guards._as_python(data)
+                read, why = guards._inspected_python(data)
                 text, why = (text + "\n" + read if read and read != text else text), (f"a Python file that {why}" if read is None else "")
             return "\n".join("" if line.lstrip().startswith(("#", "//")) and not (n == 0 and line.startswith("#!")) else line
                              for n, line in enumerate(text.split("\n"))), why
