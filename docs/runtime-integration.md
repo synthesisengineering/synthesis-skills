@@ -1532,6 +1532,9 @@ run (`skills/synthesis-agent-conformance/references/audit.md`) is what will show
   `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps.
 - **Skills.** The bundle carries synthesis's skills, and a second row of dsh's own `dsh-skill-filesystem` lists them
   (`providerName: synthesis`, no default roots); dsh reads their `SKILL.md` unchanged.
+- **Starting without a Synthesis project.** A fresh DeepSeek chat keeps other project names and workday summaries
+  on the Mac. Board messages stay unread until the chat selects a project. It gets a short notice when the
+  local doctor has a hook warning or a send window is open. Selecting a project enables its brief and waiting mail.
 
 ### The record, and when an approval counts there
 
