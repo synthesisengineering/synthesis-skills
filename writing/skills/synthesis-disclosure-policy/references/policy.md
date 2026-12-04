@@ -95,7 +95,7 @@ OSS repository is not a place for anyone's biography.
 | `public-surface` | Author-published sites | always | on | Class-P names allowed |
 | `strict` | Client, multi-tenant, public OSS | always | on | none |
 
-The companion [`synthesis-git-hooks`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.44.1/skills/synthesis-git-hooks/SKILL.md)
+The companion [`synthesis-git-hooks`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.45.0/skills/synthesis-git-hooks/SKILL.md)
 engine implements these classes: `strict_repo_patterns` pins repositories
 strict regardless of remotes (any-match), `public_surface_patterns`
 declares author-published surfaces (all-remotes match), and
@@ -119,7 +119,15 @@ public-surface repositories rather than guessing.
 ## Maintenance protocol
 
 1. New approval → append to the ledger with date and evidence in the same
-   change; the approval is not done until the ledger records it.
+   change; the approval is not done until the ledger records it. Where the
+   synthesis guard reads the ledger in place (config.json's `disclosure_ledger`,
+   or the one the commit policy names), an agent's edit of it waits for the
+   person's code of that exact edit, as does a git command that would bring a
+   ledger change into that checkout (a merge, a reset) or whose change is not
+   known before it runs (a pull waits whatever it brings: run `git fetch` alone,
+   then `git merge --ff-only`). Make the edit
+   first, then ask for the approval with the entry shown and the code its hold
+   gives, so one reply approves the name and its entry together.
 2. Relationship ends or the person retracts a disclosure → the entity
    stays (precedent is historical) but future drafts treat NEW facts about
    it as Class A; note the change in the entry.

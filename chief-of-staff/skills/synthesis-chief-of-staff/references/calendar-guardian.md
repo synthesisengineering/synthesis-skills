@@ -92,7 +92,13 @@ makes the policy mechanical:
   releases or moves **only holds it created, matched by id** — never any event
   it merely believes is a hold. This is the invariant that makes the shield
   safe to automate, and `scripts/holds_state.py` is the only way to touch it.
-  Never hand-edit the ledger, and never decide releasability by reading it:
+  Never hand-edit the ledger, and never decide releasability by reading it.
+  The guard reads it to decide whether moving an event to today is a send, so
+  a write of it by hand (a redirect, a program, a file tool) waits for the
+  principal's code (H9); `holds_state.py record` needs none, run from the
+  runtime's copy (`~/.synthesis/v5/current/skills/synthesis-chief-of-staff/scripts/`)
+  or from a copy whose every byte is the release's (an older plugin cache's copy
+  waits, naming the runtime's):
 
   ```bash
   holds_state.py record place --id <event-id> --by <seat> --calendar <cal> \

@@ -4,6 +4,15 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.45.0] - 2026-12-03
+
+- **Changes to trusted policy files require approval.** The guard checks changes to the files it relies on for
+  disclosure, scheduling and approval decisions, including changes introduced by Git. Routine reads continue without
+  an approval prompt. The guard compares installed Python helpers with their release copies by their complete bytes.
+- **The guard reads Python source using Python's encoding rules.** It considers the source that the interpreter
+  will read and asks for approval when it cannot establish a consistent reading. This applies to scripts and local
+  imports. A source check keeps Python readers on the same decoding path. Git object IDs still use the original bytes.
+
 ## [5.44.1] - 2026-12-03
 
 - Chief of staff 2.10.0 recognizes a host program that includes a scheduled outing. A private walk can cite the

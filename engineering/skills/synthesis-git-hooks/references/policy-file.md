@@ -27,6 +27,14 @@ personal-remote patterns, client names and internal URLs. The shipped template i
 A 2.x policy and ledger carry over unchanged: point these keys at the files where they
 already are. The v5 reader parses them exactly as the 2.x loader did.
 
+The check reads both files where they stand, so an edit of either changes what it lets
+through at once. An agent's write of the policy or the ledger these keys name (or the
+ledger the policy names) waits for the principal's code of that call (H9): by a file tool,
+an MCP tool, a shell command, or a git command that would bring a change of one into the
+checkout that holds it (a pull, a merge, a reset, a switch, a checkout or restore of the
+file). Reading them, `git add` and `git commit` of an approved edit, `git fetch`, and a merge
+or a move that leaves them as they are need no code. Name them by an absolute or `~/` path.
+
 ## What this enforces
 
 | Tier | Patterns | When applied |
@@ -96,7 +104,7 @@ pattern would still compile and the protection would be dead.
 ## The disclosure ledger
 
 The ledger records names the principal has personally published, each with evidence; see
-the [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.44.1/skills/synthesis-disclosure-policy/SKILL.md) skill.
+the [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.45.0/skills/synthesis-disclosure-policy/SKILL.md) skill.
 Under `entities:`, each entry carries:
 
 - `evidence`: one or more citations. Precedent without evidence is not precedent; an

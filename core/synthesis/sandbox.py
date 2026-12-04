@@ -704,7 +704,8 @@ def _script(path: str, handed: bool) -> tuple:
     """(text, why) for a file a command names: a script's text, read whole where the file starts with #! or an
     interpreter is handed it, and is no larger than SCRIPT_LIMIT, each full-line comment (# past its indent, the #! line
     apart, or //) left blank (review round 1, F1); ("", why) for one that cannot be read; ("", "") for any other file, and
-    where there is none."""
+    where there is none. A Python file (.py, or a #! line naming Python) is read as Python reads it too, and one Python
+    would not decode is named with why (H17)."""
     try:
         if not stat.S_ISREG(os.stat(path).st_mode):  # a folder, a device or a pipe, which no open touches
             return "", ""
@@ -716,8 +717,14 @@ def _script(path: str, handed: bool) -> tuple:
             if info.st_size > SCRIPT_LIMIT:
                 return "", f"larger than {SCRIPT_LIMIT} bytes, the most read"
             file.seek(0)
+            data = file.read(SCRIPT_LIMIT)
+            text, why = data.decode("utf-8", "replace"), ""
+            if path.endswith(".py") or re.match(rb"#![^\n]*\bpython", data):
+                from synthesis import guards
+                read, why = guards._as_python(data)
+                text, why = (text + "\n" + read if read and read != text else text), (f"a Python file that {why}" if read is None else "")
             return "\n".join("" if line.lstrip().startswith(("#", "//")) and not (n == 0 and line.startswith("#!")) else line
-                             for n, line in enumerate(file.read(SCRIPT_LIMIT).decode("utf-8", "replace").split("\n"))), ""
+                             for n, line in enumerate(text.split("\n"))), why
     except OSError as exc:
         return "", "" if exc.errno in (errno.ENOENT, errno.ENOTDIR) else (exc.strerror or str(exc)).lower()
 

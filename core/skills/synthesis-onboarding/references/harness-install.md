@@ -288,7 +288,8 @@ Every install copies the rituals skill's `day-end` launcher and `day-end-nudge.s
 `~/.synthesis/v5/bin/`, so they ride each release beside the runtime the nudge reads.
 `--day-end [auto|codex|claude]` then links `~/.local/bin/day-end` to that copy (a real
 file at that name is refused, never replaced), records which agent the launcher opens
-(`~/.synthesis/v5/agent-cli`), and writes the LaunchAgent
+(`~/.synthesis/v5/agent-cli`, which names the program the launcher runs with full access, so
+an agent's write of it by hand waits for the principal's code, H9), and writes the LaunchAgent
 `~/Library/LaunchAgents/com.synthesis.day-end-nudge.plist`, which runs the installed nudge
 at 16:55 on weekdays (the evening banner, the critical-deadline alert, and a fixed banner
 when a harness's guard has not been seen to run since the doctor, within a day, found its
