@@ -4195,7 +4195,10 @@ CORE_BUDGET = 32084
 # Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
 # message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
 # print a private capture's status or fingerprint without sending or opening a grant.
-PLUGIN_BUDGET = 68366
+# Codex onboarding adds 64 lines to setup: 16 for the pinned-ref preflight, 12 to verify the installed tag,
+# 4 net to share hook-file checks, 22 net to preview the effective ref and read the installed folder,
+# 2 to run the preflight before installation, and 8 blank lines between functions.
+PLUGIN_BUDGET = 68430
 
 
 def _lines(files):
