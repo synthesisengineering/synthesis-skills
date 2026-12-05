@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.3] - 2026-12-05
+
+- Publishing selected project records can resume after an older local commit included an unrelated draft.
+  The handoff compares the selected files and their modes with the fetched branch, applies the outstanding
+  selected commits, and reads the published files back. An intervening edit that needs reconciliation is reported.
+
 ## [5.47.2] - 2026-12-05
 
 - The doctor identifies the particular Codex hook that needs attention when declarations are missing or
