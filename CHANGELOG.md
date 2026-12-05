@@ -4,6 +4,14 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.2] - 2026-12-05
+
+- The doctor identifies the particular Codex hook that needs attention when declarations are missing or
+  installed Codex versions disagree. Other hooks keep their own reported approval status.
+- A workspace history can compare two cited records in the same chat. Codex can report a change in
+  permissions even when the working directory has returned to its original path. Claude Code reports
+  the directory and permission mode it supplied. An incomplete pair identifies the missing evidence.
+
 ## [5.47.1] - 2026-12-05
 
 - Codex onboarding now stops at preview when a pinned release is too old for the current hook setup.

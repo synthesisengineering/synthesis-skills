@@ -223,6 +223,66 @@ def test_workspace_cli_projects_only_known_codex_fields_and_identifies_an_unreco
                       "unrecognized_write_entries": 1}}
 
 
+@pytest.mark.parametrize("harness_name,changes,expected,fields", [
+    ("codex", {}, "match", []),
+    ("codex", {"cwd": "/work/notes"}, "different", ["cwd"]),
+    ("codex", {"workspace_roots": ["/work/notes"]}, "different", ["workspace_roots"]),
+    ("codex", {"write_entries": []}, "different", ["write_entries"]),
+    ("codex", {"policy_sha256": "2" * 64}, "different", ["policy_sha256"]),
+    ("codex", {"write_entries": [{"future_type": "private"}]}, "incomplete", ["write_entries"]),
+    ("codex", {"policy_sha256": None}, "incomplete", ["policy_sha256"]),
+    ("claude-code", {}, "match", []),
+    ("claude-code", {"permissionMode": "plan"}, "different", ["permissionMode"]),
+    ("claude-code", {"permissionMode": None}, "incomplete", ["permissionMode"]),
+])
+def test_workspace_comparison_reports_what_the_two_harness_records_establish(harness, capsys, harness_name, changes, expected, fields):
+    name = "returning-chat"
+    folder = sessions.root() / "acme" / "2026-10" / f"{harness_name}-{name}"
+    original = {"cwd": "/work", "permissionMode": "default"} if harness_name == "claude-code" else {
+        "cwd": "/work", "workspace_roots": ["/work"], "write_entries": [{"type": "path", "path": "/work"}],
+        "policy_sha256": "1" * 64}
+
+    def observation(seq, moment, data):
+        row = {"seq": seq, "at": f"2026-10-30T10:00:0{moment}Z", "text": "private text"}
+        if harness_name == "claude-code":
+            return dict(row, kind="user", workspace=data, workspace_event_id=f"event-{moment}")
+        return dict(row, kind="meta", source="workspace", data=data, turn_id=f"turn-{moment}")
+
+    _jsonl(folder / "transcript-0001.jsonl", [observation(5, 2, dict(original, **changes)),
+                                               observation(6, 1, original)])
+    (folder / "meta.json").write_text(json.dumps({"session": name, "harness": harness_name}), encoding="utf-8")
+    assert cli.main(["sessions", "workspace", name, "--compare", "6", "5", "--json"]) == {
+        "match": 0, "different": 1, "incomplete": 2}[expected]
+    result = json.loads(capsys.readouterr().out)
+    assert result["result"] == expected and result["before"] == 6 and result["after"] == 5
+    assert result["changed"] == (fields if expected == "different" else [])
+    assert result["missing"] == (fields if expected == "incomplete" else [])
+    assert result["session"] == name and result["harness"] == harness_name
+    assert "private" not in json.dumps(result)
+    assert result["compared"] == list(original)
+
+
+def test_workspace_comparison_requires_two_distinct_ordered_observations(harness, capsys):
+    folder = sessions.root() / "acme" / "2026-10" / "claude-code-c1"
+    def event(seq, moment):
+        return {"kind": "user", "seq": seq, "at": f"2026-10-30T10:00:0{moment}Z",
+                "workspace": {"cwd": "/work", "permissionMode": "default"}}
+    path = _jsonl(folder / "transcript-0001.jsonl", [event(0, 0), event(1, 1)])
+    (folder / "meta.json").write_text(json.dumps({"session": "c1", "harness": "claude-code"}))
+    for args in (["0", "0"], ["1", "0"], ["999", "1"], ["0", "999"]):
+        assert cli.main(["sessions", "workspace", "c1", "--compare", *args]) == 2
+        assert "workspace observations" in capsys.readouterr().err
+    assert cli.main(["sessions", "workspace", "c1", "--compare", "0", "1"]) == 0
+    assert "Compared cwd, permissionMode." in capsys.readouterr().out
+    _jsonl(path, [event(1, 2)])
+    assert cli.main(["sessions", "workspace", "c1", "--compare", "0", "1"]) == 2
+    assert "must occur once" in capsys.readouterr().err
+    assert cli.main(["sessions", "workspace", "absent", "--compare", "0", "1"]) == 2
+    assert "0 sessions match" in capsys.readouterr().err
+    assert cli.main(["sessions", "show", "c1", "--compare", "0", "1"]) == 2
+    assert "sessions workspace" in capsys.readouterr().err
+
+
 def test_codex_keeps_each_prompt_once_and_its_screenshots_as_files(harness):
     url = "data:image/png;base64," + PNG
     native = _jsonl(Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" /

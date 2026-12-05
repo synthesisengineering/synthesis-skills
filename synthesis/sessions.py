@@ -1149,6 +1149,27 @@ def workspace_history(meta: dict) -> list:
     return in_time(rows)
 
 
+def workspace_comparison(rows: list, before: int, after: int) -> dict:
+    """Compare only what the two native observations recorded, in their event order."""
+    pair = [row for row in rows if row["seq"] in (before, after)]
+    if before == after or [row["seq"] for row in pair] != [before, after]:
+        raise ValueError("Select two distinct workspace observations in event order. Each record number must occur once.")
+    first, last = pair
+    left, right = first["workspace"], last["workspace"]
+    fields = (["cwd", "workspace_roots", "write_entries", "policy_sha256"] if first["harness"] == "codex"
+              else ["cwd", "permissionMode"])
+    missing, changed = [], []
+    for field in fields:
+        if (any(field not in work or work[field] == "" for work in (left, right))
+                or field == "write_entries" and any(work.get("unrecognized_write_entries") for work in (left, right))):
+            missing.append(field)
+        elif left[field] != right[field]:
+            changed.append(field)
+    result = "different" if changed else "incomplete" if missing else "match"
+    return {"session": first["session"], "harness": first["harness"], "before": before, "after": after,
+            "compared": fields, "missing": missing, "changed": changed, "result": result}
+
+
 # `<session> #<seq>`, or a range of them, as a record cites what the principal typed. A dash joins on the line of
 # the first number, and the range ends in a number of its own (2026-11-12: `c1 #2`, then the list item
 # `- 2026-10-30 ...` under it, read as #2 to #2026), which carries its `#` unless the dash is tight (2026-11-13:
