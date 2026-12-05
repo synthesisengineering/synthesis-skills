@@ -578,6 +578,25 @@ def _queued(a: dict, row: dict) -> list:
 
 
 def _claude(row: dict, s: _Session):
+    cwd = row.get("cwd")
+    observe = (row.get("type") == "user" and not row.get("isSidechain") and row.get("sessionId") == s.session
+               and isinstance(cwd, str) and bool(cwd))
+    for rec in _claude_records(row, s):
+        if observe and rec:
+            observe = False
+            previous = s.meta.get("last_claude_workspace", {})
+            workspace = {"cwd": cwd}
+            mode = row.get("permissionMode")
+            if isinstance(mode, str) and mode:
+                workspace["permissionMode"] = mode
+            # Sparse rows report no new mode. Annotating a normal record preserves every existing citation number.
+            if previous.get("cwd") != cwd or ("permissionMode" in workspace and previous != workspace):
+                s.meta["last_claude_workspace"] = rec["workspace"] = workspace
+                rec["workspace_event_id"] = row.get("uuid")
+        yield rec
+
+
+def _claude_records(row: dict, s: _Session):
     t, at = row.get("type"), row.get("timestamp")
     s.cwd = row.get("cwd") if isinstance(row.get("cwd"), str) and row.get("cwd") else s.cwd
     if t in ("user", "assistant"):
@@ -656,6 +675,19 @@ def _codex(row: dict, s: _Session):
             yield s.once({"at": at, "kind": "system", "source": "instructions", "text": p["instructions"]})
     elif t == "turn_context":
         s.model = p.get("model") or s.model
+        if isinstance(p.get("cwd"), str) and p["cwd"]:
+            # Preserve a return to an earlier workspace too. The usual once() records each distinct value only once.
+            workspace = {k: p[k] for k in ("cwd", "workspace_roots") if k in p}
+            policies = {k: p[k] for k in ("permission_profile", "sandbox_policy", "approval_policy") if k in p}
+            if policies:
+                workspace["policy_sha256"] = hashlib.sha256(json.dumps(policies, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            profile = p.get("permission_profile")
+            fs = profile.get("file_system") if isinstance(profile, dict) else None
+            if isinstance(fs, dict) and isinstance(fs.get("entries"), list):
+                workspace["write_entries"] = [e["path"] for e in fs["entries"] if isinstance(e, dict) and e.get("access") == "write" and "path" in e]
+            if s.meta.get("last_codex_workspace") != workspace:
+                s.meta["last_codex_workspace"] = workspace
+                yield {"at": at, "kind": "meta", "source": "workspace", "turn_id": p.get("turn_id"), "data": workspace}
         yield s.once({"at": at, "kind": "meta", "source": "turn_context", "data": {
             k: p[k] for k in ("model", "effort", "approval_policy", "sandbox_policy", "cwd", "summary") if k in p}})
     elif t == "response_item" and kind == "message":

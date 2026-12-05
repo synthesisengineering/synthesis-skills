@@ -37,7 +37,9 @@ where the host arranges a night away. The host's ride, as read, is then that way
 principal's, and nothing of the host's is edited. Its `local` list is the walks the principal keeps privately for an
 event whose invitation is another's (A60, 2026-12-02): {"event", "start", "place", "there": {"from", "minutes"},
 "back": {"to", "minutes"}, "measured", "confirmed": {"on", "source"}}, measured to the event's place, each way within
-the policy's local minutes and clear of the meetings around it, one walk to an event and start.
+the policy's local minutes and clear of the meetings around it, one walk to an event and start. A program may name
+the principal's separate reservation. A `blocks` entry links an external invitation to two private busy travel blocks
+by calendar and occurrence ID, with the date and source of the principal's confirmation.
 
 An event whose travel is over by `--now` (the clock, or the start of `--today` where that is given) is registered as
 planned: each fact with the entry or record it was read from, what is missing named as not established, and no actual
@@ -263,6 +265,13 @@ def confirmation(on, source, today: date) -> bool:
         return False
 
 
+def occurrence_key(ref):
+    """A saved provider occurrence is identified within its source calendar."""
+    if isinstance(ref, dict) and all(isinstance(ref.get(k), str) and ref[k].strip() for k in ("calendar", "id")):
+        return ref["calendar"], ref["id"]
+    return None
+
+
 def arranged(path: Path, zone) -> tuple:
     """The principal's cross-reference: the ways a host arranges and the walks the principal keeps privately, each held
     to its words; any that cannot be stops the check."""
@@ -270,10 +279,10 @@ def arranged(path: Path, zone) -> tuple:
         found = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         stop(f"the cross-reference {path} cannot be read ({exc})")
-    entries, walks = (found.get(key, []) if isinstance(found, dict) else None for key in ("arranged", "local"))
-    if not (isinstance(found, dict) and {"arranged", "local"} & set(found)) or not all(
-            isinstance(given, list) and all(isinstance(e, dict) for e in given) for given in (entries, walks)):
-        stop(f'the cross-reference {path} holds no list of arrangements: {{"arranged": [{{"event": ..., "start": ...}}], "local": [...]}}')
+    entries, walks, pairs = (found.get(key, []) if isinstance(found, dict) else None for key in ("arranged", "local", "blocks"))
+    if not (isinstance(found, dict) and {"arranged", "local", "blocks"} & set(found)) or not all(
+            isinstance(given, list) and all(isinstance(e, dict) for e in given) for given in (entries, walks, pairs)):
+        stop(f'the cross-reference {path} holds no list of arrangements: use an "arranged", "local" or "blocks" list')
     today = datetime.now(zone).date()  # the day the check runs: no confirmation is given later, whatever --today says
     for e in entries:
         what = f'the cross-reference\'s arrangement for "{e.get("event") or "an event"}"'
@@ -298,9 +307,13 @@ def arranged(path: Path, zone) -> tuple:
         what = f'the cross-reference\'s walk for "{w.get("event") or "an event"}"'
         if "program" in w:
             program = w["program"]
-            if not (isinstance(program, dict) and all(isinstance(program.get(k), str) and program[k].strip()
-                    for k in ("calendar", "id", "source")) and confirmation(program.get("on"), program["source"], today)):
+            if not (occurrence_key(program) and isinstance(program.get("source"), str) and confirmation(program.get("on"), program["source"], today)):
                 stop(f"{what} names a host program: give its calendar and event id, and the day (on) and source of the agenda linking it")
+            if "reservation" in program:
+                hold = program["reservation"]
+                if not (occurrence_key(hold) and occurrence_key(hold) != occurrence_key(program) and isinstance(hold.get("source"), str)
+                        and confirmation(hold.get("on"), hold["source"], today)):
+                    stop(f"{what} names a reservation: give its distinct calendar occurrence and the dated source linking it to the program")
         confirmed = w.get("confirmed") if isinstance(w.get("confirmed"), dict) else {}
         if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "place", "measured"))
                 and confirmation(confirmed.get("on"), confirmed.get("source"), today) and all(
@@ -321,7 +334,23 @@ def arranged(path: Path, zone) -> tuple:
     twice = next((w for i, w in enumerate(walks) if any(x["key"] == w["key"] for x in walks[:i])), None)
     if twice:
         stop(f'the cross-reference holds two walks for "{twice["event"]}" at {twice["start"]}: keep the one measured')
-    return entries, walks
+    linked = {}
+    for pair in pairs:
+        target, there, back = (occurrence_key(ref) for ref in (pair, pair.get("there"), pair.get("back")))
+        signed = pair.get("confirmed")
+        if (not all((target, there, back)) or len({target, there, back}) != 3 or target in linked
+                or not isinstance(signed, dict) or not isinstance(signed.get("source"), str)
+                or not confirmation(signed.get("on"), signed["source"], today)
+                or not all(isinstance(pair.get(k), str) and pair[k].strip() for k in ("event", "start"))):
+            stop("private blocks need one invitation, two distinct calendar occurrences, its title and start, and dated confirmation")
+        try:
+            pair["at"] = slot.moment(pair["start"], zone, precise=True)
+        except SystemExit:
+            pair["at"] = None
+        if pair["at"] is None:
+            stop("the private blocks' invitation needs a dated start time")
+        linked[target] = pair
+    return entries, walks, linked
 
 
 def absences(store: Path, config: dict, zone):
@@ -390,7 +419,7 @@ def judge(args, config: dict, read: dict) -> dict:
     sources = {str(c["id"]) for c in calendars}
     sole_calendar = next(iter(sources)) if len(sources) == 1 else ""
     title = str(policy.get("block_title") or "Travel").lower()
-    cross, walks = arranged(args.arranged, zone) if args.arranged else ([], [])
+    cross, walks, linked = arranged(args.arranged, zone) if args.arranged else ([], [], {})
     away = absences(args.inventory, config, zone) if args.inventory else None
     blocks, commitments, others, loose, untimed, rides, remote, spans = [], [], [], [], [], {}, [], []
     principal = [str(a).strip().lower() for a in config.get("principal_addresses") or [] if str(a).strip()]
@@ -408,6 +437,7 @@ def judge(args, config: dict, read: dict) -> dict:
         stop('the calendar read\'s "events" is not a list of entries, so it cannot be judged: save the read again')
     for row, entry in enumerate(entries, 1):
         summary, said = str(entry.get("summary") or "an event"), lines(entry.get("description"))
+        identity = (str(entry.get("calendar") or sole_calendar), str(entry.get("id") or ""))
         holds_time = busy(entry)
         if entry.get("recurrence") and not entry.get("recurringEventId"):
             if holds_time or place(tidy(entry.get("location")), policy) == "away":
@@ -431,7 +461,7 @@ def judge(args, config: dict, read: dict) -> dict:
             continue
         if is_block(summary, said, title):  # with clock times or without: a block all day is a block, a workshop all day is an event
             names = [" ".join(name.lower().split()).strip("\"'“”‘’ .:;,!") for name in said.get("for", "").splitlines()]
-            blocks += [{"start": a, "end": b, "said": said, "names": names, "entry": row, "summary": summary,
+            blocks += [{"start": a, "end": b, "said": said, "names": names, "entry": row, "summary": summary, "occurrence": identity,
                         "own": me(entry.get("organizer"))}] if a and b else []
             continue
         loose += [(a, b, summary)] if a and b and (TRIP.search(summary) or title in summary.lower()) else []
@@ -445,15 +475,36 @@ def judge(args, config: dict, read: dict) -> dict:
             stop(f'"{summary}" is at a place and has no start this can read, so it cannot be judged: read the calendar again')  # never passed over
         found = {"summary": summary, "title": " ".join(summary.lower().split()), "start": a, "end": b or a,
                  "days": span, "said": said, "location": spot}
+        if identity in linked:
+            found["linked"] = identity
         if span and place(spot, policy) == "away" and found not in commitments:  # one event read from two calendars is one event
             commitments.append(found)
         if span and not a and place(spot, policy) and found not in untimed:  # all day at a place, the principal's own included: it holds a morning and gives no hour
             untimed.append(found)
     timed = [c for c in commitments if c["start"]]
+    occurrences = {}
+    for span in spans:
+        key = (span.calendar, span.occurrence)
+        occurrences[key] = None if key in occurrences else span  # a repeated provider row is ambiguous
+    blocks_at = {b["entry"]: b for b in blocks}
+
+    def personal(span):
+        if not span or not span.busy:
+            return False
+        raw = entries[span.row - 1]
+        return (me(raw.get("organizer")) and not raw.get("attendeesOmitted")
+                and all(me(p) for p in raw.get("attendees") or []))
 
     def apart(block, c):  # how far a block stands from a commitment
         return min(abs(c["start"] - block["end"]), abs(block["start"] - c["end"]))
+    reserved = {}
+    for target, pair in linked.items():
+        for way in ("there", "back"):
+            reserved.setdefault(occurrence_key(pair[way]), set()).add(target)
     for block in blocks:  # a block serves each commitment it names; one that names none, the commitment nearest to it
+        if not block["names"] and block["occurrence"] in reserved:
+            block["serves"] = [c for c in timed if c.get("linked") in reserved[block["occurrence"]]]
+            continue
         titled = [[c for c in timed if c["title"] == name] or [c for c in timed if c["title"].startswith(name)] for name in block["names"]]
         nearest = min(timed, key=lambda c: apart(block, c), default=None)
         block["serves"] = ([min(found, key=lambda c: apart(block, c)) for found in titled if found] if block["names"]
@@ -526,10 +577,15 @@ def judge(args, config: dict, read: dict) -> dict:
             walked["used"], walked = True, None
         travel = c["said"].get("travel", "").split("\n")[0]
         stands, bare = form(travel), re.match(r"(?i)local\b", travel)  # bare: it says local and gives no minutes
+        pair = linked.get(c.get("linked"))
+        if pair:
+            pair["used"] = True
+            if hosted or walked or (travel and not (stands and stands[1])):
+                lacks.append("the private blocks conflict with another travel instruction for this invitation")
         if walked and (hosted or travel):
             twice = "the host's ride" if hosted else "its own travel line"
             lacks.append(f"its travel is said twice, by {twice} and by the principal's private walk: keep one")
-        if hosted or walked:
+        if hosted or walked or pair:
             pass  # the host's event carries no line of the principal's: the cross-reference stands for it
         elif not travel:
             lacks.append("no travel line in the event: `Travel: blocks before and after`, or `Travel: local, N min walk`")
@@ -550,13 +606,22 @@ def judge(args, config: dict, read: dict) -> dict:
             require_days(leave.date(), (returned - timedelta.resolution).date())  # neither walk occupies its right endpoint
             program, verified = walked.get("program"), {}
             if program:
-                parents = [s for s in spans if (s.calendar, s.occurrence) == (program["calendar"], program["id"])]
-                if len(parents) != 1 or parents[0].start > leave or parents[0].end < returned:
+                parent = occurrences.get(occurrence_key(program))
+                if not parent or parent.start > leave or parent.end < returned:
                     lacks.append("the host program on the private walk does not identify one calendar occurrence covering both walks")
                 else:
-                    ours.add(parents[0].row)
+                    ours.add(parent.row)
                     verified["program"] = {k: program[k] for k in ("id", "calendar", "on", "source")}
                     planned.append({"fact": "the host program includes this outing", "evidence": f'{program["on"]}: {program["source"]}'})
+                    if "reservation" in program:
+                        evidence = program["reservation"]
+                        hold = occurrences.get(occurrence_key(evidence))
+                        if personal(hold) and hold.start <= leave and hold.end >= returned:
+                            ours.add(hold.row)
+                            verified["program"]["reservation"] = {k: evidence[k] for k in ("id", "calendar", "on", "source")}
+                            planned.append({"fact": "the principal reserved the same program", "evidence": f'{evidence["on"]}: {evidence["source"]}'})
+                        else:
+                            lacks.append("the program reservation must identify one busy personal hold covering both walks, with no other attendees")
             for way, w, lo, hi in (("there", there, leave, c["start"]), ("back", back, c["end"], returned)):
                 lacks += [f"the private walk {way} is {w['minutes']} minutes, over the {local} the policy calls local: it needs travel "
                           "blocks"] if w["minutes"] > local else []
@@ -573,7 +638,7 @@ def judge(args, config: dict, read: dict) -> dict:
                               "confirmed": confirmed, "cross_reference": str(args.arranged), **verified}
             close(c, found, lacks, unplaced, returned, planned)
             continue
-        if not hosted and (bare or (stands and not stands[1])):  # local or none: no blocks to check
+        if not (hosted or pair) and (bare or (stands and not stands[1])):  # local or none: no blocks to check
             close(c, found, lacks, unplaced, (c["end"] + timedelta(minutes=int(stands[2] or 0))) if stands and c["start"] else dusk,
                   [{"fact": f"there and back: {travel}", "evidence": "the event's own travel line"}] if stands else [])
             continue
@@ -584,6 +649,31 @@ def judge(args, config: dict, read: dict) -> dict:
         mine = [b for b in blocks if any(served is c for served in b["serves"])]
         before = max((b for b in mine if b["start"] < c["start"]), key=lambda b: b["start"], default=None)
         after = min((b for b in mine if b["start"] >= c["start"]), key=lambda b: b["start"], default=None)
+        if pair:
+            invite = occurrences.get(c["linked"])
+            organizer = entries[invite.row - 1].get("organizer") if invite else None
+            selected = {}
+            if (not isinstance(organizer, dict) or not (organizer.get("email") or organizer.get("self") is False)
+                    or me(organizer) or pair["at"] != c["start"] or norm(pair["event"]) != c["title"]):
+                lacks.append("the private blocks do not identify one external invitation with its confirmed title and start")
+            else:
+                for way in ("there", "back"):
+                    span = occurrences.get(occurrence_key(pair[way]))
+                    block = blocks_at.get(span.row) if span else None
+                    if (not block or not personal(span) or entries[span.row - 1].get("visibility") != "private"
+                            or (block["names"] and not any(served is c for served in block["serves"]))):
+                        lacks.append(f'the private block {way} does not identify one private, busy travel block owned by the principal for this invitation')
+                        continue
+                    if (way == "there") != (block["start"] < c["start"]):
+                        lacks.append(f'the private block {way} starts on the wrong side of the invitation')
+                        continue
+                    require_days(span.start.date(), (span.end - timedelta.resolution).date())
+                    selected[way] = block
+                if len(selected) == 2:
+                    found["private_blocks"] = {way: {k: pair[way][k] for k in ("calendar", "id")} for way in selected}
+                    found["private_blocks"].update(confirmed={k: pair["confirmed"][k] for k in ("on", "source")},
+                                                   cross_reference=str(args.arranged))
+            before, after = selected.get("there"), selected.get("back")
         sides = {{"there": "before", "back": "after"}[way] for way in hosted}  # the sides a host's ride stands for
         for way, x in hosted.items():  # the host's ride as the calendar shows it, its times the host's own
             x["used"] = ride = rides.get(x["ride_key"]) and {**rides[x["ride_key"]], "said": {"decision": x.get("decision", "")}, "host": x}
@@ -603,7 +693,8 @@ def judge(args, config: dict, read: dict) -> dict:
                 continue  # the host's ride: no fare, ticket or route of the principal's to write
             if not block:
                 beside = next((b for b in blocks if b not in mine and apart(b, c) <= NEAR and (b["start"] < c["start"]) == (side == "before")), None)
-                whose = beside and ("; ".join(beside["said"].get("for", "").splitlines()) or beside["serves"][0]["summary"])
+                whose = beside and ("; ".join(beside["said"].get("for", "").splitlines())
+                                    or next((served["summary"] for served in beside["serves"]), "the invitation named in the private record"))
                 # An entry beside the event that is titled like a trip is its travel written another way: it is named,
                 # since "no block" sends a reader looking for a trip nobody planned (2026-11-11).
                 other = next(((a, s) for a, b, s in loose if s != c["summary"] and timedelta(0) <= (
@@ -612,7 +703,9 @@ def judge(args, config: dict, read: dict) -> dict:
                               f'title starts with "{str(policy.get("block_title") or "Travel")}" and its description gives leave, route, '
                               "arrive, backup, fare and ticket") if other and not beside else (
                     f"no travel block {side} it (leave, route, arrive, backup, fare, ticket)" + (
-                        f'; the block at {slot.hm(beside["start"])} is for "{whose}", and a block serves only the events its `For:` lines name'
+                        f'; the block at {slot.hm(beside["start"])} is for "{whose}"' + (
+                            " in the private travel record" if not beside["names"] and beside["occurrence"] in reserved
+                            else ", and a block serves only the events its `For:` lines name")
                         if beside else "")))
                 continue
             lacks += [f"the block {side} has no `{line}:` line" for line in LINES if not block["said"].get(line.lower())]
@@ -667,13 +760,18 @@ def judge(args, config: dict, read: dict) -> dict:
                                   "buffer": {"minutes": x["arrive_buffer_minutes"], "reason": x["buffer_reason"].strip()}
                                   if x.get("arrive_buffer_minutes") is not None else None, "overnight": x.get("overnight"),
                                   "cross_reference": str(args.arranged)} for way, x in hosted.items() if x.get("used")]
-        close(c, found, lacks, unplaced, after["end"] if after else dusk,
-              ([leg("there", before, arrival)] if before else []) + ([leg("back", after, after["end"])] if after else []), pending)
+        planned = ([leg("there", before, arrival)] if before else []) + ([leg("back", after, after["end"])] if after else [])
+        if "private_blocks" in found:
+            signed = found["private_blocks"]["confirmed"]
+            planned.append({"fact": "the principal associated both travel blocks with this invitation",
+                            "evidence": f'{signed["on"]}: {signed["source"]}'})
+        close(c, found, lacks, unplaced, after["end"] if after else dusk, planned, pending)
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,
             "verdict": "REFUSE" if flagged else "OK", "events": events, **({"not_in_person": remote} if args.inventory else {}),
             **({"unmatched": [{"event": x["event"], "start": x["start"], "way": x["way"]} for x in cross if "used" not in x]
-                + [{"event": w["event"], "start": w["start"], "way": "walk"} for w in walks if "used" not in w]} if cross or walks else {})}
+                + [{"event": w["event"], "start": w["start"], "way": way} for collection, way in ((walks, "walk"), (linked.values(), "blocks"))
+                   for w in collection if "used" not in w]} if cross or walks or linked else {})}
 
 
 def main(argv=None) -> int:
@@ -684,7 +782,7 @@ def main(argv=None) -> int:
     parser.add_argument("--today", help="YYYY-MM-DD; defaults to today in the principal's zone")
     parser.add_argument("--now", help="YYYY-MM-DDTHH:MM, by which an event's travel is over or not; defaults to the clock, or the start of --today")
     parser.add_argument("--config", type=Path, default=Path.home() / ".synthesis" / "chief-of-staff" / "preferences.json")
-    parser.add_argument("--arranged", type=Path, help="the principal's private cross-reference: a host's rides and the principal's walks")
+    parser.add_argument("--arranged", type=Path, help="the principal's private record of host rides, walks and paired travel blocks")
     parser.add_argument("--inventory", type=Path, help="the workspace's readiness folder, whose inventory says how the principal attends")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)

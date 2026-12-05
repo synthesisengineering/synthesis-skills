@@ -35,6 +35,55 @@ Approval of text is not approval of staleness. Immediately before transmitting: 
 
 ## Email construction and verification
 
+### Recover a staged message
+
+Keep composition, a read-only check of the saved draft, and the final sending action separate. An image upload,
+a layout assertion and a Send click in one browser script spend approval on the entire script as soon as it
+runs. A corrected script is a different call. Where the connector accepts a complete message in one call,
+review that exact text, audience and immutable attachments. The sending hook checks the approval at dispatch.
+If a separate read fails earlier, it can be repeated while the send has yet to start.
+
+The [delivery verifier](../scripts/verify_delivery.py) compares three private captures. Run it with the review,
+the sender's attempt record and a fresh provider read, in that order. To identify the immutable review at staging,
+give just the review and `--fingerprint`. The tool prints a digest or a status and transmits nothing.
+
+- **Review.** For Gmail use `service: gmail`, the authenticated `account` and the full Gmail `draft` response
+  including its ID and `message.id`, `threadId`, `labelIds` and base64url `raw`. For a plain Slack post with
+  files use `service: slack`, authenticated `team` and `actor`, `channel`, `thread_ts` (empty for a top-level post),
+  exact `text` and ordered `files`. Each file has its `name`, display `title`, byte `size` and lowercase `sha256`.
+  Include its bytes as standard `content_base64`. The verifier recomputes its length and digest on both reads.
+  Store these captures privately. Capture additional sharing or rendering features separately if the tool
+  cannot represent them. Such a post needs its own review.
+- **Attempt.** The sender's own record binds `review_sha256` and its dispatch phase. Use `before-dispatch` only
+  when control stopped before the sender was entered. A matching saved draft, an exception from a combined
+  browser call, or the absence of a response cannot establish that. Use `attempted` or `uncertain` once a submit
+  may have been made. Retain an acknowledged Gmail `sent_id` or the authenticated Slack `allocated_file_ids` and
+  acknowledged post `ts` when available. Keep signed upload URLs out of records.
+- **Observation.** A fresh `phase: staged` read uses the same fields as the review. A Gmail `phase: delivered`
+  read supplies the account and complete `message` fetched from Sent. If the send response was lost, search
+  the same mailbox and thread for the original unique Message-ID and include all `matching_sent_ids` and
+  `search_complete`. A Slack delivery read supplies its team, actor, channel, thread, text, `ts` and each actual
+  file's ID, name, title, size and digest verified from its bytes. If the post timestamp was lost, include
+  `matching_post_ids` and `search_complete` from the exact conversation and allocated files.
+
+`STAGED_MATCH` allows the workflow to return to the original, still-valid guarded send. A content or audience
+change needs a fresh review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPLETE` keep the send on hold.
+`DELIVERY_MATCHED` closes it with the provider receipt. These statuses compare supplied evidence. Only a
+trusted sender can establish dispatch and only the authenticated provider can establish delivery.
+
+A Gmail tool that accepts just a draft ID cannot bind a mutable draft at dispatch. Slack's separate slot
+allocation, byte upload and completion tools do not carry one another's authorization. A connector that handles
+all three under one reviewed operation must bind the destination and file bytes, keep the allocated ID, and
+reconcile the actual share before any retry. Use each exposed tool's normal guard when the connector offers
+only separate calls. [Gmail draft lifecycle](https://developers.google.com/workspace/gmail/api/guides/drafts)
+and [Slack file completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/).
+
+Check which operation actually shares the file. In the Slack connector, `slack_send_message` takes a
+`draft_id` to delete the draft after posting. Its message arguments have no attachment field.
+`slack_send_message_draft` can attach files already uploaded without a channel. For a direct share,
+`slack_complete_file_upload` takes the allocated file ID, destination, message as `initial_comment`,
+and optional thread. Use the approved account and check the resulting post and file together.
+
 Use HTML paragraphs by default and avoid rendered line breaks inside prose
 paragraphs. The principal may explicitly choose plain text or intentional line
 structure through the message-guard owner's formatting policy. This choice
@@ -161,8 +210,8 @@ the connector could not read is refused before any code, as it is for a send.
 ## Related
 
 - [`synthesis-message-guard`](../../synthesis-message-guard/SKILL.md) — the mechanical enforcement layer: a fail-closed pre-send hook that blocks a send until the text passes the register and format scan and the principal approves that exact call. This skill states the conventions; message-guard makes the scan and the approval impossible to skip, and the gates above remain the composing agent's to run.
-- [`synthesis-content-quality`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.45.2/skills/synthesis-content-quality/SKILL.md) and [`synthesis-writing-pitfalls`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.45.2/skills/synthesis-writing-pitfalls/SKILL.md) — the detection catalogs behind the compose-time voice gate.
-- [`synthesis-writing-craft`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.45.2/skills/synthesis-writing-craft/SKILL.md) — the positive craft principles underneath any drafted correspondence.
-- [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.45.2/skills/synthesis-disclosure-policy/SKILL.md) — a sibling config-driven pattern (a published-precedent ledger instead of a persona registry) for the adjacent question of what may be said about real parties, rather than who's speaking.
+- [`synthesis-content-quality`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.0/skills/synthesis-content-quality/SKILL.md) and [`synthesis-writing-pitfalls`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.0/skills/synthesis-writing-pitfalls/SKILL.md) — the detection catalogs behind the compose-time voice gate.
+- [`synthesis-writing-craft`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.0/skills/synthesis-writing-craft/SKILL.md) — the positive craft principles underneath any drafted correspondence.
+- [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.0/skills/synthesis-disclosure-policy/SKILL.md) — a sibling config-driven pattern (a published-precedent ledger instead of a persona registry) for the adjacent question of what may be said about real parties, rather than who's speaking.
 
 A private companion configuration — the user's actual persona registry, exact signature wording, and any organization-specific rules layered on top (assignment routing, approval-phase state, team-specific content limits) — belongs in their private skill collection. This public skill carries the mechanism only.

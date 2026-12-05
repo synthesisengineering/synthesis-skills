@@ -51,3 +51,23 @@ Invented for illustration.
 **3. A targeted question with a real decision.** An update ends: "Thoughts? Would love everyone's input!" Nothing is pending, so the line invites replies nobody needs. Where a decision really is open, ask for it: "Before Thursday's vote I need one answer from the branch managers: can each branch staff Saturdays from 10 to 2 on the current schedule? If any can't, I'll propose two branches instead of three." The question has a specific answer, the people asked can give it, and the writer says what they will do with it.
 
 **4. A privately shared outline.** A team update says: "We'll follow Maya's five steps for the migration." Maya sent the outline to the writer alone; nobody else on the team has seen it. If the plan depends on the order, give the stages from the outline: who does what, what each produces, and where the decision passes from one person to the next. If only the third step matters to this team ("edits pause for an hour while the data copies"), say that directly and drop the reference to five steps.
+
+## Where the reader starts
+
+A reader who searches for a question can arrive inside an FAQ. A colleague may receive one forwarded paragraph. Someone returning to a guide a month later may remember the task and have forgotten the example. Read the heading and the answer, the message that arrived, or the section the link opens. Brief that person with the few words they need to understand the decision.
+
+**An answer from search.** A grading FAQ opens with “Keep the brass key.” Someone who asked why an article receives five ratings has to guess what a key has to do with scoring. Answer the question first. A strong ending can lift an average while the opening still misleads readers. Show what each rating lets an editor change or keep. Readers who want a worked story can follow a descriptive link.
+
+**A forwarded instruction.** “Please use the second window” leaves a copy editor unable to choose a filing time if the hours appear only in the production lead's notes. Supply the verified hours in the instruction. In a continuous note whose first paragraph lists both windows, keep the short reference. If the hours are unknown, ask the writer which window they mean before adding a time.
+
+**A specialist's starting point.** Readers of a survey methods journal can work with a confidence interval. The same readers cannot identify “the revised baseline” if only the study team knows which period it used. Ask the writer to name the comparison period. For passengers reading about a transit vote, a range from 47% to 57% matters because the survey leaves majority support uncertain. Give that practical meaning where it matters. If the publication or audience is unknown, make the advice conditional.
+
+## Test the reading unit
+
+| What reaches the reader | Decision a writer or editor can make |
+| --- | --- |
+| “What counts as timely reporting?” The answer profiles two reporters who filed memorable stories. | Identify the publication's actual standard for timeliness and whether either story meets it. If a reader cannot apply the answer to the next story, give the standard and use a story to illustrate it. Ask the assigning editor when the standard is unknown. |
+| “When does the last ferry leave?” The answer gives “9:40 p.m. from East Pier on weekdays.” | A weekday passenger has the departure time and place. Keep the short answer. |
+| A newspaper's shared chart reads “Up 18%.” Its two bars are labeled April and May. | The dates travel with the graphic. The reader still needs the measure. Check the underlying figures, then name what rose. If the axis already says “weeknight boardings,” credit the label. |
+| A correction says the afternoon edition gave the concert time as 6 p.m. and that the correct time is 8 p.m. | The reader sees what changed and can act on the corrected time, even if the original edition is unavailable. |
+| A feature opens with a child's name for a late ferry, explains it in the second paragraph and returns to that name in the closing scene. | Read the sequence as a feature. Keep the callback. If a publisher sends the closing line alone in a mobile alert, review the alert with its own headline. |
