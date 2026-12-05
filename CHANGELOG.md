@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.2] - 2026-12-05
+
+### Fixed
+
+- If one DeepSeek profile fails to update, the other keeps its verified adapter. Running setup again finishes the remaining profile. A fully verified repeat reads the installed files and registrations without asking for another package approval.
+
 ## [5.48.1] - 2026-12-05
 
 ### Changed
