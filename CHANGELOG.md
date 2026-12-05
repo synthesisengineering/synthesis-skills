@@ -4,6 +4,15 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.0] - 2026-12-05
+
+- After an interrupted send, the correspondence verifier can read Gmail and Slack API responses supplied by
+  the authenticated sender. It checks the mailbox or conversation, message content and any files. Incomplete
+  reads leave delivery open, so a lost response does not trigger a duplicate send.
+- `synthesis sessions workspace <session-id>` shows the working directories a Codex or Claude Code chat
+  recorded over time. It includes the permissions each harness recorded, so a user can identify the original
+  workspace before choosing a recovery action.
+
 ## [5.46.0] - 2026-12-04
 
 - A chat can publish selected project records with `synthesis handoff --records-only` from its current

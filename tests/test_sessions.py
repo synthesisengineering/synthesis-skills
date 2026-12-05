@@ -97,7 +97,7 @@ def test_an_export_reads_only_what_is_new_and_waits_for_a_line_still_being_writt
     assert len(rows) == first + 1 and [r["seq"] for r in rows] == list(range(first + 1))
 
 
-def test_claude_workspace_history_uses_the_owning_session_and_reported_modes(harness):
+def test_claude_workspace_history_uses_the_owning_session_and_reported_modes(harness, capsys):
     native, original = harness["claude"], harness["work"]
     temporary = str(Path(original) / "checkpoint")
 
@@ -118,9 +118,14 @@ def test_claude_workspace_history_uses_the_owning_session_and_reported_modes(har
     assert [r["seq"] for r in rows] == list(range(8))
     assert sessions.export_file("claude-code", native, again=True) == 0
     assert sessions.records(_meta(native)["folder"]) == rows
+    assert cli.main(["sessions", "workspace", "c1", "--json"]) == 0
+    history = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(r["seq"], r["event_id"], r["workspace"]) for r in history] == [
+        (r["seq"], r["workspace_event_id"], r["workspace"]) for r in rows if "workspace" in r]
+    assert all(r["session"] == "c1" and r["source"] == "user_row" for r in history)
 
 
-def test_codex_workspace_history_keeps_the_return_and_a_permission_only_change(harness):
+def test_codex_workspace_history_keeps_the_return_and_a_permission_only_change(harness, capsys):
     owner = "01a18a2b-0000-7000-8000-000000000003"
     native = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" / f"rollout-2026-10-30T10-00-00-{owner}.jsonl"
     original = harness["work"]
@@ -140,6 +145,82 @@ def test_codex_workspace_history_keeps_the_return_and_a_permission_only_change(h
     assert rows[0]["data"] == rows[-1]["data"]
     assert rows[2]["data"]["write_entries"] == [{"type": "path", "path": temp}]
     assert rows[2]["data"]["policy_sha256"] != rows[-1]["data"]["policy_sha256"]
+    assert cli.main(["sessions", "workspace", owner[:8], "--json"]) == 0
+    start, *history = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert start == {"harness": "codex", "session": owner, "seq": 0, "at": "2026-10-30T10:00:00Z",
+                     "source": "session_start", "workspace": {"cwd": original}}
+    assert [(r["seq"], r["turn_id"], r["workspace"]) for r in history] == [(r["seq"], r["turn_id"], r["data"]) for r in rows]
+    assert all(r["source"] == "turn_context" for r in history)
+
+
+def test_workspace_cli_orders_backfilled_rows_and_excludes_messages_blobs_and_unrelated_metadata(harness, capsys, monkeypatch):
+    native, cwd = harness["claude"], harness["work"]
+    _jsonl(native, _claude_rows(cwd))
+    sessions.export_file("claude-code", native)
+    folder = Path(_meta(native)["folder"])
+    # A later reading can append an earlier event with a new citation number. Full texts are private even on an annotated row.
+    secret = "PRIVATE MESSAGE CONTENT"
+    rows = [
+        {"seq": 40, "at": "2026-10-30T15:00:00+02:00", "kind": "tool_result", "workspace_event_id": "late",
+         "workspace": {"cwd": "/last", "permissionMode": "plan", "text": secret}, "text": secret, "text_blob": "blob"},
+        {"seq": 41, "at": "2026-10-30T12:30:00Z", "kind": "user", "workspace_event_id": "early",
+         "workspace": {"cwd": "/first"}, "text": secret, "tool": secret},
+        {"seq": 42, "at": "2026-10-30T12:00:00Z", "kind": "assistant", "text": secret, "workspace": {"cwd": secret}},
+    ]
+    _jsonl(folder / "transcript-0002.jsonl", rows)
+    original = {p: p.read_bytes() for p in sessions.root().rglob("*") if p.is_file()}
+    monkeypatch.setattr(sessions, "_whole", lambda *_: pytest.fail("opened conversation blobs"))
+    monkeypatch.setattr(sessions, "export", lambda *_: pytest.fail("wrote the archive"))
+    assert cli.main(["sessions", "workspace", "--whole", "c1"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "claude-code c1 #41" in lines[-2] and "event_id=early" in lines[-2] and "/first" in lines[-2]
+    assert "claude-code c1 #40" in lines[-1] and "event_id=late" in lines[-1] and "/last" in lines[-1]
+    assert all(secret not in line and "Please plan the release" not in line and "text_blob" not in line for line in lines)
+    assert {p: p.read_bytes() for p in sessions.root().rglob("*") if p.is_file()} == original
+
+
+def test_workspace_cli_reports_missing_ambiguous_unsupported_and_start_only_records(harness, capsys):
+    cwd = harness["work"]
+    for harness_name, name, rows in [
+        ("codex", "shared-a", [{"seq": 0, "at": "2026-10-30T10:00:00Z", "kind": "session",
+                                "data": {"id": "shared-a", "cwd": cwd, "instructions": "private turn instructions"}}]),
+        ("claude-code", "shared-b", [{"seq": 3, "kind": "user", "text": "private history"}]),
+        ("muse", "other", [{"seq": 2, "kind": "meta", "source": "workspace", "data": {"cwd": cwd}}]),
+        ("deepseek", "another", [{"seq": 2, "kind": "user", "workspace": {"cwd": cwd}}]),
+    ]:
+        folder = sessions.root() / "acme" / "2026-10" / f"{harness_name}-{name}"
+        _jsonl(folder / "transcript-0001.jsonl", rows)
+        (folder / "meta.json").write_text(json.dumps({"session": name, "harness": harness_name}), encoding="utf-8")
+    for args, code, error in [
+        ([], 2, "Name a session id"), (["shared"], 1, "2 sessions match"), (["unknown"], 1, "0 sessions match"),
+        (["shared-b"], 1, "no recorded workspace evidence"), (["other"], 1, "not supported"), (["another"], 1, "not supported"),
+    ]:
+        assert cli.main(["sessions", "workspace", *args]) == code
+        result = capsys.readouterr()
+        assert not result.out and error in result.err
+    assert cli.main(["sessions", "workspace", "shared-a", "--json"]) == 0
+    result = capsys.readouterr()
+    assert json.loads(result.out)["workspace"] == {"cwd": cwd}
+    assert "private turn instructions" not in result.out and "Turn workspace history is unavailable" in result.err
+
+
+def test_workspace_cli_projects_only_known_codex_fields_and_identifies_an_unrecognized_write_target(harness, capsys):
+    name, private = "scope", "private embedded content"
+    folder = sessions.root() / "acme" / "2026-10" / f"codex-{name}"
+    data = {"cwd": "/work", "workspace_roots": ["/work"], "policy_sha256": "1" * 64, "instructions": private,
+            "write_entries": [{"type": "path", "path": "/work", "extra": private},
+                              {"type": "special", "value": {"kind": "tmpdir", "extra": private}}, {"unknown": private}]}
+    _jsonl(folder / "transcript-0001.jsonl", [
+        {"seq": 0, "kind": "session", "data": {"id": "another-session", "cwd": "/another"}},
+        {"seq": 1, "kind": "meta", "source": "workspace", "data": data, "turn_id": "turn-one", "text": private}])
+    (folder / "meta.json").write_text(json.dumps({"session": name, "harness": "codex"}), encoding="utf-8")
+    assert cli.main(["sessions", "workspace", name, "--json"]) == 0
+    result = capsys.readouterr()
+    assert private not in result.out and "/another" not in result.out and result.err == ""
+    assert json.loads(result.out) == {"harness": "codex", "session": name, "seq": 1, "source": "turn_context", "turn_id": "turn-one",
+        "workspace": {"cwd": "/work", "workspace_roots": ["/work"], "policy_sha256": "1" * 64,
+                      "write_entries": [{"type": "path", "path": "/work"}, {"type": "special", "value": {"kind": "tmpdir"}}],
+                      "unrecognized_write_entries": 1}}
 
 
 def test_codex_keeps_each_prompt_once_and_its_screenshots_as_files(harness):
@@ -2780,7 +2861,7 @@ def test_no_desktop_folder_is_no_gap(harness):
     assert "failed" not in json.loads((sessions.root() / ".state" / "export.json").read_text(encoding="utf-8"))
 
 
-def test_one_session_id_under_the_cli_and_the_desktop_app_is_two_sessions(harness):
+def test_one_session_id_under_the_cli_and_the_desktop_app_is_two_sessions(harness, capsys):
     """The review of 5.18.0, finding 4: a session was named by its file alone, and one id under both roots was one
     state and one archive folder for two sessions, which gained a copy of each other's records at every run."""
     regular = _jsonl(harness["claude"], _claude_rows(harness["work"]))
@@ -2789,6 +2870,10 @@ def test_one_session_id_under_the_cli_and_the_desktop_app_is_two_sessions(harnes
     assert "claude-code c1: 9 record(s)" in first and "claude-code local_c1-c1: 9 record(s)" in first, first
     assert sessions.export(0) == []                                                # settled
     assert _meta(regular)["folder"] != _meta(desktop)["folder"]
+    for ident, cwd in [("c1", harness["work"]), ("local_c1-c1", "/sessions/a-virtual-machine")]:
+        assert cli.main(["sessions", "workspace", ident, "--json"]) == 0
+        observation = json.loads(capsys.readouterr().out)
+        assert observation["session"] == ident and observation["workspace"] == {"cwd": cwd}
 
 
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="a folder's mode does not hold the superuser")

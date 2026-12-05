@@ -314,11 +314,30 @@ def cmd_sessions(args) -> int:
         for m in sessions.catalog(args.workspace, args.project)[:args.limit]:
             out(m, f"{m.get('last', '')[:16]}  {m.get('harness', '?'):11s} {m.get('session', '?')}  {m.get('records', 0)} records  "
                    f"{','.join(m.get('projects', [])) or '-'}  {m.get('folder')}")
-    elif args.action == "show":
+    elif args.action in ("show", "workspace"):
+        if args.action == "workspace" and not args.target:
+            print("Name a session id or its unique prefix.", file=sys.stderr)
+            return 2
         found = sessions.find(args.target)
         if len(found) != 1:
             print(f"{len(found)} sessions match {args.target!r}; give more of the id", file=sys.stderr)
             return 1
+        if args.action == "workspace":
+            try:
+                rows = sessions.workspace_history(found[0])
+            except (OSError, ValueError) as exc:
+                print(f"Cannot read workspace history: {exc}", file=sys.stderr)
+                return 1
+            if not rows:
+                print("This session archive contains no recorded workspace evidence.", file=sys.stderr)
+                return 1
+            for row in rows:
+                event = next((f" {key}={row[key]}" for key in ("turn_id", "event_id") if key in row), "")
+                out(row, f"{row['harness']} {row['session']} #{row['seq']}  {row.get('at', 'time unrecorded')}  "
+                    f"{row['source']}{event}  {json.dumps(row['workspace'], ensure_ascii=False)}")
+            if all(row["source"] == "session_start" for row in rows):
+                print("Only the session-start directory was recorded. Turn workspace history is unavailable.", file=sys.stderr)
+            return 0
         rows = (sessions.around(found[0]["folder"], args.seq) if args.seq is not None else
                 sessions.in_time(sessions.records(found[0]["folder"], kinds, whole=args.whole)))
         if args.seq is not None and not rows:  # said, never shown as a record with no words
@@ -617,8 +636,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--records-only", dest="records", nargs="+", metavar="FILE", help="publish selected files of the bound project and keep working here")
     s.set_defaults(fn=cmd_handoff)
     s = sub.add_parser("sessions", help="export, sync, list, show, search agent session transcripts from every harness")
-    s.add_argument("action", choices=("export", "sync", "list", "show", "recent", "search", "prompts"))
-    s.add_argument("target", nargs="?", default="", help="show: a session id or its start; search: a pattern")
+    s.add_argument("action", choices=("export", "sync", "list", "show", "workspace", "recent", "search", "prompts"))
+    s.add_argument("target", nargs="?", default="", help="show or workspace: a session id or its start; search: a pattern")
     s.set_defaults(late="target")
     s.add_argument("--all", action="store_true", help="export: every transcript, not only those changed in --days")
     s.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)  # the schedule's own run, marked for the doctor
@@ -633,7 +652,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--date", default="", help="prompts: the day, YYYY-MM-DD (default today)")
     s.add_argument("--records", action="append", default=[], metavar="FOLDER",
                    help="prompts: list only those no text file under this folder cites; repeat for more; exit 1 while any is left")
-    s.add_argument("--json", action="store_true", help="list, show, recent, search: one JSON object per line")
+    s.add_argument("--json", action="store_true", help="list, show, workspace, recent, search: one JSON object per line")
     s.add_argument("--project", default="")
     s.add_argument("--workspace", default="")
     s.add_argument("--kinds", default="", help="user,brief,assistant,reasoning,tool_call,tool_result,system,compaction,meta")

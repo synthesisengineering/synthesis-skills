@@ -71,6 +71,21 @@ change needs a fresh review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPL
 `DELIVERY_MATCHED` closes it with the provider receipt. These statuses compare supplied evidence. Only a
 trusted sender can establish dispatch and only the authenticated provider can establish delivery.
 
+Use `--provider-readback` when the authenticated sender supplies the original API responses.
+Give the same review and attempt, followed by one private JSON capture. The verifier reads local files
+and prints its verdict. Keep provider responses, MIME content, private URLs and file bytes in private storage.
+
+- **Gmail.** Capture the mailbox profile and its raw draft for a pre-send check. After an acknowledged send,
+  read the returned message ID in raw format. After a lost response, list Sent with the reviewed Message-ID
+  (or the entire Sent label), including spam and trash. Follow every page, fetch the raw message for each
+  result and read the profile again. The mailbox history must agree across the search. The verifier checks
+  the thread, the complete reviewed message and the uniqueness of the match. [Capture fields](../scripts/gmail_observation.py)
+- **Slack.** Keep the sender and workspace from `auth.test` and the file IDs from slot allocation.
+  Read the post in the reviewed channel or thread and read each file through `files.info`. Supply the
+  bytes downloaded from that file's original private URL. When completion returned no post timestamp,
+  follow every conversation page covering the files' creation through the readback. A second share of the
+  same file leaves the outcome open. [Capture fields](../scripts/slack_observation.py)
+
 A Gmail tool that accepts just a draft ID cannot bind a mutable draft at dispatch. Slack's separate slot
 allocation, byte upload and completion tools do not carry one another's authorization. A connector that handles
 all three under one reviewed operation must bind the destination and file bytes, keep the allocated ID, and
