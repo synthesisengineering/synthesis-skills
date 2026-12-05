@@ -659,14 +659,19 @@ def _codex_state(text: str, config_file: Path) -> dict:
     return state
 
 
-def _without_plugin_state(text: str) -> tuple:
+OLD_SWITCH_MARK = "# synthesis-setup: codex-user-hooks"  # the mark 5.40.0 wrote on its own lines
+
+
+def _without_plugin_state(text: str, *, marked_only: bool = False) -> tuple:
     """(config.toml's text without what it keeps for the plugin's own copies of the hooks, the keys taken out): each
     `[hooks.state."<whole set's or core's id>:hooks/hooks.json:<event>:<group>:<hook>"]` table with its keys and the blank
     lines in it (an older setup's marked switches among them), and each line that sets such a key's state otherwise (a
     dotted key, or a key under [hooks] or [hooks.state]). A comment stays where it was, and a multi-line value is read
-    past, never taken for a header. Lines end at line feeds alone, so each keeps its own ending."""
+    past, never taken for a header. On uninstall only the earlier installer's marked false switches and its then-empty
+    marked headers go. Lines end at line feeds alone, so each keeps its own ending."""
     lines, gone, keys = text.split("\n"), set(), set()
     table, owned, value, owning = [], False, None, False
+    marked_headers, kept_headers = {}, set()
 
     def ours(path) -> bool:
         return path is not None and len(path) >= 3 and path[:2] == ["hooks", "state"] and path[2].startswith(doctor.PLUGIN_COPIES)
@@ -677,7 +682,7 @@ def _without_plugin_state(text: str) -> tuple:
             value = None if codex._closed(value) else value
             continue
         stripped = line.rstrip("\r").strip()
-        if stripped.startswith("#") or not stripped and (i == len(lines) - 1 or not owned):
+        if stripped.startswith("#") or not stripped and (marked_only or i == len(lines) - 1 or not owned):
             continue  # a comment, a blank line outside the copies' tables, and the end of the file stay
         if not stripped:
             gone.add(i)
@@ -687,20 +692,30 @@ def _without_plugin_state(text: str) -> tuple:
             end = codex._find(body, "]")
             table = None if stripped.startswith("[[") else codex._key_parts(body[:end]) if end >= 0 else []
             owned = ours(table)
-            if owned:
+            if marked_only:
+                if owned and len(table) == 3 and body[end + 1:].strip() == OLD_SWITCH_MARK:
+                    marked_headers[table[2]] = i
+            elif owned:
                 gone.add(i)
                 keys.add(table[2])
             continue
         eq = codex._find(stripped, "=")
         path = table + codex._key_parts(stripped[:eq]) if eq > 0 and table is not None else None
+        raw = stripped[eq + 1:].strip() if eq > 0 else ""
         owning = owned or ours(path)
+        if marked_only:
+            flag, _, comment = raw.partition("#")
+            owning = (owned and len(table) == 3 and path == table + ["enabled"]
+                      and flag.strip() == "false" and "#" + comment == OLD_SWITCH_MARK)
+            if owned and not owning:
+                kept_headers.add(table[2])
         if owning:
             gone.add(i)
             keys.add(table[2] if owned else path[2])
-        raw = stripped[eq + 1:].strip() if eq > 0 else ""
         value = raw if eq > 0 and not codex._closed(raw) else None
+    gone.update(marked_headers[k] for k in keys if k in marked_headers and k not in kept_headers)
     kept = [line for i, line in enumerate(lines) if i not in gone]
-    if gone and kept[-2:] == ["", ""] and lines[-2:] != ["", ""]:
+    if not marked_only and gone and kept[-2:] == ["", ""] and lines[-2:] != ["", ""]:
         kept.pop()  # the blank line that stood before a table that ended the file
     return "\n".join(kept), sorted(keys)
 
@@ -720,18 +735,21 @@ def _pruned(value):
     return {key: inner for key, inner in ((key, _pruned(inner)) for key, inner in value.items()) if inner != {}}
 
 
-def _plugin_state_out(text: str, config_file: Path) -> tuple:
+def _plugin_state_out(text: str, config_file: Path, *, marked_only: bool = False) -> tuple:
     """(config.toml's text with synthesis's state for the plugin's copies taken out, the keys taken), read back before
     anything is written: refused, changing nothing, where the edit would leave a file Codex refuses or change anything
     else (review round 1 of 5.21.0: what setup composes is checked before it reaches Codex)."""
-    new, keys = _without_plugin_state(text)
+    new, keys = _without_plugin_state(text, marked_only=marked_only)
     if new == text:
         return text, []
     problem = _toml_problem(new)
     expected = json.loads(json.dumps(doctor.read_toml(text, strict=True)))
     state = (expected.get("hooks") or {}).get("state") or {}
     for key in keys:
-        state.pop(key, None)
+        if marked_only:
+            state[key].pop("enabled")
+        else:
+            state.pop(key, None)
     if problem or _pruned(doctor.read_toml(new, strict=True)) != _pruned(expected):
         raise SetupError(f"codex hooks: setup could not take synthesis's entries for the plugin's copies out of {config_file} "
                          f"without changing anything else ({problem or 'another value would change'})")
@@ -886,14 +904,27 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
 
 def remove_codex_hooks(dry_run: bool = False) -> list:
     """Take out of Codex's own hooks.json the groups setup declared there (its record), and the file where setup made it
-    and nothing else is left in it: what uninstall does before it removes the runtime those hooks run. The person's own
-    hooks, and every approval Codex recorded, stay."""
+    and nothing else is left in it. Also take out the earlier installer's marked switches in config.toml. The person's own
+    hooks, settings and approvals stay."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
     records = paths.read_json(paths.codex_hooks_record())
     record = records.get(key)
+    config = home / "config.toml"
+    text = _text_of(config)
+    writes, notes = [], []
+    if text is None and config.exists():
+        raise SetupError(f"codex hooks: setup cannot read {config} to check for its earlier switches")
+    if text and OLD_SWITCH_MARK in text:
+        _codex_state(text, config)
+        updated, switches = _plugin_state_out(text, config, marked_only=True)
+        if switches:
+            writes.append((config, updated, "codex-config.toml", text))
+            notes.append(f"codex hooks: {'would remove' if dry_run else 'removed'} {len(switches)} marked installer switches from {config}")
     if not record:
-        return ["codex hooks: none declared by setup"]
+        if writes and not dry_run:
+            _write_all(writes)
+        return ["codex hooks: none declared by setup"] + notes
     raw = file.read_bytes().decode("utf-8") if file.exists() else None
     try:
         data = json.loads(raw) if raw is not None else {"hooks": {}}
@@ -912,12 +943,13 @@ def remove_codex_hooks(dry_run: bool = False) -> list:
                 del events[event]
     gone = data == {"hooks": {}} and record.get("created") and raw is not None and not file.is_symlink()
     out = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    writes = [(file, None if gone else out.replace("\n", "\r\n") if "\r\n" in raw else out, "codex-hooks.json", raw)] if done else []
+    if done:
+        writes.append((file, None if gone else out.replace("\n", "\r\n") if "\r\n" in raw else out, "codex-hooks.json", raw))
     if not dry_run:
         _write_all(writes, lambda: paths.write_json(paths.codex_hooks_record(), {k: v for k, v in records.items() if k != key}))
     would = "would " if dry_run else ""
     return [f"codex hooks: {would}take {', '.join(done)} out of {file}" + (", the file setup made with them" if gone else "")
-            if done else f"codex hooks: {file} holds none of setup's declarations now; {would}forget its record of them"]
+            if done else f"codex hooks: {file} holds none of setup's declarations now; {would}forget its record of them"] + notes
 
 
 def configure_claude(dry_run: bool = False) -> list:
@@ -1842,12 +1874,12 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
               f"{paths.codex_home() / 'hooks.json'} run it, and without it Codex would hold every guarded call; remove "
               "them, then run uninstall again")
         return 1
-    try:  # the hooks declared in Codex's own hooks.json run the runtime that goes below: they go first, or nothing does
-        lines = remove_codex_hooks(dry_run=dry_run)
+    try:  # refuse an unreadable declaration before asking any client to remove its plugin
+        planned_hooks = remove_codex_hooks(dry_run=True)
     except SetupError as exc:
-        print(f"{exc}\nstopped: nothing was removed, and the runtime stays, since the hooks declared in Codex's own "
-              "hooks.json run it; mend the file and run uninstall again")
+        print(f"{exc}\nstopped: nothing was removed, and the runtime stays")
         return 1
+    lines = []
     guarded = []  # harnesses that may still hold a guard, whose hooks run the runtime: it stays (review round 1 of C8, N6)
     for client in clients:
         binary = doctor.find_client(client)
@@ -1866,6 +1898,9 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
             proc = subprocess.CompletedProcess(step, 0, "", "") if dry_run else run(step)
             lines.append(f"{client}: {'would remove' if dry_run else 'removed'} {PLUGIN}" if not proc.returncode
                          else f"{client}: removal failed: {_tail(proc)}")
+            if proc.returncode:
+                guarded.append(client)
+                continue
         try:  # the collections too, the core last: its hooks would hold every guarded call once the runtime is gone
             lines += remove_collections(client, binary, dry_run) if binary else []
         except SetupError as exc:
@@ -1875,6 +1910,11 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
         print("\n".join(lines + [f"stopped: the runtime stays, since what {', '.join(guarded)} {'holds' if len(guarded) == 1 else 'hold'} "
                                  "could not all be read or taken out, and a guard left there runs it: without it, every call "
                                  "there would be held; mend that, then run uninstall again"]))
+        return 1
+    try:  # clients have finished with the shared files; read the current declarations before removing setup's own
+        lines += planned_hooks if dry_run else remove_codex_hooks()
+    except SetupError as exc:
+        print("\n".join(lines + [f"{exc}\nstopped: the runtime stays because Codex cleanup did not finish"]))
         return 1
     for gone in (collections_folder(), collections_record()):  # setup's own build and record of the choice
         if os.path.lexists(gone):

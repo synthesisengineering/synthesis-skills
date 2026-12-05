@@ -681,6 +681,52 @@ def test_with_no_harness_setup_stops_before_changing_anything(monkeypatch, capsy
     assert home_tree() == before
 
 
+@pytest.mark.parametrize("client", ["claude", "codex", "muse"])
+def test_uninstall_keeps_shared_files_when_the_client_cannot_remove_its_plugin(tmp_path, monkeypatch, capsys, client):
+    """A busy package manager can be retried. The installed files must still be available to its plugin."""
+    binary, log = fake_cli(tmp_path, client, {"plugin": (1, "package is in use")})
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == client else None)
+    monkeypatch.setattr(setup, "plugin_entry", lambda name, found: {"id": PLUGIN_ID})
+    cleanup = []
+    monkeypatch.setattr(setup, "remove_collections", lambda *args: cleanup.append("collections") or [])
+    monkeypatch.setattr(setup, "remove_codex_hooks",
+                        lambda dry_run=False: cleanup.append("preview" if dry_run else "declarations") or [])
+    monkeypatch.setattr(setup.install, "uninstall", lambda **kwargs: cleanup.append("runtime") or [])
+
+    assert setup.main(["uninstall", "--clients", client]) == 1
+    assert any("remove" in cmd or "uninstall" in cmd for cmd in calls(log))
+    assert cleanup == ["preview"]
+    output = capsys.readouterr().out
+    assert f"{client}: removal failed" in output and "package is in use" in output
+    assert "the runtime stays" in output
+
+    (tmp_path / f"{client}.json").write_text(json.dumps({"plugin": (0, "")}))
+    cleanup.clear()
+    assert setup.main(["uninstall", "--clients", client]) == 0
+    assert cleanup == ["preview", "collections", "declarations", "runtime"]
+
+
+def test_uninstall_keeps_the_runtime_if_the_final_declaration_read_fails(tmp_path, monkeypatch, capsys):
+    binary, _ = fake_cli(tmp_path, "claude", {"plugin": (0, "")})
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary)
+    monkeypatch.setattr(setup, "plugin_entry", lambda *args: {"id": PLUGIN_ID})
+    monkeypatch.setattr(setup, "remove_collections", lambda *args: [])
+    calls_to_cleanup = []
+
+    def remove(dry_run=False):
+        calls_to_cleanup.append("preview" if dry_run else "apply")
+        if not dry_run:
+            raise setup.SetupError("settings changed while the client was running")
+        return []
+
+    monkeypatch.setattr(setup, "remove_codex_hooks", remove)
+    monkeypatch.setattr(setup.install, "uninstall", lambda **kwargs: calls_to_cleanup.append("runtime") or [])
+    assert setup.main(["uninstall", "--clients", "claude"]) == 1
+    assert calls_to_cleanup == ["preview", "apply"]
+    output = capsys.readouterr().out
+    assert "settings changed" in output and "the runtime stays" in output
+
+
 def test_uninstall_removes_the_plugin_with_each_harness_command(tmp_path, monkeypatch, capsys):
     claude, log = fake_cli(tmp_path, "claude", {"plugin list": (0, [{"id": PLUGIN_ID, "version": "5"}]), "plugin": (0, "")})
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: claude if name == "claude" else None)
@@ -1175,6 +1221,31 @@ def switched(keys) -> str:
     """config.toml's tables as 5.40.0's setup wrote them to switch the plugin's copies off: a header and a switch, each
     line marked as setup's."""
     return "".join(f'[hooks.state."{key}"]  {MARK}\nenabled = false  {MARK}\n\n' for key in keys)
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_uninstall_removes_only_earlier_setups_marked_switches(tmp_path, monkeypatch, recorded):
+    whole = plugin_keys()[0]
+    other = "another-plugin@another-market:hooks/hooks.json:stop:0:0"
+    example = f'example = """\n[hooks.state."{whole}"]  {MARK}\nenabled = false  {MARK}\n"""\n'
+    personal = f'[hooks.state."{whole}"]\n# chosen by the user\nuser_value = "keep"\n'
+    untouched = switched([other]) + f'[hooks.state."{plugin_keys()[-1]}"]\nenabled = false\n'
+    untouched += f'[hooks.state."{plugin_keys()[1]}"]  {MARK}\nenabled = true  {MARK}\n'
+    original = example + personal + f'enabled = false  {MARK}\n' + switched([CORE_KEY]) + untouched
+    home = codex_home(tmp_path, monkeypatch, config=None)
+    (home / "config.toml").write_bytes(original.replace("\n", "\r\n").encode())
+    if recorded:
+        setup.codex_hooks(setup.REPO, cleanup=False)
+    before = files(home)
+    preview = setup.remove_codex_hooks(dry_run=True)
+    assert files(home) == before
+    assert any("2" in line and "switch" in line for line in preview)
+    setup.remove_codex_hooks()
+    expected = example + personal + "\n" + untouched
+    assert (home / "config.toml").read_bytes() == expected.replace("\n", "\r\n").encode()
+    finished = files(home)
+    setup.remove_codex_hooks()
+    assert files(home) == finished
 
 
 def plugin_folder(folder: Path, hooks: dict, manifest: dict = None) -> Path:
@@ -1710,7 +1781,7 @@ def test_setup_writes_no_edit_of_config_toml_that_would_change_more_than_the_plu
     for case, wrong in enumerate(('model = "gpt-5"\n', "[a]\nx = 1\n[a]\n")):    # a line of the person's gone; unreadable
         (tmp_path / str(case)).mkdir()
         home = codex_home(tmp_path / str(case), monkeypatch, config=config)
-        monkeypatch.setattr(setup, "_without_plugin_state", lambda text, wrong=wrong: (wrong, plugin_keys()))
+        monkeypatch.setattr(setup, "_without_plugin_state", lambda text, *, marked_only, wrong=wrong: (wrong, plugin_keys()))
         lines = setup.codex_hooks(setup.REPO)
         assert (home / "config.toml").read_text() == config and set(declared(home)) == set(PLUGIN_HOOKS["hooks"])
         assert any("without changing anything else" in line for line in lines)
@@ -1724,7 +1795,7 @@ def test_setup_keeps_why_its_cleanup_left_config_toml_for_the_doctor_and_forgets
     config = f'model = "gpt-5"\n{switched(plugin_keys())}'
     home = codex_home(tmp_path, monkeypatch, config=config)
     real, key = setup._without_plugin_state, setup.doctor.codex_hooks_key(home)
-    monkeypatch.setattr(setup, "_without_plugin_state", lambda text: ('model = "gpt-4"\n', plugin_keys()))
+    monkeypatch.setattr(setup, "_without_plugin_state", lambda text, *, marked_only: ('model = "gpt-4"\n', plugin_keys()))
     setup.codex_hooks(setup.REPO)
     assert "without changing anything else" in setup.paths.read_json(setup.paths.codex_hooks_record())[key]["cleanup"]
     monkeypatch.setattr(setup, "_without_plugin_state", real)
@@ -1875,10 +1946,10 @@ def test_a_write_codex_makes_while_setup_edits_survives_and_setup_says_so(tmp_pa
     home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n' + switched(plugin_keys()))
     real = setup._without_plugin_state
 
-    def racing(text):
+    def racing(text, *, marked_only):
         with open(home / "config.toml", "a") as handle:
             handle.write('[hooks.state."/x/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:approved-just-now"\n')
-        return real(text)
+        return real(text, marked_only=marked_only)
     monkeypatch.setattr(setup, "_without_plugin_state", racing)
     lines = setup.codex_hooks(setup.REPO)
     assert "approved-just-now" in (home / "config.toml").read_text() and set(declared(home)) == set(PLUGIN_HOOKS["hooks"])

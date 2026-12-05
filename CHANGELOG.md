@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.4] - 2026-12-05
+
+- An interrupted runtime repair can resume. The installer checks the archive before switching the active
+  runtime and preserves the temporary copy once the named release is back in use.
+- Uninstall keeps the shared runtime and hook declarations when a client cannot finish removal. After the
+  clients finish, it backs up the Codex settings and removes the switches an earlier installer marked as its own.
+
 ## [5.47.3] - 2026-12-05
 
 - Publishing selected project records can resume after an older local commit included an unrelated draft.
