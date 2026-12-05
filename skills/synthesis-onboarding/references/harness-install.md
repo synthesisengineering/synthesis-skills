@@ -434,6 +434,13 @@ only copy of the guard in Codex, and setup writes it for every Codex install, wi
   its version and says by it whether a changed declaration keeps the approval Codex holds;
   where it cannot tell, it says to approve again where Codex asks.
 
+The doctor also checks Codex registered in VS Code, Insiders, VSCodium, Cursor and Windsurf.
+It reads the native CLI version inside the editor's installed extension without running the extension.
+The editor's extension version and its bundled Codex CLI have separate version numbers. A missing or
+unrecognized package is reported as unknown. A standalone Codex command is needed to check plugin
+installation. When every identified client predates the newer hook schema, the doctor can report
+which declarations need correcting before an upgrade while checking those clients' current approvals.
+
 A rerun changes nothing. Each of these stops it before anything is written: a `hooks.json`
 Codex would not read (not JSON, a top-level key other than `hooks` and `description`, a hook of
 a type Codex does not know, an `onFailure` other than `continue` or `block`); a plugin whose

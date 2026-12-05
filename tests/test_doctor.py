@@ -729,6 +729,43 @@ def test_each_codex_on_the_mac_is_asked_its_version_once(tmp_path, monkeypatch):
     assert doctor.codex_versions(str(stale), which=lambda name: None, locations=[]) == [(str(stale), "")]
 
 
+@pytest.mark.parametrize("platform,folder,triple", [("darwin-arm64", "macos-aarch64", "aarch64-apple-darwin"),
+                                                    ("linux-arm64", "linux-aarch64", "aarch64-unknown-linux-musl")])
+def test_registered_ide_cli_version_is_read_without_launching_the_bundle(tmp_path, monkeypatch, platform, folder, triple):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / ".vscode" / "extensions"
+    bundle = root / f"openai.chatgpt-26.51201.41126-{platform}"
+    native = bundle / "bin" / folder
+    native.mkdir(parents=True)
+    binary = native / "codex"
+    binary.write_text("fixture executable with no startup code")
+    binary.chmod(0o755)
+    row = {"identifier": {"id": "OpenAI.chatgpt"}, "relativeLocation": bundle.name, "version": "26.51201.41126",
+           "metadata": {"targetPlatform": platform}}
+    (root / "extensions.json").write_text(json.dumps([row]))
+    (bundle / "package.json").write_text(json.dumps({"name": "chatgpt", "publisher": "openai", "version": row["version"]}))
+    manifest = native / "codex-package.json"
+    manifest.write_text(json.dumps({"layoutVersion": 1, "variant": "codex", "entrypoint": "bin/codex",
+                                    "target": triple, "version": "0.174.0-alpha.17"}))
+    first = str(tmp_path / "primary")
+    calls = []
+    def version(path):
+        calls.append(path)
+        return "0.172.0"
+    monkeypatch.setattr(doctor, "codex_version", version)
+    def versions():
+        return doctor.codex_versions(first, which=lambda _: None, locations=[])
+    assert versions() == [(first, "0.172.0"), (str(binary), "0.174.0-alpha.17")]
+    assert calls == [first]
+    checked, plugins = doctor.harness_checks([], {}, tmp_path, "")
+    assert not plugins and len(checked) == 1
+    assert checked[0].status == "info" and "0.174.0-alpha.17" in checked[0].detail and "standalone" in checked[0].detail
+    manifest.unlink()
+    assert versions() == [(first, "0.172.0"), (str(binary), "")]
+    (root / "extensions.json").write_text("[]")  # a cached, unregistered copy is outside the installed set
+    assert versions() == [(first, "0.172.0")]
+
+
 def test_the_approvals_are_judged_by_the_hash_every_codex_here_shares(tmp_path):
     home, config = user_level(tmp_path)
     assert trust(home, config, versions=[("/a/codex", CODEX), ("/b/codex", "0.172.0")]).status == "ok"
@@ -832,6 +869,26 @@ def test_codex_reads_no_hooks_file_that_names_an_on_failure_it_does_not_know(pol
     hook = {"type": "command", "command": "x", **({} if policy is None else {"onFailure": policy})}
     said = doctor.codex_hooks_problem({"hooks": {"PreToolUse": [{"hooks": [hook]}]}})
     assert bool(said) is problem and ("onFailure" in said if problem else said == "")
+
+
+def test_doctor_distinguishes_an_older_clients_hook_schema_from_the_installer(tmp_path):
+    home, config = user_level(tmp_path, version="0.172.0")
+    file = home / "hooks.json"
+    data = json.loads(file.read_text())
+    entry = {"type": "command", "command": "echo fixture", "onFailure": "legacy-value"}
+    data["hooks"]["SessionEnd"] = [{"hooks": [entry]}]
+    file.write_text(json.dumps(data))
+    check = trust(home, config, version="0.172.0")
+    assert check.status == "warn" and "4 synthesis hooks" in check.detail and "before upgrading" in check.detail
+    assert trust(home, {"hooks": {"state": {}}}, version="0.172.0").status == "fail"
+    assert "onFailure" in doctor.codex_user_entries(home)[1]  # setup keeps the current schema
+    for versions in ([("/a", "0.173.0-alpha.3")], [("/a", "0.172.0"), ("/b", "0.173.0")], [("/a", "")]):
+        check = trust(home, config, versions=versions)
+        assert check.status in ("fail", "unknown") and "onFailure" in check.detail
+    entry["timeout"] = "several"
+    file.write_text(json.dumps(data))
+    check = trust(home, config, version="0.172.0")
+    assert check.status == "fail" and "timeout" in check.detail
 
 # ---- the state the release that ships A47 leaves behind ---------------------------------------------------------------
 # The first release carrying A47 is run by the installed 5.40.0 runtime's release tool, which imports its own setup and

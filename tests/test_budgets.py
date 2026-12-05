@@ -4205,7 +4205,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # including checking that the archive directory is usable before the active runtime switches.
 # The doctor adds 70 net lines to track its three kinds of independent probe groups, close them
 # when its supervising session stops, and avoid recording approval state after interruption.
-CORE_BUDGET = 32435
+# One net schema line distinguishes the legacy Codex parser. The doctor's 93 net lines identify
+# registered editor builds, read their native CLI manifests, report uncertainty, and check every
+# known client's version before issuing a legacy-only upgrade warning.
+CORE_BUDGET = 32529
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4237,7 +4240,8 @@ CORE_BUDGET = 32435
 # and 31 to recognize, back up and remove the exact switch records from the previous installer.
 # The same 70 doctor lines and 24 net release lines start the isolated process group, wait with
 # a deadline, clean up on interruption and collect its report without waiting on inherited pipes.
-PLUGIN_BUDGET = 69182
+# The same 94 lines belong to the core and the whole plugin.
+PLUGIN_BUDGET = 69276
 
 
 def _lines(files):

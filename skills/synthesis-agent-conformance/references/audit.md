@@ -136,6 +136,9 @@ there with no item here fails:
   and each the desktop app keeps) is 2.1.295 or later, the first that honors it: the
   oldest is judged, and an older one warns and names its path (5.21.0; every install since 5.21.1),
   while a `claude --version` that names no version is `unknown` and names it;
+- `codex IDE package`: reads the native CLI version from each registered OpenAI editor extension
+  without launching it. An unreadable registration or missing package version is reported as
+  unknown. A standalone Codex command is required to inspect the installed Synthesis plugin.
 - `codex hooks feature`, `codex instruction bytes`, `codex board access`,
   `codex instruction chain`, `codex hook trust`, `codex skill catalog`: for Codex,
   `[features] hooks = true`, `project_doc_max_bytes` at least 98,304, the board and the

@@ -386,9 +386,10 @@ def check_codex_nested_hooks(codex_home: Path, files: int = NESTED_FILES, now: f
                                "hooks on the calls such scripts make is unproven, and the guard sees code-mode work only through them")
 
 
-def codex_user_entries(codex_home: Path) -> tuple:
+def codex_user_entries(codex_home: Path, *, legacy_notes: list | None = None) -> tuple:
     """({event: [(event:group:place, group, hook)]} for each hook in Codex's own hooks.json that runs the stable hook
-    with its event, why Codex reads none of that file or '')."""
+    with its event, why Codex reads none of that file or ''). When checking only verified legacy clients,
+    collect the schema change they will need upon upgrading. Setup always checks the modern schema."""
     file = Path(codex_home) / "hooks.json"
     try:
         data = json.loads(file.read_text(encoding="utf-8"))
@@ -397,8 +398,13 @@ def codex_user_entries(codex_home: Path) -> tuple:
     except (OSError, ValueError) as exc:
         return {}, f"Codex cannot read {_short(file)} ({exc})"
     problem = codex_hooks_problem(data)
+    if problem and legacy_notes is not None:
+        current_problem = problem
+        problem = codex_hooks_problem(data, version=BEFORE_ON_FAILURE)
+        if not problem:
+            legacy_notes.append(f"{current_problem}; correct it before upgrading")
     if problem:
-        return {}, f"Codex reads none of {_short(file)}: {problem}"
+        return {}, f"Codex reads none of {_short(file)} when its parser rejects a declaration: {problem}"
     found = {}
     for event, groups in data.get("hooks", {}).items():
         for gi, group in enumerate(groups):
@@ -848,9 +854,11 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
                      "`state = {...}` or a key's `= {...}`), which the doctor does not read, so it cannot tell what Codex "
                      "trusts: write it as [hooks.state.\"<key>\"] tables")
     file = Path(codex_home) / "hooks.json"
-    user, unread = codex_user_entries(codex_home)
+    # Only an entirely identified set of older clients ignores onFailure. Setup always uses the current schema.
+    legacy = [] if versions and all(v and not hashes_on_failure(v) for _, v in versions) else None
+    user, unread = codex_user_entries(codex_home, legacy_notes=legacy)
     if unread:
-        return Check("fail", "codex hook trust", f"{unread}, so no synthesis hook runs in Codex")
+        return Check("fail", "codex hook trust", f"{unread}, so no synthesis hook runs in Codex versions that cannot read it")
     if not os.path.lexists(file):
         return Check("fail", "codex hook trust", f"{_short(file)} is not there, so Codex runs no synthesis hook: run the "
                      f"plugin step once: {step}")
@@ -901,16 +909,17 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
         check.affected_hooks = tuple(_snake(event) for event in EVENTS if event in affected)
         return check
     if undecided:
-        who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
+        who = f"{_short(unnamed[0])} is (its released CLI version could not be established)" if unnamed else "this is (none was found to ask)"
         return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
                      f"Codex hashes a hook's onFailure from {ON_FAILURE_FROM}, and the approval of {', '.join(undecided)} "
                      "holds under one of the two hashes only")
     left = [key for key in states if key.startswith(PLUGIN_COPIES)]
     clears = (f"setup's last run left them ({record['cleanup']}): take them out by hand, or run setup.py plugin again once "
               "that no longer holds" if record.get("cleanup") else "the next setup.py plugin takes them out")
-    return Check("ok", "codex hook trust", f"all {sum(map(len, user.values()))} synthesis hooks declared in {_short(file)} and "
+    return Check("warn" if legacy else "ok", "codex hook trust", f"all {sum(map(len, user.values()))} synthesis hooks declared in {_short(file)} and "
                  "trusted" + (f"; config.toml still holds {len(left)} of synthesis's entries for the plugin's own copies of "
-                              f"them, which Codex no longer loads, so nothing reads them: {clears}" if left else ""))
+                              f"them, which Codex no longer loads, so nothing reads them: {clears}" if left else "")
+                 + (f"; {legacy[0]}" if legacy else ""))
 
 
 # ---- Muse ---------------------------------------------------------------------
@@ -1081,18 +1090,96 @@ def codex_version(binary: str) -> str:
     return "" if re.match(r"0\.0\.0\b", named) else named
 
 
-def codex_versions(first: str, which=shutil.which, locations=None) -> list:
+def _ide_json(path: Path, limit: int):
+    """Read an editor's small local metadata file without waiting on a pipe or following a file link."""
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("expected a regular file")
+        data = source.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("editor metadata too large")
+    return json.loads(data)
+
+
+def _ide_codex(root: Path, row: dict) -> tuple:
+    """Read the CLI version shipped alongside the executable in the registered OpenAI extension's VSIX."""
+    where = root / "extensions.json"
+    try:
+        version, part = row["version"], row["relativeLocation"]
+        target = row["metadata"]["targetPlatform"]
+        if not (isinstance(version, str) and re.fullmatch(VERSION, version) and isinstance(target, str)):
+            return str(where), ""
+        if part not in (f"openai.chatgpt-{version}", f"openai.chatgpt-{version}-{target}") or Path(part).name != part:
+            return str(where), ""
+        folder = root.resolve() / part
+        if folder.is_symlink():
+            return str(where), ""
+        where = folder
+        outer = _ide_json(folder / "package.json", 1 << 20)
+        if (outer.get("name"), str(outer.get("publisher")).lower(), outer.get("version")) != ("chatgpt", "openai", version):
+            return str(where), ""
+        system, _, arch = target.partition("-")
+        cpu = {"arm64": "aarch64", "x64": "x86_64"}[arch]
+        family = {"darwin": "macos", "alpine": "linux", "linux": "linux"}[system]
+        native = folder / "bin" / f"{family}-{cpu}"
+        if native.resolve() != native:
+            return str(where), ""
+        where = native / "codex"
+        if not stat.S_ISREG(where.lstat().st_mode) or not os.access(where, os.X_OK):
+            return str(where), ""
+        package = _ide_json(native / "codex-package.json", 64 << 10)
+        triples = {cpu + "-apple-darwin"} if system == "darwin" else {cpu + "-unknown-linux-gnu", cpu + "-unknown-linux-musl"}
+        named = package.get("version")
+        if (type(package.get("layoutVersion")) is int and package["layoutVersion"] == 1 and package.get("variant") == "codex"
+                and package.get("target") in triples and package.get("entrypoint") == "bin/codex"
+                and isinstance(named, str) and re.fullmatch(VERSION, named) and not re.match(r"0\.0\.0\b", named)):
+            return str(where), named
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+        pass
+    return str(where), ""
+
+
+def _ide_codex_versions(home: Path) -> list:
+    found = []
+    for editor in (".vscode", ".vscode-insiders", ".vscode-oss", ".cursor", ".windsurf"):
+        root = home / editor / "extensions"
+        registry = root / "extensions.json"
+        try:
+            rows = _ide_json(registry, 4 << 20)
+            if not isinstance(rows, list):
+                raise ValueError("expected an editor extension list")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RecursionError):
+            found.append((str(registry), ""))
+            continue
+        for row in rows:
+            identity = row.get("identifier") if isinstance(row, dict) else None
+            if isinstance(identity, dict) and str(identity.get("id")).lower() == "openai.chatgpt":
+                found.append(_ide_codex(root, row))
+    return found
+
+
+def codex_versions(first: str, which=shutil.which, locations=None, *, ide=None) -> list:
     """[(path, version or '')] of each Codex on this Mac: the one the doctor runs (`first`), then each other on PATH or in
     Codex's install folders, once by its real path. The desktop app runs the Codex it ships, which the one on PATH need
     not be, and each trusts a hook by the hash its own version computes (A54). Each is asked at once, so the wait is one
     VERSION_TIMEOUT however many there are. Another install counts where it names its version, so a launcher that
     outlived its app, or one that fails, is passed over as find_client passes it over; the first is named even where it
-    cannot say."""
+    cannot say. Registered IDE bundles contribute their packaged CLI versions without executing editor code.
+    A registration whose CLI version cannot be read stays unknown."""
     from concurrent.futures import ThreadPoolExecutor
     others = [p for p in installs("codex", which, locations) if os.path.realpath(p) != os.path.realpath(first)]
     with ThreadPoolExecutor(max_workers=len(others) + 1) as pool:
         said = list(pool.map(codex_version, [first, *others]))
-    return [(first, said[0])] + [(path, version) for path, version in zip(others, said[1:]) if version]
+    result = [(first, said[0])] + [(path, version) for path, version in zip(others, said[1:]) if version]
+    seen = {os.path.realpath(path) for path, _ in result}
+    for path, version in (_ide_codex_versions(Path.home()) if ide is None else ide):
+        real = os.path.realpath(path)
+        if real not in seen:
+            result.append((path, version))
+            seen.add(real)
+    return result
 
 
 # ---- Codex skill catalog, through its read-only app-server -----------------------
@@ -1997,6 +2084,12 @@ def _commands(hooks) -> list:
 def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=None, cwd: Path = None) -> tuple:
     """Checks per harness, plus {harness: installed version} for the release comparison."""
     checks, versions = [], {}
+    ide = _ide_codex_versions(Path.home())
+    for path, version in ide:
+        detail = f"{_short(path)}: packaged Codex CLI {version}" if version else f"cannot establish the packaged Codex CLI version at {_short(path)}"
+        if "codex" not in found:
+            detail += "; a standalone Codex command is needed to check the installed plugin"
+        checks.append(Check("info" if version else "unknown", "codex IDE package", detail))
     if "claude" in found:
         listing, error = _finish(procs["claude"])
         entry = guard_entry(claude_entries(listing))  # the whole set, or a collections install's core (C8)
@@ -2040,7 +2133,7 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
                 trust = check_codex_managed_hooks()
             else:  # judged by the hash each Codex here computes, as its version decides it (A54)
                 manifest = paths.read_json(entry["path"] / ".codex-plugin" / "plugin.json") if entry["path"] else None
-                trust = check_codex_trust(manifest, hooks, config, codex_home, codex_versions(procs["codex"].args[0]),
+                trust = check_codex_trust(manifest, hooks, config, codex_home, codex_versions(procs["codex"].args[0], ide=ide),
                                           codex_step(held))
             checks += [check_package("codex", entry["path"], runtime), check_hooks_wired("codex", _commands(hooks)), trust]
             checks += [c for c in [check_codex_nested_hooks(codex_home)] if c]

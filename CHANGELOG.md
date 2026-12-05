@@ -8,6 +8,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - When a release reaches its doctor timeout, the version, plugin-list and app-server probes it started
   stop with it. The release reports the timeout and leaves other sessions' processes running.
+- The doctor reads the packaged Codex CLI version for registered VS Code, Insiders, VSCodium, Cursor
+  and Windsurf extensions. A missing version is reported as unknown. When every identified client
+  predates the new hook schema, the doctor identifies declarations that must be corrected before an
+  upgrade and checks the current approvals against the version each client actually uses.
 
 ## [5.47.4] - 2026-12-05
 
