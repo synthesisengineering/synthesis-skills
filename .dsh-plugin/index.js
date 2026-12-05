@@ -31,15 +31,30 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
   const verdicts = new Map() // each call's token: the reason it is held, '' where it goes ahead
   const replies = new Map() // each session's last whole reply, for the turn-end check
   const forced = new Set() // sessions whose last turn end synthesis sent back
+  const compacted = new WeakMap() // the live session whose next accepted request needs its refreshed brief
   const warn = (text) => ctx.logger?.warn?.(`synthesis: ${text}`)
   const run = (event, session, fields) =>
     runHook(event, { ...base(ctx, session, EVENTS[event]), ...fields }, environment(ctx, session), { hook, limit: limits[event], launch })
 
-  const brief = async (agent, source) => {
-    const answer = await run('session-start', agent.session, { source: String(source ?? 'startup') })
-    if (!answer.ok) return warn(`session-start ${answer.why}`)
-    const text = added(answer.out)
-    if (text) agent.inject(message(text))
+  const brief = async (session, source) => {
+    try {
+      const answer = await run('session-start', session, { source: String(source ?? 'startup') })
+      if (answer.ok) return added(answer.out)
+      warn(`session-start ${answer.why}`)
+    } catch (error) {
+      warn(`session-start: ${error}`)
+    }
+    return ''
+  }
+
+  const compactMessage = async (session, signal) => {
+    const pending = compacted.get(session)
+    if (!pending || signal?.aborted) return
+    pending.read ??= brief(session, 'compact')
+    const text = await pending.read
+    if (signal?.aborted) return // the next admitted step can consume this same read
+    compacted.delete(session)
+    if (text) return message(text)
   }
 
   ctx.tools.guard((call) => {
@@ -60,23 +75,42 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
     return reason ? { kind: 'deny', reason } : next()
   })
 
-  ctx.on('agent/created', async ({ agent, source }) => { // a session start is never held up by the brief
-    try {
-      await brief(agent, source)
-    } catch (error) {
-      warn(`session-start: ${error}`)
+  ctx.on('agent/created', async ({ agent, source }) => {
+    const text = await brief(agent.session, source)
+    if (text) {
+      try { agent.inject(message(text)) } catch (error) { warn(`session-start: ${error}`) }
     }
   })
 
-  ctx.on('agent/pre-step', async ({ agent, messages }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, messages, step, signal }, next) => {
     const claimed = (messages ?? []).filter((m) => m?.source?.kind !== SOURCE.kind)
-    if (claimed.length === 0) return next()
-    const answer = await run('user-prompt-submit', agent?.session, { messages: claimed.map((m) => ({ source: m.source ?? null, text: words(m.content) })) })
-    if (!answer.ok) warn(`user-prompt-submit ${answer.why}`)
+    let prompt = ''
+    if (claimed.length) {
+      const answer = await run('user-prompt-submit', agent?.session, { messages: claimed.map((m) => ({ source: m.source ?? null, text: words(m.content) })) })
+      if (answer.ok) prompt = added(answer.out)
+      else warn(`user-prompt-submit ${answer.why}`)
+    }
     const decision = await next()
-    const text = answer.ok ? added(answer.out) : ''
-    return text && decision?.kind === 'enter' ? { ...decision, messages: [...decision.messages, message(text)] } : decision
+    if (decision?.kind !== 'enter') return decision
+    if (!prompt && !compacted.has(agent?.session)) return decision
+    if (!prompt && step === 1 && !decision.messages.length) return decision // an empty initial step makes no request
+    // Pressure compaction can finish inside next(). By now the loop has already claimed its inbox:
+    // inject() would queue this brief for a later step. Return it with this accepted input instead.
+    const refreshed = await compactMessage(agent?.session, signal)
+    const extra = [refreshed, prompt && message(prompt)].filter(Boolean)
+    return extra.length ? { ...decision, messages: [...decision.messages, ...extra] } : decision
   })
+
+  // A context-overflow retry rebuilds the request in the SAME step, without another pre-step. Its
+  // recovery waterfall allows the compacted history to be updated before the loop retries.
+  ctx.on('agent/request-error', async ({ agent, signal }, next) => {
+    const action = await next()
+    if (action?.kind === 'retry' && !signal?.aborted) {
+      const refreshed = await compactMessage(agent.session, signal)
+      if (refreshed) agent.session.append('user/message', refreshed, { surfaceOp: 'append' })
+    }
+    return action
+  }, { prepend: true })
 
   ctx.on('agent/turn-stopping', async ({ agent }) => {
     const id = idOf(agent?.session)
@@ -93,9 +127,8 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
     if (event?.type === 'assistant/message' && !event.data?.interrupted) {
       const text = words(event.data?.message?.content)
       if (text) replies.set(idOf(session), text)
-    } else if (event?.type === 'compaction/end' && !event.data?.error) { // a compacted session is briefed again
-      const agent = ctx.get?.('agents')?.get?.(idOf(session))
-      if (agent) brief(agent, 'compact').catch((error) => warn(`session-start after compaction: ${error}`))
+    } else if (event?.type === 'compaction/end' && event.data && event.data.error === undefined && !compacted.has(session)) {
+      compacted.set(session, {}) // session/event observes the commit synchronously and cannot hold the next request
     }
   })
 }

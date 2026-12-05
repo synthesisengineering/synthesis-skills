@@ -54,3 +54,18 @@ def test_the_adapter_names_no_absolute_path_and_imports_only_node_s_own_modules(
     imported = re.findall(r"""(?m)^import .* from ['"]([^'"]+)['"]""", source)
     assert imported and all(name.startswith("node:") for name in imported), imported
     assert not re.search(r"""['"]/(?:Users|home|opt|Applications)/""", source)
+
+
+def test_first_request_with_the_offline_vendor_compaction_engine():
+    """An isolated installation of the published rc.5 libraries exercises the actual AgentLoop and compaction service."""
+    fixture = os.environ.get("SYNTHESIS_TEST_DSH_RUNTIME")
+    if not fixture:
+        pytest.skip("set SYNTHESIS_TEST_DSH_RUNTIME to an isolated directory containing DeepSeek rc.5 test libraries")
+    executable = node()
+    assert executable, "the offline DeepSeek test requires Node"
+    env = {key: value for key, value in os.environ.items() if not key.startswith("NODE_")}
+    env["SYNTHESIS_TEST_DSH_RUNTIME"] = str(Path(fixture).resolve())
+    done = subprocess.run([executable, "--test", "--test-reporter=tap", str(PLUGIN / "tests" / "compaction-engine.test.mjs")],
+                          capture_output=True, text=True, timeout=60, env=env, cwd=str(PLUGIN))
+    assert done.returncode == 0, done.stdout[-6000:] + done.stderr[-2000:]
+    assert re.search(r"(?m)^# pass 4$", done.stdout) and re.search(r"(?m)^# skipped 0$", done.stdout)

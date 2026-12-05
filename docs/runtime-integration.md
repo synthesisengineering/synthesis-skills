@@ -1510,9 +1510,8 @@ DeepSeek Harness (`dsh`) is DeepSeek's MIT-licensed harness, a developer preview
 included, is a Cordis plugin. synthesis's adapter for it is `.dsh-plugin/`, an npm bundle that runs in dsh's own
 process. **synthesis claims no protection in DeepSeek Harness until the adapter's live run passes**: `synthesis doctor`
 says so on every run that finds dsh, setup's install line says so, and this page claims nothing more. The adapter is
-written against dsh 0.2.2-rc.5's source and documentation, read for the research of 2026-12-01 (backlog C9); what this
-section says of dsh was read there, not yet seen in a running dsh, and the conformance audit's checklist for the live
-run (`skills/synthesis-agent-conformance/references/audit.md`) is what will show it.
+written against dsh 0.2.2-rc.5. The compaction checks below use its released engine with an in-memory model.
+The conformance audit's checklist for the desktop run is in `skills/synthesis-agent-conformance/references/audit.md`.
 
 ### The adapter
 
@@ -1526,9 +1525,18 @@ run (`skills/synthesis-agent-conformance/references/audit.md`) is what will show
   and its source (`messages: [{source, text}]`), and adds the hook's context to the step's messages. `tools/pre-execute`
   runs `pre-tool-use` for every tool, since dsh has no matcher. `agent/turn-stopping` runs `stop` with the turn's last
   whole reply (each `assistant/message` that `session/event` publishes) and `stop_hook_active`, and sends the reply
-  back at most once in a row, since dsh caps no forced continuation. The bridges rerun nothing after compaction, and
-  whether dsh announces a compacted agent again (`agent/created` names a `compact` source) is open, so the adapter also
-  runs `session-start` on each `compaction/end` that records no error; the live run settles which reaches the session.
+  back at most once in a row, since dsh caps no forced continuation.
+- **The first request after compaction.** After a successful `compaction/end`, the adapter waits for the compact
+  brief at the next accepted step and includes it with that step's input. DeepSeek has already collected its queued
+  messages by then. After a real context-overflow failure, the adapter records the brief before DeepSeek's accepted
+  retry of the same step. With rc.5, an in-memory model received the brief exactly once on its first request after
+  manual compaction, automatic pressure compaction and overflow recovery. The fixture uses invented history and a
+  delayed hook. A failed compaction requests no brief. [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent-loop/src/agent.ts)
+- **Switching to a model with a smaller context window.** In rc.5 this switch can compact history while preparing
+  a request, after the step has accepted input. In the same fixture, the first request to the smaller model received
+  the replacement summary. The next step received the fresh Synthesis brief. The switch's request hook is deprecated
+  and its successor would need to accept asynchronous context before the input is frozen to cover that first request.
+  [Compaction engine](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/compaction/compaction-basic/src/index.ts) · [Request lifecycle](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent/src/runtime-types.ts)
 - **It fails closed.** A `pre-tool-use` hook that cannot start, crashes, prints what is no JSON object or answers past 5
   seconds holds the call, and its process group is killed. Each verdict is kept by the call's token, and a guard of
   dsh's own (`ctx.tools.guard`), which has no allow, so no later listener can undo it, holds any call the adapter did not
@@ -1619,7 +1627,7 @@ only with `--dsh`, from its own clone, through the same path and the same code.
 | G4 | No log path reaches a hook, and the log is multi-frame Zstandard. | The hook finds the log by id in the recorded root and decodes it with `compression.zstd`; where the pinned interpreter lacks it, no approval counts, with that reason. |
 | G5 | A `user` source is not proof of typing: mods submit `user` messages, and an SDK's prompt carries no `rpcId`. | Only `user` with an `rpcId` and no `principal` counts, and only in the desktop and web profiles. |
 | G6 | Stop gets no last reply, `stop_hook_active` is always false, and nothing caps forced continuations. | The adapter supplies both, and sends a reply back at most once in a row. |
-| G7 | Nothing reruns SessionStart after compaction. | The adapter briefs again on `compaction/end`. |
+| G7 | Nothing reruns SessionStart after compaction. | The adapter supplies the compact brief at accepted step input or overflow retry. A model switch can move it to the following step, as described above. |
 | G8 | Seatbelt confines writes only outside the working root, `/tmp` and extra roots; a session can run at full access, and one call can escalate. | No approval in a session whose writable folders hold or lie in a sealed folder, or that shows or runs at full access; an escalated call waits for the code. |
 | G9 | The adapter can be removed or turned off from inside dsh: patches, `plugin_manager`, Creator mode's dynamic plugins, any plugin. | Plugin changes, scheduled prompts, unknown Cordis tools and dsh's own command wait for the code; the home patch keeps the row on; dsh's settings and programs wait for the code; the doctor reads each profile. |
 | G10 | The terminal panel, MCP servers' own processes and other plugins' direct service calls never reach `tools/pre-execute`. | A stated boundary, as Claude Code's terminal panel is. |
