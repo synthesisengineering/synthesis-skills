@@ -1851,8 +1851,13 @@ def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: 
                 f"list_connected_browsers, then select_browser with deviceId {device} ({label}), before any other browser call.")
     if not current.get("confirmed"):
         if _last_selection(own, str(current.get("call") or "")) != (device, True):  # that call's own result alone
+            if "call" not in current:
+                return "This saved selection has no recorded tool-call ID. Select the workspace browser once and wait for its result."
+            if not current["call"]:
+                return ("The selection has not reported success that Synthesis can verify. The client did not supply a tool-call ID "
+                        "for select_browser. Stop retrying this selection and report the missing ID to the client maintainer.")
             return (f"This {this}'s last select_browser for {device} has not reported success ('Selected browser ...'), "
-                    "so actions could reach another profile. Call select_browser again and wait for its result.")
+                    "so actions could reach another profile. Wait for its result. If it failed, select the workspace browser again.")
         paths.write_json(record, {**current, "confirmed": True})
     return _account_hold(name, tool_input, named, config, device, label, session) if named else None
 

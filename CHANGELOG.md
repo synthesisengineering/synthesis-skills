@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.6] - 2026-12-05
+
+- After selecting a browser, the guard explains when to wait for the result, when an older selection
+  needs to be repeated once, and when the client has omitted the tool-call ID needed to continue.
+- The DeepSeek conformance check compares the first request after a model switch on two published
+  engines. The installation guide continues to use the supported rc.5 line.
+
 ## [5.47.5] - 2026-12-05
 
 - When a release reaches its doctor timeout, the version, plugin-list and app-server probes it started

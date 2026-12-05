@@ -1,6 +1,6 @@
-// Runs the released DeepSeek agent loop and compaction engine in memory. Point SYNTHESIS_TEST_DSH_RUNTIME
-// at an isolated npm directory containing @deepseek-ai/dsh-agent-loop, dsh-compaction-basic, dsh-token-meter
-// and dsh-tool-executor-native, all under the same @deepseek-ai scope at 0.2.2-rc.5. No profile is loaded.
+// Runs a pinned, released DeepSeek engine in memory. The fixture directory contains the agent loop,
+// basic compaction, token meter and matching native tool registry from the same release.
+// Comparing a new engine here does not change the adapter's supported profile versions.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -12,7 +12,8 @@ import { pathToFileURL } from 'node:url'
 import { createAdapter } from '../index.js'
 
 const packageRoot = process.env.SYNTHESIS_TEST_DSH_RUNTIME
-const skip = packageRoot ? false : 'supply the released rc.5 dsh package with SYNTHESIS_TEST_DSH_RUNTIME'
+const skip = packageRoot ? false : 'supply the isolated engine packages with SYNTHESIS_TEST_DSH_RUNTIME'
+const registries = { '0.2.2-rc.5': 'dsh-tool-executor-native', '0.2.3-alpha.3': 'dsh-tool-registry-native' }
 const marker = 'The invented work order uses apricot paper.'
 
 // A bounded delayed hook, using the same pipes and JSON as the production launcher.
@@ -40,10 +41,14 @@ function launcher (hookCalls) {
 }
 
 for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
-  test(`real rc.5 engine reads the compact brief after ${mode} compaction`, { skip, timeout: 8000 }, async (t) => {
+  test(`DeepSeek engine reads the compact brief after ${mode} compaction`, { skip, timeout: 8000 }, async (t) => {
     const published = createRequire(resolve(packageRoot, 'package.json'))
-    for (const name of ['dsh-agent-loop', 'dsh-compaction-basic', 'dsh-llm']) {
-      assert.equal(JSON.parse(readFileSync(published.resolve('@deepseek-ai/' + name + '/package.json'), 'utf8')).version, '0.2.2-rc.5')
+    const versionOf = name => JSON.parse(readFileSync(published.resolve('@deepseek-ai/' + name + '/package.json'), 'utf8')).version
+    const version = versionOf('dsh-agent-loop')
+    const registry = registries[version]
+    assert.ok(registry, `No reference fixture for DeepSeek ${version}`)
+    for (const name of ['dsh-compaction-basic', 'dsh-llm', 'dsh-token-meter', registry]) {
+      assert.equal(versionOf(name), version, `${name} must match the agent loop`)
     }
     const load = (name) => import(pathToFileURL(published.resolve('@deepseek-ai/' + name)).href)
     const { Context } = await load('cordis')
@@ -76,7 +81,7 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
       for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-agent']) {
         await ctx.plugin((await load(name)).default)
       }
-      await ctx.plugin(await load('dsh-tool-executor-native'))
+      await ctx.plugin(await load(registry))
       await ctx.plugin((await load('dsh-agent-loop')).default, { agents: [] })
       await ctx.plugin((await load('dsh-token-meter')).default)
       assert.equal(ctx.get('sessionPersistence'), undefined)
@@ -116,12 +121,12 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
       const firstCopies = first.text.filter((s) => s.includes(marker)).length
       assert.equal(requests.filter((r) => r.compactEnds > 0).length, 1, 'receiving the brief did not start another model step')
       if (mode === 'model switch') {
-        // rc.5 can finish model-switch compaction after pre-step. The next pre-step is guaranteed;
-        // a future earlier compaction is also valid. Record exactly which request the pinned host produced.
-        assert.ok(firstCopies <= 1)
+        // rc.5 finishes model-switch compaction during request preparation. Alpha.3 moved it to pre-step.
+        if (version === '0.2.2-rc.5') assert.ok(firstCopies <= 1)
+        else assert.equal(firstCopies, 1, 'the first request on the smaller model must carry the refreshed brief')
         await send('Continue the synthetic work order.')
         assert.equal(requests.at(-1).text.filter((s) => s.includes(marker)).length, 1)
-        t.diagnostic(`first provider request after the model switch contained ${firstCopies} fresh brief(s); the next contained one`)
+        t.diagnostic(`${version}: first provider request after the model switch contained ${firstCopies} fresh brief(s); the next contained one`)
       } else {
         assert.equal(firstCopies, 1, 'the first ordinary provider request carries the new brief once')
       }
