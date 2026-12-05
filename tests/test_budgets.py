@@ -4226,7 +4226,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # The hourly fetch retains both ends of a long diagnostic after removing remote user information.
 # Monthly archive sync adds 4 lines for generated segment names, 14 to read the two Git states,
 # 6 for literal path lists of any length, 16 to commit only this writer's files, and 21 to protect edits and history.
-CORE_BUDGET = 34613
+# Independent monthly-sync review adds 97 lines. Two imports and one Git-call line support a private index.
+# Five lines report Git failures, four compute the generated blob, 18 reconcile an interrupted commit,
+# and 41 verify and commit the prepared tree with ordinary hooks. This replaces the four-line path-only helper.
+# Two workspace lines and one cursor line connect the transaction. Rendering gains 21 lines for fresh status,
+# verified ownership across retries and complete file replacements. Six lines separate the added functions.
+CORE_BUDGET = 34710
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4282,7 +4287,8 @@ CORE_BUDGET = 34613
 # The same 38 ordinary-sync lines are included in the plugin count.
 # The same fetch diagnostic line ships in the plugin.
 # The same 61 monthly archive sync lines are included in the plugin count.
-PLUGIN_BUDGET = 71573
+# The 97 lines for verified archive publication and retry recovery also ship in the plugin.
+PLUGIN_BUDGET = 71670
 
 
 def _lines(files):

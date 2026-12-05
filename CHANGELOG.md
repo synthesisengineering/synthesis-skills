@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Fixed
 
-- Monthly session sync commits the generated transcripts and metadata for the sessions it updated. Other files in the same month keep their staged and working copies, including when a commit hook refuses the sync. If an independent edit conflicts with a generated file, sync reports it and leaves that session in place.
+- Monthly session sync verifies each generated transcript and metadata file against the Git commit before publication. Other files in the same month keep their staged and working copies. When a commit hook refuses one attempt, the next sync can include messages that arrived afterward. Independent edits stay in the checkout.
 
 ## [5.48.5] - 2026-12-05
 

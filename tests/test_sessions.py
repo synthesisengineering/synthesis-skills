@@ -1085,6 +1085,116 @@ def test_monthly_sync_preserves_an_independent_edit_to_a_generated_file(synced, 
     assert _git(remote, "rev-list", "--count", "main") == "2"
 
 
+@pytest.mark.parametrize("edit", ["between sessions", "commit hook"])
+def test_monthly_commit_cannot_publish_an_edit_made_after_rendering(synced, monkeypatch, edit):
+    repo, remote = synced["repo"], synced["remote"]
+    rows = _claude_rows(synced["work"])
+    _jsonl(synced["claude"], rows)
+    _jsonl(synced["claude"].with_name("c2.jsonl"), [{**row, "sessionId": "c2"} for row in rows])
+    rel = "2026-10/claude-code-c1/meta.json"
+    target = repo / rel
+    if edit == "between sessions":
+        write = sessions._write_synced
+
+        def with_peer(*args, **kwargs):
+            result = write(*args, **kwargs)
+            if args[1] == target.parent:
+                target.write_text("local annotation\n")
+            return result
+
+        monkeypatch.setattr(sessions, "_write_synced", with_peer)
+    else:
+        hooks = repo / ".git" / "hooks"
+        hook = hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\nprintf 'local annotation\\n' > " + rel + "\n")
+        hook.chmod(0o755)
+        _git(repo, "config", "core.hooksPath", str(hooks))
+    code = cli.main(["sessions", "sync", "--workspace", "acme"])
+    assert target.read_text() == "local annotation\n"
+    if code:
+        assert subprocess.run(["git", "-C", str(remote), "rev-parse", "--verify", "--quiet", "main"]).returncode
+    else:
+        assert json.loads(_git(remote, "show", "main:" + rel))["session"] == "c1"
+        assert "local annotation" not in _git(remote, "show", "main:" + rel)
+        assert _git(repo, "diff", "--name-only") == rel
+
+
+@pytest.mark.parametrize("peer_edits", [False, True])
+def test_refused_month_can_retry_after_the_native_conversation_grows(synced, peer_edits):
+    repo, remote, native = synced["repo"], synced["remote"], synced["claude"]
+    _jsonl(native, _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    first = _git(remote, "rev-parse", "main")
+    hooks = repo / ".git" / "hooks"
+    gate = hooks / "pre-commit"
+    gate.write_text("#!/bin/sh\nexit 1\n")
+    gate.chmod(0o755)
+    _git(repo, "config", "core.hooksPath", str(hooks))
+    base = {"cwd": synced["work"], "sessionId": "c1"}
+    _jsonl(native, [_typed(base, "Second question.", "2026-10-30T16:00:00Z")])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert _git(remote, "rev-parse", "main") == first
+    meta = repo / "2026-10/claude-code-c1/meta.json"
+    if peer_edits:
+        meta.write_text("other writer\n")
+    gate.write_text("#!/bin/sh\nexit 0\n")
+    _jsonl(native, [_typed(base, "Third question.", "2026-10-30T17:00:00Z")])
+    code = cli.main(["sessions", "sync", "--workspace", "acme"])
+    if peer_edits:
+        assert code == 1 and meta.read_text() == "other writer\n" and _git(remote, "rev-parse", "main") == first
+    else:
+        assert code == 0
+        body = _git(remote, "show", "main:2026-10/claude-code-c1/transcript-0001.jsonl")
+        assert body.count("Second question.") == body.count("Third question.") == 1
+        assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+        assert _git(remote, "rev-list", "--count", "main") == "2"
+
+
+def test_a_verified_month_recovers_its_index_after_a_commit_interruption(synced, monkeypatch):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    note = repo / "2026-10" / "notes.txt"
+    note.parent.mkdir(parents=True)
+    note.write_text("approved first edition")
+    _git(repo, "add", "--", str(note))
+    note.write_text("independent second edition")
+    finish = sessions._finish_archive_commit
+
+    def stop_after_native_commit(checkout, marker, carried=None):
+        if carried is not None:
+            raise OSError("fixture interruption after the native Git commit")
+        return finish(checkout, marker)
+
+    monkeypatch.setattr(sessions, "_finish_archive_commit", stop_after_native_commit)
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    local = _git(repo, "rev-parse", "HEAD")
+    assert subprocess.run(["git", "-C", str(remote), "rev-parse", "--verify", "--quiet", "main"]).returncode
+    monkeypatch.setattr(sessions, "_finish_archive_commit", finish)
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "rev-parse", "main") == local and _git(remote, "rev-list", "--count", "main") == "1"
+    assert _git(repo, "diff", "--cached", "--name-only") == "2026-10/notes.txt"
+    assert _git(repo, "show", ":2026-10/notes.txt") == "approved first edition" and note.read_text() == "independent second edition"
+
+
+def test_a_hook_preparing_different_bytes_cannot_publish_them_on_a_subsequent_sync(synced, capsys):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    published = _git(remote, "rev-parse", "main")
+    hooks = repo / ".git" / "hooks"
+    rel = "2026-10/claude-code-c1/meta.json"
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\nprintf '\\n' >> " + rel + "\ngit add -- " + rel + "\n")
+    hook.chmod(0o755)
+    _git(repo, "config", "core.hooksPath", str(hooks))
+    _jsonl(synced["claude"], [_typed({"cwd": synced["work"], "sessionId": "c1"}, "A new question.", "2026-10-30T17:00:00Z")])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert "differs from its prepared tree" in capsys.readouterr().out
+    assert _git(remote, "rev-parse", "main") == published
+
+
 def test_missing_working_segment_cannot_remove_the_other_macs_published_records(synced, capsys):
     repo, remote = synced["repo"], synced["remote"]
     _jsonl(synced["claude"], _claude_rows(synced["work"]))
