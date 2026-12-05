@@ -260,10 +260,15 @@ workspace, leaves claims and unread mail with their owner, and leaves other sess
 in place. This operation needs the harness's ordinary permission to write the records and publish to their
 configured upstream. A full cross-machine handoff also syncs conversation archives and carried mail.
 
-**If a Codex chat has already moved**, compare its last native turn before the switch with its first turn after.
-The private session archive's `workspace` metadata records changes of directory and permission profile, including
-a return. Earlier archives may need the original native turn contexts. Check the native session ID, original
-workspace directory, explicit workspace roots when available, write entries and policy fingerprint. The source
+**If a chat has already moved**, run `synthesis sessions workspace <session-id>` locally. A unique ID prefix
+also works. Add `--json` for one observation per line. Compare the last observation before the switch with the
+first one after it. Each line gives the harness, session, archive record number and available timestamp.
+Codex labels the session-start directory separately. Its turn records give the directory, recorded workspace
+roots, write entries and permission-policy fingerprint where present, with the turn ID where supplied. A return
+or a permission change in the same directory has its own record. Claude Code observations come from the owning
+session's rows and include the event ID and permission mode when recorded. Missing fields remain unknown.
+The command reads the exported archive without opening conversation blobs or changing the chat. An older or
+partial archive can lack turns. Consult the original native records when a needed observation is missing. The source
 repository on a worktree attachment can sit inside the original workspace. Confirm the binding, claims and unread
 mail through Synthesis separately. A changed directory and an intact project binding can occur together.
 
@@ -275,11 +280,11 @@ Moving its sidebar entry or changing a shell's directory cannot establish recove
 Codex CLI can request a working root with `codex resume --cd <original-directory> <session-id>`. Confirm the other
 client is idle and inspect a fresh native turn before relying on it. This does not restore the desktop attachment.
 
-Claude Code's private workspace records retain the owning session's directory and the permission mode on rows
-that report it. Child transcripts do not determine the parent's workspace. DeepSeek's native hook payload can
-report the working directory, sandbox mode, primary sandbox root and additional writable roots. An unavailable
-sandbox is unknown. Both harnesses can run the shared publisher in their current workspace. Compare only fields
-the harness actually reports and keep transcripts and permission details private.
+A Claude Code child's transcript does not establish its parent's workspace. DeepSeek's native hook payload can
+report the working directory, sandbox mode, primary sandbox root and additional writable roots. The archive
+command covers Codex and Claude Code. An unavailable DeepSeek sandbox leaves its write scope unknown.
+Both Claude Code and DeepSeek can run the shared publisher in their current
+workspace. Compare only fields the harness actually reports and keep transcripts and permission details private.
 
 ### Integrate a full handoff
 

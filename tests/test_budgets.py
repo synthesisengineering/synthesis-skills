@@ -4184,7 +4184,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # their published contents, 16 to select only their commits during integration, and 13 to retain native workspace changes.
 # Claude workspace evidence adds 19 lines in sessions.py: six select the owning session and an existing
 # record, nine compare and attach its reported directory and mode, and four separate the original record reader.
-CORE_BUDGET = 32084
+# A71 adds 85 core lines. The CLI adds 19 to select and show a workspace history with
+# citations and to explain unavailable evidence. Session reading adds 66 net lines to stream
+# archive rows, recognize a Claude desktop record's owner, project write-target paths and
+# show only directory and permission observations in the order they occurred.
+CORE_BUDGET = 32169
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4201,7 +4205,8 @@ CORE_BUDGET = 32084
 # and timestamps, 27 for file identity and bytes, 28 for rendered text, 62 for conversation pages,
 # 28 for matching the reviewed post, and 25 for imports, documentation and spacing. The existing
 # verifier adds 15 lines to select the provider, route private inputs and prevent bytecode writes.
-PLUGIN_BUDGET = 68703
+# The workspace-history CLI and reader add the same 85 lines to the whole plugin.
+PLUGIN_BUDGET = 68788
 
 
 def _lines(files):

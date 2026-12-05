@@ -579,7 +579,8 @@ def _queued(a: dict, row: dict) -> list:
 
 def _claude(row: dict, s: _Session):
     cwd = row.get("cwd")
-    observe = (row.get("type") == "user" and not row.get("isSidechain") and row.get("sessionId") == s.session
+    observe = (row.get("type") == "user" and not row.get("isSidechain") and "subagents" not in s.native.parts
+               and row.get("sessionId") == s.native.stem  # the desktop archive prefixes the id, its native rows do not
                and isinstance(cwd, str) and bool(cwd))
     for rec in _claude_records(row, s):
         if observe and rec:
@@ -1069,18 +1070,83 @@ def catalog(workspace: str = "", project: str = "", local_only: bool = False) ->
     return sorted(found, key=lambda m: m.get("last", ""), reverse=True)
 
 
+def _archived_records(folder: str, kinds: tuple = ()):
+    """Stream archive rows in filing order without opening a blob or reading a native transcript."""
+    for segment in sorted(Path(folder).glob("transcript-*.jsonl")):
+        with segment.open(encoding="utf-8") as source:  # U+2028 inside JSON is not a line ending
+            for line in source:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and (not kinds or rec.get("kind") in kinds):
+                    yield rec
+
+
 def records(folder: str, kinds: tuple = (), whole: bool = False) -> list:
     """A session's records in order; `whole` puts each blob's full text back in place of its first characters."""
+    return [_whole(rec, Path(folder)) if whole else rec for rec in _archived_records(folder, kinds)]
+
+
+def _write_target(entry):
+    """Project a Codex write target onto its path fields; a new target shape has no inferred path."""
+    if isinstance(entry, str):
+        return entry
+    if not isinstance(entry, dict):
+        return None
+    kind = entry.get("type")
+    if kind == "path" and isinstance(entry.get("path"), str):
+        return {"type": kind, "path": entry["path"]}
+    if kind == "special":
+        value = entry.get("value")
+        if isinstance(value, str):
+            return {"type": kind, "value": value}
+        if isinstance(value, dict) and isinstance(value.get("kind"), str):
+            return {"type": kind, "value": {k: value[k] for k in ("kind", "subpath") if isinstance(value.get(k), str)}}
+    return None
+
+
+def workspace_history(meta: dict) -> list:
+    """Only the named session's recorded workspace facts and their citations, in event time."""
+    harness, session = meta["harness"], meta["session"]
+    if harness not in ("codex", "claude-code"):
+        raise ValueError(f"Workspace history is not supported for {harness}.")
     rows = []
-    for segment in sorted(Path(folder).glob("transcript-*.jsonl")):
-        for line in segment.read_text(encoding="utf-8").split("\n"):  # a record may hold U+2028, which splitlines takes for a line's end
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(rec, dict) and (not kinds or rec.get("kind") in kinds):  # a line that is no record is passed over
-                rows.append(_whole(rec, Path(folder)) if whole else rec)
-    return rows
+    for rec in _archived_records(meta["folder"]):
+        data = rec.get("data")
+        if harness == "codex" and rec.get("kind") == "session" and isinstance(data, dict) and data.get("id") == session:
+            source, id_key, ident = "session_start", "", None
+        elif harness == "codex" and rec.get("kind") == "meta" and rec.get("source") == "workspace":
+            source, id_key, ident = "turn_context", "turn_id", rec.get("turn_id")
+        elif harness == "claude-code" and rec.get("kind") in ("user", "brief", "system", "compaction", "tool_result"):
+            data = rec.get("workspace")
+            source, id_key, ident = "user_row", "event_id", rec.get("workspace_event_id")
+        else:
+            continue
+        if (not isinstance(data, dict) or not isinstance(data.get("cwd"), str) or not data["cwd"]
+                or type(rec.get("seq")) is not int or rec["seq"] < 0):
+            continue
+        workspace = {"cwd": data["cwd"]}
+        if source == "turn_context":
+            roots, entries, digest = data.get("workspace_roots"), data.get("write_entries"), data.get("policy_sha256")
+            if isinstance(roots, list) and all(isinstance(path, str) for path in roots):
+                workspace["workspace_roots"] = roots
+            if isinstance(entries, list):
+                targets = [target for entry in entries if (target := _write_target(entry)) is not None]
+                workspace["write_entries"] = targets
+                if len(targets) != len(entries):
+                    workspace["unrecognized_write_entries"] = len(entries) - len(targets)
+            if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+                workspace["policy_sha256"] = digest
+        elif source == "user_row" and isinstance(data.get("permissionMode"), str):
+            workspace["permissionMode"] = data["permissionMode"]
+        row = {"harness": harness, "session": session, "seq": rec["seq"], "source": source, "workspace": workspace}
+        if isinstance(ident, str) and ident:
+            row[id_key] = ident
+        if _when(rec.get("at")):
+            row["at"] = rec["at"]
+        rows.append(row)
+    return in_time(rows)
 
 
 # `<session> #<seq>`, or a range of them, as a record cites what the principal typed. A dash joins on the line of
