@@ -6572,9 +6572,19 @@ def _python_text(path: str, held: str | None = None, skip: bool = False) -> str:
     key = (path, "python", held, skip)
     if key not in _CALL["codes"]:
         data = _marked(path) if held is None else held.encode("utf-8", "surrogatepass")
-        text, why = _as_python(data, skip) if data is not None and len(data) <= TEXT_LIMIT else (None, "")
+        text, why = _inspected_python(data, skip) if data is not None and len(data) <= TEXT_LIMIT else (None, "")
         _CALL["codes"][key] = (("" if data is None or b"\0" in data[:8192] else data.decode("utf-8", "replace")) if text is None else text, why)
     return _CALL["codes"][key][0]
+
+
+def _inspected_python(data: bytes, skip: bool = False) -> tuple:
+    """Decode first, then read Python names with their lexical spelling. The byte mark is taken before either step."""
+    text, why = _as_python(data, skip)
+    if not text or text.isascii():
+        return text, why
+    from synthesis.python_identifiers import identifiers
+    view, uncertain = identifiers(text)
+    return view, why or uncertain
 
 
 def _as_python(data: bytes, skip: bool = False, both: bool = True) -> tuple:
@@ -8864,6 +8874,10 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         script = (fed or text) if _program(words)[0] == "stdin" else own  # read from stdin: its own heredoc, else whatever the line pipes in
         label, code, program, mine = _unread(words, where, written, text, bodies) if readable else ("", "", False, "")  # a program not known to only read, its script, its text
         python = head.startswith("python") and bool(SCRIPT.match(head))
+        if python and not script.isascii():
+            inspected, _ = _python_source(words, fed)
+            if inspected and inspected not in script:
+                script += "\n" + inspected
         ran = _real(mine or os.path.join(where, os.path.expanduser(words[0] if "/" in words[0] and not (SCRIPT.match(head) or head in SHELLS)
                                                                             else _program(words)[2]))) if code and code != text else ""  # the script file it runs
         files, stand, missed = _python_files(ran, code, "" if _isolated(words) else _real(where) if mine else os.path.dirname(ran),

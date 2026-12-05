@@ -21,6 +21,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   A verified interruption before dispatch can return to the approved send. If dispatch may have happened,
   the workflow checks the destination and the delivered content before another attempt.
 
+## [5.45.2] - 2026-12-04
+
+- The guard reads Python identifiers in scripts and inline commands using the spelling Python assigns to each name.
+  It preserves string values and filenames and identifies files by their original bytes. When the guard cannot
+  verify that the two readings have the same meaning, it asks for approval.
+
 ## [5.45.1] - 2026-12-04
 
 - A new DeepSeek Harness chat keeps other projects' names, board messages and ritual details out of

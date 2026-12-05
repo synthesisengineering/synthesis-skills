@@ -4176,6 +4176,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # 1 to keep the candidates, 2 for the DeepSeek check and local import, 3 for the profile check, reason and ordering.
 # C9 adds 12 net lines in hook.py: 6 for unbound startup and its local warning, 2 for the send-window notice,
 # and 4 to keep directed mail unread until the DeepSeek session has a project.
+# Python identifier handling adds 116 lines for the source reader and 14 for its use by the guard.
 # A68 adds 66 lines to the core and plugin. Image attributes and the PNG signature take 29 including
 # their spacing, HTML rendering 3, passing image references through the message check 4, matching attachments
 # and their MIME types 21, checking inline base64 3, checking the staged file while hashing 5, and the send path 1.
@@ -4183,7 +4184,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # their published contents, 16 to select only their commits during integration, and 13 to retain native workspace changes.
 # Claude workspace evidence adds 19 lines in sessions.py: six select the owning session and an existing
 # record, nine compare and attach its reported directory and mode, and four separate the original record reader.
-CORE_BUDGET = 31954
+CORE_BUDGET = 32084
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4194,7 +4195,7 @@ CORE_BUDGET = 31954
 # Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
 # message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
 # print a private capture's status or fingerprint without sending or opening a grant.
-PLUGIN_BUDGET = 68236
+PLUGIN_BUDGET = 68366
 
 
 def _lines(files):
