@@ -114,6 +114,52 @@ Check which operation actually shares the file. In the Slack connector, `slack_s
 `slack_complete_file_upload` takes the allocated file ID, destination, message as `initial_comment`,
 and optional thread. Use the approved account and check the resulting post and file together.
 
+### Check the position of a staged inline image
+
+In a read-only browser evaluation, select the editable body of the draft you reviewed. Scope the selection
+to its composer and exclude the quoted conversation. Pass all matching bodies to the function below. Build
+the expected sequence from the approved draft. Each paragraph has its exact text and ordered pairs of
+link text and target. Each image has its approved alternative text. This example places a map between two paragraphs.
+
+```json
+[["p","The west path is open.",[]],["img","West path on a map"],["p","See the map.",[["map","https://example.invalid/map"]]]]
+```
+
+```javascript
+function stagedImageLayout(bodies, reviewed) {
+  if (!bodies || bodies.length !== 1 || !Array.isArray(reviewed) ||
+      !reviewed.some(row => Array.isArray(row) && row[0] === 'img')) return 'LAYOUT_UNVERIFIED';
+  const body = bodies[0];
+  const seen = [];
+  let paragraphText = '', linkCount = 0;
+  for (const node of body.querySelectorAll('p, img')) {
+    if (node.tagName === 'IMG') {
+      const alt = node.getAttribute('alt');
+      if (!alt || !alt.trim()) return 'LAYOUT_UNVERIFIED';
+      seen.push(['img', alt]);
+    } else {
+      const text = node.textContent;
+      if (!text.trim()) continue;
+      if (node.querySelectorAll('img').length) return 'LAYOUT_UNVERIFIED';
+      const links = Array.from(node.querySelectorAll('a'), a => [a.textContent, a.getAttribute('href')]);
+      if (links.some(link => !link[1])) return 'LAYOUT_UNVERIFIED';
+      paragraphText += text;
+      linkCount += links.length;
+      seen.push(['p', text, links]);
+    }
+  }
+  if (body.textContent.replace(/\s/g, '') !== paragraphText.replace(/\s/g, '') ||
+      body.querySelectorAll('a').length !== linkCount) return 'LAYOUT_UNVERIFIED';
+  return JSON.stringify(seen) === JSON.stringify(reviewed) ? 'LAYOUT_MATCH' : 'LAYOUT_CHANGED';
+}
+```
+
+The function reads document order in one pass and returns only a status. It supports an image on its own
+line, including inside an otherwise empty paragraph. Mixed image and text inside one paragraph calls for
+a separate inspection. A match covers paragraph text, inline-image order, descriptions and link targets.
+Verify the account, draft ID, saved revision and image bytes through the authenticated draft read. Keep the
+sending action separate so a failed inspection can be repeated before the user’s send approval is spent.
+
 Use HTML paragraphs by default and avoid rendered line breaks inside prose
 paragraphs. The principal may explicitly choose plain text or intentional line
 structure through the message-guard owner's formatting policy. This choice

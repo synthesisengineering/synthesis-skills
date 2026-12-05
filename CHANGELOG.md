@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.1] - 2026-12-05
+
+### Changed
+
+- A sender can check a saved draft’s paragraph text, link targets and inline image placement in a read-only browser operation before requesting send approval. The result identifies an exact match, a change or a layout requiring inspection.
+
 ## [5.48.0] - 2026-12-05
 
 ### Project records and workspaces
