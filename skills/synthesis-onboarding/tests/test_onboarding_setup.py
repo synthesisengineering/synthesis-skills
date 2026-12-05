@@ -821,6 +821,108 @@ def test_onboard_sh_dry_run_runs_from_a_temporary_clone_and_leaves_the_source_al
     assert log.read_text().splitlines()[0].endswith(f" {tmp_path / 'source'}")  # without it, the durable checkout
 
 
+@pytest.fixture
+def bootstrap_checkout(tmp_path):
+    """A real source checkout and its next release. Stand-ins record the network fetch and setup invocation."""
+    import shlex
+    import shutil
+    source, bin_dir, log = tmp_path / "source checkout", tmp_path / "bin", tmp_path / "calls"
+    source.mkdir()
+    bin_dir.mkdir()
+    real_git = shutil.which("git")
+    assert real_git
+
+    def git(*args, repo=source):
+        return subprocess.check_output([real_git, "-C", str(repo), *args], text=True, stderr=subprocess.PIPE).strip()
+
+    git("init", "-q", "-b", "stable")
+    (source / "notes").write_text("first release\n")
+    (source / ".gitignore").write_text("private-local.txt\n")
+    git("add", ".")
+    git("commit", "-qm", "First release")
+    old = git("rev-parse", "HEAD")
+    git("remote", "add", "origin", "https://github.com/synthesisengineering/synthesis-skills.git")
+    git("update-ref", "refs/remotes/origin/stable", old)
+    git("checkout", "-qb", "incoming")
+    (source / "notes").write_text("second release\n")
+    (source / "private-local.txt").write_text("a new release file\n")
+    git("add", "notes")
+    git("add", "-f", "private-local.txt")
+    git("commit", "-qm", "Next release")
+    incoming = git("rev-parse", "HEAD")
+    git("checkout", "-q", "stable")
+    git("fetch", "-q", ".", "incoming")
+
+    _stand_ins(bin_dir, log, uname="echo Linux")
+    # Only the fetch/clone transport and the harness calls are stand-ins. Git itself reads the user's
+    # branch, index and files and performs the checkout. FETCH_HEAD already holds the fixture release.
+    wrapper = bin_dir / "git"
+    wrapper.write_text("#!/bin/sh\n" + "for arg do\n  case \"$arg\" in\n" +
+                       f"    fetch) echo fetch >> {shlex.quote(str(log))}; exit 0;;\n" +
+                       f"    clone) echo clone >> {shlex.quote(str(log))}; exit 9;;\n" +
+                       f"  esac\ndone\nexec {shlex.quote(real_git)} \"$@\"\n")
+
+    def onboard(repo=source):
+        env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"], SYNTHESIS_SOURCE=str(repo))
+        return subprocess.run(["sh", str(setup.REPO / "onboard.sh"), "plugin"], env=env, capture_output=True,
+                              text=True, timeout=10)
+    return source, log, git, onboard, old, incoming
+
+
+@pytest.mark.parametrize("kind", ["working edit", "staged edit", "untracked note", "topic branch", "detached local commit",
+                                  "unpublished stable commit", "linked checkout", "other repository"])
+def test_onboard_preserves_an_existing_development_checkout(bootstrap_checkout, tmp_path, kind):
+    source, log, git, onboard, old, _ = bootstrap_checkout
+    if kind in ("working edit", "staged edit", "detached local commit", "unpublished stable commit"):
+        if kind == "detached local commit":
+            git("checkout", "-q", "--detach", old)
+        (source / "notes").write_text("unfinished chapter\n")
+        if kind != "working edit":
+            git("add", "notes")
+        if kind.endswith("commit"):
+            git("commit", "-qm", "Unpublished chapter")
+    elif kind == "untracked note":
+        (source / "new-note").write_text("untracked chapter\n")
+    elif kind == "topic branch":
+        git("checkout", "-qb", "book-edits")
+    elif kind == "linked checkout":
+        linked = tmp_path / "linked"
+        git("worktree", "add", "-q", "--detach", str(linked), old)
+        source = linked
+    else:
+        git("remote", "set-url", "origin", "https://example.test/another/source.git")
+
+    def state():
+        return (git("rev-parse", "HEAD", repo=source), git("rev-parse", "--abbrev-ref", "HEAD", repo=source),
+                git("ls-files", "--stage", repo=source), git("status", "--porcelain", repo=source),
+                {f.name: f.read_bytes() for f in source.iterdir() if f.is_file()})
+
+    before = state()
+    result = onboard(source)
+    assert result.returncode != 0 and "SYNTHESIS_SOURCE" in result.stderr, result
+    assert not log.exists() and state() == before
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_onboard_updates_a_clean_published_checkout(bootstrap_checkout, detached):
+    source, log, git, onboard, old, incoming = bootstrap_checkout
+    if detached:
+        git("checkout", "-q", "--detach", old)
+    result = onboard()
+    assert result.returncode == 0, result.stderr
+    assert git("rev-parse", "HEAD") == incoming and git("rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+    assert log.read_text().splitlines() == ["fetch", f"python3 {source}/skills/synthesis-onboarding/scripts/setup.py plugin"]
+
+
+def test_onboard_keeps_an_ignored_file_when_a_release_adds_its_path(bootstrap_checkout):
+    source, log, git, onboard, old, _ = bootstrap_checkout
+    own = source / "private-local.txt"
+    own.write_text("my local copy\n")
+    result = onboard()
+    assert result.returncode and own.read_text() == "my local copy\n"
+    assert git("rev-parse", "HEAD") == old and "python3 " not in log.read_text()
+
+
 # ---- the day-end launcher and nudge ---------------------------------------------
 
 @pytest.fixture

@@ -152,15 +152,21 @@ harness: setup finds the Claude Code it keeps, so a separate command-line instal
 needed. With no harness on the Mac, setup stops before changing anything and says what to
 install.
 
+Run onboarding from your usual macOS account. Its plugin, runtime and settings belong to
+that account. A dedicated account, firewall configuration and runner services apply only
+to maintainers who choose to [run repository CI on their own Mac](AGENTS.md#ci-on-a-self-hosted-mac).
+
 ### A whole Mac
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh
 ```
 
-`onboard.sh` keeps a source checkout at `~/.synthesis/v5/source` on the `stable` branch
-and runs the onboarding skill's
-[setup.py](skills/synthesis-onboarding/scripts/setup.py). Setup installs the plugin in
+`onboard.sh` clones the `stable` branch into `~/.synthesis/v5/source` on first install.
+On an update, it fetches the selected release and checks out that commit with a detached
+HEAD. Rerun onboarding to update. If you use that checkout for development, set
+`SYNTHESIS_SOURCE` to a separate empty folder and use that folder for subsequent updates.
+The onboarding skill's [setup.py](skills/synthesis-onboarding/scripts/setup.py) installs the plugin in
 every harness it finds, using each harness's own commands; sets the Codex settings it
 needs; installs the runtime and links `~/.local/bin/synthesis` if that name is free;
 asks whether to turn on the commit check; on a fresh install asks two questions for a

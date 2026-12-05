@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.3] - 2026-12-05
+
+### Fixed
+
+- Updating from an existing onboarding checkout preserves local work, including an ignored file whose name a new release now uses. Setup identifies developer branches, linked checkouts and commits outside the recorded upstream history. It explains how to use a separate source folder.
+
 ## [5.48.2] - 2026-12-05
 
 ### Fixed
