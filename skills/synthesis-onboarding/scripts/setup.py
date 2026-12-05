@@ -1580,24 +1580,47 @@ def dsh_files(source: Path) -> dict:
     return {**found, **{name: str(source / name) for name in ("LICENSE-APACHE", "LICENSE-CC0")}}
 
 
-def dsh_tarball(files: dict, folder: Path) -> Path:
-    """The bundle as npm packs one, each file under package/, made with tarfile so the same files give the same bytes: in
-    order, owned by no one, of one fixed time, 0755 where the source is executable and 0644 elsewhere."""
+def _dsh_archive(files: dict, bundle: dict) -> bytes:
+    """Pack exactly the bytes compared with the profiles and presented for approval."""
     import gzip
     import io
-    named = json.loads(Path(files["package.json"]).read_text(encoding="utf-8"))
-    folder.mkdir(parents=True, exist_ok=True)
-    made, raw = folder / f"{named['name']}-{named['version']}.tgz", io.BytesIO()
+    raw, compressed = io.BytesIO(), io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
-        for name in sorted(files):
-            data, entry = Path(files[name]).read_bytes(), tarfile.TarInfo(f"package/{name}")
+        for name in sorted(bundle):
+            data, entry = bundle[name], tarfile.TarInfo(f"package/{name}")
             entry.size, entry.mtime, entry.mode = len(data), 499162500, 0o755 if os.stat(files[name]).st_mode & 0o111 else 0o644
             entry.uid = entry.gid = 0
             entry.uname = entry.gname = ""
             tar.addfile(entry, io.BytesIO(data))
-    with open(made, "wb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0) as packed:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, mtime=0) as packed:
         packed.write(raw.getvalue())
-    return made
+    return compressed.getvalue()
+
+
+def _dsh_package_version(bundle: dict) -> str:
+    metadata = json.loads(bundle["package.json"])
+    version = metadata.get("version") if isinstance(metadata, dict) else None
+    if not isinstance(version, str) or not dsh.VERSION.fullmatch(version) or metadata.get("name") != dsh.PACKAGE:
+        raise SetupError("dsh: the source must declare the expected adapter name and a release version")
+    return version
+
+
+def dsh_tarball(files: dict, folder: Path, *, bundle=None, archive=None) -> Path:
+    """Publish the completed archive at the native dependency path, reusing the reviewed bytes on an install."""
+    if bundle is None:
+        bundle = {name: Path(path).read_bytes() for name, path in files.items()}
+    tarball = folder / f"{dsh.PACKAGE}-{_dsh_package_version(bundle)}.tgz"
+    if archive is None:
+        archive = _dsh_archive(files, bundle)
+    tarball.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=tarball.parent, delete=False) as staged:
+        try:
+            staged.write(archive)
+            staged.flush()
+            os.replace(staged.name, tarball)
+        finally:
+            Path(staged.name).unlink(missing_ok=True)
+    return tarball
 
 
 def dsh_differences(folder: Path, bundle: dict) -> list:
@@ -1635,10 +1658,31 @@ def _with_block(text: str, path: Path) -> str:
     return text + ("\n" if text and not text.endswith("\n") else "") + dsh.BLOCK
 
 
+def _dsh_profile_state(root: Path, tarball: Path, bundle: dict) -> str:
+    """Read both the native registration and the installed package; files alone cannot enable it."""
+    manifest = paths.read_json(root / "package.json")
+    native = manifest.get("dsh")
+    profile = native.get("profile") if isinstance(native, dict) else None
+    listed = profile.get("bundles") if isinstance(profile, dict) else None
+    enabled = isinstance(listed, list) and dsh.PACKAGE in listed
+    dependencies = manifest.get("dependencies")
+    dependency = dependencies.get(dsh.PACKAGE) if isinstance(dependencies, dict) else None
+    package = root / "node_modules" / dsh.PACKAGE
+    if not enabled and dependency is None and not os.path.lexists(package):
+        return "absent"
+    if (enabled and isinstance(dependency, str) and dependency.startswith("file:")
+            and (root / dependency[5:]).resolve() == tarball.resolve() and not dsh_differences(package, bundle)):
+        return "verified"
+    return "needs update"
+
+
+def _dsh_archive_matches(tarball: Path, archive: bytes) -> bool:
+    return (not tarball.is_symlink() and tarball.is_file() and tarball.stat().st_size == len(archive)
+            and tarball.read_bytes() == archive)
+
+
 def install_dsh(source: Path = REPO, dry_run: bool = False, session: dict | None = None) -> list:
-    """The adapter, from the plugin folder `source`, into dsh's desktop and web profiles that are here; SetupError, with
-    nothing changed, for a dsh outside the line it is written for, no such profile, a home patch it cannot add to, or no
-    code from the principal, and with what it added taken out again where dsh's command or the bytes fail."""
+    """Finish the requested installation across the existing desktop/web profiles. A verified retry only reads."""
     binary = doctor.find_client("dsh")
     if not binary:
         raise SetupError("dsh: no DeepSeek Harness command here (dsh on PATH, or the desktop app's own CLI), so nothing was installed")
@@ -1650,35 +1694,74 @@ def install_dsh(source: Path = REPO, dry_run: bool = False, session: dict | None
     if not profiles:
         raise SetupError(f"dsh: neither the desktop nor the web profile is under {folder} yet: open the DeepSeek Harness app or "
                          "run `dsh web` once, then run this again")
-    before = patch.read_text(encoding="utf-8") if patch.is_file() else None
+    before = patch.read_bytes().decode("utf-8") if patch.is_file() else None
     after, bundle = _with_block(before or "", patch), {name: Path(path).read_bytes() for name, path in files.items()}
-    named, many = json.loads(bundle["package.json"]), " and ".join(profiles) + f" profile{'s' * (len(profiles) > 1)}"
-    tarball = paths.install_dir() / "dsh" / f"{dsh.PACKAGE}-{named['version']}.tgz"
+    version = _dsh_package_version(bundle)
+    many = " and ".join(profiles) + f" profile{'s' * (len(profiles) > 1)}"
+    tarball = paths.install_dir() / "dsh" / f"{dsh.PACKAGE}-{version}.tgz"
+    wanted = {"home": str(folder), "sessions": str(folder / "sessions"), "profiles": profiles,
+              "version": version, "digest": dsh.digest(bundle), "tarball": str(tarball)}
+    mine = dsh.installed()
+    archive = None
+    if before == after and all(mine.get(key) == value for key, value in wanted.items()):
+        archive = _dsh_archive(files, bundle)
+        if (_dsh_archive_matches(tarball, archive)
+                and all(_dsh_profile_state(folder / "profiles" / p, tarball, bundle) == "verified" for p in profiles)):
+            return [f"dsh: {dsh.PACKAGE} {version} already verified in the {many}; no installation needed", f"dsh: {dsh.NOT_PROTECTED}"]
     if dry_run:
-        return [f"dsh: would install {dsh.PACKAGE} {named['version']} into the {many} with `{binary} plugin --profile <profile> "
+        return [f"dsh: would install {dsh.PACKAGE} {version} into the {many} with `{binary} plugin --profile <profile> "
                 f"add {tarball}`", f"dsh: would keep its row on in {patch}, which outranks each profile's own patch", f"dsh: {dsh.NOT_PROTECTED}"]
-    _dsh_approve({"action": "install", "home": os.path.realpath(folder), "profiles": profiles, "version": named["version"],
-                  "digest": dsh.digest(bundle)}, f"installs synthesis's adapter {named['version']} into DeepSeek Harness's {many} "
+    _dsh_approve({"action": "install", "home": os.path.realpath(folder), "profiles": profiles, "version": version,
+                  "digest": wanted["digest"]}, f"installs synthesis's adapter {version} into DeepSeek Harness's {many} "
                   f"under {folder}", session)
-    dsh_tarball(files, tarball.parent)
-    lines, added = [], []
+    with install._install_lock(paths.home()):
+        if archive is None:
+            archive = _dsh_archive(files, bundle)
+        return _finish_dsh_install(binary, files, archive, bundle, wanted)
+
+
+def _finish_dsh_install(binary, files, archive, bundle, wanted):
+    folder, tarball = Path(wanted["home"]), Path(wanted["tarball"])
+    profiles = wanted["profiles"]
+    if profiles != [p for p in dsh.PROFILES if (folder / "profiles" / p).is_dir()]:
+        raise SetupError("dsh: the set of profiles changed before installation; check the new plan")
+    patch = folder / "cordis.patch.yml"
+    before = patch.read_bytes().decode("utf-8") if patch.is_file() else None
+    after = _with_block(before or "", patch)
+    mine = dsh.installed()
+    prior = {p: _dsh_profile_state(folder / "profiles" / p, tarball, bundle) for p in profiles}
+    if not _dsh_archive_matches(tarball, archive):
+        dsh_tarball(files, tarball.parent, bundle=bundle, archive=archive)
+    lines, attempted = [], []
     for profile in profiles:
+        if prior[profile] == "verified":
+            lines.append(f"dsh: {profile} already has the verified {wanted['version']} package")
+            continue
+        attempted.append(profile)
         done = run([binary, "plugin", "--profile", profile, "add", str(tarball)], timeout=600)
-        added += [profile] * (done.returncode == 0)
-        problems = [_tail(done)] if done.returncode else dsh_differences(folder / "profiles" / profile / "node_modules" / dsh.PACKAGE, bundle)
-        if problems:
-            for undo in added:  # nothing is left half installed
-                run([binary, "plugin", "--profile", undo, "remove", dsh.PACKAGE], timeout=600)
-            raise SetupError(f"dsh: `dsh plugin --profile {profile} add {tarball}` did not install the bundle's files "
-                             f"({'; '.join(problems[:4])}), so the adapter was taken out again and nothing is recorded")
-        lines.append(f"dsh: installed {dsh.PACKAGE} {named['version']} into the {profile} profile, verified: its files are the bundle's")
+        if done.returncode or _dsh_profile_state(folder / "profiles" / profile, tarball, bundle) != "verified":
+            reason = _tail(done) if done.returncode else "the native registration or package differs"
+            if not mine and all(s == "absent" for s in prior.values()):
+                for undo in reversed(attempted):
+                    if _dsh_profile_state(folder / "profiles" / undo, tarball, bundle) != "absent":
+                        run([binary, "plugin", "--profile", undo, "remove", dsh.PACKAGE], timeout=600)
+            remaining = {p: _dsh_profile_state(folder / "profiles" / p, tarball, bundle) for p in profiles}
+            states = ", ".join(f"{p}: {state}" for p, state in remaining.items())
+            outcome = "no profile contains the adapter" if all(s == "absent" for s in remaining.values()) else "partial installation"
+            raise SetupError(f"dsh: `dsh plugin --profile {profile} add {tarball}` failed ({reason}); {outcome} "
+                             f"for {wanted['version']} ({states}). The completion record was not advanced. Run setup again to finish.")
+        lines.append(f"dsh: installed {dsh.PACKAGE} {wanted['version']} into the {profile} profile, verified: its files are the bundle's")
+    if any(_dsh_profile_state(folder / "profiles" / p, tarball, bundle) != "verified" for p in profiles):
+        raise SetupError("dsh: a profile changed during installation; the completion record was not advanced")
+    if not _dsh_archive_matches(tarball, archive):
+        raise SetupError("dsh: the profile archive changed during installation; the completion record was not advanced")
+    if (patch.read_bytes().decode("utf-8") if patch.is_file() else None) != before:
+        raise SetupError("dsh: the home patch changed during installation; its owner's edit was kept. Run setup again to finish.")
     if after != before:
-        patch.parent.mkdir(parents=True, exist_ok=True)
-        patch.write_text(after, encoding="utf-8")
+        _replace(patch, after, "dsh-home-patch.yml", before)
     record = paths.read_json(paths.install_dir() / "registrations.json")
-    paths.write_json(paths.install_dir() / "registrations.json", {**record, "dsh": {
-        "home": str(folder), "sessions": str(folder / "sessions"), "profiles": profiles, "version": named["version"],
-        "digest": dsh.digest(bundle), "tarball": str(tarball), "patch_made": before is None}})
+    made = before is None or (mine.get("home") == str(folder) and mine.get("patch_made") is True and dsh.BLOCK in before)
+    paths.write_json(paths.install_dir() / "registrations.json", {**record, "dsh": {**wanted, "patch_made": made}})
     return lines + [f"dsh: its row is kept on in {patch}, which outranks each profile's own patch", f"dsh: {dsh.NOT_PROTECTED}",
                     "dsh: restart the DeepSeek Harness app, and any `dsh web`, to load it"]
 
@@ -1697,11 +1780,18 @@ def remove_dsh(dry_run: bool = False, session: dict | None = None) -> list:
         return [f"dsh: would remove {dsh.PACKAGE} from the {p} profile" for p in profiles] + [f"dsh: would take its row out of {patch}"]
     _dsh_approve({"action": "uninstall", "home": os.path.realpath(folder), "profiles": profiles},
                  f"removes synthesis's adapter from DeepSeek Harness's {' and '.join(profiles)} profiles under {folder}", session)
+    with install._install_lock(paths.home()):
+        if dsh.installed() != mine:
+            raise SetupError("dsh: the registered installation changed before removal; check the new plan")
+        return _remove_dsh_profiles(profiles, patch, binary, mine)
+
+
+def _remove_dsh_profiles(profiles, patch, binary, mine):
     for profile in profiles:
         done = run([binary, "plugin", "--profile", profile, "remove", dsh.PACKAGE], timeout=600)
         if done.returncode:
             raise SetupError(f"dsh: `dsh plugin --profile {profile} remove {dsh.PACKAGE}` failed, so its record stays: {_tail(done)}")
-    text = patch.read_text(encoding="utf-8") if patch.is_file() else ""
+    text = patch.read_bytes().decode("utf-8") if patch.is_file() else ""
     left = text.replace(dsh.BLOCK, "")
     if dsh.BLOCK in text and mine.get("patch_made") and not left.strip():
         patch.unlink()
@@ -1838,7 +1928,7 @@ def main(argv=None) -> int:
         if args.command in ("all", "workspace", "org"):  # what a compaction summary keeps, in every synthesis workspace
             import workspace
             say(workspace.add_brief(interactive, args.compact_brief, args.dry_run))
-    except (SetupError, ValueError, OSError, install.Unapproved) as exc:  # a malformed manifest, an unwritable folder, or a
+    except (SetupError, ValueError, OSError, install.Unapproved, install.Refused) as exc:  # a malformed manifest, an unwritable folder, or a
         # change of an installed runtime that waits for the principal's code: say which
         say([f"stopped: {exc}"])
         failed = True

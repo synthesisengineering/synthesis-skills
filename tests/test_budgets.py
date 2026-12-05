@@ -4260,7 +4260,11 @@ CORE_BUDGET = 32605
 # The same 28 core lines preview the checkpoint on a diverged shared checkout.
 # The correspondence verifier adds 38 net lines for staging validation, shared header and attachment
 # identity checks, and a private CLI result naming the evidence the sender will need after dispatch.
-PLUGIN_BUDGET = 69411
+# DeepSeek setup adds 90 lines. Archive creation and package identity add 21; tarball publication
+# is two shorter. Per-profile registration and archive comparisons add 19. Completing an update
+# and removing profiles under the install lock add 61; their entry points shrink by 21. The six
+# new function boundaries account for the remaining 12 blank lines.
+PLUGIN_BUDGET = 69501
 
 
 def _lines(files):
