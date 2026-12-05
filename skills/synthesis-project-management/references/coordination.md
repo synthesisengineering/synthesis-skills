@@ -281,6 +281,13 @@ report the working directory, sandbox mode, primary sandbox root and additional 
 sandbox is unknown. Both harnesses can run the shared publisher in their current workspace. Compare only fields
 the harness actually reports and keep transcripts and permission details private.
 
+In DeepSeek’s interactive chat, run `/synthesis-workspace` before continuing work after a checkout change or
+harness update. Read both comparisons. A chat can use a linked checkout even when its file sandbox still names the
+starting folder as its primary writable folder. If either comparison is unexpected, select the intended workspace
+in the client and check again before editing files. A missing comparison identifies which native setting DeepSeek
+could not report. The command reads the session’s reported paths and file policy, keeps the names private and
+uses no model call. The Synthesis project binding, claims and inbox still have their own checks.
+
 ### Integrate a full handoff
 
 On 2026-12-01 several sessions with disjoint claims shared one checkout of a records repository. The checkout's main

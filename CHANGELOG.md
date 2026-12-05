@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.0] - 2026-12-05
+
+- In DeepSeek Harness, enter `/synthesis-workspace` to check which folder a resumed chat is using.
+  It compares the current folder with the starting folder and the primary writable folder in the file sandbox.
+  The result shows these relationships and the number of additional writable folders without recording their names.
+  The command runs locally and uses no model credit.
+
 ## [5.46.0] - 2026-12-04
 
 - A chat can publish selected project records with `synthesis handoff --records-only` from its current

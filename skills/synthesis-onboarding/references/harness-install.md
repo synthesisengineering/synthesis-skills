@@ -563,6 +563,12 @@ What the principal decides in dsh itself: its model key; whether it uploads sess
 on by default with the official API); whether dsh keeps loading `~/.agents/skills` before the adapter is in place; and
 keeping its `workspace-write` default, since full access voids approvals there. The doctor reports each.
 
+After reopening a chat, enter `/synthesis-workspace` in the Web or desktop chat composer. The reply tells you
+whether the current folder matches the chat’s starting folder. In workspace-write mode it also compares the
+current folder with the primary writable folder and counts any additional writable folders the policy lists.
+Folder names stay out of the command result. The command uses no model credit and leaves the workspace and
+permissions as they are. Use the client’s workspace controls to select another folder.
+
 ## Coming from the starter edition (Codex)
 
 OpenAI's plugin directory lists a starter edition, `synthesis-skills-starter`: the method skills
