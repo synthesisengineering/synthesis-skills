@@ -4201,7 +4201,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Three lines keep per-event waiting details on the hook check and its public result iterable as a triple.
 # Selected checkpoint publication adds ten net lines in integrate.py. Two recognize a complete prior
 # publication, and eight identify and apply the owned suffix whose selected input is already upstream.
-CORE_BUDGET = 32342
+# 23 installer lines identify, retain and archive earlier repair copies under the install lock,
+# including checking that the archive directory is usable before the active runtime switches.
+CORE_BUDGET = 32365
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4229,7 +4231,9 @@ CORE_BUDGET = 32342
 # The whole plugin includes the same 84 lines for multi-rollout workspace recovery.
 # The plugin includes the same three doctor lines.
 # The plugin includes the same ten lines for selected project records.
-PLUGIN_BUDGET = 69025
+# The 23 installer lines above, 9 onboarding lines to retain the runtime on client refusal,
+# and 31 to recognize, back up and remove the exact switch records from the previous installer.
+PLUGIN_BUDGET = 69088
 
 
 def _lines(files):
