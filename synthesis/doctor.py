@@ -57,6 +57,10 @@ class Check(NamedTuple):
     status: str  # ok, warn, fail; unknown where the check could not tell (never fine, never a failure); info only reports
     name: str
     detail: str
+    affected_hooks: tuple | None = None  # precise event keys when the hook check assessed individual declarations
+
+    def report_fields(self) -> dict:
+        return {"status": self.status, "name": self.name, "detail": self.detail}
 
 
 def _short(path) -> str:
@@ -853,6 +857,7 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     record = paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}
     mine = record.get("groups") or {}
     missing = [event for event in EVENTS if not user.get(event)]
+    affected = set(missing)
     either = " or ".join(filter(None, [", ".join(missing[:-1]), missing[-1]])) if missing else ""
     none = {1: "none runs in Codex", 2: "Codex runs neither"}.get(len(missing), "Codex runs none of them")
     others = [f"{_short(file)} declares no {either} hook that runs the stable hook, so {none}: run the plugin step once: "
@@ -860,9 +865,11 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     for event in [event for event in EVENTS if user.get(event)]:
         found, many = user[event], sum(len(g.get("hooks") or []) for g in wanted.get(event, []))
         if many and len(found) > many:
+            affected.add(event)
             others.append(f"{event} runs {len(found)} times: that many hooks in {_short(file)} call the stable hook for it "
                           f"({', '.join(where for where, _, _ in found)}); keep one")
         elif not codex_covers([g for _, g, _ in found], wanted.get(event)):
+            affected.add(event)
             mended = ("run setup.py plugin again" if all(g in mine.get(event, []) for _, g, _ in found)
                       else "edit your own to cover it or remove it; setup keeps it as written")
             others.append(f"{_short(file)}:{found[0][0]} differs from the plugin's {event}: {mended}")
@@ -874,6 +881,7 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
             sides.setdefault(hashes_on_failure(version), (path, version))
     if len(sides) > 1:
         (new, newer), (old, older) = sides[True], sides[False]
+        affected.update(event for event, _, _, handler in declared if handler.get("onFailure") is not None)
         others.append(f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its onFailure and Codex {older} "
                       f"({_short(old)}) by one that does not, so the guard, which carries one, runs in only the one whose hash "
                       f"was approved last: update Codex {older} or remove it")
@@ -881,10 +889,13 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     for event, where, group, hook in declared:
         state = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {})
         said = {_trust_problem(state, event, group.get("matcher"), hook, version) for version in judged}
+        if said != {""}:
+            affected.add(event)
         undecided += [f"{_short(file)}:{where}"] if len(said) > 1 else []
         problems += [f"{_short(file)}:{where} {said.pop()}"] if len(said) == 1 and said != {""} else []
     if problems or others:
-        return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
+        detail = "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else []))
+        return Check("fail", "codex hook trust", detail, tuple(_snake(event) for event in EVENTS if event in affected))
     if undecided:
         who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
         return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
@@ -2266,8 +2277,13 @@ def _note_waits(home: Path, checks: list, began: float) -> None:
         def change(old, check=check, plugin=plugin, harness=harness):
             mine, line = old if old and old["version"] == __version__ else None, check or plugin
             if check is not None and check.status in ("ok", "warn", "fail"):
-                named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
-                waiting = [] if check.status != "fail" else named if named and "none of its hooks" not in check.detail else hooks
+                if check.status != "fail":
+                    waiting = []
+                elif check.affected_hooks is not None:
+                    waiting = list(check.affected_hooks)
+                else:
+                    named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
+                    waiting = named if named and "none of its hooks" not in check.detail else hooks
                 struck, now = mine["struck"] if mine else {}, time.time()  # the clock is read under the note's lock
                 waiting = [e for e in waiting if not began < struck.get(e, 0) <= now]
                 return {"at": began, "waiting": waiting, "struck": {}, "said": check.detail[:300] if waiting else "", "untold": False}
@@ -2309,7 +2325,7 @@ def main(argv=None) -> int:
         checks = check_seal()
         ms = (time.perf_counter() - start) * 1000
         healthy = not any(c.status == "fail" for c in checks)
-        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [c._asdict() for c in checks]}, indent=1)
+        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [c.report_fields() for c in checks]}, indent=1)
               if args.json else report(checks, ms))
         return 0 if healthy else 1
     if args.unsaved:
@@ -2332,7 +2348,7 @@ def main(argv=None) -> int:
     ms = (time.perf_counter() - start) * 1000
     healthy = not any(c.status == "fail" for c in checks)
     if args.json:  # each check with whether it waits on the person, by this doctor's own rule: the release counts them so (A55)
-        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [{**c._asdict(), "waits_on_person": waits_on_person(c)}
+        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [{**c.report_fields(), "waits_on_person": waits_on_person(c)}
                                                                           for c in checks]}, indent=1))
     else:
         print(report(checks, ms))
