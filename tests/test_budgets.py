@@ -4190,7 +4190,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # show only directory and permission observations in the order they occurred.
 # The doctor's process-priority probe adds ten lines for a bounded read, refused or invalid results and
 # a warning that reports the measured latency when the operating system cannot return a priority.
-CORE_BUDGET = 32179
+# Hook status adds 16 lines in doctor.py: four carry affected event keys and format the public report,
+# seven retain the affected declarations and trust differences, and five select the saved waiting list.
+# The archived workspace comparison adds 21 lines to sessions for record selection, comparison and its result,
+# and 15 net to the CLI for the option, invalid selections, exit status and text or JSON output.
+# The doctor adds two lines to distinguish incomplete version reports and twelve to read and name
+# each DeepSeek profile's package version alongside its existing file and registration checks.
+# Resumed workspace history adds 78 net session lines for archive identity, legacy directories,
+# qualified citations, chronological comparison and the synced chat ID, and 6 CLI lines for these results.
+# Three lines keep per-event waiting details on the hook check and its public result iterable as a triple.
+CORE_BUDGET = 32332
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4212,7 +4221,12 @@ CORE_BUDGET = 32179
 # 4 net to share hook-file checks, 22 net to preview the effective ref and read the installed folder,
 # 2 to run the preflight before installation, and 8 blank lines between functions.
 # The same priority handling adds ten lines to the plugin.
-PLUGIN_BUDGET = 68862
+# The whole plugin includes those same 16 doctor lines.
+# The same 36 lines implement the comparison throughout the plugin.
+# The plugin includes the same fourteen lines for client and profile version reports.
+# The whole plugin includes the same 84 lines for multi-rollout workspace recovery.
+# The plugin includes the same three doctor lines.
+PLUGIN_BUDGET = 69015
 
 
 def _lines(files):

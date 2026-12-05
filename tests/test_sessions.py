@@ -223,6 +223,178 @@ def test_workspace_cli_projects_only_known_codex_fields_and_identifies_an_unreco
                       "unrecognized_write_entries": 1}}
 
 
+@pytest.mark.parametrize("harness_name,changes,expected,fields", [
+    ("codex", {}, "match", []),
+    ("codex", {"cwd": "/work/notes"}, "different", ["cwd"]),
+    ("codex", {"workspace_roots": ["/work/notes"]}, "different", ["workspace_roots"]),
+    ("codex", {"write_entries": []}, "different", ["write_entries"]),
+    ("codex", {"policy_sha256": "2" * 64}, "different", ["policy_sha256"]),
+    ("codex", {"write_entries": [{"future_type": "private"}]}, "incomplete", ["write_entries"]),
+    ("codex", {"policy_sha256": None}, "incomplete", ["policy_sha256"]),
+    ("claude-code", {}, "match", []),
+    ("claude-code", {"permissionMode": "plan"}, "different", ["permissionMode"]),
+    ("claude-code", {"permissionMode": None}, "incomplete", ["permissionMode"]),
+])
+def test_workspace_comparison_reports_what_the_two_harness_records_establish(harness, capsys, harness_name, changes, expected, fields):
+    name = "returning-chat"
+    folder = sessions.root() / "acme" / "2026-10" / f"{harness_name}-{name}"
+    original = {"cwd": "/work", "permissionMode": "default"} if harness_name == "claude-code" else {
+        "cwd": "/work", "workspace_roots": ["/work"], "write_entries": [{"type": "path", "path": "/work"}],
+        "policy_sha256": "1" * 64}
+
+    def observation(seq, moment, data):
+        row = {"seq": seq, "at": f"2026-10-30T10:00:0{moment}Z", "text": "private text"}
+        if harness_name == "claude-code":
+            return dict(row, kind="user", workspace=data, workspace_event_id=f"event-{moment}")
+        return dict(row, kind="meta", source="workspace", data=data, turn_id=f"turn-{moment}")
+
+    _jsonl(folder / "transcript-0001.jsonl", [observation(5, 2, dict(original, **changes)),
+                                               observation(6, 1, original)])
+    (folder / "meta.json").write_text(json.dumps({"session": name, "harness": harness_name}), encoding="utf-8")
+    assert cli.main(["sessions", "workspace", name, "--compare", "6", "5", "--json"]) == {
+        "match": 0, "different": 1, "incomplete": 2}[expected]
+    result = json.loads(capsys.readouterr().out)
+    assert result["result"] == expected and result["before"] == 6 and result["after"] == 5
+    assert result["changed"] == (fields if expected == "different" else [])
+    assert result["missing"] == (fields if expected == "incomplete" else [])
+    assert result["session"] == name and result["harness"] == harness_name
+    assert "private" not in json.dumps(result)
+    assert result["compared"] == list(original)
+
+
+@pytest.mark.parametrize("has_first", [True, False])
+def test_workspace_cli_follows_a_resumed_chat_and_preserves_archive_citations(harness, capsys, has_first):
+    thread = "0aa00001-0000-4000-8000-000000000001"
+    resumed = "0bb00001-0000-4000-8000-000000000002"
+    wrong = "0cc00001-0000-4000-8000-000000000003"
+    child = "0dd00001-0000-4000-8000-000000000004"
+    start = "2026-10-30T10:00:00Z"
+
+    def save(archive, id_in_header, records, parent=None):
+        folder = sessions.root() / "acme" / "2026-10" / f"codex-{archive}"
+        suffix = thread if archive == thread else f"{thread}_{archive}"
+        header = {"id": id_in_header, "cwd": "/work"}
+        if parent:
+            header["parent_thread_id"] = parent
+        _jsonl(folder / "transcript-0001.jsonl", [{"seq": 0, "at": start, "kind": "session",
+                                                   "data": header}, *records])
+        (folder / "meta.json").write_text(json.dumps({"harness": "codex", "session": archive,
+            "native": f"/sample/rollout-2026-10-30T10-00-00-{suffix}.jsonl"}))
+
+    def old(seq, hour, cwd):
+        return {"seq": seq, "at": f"2026-10-30T{hour}:00:00Z", "kind": "meta", "source": "turn_context",
+                "data": {"cwd": cwd, "summary": "unrelated conversation", "sandbox_policy": {"private": True}}}
+
+    if has_first:
+        save(thread, thread, [old(3, 11, "/work")])
+    save(resumed, thread, [old(3, 12, "/work"), old(6, 13, "/work/temp"), old(7, 14, "/work/temp")])
+    save(wrong, wrong, [old(8, 14, "/unrelated")])
+    save(child, thread, [old(3, 14, "/child")], parent=thread)
+    files = {p: p.read_bytes() for p in sessions.root().rglob("*") if p.is_file()}
+
+    assert cli.main(["sessions", "workspace", thread[:8], "--json"]) == 0
+    output = capsys.readouterr().out
+    for absent in ("/unrelated", "/child", "unrelated conversation", "sandbox_policy"):
+        assert absent not in output
+    rows = [json.loads(line) for line in output.splitlines()]
+    assert {r["session"] for r in rows} == ({thread, resumed} if has_first else {resumed})
+    recovered = [r for r in rows if r["session"] == resumed]
+    assert all(r["thread"] == thread for r in recovered)
+    assert [(r["seq"], r["workspace"]) for r in recovered] == [
+        (0, {"cwd": "/work"}), (3, {"cwd": "/work"}), (6, {"cwd": "/work/temp"})]
+    first = thread if has_first else resumed
+    assert cli.main(["sessions", "workspace", thread, "--compare", f"{first}#3", f"{resumed}#6", "--json"]) == 1
+    compared = json.loads(capsys.readouterr().out)
+    assert compared["session"] == thread and compared["changed"] == ["cwd"]
+    assert compared["missing"] == ["workspace_roots", "write_entries", "policy_sha256"]
+    assert compared["before"] == f"{first}#3" and compared["after"] == f"{resumed}#6"
+    if has_first:
+        assert cli.main(["sessions", "workspace", thread, "--compare", "3", "6"]) == 2
+        assert "occur once" in capsys.readouterr().err
+    assert cli.main(["sessions", "workspace", resumed, "--json"]) == 0
+    assert all(r["session"] == resumed and r["thread"] == thread for r in
+               map(json.loads, capsys.readouterr().out.splitlines()))
+    assert {p: p.read_bytes() for p in sessions.root().rglob("*") if p.is_file()} == files
+
+
+def test_workspace_comparison_requires_two_distinct_ordered_observations(harness, capsys):
+    folder = sessions.root() / "acme" / "2026-10" / "claude-code-c1"
+    def event(seq, moment):
+        return {"kind": "user", "seq": seq, "at": f"2026-10-30T10:00:0{moment}Z",
+                "workspace": {"cwd": "/work", "permissionMode": "default"}}
+    path = _jsonl(folder / "transcript-0001.jsonl", [event(0, 0), event(1, 1)])
+    (folder / "meta.json").write_text(json.dumps({"session": "c1", "harness": "claude-code"}))
+    for args in (["0", "0"], ["1", "0"], ["999", "1"], ["0", "999"]):
+        assert cli.main(["sessions", "workspace", "c1", "--compare", *args]) == 2
+        assert "workspace observations" in capsys.readouterr().err
+    assert cli.main(["sessions", "workspace", "c1", "--compare", "0", "1"]) == 0
+    assert "Compared cwd, permissionMode." in capsys.readouterr().out
+    _jsonl(path, [event(1, 2)])
+    assert cli.main(["sessions", "workspace", "c1", "--compare", "0", "1"]) == 2
+    assert "must occur once" in capsys.readouterr().err
+    assert cli.main(["sessions", "workspace", "absent", "--compare", "0", "1"]) == 2
+    assert "0 sessions match" in capsys.readouterr().err
+    assert cli.main(["sessions", "show", "c1", "--compare", "0", "1"]) == 2
+    assert "sessions workspace" in capsys.readouterr().err
+
+
+def test_resumed_native_export_keeps_both_offsets_and_the_recovered_permission_change(harness, capsys):
+    thread = "0aa00001-0000-4000-8000-000000000001"
+    archive = "0bb00001-0000-4000-8000-000000000002"
+    work, temp = harness["work"], harness["work"] + "/checkpoint"
+    folder = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30"
+    start = {"type": "session_meta", "timestamp": "2026-10-30T10:00:00Z", "payload": {"id": thread, "cwd": work}}
+    original = _jsonl(folder / f"rollout-2026-10-30T10-00-00-{thread}.jsonl", [start])
+    resumed = _jsonl(folder / f"rollout-2026-10-30T11-00-00-{thread}_{archive}.jsonl", [start])
+    for i, cwd in enumerate((work, temp), 1):
+        _jsonl(resumed, [{"type": "turn_context", "timestamp": f"2026-10-30T11:00:0{i}Z", "payload": {
+            "turn_id": f"turn-{i}", "cwd": cwd, "workspace_roots": [cwd],
+            "permission_profile": {"file_system": {"entries": [{"access": "write", "path": {"type": "path", "path": cwd}}]}}}}])
+    for path in (original, resumed):
+        assert sessions.export_file("codex", path) > 0
+        assert sessions.export_file("codex", path) == 0
+    assert cli.main(["sessions", "workspace", thread, "--json"]) == 0
+    first, last = [row for row in map(json.loads, capsys.readouterr().out.splitlines()) if row.get("turn_id")]
+    assert [first["turn_id"], last["turn_id"]] == ["turn-1", "turn-2"]
+    assert first["session"] == last["session"] == archive and first["thread"] == last["thread"] == thread
+    assert cli.main(["sessions", "workspace", thread, "--compare", f"{archive}#{first['seq']}", f"{archive}#{last['seq']}", "--json"]) == 1
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["changed"] == ["cwd", "workspace_roots", "write_entries", "policy_sha256"] and not comparison["missing"]
+
+
+def test_synced_resumed_rollout_can_be_found_without_sharing_the_native_filename(harness, capsys, tmp_path, monkeypatch):
+    thread = "0aa00001-0000-4000-8000-000000000001"
+    archive = "0bb00001-0000-4000-8000-000000000002"
+    src, dst = tmp_path / "source", tmp_path / "second-mac" / "2026-10" / f"codex-{archive}"
+    meta = {"harness": "codex", "session": archive, "native": f"/local/rollout-2026-10-30T10-00-00-{thread}_{archive}.jsonl"}
+    _jsonl(src / "transcript-0001.jsonl", [
+        {"kind": "session", "seq": 0, "data": {"id": thread, "cwd": "/work"}},
+        {"kind": "meta", "source": "turn_context", "seq": 1, "data": {"cwd": "/temporary", "summary": "private text"}}])
+    assert sessions._write_synced(src, dst, meta) == 1
+    saved = json.loads((dst / "meta.json").read_text())
+    assert saved["codex_thread"] == thread and "native" not in saved
+    # Ordinary sync also updates a previous copy whose record bytes already match.
+    record = (dst / "transcript-0001.jsonl").read_bytes()
+    del saved["codex_thread"]
+    (dst / "meta.json").write_text(json.dumps(saved))
+    assert sessions._write_synced(src, dst, meta) == 1
+    assert sessions._write_synced(src, dst, meta) == 0
+    assert (dst / "transcript-0001.jsonl").read_bytes() == record
+    monkeypatch.setattr(sessions, "repos", lambda: {"acme": dst.parent.parent})
+    assert cli.main(["sessions", "workspace", thread, "--json"]) == 0
+    result = capsys.readouterr().out
+    assert "/local/" not in result and "private text" not in result
+    assert [(r["session"], r["thread"], r["seq"]) for r in map(json.loads, result.splitlines())] == [
+        (archive, thread, 0), (archive, thread, 1)]
+
+
+@pytest.mark.parametrize("second_time", [None, "2026-10-30T10:00:00Z", "2026-10-30T11:00:00"])
+def test_two_physical_archives_need_distinct_zoned_times(second_time):
+    row = {"harness": "codex", "session": "first", "seq": 1, "workspace": {"cwd": "/work"}, "at": "2026-10-30T10:00:00Z"}
+    with pytest.raises(ValueError, match="distinct recorded times"):
+        sessions.workspace_comparison([row, dict(row, session="second", at=second_time)], "first#1", "second#1")
+
+
 def test_codex_keeps_each_prompt_once_and_its_screenshots_as_files(harness):
     url = "data:image/png;base64," + PNG
     native = _jsonl(Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" /

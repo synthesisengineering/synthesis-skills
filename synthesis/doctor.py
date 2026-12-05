@@ -59,6 +59,11 @@ class Check(NamedTuple):
     detail: str
 
 
+class _HookCheck(Check):
+    """A three-field doctor result with event details for the local waiting list."""
+    affected_hooks: tuple
+
+
 def _short(path) -> str:
     text, home = str(path), str(Path.home())
     return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
@@ -853,6 +858,7 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     record = paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}
     mine = record.get("groups") or {}
     missing = [event for event in EVENTS if not user.get(event)]
+    affected = set(missing)
     either = " or ".join(filter(None, [", ".join(missing[:-1]), missing[-1]])) if missing else ""
     none = {1: "none runs in Codex", 2: "Codex runs neither"}.get(len(missing), "Codex runs none of them")
     others = [f"{_short(file)} declares no {either} hook that runs the stable hook, so {none}: run the plugin step once: "
@@ -860,9 +866,11 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     for event in [event for event in EVENTS if user.get(event)]:
         found, many = user[event], sum(len(g.get("hooks") or []) for g in wanted.get(event, []))
         if many and len(found) > many:
+            affected.add(event)
             others.append(f"{event} runs {len(found)} times: that many hooks in {_short(file)} call the stable hook for it "
                           f"({', '.join(where for where, _, _ in found)}); keep one")
         elif not codex_covers([g for _, g, _ in found], wanted.get(event)):
+            affected.add(event)
             mended = ("run setup.py plugin again" if all(g in mine.get(event, []) for _, g, _ in found)
                       else "edit your own to cover it or remove it; setup keeps it as written")
             others.append(f"{_short(file)}:{found[0][0]} differs from the plugin's {event}: {mended}")
@@ -874,6 +882,7 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
             sides.setdefault(hashes_on_failure(version), (path, version))
     if len(sides) > 1:
         (new, newer), (old, older) = sides[True], sides[False]
+        affected.update(event for event, _, _, handler in declared if handler.get("onFailure") is not None)
         others.append(f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its onFailure and Codex {older} "
                       f"({_short(old)}) by one that does not, so the guard, which carries one, runs in only the one whose hash "
                       f"was approved last: update Codex {older} or remove it")
@@ -881,10 +890,15 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     for event, where, group, hook in declared:
         state = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {})
         said = {_trust_problem(state, event, group.get("matcher"), hook, version) for version in judged}
+        if said != {""}:
+            affected.add(event)
         undecided += [f"{_short(file)}:{where}"] if len(said) > 1 else []
         problems += [f"{_short(file)}:{where} {said.pop()}"] if len(said) == 1 and said != {""} else []
     if problems or others:
-        return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
+        detail = "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else []))
+        check = _HookCheck("fail", "codex hook trust", detail)
+        check.affected_hooks = tuple(_snake(event) for event in EVENTS if event in affected)
+        return check
     if undecided:
         who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
         return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
@@ -1252,9 +1266,11 @@ def check_temporary_work(repos: list, cwds: list, roots: list = None, venv_roots
 
 def check_versions(versions: dict, sessions: list) -> Check:
     """Harnesses on different releases mean a release is half-installed, unless one is under way now."""
-    if len(set(versions.values())) <= 1:
-        return Check("ok", "versions", f"every harness on {next(iter(versions.values()), 'nothing')}")
-    shown = ", ".join(f"{h} {v}" for h, v in sorted(versions.items()))
+    shown = ", ".join(f"{h} {v or 'unknown'}" for h, v in sorted(versions.items()))
+    if len({v for v in versions.values() if v}) <= 1:
+        if versions and all(versions.values()):
+            return Check("ok", "versions", shown)
+        return Check("unknown", "versions", shown or "no harness reported a plugin version")
     train = [s for s in sessions if not s.stale and any(c.endswith("/CHANGELOG.md") for c in s.claims)]
     if train:
         return Check("info", "versions", f"{shown}: a release is in progress ({train[0].session}); nothing repaired")
@@ -2188,22 +2204,34 @@ def _dsh_plugin(folder: Path, mine: dict, profiles: list) -> Check:
     """The adapter as setup recorded it: listed in each profile's bundles, its files the bytes setup installed, its row
     kept on in the home patch, and the runtime's own release."""
     from synthesis import __version__, dsh
-    patch, problems = folder / "cordis.patch.yml", []
+    patch, problems, installed = folder / "cordis.patch.yml", [], []
     problems += [f"{_short(patch)} no longer keeps its row on (setup.py dsh writes it back)"] if dsh.BLOCK not in _text(patch) else []
     for profile in profiles:
         manifest = paths.read_json(folder / "profiles" / profile / "package.json")
         listed = ((manifest.get("dsh") or {}).get("profile") or {}).get("bundles") if isinstance(manifest.get("dsh"), dict) else []
         files = dsh.package_files(folder / "profiles" / profile / "node_modules" / dsh.PACKAGE)
+        try:
+            package = json.loads(files.get("package.json", b""))
+        except ValueError:
+            package = {}
+        version = package.get("version") if isinstance(package, dict) else None
+        if not isinstance(version, str) or not version.strip():
+            version = ""
+        installed.append(f"{profile} {version or 'unknown'}")
+        if files and (not version or version != mine.get("version")):
+            problems.append(f"the {profile} package version cannot confirm setup's recorded version {mine.get('version')}")
         problems += ([f"the {profile} profile does not list it"] if dsh.PACKAGE not in (listed or []) else [f"the {profile} profile "
                      "holds none of its files"] if not files else [f"its files in the {profile} profile differ from those setup "
                      "installed"] if dsh.digest(files) != mine.get("digest") else [])
-    if problems or not profiles:
-        return Check("fail", "dsh plugin", "; ".join(problems) or "setup's record names no profile")
+    if not profiles:
+        return Check("fail", "dsh plugin", "; ".join(problems + ["setup's record names no profile"]))
+    shown = ", ".join(installed)
+    if problems:
+        return Check("fail", "dsh plugin", f"{shown}. " + "; ".join(problems))
     if mine.get("version") != __version__:
-        return Check("warn", "dsh plugin", f"the adapter installed is {mine.get('version')}, the runtime {__version__}: setup.py dsh "
+        return Check("warn", "dsh plugin", f"{shown}. The runtime is {__version__}. setup.py dsh "
                                            "installs the runtime's release")
-    return Check("ok", "dsh plugin", f"{dsh.PACKAGE} {__version__} in the {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}, "
-                                     f"its files those setup installed, its row kept on in {_short(patch)}")
+    return Check("ok", "dsh plugin", f"{shown}. The files match setup's record and {_short(patch)} enables the adapter.")
 
 
 def _dsh_record(home: Path) -> Check:
@@ -2266,8 +2294,13 @@ def _note_waits(home: Path, checks: list, began: float) -> None:
         def change(old, check=check, plugin=plugin, harness=harness):
             mine, line = old if old and old["version"] == __version__ else None, check or plugin
             if check is not None and check.status in ("ok", "warn", "fail"):
-                named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
-                waiting = [] if check.status != "fail" else named if named and "none of its hooks" not in check.detail else hooks
+                if check.status != "fail":
+                    waiting = []
+                elif isinstance(check, _HookCheck):
+                    waiting = list(check.affected_hooks)
+                else:
+                    named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
+                    waiting = named if named and "none of its hooks" not in check.detail else hooks
                 struck, now = mine["struck"] if mine else {}, time.time()  # the clock is read under the note's lock
                 waiting = [e for e in waiting if not began < struck.get(e, 0) <= now]
                 return {"at": began, "waiting": waiting, "struck": {}, "said": check.detail[:300] if waiting else "", "untold": False}

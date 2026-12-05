@@ -453,6 +453,35 @@ def test_each_event_runs_in_codex_only_where_its_own_hooks_json_declares_it(tmp_
     assert check.detail.count(STEP) == 1 and "PreToolUse" not in check.detail
 
 
+@pytest.mark.parametrize("missing,mixed,unapproved,expected", [
+    (["Stop"], False, [], ["stop"]),
+    (["SessionStart", "Stop"], False, [], ["session_start", "stop"]),
+    ([], True, [], ["pre_tool_use"]),
+    (["Stop"], True, ["user_prompt_submit"], ["user_prompt_submit", "pre_tool_use", "stop"]),
+])
+def test_waiting_report_identifies_the_affected_hooks(tmp_path, isolated_home, capsys,
+                                                      missing, mixed, unapproved, expected):
+    declared = doctor.codex_user_declaration(REPO_HOOKS)
+    for event in missing:
+        del declared[event]
+    home, config = user_level(tmp_path, declared=declared, version=doctor.ON_FAILURE_FROM)
+    for event in unapproved:
+        del config["hooks"]["state"][f"{doctor.codex_hooks_key(home)}:{event}:0:0"]
+    versions = [("current-codex", doctor.ON_FAILURE_FROM)]
+    if mixed:
+        versions.append(("older-codex", doctor.BEFORE_ON_FAILURE))
+    check = trust(home, config, versions=versions)
+    assert check.status == "fail"
+    assert not doctor.waits_on_person(check)  # the installation or version fault needs repair
+    assert tuple(check) == (check.status, check.name, check.detail)
+    assert set(check._asdict()) == {"status", "name", "detail"}
+    doctor._note_waits(isolated_home, [check], time.time())
+    assert paths.waits(isolated_home)["codex hook trust"]["waiting"] == expected
+    assert doctor.main(["--waiting"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == (["1", "codex hook trust"] if "pre_tool_use" in expected else ["0"])
+
+
 def test_the_step_named_is_the_plugin_step_for_what_carries_the_guard():
     """Review round 1 of A47, B1: a Codex install made before this release, without setup's option, had the plugin's
     copies as its only guard; Codex upgrades its git marketplaces at its start and reinstalls their plugins (core-plugins
@@ -2573,12 +2602,21 @@ def test_fetch_retries_with_the_system_ca_bundle_only_on_certificate_failures(mo
 
 def test_versions_agree_differ_or_a_release_is_in_progress():
     from synthesis import board
-    assert doctor.check_versions({"claude": "5.0.0", "codex": "5.0.0"}, []).status == "ok"
+    agree = doctor.check_versions({"codex": "5.0.0", "claude": "5.0.0"}, [])
+    assert (agree.status, agree.detail) == ("ok", "claude 5.0.0, codex 5.0.0")
     differ = {"claude": "5.0.1", "codex": "5.0.0"}
     assert doctor.check_versions(differ, []).status == "warn"
     releaser = board.Session(session="rel", claims=["/src/synthesis-skills/CHANGELOG.md"], seen=time.time())
     check = doctor.check_versions(differ, [releaser])
     assert check.status == "info" and "release is in progress (rel)" in check.detail
+
+
+def test_version_comparison_cannot_confirm_a_missing_version():
+    assert doctor.check_versions({}, []).status == "unknown"
+    check = doctor.check_versions({"muse": "", "codex": "5.0.0"}, [])
+    assert check.status == "unknown" and "codex 5.0.0, muse unknown" in check.detail
+    known_difference = doctor.check_versions({"muse": "", "codex": "5.0.0", "claude": "5.0.1"}, [])
+    assert known_difference.status == "warn" and "muse unknown" in known_difference.detail
 
 
 def test_hand_made_or_edited_packets_are_flagged(tmp_path):

@@ -267,6 +267,19 @@ Codex labels the session-start directory separately. Its turn records give the d
 roots, write entries and permission-policy fingerprint where present, with the turn ID where supplied. A return
 or a permission change in the same directory has its own record. Claude Code observations come from the owning
 session's rows and include the event ID and permission mode when recorded. Missing fields remain unknown.
+To check a return to a previous workspace, add `--compare BEFORE AFTER` with two record numbers from that list.
+The result names the fields that changed and any missing evidence. Exit 0 means the recorded fields match,
+1 means at least one differs, and 2 means the comparison is incomplete. Codex records roots, write entries
+and a policy fingerprint. Claude Code reports its directory and permission mode. Each result describes the
+two archived observations. It grants no permissions and does not move the chat.
+
+Codex can continue one chat in a second rollout file. The command uses the chat ID in the
+archived session headers to connect the files. Each keeps its own record numbers. Use
+`--compare 'ARCHIVE#NUMBER' 'ARCHIVE#NUMBER'` from the listing when a number occurs in both.
+Each archive needs a distinct, time-zoned observation to order a cross-file comparison.
+Older turn records report the directory alone. The other Mac can resolve a continued chat
+after the originating Mac syncs the archive with a version that records the chat ID.
+
 The command reads the exported archive without opening conversation blobs or changing the chat. An older or
 partial archive can lack turns. Consult the original native records when a needed observation is missing. The source
 repository on a worktree attachment can sit inside the original workspace. Confirm the binding, claims and unread

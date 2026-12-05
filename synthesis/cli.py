@@ -290,6 +290,9 @@ def cmd_sessions(args) -> int:
     def out(rec: dict, line: str) -> None:
         print(json.dumps(rec, ensure_ascii=False, default=str) if args.json else line)
 
+    if args.compare is not None and args.action != "workspace":
+        print("--compare is available with sessions workspace.", file=sys.stderr)
+        return 2
     if args.action == "export" and args.lost:
         try:
             print(sessions.lost(args.lost))
@@ -318,16 +321,33 @@ def cmd_sessions(args) -> int:
         if args.action == "workspace" and not args.target:
             print("Name a session id or its unique prefix.", file=sys.stderr)
             return 2
-        found = sessions.find(args.target)
+        try:
+            found = sessions.workspace_archives(args.target) if args.action == "workspace" else sessions.find(args.target)
+        except (OSError, ValueError) as exc:
+            print(f"Cannot read session archives: {exc}", file=sys.stderr)
+            return 2 if args.compare is not None else 1
         if len(found) != 1:
             print(f"{len(found)} sessions match {args.target!r}; give more of the id", file=sys.stderr)
-            return 1
+            return 2 if args.compare is not None else 1
         if args.action == "workspace":
             try:
-                rows = sessions.workspace_history(found[0])
+                thread, archives = found[0]
+                rows = sessions.in_time([row for archive in archives for row in sessions.workspace_history(archive, thread)])
             except (OSError, ValueError) as exc:
                 print(f"Cannot read workspace history: {exc}", file=sys.stderr)
-                return 1
+                return 2 if args.compare is not None else 1
+            if args.compare is not None:
+                try:
+                    comparison = sessions.workspace_comparison(rows, *args.compare)
+                except ValueError as exc:
+                    print(exc, file=sys.stderr)
+                    return 2
+                result = comparison["result"]
+                detail = [f"{key.title()} {', '.join(comparison[key])}." for key in ("compared", "changed", "missing") if comparison[key]]
+                refs = [str(ref) if "#" in str(ref) else f"#{ref}" for ref in args.compare]
+                out(comparison, f"{comparison['harness']} {comparison['session']} {refs[0]} to {refs[1]} "
+                    f"({result}). " + " ".join(detail))
+                return {"match": 0, "different": 1, "incomplete": 2}[result]
             if not rows:
                 print("This session archive contains no recorded workspace evidence.", file=sys.stderr)
                 return 1
@@ -649,6 +669,7 @@ def parser() -> argparse.ArgumentParser:
                    "and is gone, as the doctor names it; an agent needs the principal's code")
     s.add_argument("--no-push", action="store_true", help="sync: commit in each sessions repo but do not push")
     s.add_argument("--seq", type=int, help="show: the cited record, whole, and three either side")
+    s.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="workspace: compare two record numbers or ARCHIVE#NUMBER citations")
     s.add_argument("--date", default="", help="prompts: the day, YYYY-MM-DD (default today)")
     s.add_argument("--records", action="append", default=[], metavar="FOLDER",
                    help="prompts: list only those no text file under this folder cites; repeat for more; exit 1 while any is left")

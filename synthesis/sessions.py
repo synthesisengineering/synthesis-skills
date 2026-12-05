@@ -1106,18 +1106,65 @@ def _write_target(entry):
     return None
 
 
-def workspace_history(meta: dict) -> list:
+_UUID_PART = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+_RESUMED_CODEX = re.compile(rf"rollout-[0-9T-]+-({_UUID_PART})_({_UUID_PART})\.jsonl")
+
+
+def _resumed_thread(meta: dict) -> str:
+    """An index hint for a continued Codex rollout. The archived headers establish ownership."""
+    archive = meta.get("session")
+    if meta.get("harness") != "codex" or not isinstance(archive, str) or not re.fullmatch(_UUID_PART, archive):
+        return ""
+    if meta.get("native"):
+        match = _RESUMED_CODEX.fullmatch(Path(str(meta["native"])).name)
+        return match[1] if match and match[2] == archive and match[1] != archive else ""
+    thread = meta.get("codex_thread")  # a synced copy omits the local native path
+    return thread if isinstance(thread, str) and thread != archive and re.fullmatch(_UUID_PART, thread) else ""
+
+
+def workspace_archives(prefix: str) -> list:
+    """Resolve a logical chat while keeping each physical rollout's own archive and record numbers."""
+    available, continued, direct = [], {}, {}
+    for meta in catalog():
+        physical = meta.get("session", "")
+        thread = _resumed_thread(meta)
+        if thread and (thread.startswith(prefix) or physical.startswith(prefix)):
+            headers = [r.get("data") for r in _archived_records(meta["folder"], ("session",))]
+            if headers and meta.get("role") not in ("subagent", "reviewer") and all(
+                    isinstance(h, dict) and h.get("id") == thread and not h.get("parent_thread_id")
+                    and not (isinstance(h.get("source"), dict) and h["source"].get("subagent")) for h in headers):
+                if thread.startswith(prefix):
+                    continued.setdefault(thread, []).append(meta)
+                    continue
+                direct[physical] = thread
+        available.append(meta)
+    roots = {m.get("session") for m in available if m.get("harness") == "codex"}
+    available.extend({"harness": "codex", "session": thread} for thread in continued if thread not in roots)
+    matches = []
+    for meta in find(prefix, available):
+        key = meta["session"]
+        parts = [meta] if meta.get("folder") else []
+        if meta["harness"] == "codex":
+            parts.extend(continued.get(key, []))
+        matches.append((direct.get(key, key) if meta["harness"] == "codex" else key, parts))
+    return matches
+
+
+def workspace_history(meta: dict, thread: str = "") -> list:
     """Only the named session's recorded workspace facts and their citations, in event time."""
     harness, session = meta["harness"], meta["session"]
     if harness not in ("codex", "claude-code"):
         raise ValueError(f"Workspace history is not supported for {harness}.")
     rows = []
+    thread = thread or session
     for rec in _archived_records(meta["folder"]):
         data = rec.get("data")
-        if harness == "codex" and rec.get("kind") == "session" and isinstance(data, dict) and data.get("id") == session:
+        if harness == "codex" and rec.get("kind") == "session" and isinstance(data, dict) and data.get("id") == thread:
             source, id_key, ident = "session_start", "", None
         elif harness == "codex" and rec.get("kind") == "meta" and rec.get("source") == "workspace":
             source, id_key, ident = "turn_context", "turn_id", rec.get("turn_id")
+        elif harness == "codex" and rec.get("kind") == "meta" and rec.get("source") == "turn_context":
+            source, id_key, ident = "legacy_turn_context", "", None
         elif harness == "claude-code" and rec.get("kind") in ("user", "brief", "system", "compaction", "tool_result"):
             data = rec.get("workspace")
             source, id_key, ident = "user_row", "event_id", rec.get("workspace_event_id")
@@ -1141,12 +1188,59 @@ def workspace_history(meta: dict) -> list:
         elif source == "user_row" and isinstance(data.get("permissionMode"), str):
             workspace["permissionMode"] = data["permissionMode"]
         row = {"harness": harness, "session": session, "seq": rec["seq"], "source": source, "workspace": workspace}
+        if thread != session:
+            row["thread"] = thread
         if isinstance(ident, str) and ident:
             row[id_key] = ident
         if _when(rec.get("at")):
             row["at"] = rec["at"]
         rows.append(row)
-    return in_time(rows)
+    detailed = {(r.get("at"), r["workspace"]["cwd"]) for r in rows if r["source"] == "turn_context"}
+    history, previous_turn = [], ""
+    for row in in_time(rows):
+        cwd = row["workspace"]["cwd"]
+        if row["source"] == "legacy_turn_context" and (cwd == previous_turn or (row.get("at"), cwd) in detailed):
+            continue
+        history.append(row)
+        if row["source"] != "session_start":
+            previous_turn = cwd
+    return history
+
+
+def workspace_comparison(rows: list, before, after) -> dict:
+    """Compare only what the two native observations recorded, in their event order."""
+    indices, citations = [], []
+    for value in (before, after):
+        segment, separator, number = str(value).rpartition("#")
+        seq = int(number) if re.fullmatch(r"[0-9]{1,9}", number) else None
+        matches = [i for i, row in enumerate(rows) if seq == row["seq"]
+                   and (not separator or segment == row["session"])]
+        if len(matches) != 1:
+            raise ValueError("Select two distinct workspace observations. Each record number must occur once. "
+                             "Use ARCHIVE#NUMBER when multiple archives contain that number.")
+        indices.append(matches[0])
+        citations.append(str(value) if separator else rows[matches[0]]["seq"])
+    if indices[0] >= indices[1]:
+        raise ValueError("Select two distinct workspace observations in event order.")
+    first, last = (rows[i] for i in indices)
+    if first["session"] != last["session"]:
+        earlier, later = _when(first.get("at")), _when(last.get("at"))
+        if (earlier is None or later is None or earlier.tzinfo is None or later.tzinfo is None or earlier >= later):
+            raise ValueError("Two archives need distinct recorded times to order their workspace observations.")
+    left, right = first["workspace"], last["workspace"]
+    fields = (["cwd", "workspace_roots", "write_entries", "policy_sha256"] if first["harness"] == "codex"
+              else ["cwd", "permissionMode"])
+    missing, changed = [], []
+    for field in fields:
+        if (any(field not in work or work[field] == "" for work in (left, right))
+                or field == "write_entries" and any(work.get("unrecognized_write_entries") for work in (left, right))):
+            missing.append(field)
+        elif left[field] != right[field]:
+            changed.append(field)
+    result = "different" if changed else "incomplete" if missing else "match"
+    return {"session": first.get("thread", first["session"]), "harness": first["harness"],
+            "before": citations[0], "after": citations[1],
+            "compared": fields, "missing": missing, "changed": changed, "result": result}
 
 
 # `<session> #<seq>`, or a range of them, as a record cites what the principal typed. A dash joins on the line of
@@ -1263,11 +1357,11 @@ def short(session: str, known: list | None = None) -> str:
     return session[:size]
 
 
-def find(prefix: str) -> list:
+def find(prefix: str, entries=None) -> list:
     """The sessions a citation's id names: the exact id, else the one main session it starts (a sub-agent's id
     starts with its parent's, so `d20ab7c4` would otherwise match every agent that session started), else every
     session it starts."""
-    found = [m for m in catalog() if prefix and str(m.get("session", "")).startswith(prefix)]
+    found = [m for m in (catalog() if entries is None else entries) if prefix and str(m.get("session", "")).startswith(prefix)]
     exact = [m for m in found if m.get("session") == prefix]
     main = [m for m in found if m.get("role") not in ("subagent", "reviewer") and "-agent-" not in str(m.get("session"))]
     return exact or (main if len(main) == 1 else found)
@@ -1765,6 +1859,11 @@ def _write_synced(src: Path, dst: Path, meta: dict) -> int:
             old.unlink()
             changed = 1
     kept = {k: v for k, v in meta.items() if k not in ("folder", "native", "updated")}
+    thread = _resumed_thread(meta)
+    if thread:
+        kept["codex_thread"] = thread
+        if paths.read_json(dst / "meta.json").get("codex_thread") != thread:
+            changed = 1
     if changed or not (dst / "meta.json").exists():
         paths.write_json(dst / "meta.json", {**kept, "synced_kinds": list(SYNC_KINDS)})
     return changed
