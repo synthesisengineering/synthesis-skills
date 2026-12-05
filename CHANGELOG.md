@@ -12,6 +12,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   current tabs, including changes made by a teammate.
 - The DeepSeek conformance check compares the first request after a model switch on two published
   engines. The installation guide continues to use the supported rc.5 line.
+- In Muse, a scheduled message through the local sender reaches ordinary message approval when its
+  own process ticket identifies the tool call and its calendar read covers the stated time. An
+  ambiguous or missing call keeps the calendar hold. The older 5.39.0 note also described an agent
+  type as decisive. The session's own committed call determines which calendar evidence counts.
 
 ## [5.47.5] - 2026-12-05
 

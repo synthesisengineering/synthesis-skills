@@ -1488,8 +1488,8 @@ What the M5 sandbox showed for Muse 1.4.3, and what it could not test:
   time or ritual line until the next session.
 - **PreToolUse runs for every tool**, because Muse has no matcher; an unguarded call
   costs about 29 ms.
-- **The approval check finds no Muse record.** Muse hands its hooks `transcript_path`
-  as null (every Muse hook payload recorded, on 2026-09-17 and 2026-09-23), the prompt
+- **The approval check finds no Muse record.** The native hook capture on 2026-09-23 showed a null
+  `transcript_path`. When Muse supplies no path, the prompt
   hook records no path for a session it is given none for, and the approval check looks
   a log up by its id only in DeepSeek Harness; a Muse session grants nothing in any case
   (the principal's ruling of 2026-11-15). The guard ran through Muse's own hook runner,
@@ -1498,8 +1498,9 @@ What the M5 sandbox showed for Muse 1.4.3, and what it could not test:
   `<year>/<month>/<day>/<id>/session.jsonl` in Muse's sessions folder, a sub-agent's
   lying under its parent's folder (`<day>/<parent>/subagent/<id>`). A read there counts
   only for the call being judged, which Muse commits on the session's own stream before
-  its hook runs and names to it as `tool_use_id`; a sub-agent's call, and a shell's,
-  which names none, are held. See the message guard's config reference.
+  its hook runs and identifies by tool name and call ID. The local message sender can recover that call
+  from its single-use process ticket. A missing or ambiguous call or a separate sub-agent record keeps
+  the calendar hold in place. See the message guard's config reference.
 - **Not tested:** Muse compaction (the offline provider cannot compact, so whether
   Muse reruns SessionStart after compacting is unknown), resume from Muse's TUI (it
   needs a terminal that answers cursor queries), and `muse session-message`.

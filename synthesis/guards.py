@@ -913,7 +913,7 @@ def _reads_calendar(name: str, reads: list) -> bool:
         or any(sends.matches(name, [known]) or known == short for known in reads))
 
 
-def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = "") -> list | None:
+def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = "", tool: str = "") -> list | None:
     """(when, what its call asked for) for each read of a calendar this session made that came back and was no error, in
     its record's last 8 MB, newest first: in a Claude Code transcript a call and the time on its result; in a Codex
     rollout a call to an MCP tool, which Codex records, a script's and the model's own alike, as one `item_completed`
@@ -925,7 +925,7 @@ def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = ""
     fixed = [max(re.split(r"[*?\[\]]", known), key=len) for known in reads]  # the longest stretch of an entry that is no pattern
     hints = ("event", "freebusy", "suggest_time", *fixed, *(f.rsplit("__", 1)[-1] for f in fixed)) if all(fixed) else ("",)  # an entry with none can name any tool
     if muse:  # a Muse record holds no line of the kinds read below
-        lines, found = [], _muse_reads(lines, muse, reads, hints, call)
+        lines, found = [], _muse_reads(lines, muse, reads, hints, call, tool)
         if found is None:
             return None
     try:
@@ -991,10 +991,10 @@ def _muse_record(sid: str) -> tuple:
     return record, not found and bool(glob.glob(os.path.join(day, "*", "subagent", sid, "session.jsonl")))
 
 
-def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> list | None:
+def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str, tool: str) -> list | None:
     """(when, what its call asked for) for each calendar read in the lines of the record of the Muse session `own` (A45),
     and None where they hold no committed call `call` of the session `own`: the call the guard judges, which Muse commits
-    before its hook runs and the hook names (`tool_use_id`), so a read is this session's only for a call it made itself
+    before its hook runs and the hook names by ID and tool, so a read is this session's only for a call it made itself
     (a sub-agent's call is in its own record; review round 1). Muse 1.4.25 writes each line as an event naming its
     session as its stream (`{"kind": "session", "id": ...}`) and when it was recorded, in microseconds. A read is the
     model's call (`assistant_tool_calls_committed`: the call's id, the tool's name and its arguments as a JSON text) to a
@@ -1023,7 +1023,10 @@ def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> 
             said = payload.get("event") if kind == "runtime.session" and payload.get("kind") == "run" else None
             for each in said["tool_calls"] if isinstance(said, dict) and said.get("kind") == "assistant_tool_calls_committed" and isinstance(
                     said.get("tool_calls"), list) else []:
-                bound = bound or isinstance(each, dict) and bool(call) and call in (each.get("call_id"), each.get("id"))  # by either id
+                if isinstance(each, dict) and call and call in (each.get("call_id"), each.get("id")):
+                    if not tool or each.get("name") != tool:
+                        return None
+                    bound = True
                 if isinstance(each, dict) and isinstance(each.get("call_id"), str):
                     asked.pop(each["call_id"], None)  # a later call that reuses an id takes it over
                 try:
@@ -1172,9 +1175,8 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     code of its own goes. A setting of another shape is its own refusal, which begins with the key. Where the record is
     one this does not read for a calendar read (DeepSeek Harness's, a sub-agent's), the hold says so: reading one cannot
     clear it. A Muse session's record, which Muse names its hooks by no path, is found by the session's id (A45), and a
-    read there counts only for a call the session committed itself (`_muse_reads`): a sub-agent's call (its id found only
-    under its parent's folder, or the payload naming an agent type) and any other call the record does not hold, a
-    shell's among them, are held so too."""
+    read there counts only for a call the session committed itself (`_muse_reads`). The local sender can carry that
+    call from its hook through its own process ticket. A sub-agent or a shell with no matching call gets the hold."""
     rule = config.get("fresh_calendar", False)
     if rule is False:
         return None
@@ -1193,7 +1195,8 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     if not unseen and harness == "muse":  # Muse names its hooks no record: its session's id finds it, and the call binds a read to it
         sid = paths.session_id(session)
         record, child = _muse_record(sid)
-        seen = _calendar_reads(record, reads, sid, str(payload.get("tool_use_id") or "")) if record else None
+        seen = _calendar_reads(record, reads, sid, str(payload.get("tool_use_id") or ""),
+                               str(payload.get("tool_name") or "")) if record else None
         unseen = "" if seen is not None else "a sub-agent's own record" if child or payload.get("agent_type") else "a record that holds this call"
     elif not unseen:
         seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
@@ -14387,7 +14390,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
         if verdict is None and senders:  # it runs messages_send.py: each run's sends spend this session's entries alone
             from synthesis import sends
             for run in senders:
-                sends.sender_ticket(paths.session_id(session), run)
+                sends.sender_ticket(paths.session_id(session), run, hook=session)
         return verdict
     if file_tool(tool):
         return _file_checks(tool, tool_input, cwd, config, session)

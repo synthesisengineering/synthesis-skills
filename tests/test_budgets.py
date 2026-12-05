@@ -4213,7 +4213,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Five lines distinguish a saved browser selection without an ID from a client that omits the ID on new selections.
 # Fifteen browser lines share the step and script readers so ordinary actions consult one fresh
 # tab listing. Calls containing page scripts also run the existing independent script check.
-CORE_BUDGET = 32559
+# Calendar evidence adds three net guard lines to match the Muse call's name and ID. Thirteen net
+# sender lines record those identifiers on the process ticket and require one matching origin.
+CORE_BUDGET = 32575
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4249,7 +4251,8 @@ CORE_BUDGET = 32559
 # The same ten workspace lines are included in the complete plugin.
 # The complete plugin includes those five browser diagnostic lines.
 # The whole plugin includes the same fifteen browser lines.
-PLUGIN_BUDGET = 69306
+# The full plugin includes the same sixteen calendar and ticket lines.
+PLUGIN_BUDGET = 69322
 
 
 def _lines(files):
