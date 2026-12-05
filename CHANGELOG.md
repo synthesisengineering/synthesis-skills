@@ -11,6 +11,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - A workspace history can compare two cited records in the same chat. Codex can report a change in
   permissions even when the working directory has returned to its original path. Claude Code reports
   the directory and permission mode it supplied. An incomplete pair identifies the missing evidence.
+- A resumed Codex chat can span multiple rollout files. Workspace history follows its recorded
+  chat ID across those files, keeps each citation distinct and recovers recorded directory changes
+  from older archives. A synced copy can carry the chat ID without the native file path.
 - The doctor names the clients that reported a plugin version and shows which adapter version each
   installed DeepSeek profile contains. A partial update identifies the profile that needs attention.
 

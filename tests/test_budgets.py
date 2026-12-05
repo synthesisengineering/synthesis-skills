@@ -4196,7 +4196,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # and 15 net to the CLI for the option, invalid selections, exit status and text or JSON output.
 # The doctor adds two lines to distinguish incomplete version reports and twelve to read and name
 # each DeepSeek profile's package version alongside its existing file and registration checks.
-CORE_BUDGET = 32245
+# Resumed workspace history adds 78 net session lines for archive identity, legacy directories,
+# qualified citations, chronological comparison and the synced chat ID, and 6 CLI lines for these results.
+CORE_BUDGET = 32329
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4221,7 +4223,8 @@ CORE_BUDGET = 32245
 # The whole plugin includes those same 16 doctor lines.
 # The same 36 lines implement the comparison throughout the plugin.
 # The plugin includes the same fourteen lines for client and profile version reports.
-PLUGIN_BUDGET = 68928
+# The whole plugin includes the same 84 lines for multi-rollout workspace recovery.
+PLUGIN_BUDGET = 69012
 
 
 def _lines(files):

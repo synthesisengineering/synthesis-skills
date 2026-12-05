@@ -273,6 +273,13 @@ The result names the fields that changed and any missing evidence. Exit 0 means 
 and a policy fingerprint. Claude Code reports its directory and permission mode. Each result describes the
 two archived observations. It grants no permissions and does not move the chat.
 
+Codex can continue one chat in a second rollout file. The command uses the chat ID in the
+archived session headers to connect the files. Each keeps its own record numbers. Use
+`--compare 'ARCHIVE#NUMBER' 'ARCHIVE#NUMBER'` from the listing when a number occurs in both.
+Each archive needs a distinct, time-zoned observation to order a cross-file comparison.
+Older turn records report the directory alone. The other Mac can resolve a continued chat
+after the originating Mac syncs the archive with a version that records the chat ID.
+
 The command reads the exported archive without opening conversation blobs or changing the chat. An older or
 partial archive can lack turns. Consult the original native records when a needed observation is missing. The source
 repository on a worktree attachment can sit inside the original workspace. Confirm the binding, claims and unread
