@@ -665,6 +665,24 @@ def test_the_self_hosted_step_refuses_a_python_the_mac_lacks_and_puts_nothing_on
     assert not (tmp_path / "github-path").exists() and not (tmp_path / "venv").exists()
 
 
+def test_ci_installs_the_connector_lock_only_where_its_packages_are_used():
+    from fnmatch import fnmatchcase
+
+    job = ci_workflow()["jobs"]["test"]
+    step = next(step for step in job["steps"] if "--require-hashes --no-deps" in str(step.get("run", "")))
+    consumers = ["skills/synthesis-kb-distribution", "skills/synthesis-inbox-cleanup", "tests/test_yamlish.py"]
+    parts = job["strategy"]["matrix"]["part"]
+    condition = "${{ " + step["if"] + " }}"
+    for path in consumers:
+        assert (ROOT / path).exists() and sum(fnmatchcase(path, part) for part in parts) == 1
+    for python in job["strategy"]["matrix"]["python"]:
+        for part in parts:
+            needed = python != "apple" and any(fnmatchcase(path, part) for path in consumers)
+            runs = github_expression(condition, {"matrix": {"python": python, "part": part}})
+            assert runs == needed, (python, part)
+    assert "SYNTHESIS_REQUIRE_FASTMCP=1" in step["run"]
+
+
 def test_only_the_skills_parts_fetch_chrome_and_a_runner_that_provides_it_is_not_made_to():
     """The browser tests are all in skills' folders, so only those two parts fetch Chrome's headless shell (about 90 MB
     each time); a self-hosted runner that already provides one, in its own environment, is not made to fetch another."""
