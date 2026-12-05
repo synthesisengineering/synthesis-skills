@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - After selecting a browser, the guard explains when to wait for the result, when an older selection
   needs to be repeated once, and when the client has omitted the tool-call ID needed to continue.
+- An ordinary browser click reads the shared tab history once. Each subsequent call reads the
+  current tabs, including changes made by a teammate.
 - The DeepSeek conformance check compares the first request after a model switch on two published
   engines. The installation guide continues to use the supported rc.5 line.
 

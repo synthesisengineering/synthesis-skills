@@ -9746,19 +9746,28 @@ def _repl_items(given: dict) -> list:
     return items or ([{"action": "left_click", "action_summary": title}] if title.strip() else [])
 
 
+def _browser_script(step: str, given: dict):
+    if step.endswith(("javascript_tool", "browser_script")):
+        return str(given.get("text") or "")
+    if step.endswith("navigate"):
+        return _script_address(str(given.get("url") or ""))
+    return None
+
+
 def _browser_item(step: str, given: dict) -> dict:
     """A browser step as a computer-use action: a form's value is text typed into the page, and a page script is a
     script, which reached no send rule until the second review; so is a navigate to a javascript: address, as the
     code it runs (round 4 of 5.24.0's review, #1). Any other navigate does nothing to anyone. An upload step is an
     upload of the files or the image it names (A14)."""
     if step.endswith("navigate"):
-        code = _script_address(str(given.get("url") or ""))
-        return {**given, "action": "script", "text": code} if code is not None else {}
+        script = _browser_script(step, given)
+        return {**given, "action": "script", "text": script} if script is not None else {}
     if upload_tool(step):
         return {**given, "action": "upload", "text": ", ".join(map(str, given.get("paths") or [])) or str(given.get("imageId") or "")}
-    return ({**given, "action": "type", "text": str(given.get("value", ""))} if step.endswith(("form_input", "browser_form"))
-            else {**given, "action": "script", "text": str(given.get("text") or "")} if step.endswith(("javascript_tool", "browser_script"))
-            else given)
+    if step.endswith(("form_input", "browser_form")):
+        return {**given, "action": "type", "text": str(given.get("value", ""))}
+    script = _browser_script(step, given)
+    return {**given, "action": "script", "text": script} if script is not None else given
 
 
 def _url_read(url: str) -> str:
@@ -10131,6 +10140,13 @@ def _shared_tabs(session: dict | None, server: str) -> tuple:
     return {tab: address for tab, (_, address) in newest.items()}, front
 
 
+def _browser_inputs(name: str, tool_input: dict) -> list:
+    if name != "browser_batch":
+        return [(name, tool_input)]
+    return [(str(s.get("name", "")), s["input"]) for s in tool_input.get("actions") or []
+            if isinstance(s, dict) and isinstance(s.get("input"), dict)]
+
+
 def _steps(name: str, tool_input: dict, session: dict | None, keep: bool = False, tool: str = ""):
     """(step, its input, the address of the page it acts on, its tab) for a browser call, or for each step of a batch:
     its tab's address in the newest list of tabs of the browser `tool` belongs to, or the one a navigate step earlier in
@@ -10140,10 +10156,7 @@ def _steps(name: str, tool_input: dict, session: dict | None, keep: bool = False
     tabs, front = _shared_tabs(session, tool.rpartition("__")[0]) if keep else _tabs(str((session or {}).get("transcript_path") or ""), tool.rpartition("__")[0])
     unknown = keep and bool(re.search(r"claude-in-chrome|claude[_-]browser", tool, re.I))  # its own lists show its pages (round 1 of 5.23.1, #3)
     own = bool(driven_tool(tool))  # the guard's own steps for a driven browser; an agent's `exact` places nothing (round 5, #1)
-    steps = [(name, tool_input)] if name != "browser_batch" else [
-        (str(s.get("name", "")), s["input"]) for s in tool_input.get("actions") or []
-        if isinstance(s, dict) and isinstance(s.get("input"), dict)]
-    for step, given in steps:
+    for step, given in _browser_inputs(name, tool_input):
         tab, before = str(given.get("tabId") or front), None
         if step.endswith("navigate"):  # the steps after it act on the new page; `back`, a path or a script names no host, and that page is not known
             url, before = _url_read(given.get("url") or "").replace("\\", "/"), tabs.get(tab, "")
@@ -10386,7 +10399,10 @@ def _refused_scripts(name: str, tool: str, tool_input: dict, session: dict | Non
     only reads and the move was from and onto pages that are no Messenger site's (round 4, #2; round 5, #1 and #2, kept
     as protection by the coordinator's ruling: one more call, and no code)."""
     from synthesis import sends
-    readers, steps = None, list(_steps("computer" if name == "browser" else name, tool_input, session, keep=True, tool=tool))
+    name = "computer" if name == "browser" else name
+    if not any(_browser_script(kind, given) is not None for kind, given in _browser_inputs(name, tool_input)):
+        return None  # Only this script check is finished. The action check reads the current tabs.
+    readers, steps = None, list(_steps(name, tool_input, session, keep=True, tool=tool))
     own = bool(driven_tool(tool))
 
     def on_messenger(kind: str, where: str) -> str:
@@ -10396,8 +10412,7 @@ def _refused_scripts(name: str, tool: str, tool_input: dict, session: dict | Non
                 "send sends, then or later. Read the page with the browser's own read tools (get_page_text, read_page, find) instead.")
     moved, went = {}, set()  # tab: "strict" or "ordinary", by the page a step of this call may have moved it from or to; tabs it navigated
     for n, (kind, given, address, tab) in enumerate(steps):
-        text = (str(given.get("text") or "") if kind.endswith(("javascript_tool", "browser_script")) else
-                _script_address(str(given.get("url") or "")) if kind.endswith("navigate") else None)
+        text = _browser_script(kind, given)
         text = text.strip() if text is not None else None
         other = text and not (step and n == len(steps) - 1) and sends.SEND_MARK not in text and text not in (
             readers := _read_only_scripts() if readers is None else readers)

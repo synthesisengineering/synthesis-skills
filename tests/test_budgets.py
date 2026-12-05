@@ -4211,7 +4211,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Workspace comparison adds three session lines to return the two recorded directories on request.
 # Seven CLI lines validate that option, document it, and render the two paths with control characters escaped.
 # Five lines distinguish a saved browser selection without an ID from a client that omits the ID on new selections.
-CORE_BUDGET = 32544
+# Fifteen browser lines share the step and script readers so ordinary actions consult one fresh
+# tab listing. Calls containing page scripts also run the existing independent script check.
+CORE_BUDGET = 32559
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4246,7 +4248,8 @@ CORE_BUDGET = 32544
 # The same 94 lines belong to the core and the whole plugin.
 # The same ten workspace lines are included in the complete plugin.
 # The complete plugin includes those five browser diagnostic lines.
-PLUGIN_BUDGET = 69291
+# The whole plugin includes the same fifteen browser lines.
+PLUGIN_BUDGET = 69306
 
 
 def _lines(files):
