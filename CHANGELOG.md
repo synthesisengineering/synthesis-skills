@@ -10,6 +10,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - Updating from an existing onboarding checkout preserves local work, including an ignored file whose name a new release now uses. Setup identifies developer branches, linked checkouts and commits outside the recorded upstream history. It explains how to use a separate source folder.
 
+- Setup and release now check each name given to `--clients`. An unknown name or a missing entry between commas stops the command before it changes anything. Repeated names select an app once, and the installer identifies the separate DeepSeek option. An explicitly empty release selection keeps its existing meaning of zero client installations.
+
 ## [5.48.2] - 2026-12-05
 
 ### Fixed

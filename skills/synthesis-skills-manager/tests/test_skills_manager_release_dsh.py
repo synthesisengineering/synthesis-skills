@@ -92,3 +92,40 @@ def test_the_option_is_documented_and_the_guard_lets_the_launcher_carry_it(capsy
     assert "--dsh" in capsys.readouterr().out
     assert guards.RELEASE_OPTIONS["--dsh"] is None
     assert ".dsh-plugin/package.json" in release.MANIFESTS
+
+
+@pytest.mark.parametrize("selection", ["codex,dsh", "codex,unknown", " ", "claude,", " ,muse"])
+@pytest.mark.parametrize("action", ["install", "release"])
+def test_explicit_client_selection_stops_before_release_preflight(selection, action, tmp_path, monkeypatch, capsys):
+    def unexpected_preflight(*args, **kwargs):
+        pytest.fail("invalid --clients reached the release preflight")
+
+    monkeypatch.setattr(release, "preflight", unexpected_preflight)
+    monkeypatch.setattr(release, "install_preflight", unexpected_preflight)
+    args = ["--install-only", "--tag", "v5.1.0"] if action == "install" else ["--repo-root", str(tmp_path)]
+    with pytest.raises(SystemExit) as stopped:
+        release.main([*args, "--dry-run", "--clients", selection])
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    assert "--clients" in error
+    if "dsh" in selection:
+        assert "--dsh" in error
+
+
+@pytest.mark.parametrize("selection,expected", [
+    ([], ["claude", "codex", "muse"]),
+    (["--clients", ""], []),
+    (["--clients", "muse, codex,muse"], ["muse", "codex"]),
+    (["--clients", "claude"], ["claude"]),
+])
+def test_explicit_client_selection_uses_each_requested_app_once(selection, expected, staged, tmp_path, monkeypatch):
+    planned = []
+
+    def record_plan(repo, version, clients, dry_run, check):
+        assert dry_run
+        planned.extend(clients)
+        return [], {}, []
+
+    monkeypatch.setattr(release, "install_and_verify", record_plan)
+    assert release.main(["--repo-root", str(tmp_path), "--session", "s1", "--dry-run", *selection]) == 0
+    assert planned == expected

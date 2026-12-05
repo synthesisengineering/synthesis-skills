@@ -557,13 +557,15 @@ Setup never installs it on its own; `setup.py dsh` does, and only:
    outside the line the adapter declares in `engines.dsh` (`>=0.2.2-rc.5 <0.2.3-0`) is refused before anything changes.
 2. Builds the adapter bundle from the plugin folder: `.dsh-plugin/` (its tests left out), synthesis's skills and both
    licenses, packed as npm packs a tarball, with `tarfile`, so the same files give the same bytes.
-3. Waits for the principal's code for exactly that install (the bundle's digest, dsh's home, the profiles), as every
-   `synthesis install` does, filed under the session `--session` names.
+3. On a repeat, checks the recorded version, enabled profiles, retained archive, installed files and home settings.
+   An exact match finishes with a readback. A change needs the principal's code for that bundle, home and set of profiles.
 4. Installs it into the `desktop` and `web` profiles that are here, and no other, with
    `dsh plugin --profile <p> add <tarball>` (dsh hands that to pnpm, which must be on `PATH`), the tarball kept in the
-   sealed install folder where the profile's dependency points. It reads each installed copy back from
-   `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/` and, where the bytes are not the bundle's or dsh's command
-   fails, takes out what it added and records nothing.
+   sealed install folder where the profile's dependency points. Setup verifies the native registration and the files at
+   `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/`. During an upgrade, a working profile stays available
+   if another fails. Setup reports each profile's state. A new authorized run can finish the missing update. If a first
+   installation began with empty profiles, setup tries to remove its additions and reports anything left. The completion
+   record advances only after the selected profiles and archive verify.
 5. Keeps the adapter's row on in `$DSH_HOME/cordis.patch.yml`, a marked block after the file's own rows (or in place of an
    empty `[]`): that file outranks each profile's own `cordis.patch.yml`, which dsh's `plugin_manager` tool writes. A
    profile's own patch is never edited, and a home patch of another form stops setup, naming the lines to add.

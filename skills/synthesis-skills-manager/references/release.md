@@ -69,6 +69,8 @@ variables the runtime was measured to read, with the system's own folders first 
 no `python3` placed earlier on PATH, user site file, `PYTHONPATH`, `DYLD_*` variable or
 compiled file in Apple's cache runs inside it (review round 1 of 5.23.1, P1, P3 and A4).
 
+Choose Claude Code, Codex and Muse with a comma-separated `--clients` list of `claude`, `codex` and `muse`. Each named app runs once. An unknown name or missing entry in a list stops the command before release preflight. The release tool accepts an explicitly empty list for zero client installations and reports a live run with no verified client as incomplete. Add `--dsh` to request the DeepSeek adapter. Its separate package approval covers the initialized profiles.
+
 The guard lets exactly that launcher run with no code: alone on the line in plain words (no
 quote, variable, pipe, redirect or second command), by its absolute path, with only the options
 the tool documents (`--repo-root` by an absolute path for a release, or `--install-only --tag

@@ -1805,11 +1805,23 @@ def _remove_dsh_profiles(profiles, patch, binary, mine):
     return [f"dsh: removed {dsh.PACKAGE} from the {p} profile" for p in profiles] + [f"dsh: took its row out of {patch}"]
 
 
+def client_selection(value: str) -> list:
+    """Read the complete requested set before setup or release takes any action."""
+    if value == "":
+        return []
+    clients = [name.strip() for name in value.split(",")]
+    if any(name not in doctor.HARNESSES for name in clients):
+        hint = " For DeepSeek, use setup.py dsh or the release option --dsh." if any(
+            name in ("dsh", "deepseek") for name in clients) else ""
+        raise argparse.ArgumentTypeError("choose claude, codex or muse, separated by commas." + hint)
+    return list(dict.fromkeys(clients))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="setup.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh",
                                                                     "codex-hooks"))
-    parser.add_argument("--clients", default="", help="default claude,codex,muse (or what the organization asks for)")
+    parser.add_argument("--clients", type=client_selection, help="default claude,codex,muse (or what the organization asks for)")
     parser.add_argument("--ref", default="", help="marketplace ref: stable (default for new installs), main or vX.Y.Z")
     parser.add_argument("--git-hooks", action="store_true", help="run the commit check for every repository")
     parser.add_argument("--kb", default="", help="knowledge repository URL or path (new Mac)")
@@ -1837,6 +1849,10 @@ def main(argv=None) -> int:
     parser.add_argument("--plugin-root", default="", help="codex-hooks: the Codex plugin folder whose hooks/hooks.json it declares")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.clients == []:
+        parser.error("setup requires at least one app when --clients is given")
+    if args.command == "dsh" and args.clients is not None:
+        parser.error("dsh installs into the initialized desktop and web profiles. Use plugin --clients to select other apps.")
     if args.command == "codex-hooks":  # a release's declaration, made by the runtime it installed, in a process of its own (A56)
         if not args.plugin_root:
             parser.error("codex-hooks names --plugin-root, the Codex plugin folder whose hooks it declares")
@@ -1860,7 +1876,7 @@ def main(argv=None) -> int:
         print(f"stopped: this shell belongs to session {own}; it cannot act as {args.session}")
         return 1
     session = {"session_id": args.session or own}
-    clients = [c.strip() for c in (args.clients or "claude,codex,muse").split(",") if c.strip() in doctor.HARNESSES]
+    clients = args.clients or list(doctor.HARNESSES)
     failed, scratch = False, Path(tempfile.mkdtemp(prefix="synthesis-dry-run-")) if args.dry_run else None
 
     def say(lines):  # each step's lines as soon as it finishes, so a long run never looks hung

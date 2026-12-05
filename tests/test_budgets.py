@@ -4264,7 +4264,9 @@ CORE_BUDGET = 32605
 # is two shorter. Per-profile registration and archive comparisons add 19. Completing an update
 # and removing profiles under the install lock add 61; their entry points shrink by 21. The six
 # new function boundaries account for the remaining 12 blank lines.
-PLUGIN_BUDGET = 69501
+# Validating every explicit client adds 16 onboarding lines for the shared argument parser, setup's required
+# client, the release tool's empty selection and the adapter diagnostic. Release uses the same parser.
+PLUGIN_BUDGET = 69517
 
 
 def _lines(files):

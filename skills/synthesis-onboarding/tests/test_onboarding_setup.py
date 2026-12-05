@@ -2248,3 +2248,42 @@ def test_a_hooks_file_that_is_no_utf8_is_refused_naming_it(tmp_path, monkeypatch
     monkeypatch.setenv("CODEX_HOME", str(codex))
     with pytest.raises(setup.SetupError, match=r"Codex would not read .*hooks\.json"):
         setup.codex_hooks(setup.REPO)
+
+
+@pytest.mark.parametrize("selection", ["codex,dsh", "claudee", "", "muse,", "codex, ,muse"])
+def test_explicit_client_selection_stops_before_onboarding_reads_state(selection, monkeypatch, capsys):
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("invalid --clients reached the onboarding plan")
+
+    monkeypatch.setattr(setup, "collections_wanted", unexpected_read)
+    with pytest.raises(SystemExit) as stopped:
+        setup.main(["plugin", "--no-input", "--dry-run", "--clients", selection])
+    assert stopped.value.code == 2
+    assert "--clients" in capsys.readouterr().err
+
+
+def test_explicit_client_selection_for_the_adapter_names_its_own_profiles(monkeypatch, capsys):
+    def unexpected_install(*args, **kwargs):
+        pytest.fail("an ordinary-client selection reached the adapter installer")
+
+    monkeypatch.setattr(setup, "install_dsh", unexpected_install)
+    with pytest.raises(SystemExit) as stopped:
+        setup.main(["dsh", "--no-input", "--dry-run", "--clients", "codex"])
+    assert stopped.value.code == 2
+    assert "desktop and web" in capsys.readouterr().err
+
+
+def test_explicit_client_selection_visits_each_onboarding_app_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SYNTHESIS_HOME", str(tmp_path / "synthesis"))
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: name)
+    seen = []
+
+    def plan(clients, dry_run, seal):
+        assert dry_run and seal
+        seen.extend(clients)
+        return ["sandbox plan"]
+
+    monkeypatch.setattr(setup, "stage_sandbox", plan)
+    assert setup.main(["sandbox", "--dry-run", "--no-input", "--clients", "codex, claude,codex"]) == 0
+    assert seen == ["codex", "claude"]

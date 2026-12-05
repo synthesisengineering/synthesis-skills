@@ -1613,7 +1613,7 @@ Only when asked. With an initialized desktop profile, `setup.py dsh` prefers the
 Quit the app before adding or removing desktop plugins. The standalone npm command manages web plugins.
 `SYNTHESIS_DSH_BIN` selects an explicit command. Setup refuses a release outside the line
 the adapter declares in `engines.dsh` (from 0.2.2-rc.5 to the next patch line), builds the bundle as npm packs one, with
-`tarfile`, so the same files give the same bytes, and waits for the principal's code. It then installs the bundle into
+`tarfile`, so the same files give the same bytes, and waits for the principal's code before changing a profile. A verified repeat reads the installed state. Setup installs the bundle into
 the `desktop` and `web` profiles that are here with `dsh plugin --profile <p> add <tarball>`, reads the installed bytes
 back from `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/`, keeps the adapter's row on in
 `$DSH_HOME/cordis.patch.yml` (it outranks each profile's own patch, which dsh's `plugin_manager` writes) and records it
