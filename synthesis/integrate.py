@@ -195,6 +195,8 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
         head = expected or "HEAD"
         if records and not base:
             return False, 0, True, f"{repo}: no fetched upstream for this checkpoint; nothing pushed."
+        if records and expected and _git(repo, "diff", "--quiet", expected, base, "--", *records, env=LITERAL).returncode == 0:
+            return True, 0, True, ""  # the caller still reads back the remote branch and every selected file
         found = commits(repo, *([f"{base}..{head}"] if base else [head, "--not", "--remotes"]))
         if found is None:
             return False, 0, True, f"{repo}: cannot compare {branch} with {remote}/{target}; nothing pushed."
@@ -202,8 +204,16 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
         if records:
             wanted = set(records)
             mine = [c for c in mine if wanted.intersection(c["files"])]
-            if any(not wanted.issuperset(c["files"]) for c in mine):
-                return False, 0, True, f"{repo}: a selected commit also changes another file; nothing pushed."
+            mixed = [i for i, commit in enumerate(mine) if not wanted.issuperset(commit["files"])]
+            if mixed:
+                # Work back through the owned, selected-only commits after the last mixed one. Start at the
+                # newest complete input that upstream already has. The integrated result must still match expected.
+                for i in range(len(mine) - 1, mixed[-1], -1):
+                    if expected and _git(repo, "diff", "--quiet", mine[i]["sha"] + "^", base, "--", *records, env=LITERAL).returncode == 0:
+                        mine = mine[i:]
+                        break
+                else:
+                    return False, 0, True, f"{repo}: a selected commit also changes another file; nothing pushed."
         if not mine:
             if records and _git(repo, "diff", "--quiet", head, base, "--", *records, env=LITERAL).returncode:
                 return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."

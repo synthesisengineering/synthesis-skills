@@ -4199,7 +4199,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Resumed workspace history adds 78 net session lines for archive identity, legacy directories,
 # qualified citations, chronological comparison and the synced chat ID, and 6 CLI lines for these results.
 # Three lines keep per-event waiting details on the hook check and its public result iterable as a triple.
-CORE_BUDGET = 32332
+# Selected checkpoint publication adds ten net lines in integrate.py. Two recognize a complete prior
+# publication, and eight identify and apply the owned suffix whose selected input is already upstream.
+CORE_BUDGET = 32342
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4226,7 +4228,8 @@ CORE_BUDGET = 32332
 # The plugin includes the same fourteen lines for client and profile version reports.
 # The whole plugin includes the same 84 lines for multi-rollout workspace recovery.
 # The plugin includes the same three doctor lines.
-PLUGIN_BUDGET = 69015
+# The plugin includes the same ten lines for selected project records.
+PLUGIN_BUDGET = 69025
 
 
 def _lines(files):

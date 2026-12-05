@@ -252,8 +252,10 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
 Run `synthesis handoff --records-only CONTEXT.md sessions/YYYY-MM.md` from the current chat. Give literal
 file names relative to its bound canonical project. Claim the files first. The command commits the selected
 changes with the usual hooks, publishes just their commits, then reads back the remote branch and compares
-the selected files. A commit that also contains an unselected file needs reconciliation. A failed readback
-leaves the outcome open. Read the branch again before attempting another publication.
+the selected files. When upstream has the exact starting contents and modes for a series of selected-only
+commits, the command can publish the rest of that series and leave older mixed commits in place. A needed commit
+that includes an unselected file requires reconciliation. A failed readback leaves the outcome open. Read the
+branch again before attempting another publication.
 
 The process can make a temporary Git checkout for integration. It keeps the current chat open in its original
 workspace, leaves claims and unread mail with their owner, and leaves other sessions' staging and working files
