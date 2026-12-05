@@ -5,10 +5,12 @@ import base64
 import hashlib
 import json
 import re
+import sys
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # Reading provider evidence must leave the installed plugin intact.
 
 def _text(row, key, *, empty=False):
     value = row[key]
@@ -140,7 +142,10 @@ def main(argv=None):
     args.add_argument("review", type=Path)
     args.add_argument("attempt", type=Path, nargs="?")
     args.add_argument("observation", type=Path, nargs="?")
-    args.add_argument("--fingerprint", action="store_true", help="print only the SHA-256 to bind the sender's own receipt")
+    mode = args.add_mutually_exclusive_group()
+    mode.add_argument("--fingerprint", action="store_true", help="print only the SHA-256 to bind the sender's own receipt")
+    mode.add_argument("--provider-readback", action="store_true",
+                      help="derive the observation from captured Gmail or Slack API responses")
     chosen = args.parse_args(argv)
     if (chosen.attempt is None or chosen.observation is None) and not chosen.fingerprint:
         args.error("comparison requires the review, attempt record and provider observation")
@@ -151,7 +156,17 @@ def main(argv=None):
         if chosen.fingerprint:
             print(fingerprint(captures[0]))
             return 0
-        outcome = compare(*captures)
+        review, attempt, observation = captures
+        if chosen.provider_readback:
+            service = _text(review, "service")
+            if service == "gmail":
+                from gmail_observation import observe
+            elif service == "slack":
+                from slack_observation import observe
+            else:
+                raise ValueError("provider")
+            observation = observe(review, attempt, observation)
+        outcome = compare(review, attempt, observation)
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
         outcome = "EVIDENCE_INCOMPLETE"
     print(outcome)

@@ -4195,7 +4195,13 @@ CORE_BUDGET = 32084
 # Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
 # message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
 # print a private capture's status or fingerprint without sending or opening a grant.
-PLUGIN_BUDGET = 68366
+# A69 and A70 add 337 lines for readback of original provider responses. Gmail uses 139: 23 for
+# account-bound reads and MIME identity, 36 for a paginated Sent search, 56 for the three sender
+# outcomes, and 24 for imports, installation integrity, documentation and spacing. Slack uses 183: 13 for response fields
+# and timestamps, 27 for file identity and bytes, 28 for rendered text, 62 for conversation pages,
+# 28 for matching the reviewed post, and 25 for imports, documentation and spacing. The existing
+# verifier adds 15 lines to select the provider, route private inputs and prevent bytecode writes.
+PLUGIN_BUDGET = 68703
 
 
 def _lines(files):
