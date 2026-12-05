@@ -253,7 +253,7 @@ def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, st
     return notes
 
 
-def resume(name: str, session_id: str = "", *, switch: bool = False) -> str:
+def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bool = False) -> str:
     """The text a session needs to pick up a project, or the question it must ask first."""
     me = board.load(session_id) if session_id else None
     found = locate(name)
@@ -269,7 +269,7 @@ def resume(name: str, session_id: str = "", *, switch: bool = False) -> str:
     if me and me.project and me.project != pid and not switch:
         return (f"This session is working project {me.project}; you asked to resume {pid}. Switch this session "
                 f"to {pid}, or stay on {me.project}? Nothing was switched (after a yes: synthesis resume {pid} --switch).")
-    if me and me.project == pid and not switch:  # nothing is reloaded, and the seats that work here are named as at a fresh resume
+    if me and me.project == pid and not (switch or refresh):
         peers = [f"- {w}" for w in _peers(pid, project_dir, session_id) + carried_note(pid, project_dir)]
         return "\n".join([f"Already working {pid} in this session; continuing without reloading."] + ["", "Before working:"] * bool(peers) + peers)
     text = (project_dir / "CONTEXT.md").read_text(encoding="utf-8") if (project_dir / "CONTEXT.md").is_file() else ""
@@ -294,7 +294,7 @@ def resume(name: str, session_id: str = "", *, switch: bool = False) -> str:
     if warnings:
         lines += ["", "Before working:"] + [f"- {w}" if not w.startswith("  ") else w for w in warnings]
     lines += _recent_conversation(pid, session_id)
-    if session_id:
+    if session_id and not (refresh and me and me.project == pid and me.briefed == pid):
         board.touch(session_id, project=pid, harness=paths.harness(), briefed=pid)  # the brief is in this text
     return "\n".join(lines)
 

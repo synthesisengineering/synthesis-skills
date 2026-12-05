@@ -93,6 +93,61 @@ def test_resuming_the_project_this_session_already_holds_confirms_in_one_line(kb
     assert out.count("\n") == 0 and "Already working alpha" in out
 
 
+def test_refresh_shows_a_checkpoint_landed_after_the_same_chat_was_bound(kb, tmp_path, monkeypatch, capsys):
+    from synthesis import cli
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S1")
+    assert cli.main(["resume", "alpha"]) == 0
+    assert "Phase: M2 core" in capsys.readouterr().out
+    here = kb / "projects" / "alpha"
+    board.claim("S1", [str(here / "CONTEXT.md")], project="alpha", cwd=str(tmp_path))
+    board.notify("S1", "S2", "There is a separate decision to read.")
+    seat, mail = board.load("S1"), board.inbox("S1")
+    other = _other_machine(kb, tmp_path)
+    record = other / "projects" / "alpha"
+    (record / "CONTEXT.md").write_text(CONTEXT.replace("M2 core", "M3 verification"), encoding="utf-8")
+    (record / "sessions" / "2026-12.md").write_text("### 2026-12-04: checkpoint\n", encoding="utf-8")
+    _commit_all(other, "Update project records")
+    _git(other, "push", "-q", "origin", "main")
+    _git(kb, "fetch", "-q", "origin")
+    assert cli.main(["resume", "alpha", "--refresh"]) == 0
+    behind = capsys.readouterr().out
+    assert "Phase: M2 core" in behind and "1 commit(s) behind its fetched origin/main" in behind
+    _git(kb, "merge", "-q", "--ff-only", "@{upstream}")
+    (kb / "peer-note").write_text("another session's staged note")
+    _git(kb, "add", "peer-note")
+    (kb / "peer-note").write_text("a later working edit")
+    (kb / "peer-draft").write_text("untracked draft")
+    staged = _git(kb, "diff", "--cached", "--binary")
+    tip = _git(kb, "rev-parse", "HEAD")
+    assert cli.main(["resume", "alpha", "--refresh"]) == 0
+    landed = capsys.readouterr().out
+    assert "Phase: M3 verification" in landed and "Phase: M2 core" not in landed
+    assert "newest session entry: 2026-12-04 in sessions/2026-12.md" in landed
+    assert board.load("S1") == seat
+    assert board.inbox("S1") == mail and _git(kb, "rev-parse", "HEAD") == tip
+    assert _git(kb, "diff", "--cached", "--binary") == staged
+    assert (kb / "peer-note").read_text() == "a later working edit"
+    assert (kb / "peer-draft").read_text() == "untracked draft"
+    assert cli.main(["resume", "alpha"]) == 0 and "Already working alpha" in capsys.readouterr().out
+
+
+def test_refresh_does_not_switch_the_bound_project(kb, monkeypatch, capsys):
+    from synthesis import cli
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S1")
+    board.touch("S1", project="alpha-site")
+    assert cli.main(["resume", "alpha", "--refresh"]) == 0
+    assert "Nothing was switched" in capsys.readouterr().out
+    assert board.load("S1").project == "alpha-site"
+
+
+def test_refresh_reads_the_checkpoint_outside_a_harness(kb, monkeypatch, capsys):
+    from synthesis import cli, paths
+    monkeypatch.setattr(paths, "session_id", lambda: "")
+    assert cli.main(["resume", "alpha", "--refresh"]) == 0
+    assert "Phase: M2 core" in capsys.readouterr().out
+    assert not board.sessions()
+
+
 def test_an_unknown_id_offers_to_start_a_project_and_never_picks_a_near_match(kb):
     out = project.resume("alph", "S1")
     assert "Start a new project named 'alph'" in out
