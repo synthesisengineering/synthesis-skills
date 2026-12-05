@@ -6502,7 +6502,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
                 "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "keep_homes keep_trusted note_wait write_json"),
-    ("project", "_carry_out _handoff_repo _mark_carried_out _peers _recent_conversation handoff resume"),
+    ("project", "_carry_out _handoff_repo _mark_carried_out _peers _recent_conversation handoff publish_records resume"),
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
     ("sandbox", "_append _broker _create _delete _hook _remove _rename probes"),  # the seal check's probes (doctor --seal)
