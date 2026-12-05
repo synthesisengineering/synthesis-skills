@@ -435,7 +435,9 @@ test('the published adapter installs its ordinary hooks without an interactive c
   ctx.inject = () => undefined
   apply(ctx)
   assert.equal(guards.length, 1)
-  assert.deepEqual(events.sort(), ['agent/created', 'agent/pre-step', 'agent/turn-stopping', 'session/event', 'tools/pre-execute'])
+  assert.deepEqual(events.sort(), [
+    'agent/created', 'agent/pre-step', 'agent/request-error', 'agent/turn-stopping', 'session/event', 'tools/pre-execute',
+  ])
 })
 
 test('a human command result reaches only its requesting live composer, including on the opening screen', () => {
