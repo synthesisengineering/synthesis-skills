@@ -1897,11 +1897,14 @@ def _write_synced(src: Path, dst: Path, meta: dict) -> int:
         if old.name not in wanted:  # fewer records after a rebuild; git history keeps the old file
             old.unlink()
             changed = 1
-    kept = {k: v for k, v in meta.items() if k not in ("folder", "native", "updated")}
+    kept = {k: v for k, v in meta.items() if k not in ("folder", "native", "updated", "last_claude_workspace")}
+    previous = paths.read_json(dst / "meta.json")
+    if "last_claude_workspace" in previous:  # older copies may have included the directory of a local-only result
+        changed = 1
     thread = _resumed_thread(meta)
     if thread:
         kept["codex_thread"] = thread
-        if paths.read_json(dst / "meta.json").get("codex_thread") != thread:
+        if previous.get("codex_thread") != thread:
             changed = 1
     if changed or not (dst / "meta.json").exists():
         paths.write_json(dst / "meta.json", {**kept, "synced_kinds": list(SYNC_KINDS)})

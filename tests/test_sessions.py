@@ -125,6 +125,41 @@ def test_claude_workspace_history_uses_the_owning_session_and_reported_modes(har
     assert all(r["session"] == "c1" and r["source"] == "user_row" for r in history)
 
 
+def test_sync_keeps_the_claude_export_cursor_local(harness, tmp_path):
+    native, work = harness["claude"], harness["work"]
+    private_cwd = str(Path(work) / "worktree-only-in-a-tool-result")
+
+    def event(n, cwd, content):
+        return {"type": "user", "sessionId": "c1", "uuid": f"event-{n}", "cwd": cwd,
+                "timestamp": f"2026-10-30T10:00:0{n}Z", "permissionMode": "default",
+                "message": {"role": "user", "content": content}}
+
+    _jsonl(native, [event(1, work, "Begin."),
+                    event(2, private_cwd, [{"type": "tool_result", "tool_use_id": "local", "content": "Finished."}])])
+    sessions.export_file("claude-code", native)
+    local = _meta(native)
+    folder, second = Path(local["folder"]), tmp_path / "second-mac"
+    assert local["last_claude_workspace"]["cwd"] == private_cwd
+    assert any(r["kind"] == "tool_result" and r["workspace"]["cwd"] == private_cwd
+               for r in sessions.records(str(folder)))
+    assert sessions._write_synced(folder, second, local) == 1
+    assert all(private_cwd not in p.read_text() for p in second.iterdir())
+    synced = sessions.records(str(second))
+    assert [r["workspace"]["cwd"] for r in synced if "workspace" in r] == [work]
+    metadata = second / "meta.json"
+    clean = json.loads(metadata.read_text())
+    assert clean["session"] == local["session"] and clean.get("projects") == local.get("projects")
+    assert "last_claude_workspace" not in clean
+
+    # A prior sync may already have copied the cursor even when its transcript is up to date.
+    transcript = (second / "transcript-0001.jsonl").read_bytes()
+    metadata.write_text(json.dumps({**clean, "last_claude_workspace": local["last_claude_workspace"]}))
+    assert sessions._write_synced(folder, second, local) == 1
+    assert json.loads(metadata.read_text()) == clean
+    assert (second / "transcript-0001.jsonl").read_bytes() == transcript
+    assert sessions._write_synced(folder, second, local) == 0
+
+
 def test_rebuild_recovers_old_claude_workspaces_without_renumbering(harness, tmp_path, monkeypatch, capsys):
     native, original = harness["claude"], harness["work"]
     linked = str(Path(original) / "checkout")
