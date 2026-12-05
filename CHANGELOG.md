@@ -4,6 +4,14 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.1] - 2026-12-05
+
+- Codex onboarding now stops at preview when a pinned release is too old for the current hook setup.
+  It shows how to preview a switch to the stable channel. For a channel that can move, setup verifies
+  the plugin Codex actually fetched before changing the existing hook declaration.
+- The Codex collection examples now run the same setup for installation and updates, including
+  guard registration. The guide explains how to switch a Mac from collections to the whole set.
+
 ## [5.47.0] - 2026-12-05
 
 - After an interrupted send, the correspondence verifier can read Gmail and Slack API responses supplied by
