@@ -192,7 +192,8 @@ def test_creator_modes_tools_that_are_no_reads_wait_for_the_principals_code(dsh_
     defines or runs a dynamic plugin; any other Cordis tool a later release adds waits for the code until the guard
     knows what it does."""
     assert check("cordis_inspect_list", {}, tmp_path) is None
-    assert check("cordis_inspect_query", {"provider": "host:Config", "query": "x"}, tmp_path) is None
+    query = {"platform": "host", "provider": "Tool", "method": "listTools", "input": {}}
+    assert check("cordis_inspect_query", query, tmp_path) is None
     for tool in ("cordis_define", "cordis_run", "cordis_dynamic_plugin"):
         assert WAITS in check(tool, {"code": "export function apply() {}"}, tmp_path), tool
 
