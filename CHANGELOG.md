@@ -52,6 +52,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - DeepSeek receives its refreshed project brief on the first request after manual compaction, pressure compaction or an overflow retry. On rc.5, switching to a smaller model can move delivery to the following step. The conformance comparison covers the published engines.
 - CI places the three longest skill suites in separate groups. Only the jobs that use the extra connector packages install them. All existing test groups run.
 
+## [5.46.1] - 2026-12-05
+
+- The guard checks the local modules and commands selected by test and task runners, including unittest, tox,
+  Make and npm scripts. When it cannot determine what a project will run within its inspection limits, it asks for approval.
+
 ## [5.46.0] - 2026-12-04
 
 - A chat can publish selected project records with `synthesis handoff --records-only` from its current

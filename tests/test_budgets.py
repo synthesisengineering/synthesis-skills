@@ -4203,6 +4203,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # publication, and eight identify and apply the owned suffix whose selected input is already upstream.
 # 23 installer lines identify, retain and archive earlier repair copies under the install lock,
 # including checking that the archive directory is usable before the active runtime switches.
+# Test and task runner discovery, bounded project reads and nested task inspection add 1847 core lines.
 # The doctor adds 70 net lines to track its three kinds of independent probe groups, close them
 # when its supervising session stops, and avoid recording approval state after interruption.
 # One net schema line distinguishes the legacy Codex parser. The doctor's 93 net lines identify
@@ -4210,15 +4211,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # known client's version before issuing a legacy-only upgrade warning.
 # Workspace comparison adds three session lines to return the two recorded directories on request.
 # Seven CLI lines validate that option, document it, and render the two paths with control characters escaped.
-# Five lines distinguish a saved browser selection without an ID from a client that omits the ID on new selections.
-# Fifteen browser lines share the step and script readers so ordinary actions consult one fresh
-# tab listing. Calls containing page scripts also run the existing independent script check.
-# Calendar evidence adds three net guard lines to match the Muse call's name and ID. Thirteen net
-# sender lines record those identifiers on the process ticket and require one matching origin.
-# R1.1/R1.4: two CLI lines select the existing session once and expose the local checkpoint refresh.
+# Five guard lines distinguish browser selection results and fifteen share input parsing so ordinary clicks
+# need one fresh tab read. Three match the Muse call's name and ID. Thirteen carry its origin on a sender ticket.
+# R1.1/R1.4: two CLI lines select the existing session once and expose an explicit local checkpoint refresh.
 # R1.1: 23 lines read the exact regular checkpoint blob and bound its labeled fields.
 # Five lines pin the comparison to one fetched commit and include it on explicit refresh.
-CORE_BUDGET = 32605
+CORE_BUDGET = 34452
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4248,16 +4246,14 @@ CORE_BUDGET = 32605
 # The plugin includes the same ten lines for selected project records.
 # The 23 installer lines above, 9 onboarding lines to retain the runtime on client refusal,
 # and 31 to recognize, back up and remove the exact switch records from the previous installer.
+# The plugin includes the same 1847 added core lines.
 # The same 70 doctor lines and 24 net release lines start the isolated process group, wait with
 # a deadline, clean up on interruption and collect its report without waiting on inherited pipes.
 # The same 94 lines belong to the core and the whole plugin.
 # The same ten workspace lines are included in the complete plugin.
-# The complete plugin includes those five browser diagnostic lines.
-# The whole plugin includes the same fifteen browser lines.
-# The full plugin includes the same sixteen calendar and ticket lines.
-# The same two CLI lines and 21 read-only correspondence comparison lines expose fixed reason labels
-# and their optional CLI output while ordinary callers continue to receive the compact status.
-# The same 28 core lines preview the checkpoint on a diverged shared checkout.
+# The whole plugin includes the same thirty-six browser, calendar and sender lines.
+# The whole plugin includes those 28 core lines and 21 correspondence lines for fixed reason
+# labels and optional output explaining a provider readback.
 # The correspondence verifier adds 38 net lines for staging validation, shared header and attachment
 # identity checks, and a private CLI result naming the evidence the sender will need after dispatch.
 # DeepSeek setup adds 90 lines. Archive creation and package identity add 21; tarball publication
@@ -4266,7 +4262,7 @@ CORE_BUDGET = 32605
 # new function boundaries account for the remaining 12 blank lines.
 # Validating every explicit client adds 16 onboarding lines for the shared argument parser, setup's required
 # client, the release tool's empty selection and the adapter diagnostic. Release uses the same parser.
-PLUGIN_BUDGET = 69517
+PLUGIN_BUDGET = 71364
 
 
 def _lines(files):

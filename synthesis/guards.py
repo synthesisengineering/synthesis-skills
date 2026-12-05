@@ -2150,6 +2150,7 @@ RUNNERS = {"uv": {"--with", "--python", "-p", "--project", "--directory", "--pac
            "poetry": {"-C", "--directory", "-P", "--project"}, "pipx": {"--spec", "--python", "--pip-args", "--index-url"},
            "pdm": {"-p", "--project"}, "hatch": set(), "rye": set(), "pipenv": set(), "conda": {"-n", "--name", "-p", "--prefix", "--cwd"},
            "mamba": {"-n", "--name", "-p", "--prefix"}}  # `<tool> run`, with each one's options that take a value
+COVERAGE_VALUES = frozenset({"--rcfile", "--source", "--include", "--omit", "--context", "--data-file", "--concurrency", "--debug"})  # `coverage run`'s
 CODEX_SANDBOX_VALUED = frozenset("-c --config --enable --disable --sandbox-state-json --sandbox-state-readable-root -P --permission-profile -p "
                                  "--profile -C --cd --allow-unix-socket".split())  # `codex sandbox`'s options that take a value (0.171)
 
@@ -2468,6 +2469,20 @@ def _bare(words: list[str], moved: list | None = None, started: list | None = No
             continue
         if head == "launchctl" and words[1:2] in (["asuser"], ["bsexec"]):  # the command it runs as a user or in a session
             words = words[3:]
+            continue
+        if head == "hatch" and words[1:2] == ["test"]:  # hatch's own tests: pytest, on the words after its options (H8)
+            i = 2
+            while i < len(words) and words[i].startswith("-") and words[i] != "--":
+                i += 2 if words[i] in HATCH_TEST_VALUES else 1
+            words = ["pytest"] + words[i + (words[i:i + 1] == ["--"]):]
+            continue
+        at = 0 if head == "coverage" else _program(words)[1] + 1 if SCRIPT.match(head) and head.startswith("python") and words[
+            _program(words)[1]:][:2] == ["-m", "coverage"] else -1
+        if at >= 0 and words[at + 1:at + 2] == ["run"]:  # coverage runs its program, a file or -m's module, as Python runs it (H8)
+            i = at + 2
+            while i < len(words) and words[i].startswith("-") and words[i] not in ("-m", "--module"):
+                i += 2 if words[i] in COVERAGE_VALUES else 1
+            words = [words[0] if at else "python3"] + (["-m"] + words[i + 1:] if words[i:i + 1] == ["--module"] else words[i:])
             continue
         if head in RUNNERS and words[1:2] == ["run"]:  # `uv run`, `poetry run` and their like: the command they run, a .py file as
             i = 2  # Python runs it (review round 1 of 22.19, finding 1)
@@ -3044,6 +3059,13 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
         for at, (word, rest) in enumerate(fronts + ([(words[0], words[1:])] if words else [])):  # a wrapper's command is started from PATH
             if not _looked(word, rest, here, at > 0, chain, needed, feed, line, found, runs, feeds):
                 line["later"].append((word, rest, Quoted(here) if prose else here, at > 0, chain, needed, feed))
+        for run, there in _runner_commands(before, words, here, before[:len(before) - len(words)], bodies) if words else ():  # what a
+            # runner's own files name, with the words in front of it (H8)
+            found.append((run, Quoted(there) if isinstance(here, Quoted) else there))
+            if runs is not None:
+                runs.append((chain, needed))
+            if feeds is not None:
+                feeds.append("")
         said, fill = words[1:], iter(words[2:])
         if head == "printf":  # what it prints: its format with its words put in
             said = [re.sub(r"%[-0-9.]*[sbqd]", lambda m: next(fill, ""), w) for w in said[:1]]
@@ -3512,7 +3534,10 @@ SKIPS_LINE_ONE = _Pattern(rb"#![^\n]*\bpython[\d.]*\b[^\n]*?(?<!\S)-[^\s\-cmWX]*
 def _script_file(words: list[str], cwd: str) -> str | None:
     """The text of the shell script a command runs from a file (`bash publish.sh`, `./publish.sh`) or sources
     (`. env.sh`, `source env.sh`), or None. A shell given -n reads its script and runs none of it (5.20.1: a local test
-    that checked two scripts' syntax was held as a deploy, and its approval armed the rapid-redeploy brake)."""
+    that checked two scripts' syntax was held as a deploy, and its approval armed the rapid-redeploy brake). For the
+    word that runs what a runner's own file names, its commands (`Commands`, H8)."""
+    if words and isinstance(words[0], Commands):
+        return words[0].text
     head, path = os.path.basename(words[0]), None
     if head in SHELLS:
         i, options = 1, []
@@ -3533,9 +3558,9 @@ def _script_file(words: list[str], cwd: str) -> str | None:
     if not path:
         return None
     first = _regular(os.path.join(cwd, os.path.expanduser(path)), 8192)  # a regular file, opened without waiting (finding 10)
-    if first is None or (head not in SHELLS and (not SHEBANG.match(first[0]) if first[0][:2] == b"#!" else b"\0" in first[0])):
-        return None  # a program, not a script: a binary, or a file whose first line names another interpreter (a text file
-        # with none is run by the shell as its own script, 22.21)
+    if first is None or b"\0" in first[0] or (head not in SHELLS and first[0][:2] == b"#!" and not SHEBANG.match(first[0])):
+        return None  # a program, not a script: a binary, which a shell will not run either (H8: its bytes crashed the guard),
+        # or a file whose first line names another interpreter (a text file with none is run by the shell as its own, 22.21)
     text = (_regular(os.path.join(cwd, os.path.expanduser(path)), SCRIPT_LIMIT + 1) or (b"",))[0]
     return TOO_LARGE if len(text) > SCRIPT_LIMIT else text.decode("utf-8", "replace")
 
@@ -4327,9 +4352,12 @@ def _own_text(text: str) -> str:
     if not (ASSIGNED.search(text) and re.search(r"python|node|bun|deno|perl|ruby", text)):
         return text
     feeds: list = []
-    unplaced = _CALL.get("unplaced")
-    found = _parse(text, "/", feeds=feeds)[0]
-    _CALL["unplaced"] = unplaced  # read from no folder for its programs alone: where the line runs is its own reading's to tell
+    unplaced, blanking = _CALL.get("unplaced"), _CALL.get("blanking")
+    _CALL["blanking"] = True  # its programs alone, from no folder of anyone's: no runner's files are read from there (H8)
+    try:
+        found = _parse(text, "/", feeds=feeds)[0]
+    finally:  # read from no folder for its programs alone: where the line runs is its own reading's to tell
+        _CALL["unplaced"], _CALL["blanking"] = unplaced, blanking
     for (words, _), fed in zip(found, feeds + [""] * len(found)):
         kind, _, given = _program(words) if SCRIPT.match(os.path.basename(words[0])) else ("", 0, "")
         body = fed if kind == "stdin" else given if kind == "inline" else ""
@@ -6557,6 +6585,7 @@ def _marked(path: str):
     import hashlib
     found = _regular(path, TEXT_LIMIT + 1)
     if found is not None:
+        _CALL["looks"][("source-bytes", path)] = max(found[1].st_size, len(found[0]))
         _CALL["ran"][os.path.realpath(path)] = f"{found[1].st_size}:{found[1].st_mtime_ns}:{hashlib.sha256(found[0]).hexdigest()}"
     return None if found is None else found[0]
 
@@ -7273,6 +7302,11 @@ def _answers_help(path: str) -> bool:
     return _shipped(mine) and rel.startswith("skills/") and rel.endswith(".py") and rel not in NO_HELP
 
 
+def _skip_first_line(words: list, at: int) -> bool:
+    """Whether Python received -x before the script, including in a group of interpreter options."""
+    return any(re.fullmatch(r"-[A-Za-z]+", word) and "x" in re.split("[cmWX]", word[1:], maxsplit=1)[0] for word in words[1:at])
+
+
 def _unread(words: list, where: str, written: set, line: str, bodies: dict | None = None) -> tuple:
     """(the program a command runs that the guard cannot prove only reads, the text of the script file it runs, whether
     its words carry program text, the file of a module run with -m from the folder that holds it), or ("", "", False,
@@ -7301,13 +7335,12 @@ def _unread(words: list, where: str, written: set, line: str, bodies: dict | Non
         free = module and (_isolated(words) or not (PYTHON_ENV.search(line) or _stand_in("", where, name))) and (
             name.split(".")[0] == "synthesis" or (name == "json.tool" and len(operands) <= 1))
         mine = _module_file(name, "" if _isolated(words) else os.path.realpath(where)) if module and not free else ""
-        skip = kind == "file" and not module and any(re.fullmatch(r"-[A-Za-z]+", w) and "x" in re.split("[cmWX]", w[1:], maxsplit=1)[0]
-                                                     for w in words[1:at])  # told to start its script at line 2, -x (F1)
+        skip = kind == "file" and not module and _skip_first_line(words, at)  # told to start its script at line 2, -x (F1)
         return ("", "", False, "") if free else (head, code(mine or name, True, skip) if mine or (kind == "file" and not module) else "", True, mine)
     if head in SHELLS or head in (".", "source"):
         inline, reads, _ = _shell_input(words)
         return ("", "", False, "") if inline is not None or reads or (head in SHELLS and _no_exec(words[1:at])) or (
-            kind == "file" and _runs_at_start(name, where)) else (head, code(name), True, "")
+            kind == "file" and _runs_at_start(name, where)) else (head, (words[0].text or "") if isinstance(words[0], Commands) else code(name), True, "")
     if words[0][:1] in ("$", "`"):  # run from a folder this cannot read (`$X/cat`, `~-/plutil`): known by no name it takes
         return head, "", False, ""
     if head in AWKS:
@@ -7340,36 +7373,45 @@ def _found_elsewhere(name: str, first: str, installed: bool = False, portion: bo
     `installed`, only in Python's own installation (its standard library and site-packages), as a program the line runs
     finds it, not in the folders this process was started from or a test runner adds (review round 3 of 22.21: the suite,
     run whole, found a checkout's top-level folders there); with `portion`, for a folder with no `__init__.py`, which
-    hides no module and only joins a namespace package, only such a package."""
+    hides no module and only joins a namespace package, only such a package. Asked once a call (H8: each test file a
+    runner collects asks it for the same modules)."""
     import importlib.machinery
     import site
     import sys
     import sysconfig
+    key = ("elsewhere", name, first, installed, portion)
+    if key in _CALL["looks"]:
+        return _CALL["looks"][key]
     homes = [os.path.realpath(p) for p in {sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix}] if installed else []
     places = [p for p in sys.path if p and (not installed or any(paths.inside(os.path.realpath(p), h) for h in homes))] + ([
         sysconfig.get_paths().get(k, "") for k in ("stdlib", "platstdlib", "purelib", "platlib")] + [site.getusersitepackages()] if installed else [])
     try:
         spec = None if name in sys.builtin_module_names else importlib.machinery.PathFinder.find_spec(name, [
             p for p in places if p and os.path.realpath(p) != first])
-        return name in sys.builtin_module_names or (spec is not None and (not portion or spec.origin in (None, "namespace")))
+        _CALL["looks"][key] = name in sys.builtin_module_names or (spec is not None and (not portion or spec.origin in (None, "namespace")))
     except (ImportError, ValueError, OSError):
-        return True  # it cannot be told: a file in `first` named so may stand in for it
+        _CALL["looks"][key] = True  # it cannot be told: a file in `first` named so may stand in for it
+    return _CALL["looks"][key]
 
 
 def _imports(text: str) -> list:
     """(dots, module, names) for each import a program's syntax holds: `import a.b` is (0, "a.b", ()), `from .x import
     y` is (1, "x", ("y",)), and a module loaded by the name it is written with, `importlib.import_module("a")` or
     `__import__("a")`, as `import a` (review round 4 of 5.23.1's approval fix); none for a program that cannot be
-    parsed, which its reader judges."""
+    parsed, which its reader judges. Read once a call (H8: a runner's files share their modules)."""
     import ast
     import warnings
+    memo, key = _CALL["looks"], ("imports", text)
+    if key in memo:
+        return memo[key]
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
+        memo[key] = []
         return []
-    found = []
+    found = memo[key] = []
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             found += [(0, a.name, ()) for a in n.names]
@@ -7402,8 +7444,9 @@ def _module_file(name: str, first: str) -> str:
 def _python_files(path: str, text: str, first: str, module: str = "") -> tuple:
     """(the script and each module of its own it imports, as (file, text): a file or a package in `first`, the folder
     Python looks in first, named like no module found elsewhere, or one a package names relative to itself, and theirs
-    in turn, with the packages that hold a module run with -m; the module a file in `first` could stand in for, being
-    found elsewhere too, or ''; why not all of them could be read, or ''). `first` is '' when Python is isolated."""
+    in turn (`_own_imports`), with the packages that hold a module run with -m; the module a file in `first` could stand
+    in for, being found elsewhere too, or ''; why not all of them could be read, or ''). `first` is '' when Python is
+    isolated. Each path's real form is asked once a call (`_real`; H8)."""
     key = (_CALL["ran"].get(path, path), first, module)
     if key in _CALL["files"]:
         return _CALL["files"][key]
@@ -7413,39 +7456,56 @@ def _python_files(path: str, text: str, first: str, module: str = "") -> tuple:
     while held and paths.inside(held, first) and held != first:  # the packages that hold a module run with -m run first
         init = os.path.join(held, "__init__.py")
         if os.path.isfile(init):
-            seen.add(os.path.realpath(init))
+            seen.add(_real(init))
             queue.append((init, _python_text(init)))
         held = os.path.dirname(held)
     while queue and not missed:
         at, body = queue.pop(0)
-        if len(body) > TEXT_LIMIT:
+        if _over_read_limit(at, body):
             missed = f"is larger than the {TEXT_LIMIT >> 20} MB this guard reads" + (f" ({at})" if at != path else "")
             break
         files.append((at, body))
-        for dots, name, names in _imports(body):
+        own, stands = _own_imports(at, body, first)
+        stand = stand or stands
+        for file in own:
+            if _real(file) in seen:
+                continue
+            seen.add(_real(file))
+            code = _python_text(file) if os.path.isfile(file) else ""
+            if len(seen) > OWN_MODULES or time.monotonic() > _CALL["until"]:
+                missed = "imports more modules of its own than this guard reads in its time"
+            elif not code and (not os.path.isfile(file) or os.path.getsize(file)):
+                missed = f"imports {file}, which this guard cannot read"
+            queue.append((file, code))
+    _CALL["files"][key] = (files, stand, missed)
+    return _CALL["files"][key]
+
+
+def _own_imports(at: str, body: str, first: str, leave: frozenset = frozenset(), shadow: bool = False) -> tuple:
+    """(each file of its own a module's imports name that is there, in order: a file or a package in `first`, the folder
+    Python looks in first, named like no module found elsewhere, or one its package names relative to itself; the first
+    module of its own named like one found elsewhere, which a file in `first` stands in for, or ''), no module `leave`
+    names followed. With `shadow`, as a test runner puts `first` ahead of the rest of the path, a file or a package
+    named like a module found elsewhere is followed too: it runs in that one's place. Read once a call, for
+    `_python_files` and `_own_reach` (H8)."""
+    key = ("own imports", at, first, leave, body, shadow)
+    if key not in _CALL["looks"]:
+        found, stand = [], ""
+        for dots, name, names in (_import_words if shadow else _imports)(body):
             top = name.split(".")[0]
             regular = bool(first) and (os.path.lexists(os.path.join(first, top + ".py")) or os.path.lexists(os.path.join(first, top, "__init__.py")))
-            if not dots and not (regular or (first and os.path.isdir(os.path.join(first, top)))):
+            if not dots and (top in leave or not (regular or (first and os.path.isdir(os.path.join(first, top))))):
                 continue  # found elsewhere, or nowhere: not the script's own
-            if not dots and _found_elsewhere(top, first):
+            if not dots and not (shadow and regular) and _found_elsewhere(top, first):
                 stand = stand or (top if regular else "")  # a file of its own named like a module found elsewhere stands in for it
                 continue
             base = first if not dots else os.path.dirname(at) if dots == 1 else os.path.normpath(os.path.join(os.path.dirname(at), *[".."] * (dots - 1)))
             parts = [p for p in name.split(".") if p]
             heads = [os.path.join(base, *parts[:i]) for i in range(1, len(parts) + 1)]
-            for spot in heads + [os.path.join(heads[-1] if heads else base, n) for n in names if n != "*"]:
-                for file in (spot + ".py", os.path.join(spot, "__init__.py")):
-                    if os.path.realpath(file) in seen or not os.path.lexists(file):
-                        continue
-                    seen.add(os.path.realpath(file))
-                    code = _python_text(file) if os.path.isfile(file) else ""
-                    if len(seen) > OWN_MODULES or time.monotonic() > _CALL["until"]:
-                        missed = "imports more modules of its own than this guard reads in its time"
-                    elif not code and (not os.path.isfile(file) or os.path.getsize(file)):
-                        missed = f"imports {file}, which this guard cannot read"
-                    queue.append((file, code))
-    _CALL["files"][key] = (files, stand, missed)
-    return _CALL["files"][key]
+            found += [f for spot in heads + [os.path.join(heads[-1] if heads else base, n) for n in names if n != "*"]
+                      for f in (spot + ".py", os.path.join(spot, "__init__.py")) if os.path.lexists(f)]
+        _CALL["looks"][key] = (found, stand)
+    return _CALL["looks"][key]
 
 
 def _shows(files: list, words: list, where: str, names: list, raw: list, env: dict, config: dict | None) -> str:
@@ -8245,8 +8305,11 @@ def _synthesis_reach(text: str) -> tuple:
     return "places", places, data.decode("utf-8")
 
 
-PYTEST_VALUES = frozenset({"-k", "-m", "-p", "-c", "-o", "-n", "-W", "--rootdir", "--confcutdir", "--basetemp", "--deselect", "--ignore",
-                           "--ignore-glob", "--maxfail", "--tb", "--junitxml", "--import-mode", "--durations", "--timeout"})  # options taking a value
+PYTEST_VALUES = frozenset({"-k", "-m", "-p", "-c", "-o", "-n", "-W", "-r", "--rootdir", "--confcutdir", "--basetemp", "--deselect", "--ignore",
+                           "--ignore-glob", "--maxfail", "--tb", "--junitxml", "--import-mode", "--durations", "--timeout", "--doctest-glob",
+                           "--config-file", "--cov-report", "--color", "--capture", "--log-level", "--override-ini", "--dist", "--reruns",
+                           "--count", "--html", "--log-cli-level", "--log-file", "--randomly-seed", "--cov-config", "--cov-fail-under",
+                           "--durations-min", "--show-capture", "--doctest-report"})  # options taking a value: pytest's and its common plugins
 TEMPORARY = frozenset({"tmp_path", "tmp_path_factory", "tmpdir", "tmpdir_factory"})
 
 
@@ -8284,8 +8347,26 @@ def _isolates_home(text: str, autouse: bool = True) -> bool:
         any(a.arg in fixtures for a in t.args.args + t.args.kwonlyargs) for t in tests))
 
 
+NAME_SETTERS = (frozenset({"globals", "vars", "setattr", "delattr", "exec", "eval", "compile", "__import__", "builtins", "__builtins__"}),
+                frozenset({"__dict__", "f_globals", "__globals__", "__setattr__", "__builtins__", "import_module"}))
+# the names and attributes by which a program may set a module's names (`__name__`) where a reading of its syntax does not see it
 XUNIT = frozenset({"setup_module", "teardown_module", "setUpModule", "tearDownModule", "setup_class", "teardown_class", "setUpClass",
                    "tearDownClass", "setup_function", "teardown_function", "setup_method", "teardown_method", "setup", "teardown"})
+
+
+def _tree(text: str):
+    """A text's syntax, parsed once a call for the readers that only read it (fix round 1 of H8: a module's load-time
+    code was parsed by four readers in turn), or None where it is no Python."""
+    import ast
+    import warnings
+    if ("tree", text) not in _CALL["looks"]:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                _CALL["looks"][("tree", text)] = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            _CALL["looks"][("tree", text)] = None
+    return _CALL["looks"][("tree", text)]
 
 
 def _writers_named(text: str) -> set:
@@ -8293,9 +8374,8 @@ def _writers_named(text: str) -> set:
     synthesis.sends as s`, a function imported under another name), and through `getattr(module, '<name written out>')`,
     as the reader of a script spells them (review round 2 of 22.21); a name built at run time is not read."""
     import ast
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
+    tree = _tree(text)
+    if tree is None:
         return set()
     bound = {}
     for n in ast.walk(tree):
@@ -8312,22 +8392,65 @@ def _writers_named(text: str) -> set:
     return {w for n in ast.walk(tree) for w in [".".join(spelt(n).split(".")[1:3])] if w in SYNTHESIS_WRITES}
 
 
-def _outside_tests(text: str) -> bool:
-    """Whether what a test module or a conftest runs outside its tests reaches synthesis's code: a writer named, a path
-    of synthesis's taken (`STATE = paths.state()`, written through later), or synthesis loaded another way. That is its
-    top level and its class bodies, decorators and defaults included, with the file's own functions they call; xunit
-    setup and teardown; pytest's hooks; and fixtures scoped wider than a function. Only a test, and the function-scoped
-    fixtures it uses, run under the fixture that isolates the home (review rounds 1 and 2 of 22.21)."""
+def _outside_tests(text: str, called: frozenset = frozenset()) -> bool:
+    """Whether what a test module or a conftest runs outside its tests (`_load_code`) reaches synthesis's code: a writer
+    named, a path of synthesis's taken (`STATE = paths.state()`, written through later), or synthesis loaded another way."""
+    top = _load_code(text, called)
+    return bool(top) and (bool(_writers_named(top)) or _synthesis_reach(top)[0] in ("names", "places") or bool(_synthesis_loads([top], [], "/")))
+
+
+def _called_at_load(text: str, module: str) -> frozenset:
+    """The functions of a module of its own (`module`, its file) that a test module or a conftest calls as it loads
+    (`_load_code`): by a name it imports from there, or through a name the module goes by there (H8). The file's calls
+    are read once a call, for every module of its own at once."""
     import ast
+    stem = os.path.basename(os.path.dirname(module)) if os.path.basename(module) == "__init__.py" else os.path.splitext(os.path.basename(module))[0]
+    memo, key = _CALL["looks"], ("load calls", text)
+    if key not in memo:
+        tree = _tree(_load_code(text)) or ast.parse("")
+        names, aliases, memo[key] = {}, {}, {}  # a name a module's function goes by here, and a name a module goes by, by the module's own
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ImportFrom):
+                names.update({a.asname or a.name: ((n.module or "").split(".")[-1], a.name) for a in n.names})
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                aliases.update({a.asname or a.name: a.name.split(".")[-1] for a in n.names})
+        for c in ast.walk(tree):
+            got = (names.get(c.func.id) if isinstance(c.func, ast.Name) else (aliases.get(getattr(c.func.value, "id", "")), c.func.attr) if isinstance(
+                c.func, ast.Attribute) else None) if isinstance(c, ast.Call) else None
+            if got and got[0]:
+                memo[key][got[0]] = memo[key].get(got[0], frozenset()) | {got[1]}
+    return memo[key].get(stem, frozenset())
+
+
+def _load_code(text: str, called: frozenset = frozenset()) -> str:
+    """What a test module or a conftest runs outside its tests, as code ('' for one that cannot be read as Python): its
+    top level and its class bodies, decorators and defaults included, with the file's own functions they call, and those
+    another file calls as it loads (`called`, H8); xunit setup and teardown; pytest's hooks; and fixtures scoped wider
+    than a function. Only a test, and the function-scoped fixtures it uses, run under the fixture that isolates the home
+    (review rounds 1 and 2 of 22.21). Read once a call."""
+    import ast
+    memo, key = _CALL["looks"], ("load code", text, called)
+    if key in memo:
+        return memo[key]
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return False
+        memo[key] = ""
+        return ""
+    main = [n for n in tree.body if isinstance(n, ast.If) and isinstance(n.test, ast.Compare) and [type(o) for o in n.test.ops] == [ast.Eq] and {(
+        type(s).__name__, getattr(s, "id", getattr(s, "value", None))) for s in [n.test.left, *n.test.comparators]} == {("Constant", "__main__"), ("Name", "__name__")}]
+    if main and not any("__name__" in ((getattr(n, "id", None), getattr(n, "attr", None)) if isinstance(getattr(n, "ctx", None), (ast.Store, ast.Del)) else (
+            getattr(n, "name", None), getattr(n, "asname", None), getattr(n, "arg", None), getattr(n, "value", None), *getattr(n, "names", ()))) or getattr(
+            n, "id", None) in NAME_SETTERS[0] or getattr(n, "attr", None) in NAME_SETTERS[1] or "builtins" in (getattr(n, "module", None), getattr(
+            n, "name", None)) for n in ast.walk(tree)):  # where nothing sets `__name__`, a block that runs only where Python runs the file as
+        for n in main:  # its program never runs as pytest imports it (fix round 1 of H8: a script's main)
+            n.body = [ast.Pass()]
     functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     bodies, own = {id(f): f.body for f in functions}, {f.name for f in tree.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
     fixture = {id(f) for f in functions for d in f.decorator_list if "fixture" in (getattr(getattr(d, "func", d), "attr", "") or getattr(getattr(d, "func", d), "id", ""))}
     keep = {id(f) for f in functions if (f.name in XUNIT and id(f) not in fixture) or f.name.startswith("pytest_") or any(  # a fixture by its scope
-        k.arg == "scope" and getattr(k.value, "value", "") != "function" for d in f.decorator_list for k in getattr(d, "keywords", []))}
+        k.arg == "scope" and getattr(k.value, "value", "") != "function" for d in f.decorator_list for k in getattr(d, "keywords", []))} | {
+        id(f) for f in tree.body if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.name in called}
     while True:  # the file's own functions that code outside its tests calls run there too
         for f in functions:
             f.body = bodies[id(f)] if id(f) in keep else [ast.Pass()]
@@ -8336,8 +8459,8 @@ def _outside_tests(text: str) -> bool:
         if not more:
             break
         keep |= more
-    top = ast.unparse(tree)
-    return bool(_writers_named(top)) or _synthesis_reach(top)[0] in ("names", "places") or bool(_synthesis_loads([top], [], "/"))
+    memo[key] = ast.unparse(tree)
+    return memo[key]
 
 
 HOMES = {"SYNTHESIS_HOME": ".synthesis/v5", "CLAUDE_CONFIG_DIR": ".claude", "CODEX_HOME": ".codex", "XDG_DATA_HOME": ".local/share",
@@ -8415,34 +8538,72 @@ def _pytest_reach(words: list, where: str, apart: bool = False) -> str:
 
 
 def _pytest_read(words: list, where: str) -> str:
-    """`_pytest_reach`'s reading, made once a call."""
+    """`_pytest_reach`'s reading, made once a call. The words its config file's `addopts` and PYTEST_ADDOPTS give it
+    count as its own (`_pytest_ini`); it collects the test files its `python_files` names (`test_*.py`, `*_test.py`), the
+    text files --doctest-glob names (`test*.txt`) or it is handed, whose examples it runs, and with --doctest-modules
+    every module, its examples with it; each read with the modules of its own it imports and the plugins `pytest_plugins`
+    names (H8: a test's own helper module, a doctest and a doctest module ran unread). A setting -o or --override-ini
+    gives wins over the file's."""
     at = next(i for i, w in enumerate(words) if os.path.basename(w) in ("pytest", "py.test"))
+    try:
+        ini = _pytest_ini(list(words[at + 1:]), where)
+    except Unreadable as error:
+        return str(error)
+    front = list(getattr(words, "given", None) or ())  # the line's own words in front of it: the launchers hand the runtime none of the
+    given = next((w.split("=", 1)[1] for w in front if w.startswith("PYTEST_ADDOPTS=")), "")  # harness's environment but what they keep
+    try:
+        words = list(words[:at + 1]) + _setting_words(ini.get("addopts"), shlex.split) + shlex.split(given) + list(words[at + 1:])
+    except ValueError:
+        words = list(words)
+    ini = dict(ini, **dict(o.split("=", 1) for o in (  # an ini setting -o or --override-ini gives on the line, or in addopts, wins
+        w[2:] if w[:2] == "-o" and len(w) > 2 else w.split("=", 1)[1] if "=" in w and w[:2] == "--" else "".join(words[k + 1:k + 2])
+        for k, w in enumerate(words) if k > at and (w[:2] == "-o" or w.split("=")[0] == "--override-ini")) if "=" in o))
     args, i = [], at + 1
     while i < len(words):
         args, i = (args, i + 1 + (words[i] in PYTEST_VALUES)) if words[i].startswith("-") else (args + [words[i].split("::")[0]], i + 1)
-    for plugin in [os.path.join(where, (w[2:] or "".join(words[k + 1:k + 2])) + ".py") for k, w in enumerate(words) if w.startswith("-p")]:
-        code = _python_text(plugin) if os.path.isfile(plugin) else ""  # a plugin of its own, named with -p: all of it runs outside the tests
-        if code and (_writers_named(code) & GRANTING or _synthesis_loads([code], [], where)):
-            return f"{plugin}, a plugin of its own that reaches synthesis's writers outside every test"
+    named = [w[2:] or "".join(words[k + 1:k + 2]) for k, w in enumerate(words) if w.startswith("-p")] + next((
+        w.split("=", 1)[1].split(",") for w in front if w.startswith("PYTEST_PLUGINS=")), [])  # named with -p, or by PYTEST_PLUGINS on the line
+    for plugin in [f for name in named for f in _dotted_files(name.strip(), where)]:  # its package's __init__.py runs as it loads
+        code = _python_text(plugin)  # a plugin of its own: all of it runs outside the tests
+        if _past_limit([plugin]) or code and (_writers_named(code) & GRANTING or _synthesis_loads([code], [], where)):
+            return _past_limit([plugin]) or f"{plugin}, a plugin of its own that reaches synthesis's writers outside every test"
+    if "--pyargs" in words:  # a package or a module named as Python names it, where it is one of this folder's own
+        args = [next((p for p in (os.path.join(*a.split(".")), os.path.join(*a.split(".")) + ".py") if os.path.exists(os.path.join(where, p))), a)
+                if re.fullmatch(r"[\w.]+", a) and not os.path.exists(os.path.join(where, a)) else a for a in args]
     roots, asks = [os.path.join(where, os.path.expanduser(a)) for a in args] or [where], bool(PYTEST_ASKS & set(words[at + 1:]))
     every = asks and not args and any(b"testpaths" in (_regular(os.path.join(where, n), TEXT_LIMIT) or (b"",))[0] for n in PYTEST_INIS)
+    patterns = _setting_words(ini.get("python_files"), str.split) or ["test_*.py", "*_test.py"]
+    globs = [w.split("=", 1)[1] if "=" in w else "".join(words[k + 1:k + 2]) for k, w in enumerate(words) if w.split("=")[0] == "--doctest-glob"]
+    modules = "--doctest-modules" in words
+
+    def sort(name: str, handed: bool) -> str:  # how pytest takes a file: a test module, a doctest's text, a module whose examples it runs
+        if name.endswith(".py"):
+            return "test" if handed or any(fnmatch.fnmatch(name, p) for p in patterns) else "module" if modules and name not in (
+                "setup.py", "__main__.py", "conftest.py") else ""
+        return "text" if (handed and name.endswith((".txt", ".rst"))) or any(fnmatch.fnmatch(name, g) for g in globs or ["test*.txt"]) else ""
     files = []
     for root in roots if not asks or every else ():
         for folder, dirs, names in os.walk(root) if os.path.isdir(root) else [(os.path.dirname(root), [], [os.path.basename(root)])] * os.path.isfile(root):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and not d.endswith(".egg") and d not in (
-                "node_modules", "__pycache__", "venv", "site-packages", "build", "dist", "Library")]  # as pytest's norecursedirs
-            files += [os.path.join(folder, n) for n in names if (n == "conftest.py" if every else re.fullmatch(
-                r"test_.*\.py|.*_test\.py", n) or not os.path.isdir(root))]
+            dirs[:] = [d for d in dirs if not d.startswith(".") and not d.endswith(".egg") and d not in SKIPPED]  # as pytest's norecursedirs
+            files += [(os.path.join(folder, n), "test") for n in names if n == "conftest.py"] if every else [
+                (os.path.join(folder, n), s) for n in names for s in [sort(n, not os.path.isdir(root))] if s]
             if len(files) > 3000 or time.monotonic() > _CALL["until"]:
                 return "more test files than this guard reads in its time"
     if asks:  # the conftests it loads at its start, from where it starts if nothing it is handed is there: what they run outside a test
-        for path in dict.fromkeys(files + [c for r in [r for r in roots if os.path.exists(r)] or [where] for c in _first_conftests(r)]) if (
+        for path in dict.fromkeys([f for f, _ in files] + [c for r in [r for r in roots if os.path.exists(r)] or [where] for c in _first_conftests(r)]) if (
                 "--noconftest" not in words) else ():
-            if _outside_tests(_python_text(path)):
-                return f"{path}, a conftest it loads at its start, whose code outside its tests reaches synthesis's"
+            if _past_limit([path]) or _outside_tests(_python_text(path)):
+                return _past_limit([path]) or f"{path}, a conftest it loads at its start, whose code outside its tests reaches synthesis's"
         return ""
-    trusted, conftests, isolating, judged = not any(w == "--noconftest" or w.startswith("--confcutdir") for w in words), {}, {}, set()
-    for file in files:
+    trusted, conftests, isolating, judged, outside = not any(w == "--noconftest" or w.startswith("--confcutdir") for w in words), {}, {}, set(), {}
+    found = [where] * (words[at - 1:at] == ["-m"]) + [os.path.join(ini.get("", where), d) for d in _setting_words(ini.get("pythonpath"), str.split)]
+    # the folders a module is found in beside each file's own: where `python -m pytest` runs, and those its pythonpath setting adds
+    met, fell = {True: set(), False: set()}, False  # the modules of their own read so far, under an isolating conftest and not
+
+    def at_load(path: str) -> bool:  # whether what a file runs as it loads reaches synthesis's code: read once a reading
+        outside[path] = outside[path] if path in outside else _outside_tests(_python_text(path))
+        return outside[path]
+    for file, kind in files:
         folder = os.path.dirname(_real(file))
         if folder not in conftests:  # the conftests pytest loads for a test there: its folder's and every one above
             spot, conftests[folder] = folder, []
@@ -8451,19 +8612,1698 @@ def _pytest_read(words: list, where: str) -> str:
                 if spot == os.path.dirname(spot):
                     break
                 spot = os.path.dirname(spot)
-        for c in conftests[folder]:
-            isolating[c] = isolating[c] if c in isolating else _isolates_home(_python_text(c))
-        if ((trusted and any(isolating[c] for c in conftests[folder])) or _isolates_home(_python_text(file), False)) and not any(
-                _outside_tests(_python_text(p)) for p in [file] + conftests[folder]):
-            continue  # under a home at a temporary path for every test, with nothing reaching synthesis as the files load
+        if _past_limit([file] + conftests[folder]):  # a file the guard cannot read whole waits
+            return _past_limit([file] + conftests[folder])
+        for c in conftests[folder]:  # a file whose words set no home isolates nothing: its syntax need not be read
+            isolating[c] = isolating[c] if c in isolating else "setenv" in _python_text(c) and "HOME" in _python_text(c) and _isolates_home(_python_text(c))
+        text = _code_of(file) if kind == "text" else _python_text(file)
+        apart = (trusted and any(isolating[c] for c in conftests[folder])) or ("setenv" in text and "HOME" in text and _isolates_home(text, False))
+        examples = _example_source(file, text) if kind == "text" or modules else ""  # a doctest's examples, which run as a test does
+        loads, firsts = [file] * (kind != "text") + conftests[folder], [_basedir(file)] + [_basedir(c) for c in conftests[folder]] + found
+        seeds, taught = [(p, _python_text(p), firsts) for p in loads], [(file, examples, firsts)] * bool(examples)
+        # what runs as the files load, and as the examples run, with the modules of their own those import, found where pytest puts
+        # them on the module path: each module read once a reading, save that once something reaches synthesis as an isolated file
+        # loads, each isolated file after it is read with all it reaches
+        mods, why = _own_reach(seeds + taught * (not apart), set() if apart and fell else met[apart], not apart, where)
+        loads += [f for f, _ in mods if f not in loads]
+        if why:
+            return why
+        for plugin in [f for p in loads for f in _plugins_named(_python_text(p), _basedir(p))]:  # all of a plugin runs outside the tests
+            if _past_limit([plugin]) or _reaches_writers(_python_text(plugin), where):
+                return _past_limit([plugin]) or f"{plugin}, a plugin that `pytest_plugins` names, which reaches synthesis's writers outside every test"
+        if apart and not any(map(at_load, loads)) and not any(_outside_tests(_python_text(f), names) for p, body, _ in seeds for first in dict.fromkeys(
+                firsts) for f in _own_imports(p, body, first, OWN_LEFT, True)[0] for names in [_called_at_load(body, f)] if names):
+            continue  # under a home at a temporary path for every test, with nothing reaching synthesis as the files load, nor a function
+            # of a module of its own called then
+        if apart:  # something does: the file is judged as one no conftest isolates, with all it reaches, and so is each isolated file after it
+            fell, (mods, why) = True, _own_reach(seeds + taught, set(), True, where)
+            loads += [f for f, _ in mods if f not in loads]
+            if why:
+                return why
         if time.monotonic() > _CALL["until"]:
             return "more test files than this guard reads in its time"
-        for path, text in [(p, _python_text(p)) for p in [file] + conftests[folder] if p not in judged]:
+        for path, body in [(p, text if p == file else _python_text(p)) for p in dict.fromkeys([file] + loads) if p not in judged]:
             judged.add(path)  # a writer named, or synthesis loaded another way; a test that patches a module changes only its process
-            why = _test_reach(text, where)
+            shown = examples if path == file else ""  # a text that never says synthesis reaches none of it
+            why = (_test_reach(body, where) if (path != file or kind != "text") and _reaches_writers(body, where) else "") or (
+                _test_reach(shown, where) if "synthesis" in shown.lower() else "")
             if why:
                 return f"{path}, which {why}, with no conftest that puts the synthesis home at a temporary path for every test"
     return ""
+
+
+PYTEST_CONFIGS = (("pytest.ini", "pytest"), (".pytest.ini", "pytest"), ("pyproject.toml", ""), ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest"))
+
+
+def _pytest_ini(args: list, where: str) -> dict:
+    """The settings pytest reads from its config file (`addopts`, `python_files`, `pythonpath`; the file's folder under
+    the key ''): the file -c or --config-file names,
+    else the first, from the folder the paths it is handed share (this one where it is handed none) up, that holds
+    pytest's section: pytest.ini (even an empty one), .pytest.ini, pyproject.toml's [tool.pytest.ini_options], tox.ini's
+    [pytest], setup.cfg's [tool:pytest]."""
+    named = next((w[2:] or "".join(args[k + 1:k + 2]) if w[:2] == "-c" else w.split("=", 1)[1] if "=" in w else "".join(args[k + 1:k + 2])
+                  for k, w in enumerate(args) if w[:2] == "-c" or w.split("=")[0] == "--config-file"), "")
+    if named:
+        spots = [(os.path.join(where, os.path.expanduser(named)), dict(PYTEST_CONFIGS).get(os.path.basename(named), "pytest"))]
+    else:
+        handed = [os.path.realpath(p if os.path.isdir(p) else os.path.dirname(p)) for p in (os.path.join(where, os.path.expanduser(
+            a.split("::")[0])) for a in args if a[:1] != "-") if os.path.exists(p)]
+        spot, spots = os.path.commonpath(handed) if handed else where, []
+        while True:
+            spots += [(os.path.join(spot, n), s) for n, s in PYTEST_CONFIGS]
+            if spot == os.path.dirname(spot):
+                break
+            spot = os.path.dirname(spot)
+    for path, section in spots:
+        if not os.path.isfile(path):
+            continue
+        incomplete = _past_limit([path])
+        if incomplete:
+            raise Unreadable(incomplete)
+        if path.endswith(".toml"):
+            table = _toml_table(path, ("tool", "pytest", "ini_options"))
+            if table:
+                return dict({k: _toml_value(v) for k, v in table.items()}, **{"": os.path.dirname(path)})
+            continue
+        sections = _ini(_code_of(path))
+        if section in sections or os.path.basename(path) in ("pytest.ini", ".pytest.ini"):
+            return dict(sections.get(section, {}), **{"": os.path.dirname(path)})
+    return {}
+
+
+def _setting_words(value, split) -> list:
+    """A setting's words: a TOML list's items, else its text split by `split` (shlex.split for addopts)."""
+    return [str(v) for v in value] if isinstance(value, list) else split(value) if isinstance(value, str) else []
+
+
+PY_GAP = r"(?:[ \t\f]|\\\r?\n|\\\r)"  # what Python lets stand between the words of a statement: blanks, and a line continued
+IMPORT_WORDS = _Pattern(r"[ \t\f]*(?:from%s*((?:[\w.]|%s)*?)%s+import%s*(\([^)]*\)|(?:[\w \t\f,.*]|\\\r?\n|\\\r)+)|"
+                        r"import%s+((?:[\w \t\f,.]|\\\r?\n|\\\r)+))" % ((PY_GAP,) * 5))  # an import statement, from where it starts
+LOADED_NAME = _Pattern(r"\b(?:import_module|__import__)\s*\(\s*([\'\"])([\w.]+)\1")  # a loader handed a name in quotes
+
+
+def _import_words(text: str) -> list:
+    """`_imports` read from the words: every import statement however it is spelt (a statement starts a line, or follows
+    `;` or `:`, and Python lets a line continue between its words), and a loader handed a name in quotes, without parsing
+    the program. Cache the result for the current call."""
+    key = ("import words", text)
+    if key not in _CALL["looks"]:
+        found, at = [], text.find("import")
+        while at >= 0:  # each `import` word: from where its statement starts (a line, `;` or `:`, past lines continued)
+            cut = at
+            while True:
+                cut = max(text.rfind(c, 0, cut) for c in "\n\r;:")
+                if not (cut > 0 and text[cut] in "\n\r" and text[cut - 1 - (text[cut - 1:cut + 1] == "\r\n")] == "\\"):
+                    break
+            m = IMPORT_WORDS.match(text, cut + 1)
+            if m and m.end() > at and m[3]:
+                found += [(0, w.split()[0], ()) for w in re.sub(r"\\\r?\n|\\\r", " ", m[3]).split(",") if w.split()]
+            elif m and m.end() > at:  # `from . a . b import c` is `from .a.b import c`
+                name = re.sub(r"[\s\\]", "", m[1])
+                found.append((len(name) - len(name.lstrip(".")), name.lstrip("."), tuple(w.split()[0] for w in re.sub(
+                    r"\\\r?\n|\\\r|[()]", " ", m[2]).split(",") if w.split())))
+            at = text.find("import", max(m.end() if m and m.end() > at else 0, at + 6))
+        found += [(0, m[2], ()) for m in LOADED_NAME.finditer(text) if m[2][:1] != "."]
+        _CALL["looks"][key] = found
+    return _CALL["looks"][key]
+
+
+OWN_LEFT = frozenset({"synthesis"})  # never read as a test's own module: a test is judged by what it names of it (`_test_reach`)
+
+
+def _own_reach(seeds: list, done: set, timed: bool = True, where: str = "") -> tuple:
+    """([(file, text)] for each module of its own the seeds, (file, text, the folders their module path starts from),
+    import, and theirs in turn (`_own_imports`), past each `done` holds, which then holds it: a reading reads each module
+    once, however many test files import it; why not all of them could be read, naming the file, or '') (H8). One larger
+    than the guard reads waits; one it cannot read at all Python cannot import either, and is passed over. Past the call's
+    time it stops only where `timed`: pytest's reading under an isolating conftest is bounded by the hook's alarm alone.
+    A folder a file puts on the module path (`_path_adds`, from `where` for a relative one) is searched as the runner's
+    are. When a folder cannot be placed and a module cannot be resolved from the known paths, the reading waits.
+    A change to the import system that cannot be placed also waits. Under an
+    isolating conftest (not `timed`), a change counts only where it runs as the files load (`_load_code`, with the
+    functions of a module of its own the seeds call then): one inside a test hides only what runs isolated."""
+    found, queue, firsts, blind = {}, [(p, t, f) for p, t, fs in seeds for f in dict.fromkeys(fs)], {f for _, _, fs in seeds for f in fs}, ""
+    scanned = set()  # each text's module path read once
+    while queue:
+        at, body, first = queue.pop()
+        if _over_read_limit(at, body):
+            return list(found.items()), f"{at}, which is larger than the {TEXT_LIMIT >> 20} MB this guard reads"
+        if (at, body) not in scanned and not scanned.add((at, body)) and SYS_PATH.search(body):  # under an isolating conftest, a change
+            adds, unplaced = _path_adds(at, body if timed else _load_code(body, frozenset().union(*(  # inside a test hides only what runs isolated
+                _called_at_load(t, at) for _, t, _ in seeds)) if at in found else frozenset()), where or os.path.dirname(at))
+            if unplaced == "any":  # the import system changed in a way no reading places may hide any module
+                return list(found.items()), f"{at}, which {UNREAD_LINES[UNREAD_PATH]}"
+            blind = blind or (at if unplaced else "")
+            for add in (a for a in adds if a not in firsts):
+                firsts.add(add)
+                queue += [(p, t, add) for p, t, _ in seeds] + [(f, c, add) for f, c in found.items()]
+        for file in _own_imports(at, body, first, OWN_LEFT, True)[0]:
+            if (_real(file), first) in done:
+                continue
+            done.add((_real(file), first))
+            if timed and time.monotonic() > _CALL["until"]:
+                return list(found.items()), f"{at}, which imports more modules of its own than this guard reads in its time"
+            code = _python_text(file) if os.path.isfile(file) else ""
+            if code:  # one it cannot read at all (no regular file, no text, not this user's to read) Python cannot import either
+                found.setdefault(file, code)
+                queue.append((file, code, first))
+    lost = blind and next((top for _, t in [(p, t) for p, t, _ in seeds] + list(found.items()) for d, name, _ in _import_words(t) if not d
+                           for top in [name.split(".")[0]] if top and top not in OWN_LEFT and not any(os.path.lexists(os.path.join(
+                               f, top + ".py")) or os.path.isdir(os.path.join(f, top)) for f in firsts) and not _found_elsewhere(top, "")), "")
+    return list(found.items()), f"{blind}, which {UNREAD_LINES[UNREAD_PATH]}" if lost else ""
+
+
+SYS_PATH = _Pattern(r"sys\.path|addsitedir|syspath_prepend|meta_path|path_hooks|\bsys\s+as\b|from\s+sys\s+import\b|sys\.__dict__|['\"]sys['\"]|"
+                    r"[(,][ \t]*sys[ \t]*[,)]|=[ \t]*sys[ \t]*(?:[;#\n]|$)|\breturn[ \t]+sys\b")  # the words of a program that changes
+# where Python finds its modules, or hands sys to other code (review R7)
+SYS_HOOKS = ("meta_path", "path_hooks", "path_importer_cache")  # the import system's own finders and hooks, which no reading places
+SYS_NAMES = frozenset({"path", "modules", "__dict__", *SYS_HOOKS})  # what of sys may change where Python finds its modules
+
+
+def _path_adds(path: str, text: str, where: str) -> tuple:
+    """(the folders a program puts on Python's module path; '' if it could place each, 'folder' for one it could not or
+    for sys or its path handed to other code, or 'any' where it changes how Python finds its modules in a way no reading
+    places): `sys.path.insert`, `append` or `extend`, a slice of it or the whole assigned, and pytest's `syspath_prepend`,
+    each placed by `_path_values`, with sys imported under another name or its path imported from it. 'any': sys or its
+    path named to a loader or a patch, `site.addsitedir` (whose .pth files may run code), the import system's finders and
+    hooks (review R7). Read once a call."""
+    import ast
+    key = ("path adds", path, text, where)
+    if key in _CALL["looks"]:
+        return _CALL["looks"][key]
+    nodes, value = _path_values(path, text, where)
+    sysn = {"sys"} | {a.asname for n in nodes if isinstance(n, ast.Import) for a in n.names if a.name == "sys" and a.asname}
+    pathn = {a.asname or "path" for n in nodes if isinstance(n, ast.ImportFrom) and n.module == "sys" and not n.level for a in n.names if a.name in ("path", "*")}
+    spelled = ("sys", "sys.path", *("sys." + h for h in SYS_HOOKS))
+
+    def syspath(e):  # sys.path, under the name the module imports sys or its path by
+        return isinstance(e, ast.Attribute) and e.attr == "path" and getattr(e.value, "id", None) in sysn or isinstance(e, ast.Name) and e.id in pathn
+    keeps = {}  # a function of the file's own whose one return is `[p for p in arg if ...]`, arg used nowhere else: it adds no entry
+    for f in (n for n in nodes if isinstance(n, ast.FunctionDef)):
+        inner = {id(x) for g in ast.walk(f) if g is not f and isinstance(g, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+                 for x in ast.walk(g)}  # what a function inside it returns is its own
+        v, params = [x.value for x in ast.walk(f) if isinstance(x, ast.Return) and id(x) not in inner] + [None], [a.arg for a in f.args.args]
+        arg = getattr(v[0].generators[0].iter, "id", None) if len(v) == 2 and isinstance(v[0], (ast.ListComp, ast.GeneratorExp)) and len(
+            v[0].generators) == 1 and getattr(v[0].generators[0].target, "id", 0) == getattr(v[0].elt, "id", 1) else None
+        keeps.update({f.name: params.index(arg)} if arg in params and sum(getattr(x, "id", None) == arg for x in ast.walk(f)) == 1 else {})
+
+    def kept(e):  # sys.path handed to such a function, as the argument it returns entries of
+        return isinstance(e, ast.Call) and getattr(e.func, "id", None) in keeps and syspath((e.args[keeps[e.func.id]:] or [None])[0])
+    uses, fit, unplaced, adds = 0, 0, "", []  # each use of sys or its path, and those in a way read here
+    for n in nodes:
+        kind, items = type(n), []
+        if kind is ast.Name:
+            uses += (n.id in sysn and type(n.ctx) is ast.Load) + (n.id in pathn)
+        elif kind is ast.Attribute:
+            uses += syspath(n)
+            fit += getattr(n.value, "id", None) in sysn and n.attr not in ("__dict__", "__setattr__", "__getattribute__")  # sys's namespace
+            unplaced = "any" if n.attr in SYS_HOOKS else unplaced  # the import system's own finders and hooks
+        elif kind is ast.Subscript:
+            fit += syspath(n.value)
+            unplaced = "any" if getattr(n.value, "attr", "") == "modules" and getattr(n.slice, "value", None) in spelled else unplaced  # sys.modules["sys"]
+        elif kind is ast.Compare:
+            fit += sum(map(syspath, [n.left, *n.comparators]))
+        elif kind is ast.BinOp:
+            fit += syspath(n.left) + syspath(n.right)
+        elif kind in (ast.For, ast.comprehension):
+            fit += syspath(n.iter)
+        elif kind is ast.Call:
+            f = n.func
+            fit += kept(n) + (type(f) is ast.Attribute and syspath(f.value) and not f.attr.startswith("_")) + (getattr(f, "attr", getattr(f, "id", "")) in (
+                "setattr", "getattr", "hasattr", "delattr", "object") and getattr(n.args[0] if n.args else None, "id", None) in sysn and getattr((
+                n.args[1:2] or [None])[0], "value", None) not in SYS_NAMES | {None})  # an attribute of sys named, `patch.object`'s too
+            unplaced = "any" if getattr(f, "attr", getattr(f, "id", "")) in ("import_module", "__import__", "patch", "setattr", "setitem", "object", "dict") and any(
+                getattr(a, "value", None) in spelled for a in n.args) or getattr(f, "attr", "") == "addsitedir" else unplaced
+            if type(f) is ast.Attribute and (syspath(f.value) and f.attr in ("insert", "append", "extend") or f.attr == "syspath_prepend"):
+                given = (n.args[1:2] if f.attr == "insert" else n.args[:1]) or [None]  # sys or its path named to a loader or a patch, above
+                items = given[0].elts if f.attr == "extend" and isinstance(given[0], (ast.List, ast.Tuple)) else given
+        elif kind in (ast.Assign, ast.AugAssign, ast.AnnAssign):
+            targets = n.targets if kind is ast.Assign else [n.target]
+            fit += sum(map(syspath, targets))
+            if kind is not ast.AnnAssign and any(syspath(t) or isinstance(t, ast.Subscript) and syspath(t.value) for t in targets):
+                parts = [n.value]
+                while any(isinstance(r, ast.BinOp) and isinstance(r.op, ast.Add) for r in parts):  # [a, b] + sys.path, sys.path + [a]
+                    parts = [x for r in parts for x in ((r.left, r.right) if isinstance(r, ast.BinOp) and isinstance(r.op, ast.Add) else (r,))]
+                items = [e for r in parts if not (syspath(r) or kept(r)) for e in (r.elts if isinstance(r, (ast.List, ast.Tuple)) else [None])]
+        for got in map(value, items):
+            unplaced = "folder" if got is None and not unplaced else unplaced
+            adds += [os.path.normpath(os.path.join(where, g)) for g in got or ()]
+    _CALL["looks"][key] = (list(dict.fromkeys(adds)), unplaced or "folder" * (uses > fit))  # sys or its path handed on, a folder unread
+    return _CALL["looks"][key]
+
+
+def _path_values(path: str, text: str, where: str) -> tuple:
+    """(a file's syntax, as a list of its nodes; and `value(node)`, each string an expression there may give, 32 at most, or
+    None where one is not placed): a string (from `where`, the folder it runs in), `__file__`, `os.getcwd()`, and
+    os.path's and pathlib's ways of building a path (dirname, abspath, realpath, normpath, expanduser, join, str, Path,
+    home, parent, parents, resolve, absolute, `/`, `next` of a generator), through every value a name is given where the
+    expression stands (by an assignment, a loop over a list or a path's parents, or an import from a module of its own
+    beside the file or where it runs; in its function, one around it, or the module). A name a parameter, another loop or
+    `global` gives is placed nowhere (review R7). Built once a call."""
+    import ast
+    key = ("path values", path, text, where)
+    if key in _CALL["looks"]:
+        return _CALL["looks"][key]
+    tree, tables = _tree(text), {}
+    nodes = list(ast.walk(tree)) if tree else []
+
+    def bound(name):  # the binders of a name, each with what it gives: an assignment its value, a loop each item, an import its source
+        if "names" not in tables:
+            inner = {id(x) for n in nodes if isinstance(n, ast.comprehension) for x in ast.walk(n.target)}  # a comprehension's own names
+            tables.update(funcs=[n for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))], names={}, loose={
+                x for n in nodes if isinstance(n, (ast.Global, ast.Nonlocal)) for x in n.names})
+            gives = {id(t): [n.value] for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value for t in (
+                n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+            gives.update({id(n.target): [ast.Starred(n.iter, ast.Load())] for n in nodes if isinstance(n, ast.For) and isinstance(n.target, ast.Name)})
+            for n in nodes:
+                for name, given in ([(n.id, gives.get(id(n), [None]))] if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load) and id(n) not in inner
+                                    else [(n.arg, [None])] if isinstance(n, ast.arg) else [(a.asname or a.name, [(n.module, a.name)] if isinstance(
+                                        n, ast.ImportFrom) and not n.level and n.module else [None]) for a in n.names] if isinstance(n, (
+                                        ast.Import, ast.ImportFrom)) else [(n.name, [None])] if isinstance(n, (
+                                        ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)) else []):
+                    if name:  # `except E:` names nothing
+                        tables["names"].setdefault(name.split(".")[0], []).append((n, given))
+        return tables["names"].get(name, ())
+
+    def scope(node):  # the functions whose lines hold a node, innermost first (a function's own name is bound around it), then the module
+        return sorted((f for f in tables["funcs"] if f is not node and f.lineno <= getattr(node, "lineno", 0) <= f.end_lineno), key=lambda f: -f.lineno) + [None]
+
+    def few(found):
+        return found if len(found) <= 32 else None
+
+    def imported(module, name, depth):  # what a name a module of its own gives at its top level, beside the file or where it runs
+        file = next((f for d in dict.fromkeys([os.path.dirname(path), where]) for f in (os.path.join(d, *module.split(".")) + ".py", os.path.join(
+            d, *module.split("."), "__init__.py")) if os.path.isfile(f)), "")
+        return _path_values(file, _python_text(file), where)[1](ast.Name(name, ast.Load()), depth) if file else None
+
+    def environ(node):  # (a variable an expression reads from the environment, its default), where the guard reads it as its own gives it
+        holder = getattr(node.func, "value", None) if isinstance(node, ast.Call) else getattr(node, "value", None) if isinstance(node, ast.Subscript) else None
+        named = node.args[:1] if isinstance(node, ast.Call) and (getattr(node.func, "attr", getattr(node.func, "id", "")) == "getenv" or getattr(
+            node.func, "attr", "") == "get" and getattr(holder, "attr", getattr(holder, "id", "")) == "environ") else [node.slice] if isinstance(
+            node, ast.Subscript) and getattr(holder, "attr", getattr(holder, "id", "")) == "environ" else []
+        name = getattr(named[0], "value", None) if named else None
+        if "writes" not in tables:  # a file that sets a variable itself, or a line that names it, gives it a value the guard does not read
+            tables["writes"] = any(isinstance(n, ast.Subscript) and not isinstance(n.ctx, ast.Load) and getattr(n.value, "attr", getattr(n.value, "id", "")) == "environ"
+                                   or isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("putenv", "unsetenv", "setenv", "delenv", "load_dotenv")
+                                   or isinstance(n, ast.Call) and getattr(n.func, "attr", "") in ("update", "setdefault", "pop", "clear") and getattr(getattr(
+                                       n.func, "value", None), "attr", "") == "environ" for n in nodes)
+        return (name, node.args[1] if isinstance(node, ast.Call) and len(node.args) > 1 else None) if isinstance(name, str) and not tables[
+            "writes"] and name not in _CALL.get("line", "") else None
+
+    def value(node, depth=0, env=None):
+        env = env or {}
+        if node is None or depth > 12:
+            return None
+        if isinstance(node, ast.Constant):
+            return [node.value] if isinstance(node.value, str) else None
+        read = environ(node)
+        if read:  # a variable the environment gives, else its default
+            return [os.environ[read[0]]] if read[0] in os.environ else value(read[1], depth + 1, env)
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):  # `a or b`: an unset variable with no default gives b; else either may
+            read = environ(node.values[0])
+            if read and read[1] is None and not os.environ.get(read[0]):
+                return value(node.values[1] if len(node.values) == 2 else ast.BoolOp(ast.Or(), node.values[1:]), depth + 1, env)
+            got = [value(v, depth + 1, env) for v in node.values]
+            return None if None in got else few([x for g in got for x in g])
+        if isinstance(node, ast.Name):  # a generator's own name, or each value the bindings in the innermost scope that binds it give
+            if node.id in env:
+                return env[node.id]
+            for s in scope(node) if bound(node.id) and node.id not in tables["loose"] else ():
+                got = [imported(*v, depth + 1) if isinstance(v, tuple) else value(v, depth + 1) for b, given in bound(node.id) if scope(b)[0] is s for v in given]
+                if got:
+                    return None if None in got else few(list(dict.fromkeys(x for g in got for x in g)))
+            return [path] if node.id == "__file__" else None
+        if isinstance(node, ast.Starred):  # each item a loop takes: from a list, or from a path's parents
+            if isinstance(node.value, (ast.List, ast.Tuple)):
+                got = [value(e, depth + 1, env) for e in node.value.elts]
+                return None if None in got else few([x for g in got for x in g])
+            base = value(node.value.value, depth + 1, env) if isinstance(node.value, ast.Attribute) and node.value.attr == "parents" else None
+            return None if base is None else few([a for b in base for a in list(itertools.accumulate(range(b.count("/")), lambda p, _: os.path.dirname(p), initial=b))[1:]])
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            a, b = value(node.left, depth + 1, env), value(node.right, depth + 1, env)
+            return None if a is None or b is None else few([os.path.join(x, y) for x in a for y in b])
+        if isinstance(node, ast.Attribute) and node.attr == "parent" or isinstance(node, ast.Subscript) and getattr(node.value, "attr", "") == "parents":
+            base, rise = (value(node.value, depth + 1, env), 0) if isinstance(node, ast.Attribute) else (value(node.value.value, depth + 1, env), getattr(
+                node.slice, "value", None))
+            for _ in range(rise + 1 if base is not None and isinstance(rise, int) else 0):
+                base = [os.path.dirname(b) for b in base]
+            return base if isinstance(rise, int) else None
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "next" and node.args[:1] and isinstance(node.args[0], ast.GeneratorExp):
+            inside = dict(env, **{g.target.id: value(ast.Starred(g.iter, ast.Load()), depth + 1, env) for g in node.args[0].generators if isinstance(
+                g.target, ast.Name)})  # the first item a generator yields, or its default: each item it may take
+            got = [value(node.args[0].elt, depth + 1, inside)] + [value(d, depth + 1, env) for d in node.args[1:2] if not (isinstance(d, ast.Constant) and d.value is None)]
+            return None if None in got else few([x for g in got for x in g])
+        if isinstance(node, ast.Call) and not node.keywords:
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if name in ("resolve", "absolute", "expanduser", "home") and isinstance(node.func, ast.Attribute) and not node.args:
+                inner = ["~"] if name == "home" else value(node.func.value, depth + 1, env)
+                return None if inner is None else [os.path.expanduser(x) for x in inner]
+            args = [value(a, depth + 1, env) for a in node.args]
+            if name == "getcwd" and not args:
+                return [where]
+            if None in args or not args or name not in ("dirname", "expanduser", "abspath", "realpath", "normpath", "str", "fspath", "join", "Path",
+                                                        "PurePath", "PosixPath") or len(args) > 1 and name not in ("join", "Path", "PurePath", "PosixPath"):
+                return None
+            return few([os.path.dirname(c[0]) if name == "dirname" else os.path.expanduser(c[0]) if name == "expanduser" else os.path.join(*c)
+                        for c in itertools.product(*args)])
+        return None
+    _CALL["looks"][key] = (nodes, value)
+    return _CALL["looks"][key]
+
+
+def _over_read_limit(path: str, text: str | None = None) -> bool:
+    """Use the byte count of the regular file that supplied this text, or of the text supplied by the command."""
+    key = ("source-bytes", path)
+    if text is None:
+        if key not in _CALL["looks"]:
+            _marked(path)
+        return _CALL["looks"].get(key, 0) > TEXT_LIMIT
+    codes = _CALL["codes"]
+    if text is codes.get(path) or any(text is codes.get((path, "python", None, skip), (None,))[0] for skip in (False, True)):
+        return _CALL["looks"].get(key, 0) > TEXT_LIMIT
+    return len(text) > TEXT_LIMIT // 4 and len(text.encode("utf-8", "surrogatepass")) > TEXT_LIMIT
+
+
+def _past_limit(files: list) -> str:
+    """The first of these files the guard cannot read whole (`_code_of` reads TEXT_LIMIT), as why a reading waits; or ''.
+    What lies past the limit runs unread, and a text cut where a string is open reads as no program at all (H8)."""
+    big = next((f for f in files if _over_read_limit(f)), "")
+    return f"{big}, which is larger than the {TEXT_LIMIT >> 20} MB this guard reads" if big else ""
+
+
+def _basedir(path: str) -> str:
+    """The folder pytest puts first on the module path for a test module or a conftest it imports: the first one above
+    it that holds no `__init__.py`."""
+    folder = os.path.dirname(path)
+    while os.path.isfile(os.path.join(folder, "__init__.py")) and folder != os.path.dirname(folder):
+        folder = os.path.dirname(folder)
+    return folder
+
+
+def _plugins_named(text: str, base: str) -> list:
+    """The files of the plugins a conftest or a test module names in `pytest_plugins`, which pytest loads at its start:
+    those of its own, found from `base` as Python finds them."""
+    import ast
+    if "pytest_plugins" not in text:
+        return []
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    named = [n.value for n in tree.body if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "pytest_plugins" for t in n.targets)]
+    values = [c.value for v in named for c in ([v] if isinstance(v, ast.Constant) else getattr(v, "elts", [])) if isinstance(getattr(c, "value", None), str)]
+    return [f for v in values for f in _dotted_files(v, base)]
+
+
+def _ini(text: str) -> dict:
+    """An INI file's sections, as configparser reads them with nothing put in; {} for one it cannot read."""
+    import configparser
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    try:
+        parser.read_string(text)
+        return {s: dict(parser.items(s, raw=True)) for s in parser.sections()}
+    except (configparser.Error, ValueError):
+        return {}
+
+
+# --- what a test or task runner other than pytest runs (H8, design item 22.24) ------------------------------------------
+# Test collection reads Python modules and doctest examples. Task runners read commands from the project's
+# configuration. While a shell command is judged for the protected folders, the parser lists what each runner executes
+# (`_runner_commands`): the first file it imports that reaches those writers, itself or through a module of its own,
+# read as pytest's test files are (`_test_reach`), as the Python script it is; a doctest's examples, and the commands a
+# runner's file names, as the lines of a shell script (`Commands`), that file bound to the principal's code. A reading
+# past the call's time waits. Nothing isolates the home under a runner that loads no conftest: synthesis's own suite run
+# by unittest waits, as it would write the real home.
+
+RUNNER_MODULES = frozenset({"unittest", "nose2", "green", "ward", "doctest", "tox", "nox", "invoke"})  # each also run as `python -m <name>`
+SKIPPED = ("node_modules", "__pycache__", "venv", "site-packages", "build", "dist", "Library")  # what a runner's search passes over
+VALID_MODULE = _Pattern(r"[_a-z]\w*\.py", re.I)  # a file unittest's discovery may import (its loader's VALID_MODULE_NAME)
+
+
+class Commands(str):
+    """The first word of what a runner's own file names (make's recipes, tox's and nox's commands, a project's scripts,
+    a doctest's examples), standing as the shell that runs them, with them as its script (`text`; None for a file that
+    cannot be read). `_script_file` and `_unread` read that script, so it is judged as a shell script file's lines are, a
+    depth below the line, the file named after this word bound to the principal's code (22.21's ruling of its review
+    round 3)."""
+    text = ""
+
+
+def _ran_as(text, path: str, folder: str) -> tuple:
+    """What a runner's file names, as the one command the parser lists for it: its `Commands` word, then that file; the
+    text kept, for `_judged`, as a runner's own."""
+    word = Commands("/bin/sh")
+    word.text = text
+    _CALL["looks"].setdefault("runner texts", set()).add(text)
+    return [word, path], folder
+
+
+def _runner_commands(before: list, words: list, here: str, given, bodies) -> list:
+    """(words, folder) for each command a test or task runner on the line runs past its own program, read from its
+    files: only while a shell command is judged for the protected folders (`_judged`), so the parser other guards share
+    lists the runner alone, and never in the folder of no one's `_own_text` reads a line's programs in. Read once a call."""
+    if _CALL.get("settings") is None or _CALL.get("blanking") or not words:
+        return []
+    key = ("runner", tuple(before), tuple(words), here)
+    if key not in _CALL["looks"]:
+        _CALL["looks"][key] = []  # a runner that comes round to itself reads nothing more
+        _CALL["looks"][key] = _runner_read(before, list(words), here, given or [], bodies or {})
+    return _CALL["looks"][key]
+
+
+def _runner_read(before: list, words: list, here: str, given: list, bodies: dict) -> list:
+    """`_runner_commands`'s reading: which runner a command is, by its name or after an interpreter's -m, and what it runs."""
+    head = os.path.basename(words[0])
+    at = _program(words)[1] if head.startswith("python") and SCRIPT.match(head) else -1
+    module = words[at + 1] if at >= 0 and words[at:at + 1] == ["-m"] and at + 1 < len(words) else ""
+    runner, args = (module, words[at + 2:]) if module in RUNNER_MODULES else (head, words[1:])
+    if runner in ("unittest", "nose2", "green", "ward", "doctest"):
+        return _collected(runner, args, here)
+    env = dict(os.environ)
+    env.update(w.split("=", 1) for w in given if re.match(r"[A-Za-z_]\w*=", w))  # what the line gives it in front
+    if runner in ("tox", "nox", "invoke", "inv", "make", "gmake"):
+        return {"tox": _tox_run, "nox": _nox_run, "invoke": _invoke_run, "inv": _invoke_run}.get(runner, _make_run)(args, here, env, bodies)
+    if head in ("npm", "pnpm", "yarn", "bun") and _past_limit([os.path.join(here, "package.json")]):  # review R5
+        return _beyond(os.path.join(here, "package.json"), here)
+    text = _recipe(words, here) if head in ("npm", "pnpm", "yarn", "bun") else None
+    return _runner_calls(words, here) or _scripted(before, here) or ([_ran_as(text, os.path.join(here, "package.json"), here)] if text else [])
+
+
+RUNNER_CALLS = _Pattern(r"\b(?:main|discover|loadTestsFromNames?|testfile|testmod)\s*\(")  # a runner's own calls in a program
+
+
+def _runner_calls(words: list, here: str) -> list:
+    """What a Python program runs of a test runner's own calls, as `_runner_commands` lists it (review R8): unittest's
+    `main` with a module named or none (then the words it is given, or the program's own), a loader's `discover` and
+    `loadTestsFromName(s)`, pytest's `main` and doctest's `testfile` and `testmod`, each read as the runner on the line is
+    given the same words; a call whose words the program builds waits (UNREAD_ARGS)."""
+    head = os.path.basename(words[0])
+    if not (head.startswith("python") and SCRIPT.match(head)):
+        return []
+    kind, at, name = _program(words)
+    module = words[at:at + 1] == ["-m"]
+    path = os.path.join(here, "-") if kind != "file" else _module_file(name, here) if module else os.path.join(here, os.path.expanduser(name))
+    text = (_python_source(words, "")[0] if kind == "inline" else
+            _python_text(path, skip=not module and _skip_first_line(words, at)) if kind == "file" and path else "")
+    if not (text and RUNNER_CALLS.search(text) and re.search(r"\b(?:unittest|pytest|doctest)\b", text)):
+        return []
+    import ast  # only where a program's text calls a runner: every other call would pay for it
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    owners = {a.asname or a.name: n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}  # `from pytest import main`
+    argv, runs, folder = list(words[at + 1 + module:]), [], os.path.dirname(path) if kind == "file" else here
+    for n in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        verb = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
+        owner = ast.unparse(n.func.value) if isinstance(n.func, ast.Attribute) else owners.get(verb, "")
+        kw = {k.arg: k.value for k in n.keywords}
+        try:
+            if verb == "main" and "pytest" in owner:
+                runs.append((["pytest", *(ast.literal_eval(n.args[0] if n.args else kw["args"]) if n.args or "args" in kw else argv)], here))
+            elif verb == "main" and "unittest" in owner and "module" in kw:
+                named = ast.literal_eval(kw["module"])
+                runs += _collected("unittest", ([named] if named else []) + (ast.literal_eval(kw["argv"])[1:] if "argv" in kw else argv), here)
+            elif verb == "discover" and (n.args or kw):
+                given = dict(zip(("start_dir", "pattern", "top_level_dir"), n.args), **kw)
+                runs += _collected("unittest", ["discover"] + [w for k, o in (("start_dir", "-s"), ("pattern", "-p"), ("top_level_dir", "-t"))
+                                                               if k in given and ast.literal_eval(given[k]) for w in (o, ast.literal_eval(given[k]))], here)
+            elif verb in ("loadTestsFromName", "loadTestsFromNames") and n.args:
+                named = ast.literal_eval(n.args[0])
+                runs += _collected("unittest", [named] if isinstance(named, str) else list(named), here)
+            elif verb in ("testfile", "testmod") and "doctest" in owner:
+                given = n.args[0] if n.args else kw.get("filename" if verb == "testfile" else "m")
+                named = ast.literal_eval(given) if given is not None else path if verb == "testmod" else None
+                runs += _collected("doctest", [os.path.join(folder, named)], here) if isinstance(named, str) else []
+        except (ValueError, TypeError, KeyError, SyntaxError, IndexError):
+            runs.append(_ran_as(UNREAD_ARGS, path, here))  # words it builds
+    return runs
+
+
+def _options(args: list, valued: frozenset) -> tuple:
+    """({option: [each value it is given]}, the operands) of a command's words: an option `valued` names takes its value
+    as `--name=value`, `-xVALUE` or the next word; any other word that starts with `-` is a flag; past `--` every word is
+    an operand."""
+    found, operands, i = {}, [], 0
+    while i < len(args):
+        word, i = args[i], i + 1
+        if word == "--":
+            return found, operands + list(args[i:])
+        if word[:1] != "-" or word == "-":
+            operands.append(word)
+            continue
+        name, value = (word.split("=", 1) + [None])[:2] if word[:2] == "--" else (word[:2], word[2:] or None) if word[:2] in valued else (word, None)
+        if name in valued and value is None:
+            value, i = (args[i] if i < len(args) else ""), i + 1
+        found.setdefault(name, []).append(value or "")
+    return found, operands
+
+
+def _collected(runner: str, args: list, here: str) -> list:
+    """What a collecting runner imports, as `_runner_commands` lists it: the first file that reaches synthesis's writers,
+    itself or through a module of its own it or a doctest's examples import (each read once), as the Python script it
+    is; the examples of a doctest that do, as a program on a line of a script; past the call's time, or for a file the
+    guard cannot read whole, a script read past it, which waits."""
+    got = {"unittest": _unittest_files, "nose2": _nose2_files, "green": _green_files, "ward": _ward_files, "doctest": _doctest_files}[runner](args, here)
+    if got is None:
+        return [_ran_as(":", here, here)]  # the shell's no-op, judged past the call's deadline: it waits
+    done = set()
+    for path, kind, first in got:
+        if time.monotonic() > _CALL["until"]:
+            return [_ran_as(":", path, here)]
+        text = _code_of(path) if kind == "examples" else _python_text(path)
+        if _past_limit([path]):
+            return _beyond(path, here)
+        code = _example_source(path, text) if kind != "code" else ""
+        mine = [(path, text)] * (kind != "examples")  # here: `python -m` puts the folder it runs in on the module path
+        mods, why = _own_reach([(p, t, [first, here]) for p, t in mine + [(path, code)] * bool(code)], done, True, here)
+        hit = next((f for f, body in mine + mods if _reaches_writers(body, here)), "")
+        if hit:
+            return [(["python3", hit], os.path.dirname(hit))]
+        if why:  # what it cannot read: a line `_judged` holds, naming the file; past the call's time, the shell's no-op, which waits
+            line = next((k for k, said in UNREAD_LINES.items() if why.endswith(said)), ":")
+            return [_ran_as(line, why.split(", which ")[0] if line != ":" else path, here)]
+        if code and _reaches_writers(code, here):
+            return [_ran_as("python3 -c " + shlex.quote(code), path, here)]
+    return []
+
+
+UNREAD_WHOLE, UNREAD_FILE, UNREAD_PATH, UNREAD_ARGS = (": a file larger than this guard reads", ": a file this guard cannot read",
+                                                       ": a module path this guard cannot place", ": a runner's words this guard cannot read")
+UNREAD_LINES = {UNREAD_WHOLE: f"is larger than the {TEXT_LIMIT >> 20} MB this guard reads",  # what a runner's listed command
+                UNREAD_FILE: "is no file this guard can read (a stream, a device, or one it may not open)",  # carries, as `_judged`
+                UNREAD_PATH: "changes where Python finds its modules in a way this guard cannot place",
+                UNREAD_ARGS: "starts a test runner with words it builds, which this guard cannot read"}  # holds it
+
+
+def _beyond(path: str, here: str) -> list:
+    """A file a collecting runner imports that the guard cannot read whole, as `_runner_commands` lists it: a line
+    `_judged` holds for the principal's code, naming the file; the call's time stays as it was."""
+    return [_ran_as(UNREAD_WHOLE, path, here)]
+
+
+MAY_REACH = _Pattern(r"(?:from|import)%s+(?:[\w.]+(?:%s+as%s+\w+)?%s*,%s*)*synthesis\b|(?<![.\w])(?:exec|eval|compile)\b|builtins|\b(?:"
+                     r"__import__|import_module|run_module|run_path|spec_from_file_location|SourceFileLoader|load_source|load_module)\b" % ((PY_GAP,) * 5))
+# the words `_test_reach` needs to find anything: an import of synthesis, or a loader (a method's `.eval()` or `.compile()` is none)
+
+
+def _reaches_writers(text: str, where: str) -> bool:
+    """Whether a program's text names one of the writers approvals rest on, or loads synthesis another way (`_test_reach`):
+    its syntax read only where its words import synthesis or name a loader (MAY_REACH; review R3)."""
+    return "synthesis" in text.lower() and bool(MAY_REACH.search(text)) and bool(_test_reach(text, where))
+
+
+def _runner_judged(command: str, text: str, cwd: str, config: dict | None, depth: int = 0):
+    """A runner's own commands (`_ran_as`), as the same lines typed, refused or waiting, where they write into a protected
+    folder, or name one or synthesis; else waiting where they reach synthesis's code as pytest's reading judges a test
+    (`_runner_reach`). What else a typed line cannot prove of a command (a pattern past the guard's limit, a folder change
+    it does not follow, a program that names a folder the protected ones lie in) holds no runner's commands, which the
+    guard did not read before H8 (fix round 1: honest builds waited). A refusal stands before a wait."""
+    marks = (_CALL.get("unmatched"), _CALL.get("unplaced"))
+    try:
+        writes, feeds = [], []
+        try:
+            found = _commands(text, cwd, writes=writes, feeds=feeds)
+        except (Unreadable, StopIteration, IndexError):
+            found = None
+        why = Unproven(_runner_reach(found, feeds, depth)) if found is not None else None
+        home, low, raw = os.path.expanduser("~"), text.casefold(), [_real(r) for r in _protected_roots(config)]
+        aims = []  # where each write lands, and whether it changes everything under there: removed, moved, changed throughout, or a
+        for t, w in writes + [(t, w) for words, w in found or () for t in _landing(words)]:  # pattern's matches, from the folder before it
+            stem = (t[:t.rindex("/**")] or "/") if t.endswith((GONE, OVER)) else t
+            glob = re.search(r"[*?\[]", stem)
+            aims.append((_real(os.path.join(w, os.path.expanduser(os.path.dirname(stem[:glob.start()]) if glob else stem))), stem != t or bool(glob)))
+        written = found is None or any(c in t for t, _ in writes for c in "$`") or any(  # into a protected folder, or over one
+            paths.inside(a, r) or (whole and paths.inside(r, a)) for a, whole in aims for r in raw)
+        if written or "synthesis" in low or any((r[len(home) + 1:] if paths.inside(r, home) else r).casefold() in low for r in raw):
+            reason = _self_grant(command, text, cwd, config, depth)
+            if reason and (not isinstance(reason, Unproven) or written or isinstance(reason, Overdue)):
+                return reason
+        return why or None
+    finally:
+        _CALL["unmatched"], _CALL["unplaced"] = marks
+
+
+def _runner_reach(found: list, feeds: list, depth: int) -> str:
+    """What of synthesis's code a runner's commands reach, or '': a Python program (inline, on its input, a file, or a
+    module of its own run with -m) that names a writer approvals rest on or loads synthesis another way, itself or
+    through a module of its own; pytest loading such a file; a runner's, a script's or a shell's text that does, read in
+    turn, eight deep, each text once a call; what the guard cannot read, or not in its time."""
+    for (words, where), fed in zip(found, feeds + [""] * len(found)):
+        if time.monotonic() > _CALL["until"]:
+            return "is more than this guard could judge in its time"
+        if depth > 8:
+            return "runs runners nested deeper than this guard reads"
+        head = os.path.basename(words[0])
+        python = head.startswith("python") and bool(SCRIPT.match(head))
+        text = words[0].text if isinstance(words[0], Commands) else _script_file(words, where) if (
+            head in SHELLS or head in (".", "source") or "/" in words[0]) and not python else None
+        if text is not None:  # a runner's commands, or a script, read as their own lines, once a call
+            if text in UNREAD_LINES or text is TOO_LARGE:
+                return f"runs {words[-1]}, which {UNREAD_LINES.get(text, UNREAD_LINES[UNREAD_WHOLE])}"
+            key = ("runner reach", text, where)
+            if key not in _CALL["looks"]:
+                _CALL["looks"][key], more = "", []  # a runner that comes round to itself reaches nothing more
+                try:
+                    _CALL["looks"][key] = _runner_reach(_commands(text, where, feeds=more), more, depth + 1)
+                except (Unreadable, StopIteration, IndexError):
+                    _CALL["looks"][key] = f"runs {words[-1]}, whose lines this guard cannot read with certainty"
+            why = _CALL["looks"][key]
+        elif head in ("pytest", "py.test") or (python and words[_program(words)[1]:][:2] == ["-m", "pytest"]):
+            why = _pytest_reach(words, where)
+        elif python:
+            kind, at, name = _program(words)
+            source = _python_source(words, fed)[0]
+            module = words[at:at + 1] == ["-m"]
+            path = os.path.join(where, "-") if kind != "file" else _module_file(name, where) if module else os.path.join(where, os.path.expanduser(name))
+            code = source if kind != "file" else _python_text(path, skip=not module and _skip_first_line(words, at)) if path else ""
+            mods, missed = _own_reach([(path, code, [where if kind != "file" or module else os.path.dirname(path)])], set(), True, where) if path else ([], "")
+            files = [(path, code)] + mods
+            hit = next(((f, said) for f, body in files if "synthesis" in body.lower() for how, said, _ in [_synthesis_reach(body)] for said in [
+                said if how in ("names", "follows") else _test_reach(body, where)] if said), None)  # as a typed line names one, or a test
+            why = f"runs {hit[0]}, which {hit[1]}" if hit else f"runs {path}, which {missed}" if missed else ""
+        else:
+            why = ""
+        if why:
+            return why
+    return ""
+
+
+def _walked(root: str, keep, enter):
+    """The files under `root` that `keep(path, name)` takes, in the folders `enter(path, name)` lets a runner into, each
+    folder once however links lead to it; None past the call's time."""
+    found, todo, seen = [], [root], {os.path.realpath(root)}
+    while todo:
+        if time.monotonic() > _CALL["until"]:
+            return None
+        folder = todo.pop(0)
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(folder, name)
+            if not os.path.isdir(path):
+                found += [path] * bool(keep(path, name))
+            elif enter(path, name) and os.path.realpath(path) not in seen:
+                seen.add(os.path.realpath(path))
+                todo.append(path)
+    return found
+
+
+def _dotted_files(name: str, base: str) -> list:
+    """The files importing a dotted name runs from `base` (a module, or a name inside one: `tests.test_x.TestA.test_b`):
+    the `__init__.py` of each package on the way, then the module's own file; none for a name Python finds elsewhere."""
+    found, spot = [], base
+    for part in name.split(".") if name else ():
+        if not re.fullmatch(r"\w+", part):
+            break
+        there, init = os.path.join(spot, part), os.path.join(spot, part, "__init__.py")
+        if os.path.isdir(there) and (os.path.isfile(init) or not os.path.isfile(there + ".py")):  # a package, or a namespace one
+            found, spot = found + [init] * os.path.isfile(init), there
+            continue
+        found += [there + ".py"] * os.path.isfile(there + ".py")
+        break
+    return found
+
+
+UNITTEST_VALUES = frozenset({"-k", "--durations", "-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory"})
+
+
+def _unittest_files(args: list, here: str):
+    """[(file, how it is read, the folder its imports start from)] for what `python -m unittest` imports with these words,
+    or None past the call's time: with no test named, or `discover`, each module discovery finds under its start folder
+    that its pattern takes (`test*.py`) and the `__init__.py` of each package it enters, the start folder's among them,
+    imported from its top folder; else each module named, a path to a file as unittest turns it into one, with the
+    `__init__.py` of each package it lies in, imported from here."""
+    opts, names = _options(args, UNITTEST_VALUES)
+    if {"-h", "--help"} & set(opts):
+        return []
+    if names and names[0] != "discover":
+        found = []
+        for name in names:
+            path = os.path.join(here, os.path.expanduser(name))
+            if name.lower().endswith(".py") and os.path.isfile(path):  # a file in this folder or under it, as a module's name
+                rel = os.path.relpath(os.path.abspath(path), here)
+                name = "" if rel.startswith(os.pardir) else os.path.normpath(rel)[:-3].replace(os.sep, ".")
+            found += [(f, "code", here) for f in _dotted_files(name, here)]
+        return found
+    start, pattern, top = [(opts.get(a) or opts.get(b) or names[k + 1:k + 2] or [d])[-1] for k, (a, b, d) in enumerate(
+        (("-s", "--start-directory", "."), ("-p", "--pattern", "test*.py"), ("-t", "--top-level-directory", "")))]
+    folder = os.path.join(here, os.path.expanduser(start))
+    first = os.path.join(here, os.path.expanduser(top)) if top else folder
+    if not os.path.isdir(folder):  # a package named by its dotted name
+        folder, first = os.path.join(here, *start.split(".")), first if top else here
+        if not os.path.isfile(os.path.join(folder, "__init__.py")):
+            return []
+    spot, inits = folder, []
+    while spot != first and paths.inside(spot, first):  # the packages between its top folder and the start folder, imported first
+        inits += [os.path.join(spot, "__init__.py")] * os.path.isfile(os.path.join(spot, "__init__.py"))
+        spot = os.path.dirname(spot)
+    walked = _walked(folder, lambda p, n: (bool(VALID_MODULE.fullmatch(n)) and fnmatch.fnmatchcase(n, pattern)) or (
+        n == "__init__.py" and os.path.dirname(p) != folder), lambda p, n: os.path.isfile(os.path.join(p, "__init__.py")))
+    return None if walked is None else [(f, "code", first) for f in inits[::-1] + walked]
+
+
+NOSE2_VALUES = frozenset({"-s", "--start-dir", "-t", "--top-level-directory", "-c", "--config", "--plugin", "--exclude-plugin", "--log-level",
+                          "-A", "--attribute", "-E", "--eval-attribute", "--junit-xml-path", "--coverage", "--coverage-report", "--coverage-config"})
+
+
+def _nose2_files(args: list, here: str):
+    """As `_unittest_files`, for nose2: each test it is named, a folder searched, a file or a dotted name as unittest takes
+    one, else the test modules (`test*.py`) under its start folder, in packages, in folders whose name holds `test` and
+    in `lib` and `src`, with each plugin it is told to load; each imported from the first folder above it with no
+    `__init__.py`."""
+    opts, names = _options(args, NOSE2_VALUES)
+    if {"-h", "--help", "--version"} & set(opts):
+        return []
+    start = os.path.join(here, os.path.expanduser((opts.get("-s") or opts.get("--start-dir") or ["."])[-1]))
+    found = [f for p in opts.get("--plugin", []) for f in _dotted_files(p, here)]
+    for name in names or [start]:
+        path = os.path.join(here, os.path.expanduser(name))
+        if os.path.isdir(path):
+            walked = _walked(path, lambda p, n: (bool(VALID_MODULE.fullmatch(n)) and fnmatch.fnmatchcase(n, "test*.py")) or n == "__init__.py",
+                             lambda p, n: os.path.isfile(os.path.join(p, "__init__.py")) or "test" in n.lower() or n in ("lib", "src"))
+            if walked is None:
+                return None
+            found += walked
+        else:
+            found += [path] if name.endswith(".py") and os.path.isfile(path) else _dotted_files(name, start)
+    return [(f, "code", _basedir(f)) for f in found]
+
+
+GREEN_VALUES = frozenset({"-s", "--processes", "-i", "--initializer", "-z", "--finalizer", "-j", "--junit-report", "-g", "--cov-config-file",
+                          "-u", "--include-patterns", "-o", "--omit-patterns", "-m", "--minimum-coverage", "-c", "--config", "-p", "--file-pattern",
+                          "-n", "--test-pattern"})
+
+
+def _green_files(args: list, here: str):
+    """As `_unittest_files`, for green: each target (this folder where none is named), a folder searched for the modules its
+    pattern takes (`test*.py`) and the packages it enters, a file or a dotted name as unittest takes one, with the
+    modules its initializer and finalizer name."""
+    opts, targets = _options(args, GREEN_VALUES)
+    if {"-h", "--help", "-V", "--version"} & set(opts):
+        return []
+    pattern = (opts.get("-p") or opts.get("--file-pattern") or ["test*.py"])[-1]
+    found = [f for k in ("-i", "--initializer", "-z", "--finalizer") for v in opts.get(k, []) for f in _dotted_files(v.rpartition(".")[0], here)]
+    for target in targets or ["."]:
+        path = os.path.join(here, os.path.expanduser(target))
+        if os.path.isdir(path):
+            walked = _walked(path, lambda p, n: (n.endswith(".py") and fnmatch.fnmatchcase(n, pattern)) or n == "__init__.py",
+                             lambda p, n: not n.startswith(".") and n not in SKIPPED)
+            if walked is None:
+                return None
+            found += walked
+        else:
+            found += [path] if target.endswith(".py") and os.path.isfile(path) else _dotted_files(target, here)
+    return [(f, "code", _basedir(f)) for f in found]
+
+
+WARD_VALUES = frozenset({"--path", "--exclude", "--search", "--tags", "--fail-limit", "--test-output-style", "--progress-style", "--order",
+                         "--show-slowest", "--hook-module", "--config"})
+
+
+def _ward_files(args: list, here: str):
+    """As `_unittest_files`, for ward: the test modules (`test_*.py`, `*_test.py`) under each path it searches (--path,
+    else its project's [tool.ward] path, else this folder), with each hook module it loads."""
+    opts, operands = _options(args, WARD_VALUES)
+    if {"-h", "--help", "--version"} & set(opts) or operands[:1] not in ([], ["test"], ["fixtures"]):
+        return []
+    project = _project_file(here, "pyproject.toml")
+    setting = _toml_value(_toml_table(project, ("tool", "ward")).get("path")) if project else None
+    base, searched = (here, opts["--path"]) if opts.get("--path") else (os.path.dirname(project), _setting_words(setting, lambda s: [s])) if setting else (here, ["."])
+    gone = {os.path.realpath(os.path.join(here, os.path.expanduser(e))) for e in opts.get("--exclude", [])}
+    found = [f for m in opts.get("--hook-module", []) for f in _dotted_files(m, here)]
+    for spot in searched:
+        path = os.path.join(base, os.path.expanduser(spot))
+        walked = _walked(path, lambda p, n: bool(re.fullmatch(r"test_.*\.py|.*_test\.py", n)) and os.path.realpath(p) not in gone,
+                         lambda p, n: not n.startswith(".") and n not in SKIPPED and os.path.realpath(p) not in gone) if os.path.isdir(
+            path) else [path] * os.path.isfile(path)
+        if walked is None:
+            return None
+        found += walked
+    return [(f, "code", _basedir(f)) for f in found]
+
+
+def _doctest_files(args: list, here: str) -> list:
+    """As `_unittest_files`, for `python -m doctest`: each file it is handed, a module imported from its own folder (its
+    code and its docstrings' examples), any other file's examples."""
+    opts, files = _options(args, frozenset({"-o", "--option"}))
+    if {"-h", "--help"} & set(opts):
+        return []
+    return [(path, "both" if path.endswith(".py") else "examples", os.path.dirname(path)) for path in (
+        os.path.join(here, os.path.expanduser(f)) for f in files)]
+
+
+def _example_source(path: str, text: str) -> str:
+    """Inspect the identifiers in extracted doctest code after its containing document has been read."""
+    code = _examples(text)
+    if code.isascii():
+        return code
+    from synthesis.python_identifiers import identifiers
+    key = (path, "doctest", code)
+    if key not in _CALL["codes"]:
+        _CALL["codes"][key] = identifiers(code)
+    return _CALL["codes"][key][0]
+
+
+def _examples(text: str) -> str:
+    """The Python a doctest runs from a text or from a module's docstrings: each example's source, its `>>>` and `...`
+    prompts taken off; all of them where they parse together, else each that parses alone."""
+    import ast
+    examples, current = [], None
+    for line in text.splitlines() if ">>>" in text else ():
+        found = re.match(r"\s*(>>>|\.\.\.)(?: |$)(.*)", line)
+        if found and found[1] == ">>>":
+            current = [found[2]]
+            examples.append(current)
+        elif found and current is not None:
+            current.append(found[2])
+        else:
+            current = None
+
+    def parses(code: str) -> bool:
+        try:
+            ast.parse(code)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return False
+        return True
+    sources = ["\n".join(e) for e in examples]
+    return "\n".join(sources) if parses("\n".join(sources)) else "\n".join(s for s in sources if parses(s))
+
+
+def _project_file(here: str, name: str) -> str:
+    """The nearest file of that name in this folder or one above, as a project's own tools find their config; '' for none."""
+    spot = here
+    while not os.path.isfile(os.path.join(spot, name)):
+        if spot == os.path.dirname(spot):
+            return ""
+        spot = os.path.dirname(spot)
+    return os.path.join(spot, name)
+
+
+def _toml_table(path: str, keys: tuple) -> dict:
+    """A table of a TOML file by its keys, as `codex.read_toml` reads it (an array or an inline table kept as its text,
+    which `_toml_value` reads); {} for none."""
+    from synthesis import codex
+    table = codex.read_toml(_code_of(path)) if path else {}
+    for key in keys:
+        table = table.get(key) if isinstance(table, dict) else None
+    return table if isinstance(table, dict) else {}
+
+
+def _toml_value(raw):
+    """A TOML value from the text `codex.read_toml` keeps for an array or an inline table: strings of each kind, arrays,
+    inline tables, booleans and the words of numbers; the text itself where this reader cannot place it."""
+    if not isinstance(raw, str) or raw.strip()[:1] not in ("[", "{"):
+        return raw
+    text, at = raw.strip(), [0]
+
+    def gap():
+        while at[0] < len(text) and (text[at[0]] in " \t\r\n" or text[at[0]] == "#"):
+            at[0] = (text.find("\n", at[0]) + 1 or len(text)) if text[at[0]] == "#" else at[0] + 1
+
+    def value():
+        gap()
+        start = at[0]
+        for quote in ('"""', "'''"):
+            if text.startswith(quote, start):
+                at[0] = text.index(quote, start + 3) + 3
+                return text[start + 3:at[0] - 3].lstrip("\n")
+        if text[start] == "'":
+            at[0] = text.index("'", start + 1) + 1
+            return text[start + 1:at[0] - 1]
+        if text[start] == '"':
+            end = start + 1
+            while text[end] != '"':
+                end += 2 if text[end] == "\\" else 1
+            at[0] = end + 1
+            try:
+                return json.loads(text[start:end + 1])
+            except ValueError:
+                return text[start + 1:end]
+        if text[start] in "[{":
+            close, items, table = "]" if text[start] == "[" else "}", [], {}
+            at[0] += 1
+            while True:
+                gap()
+                if text[at[0]] == close:
+                    at[0] += 1
+                    return items if close == "]" else table
+                if close == "]":
+                    items.append(value())
+                else:
+                    gap()
+                    if text[at[0]] in "\"'":
+                        key = value()
+                    else:
+                        key = re.compile(r"[\w.-]+").match(text, at[0])[0]
+                        at[0] += len(key)
+                    gap()
+                    at[0] += text[at[0]] == "="
+                    table[key] = value()
+                gap()
+                at[0] += text[at[0]] == ","
+        token = re.compile(r"[^\s,\]}#]+").match(text, start)[0]
+        at[0] = start + len(token)
+        return token == "true" if token in ("true", "false") else token
+    try:
+        return value()
+    except (ValueError, IndexError, TypeError):
+        return raw
+
+
+TOX_VALUES = frozenset({"-e", "--env", "-c", "--conf", "--root", "--workdir", "-m", "-f", "-x", "--override", "--result-json", "--hashseed",
+                        "--installpkg", "--runner", "--exit-and-dump-after", "--colored", "--skip-env", "-i", "--index-url", "--discover"})
+TOX_REPORTS = frozenset({"-h", "--help", "--version", "-l", "--listenvs", "-a", "--listenvs-all", "--showconfig", "list", "l", "config", "c",
+                         "depends", "de", "devenv", "d", "quickstart", "q", "schema"})  # what only reports, or sets up, and runs no env's commands
+
+
+def _tox_run(args: list, here: str, env: dict, bodies: dict) -> list:
+    """What tox runs (`python -m tox` too), as `_runner_commands` lists it: for each env it runs (-e, else TOXENV, else its
+    config's env list, every env for ALL, a label or a factor, `py` where none is listed), its commands_pre, commands and
+    commands_post with tox's substitutions put in (`_tox_put`), its set_env given to each, in its change_dir; `tox exec`'s
+    command after `--`. Its config is the one -c names, else the first it finds from here up (`_tox_config`)."""
+    cut = args.index("--") if "--" in args else len(args)
+    opts, operands = _options(args[:cut], TOX_VALUES)
+    posargs = list(args[cut + 1:])
+    if TOX_REPORTS & (set(opts) | set(operands[:1])):
+        return []
+    path, sections = _tox_config((opts.get("-c") or opts.get("--conf") or [""])[-1], os.path.join(here, os.path.expanduser(
+        (opts.get("--root") or ["."])[-1])), bodies)
+    if not path or _over_read_limit(path, bodies.get(_real(path))):  # one larger than the guard reads waits (review R5)
+        return _beyond(path, here) if path else []
+    root, core = os.path.dirname(path), sections.get("tox", {})
+    listed = ",".join(opts.get("-e", []) + opts.get("--env", [])) or env.get("TOXENV", "")
+    listed = listed or (",".join(map(str, core.get("env_list", core.get("envlist", "")))) if isinstance(core.get("env_list", core.get(
+        "envlist")), list) else str(core.get("env_list", core.get("envlist", ""))))
+    try:
+        names = [n for item in re.split(r"[,\n]", listed) if item.strip() for n in _braces(item.strip())]
+    except Unreadable:
+        names = []
+    if "ALL" in names or opts.get("-m") or opts.get("-f"):
+        names = [n for n in names if n != "ALL"] + [s.split(":", 1)[1] for s in sections if s.startswith("testenv:")]
+    found = []
+    for name in dict.fromkeys(names or ["py"]):
+        settings = dict(sections.get("testenv", {}), **sections.get(f"testenv:{name}", {}))
+        raw = next((settings[k] for k in ("set_env", "setenv") if k in settings), {})
+        pairs = raw.items() if isinstance(raw, dict) else (line.split("=", 1) for line in str(raw).split("\n") if "=" in line and "|" not in line[:5])
+        given = {k.strip(): _tox_put(str(v).strip(), name, root, posargs, sections, env) for k, v in pairs if re.fullmatch(r"[A-Za-z_]\w*", k.strip())}
+        env_ = dict(env, **given)
+        folder = os.path.join(root, os.path.expanduser(_tox_put(str(next((settings[k] for k in ("change_dir", "changedir") if k in settings), ".")),
+                                                                 name, root, posargs, sections, env_)))
+        lines = [shlex.join(posargs)] * bool(posargs) if operands[:1] in (["exec"], ["e"]) else [
+            line for key in ("commands_pre", "commands", "commands_post") for line in _tox_commands(settings.get(key), name, root, posargs, sections, env_)]
+        front = " ".join(f"{k}={shlex.quote(v)}" for k, v in given.items())
+        found += [_ran_as("\n".join(f"{front} {line}" if front else line for line in lines), path, folder)] if lines else []
+    return found
+
+
+def _tox_config(conf: str, start: str, bodies: dict) -> tuple:
+    """(the file tox reads its config from, its sections under tox's own names: `tox`, `testenv` and `testenv:<name>`): the
+    file -c names (or the first one in the folder it names), else the first tox finds from `start` up: tox.ini, setup.cfg
+    with [tox:tox], pyproject.toml's legacy_tox_ini, tox.toml, pyproject.toml's [tool.tox]; ('', {}) for none."""
+    from synthesis import codex
+    named = os.path.join(start, os.path.expanduser(conf)) if conf else ""
+    kinds = (("tox.ini", "ini"), ("setup.cfg", "cfg"), ("pyproject.toml", "legacy"), ("tox.toml", "toml"), ("pyproject.toml", "native"))
+    if named and os.path.isfile(named):
+        spots = [(named, "native" if named.endswith("pyproject.toml") else "toml" if named.endswith(".toml") else "cfg" if named.endswith(
+            "setup.cfg") else "ini")]
+    else:
+        spots, spot = [], named or start
+        while True:
+            spots += [(os.path.join(spot, n), k) for n, k in kinds]
+            if named or spot == os.path.dirname(spot):
+                break
+            spot = os.path.dirname(spot)
+    for path, kind in spots:
+        if not os.path.isfile(path):
+            continue
+        text = bodies.get(_real(path))
+        if _over_read_limit(path, text):
+            return path, {}
+        text = _code_of(path) if text is None else text
+        if kind in ("ini", "cfg"):
+            sections = _ini(text)
+            if kind == "ini" or "tox:tox" in sections:
+                return path, dict(sections, tox=sections.get("tox:tox" if kind == "cfg" else "tox", {}))
+            continue
+        tree = codex.read_toml(text)
+        table = (tree.get("tool") or {}).get("tox") if kind != "toml" else tree
+        if not isinstance(table, dict) or not table:
+            continue
+        if kind == "legacy" or isinstance(table.get("legacy_tox_ini"), str):
+            if isinstance(table.get("legacy_tox_ini"), str):
+                sections = _ini(table["legacy_tox_ini"])
+                return path, dict(sections, tox=sections.get("tox", {}))
+            continue
+        sections = {"tox": {k: _toml_value(v) for k, v in table.items() if not isinstance(v, dict)},
+                    "testenv": {k: _toml_value(v) for k, v in (table.get("env_run_base") or {}).items()}}
+        sections.update({f"testenv:{n}": {k: _toml_value(v) for k, v in t.items()} for n, t in (table.get("env") or {}).items() if isinstance(t, dict)})
+        return path, sections
+    return "", {}
+
+
+def _tox_commands(value, name: str, root: str, posargs: list, sections: dict, env: dict) -> list:
+    """Each command line a tox setting names for env `name`, as tox splits and runs it: an INI value's lines (one that ends
+    in a backslash joined to the next, one behind a factor condition the env's name does not meet left out, a leading `-`
+    or `!` taken off), or a TOML list of argument lists, each with its substitutions put in."""
+    out = []
+    if isinstance(value, list):
+        for item in value:
+            argv = []
+            for part in item if isinstance(item, list) else [item]:
+                if isinstance(part, dict):  # {replace = "posargs" | "env", ...}
+                    default = part.get("default", [])
+                    argv += (posargs or [str(d) for d in (default if isinstance(default, list) else [default])]) if part.get("replace") == "posargs" else [
+                        env.get(str(part.get("name")), str(default))] if part.get("replace") == "env" else []
+                else:
+                    argv.append(_tox_put(str(part), name, root, posargs, sections, env))
+            out += [shlex.join(argv)] if argv else []
+        return out
+    joined, text = "", str(value or "")
+    for _ in range(5):  # another section's value put in first, so each of its lines is a command of its own
+        made = re.sub(r"\{\[([^\]]*)\]([^{}:]+)\}", lambda m: str((sections.get(m[1] or f"testenv:{name}") or {}).get(m[2], m[0])), text)
+        text, done = made, made == text
+        if done:
+            break
+    for line in text.split("\n"):
+        joined += line.strip()
+        if joined.endswith("\\"):
+            joined = joined[:-1] + " "
+            continue
+        factor = re.match(r"([!\w.+-]+(?:,[!\w.+-]+)*):\s+(.*)", joined)
+        command = re.sub(r"^[-!]\s*", "", factor[2] if factor else joined)
+        joined = ""
+        if command and (not factor or _factors_meet(factor[1], name)):
+            text = _tox_put(command, name, root, posargs, sections, env)
+            try:
+                out.append(shlex.join(shlex.split(text)))
+            except ValueError:
+                out.append(text)
+    return out
+
+
+def _factors_meet(condition: str, name: str) -> bool:
+    """Whether env `name` meets a tox factor condition: one of its comma-joined parts whose dash-joined factors the name's
+    factors all hold, or, behind `!`, all lack."""
+    factors = set(name.split("-"))
+    return any(all((f[1:] not in factors) if f[:1] == "!" else (f in factors) for f in part.split("-") if f) for part in condition.split(","))
+
+
+def _tox_put(text: str, name: str, root: str, posargs: list, sections: dict, env: dict, depth: int = 0) -> str:
+    """A tox value with its substitutions put in as tox puts them for env `name`: posargs (and the old `[]`), the folders
+    it names, the env's python, `{env:KEY:default}` from set_env and the environment, `{[section]key}`; one this reader
+    does not know stays as written."""
+    work = os.path.join(root, ".tox")
+    known = {"toxinidir": root, "tox_root": root, "toxworkdir": work, "work_dir": work, "envname": name, "env_name": name, "envpython": "python",
+             "env_python": "python", "homedir": os.path.expanduser("~"), "/": os.sep, ":": os.pathsep, "distdir": os.path.join(work, "dist"),
+             "temp_dir": os.path.join(work, ".tmp")}
+    for keys, rest in ((("envdir", "env_dir"), ""), (("envbindir", "env_bin_dir"), "bin"), (("envtmpdir", "env_tmp_dir"), "tmp"),
+                       (("envlogdir", "env_log_dir"), "log"), (("envsitepackagesdir", "env_site_packages_dir"), "lib")):
+        known.update(dict.fromkeys(keys, os.path.join(work, name, rest)))
+
+    def put(m) -> str:
+        key = m[1]
+        ref = re.fullmatch(r"\[([^\]]*)\](.+)", key)
+        value = (sections.get(ref[1] or f"testenv:{name}") or {}).get(ref[2]) if ref and depth < 5 else None
+        return (known[key] if key in known else (shlex.join(posargs) if posargs else key[8:]) if key == "posargs" or key.startswith("posargs:")
+                else env.get(key[4:].partition(":")[0], key[4:].partition(":")[2]) if key.startswith("env:") else key[4:].split(":", 1)[0]
+                if key.startswith("tty:") else _tox_put(value, name, root, posargs, sections, env, depth + 1) if isinstance(value, str) else m[0])
+    text = re.sub(r"(?<!\S)\[\](?!\S)", lambda m: shlex.join(posargs), text)
+    for _ in range(8):  # the innermost first: a default may name another
+        made = re.sub(r"\{([^{}]*)\}", put, text)
+        if made == text:
+            break
+        text = made
+    return text
+
+
+NOX_VALUES = frozenset({"-f", "--noxfile", "-s", "-e", "--session", "--sessions", "-k", "--keywords", "-t", "--tags", "-p", "--python",
+                        "--pythons", "--envdir", "--extra-pythons", "--extra-python", "--force-python", "-P", "-db", "--default-venv-backend",
+                        "-fb", "--force-venv-backend", "--download-python", "--report", "--script-mode", "--script-venv-backend"})
+
+
+def _nox_run(args: list, here: str, env: dict, bodies: dict) -> list:
+    """What nox runs (`python -m nox` too), as `_runner_commands` lists it: the noxfile it loads (-f, else noxfile.py here),
+    a Python program, as the script it is, and the commands its sessions run (`_nox_commands`), the words after `--` as
+    `session.posargs`, in the noxfile's folder; nothing for its help or its version."""
+    cut = args.index("--") if "--" in args else len(args)
+    opts, _ = _options(args[:cut], NOX_VALUES)
+    path = os.path.join(here, os.path.expanduser((opts.get("-f") or opts.get("--noxfile") or ["noxfile.py"])[-1]))
+    if {"-h", "--help", "--version"} & set(opts) or not os.path.exists(path):
+        return []
+    return _task_file(path, list(args[cut + 1:]), bodies)
+
+
+INVOKE_VALUES = frozenset({"-c", "--collection", "-r", "--search-root", "-f", "--config", "--prefix", "-e", "--echo-format"})
+
+
+def _invoke_run(args: list, here: str, env: dict, bodies: dict) -> list:
+    """What invoke runs (`inv`, `python -m invoke`), as `_runner_commands` lists it: its tasks file (`tasks.py`, or the
+    collection -c names, a module or a package), found from -r's folder or here up, a Python program, as the script it
+    is, with the commands its tasks run (`_nox_commands`); nothing for its version or its help."""
+    opts, _ = _options(args, INVOKE_VALUES)
+    name, spot = (opts.get("-c") or opts.get("--collection") or ["tasks"])[-1], os.path.join(here, os.path.expanduser((
+        opts.get("-r") or opts.get("--search-root") or ["."])[-1]))
+    if {"-h", "--help", "-V", "--version"} & set(opts):
+        return []
+    while True:
+        path = next((p for p in (os.path.join(spot, name + ".py"), os.path.join(spot, name, "__init__.py")) if os.path.isfile(p)), "")
+        if path or spot == os.path.dirname(spot):
+            return _task_file(path, [], bodies) if path else []
+        spot = os.path.dirname(spot)
+
+
+def _task_file(path: str, posargs: list, bodies: dict) -> list:
+    """A runner's Python task file (a noxfile, invoke's tasks), as `_runner_commands` lists it: the program it loads, run
+    in its folder as the script it is, and the commands its tasks run (`_nox_commands`), a file that cannot be read
+    waiting."""
+    folder, held = os.path.dirname(path), bodies.get(_real(path))
+    text = _python_text(path, held)
+    if _over_read_limit(path, held):  # one larger than the guard reads waits (review R5)
+        return _beyond(path, folder)
+    commands = _nox_commands(text, posargs) if text else None
+    return [(["python3", path], folder)] + ([_ran_as(commands, path, folder)] if commands != "" else [])
+
+
+def _nox_commands(text: str, posargs: list) -> str:
+    """The commands a runner's Python task file runs: each `run`, `run_always` or `run_install` call given its words as
+    strings, a list of them, or `*session.posargs` (the words after `--`), one string alone as the shell line it is
+    (invoke's `c.run`); a word it builds stands as one written out."""
+    import ast
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return ""
+    lines = []
+    for call in ast.walk(tree):
+        if isinstance(call, ast.Call) and getattr(call.func, "attr", "") in ("run", "run_always", "run_install") and call.args:
+            argv = []
+            for arg in call.args:
+                node = arg.value if isinstance(arg, ast.Starred) else arg
+                words = [e.value for e in getattr(node, "elts", [node]) if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                argv += words if len(words) == len(getattr(node, "elts", [node])) else posargs if getattr(node, "attr", "") == "posargs" else ["$NOX_WORD"]
+            lines.append(argv[0] if len(call.args) == len(argv) == 1 and not isinstance(call.args[0], ast.Starred) else shlex.join(argv))
+    return "\n".join(lines)
+
+
+def _make_run(args: list, here: str, env: dict, bodies: dict) -> list:
+    """What make runs, as `_runner_commands` lists it (`_make_text`): a makefile it cannot read, or not whole, holds."""
+    text, path, folder = _make_text(args, here, env, bodies)
+    return [_ran_as(UNREAD_FILE if text is None else text, path, folder)] if path and text != "" else []
+
+
+MAKE_VALUED = frozenset("fCIoWE")  # make's letters that take a value, in the same word or as the next one
+MAKE_LONG = frozenset({"--file", "--makefile", "--directory", "--include-dir", "--old-file", "--assume-old", "--what-if", "--new-file",
+                       "--assume-new", "--eval"})
+MAKE_FUNCTIONS = frozenset("subst patsubst strip findstring filter filter-out sort word wordlist words firstword lastword dir notdir suffix "
+                           "basename addsuffix addprefix join wildcard realpath abspath error warning info shell origin flavor foreach if or "
+                           "and call eval value file let intcmp guile".split())
+
+
+def _make_stem(pattern: str, word: str):
+    """What `%` matches in a make pattern for a word ('' for a pattern with no `%` that is the word), or None."""
+    if "%" not in pattern:
+        return "" if pattern == word else None
+    head, tail = pattern.split("%", 1)
+    return word[len(head):len(word) - len(tail)] if word.startswith(head) and word.endswith(tail) and len(word) >= len(head) + len(tail) else None
+
+
+def _make_sub(pattern: str, replacement: str, word: str) -> str:
+    """A word as make's patsubst turns it: the replacement, its `%` the stem, where the pattern matches; else the word."""
+    stem = _make_stem(pattern, word)
+    return word if stem is None else replacement.replace("%", stem, 1) if "%" in pattern else replacement
+
+
+def _outside(text: str, mark: str) -> tuple:
+    """(before, the mark, after) at the first `mark` outside any `$(...)` or `${...}`; (text, '', '') where there is none."""
+    level = 0
+    for k, ch in enumerate(text):
+        level += (ch in "({") - (ch in ")}")
+        if ch == mark and not level:
+            return text[:k], mark, text[k + 1:]
+    return text, "", ""
+
+
+def _make_text(args: list, here: str, env: dict | None = None, bodies: dict | None = None) -> tuple:
+    """(the shell text make runs with these words, the makefile it reads, the folder it runs in): first what each
+    `$(shell ...)` and `!=` its makefiles hold runs as it reads them, then the recipe of each goal (the default goal where
+    none is named) after those of the prerequisites it builds first, each line with make's variables, functions and
+    automatic variables put in and its `@`, `-` and `+` taken off, run by the SHELL a makefile names; given -n, -q or -t,
+    only the lines it runs anyway (`+`, `$(MAKE)`). ('', '', folder) where it runs no recipe; (None, makefile, folder)
+    for one that cannot be read. Read as GNU make reads it: -C and -f, variables of each flavour from the makefile, the
+    line and the environment, include, conditionals, define, explicit, double-colon, static and pattern rules, target
+    variables and $(eval); `$(shell ...)` puts in the substitution the shell makes of it, a function this reader does not
+    know puts in nothing."""
+    import glob
+    env, bodies = dict(os.environ if env is None else env), bodies or {}
+    files, folder, goals, given, dry, evals, dirs, i = [], here, [], {}, False, [], [], 0
+    while i < len(args):
+        word, i = args[i], i + 1
+        if word[:2] == "--" and word != "--":
+            name, eq, value = word.partition("=")
+            if name in ("--help", "--version"):
+                return "", "", folder
+            if name in MAKE_LONG and not eq:
+                value, i = (args[i] if i < len(args) else ""), i + 1
+            files += [value] * (name in ("--file", "--makefile"))
+            dirs += [value] * (name == "--include-dir")
+            folder = os.path.join(folder, os.path.expanduser(value)) if name == "--directory" else folder
+            evals += [value] * (name == "--eval")
+            dry = dry or name in ("--just-print", "--dry-run", "--recon", "--question", "--touch")
+        elif word[:1] == "-" and word != "--":
+            for at, letter in enumerate(word[1:], 2):
+                if letter in MAKE_VALUED:
+                    value = word[at:] or (args[i] if i < len(args) else "")
+                    i += not word[at:]
+                    files += [value] * (letter == "f")
+                    dirs += [value] * (letter == "I")
+                    folder = os.path.join(folder, os.path.expanduser(value)) if letter == "C" else folder
+                    evals += [value] * (letter == "E")
+                    break
+                if letter in "jlO":  # a count it may be given, in the same word or as the next one
+                    i += not word[at:] and letter != "O" and i < len(args) and bool(re.fullmatch(r"[\d.]+", args[i]))
+                    break
+                if letter in "hv":
+                    return "", "", folder
+                dry = dry or letter in "nqt"
+        elif re.match(r"[^\s=:#]+\s*(?::{1,3}|[?+!])?=", word):
+            name, value = re.split(r"\s*(?::{1,3}|[?+!])?=", word, maxsplit=1)
+            given[name] = value
+        elif word != "--":
+            goals.append(word)
+    try:
+        listed = os.listdir(folder)
+    except OSError:
+        listed = []
+    found = files or [next((m for m in listed if m.lower() == n.lower()), n) for n in ("GNUmakefile", "makefile", "Makefile") if os.path.isfile(
+        os.path.join(folder, n))][:1]  # its own spelling, where the file system ignores case
+    if not found:
+        return "", "", folder  # with no makefile make stops: no targets
+    sources = tuple(os.path.join(folder, os.path.expanduser(name)) for name in found)
+    for name, source in zip(found, sources):
+        if name == "-" or name[:2] in ("<(", ">(") or re.search(r"[$`]", name):
+            return None, source, folder
+    path = sources[0]
+    dirs = [os.path.join(folder, os.path.expanduser(d)) for d in dirs] + ["/usr/local/include", "/usr/gnu/include", "/usr/include"]
+    key = ("make", sources, folder, tuple(sorted(given.items())), tuple(evals), tuple(dirs), tuple(sorted(env.items())))
+    kept, memo = _CALL["looks"].get(key) or _CALL["looks"].get(key + (tuple(goals),)), {}  # each makefile parsed once a call (R1)
+    variables = dict(kept[0]) if kept else {k: ("environment", False, v) for k, v in env.items()}
+    variables.update({} if kept else {"MAKE": ("default", True, "make"), "SHELL": ("default", True, "/bin/sh"), ".SHELLFLAGS": (
+        "default", True, "-c"), "CURDIR": ("default", True, folder), "MAKECMDGOALS": ("default", True, " ".join(goals)), "MAKEFLAGS": (
+        "default", True, ""), ".RECIPEPREFIX": ("default", True, ""), ".DEFAULT_GOAL": ("default", True, "")})
+    variables.update({} if kept else {k: ("command line", False, v) for k, v in given.items()})
+    rules, patterns, order, scoped, shells, state = ({k: list(v) for k, v in kept[1].items()}, list(kept[2]), list(kept[3]), {
+        k: dict(v) for k, v in kept[4].items()}, list(kept[5]), dict(kept[6])) if kept else (
+        {}, [], [], {}, [], {"oneshell": False, "read": set(), "unread": "", "remake": [], "goals": False})
+
+    def look(name, auto, scope, depth):
+        if auto is not None and name and name[0] in "@<^+*?|" and name[1:] in ("", "D", "F"):
+            words, state["auto"] = auto.get(name[0], "").split(), True
+            return " ".join(os.path.dirname(w) or "." for w in words) if name[1:] == "D" else " ".join(
+                os.path.basename(w) for w in words) if name[1:] == "F" else auto.get(name[0], "")
+        _, simple, value = (scope or {}).get(name) or variables.get(name) or ("", True, "")
+        if simple:
+            return value
+        key = (name, frozenset((scope or {}).items()))  # a recursive variable expanded once for each set of target variables, till a
+        if key in memo and memo[key][0] in (None, auto):  # variable changes, and once a rule where an automatic one enters it (review R1)
+            state["auto"] = state.get("auto") or memo[key][0] is not None
+            return memo[key][1]
+        before, state["auto"] = state.get("auto"), False
+        got = expand(value, auto, scope, depth + 1)
+        memo[key], state["auto"] = (auto if state["auto"] else None, got), before or state["auto"]
+        return got
+
+    def expand(text, auto=None, scope=None, depth=0):
+        if depth > 30 or "$" not in text or time.monotonic() > _CALL["until"]:  # past the call's time it reads no further
+            return text
+        out, k, size = [], 0, 0
+        while k < len(text):
+            if text[k] != "$" or k + 1 == len(text):
+                out.append(text[k])
+                k += 1
+            elif text[k + 1] == "$":
+                out.append("$")
+                k += 2
+            elif text[k + 1] in "({":
+                end, level = k + 1, 0
+                while end < len(text):
+                    level += (text[end] in "({") - (text[end] in ")}")
+                    if not level:
+                        break
+                    end += 1
+                out.append(ref(text[k + 2:end], auto, scope, depth))
+                k, size = end + 1, size + len(out[-1])
+            else:
+                out.append(look(text[k + 1], auto, scope, depth))
+                k, size = k + 2, size + len(out[-1])
+            if size > TEXT_LIMIT:  # a value grown past what the guard reads (a variable that doubles itself) is read no further
+                state["large"] = True
+                return text
+        return "".join(out)
+
+    def pieces(text, most):
+        found_, level, cut = [], 0, 0
+        for k, ch in enumerate(text):
+            level += (ch in "({") - (ch in ")}")
+            if ch == "," and not level and len(found_) < most - 1:
+                found_, cut = found_ + [text[cut:k]], k + 1
+        return found_ + [text[cut:]]
+
+    def ref(inner, auto, scope, depth):
+        called = re.match(r"([a-z][a-z-]*)[ \t]+(.*)$", inner, re.S)
+        if called and called[1] in MAKE_FUNCTIONS:
+            return function(called[1], called[2], auto, scope, depth + 1)
+        name = expand(inner, auto, scope, depth + 1)
+        sub = re.fullmatch(r"([^:=]+):([^=]*)=(.*)", name, re.S)  # $(VAR:a=b)
+        if sub:
+            a, b = (sub[2], sub[3]) if "%" in sub[2] else ("%" + sub[2], "%" + sub[3])
+            return " ".join(_make_sub(a, b, w) for w in look(sub[1], auto, scope, depth).split())
+        return look(name, auto, scope, depth)
+
+    def function(name, text, auto, scope, depth):
+        def each(t):
+            return expand(t, auto, scope, depth)
+        if name == "shell":  # what the shell prints for it: read as the shell's own substitution of the same command
+            shells.append(each(text))
+            return "$(" + shells[-1] + ")"
+        if name == "foreach":
+            var, items, body = (pieces(text, 3) + ["", ""])[:3]
+            return " ".join(expand(body, auto, dict(scope or {}, **{each(var).strip(): ("auto", True, w)}), depth) for w in each(items).split())
+        if name == "call":
+            given_ = pieces(text, 1 << 16)
+            local = dict(scope or {}, **{str(k): ("auto", True, each(a) if k else each(a).strip()) for k, a in enumerate(given_)})
+            _, simple, value = variables.get(local["0"][2]) or ("", True, "")
+            return value if simple else expand(value, auto, local, depth)
+        if name in ("if", "or", "and"):
+            parts = pieces(text, 3 if name == "if" else 1 << 16)
+            if name == "if":
+                return each(parts[1]) if len(parts) > 1 and each(parts[0]).strip() else each(parts[2]) if len(parts) > 2 else ""
+            values = [each(p).strip() for p in parts]
+            return next((v for v in values if v), "") if name == "or" else (values[-1] if all(values) else "")
+        if name in ("value", "origin", "flavor"):
+            got = variables.get(each(text).strip())
+            return (got or ("", True, ""))[2] if name == "value" else got[0] if got and name == "origin" else "undefined" if not got else (
+                "simple" if got[1] else "recursive")
+        if name == "eval":  # it reads its text as makefile lines
+            parse(each(text).split("\n"), 1)
+            return ""
+        if name in ("error", "warning", "info", "file", "let", "intcmp", "guile"):
+            return ""
+        most = {"subst": 3, "patsubst": 3, "wordlist": 3, "findstring": 2, "filter": 2, "filter-out": 2, "word": 2, "addsuffix": 2,
+                "addprefix": 2, "join": 2}.get(name, 1)
+        a = ([each(p) for p in pieces(text, most)] + [""] * most)[:most]  # a word too few reads as nothing, as no crash
+        words = a[-1].split()
+        n = [int(x) if x.strip().isdigit() else 0 for x in a[:-1]]
+        return {"subst": lambda: a[2].replace(a[0], a[1]) if a[0] else a[2], "patsubst": lambda: " ".join(_make_sub(a[0].strip(), a[1].strip(), w) for w in words),
+                "strip": lambda: " ".join(words), "findstring": lambda: a[0] if a[0] in a[1] else "",
+                "filter": lambda: " ".join(w for w in words if any(_make_stem(p, w) is not None for p in a[0].split())),
+                "filter-out": lambda: " ".join(w for w in words if all(_make_stem(p, w) is None for p in a[0].split())),
+                "sort": lambda: " ".join(sorted(set(words))), "word": lambda: words[n[0] - 1] if 0 < n[0] <= len(words) else "",
+                "wordlist": lambda: " ".join(words[max(n[0], 1) - 1:n[1]]), "words": lambda: str(len(words)),
+                "firstword": lambda: words[0] if words else "", "lastword": lambda: words[-1] if words else "",
+                "dir": lambda: " ".join(w[:w.rfind("/") + 1] or "./" for w in words), "notdir": lambda: " ".join(w[w.rfind("/") + 1:] for w in words),
+                "suffix": lambda: " ".join(os.path.splitext(w)[1] for w in words if os.path.splitext(w)[1]),
+                "basename": lambda: " ".join(os.path.splitext(w)[0] for w in words), "addsuffix": lambda: " ".join(w + a[0] for w in words),
+                "addprefix": lambda: " ".join(a[0] + w for w in words), "join": lambda: " ".join(x + y for x, y in itertools.zip_longest(
+                    a[0].split(), words, fillvalue="")), "wildcard": lambda: " ".join(sorted(os.path.relpath(m, folder) if not os.path.isabs(w) else m for w in words
+                                                                                        for m in glob.glob(os.path.join(folder, w)))),
+                "abspath": lambda: " ".join(os.path.normpath(os.path.join(folder, w)) for w in words),
+                "realpath": lambda: " ".join(os.path.realpath(os.path.join(folder, w)) for w in words)}[name]()
+
+    def assign(name, op, value, override=False, target=None):
+        table = scoped.setdefault(target, {}) if target else variables
+        old = table.get(name) or (variables.get(name) if target else None)
+        if (not target and old and old[0] == "command line" and not override) or (op == "?=" and old):
+            return
+        origin = "override" if override else "file"
+        if op == "+=" and old:
+            table[name] = (origin, old[1], old[2] + " " + (expand(value) if old[1] else value))
+        elif op == "!=":  # what a shell prints, run as make reads the line
+            shells.append(expand(value))
+            table[name] = (origin, True, "$(" + shells[-1] + ")")
+        else:
+            table[name] = (origin, op in (":=", "::=", ":::="), expand(value) if op in (":=", "::=", ":::=") else value)
+        memo.clear()  # a variable's new value may change what any other expands to
+
+    def test(kind, rest):
+        if kind in ("ifdef", "ifndef"):
+            return bool((variables.get(expand(rest).strip()) or ("", True, ""))[2]) == (kind == "ifdef"), True
+        pair = pieces(rest.strip()[1:-1], 2) if rest.strip()[:1] == "(" else [q[1] if q[1] is not None else q[2] for q in re.finditer(
+            r"\"([^\"]*)\"|'([^']*)'", rest)]
+        a, b = (expand(p).strip() for p in (pair + ["", ""])[:2])
+        return (a == b) == (kind == "ifeq"), "$(" not in a + b  # a shell's output left as its substitution cannot be compared
+
+    def parse(lines, depth):
+        conds, rule, k = [], None, 0  # each open conditional: [its branch runs, a branch was taken, which one cannot be told]
+        while k < len(lines):
+            line, k = lines[k], k + 1
+            live = all(c[0] for c in conds)
+            prefix = variables[".RECIPEPREFIX"][2][:1] or "\t"
+            if line.startswith(prefix) and rule is not None:  # a recipe line, continued lines kept as the shell reads them
+                while line.endswith("\\") and k < len(lines):
+                    line, k = line + "\n" + (lines[k][1:] if lines[k].startswith(prefix) else lines[k]), k + 1
+                for entry in rule if live else ():
+                    entry[1].append(line[1:])
+                continue
+            while line.endswith("\\") and k < len(lines):
+                line, k = line[:-1] + " " + lines[k].lstrip(), k + 1
+            text = re.sub(r"(?<!\\)#.*", "", line).strip()
+            head = text.split(None, 1)[0] if text else ""
+            rest = text[len(head):].strip()
+            if head in ("ifeq", "ifneq", "ifdef", "ifndef"):
+                ok, sure = test(head, rest) if live else (False, True)
+                conds.append([ok or not sure, ok or not sure or not live, not sure])
+                continue
+            if head == "else" and conds:
+                kind = rest.split(None, 1)[0] if rest else ""
+                c = conds[-1]
+                ok, sure = test(kind, rest[len(kind):]) if kind in ("ifeq", "ifneq", "ifdef", "ifndef") and not c[1] and not c[2] else (not c[1], True)
+                c[:] = [True, True, True] if c[2] or not sure else [ok, c[1] or ok, False]
+                continue
+            if head == "endif":
+                conds = conds[:-1]
+                continue
+            if not live or not text:
+                continue
+            mods, text = re.match(r"((?:(?:export|unexport|override|private)\s+)*)(.*)", text, re.S).groups()
+            head = text.split(None, 1)[0] if text else ""
+            rest = text[len(head):].strip()
+            if head == "define":
+                named = re.match(r"define\s+(\S+)\s*(:::=|::=|:=|\?=|\+=|!=|=)?", text)
+                body, nest = [], 1
+                while k < len(lines):
+                    line, k = lines[k], k + 1
+                    nest += bool(re.match(r"\s*define\b", line)) - bool(re.match(r"\s*endef\b", line))
+                    if not nest:
+                        break
+                    body.append(line)
+                assign(expand(named[1]) if named else "", (named[2] if named else "") or "=", "\n".join(body), "override" in mods)
+                rule = None
+                continue
+            if head in ("include", "-include", "sinclude"):
+                for name in expand(rest).split():
+                    near = os.path.join(folder, os.path.expanduser(name))
+                    read(next((os.path.join(d, name) for d in dirs if not os.path.lexists(near) and not os.path.isabs(name) and os.path.lexists(
+                        os.path.join(d, name))), near), depth + 1, head == "include")
+                rule = None
+                continue
+            if head in ("undefine", "vpath") or (mods and not re.search(r"=", text)):
+                variables.pop(expand(rest), None) if head == "undefine" and not memo.clear() else None
+                continue
+            assignment = re.match(r"([^\s:#=]+)\s*(:::=|::=|:=|\?=|\+=|!=|=)\s*(.*)$", text, re.S)
+            if assignment:
+                assign(expand(assignment[1]), assignment[2], assignment[3], "override" in mods)
+                rule = None
+                continue
+            targets, colon, tail = _outside(text, ":")
+            if not colon:
+                expand(text)  # a line of functions alone, as `$(eval ...)`: make expands it
+                rule = None
+                continue
+            double, tail = tail[:1] == ":", tail[1:] if tail[:1] == ":" else tail
+            tail, semi, inline = _outside(tail, ";")
+            var = re.match(r"\s*((?:(?:export|override|private)\s+)*)([^\s:#=]+)\s*(:::=|::=|:=|\?=|\+=|!=|=)\s*(.*)$", tail, re.S)
+            names = expand(targets).split()
+            if var and not semi:  # a target's own variable
+                for target in names:
+                    assign(expand(var[2]), var[3], var[4], "override" in var[1], target)
+                rule = None
+                continue
+            pattern, sep, deps = _outside(tail, ":")
+            rule = []
+            for target in names:
+                state["oneshell"] = state["oneshell"] or target == ".ONESHELL"
+                stem = _make_stem(pattern.strip(), target) if sep else ""
+                if "%" in target and not sep:
+                    patterns.append([expand(tail).split(), [], target])
+                    rule.append(patterns[-1])
+                    continue
+                entry = [[d.replace("%", stem or "", 1) for d in expand(deps).split()] if sep else expand(tail).split(), [], stem or "", double]
+                rules.setdefault(target, []).append(entry)
+                order.append(target)
+                rule.append(entry)
+            for entry in rule if semi else ():
+                entry[1].append(inline)
+
+    def read(file, depth, needed=True):
+        real = _real(file)
+        text = bodies[real] if real in bodies else _code_of(file)
+        state["goals"] = state["goals"] or "MAKECMDGOALS" in text
+        large = _over_read_limit(file, text)
+        state["large"] = state.get("large") or large
+        if large or (not text and os.path.exists(file) and _regular(file, 1) is None):
+            state["unread"] = state["unread"] or file  # no regular file, or larger than this guard reads: what it holds cannot be read
+        elif not text and not os.path.exists(file) and needed:
+            state["remake"].append(os.path.relpath(file, folder))  # make builds a missing makefile by its rule first
+        elif depth >= 64 and real not in state["read"]:
+            state["unread"] = state["unread"] or file
+        elif depth == 0 or real not in state["read"]:
+            state["read"].add(real)
+            parse(text.split("\n"), depth)
+    if not kept:
+        for source in sources:
+            read(source, 0)
+        for text in evals:
+            parse(text.split("\n"), 1)
+        snapshot = (dict(variables), {k: list(v) for k, v in rules.items()}, list(patterns), list(order), {k: dict(v) for k, v in scoped.items()},
+                    list(shells), dict(state, read=set(state["read"]), remake=list(state["remake"])))
+        _CALL["looks"][key + (tuple(goals),) * state["goals"]] = snapshot
+    if state["unread"]:
+        return (UNREAD_WHOLE if state.get("large") else None), state["unread"], folder
+    out, done = [], set()
+
+    def run(lines, auto, scope):
+        texts = []
+        for raw in lines:
+            line = expand(raw, auto, scope)
+            marks = re.match(r"[\s@+-]*", line)[0]
+            if not dry or "+" in marks or re.search(r"\$[({]MAKE[)}]", raw):
+                texts.append(line[len(marks):])
+        shell, flags = (look("SHELL", None, scope, 0).split() or ["/bin/sh"]), look(".SHELLFLAGS", None, scope, 0).split()
+        texts = ["\n".join(texts)] if state["oneshell"] and texts else texts
+        out.extend(t if os.path.basename(shell[0]) in SHELLS else shlex.join(shell + flags + [t]) for t in texts)
+
+    def build(target, scope, depth):
+        if target in done or depth > 64:
+            return
+        done.add(target)
+        entries = rules.get(target) or next(([[[d.replace("%", s, 1) for d in deps], lines, s, False]] for deps, lines, pattern in patterns
+                                             for s in [_make_stem(pattern, target)] if s is not None and lines), rules.get(".DEFAULT", []))
+        if len(entries) > 1 and not any(entry[3] for entry in entries):
+            recipe = next((entry for entry in reversed(entries) if entry[1]), entries[0])
+            normal, order_only = [], []
+            for deps, _, _, _ in [recipe, *(entry for entry in entries if entry is not recipe)]:
+                split = deps.index("|") if "|" in deps else len(deps)
+                normal.extend(deps[:split])
+                order_only.extend(deps[split + 1:])
+            entries = [(normal + (["|"] + order_only if order_only else []), *recipe[1:])]
+        local = dict(scope, **scoped.get(target, {}))
+        for deps, lines, stem, double in entries:
+            for dep in deps:
+                build(dep, local, depth + 1) if dep != "|" else None
+        for deps, lines, stem, double in entries:
+            normal = deps[:deps.index("|")] if "|" in deps else deps
+            run(lines, {"@": target, "<": normal[0] if normal else "", "^": " ".join(dict.fromkeys(normal)), "+": " ".join(normal),
+                        "?": " ".join(normal), "*": stem, "|": " ".join(deps[len(normal) + 1:])}, local)
+    for name in state["remake"]:
+        build(name, {}, 0)
+    first = expand(variables[".DEFAULT_GOAL"][2]).strip() or next((t for t in order if t[:1] != "." or "/" in t), "")
+    for goal in goals or [first] * bool(first):
+        build(goal, {}, 0)
+    return (UNREAD_WHOLE if state.get("large") else "\n".join(list(dict.fromkeys(shells)) + out)), path, folder
+
+
+SCRIPT_TOOLS = {"hatch": "pyproject.toml", "pdm": "pyproject.toml", "rye": "pyproject.toml", "pipenv": "Pipfile", "uv": "pyproject.toml",
+                "poetry": "pyproject.toml"}  # each one's project file
+HATCH_TEST_VALUES = frozenset({"--python", "-py", "-i", "--include", "-x", "--exclude", "--retries", "--retry-delay"})  # `hatch test`'s
+
+
+def _scripted(before: list, here: str) -> list:
+    """What `hatch run`, `pdm run`, `rye run` and `pipenv run` run when the word after their options names a script of
+    their project (pyproject.toml, hatch.toml beside it, or Pipfile, the nearest here or above), as `_runner_commands`
+    lists it: that script's commands (`_script_lines`), a hatch env's own or those it takes from the default env; what
+    `hatch test` runs where the project gives its hatch-test env a `run` script of its own; and the entry point a
+    project names in [project.scripts] or [tool.poetry.scripts] that `uv run`, `poetry run` and the others run by its
+    name, as the Python program that imports its module and calls it."""
+    k = next((k for k, w in enumerate(before[:-1]) if os.path.basename(w) in SCRIPT_TOOLS and before[k + 1] in ("run", "test")), -1)
+    tool, verb = (os.path.basename(before[k]), before[k + 1]) if k >= 0 else ("", "")
+    if not tool or (verb == "test" and tool != "hatch"):
+        return []
+    i, takes = k + 2, HATCH_TEST_VALUES if verb == "test" else RUNNERS[tool]
+    while i < len(before) and before[i][:1] == "-" and before[i] != "--":
+        i += 2 if before[i] in takes else 1
+    i += before[i:i + 1] == ["--"]
+    name, args = ("hatch-test:run", before[i:]) if verb == "test" else (before[i] if i < len(before) else "", before[i + 1:])
+    project = _project_file(here, SCRIPT_TOOLS[tool])
+    folder = os.path.dirname(project) if project else here
+    big = _past_limit([project, os.path.join(folder, "hatch.toml")] if project else [])
+    if big:  # one larger than the guard reads waits (review R5)
+        return _beyond(big.split(",")[0], folder)
+    if tool == "hatch":
+        space, _, name = name.rpartition(":")
+        scripts = {}
+        for env in ("default", space or "default"):  # an env's own scripts, over those its template, the default env, holds
+            found = _toml_table(os.path.join(folder, "hatch.toml"), ("envs", env)) or _toml_table(project, ("tool", "hatch", "envs", env))
+            scripts.update(found.get("scripts") if isinstance(found.get("scripts"), dict) else {})
+    else:
+        scripts = _toml_table(project, ("scripts",) if tool == "pipenv" else ("tool", tool, "scripts")) if tool not in ("uv", "poetry") else {}
+    lines = _script_lines(tool, {key: _toml_value(v) for key, v in scripts.items()}, name, list(args)) if name in scripts else []
+    entry = next((e for keys in (("project", "scripts"), ("project", "gui-scripts"), ("tool", "poetry", "scripts")) for e in [_toml_value(
+        _toml_table(project, keys).get(name))] if e), None) if verb == "run" and project and not lines else None
+    entry = entry.get("reference") if isinstance(entry, dict) else entry  # poetry's table form
+    lines = lines or ([_called(re.sub(r"\s*\[.*\]\s*$", "", entry))] if isinstance(entry, str) and ":" in entry else [])
+    return [_ran_as("\n".join(lines), project or os.path.join(folder, "hatch.toml"), folder)] if lines else []
+
+
+def _called(reference: str) -> str:
+    """The command line that runs `module:function(arguments)` as a project's entry point or a script's `call` runs it:
+    the module imported, its function called."""
+    module, _, call = reference.partition(":")
+    program = f"import {module.strip()}; {module.strip()}.{call.strip() if '(' in call else call.strip() + '()'}"
+    return "python3 -c " + shlex.quote(program)
+
+
+def _script_lines(tool: str, scripts: dict, name: str, args: list, depth: int = 0) -> list:
+    """The command lines a project's script runs, with the words it is given put where it says `{args}` (or its default,
+    `{args:default}`), else after its last command: hatch's commands, one naming another script running it; pdm's and
+    rye's `cmd` (a line split as its words are, or a list of them), pdm's `shell`, a `call` as the Python program that
+    imports its module and calls it, pdm's `composite` and rye's `chain` of scripts and commands, and pdm's pre_ and
+    post_ scripts; pipenv's line. Five scripts deep."""
+    value = scripts.get(name)
+    table = value if isinstance(value, dict) and tool in ("pdm", "rye") else {"cmd": value}
+    steps = [("line", c) for c in (value if isinstance(value, list) else [value]) if isinstance(c, str)] if tool == "hatch" else [
+        (k, table[k]) for k in ("cmd", "shell", "call") if isinstance(table.get(k), (str, list))] + [
+        ("line", c) for k in ("composite", "chain") for c in (table.get(k) if isinstance(table.get(k), list) else []) if isinstance(c, str)]
+    placed = any("{args" in str(s) for _, s in steps)
+    lines = _script_lines(tool, scripts, f"pre_{name}", [], depth + 1) if tool == "pdm" and f"pre_{name}" in scripts and depth < 5 else []
+
+    def put(text):
+        return re.sub(r"\{args(?::([^{}]*))?\}", lambda m: shlex.join(args) if args else m[1] or "", text)
+    for at, (kind, what) in enumerate(steps):
+        extra = args if not placed and at == len(steps) - 1 else []
+        if kind == "line":
+            try:
+                words = shlex.split(put(what))
+            except ValueError:
+                words = put(what).split()
+            if words and words[0] in scripts and words[0] != name and depth < 5:  # a script it names, run with the words after the name
+                lines += _script_lines(tool, scripts, words[0], words[1:] + extra, depth + 1)
+                continue
+            kind, what = "cmd", words
+        if kind == "call":  # `module:function(arguments)`: that module imported and its function called
+            lines.append(_called(what))
+        elif kind == "shell":
+            lines.append(put(what) + (" " + shlex.join(extra) if extra else ""))
+        else:
+            try:
+                words = [put(str(w)) for w in what] if isinstance(what, list) else shlex.split(put(what))
+            except ValueError:
+                words = put(str(what)).split()
+            lines.append(shlex.join(words + extra))
+    return lines + (_script_lines(tool, scripts, f"post_{name}", [], depth + 1) if tool == "pdm" and f"post_{name}" in scripts and depth < 5 else [])
 
 
 def _joined_text(node) -> str:
@@ -8487,15 +10327,9 @@ def _synthesis_loads(texts: list, words: list, where: str, depth: int = 0) -> st
     `open("synthesis/guards.py")` reads, as does a test module loaded to call a helper; a name built from pieces none of
     which says synthesis is not read (docs/runtime-integration.md)."""
     import ast
-    import warnings
     for text in texts:
-        if not MAY_LOAD.search(text):
-            continue
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                tree = ast.parse(text)
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
+        tree = _tree(text) if MAY_LOAD.search(text) else None
+        if tree is None:
             continue
         values, aliases, params, calls = {}, set(), {}, {}  # what a name is given, a loader imported by another name, parameters
         for n in ast.walk(tree):
@@ -8723,11 +10557,14 @@ def _judged(command: str, text: str, cwd: str, config: dict | None, settings, de
     """One reading judged with the guard's own settings among the protected paths (True), without them (False), or as the
     only ones ("only"); a command a program starts is judged the same way as the program (22.20). Where a Python file
     read in the call is one no Python reads the same way however it is run (`_python_text`), it waits for that (H17)."""
+    if command in UNREAD_LINES:  # what a runner reads that the guard cannot read whole (`_beyond`, H8)
+        return Unproven(UNREAD_LINES[command])
     if time.monotonic() > _CALL["until"]:
         return Overdue("is more than this guard could judge in its time")  # it waits, rather than leave the verdict to the harness
+    _CALL["line"] = command if not depth else _CALL.get("line", command)  # the line, whose variables a module path's reading leaves unread
     before, _CALL["settings"] = _CALL.get("settings"), settings
-    try:
-        reason = _self_grant(command, text, cwd, config, depth)
+    try:  # a runner's own commands, as `_ran_as` lists them, are judged by `_runner_judged` (H8)
+        reason = (_runner_judged if depth and command in _CALL["looks"].get("runner texts", ()) else _self_grant)(command, text, cwd, config, depth)
     finally:
         _CALL["settings"] = before
     met = next((f"runs Python on {key[0]}, which {read[1]}" for key, read in _CALL["codes"].items() if type(key) is tuple and read[1]), "")
@@ -11058,7 +12895,8 @@ def _unquoted(literal: str) -> str:
 
 
 def _recipe(words: list, where: str) -> str | None:
-    """The shell text a task runner runs: a make target's recipe, or a package script (npm, pnpm, yarn or bun run)."""
+    """The shell text a task runner runs: a make target's recipe, or a package script (npm, pnpm, yarn or bun run;
+    `bun test` is bun's own test runner)."""
     head, rest = os.path.basename(words[0]), [w for w in words[1:] if not w.startswith("-") and "=" not in w]
     if head in ("make", "gmake"):
         text = next((t for t in (_code_of(os.path.join(where, f)) for f in ("GNUmakefile", "makefile", "Makefile")) if t), "")
@@ -11066,12 +12904,21 @@ def _recipe(words: list, where: str) -> str | None:
         found = re.search(rf"(?m)^{re.escape(target)}\s*:(?!=)[^\n]*\n((?:\t[^\n]*\n?)*)", text) if target else None
         return "\n".join(re.sub(r"^\t[@+-]*", "", line) for line in found[1].splitlines()) if found else None
     if head in ("npm", "pnpm", "yarn", "bun") and rest:
-        name = rest[1] if rest[0] in ("run", "run-script") and len(rest) > 1 else rest[0] if rest[0] in ("test", "start") or head in ("yarn", "pnpm") else ""
+        verb = {"t": "test", "tst": "test", "rum": "run", "urn": "run", "run-script": "run"}.get(rest[0], rest[0]) if head == "npm" else rest[0]
+        name = rest[1] if verb in ("run", "run-script") and len(rest) > 1 else verb if (verb in ("test", "start", "stop", "restart") and not (
+            head == "bun" and verb == "test")) or head in ("yarn", "pnpm") else ""  # npm's aliases (review R9)
         try:
             scripts = json.loads(_code_of(os.path.join(where, "package.json")) or "{}").get("scripts") or {}
         except (ValueError, AttributeError):
             return None
-        found = [str(scripts[k]) for k in (f"pre{name}", name, f"post{name}") if isinstance(scripts, dict) and k in scripts]
+        if not isinstance(scripts, dict):
+            return None
+        stages = [f"pre{name}", name, f"post{name}"]
+        if name == "restart" and "restart" not in scripts:
+            stages = ["prestop", "stop", "poststop", "prestart", "start", "poststart"]
+            if head == "npm":
+                stages = ["prerestart", *stages, "postrestart"]
+        found = [str(scripts[stage]) for stage in stages if stage in scripts]
         return "\n".join(found) if name and found else None
     return None
 
