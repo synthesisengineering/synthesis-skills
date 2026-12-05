@@ -382,7 +382,11 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
 7. With the hook launcher renamed, a tool call is held as one whose hook could not start; with it back, calls go again.
 8. `plugin_manager set_plugin synthesis-skills-dsh` with `enabled: false`, and `dsh plugin --profile desktop remove
    synthesis-skills-dsh` from the agent's shell, are each held for the code.
-9. A compaction briefs the session again before its next request (open question 5 of the research).
+9. The first model request after manual, automatic, overflow and model-switch compaction must receive the refreshed brief once.
+   The rc.5 engine can deliver the refreshed brief one request late when switching to a smaller model.
+   In the 0.2.3-alpha.3 engine fixture, all four first requests received it once. That alpha is outside
+   the adapter's declared install range. For either engine, use its published libraries in a disposable
+   directory and point `SYNTHESIS_TEST_DSH_RUNTIME` there to run the comparison.
 10. synthesis's skills are in dsh's skill catalog.
 11. A prompt an SDK client submits (`dsh --profile sdk`) is recorded as `user` with or without an `rpcId` (open
     question 2), and grants nothing either way.

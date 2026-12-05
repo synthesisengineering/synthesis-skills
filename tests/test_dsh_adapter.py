@@ -57,10 +57,10 @@ def test_the_adapter_names_no_absolute_path_and_imports_only_node_s_own_modules(
 
 
 def test_first_request_with_the_offline_vendor_compaction_engine():
-    """An isolated installation of the published rc.5 libraries exercises the actual AgentLoop and compaction service."""
+    """Exercise the actual AgentLoop and compaction service in an isolated, pinned package installation."""
     fixture = os.environ.get("SYNTHESIS_TEST_DSH_RUNTIME")
     if not fixture:
-        pytest.skip("set SYNTHESIS_TEST_DSH_RUNTIME to an isolated directory containing DeepSeek rc.5 test libraries")
+        pytest.skip("set SYNTHESIS_TEST_DSH_RUNTIME to a directory of pinned DeepSeek test libraries")
     executable = node()
     assert executable, "the offline DeepSeek test requires Node"
     env = {key: value for key, value in os.environ.items() if not key.startswith("NODE_")}

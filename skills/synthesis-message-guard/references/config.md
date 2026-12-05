@@ -363,13 +363,12 @@ when this session last read a calendar. With `fresh_calendar` in the config:
   sessions folder the hook's environment names (from a shell, the account's own `~/.local/share/muse/sessions`, never
   one a command's environment names), and reads it only where that path is its real one, so a record reached through
   a link, or an id two folders hold, is none. A read there counts only for the call the guard judges, which Muse
-  commits before its hook runs and names to it (`tool_use_id`): one the session committed on its own stream in that
-  record (review round 1: Muse's hook names no `agent_id`, and a sub-agent's message was cleared by its parent's read).
-  A sub-agent's call, whose id is found only under its parent's folder (`<day>/<the parent's id>/subagent/<its id>`)
-  or whose payload names an agent type, gets the hold that says its own reads are not seen; any other call the record
-  does not hold gets one that says no record holding the call shows a read, and so does a check from a shell, which
-  names no call. A sender that asks from a script, as the local-messaging skill's does, passes no record, and the
-  guard finds the session's by its id (in Muse it names no call, so it is held). In DeepSeek Harness (whose log the
+  commits on the session's own stream before the hook runs. Its tool name and ID must match the hook. A sub-agent's
+  record sits under its parent's folder (`<day>/<the parent's id>/subagent/<its id>`), so its parent's reads cannot
+  clear its message. When the local-messaging skill runs its sender, the hook records its Muse call on the existing
+  single-use sender ticket. If that process matches the ticket, the guard can find the call in the account's Muse
+  record and check its calendar read. A missing or ambiguous call leaves the calendar hold in place. A matching read
+  covering the proposed time takes the message to its normal send approval. In DeepSeek Harness (whose log the
   guard reads for approvals alone) it does not see a calendar read, and the hold says so: there, reading the calendar
   cannot clear it, and the code of its own is the release, after the agent says when it read. The same holds for a
   sub-agent, whose calls and results are kept apart from its session's: its hold says its own reads are not seen. A

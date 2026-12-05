@@ -85,6 +85,26 @@ def call(tool, given=None, using=None, tab=1):
     return guards.check(guards.BROWSER + tool, {"tabId": tab, **(given or {})}, CONFIG if using is None else using, cwd=str(ROOT), session=ME)
 
 
+def test_browser_read_explains_a_selection_without_a_tool_call_id():
+    assert guards.check(guards.BROWSER + "select_browser", {"deviceId": WORK}, CONFIG,
+                        cwd=str(ROOT), session=ME) is None
+    reason = call("get_page_text")
+    assert "did not supply a tool-call ID" in reason
+    assert "stop retrying" in reason.lower()
+    assert selects() is None
+    assert call("get_page_text") is None
+
+
+def test_older_saved_browser_selection_requests_one_new_selection():
+    record = paths.approvals() / "browser.json"
+    earlier = paths.read_json(record)
+    earlier.pop("call")
+    paths.write_json(record, earlier)
+    assert "select the workspace browser once" in call("get_page_text").lower()
+    assert selects() is None
+    assert call("get_page_text") is None
+
+
 def batch(*steps, using=None):
     actions = [{"name": name, "input": {"tabId": 1, **given}} for name, given in steps]
     return guards.check(guards.BROWSER + "browser_batch", {"actions": actions}, CONFIG if using is None else using, cwd=str(ROOT), session=ME)

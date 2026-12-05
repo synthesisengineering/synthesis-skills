@@ -4,6 +4,19 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.6] - 2026-12-05
+
+- After selecting a browser, the guard explains when to wait for the result, when an older selection
+  needs to be repeated once, and when the client has omitted the tool-call ID needed to continue.
+- An ordinary browser click reads the shared tab history once. Each subsequent call reads the
+  current tabs, including changes made by a teammate.
+- The DeepSeek conformance check compares the first request after a model switch on two published
+  engines. The installation guide continues to use the supported rc.5 line.
+- In Muse, a scheduled message through the local sender reaches ordinary message approval when its
+  own process ticket identifies the tool call and its calendar read covers the stated time. An
+  ambiguous or missing call keeps the calendar hold. The older 5.39.0 note also described an agent
+  type as decisive. The session's own committed call determines which calendar evidence counts.
+
 ## [5.47.5] - 2026-12-05
 
 - When a release reaches its doctor timeout, the version, plugin-list and app-server probes it started
