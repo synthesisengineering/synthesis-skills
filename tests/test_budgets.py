@@ -4184,7 +4184,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # their published contents, 16 to select only their commits during integration, and 13 to retain native workspace changes.
 # Claude workspace evidence adds 19 lines in sessions.py: six select the owning session and an existing
 # record, nine compare and attach its reported directory and mode, and four separate the original record reader.
-CORE_BUDGET = 32084
+# R1.1 and R1.4: the two CLI lines bind the existing session once and offer an explicit local checkpoint refresh.
+CORE_BUDGET = 32086
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4195,7 +4196,7 @@ CORE_BUDGET = 32084
 # Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
 # message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
 # print a private capture's status or fingerprint without sending or opening a grant.
-PLUGIN_BUDGET = 68366
+PLUGIN_BUDGET = 68368
 
 
 def _lines(files):
