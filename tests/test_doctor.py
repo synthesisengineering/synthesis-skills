@@ -473,6 +473,8 @@ def test_waiting_report_identifies_the_affected_hooks(tmp_path, isolated_home, c
     check = trust(home, config, versions=versions)
     assert check.status == "fail"
     assert not doctor.waits_on_person(check)  # the installation or version fault needs repair
+    assert tuple(check) == (check.status, check.name, check.detail)
+    assert set(check._asdict()) == {"status", "name", "detail"}
     doctor._note_waits(isolated_home, [check], time.time())
     assert paths.waits(isolated_home)["codex hook trust"]["waiting"] == expected
     assert doctor.main(["--waiting"]) == 0

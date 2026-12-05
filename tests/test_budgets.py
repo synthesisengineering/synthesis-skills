@@ -4198,7 +4198,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # each DeepSeek profile's package version alongside its existing file and registration checks.
 # Resumed workspace history adds 78 net session lines for archive identity, legacy directories,
 # qualified citations, chronological comparison and the synced chat ID, and 6 CLI lines for these results.
-CORE_BUDGET = 32329
+# Three lines keep per-event waiting details on the hook check and its public result iterable as a triple.
+CORE_BUDGET = 32332
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4224,7 +4225,8 @@ CORE_BUDGET = 32329
 # The same 36 lines implement the comparison throughout the plugin.
 # The plugin includes the same fourteen lines for client and profile version reports.
 # The whole plugin includes the same 84 lines for multi-rollout workspace recovery.
-PLUGIN_BUDGET = 69012
+# The plugin includes the same three doctor lines.
+PLUGIN_BUDGET = 69015
 
 
 def _lines(files):

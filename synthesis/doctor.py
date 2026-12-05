@@ -57,10 +57,11 @@ class Check(NamedTuple):
     status: str  # ok, warn, fail; unknown where the check could not tell (never fine, never a failure); info only reports
     name: str
     detail: str
-    affected_hooks: tuple | None = None  # precise event keys when the hook check assessed individual declarations
 
-    def report_fields(self) -> dict:
-        return {"status": self.status, "name": self.name, "detail": self.detail}
+
+class _HookCheck(Check):
+    """A three-field doctor result with event details for the local waiting list."""
+    affected_hooks: tuple
 
 
 def _short(path) -> str:
@@ -895,7 +896,9 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
         problems += [f"{_short(file)}:{where} {said.pop()}"] if len(said) == 1 and said != {""} else []
     if problems or others:
         detail = "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else []))
-        return Check("fail", "codex hook trust", detail, tuple(_snake(event) for event in EVENTS if event in affected))
+        check = _HookCheck("fail", "codex hook trust", detail)
+        check.affected_hooks = tuple(_snake(event) for event in EVENTS if event in affected)
+        return check
     if undecided:
         who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
         return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
@@ -2293,7 +2296,7 @@ def _note_waits(home: Path, checks: list, began: float) -> None:
             if check is not None and check.status in ("ok", "warn", "fail"):
                 if check.status != "fail":
                     waiting = []
-                elif check.affected_hooks is not None:
+                elif isinstance(check, _HookCheck):
                     waiting = list(check.affected_hooks)
                 else:
                     named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
@@ -2339,7 +2342,7 @@ def main(argv=None) -> int:
         checks = check_seal()
         ms = (time.perf_counter() - start) * 1000
         healthy = not any(c.status == "fail" for c in checks)
-        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [c.report_fields() for c in checks]}, indent=1)
+        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [c._asdict() for c in checks]}, indent=1)
               if args.json else report(checks, ms))
         return 0 if healthy else 1
     if args.unsaved:
@@ -2362,7 +2365,7 @@ def main(argv=None) -> int:
     ms = (time.perf_counter() - start) * 1000
     healthy = not any(c.status == "fail" for c in checks)
     if args.json:  # each check with whether it waits on the person, by this doctor's own rule: the release counts them so (A55)
-        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [{**c.report_fields(), "waits_on_person": waits_on_person(c)}
+        print(json.dumps({"healthy": healthy, "ms": round(ms), "checks": [{**c._asdict(), "waits_on_person": waits_on_person(c)}
                                                                           for c in checks]}, indent=1))
     else:
         print(report(checks, ms))
