@@ -4218,7 +4218,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Five lines pin the comparison to one fetched commit and include it on explicit refresh.
 # A71 adds 19 lines to integrate.py. Eighteen explain a mixed commit, name the revisions and count the
 # selected differences on refusal, including an unavailable Git read. One connects that report to the existing refusal.
-CORE_BUDGET = 34471
+# Older Claude archives add 36 lines in sessions.py for matching a native event to its original citation,
+# appending its workspace observations and keeping local-only records private; three CLI lines explain the rebuild.
+CORE_BUDGET = 34510
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4269,7 +4271,8 @@ CORE_BUDGET = 34471
 # Travel review adds 16 lines: six share the availability-title preference in slot_check, two import
 # it in occurrences, and travel_check adds eight net for reading the cited calendar and detecting links in a booking.
 # The same 19 handoff lines are included in the plugin count.
-PLUGIN_BUDGET = 71431
+# The same 39 archive recovery and help lines are included in the plugin count.
+PLUGIN_BUDGET = 71470
 
 
 def _lines(files):

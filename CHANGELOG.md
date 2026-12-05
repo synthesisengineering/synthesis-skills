@@ -10,6 +10,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - When a project checkpoint cannot be published because of an earlier commit with unrelated files, the handoff identifies that commit. If later changes affect only the selected records, it reports which local and upstream revisions it compared and how many selected paths differ. The local checkpoint remains available for review.
 - The DeepSeek conformance test now covers the 0.2.3-alpha.4 engine. It uses that engine's own in-memory session service to check when the first request receives the refreshed project brief after compaction.
+- Rebuilding an older Claude Code session on the Mac that retains its transcript can now recover the working directory and recorded permission mode. Existing archive citations keep their numbers. Workspace observations from tool results stay on that Mac.
 
 ## [5.48.4] - 2026-12-05
 

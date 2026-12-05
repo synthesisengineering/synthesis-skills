@@ -44,6 +44,7 @@ BLOB_KINDS = ("tool_result", "tool_call", "system", "brief")
 # What leaves the Mac (R10.3, ruled 2026-10-30): the conversation and each tool call. Tool output, injected text, long
 # text and images stay in the local archive.
 SYNC_KINDS = ("session", "meta", "user", "brief", "assistant", "reasoning", "compaction", "tool_call")
+CLAUDE_WORKSPACE_KINDS = ("user", "brief", "system", "compaction", "tool_result")
 GLOB = set("*?[")
 INJECTED = ("<system-reminder>", "<command-", "<local-command-", "<task-notification>", "<ci-monitor-event>",
             "<environment_context>", "<user_instructions>", "# AGENTS.md instructions", "<permissions instructions>",
@@ -235,7 +236,19 @@ class _Session:
         if held is None:
             self.seq = max(self.seq, self.held() + 1)  # a torn last line is taken off first
             held = records(str(self.folder))
-        self.again = collections.Counter(_same(_as_today(rec, self.folder)) for rec in held)
+        self.again = collections.Counter()
+        self.workspace_sources, self.workspace_events = {}, set()
+        for rec in reversed(held):
+            key = _same(_as_today(rec, self.folder))
+            self.again[key] += 1
+            if self.harness == "claude-code":
+                if isinstance(rec.get("workspace"), dict) and isinstance(rec.get("workspace_event_id"), str):
+                    self.workspace_events.add(rec["workspace_event_id"])
+                elif rec.get("kind") in CLAUDE_WORKSPACE_KINDS and "workspace" not in rec:
+                    # Decreasing counts during replay select the original occurrence, even for identical records.
+                    self.workspace_sources[key, self.again[key]] = rec.get("seq")
+        if self.harness == "claude-code":
+            self.meta.pop("last_claude_workspace", None)  # the first row on a rebuild has no preceding observation
         self.offset, self.seen, self.turn, self.trigger, self.model, self.cwd = 0, set(), [], None, "", ""
         self.skipped = collections.Counter()
 
@@ -395,9 +408,21 @@ class _Session:
         line = json.dumps({"seq": self.seq, **rec}, ensure_ascii=False, default=str)
         if self.again is not None:
             key = _same(json.loads(line))  # as the archive would hold it
-            if self.again[key] > 0:  # held already, under the number it was given
+            remaining = self.again[key]
+            event = rec.get("workspace_event_id")
+            if remaining > 0:  # held already, under the number it was given
                 self.again[key] -= 1
-                return
+                if not isinstance(event, str) or not event or event in self.workspace_events:
+                    return
+                original = self.workspace_sources.get((key, remaining))
+                if type(original) is not int or not 0 <= original < self.seq or not isinstance(rec.get("workspace"), dict):
+                    return
+                # Attach a new observation to the old citation without repeating its text or replacing its bytes.
+                line = json.dumps({"seq": self.seq, "kind": "meta", "source": "claude_workspace",
+                                   "source_kind": rec["kind"], "source_seq": original, "at": rec.get("at"),
+                                   "workspace_event_id": event, "workspace": rec["workspace"]}, ensure_ascii=False)
+            if isinstance(event, str):
+                self.workspace_events.add(event)
         self.lines.append(line + "\n")
         self.seq += 1
 
@@ -1165,7 +1190,15 @@ def workspace_history(meta: dict, thread: str = "") -> list:
             source, id_key, ident = "turn_context", "turn_id", rec.get("turn_id")
         elif harness == "codex" and rec.get("kind") == "meta" and rec.get("source") == "turn_context":
             source, id_key, ident = "legacy_turn_context", "", None
-        elif harness == "claude-code" and rec.get("kind") in ("user", "brief", "system", "compaction", "tool_result"):
+        elif harness == "claude-code":
+            if rec.get("kind") == "meta" and rec.get("source") == "claude_workspace":
+                original = rec.get("source_seq")
+                if (rec.get("source_kind") not in CLAUDE_WORKSPACE_KINDS or type(original) is not int
+                        or type(rec.get("seq")) is not int or not 0 <= original < rec["seq"]):
+                    continue
+                rec = {**rec, "seq": original}
+            elif rec.get("kind") not in CLAUDE_WORKSPACE_KINDS:
+                continue
             data = rec.get("workspace")
             source, id_key, ident = "user_row", "event_id", rec.get("workspace_event_id")
         else:
@@ -1837,6 +1870,9 @@ def _write_synced(src: Path, dst: Path, meta: dict) -> int:
     changed."""
     segments, size = [[]], 0
     for rec in records(str(src), SYNC_KINDS):
+        if rec.get("source") == "claude_workspace" and (rec.get("source_kind") not in CLAUDE_WORKSPACE_KINDS
+                                                       or rec.get("source_kind") not in SYNC_KINDS):
+            continue  # the supplement travels only if its original record does
         line = json.dumps(_clean(rec), ensure_ascii=False) + "\n"
         if segments[-1] and size + len(line.encode("utf-8")) > SEGMENT_BYTES:
             segments.append([])

@@ -125,6 +125,97 @@ def test_claude_workspace_history_uses_the_owning_session_and_reported_modes(har
     assert all(r["session"] == "c1" and r["source"] == "user_row" for r in history)
 
 
+def test_rebuild_recovers_old_claude_workspaces_without_renumbering(harness, tmp_path, monkeypatch, capsys):
+    native, original = harness["claude"], harness["work"]
+    linked = str(Path(original) / "checkout")
+
+    def event(n, cwd, text, **fields):
+        return {"type": "user", "sessionId": "c1", "uuid": f"event-{n}", "cwd": cwd,
+                "timestamp": f"2026-10-30T10:00:0{n}Z", "permissionMode": "default",
+                "message": {"role": "user", "content": text}, **fields}
+
+    local_result = [{"type": "tool_result", "tool_use_id": "tool-4", "content": "Only on this machine."}]
+    _jsonl(native, [event(1, original, "Begin."), event(2, linked, "Someone else.", isSidechain=True),
+                    event(3, linked, "Another chat.", sessionId="other"), event(4, linked, local_result),
+                    event(5, linked, "Continue here.", permissionMode="plan"),
+                    event(6, original, "Return to the original folder.")])
+    # The earlier reader filed these same conversation records without the workspace annotation.
+    with monkeypatch.context() as patch:
+        patch.setitem(sessions.ADAPTERS, "claude-code", sessions._claude_records)
+        sessions.export_file("claude-code", native)
+    folder = Path(_meta(native)["folder"])
+    old = {p.name: p.read_bytes() for p in folder.glob("transcript-*.jsonl")}
+    original_rows = sessions.records(str(folder))
+    assert not any("workspace" in r for r in original_rows)
+    assert cli.main(["sessions", "workspace", "c1", "--json"]) == 1
+    assert "export --rebuild --session" in capsys.readouterr().err
+    remote = tmp_path / "synced"
+    assert sessions._write_synced(folder, remote, _meta(native)) == 1
+    old_remote = {p.name: p.read_bytes() for p in remote.glob("transcript-*.jsonl")}
+    seq_for_time = {r["at"]: r["seq"] for r in original_rows}
+    assert len(seq_for_time) == len(original_rows) == 6
+    # A real upgrade can also leave new inline evidence beside the older, unannotated records.
+    _jsonl(native, [event(7, original, "A later input.")])
+    assert sessions.export_file("claude-code", native) == 1
+    assert cli.main(["sessions", "export", "--session", "c1", "--rebuild"]) == 0
+    capsys.readouterr()
+    rebuilt = sessions.records(str(folder))
+    assert all((folder / name).read_bytes().startswith(body) for name, body in old.items())
+    assert rebuilt[:len(original_rows)] == original_rows
+    assert [r["seq"] for r in rebuilt] == list(range(len(rebuilt)))
+    added = rebuilt[len(original_rows) + 1:]
+    assert [r["workspace_event_id"] for r in added] == ["event-1", "event-4", "event-5", "event-6"]
+    assert all(r["source_seq"] == seq_for_time[r["at"]] and r["source"] == "claude_workspace"
+               and set(r) == {"kind", "source", "seq", "source_seq", "source_kind", "at", "workspace",
+                              "workspace_event_id"} for r in added)
+    assert cli.main(["sessions", "workspace", "c1", "--json"]) == 0
+    history = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["event_id"] for r in history] == ["event-1", "event-4", "event-5", "event-6", "event-7"]
+    assert [r["seq"] for r in history[:4]] == [r["source_seq"] for r in added]
+    assert [r["workspace"]["cwd"] for r in history[:4]] == [original, linked, linked, original]
+    assert cli.main(["sessions", "workspace", "c1", "--compare", str(history[0]["seq"]),
+                     str(history[3]["seq"]), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["result"] == "match"
+    assert sessions.export_file("claude-code", native, again=True) == 0
+    assert sessions.records(str(folder)) == rebuilt
+
+    # A second Mac gets only the workspace annotations whose source records the existing sync policy carries.
+    assert sessions._write_synced(folder, remote, _meta(native)) == 1
+    assert all((remote / name).read_bytes().startswith(body) for name, body in old_remote.items())
+    synced = sessions.records(str(remote))
+    assert all(r.get("workspace_event_id") != "event-4" for r in synced)
+    assert "Only on this machine." not in json.dumps(synced)
+    copy = {**_meta(native), "folder": str(remote)}
+    assert [r["event_id"] for r in sessions.workspace_history(copy)] == ["event-1", "event-5", "event-6", "event-7"]
+    assert sessions._write_synced(folder, remote, _meta(native)) == 0
+
+
+def test_old_workspace_citations_distinguish_identical_records_at_one_time(harness, monkeypatch):
+    native, original = harness["claude"], harness["work"]
+    linked = str(Path(original) / "branch")
+    first = {"type": "user", "sessionId": "c1", "uuid": "first", "cwd": original,
+             "timestamp": "2026-10-30T12:00:00Z", "permissionMode": "default",
+             "message": {"role": "user", "content": "Continue."}}
+    answer = {"type": "assistant", "sessionId": "c1", "timestamp": first["timestamp"],
+              "message": {"role": "assistant", "content": [{"type": "text", "text": "Ready."}]}}
+    second = {**first, "uuid": "second", "cwd": linked}
+    second.pop("permissionMode")  # the later native row did not supply a permission mode
+    missing_id = {**first, "uuid": None, "timestamp": "2026-10-30T12:01:00Z"}
+    _jsonl(native, [first, answer, second, answer, missing_id])
+    with monkeypatch.context() as patch:
+        patch.setitem(sessions.ADAPTERS, "claude-code", sessions._claude_records)
+        sessions.export_file("claude-code", native)
+    before = sessions.records(_meta(native)["folder"])
+    assert sessions.export_file("claude-code", native, again=True) == 2
+    after = sessions.records(_meta(native)["folder"])
+    assert after[:len(before)] == before
+    rows = sessions.workspace_history(_meta(native))
+    assert [(r["seq"], r["event_id"], r["workspace"]) for r in rows] == [
+        (0, "first", {"cwd": original, "permissionMode": "default"}), (2, "second", {"cwd": linked})]
+    assert sessions.export_file("claude-code", native, again=True) == 0
+    assert sessions.records(_meta(native)["folder"]) == after
+
+
 def test_codex_workspace_history_keeps_the_return_and_a_permission_only_change(harness, capsys):
     owner = "01a18a2b-0000-7000-8000-000000000003"
     native = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" / f"rollout-2026-10-30T10-00-00-{owner}.jsonl"
