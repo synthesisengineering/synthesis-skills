@@ -97,6 +97,10 @@ byte-order mark and newline conventions. If a consistent reading cannot be estab
 approval request is bound to the file's bytes. The doctor uses the same decoding rules when it
 checks a Python script in a hook or connector configuration.
 
+The guard reads Python identifiers using the normalized spelling Python assigns to them. It preserves string
+values and filenames and computes the file digest from the original bytes. It requests approval when it cannot
+preserve the program’s meaning, including when a template exposes the original spelling of an expression.
+
 ## Contents
 
 - [Keys](#keys)
