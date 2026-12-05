@@ -4188,7 +4188,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # citations and to explain unavailable evidence. Session reading adds 66 net lines to stream
 # archive rows, recognize a Claude desktop record's owner, project write-target paths and
 # show only directory and permission observations in the order they occurred.
-CORE_BUDGET = 32169
+# The doctor's process-priority probe adds ten lines for a bounded read, refused or invalid results and
+# a warning that reports the measured latency when the operating system cannot return a priority.
+CORE_BUDGET = 32179
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4206,7 +4208,11 @@ CORE_BUDGET = 32169
 # 28 for matching the reviewed post, and 25 for imports, documentation and spacing. The existing
 # verifier adds 15 lines to select the provider, route private inputs and prevent bytecode writes.
 # The workspace-history CLI and reader add the same 85 lines to the whole plugin.
-PLUGIN_BUDGET = 68788
+# Codex onboarding adds 64 lines to setup: 16 for the pinned-ref preflight, 12 to verify the installed tag,
+# 4 net to share hook-file checks, 22 net to preview the effective ref and read the installed folder,
+# 2 to run the preflight before installation, and 8 blank lines between functions.
+# The same priority handling adds ten lines to the plugin.
+PLUGIN_BUDGET = 68862
 
 
 def _lines(files):

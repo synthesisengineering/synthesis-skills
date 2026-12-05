@@ -193,6 +193,26 @@ def _add_marketplace(client: str, binary: str, ref: str) -> list:
     return [binary, "plugin", "marketplace", "add", SOURCE, "--ref", ref, "--json"]
 
 
+def _release_pin(ref) -> tuple:
+    """A version tag selects one release. A channel name or an unreadable ref supplies no version."""
+    return install.version_tuple(ref[1:]) if isinstance(ref, str) and ref.startswith("v") else ()
+
+
+def check_codex_pin(ref: str, collections: bool) -> None:
+    """Stop before changing the shared runtime when the effective Codex ref selects the old hook layout."""
+    requested = "" if collections else ref  # a collections install keeps a whole plugin it finds on its existing ref
+    target = requested or configured_ref("codex")
+    version = _release_pin(target)
+    if version and version < (5, 41, 0):  # v5.41.0 first declared no plugin hooks in .codex-plugin/plugin.json
+        binary = doctor.find_client("codex")
+        if binary and (requested or plugin_entry("codex", binary)):  # a new whole install with no explicit ref selects stable
+            raise SetupError(f"Codex marketplace pin {target} predates v5.41.0, the first release with the hook layout "
+                             "this setup requires. Setup stopped before changing the runtime, plugin or guard. To follow "
+                             "current releases, pass `plugin --clients codex --ref stable --dry-run` to your onboarding "
+                             "command (from a source checkout: `sh onboard.sh plugin --clients codex --ref stable --dry-run`). "
+                             "Review the preview, then remove --dry-run to apply it.")
+
+
 def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO, dry_run: bool = False) -> str:
     """Install or update the plugin. Without an explicit ref an existing marketplace keeps its
     ref, so an update never downgrades an install that follows a newer channel."""
@@ -200,6 +220,7 @@ def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO,
         return install_muse(binary, source, dry_run=dry_run)
     SEEN.pop(client, None)  # what this listing shows, never an earlier one's
     entry, current = plugin_entry(client, binary), configured_ref(client)
+    target = ref or (current if entry else "stable")
     if not entry:
         no_second_guard(client)
     plugin = f"{PLUGIN}@{MARKETPLACE}"
@@ -231,6 +252,17 @@ def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO,
     entry = plugin_entry(client, binary)
     if not entry:
         raise SetupError(f"{client}: the plugin list does not show {PLUGIN} after install")
+    if client == "codex" and _release_pin(target):
+        if entry.get("version") != target[1:]:
+            raise SetupError(f"codex: the marketplace selected {target}, but Codex lists {PLUGIN} version "
+                             f"{entry.get('version') or 'unknown'} after installation. Check the marketplace upgrade before "
+                             "rerunning setup. The existing hook declaration was kept.")
+        if entry.get("path"):
+            manifest = paths.read_json(Path(entry["path"]) / ".codex-plugin" / "plugin.json")
+            if manifest.get("name") != PLUGIN or manifest.get("version") != target[1:]:
+                raise SetupError(f"codex: the installed manifest does not identify {PLUGIN} {target[1:]} as the "
+                                 f"marketplace requested. Check the plugin installation for {target} and run setup again. "
+                                 "The existing hook declaration was kept.")
     state = "" if entry.get("enabled") else " but disabled: enable it in the harness's plugin settings"
     return f"{client}: {action} {PLUGIN} {entry.get('version', '')}{state}"
 
@@ -752,6 +784,19 @@ def _copies_out(home: Path, dry_run: bool = False) -> list:
             f"plugin's old copies, which nothing reads; the declaration in {home / 'hooks.json'} stands"] if why else notes
 
 
+def _codex_hook_file(file: Path) -> tuple:
+    """Read the person's current hook declarations, including when a preview cannot know the incoming plugin."""
+    try:
+        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # keep the original line endings
+        data = json.loads(raw) if raw is not None else {"hooks": {}}
+        problem = doctor.codex_hooks_problem(data)
+    except ValueError as exc:
+        data, problem = None, str(exc)
+    if problem:
+        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    return raw, data
+
+
 def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: bool = True) -> list:
     """Declare the guard's four hooks in Codex's own hooks.json as the plugin at `plugin_root` declares them, or keep a
     declaration made earlier in step with it; then take out of config.toml what synthesis keeps there for the plugin's
@@ -767,19 +812,12 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
     known."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
-    try:  # a file that is no UTF-8 is one Codex would not read, named as such (A56's review round 2)
-        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
-        data = json.loads(raw) if raw is not None else {"hooks": {}}
-        problem = doctor.codex_hooks_problem(data)
-    except ValueError as exc:
-        data, problem = None, str(exc)
-    if problem:
-        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    raw, data = _codex_hook_file(file)
     wanted = doctor.codex_user_declaration(paths.read_json(Path(plugin_root) / "hooks" / "hooks.json"))
     if not wanted:
         raise SetupError(f"codex hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
     manifest = paths.read_json(Path(plugin_root) / ".codex-plugin" / "plugin.json")
-    if manifest.get("hooks") != {} and not dry_run:  # a dry run installs nothing, so the plugin it would declare from is not this one
+    if manifest.get("hooks") != {}:  # a caller naming a folder, including codex-hooks --dry-run, knows the manifest to check
         name = manifest.get("name") or PLUGIN
         ref, market = (configured_ref("codex"), MARKETPLACE) if name == PLUGIN else (None, doctor.COLLECTIONS)
         raise SetupError(f"codex hooks: the plugin Codex holds ({name} {manifest.get('version') or 'of no version'}, "
@@ -788,7 +826,7 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
                          "too would run each twice, so nothing was changed and config.toml keeps what synthesis kept "
                          "there for those copies. " + (
                              f"Codex's synthesis marketplace is pinned to {ref}: run this again with --ref stable to "
-                             "move it to a release whose plugin declares none" if ref not in (None, "stable", "main")
+                             "move it to a release whose plugin declares none" if _release_pin(ref) or re.fullmatch(r"[0-9a-f]{40}", str(ref or ""))
                              else "That plugin predates this release: once its marketplace serves this release, "
                              f"`codex plugin marketplace upgrade {market}` and `codex plugin add {name}@{market}` bring "
                              "it current; then run this again"))
@@ -1430,14 +1468,38 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, collections=None) -> t
             print(f"{client}: installing {'the synthesis collections' if collections else PLUGIN} with {binary} ...", flush=True)
         installed = _step(lines, (lambda: install_collections(client, binary, spec, chosen, built[2], dry_run)) if collections
                           else (lambda: [install_plugin(client, binary, ref, dry_run=dry_run)]))
-        declared = not (installed and client == "codex") or _step(lines, lambda: codex_hooks(  # as the guard's plugin declares
-            guard_folder(binary, bool(collections)) or REPO, dry_run, "" if dry_run else doctor.codex_version(binary)))
+        declared = not (installed and client == "codex") or _step(lines, lambda: _installed_codex_hooks(binary, ref, dry_run, bool(collections)))
         settings = not installed or _step(lines, lambda: configure_codex(dry_run) if client == "codex" else
                                           configure_claude(dry_run) if client == "claude" else [])
         replaced = not (installed and client == "codex") or _step(
             lines, lambda: starter_replaced(binary, held_skills(chosen if collections else None), dry_run))
         failed = failed or not (installed and declared and settings and replaced)
     return lines, failed
+
+
+def _installed_codex_hooks(binary: str, ref: str, dry_run: bool, collections: bool) -> list:
+    if not dry_run:
+        folder = guard_folder(binary, collections)
+        if not folder:
+            raise SetupError("codex hooks: Codex did not identify a readable installed plugin folder. No hooks were "
+                             "declared or removed. Check `codex plugin list --json` and run setup again.")
+        return codex_hooks(folder, version=doctor.codex_version(binary))
+    entry = plugin_entry("codex", binary)
+    if collections and not entry:  # the verified local core is built with this checkout's hooks
+        return codex_hooks(REPO, dry_run=True)
+    current = configured_ref("codex") if entry else None
+    target = (ref if not collections else "") or (current if entry else "stable")
+    pinned = _release_pin(target)
+    if pinned and target == current and entry and entry.get("path") and entry.get("version") == target[1:]:
+        folder = Path(entry["path"])
+        manifest = paths.read_json(folder / ".codex-plugin" / "plugin.json")
+        if manifest.get("name") == PLUGIN and manifest.get("version") == target[1:]:
+            return codex_hooks(folder, dry_run=True)
+    _codex_hook_file(paths.codex_home() / "hooks.json")
+    which = f"tag {target} selects version {target[1:]}, but its hook declarations are unverified" if pinned else (
+        f"the version and hook declarations that {target or 'the existing marketplace ref (unknown)'} will supply are unknown")
+    return [f"codex hooks: {which} until Codex fetches the plugin. Setup will check the installed manifest and hooks "
+            "before changing the existing declaration. To fetch and verify, run the same setup without --dry-run."]
 
 
 def declare_meanwhile(clients: list, collections: bool) -> list:
@@ -1698,12 +1760,14 @@ def main(argv=None) -> int:
                 say([f"stopped: {no_harness(clients)}"])
                 return 1
             collections = None
-            if picked:  # built and checked before anything changes, so a build that refuses changes nothing
-                try:
+            try:  # these refusals leave every harness and the shared runtime as they are
+                if picked:
                     collections = (*picked, built_collections(picked[0]))
-                except SetupError as exc:
-                    say([str(exc)])
-                    return 1
+                if "codex" in clients:
+                    check_codex_pin(args.ref, bool(collections))
+            except SetupError as exc:
+                say([str(exc)])
+                return 1
             if not args.dry_run:  # the runtime first: the hooks setup declares in Codex run it (R2-2 of 5.21.0, A47)
                 git_hooks = args.git_hooks or (interactive and args.command == "all" and confirm(
                     "Run the synthesis commit check (secrets, disclosures, other sessions' claims) in every repository?",
