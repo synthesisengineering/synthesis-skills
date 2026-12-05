@@ -57,7 +57,17 @@ def test_the_dsh_bundle_declares_its_patch_its_row_and_the_line_it_is_written_fo
     `engines.dsh`; the version is the plugin's (the manifests above agree)."""
     manifest = json.loads((ROOT / ".dsh-plugin" / "package.json").read_text(encoding="utf-8"))
     assert manifest["name"] == dsh.PACKAGE and manifest["type"] == "module" and manifest["main"] == "index.js"
-    assert manifest["dsh"] == {"manifestVersion": 1, "bundle": {"patch": "./cordis.patch.yml"}}
+    assert manifest["dsh"] == {
+        "manifestVersion": 1,
+        "bundle": {"patch": "./cordis.patch.yml"},
+        "client": {
+            "platform": "web",
+            "inject": ["@deepseek-ai/dsh-api-session-controller", "@deepseek-ai/dsh-client-ui-commands",
+                       "@deepseek-ai/dsh-client-ui-conversation"],
+        },
+    }
+    assert manifest["exports"]["."] == "./index.js" and manifest["exports"]["./client"] == "./client.js"
+    assert "client.js" in manifest["files"] and (ROOT / ".dsh-plugin/client.js").is_file()
     assert manifest["engines"] == {"dsh": dsh.ENGINES}
     assert not manifest.get("dependencies") and not manifest.get("peerDependencies")  # nothing pnpm would fetch
     patch = (ROOT / ".dsh-plugin" / "cordis.patch.yml").read_text(encoding="utf-8")

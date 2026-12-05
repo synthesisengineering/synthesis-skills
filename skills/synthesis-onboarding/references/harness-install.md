@@ -604,6 +604,12 @@ when this setting changes. Check the selected workspace and the new session's wo
 with a model. Skill discovery, log uploads and the model account each have their own settings.
 [DeepSeek's first-workspace behavior](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/api/workspace-controller/README.md#first-use-workspace)
 
+After reopening a chat, enter `/synthesis-workspace` in the Web or desktop chat composer. The reply tells you
+whether the current folder matches the chat’s starting folder. In workspace-write mode it also compares the
+current folder with the primary writable folder and counts any additional writable folders the policy lists.
+Folder names stay out of the command result. The command uses no model credit and leaves the workspace and
+permissions as they are. Use the client’s workspace controls to select another folder.
+
 ## Coming from the starter edition (Codex)
 
 OpenAI's plugin directory lists a starter edition, `synthesis-skills-starter`: the method skills

@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { DEFAULTS, HOOK, LIMITS, apply, createAdapter, inject, name } from '../index.js'
 
 const SANDBOX = { mode: 'workspace-write', workspaceRoot: '/work/project', additionalWritableRoots: [] }
@@ -349,4 +350,114 @@ test('the sandbox dsh resolved is passed as it is, and none when dsh cannot say'
   const [first, second] = stub.calls()
   assert.deepEqual([first.payload.dsh.sandbox, first.env.DSH_PROFILE], [roots, 'web'])
   assert.deepEqual([second.payload.dsh.sandbox, second.payload.session_id, second.env.DSH_PROFILE], [null, '', ''])
+})
+// The native command executes directly in a person's session. Its result is retained in the
+// harness log, so it describes relationships without including either directory name.
+function workspaceCommand ({ initial = '/private-fixture/start', current = initial, policy, get, input = '' } = {}) {
+  const { ctx, guards } = harness()
+  const session = { id: 'private-fixture-session', header: { cwd: initial } }
+  let command
+  ctx.inject = (services, callback) => {
+    assert.deepEqual(services, ['commands'])
+    callback({ commands: { register (definition) { command = definition } } })
+  }
+  ctx.get = get ?? ((name) => {
+    if (name === 'workingDirectory') return { get: (s) => { assert.equal(s, session); return current } }
+    if (name === 'sandboxPolicy') return { resolve: ({ session: s }) => { assert.equal(s, session); return policy } }
+  })
+  apply(ctx)
+  assert.equal(guards.length, 1)
+  assert.equal(command?.name, 'synthesis-workspace')
+  assert.equal(command.recordInput, false)
+  const result = command.handler({ agent: { session }, rawInput: input })
+  assert.doesNotMatch(result.text, /private-fixture/)
+  return result
+}
+
+test('workspace command compares the native starting folder, current folder and write root separately', () => {
+  const starting = '/private-fixture/start'
+  const linked = '/private-fixture/publisher'
+  const policy = { mode: 'workspace-write', workspaceRoot: starting, additionalWritableRoots: [linked] }
+  const same = workspaceCommand({ policy })
+  assert.equal(same.kind, 'success')
+  assert.match(same.text, /in its starting folder/)
+  assert.match(same.text, /current folder matches the primary writable folder/)
+  assert.match(same.text, /1 additional writable folder\./)
+  const changed = workspaceCommand({ current: linked, policy })
+  assert.match(changed.text, /differs from its starting folder/)
+  assert.match(changed.text, /current folder differs from the primary writable folder/)
+  const movedRoot = workspaceCommand({ current: linked, policy: { ...policy, workspaceRoot: linked, additionalWritableRoots: [] } })
+  assert.match(movedRoot.text, /differs from its starting folder/)
+  assert.match(movedRoot.text, /current folder matches the primary writable folder/)
+  assert.match(movedRoot.text, /0 additional writable folders\./)
+})
+
+test('workspace command keeps an unavailable current directory unknown even when the header supplies one', () => {
+  for (const get of [() => undefined, () => { throw new Error('private-fixture lookup failed') }]) {
+    const result = workspaceCommand({ get })
+    assert.match(result.text, /could not compare the current and starting folders/)
+    assert.match(result.text, /could not determine the sandbox mode/)
+  }
+  const unknown = workspaceCommand({ initial: 'relative/private-fixture', current: '/private-fixture/start',
+    policy: { mode: 'workspace-write', workspaceRoot: 'relative/private-fixture', additionalWritableRoots: ['relative/private-fixture'] } })
+  assert.match(unknown.text, /could not compare the current and starting folders/)
+  assert.match(unknown.text, /could not compare the current and primary writable folders/)
+  assert.match(unknown.text, /number of additional writable folders is unknown/)
+})
+
+test('workspace command distinguishes both remaining sandbox modes and withholds unidentified policies', () => {
+  for (const [mode, message] of [['read-only', 'read-only'], ['danger-full-access', 'full access']]) {
+    const result = workspaceCommand({ policy: { mode, workspaceRoot: '/private-fixture', additionalWritableRoots: [] } })
+    assert.ok(result.text.includes(message), result.text)
+    assert.doesNotMatch(result.text, /primary writable folder|additional writable folder/)
+  }
+  const unknown = workspaceCommand({ policy: { mode: 'private-fixture-future' } })
+  assert.match(unknown.text, /could not determine the sandbox mode/)
+  const omitted = workspaceCommand({ policy: { mode: 'workspace-write', workspaceRoot: '/private-fixture/start' } })
+  assert.match(omitted.text, /0 additional writable folders\./)
+  for (const additionalWritableRoots of [null, 'private-fixture', [null], ['/private-fixture/invalid\0path']]) {
+    const result = workspaceCommand({ policy: { mode: 'workspace-write', additionalWritableRoots } })
+    assert.match(result.text, /number of additional writable folders is unknown/)
+  }
+})
+
+test('workspace command discards unexpected text and accepts whitespace without admitting it to the log', () => {
+  const invalid = workspaceCommand({ input: ' private-fixture-operation' })
+  assert.equal(invalid.kind, 'error')
+  assert.match(invalid.text, /takes no arguments/)
+  assert.equal(workspaceCommand({ input: '  ' }).kind, 'success')
+})
+
+test('the published adapter installs its ordinary hooks without an interactive command registry', () => {
+  const { ctx, guards } = harness()
+  const events = []
+  ctx.on = (name) => events.push(name)
+  ctx.inject = () => undefined
+  apply(ctx)
+  assert.equal(guards.length, 1)
+  assert.deepEqual(events.sort(), ['agent/created', 'agent/pre-step', 'agent/turn-stopping', 'session/event', 'tools/pre-execute'])
+})
+
+test('a human command result reaches only its requesting live composer, including on the opening screen', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  let plugin, listener
+  const notices = []
+  const scope = { get: key => key === 'conversation' ? { input: { for: s => {
+    assert.equal(s, scope)
+    return { notify: (...args) => notices.push(args) }
+  } } } : undefined }
+  runInNewContext(source, { window: { __ModuleLoader__: { load: entry => {
+    assert.equal(entry.id, 'synthesis-skills-dsh')
+    plugin = entry.factory()
+  } } } })
+  plugin.apply({
+    get: key => key === 'sessions' ? { scope: id => id === 'open' ? scope : undefined } : undefined,
+    on: (event, fn) => { assert.equal(event, 'command/executed'); listener = fn },
+  })
+  const success = { kind: 'success', text: 'This chat is in its starting folder.' }
+  listener('open', 'synthesis-workspace', success)
+  listener('closed', 'synthesis-workspace', success)
+  listener('open', 'another-command', success)
+  listener('open', 'synthesis-workspace', { kind: 'error', text: 'unrelated error' })
+  assert.deepEqual(notices, [['info', success.text]])
 })

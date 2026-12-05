@@ -6,12 +6,22 @@
   "repository": "https://github.com/synthesisengineering/synthesis-skills",
   "type": "module",
   "main": "index.js",
-  "files": ["index.js", "cordis.patch.yml", "locale/en.json", "skills", "LICENSE-APACHE", "LICENSE-CC0"],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./*": "./*"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "locale/en.json", "skills", "LICENSE-APACHE", "LICENSE-CC0"],
   "engines": {
     "dsh": ">=0.2.2-rc.5 <0.2.3-0"
   },
   "dsh": {
     "manifestVersion": 1,
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-api-session-controller", "@deepseek-ai/dsh-client-ui-commands", "@deepseek-ai/dsh-client-ui-conversation"]
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     }

@@ -6,90 +6,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.48.0] - 2026-12-05
 
-- Run `synthesis resume <project> --refresh` in a chat already working on that project to see its
-  saved checkpoint and newest dated session entry. If the shared checkout has fallen behind,
-  the brief also shows the fetched commit and its checkpoint alongside the local records.
-  Other sessions can keep their staged and working files in place.
-- The DeepSeek Web setup guide explains how to select a disposable workspace on its first launch
-  and how to check which directory an existing profile will use.
-- The correspondence verifier's `--explain` option names the part of a reviewed Gmail or Slack
-  message that changed. It also identifies missing delivery evidence. Accounts, recipients, message
-  text, file contents and provider identifiers stay private.
-- Before requesting approval, a sender can check that a saved Gmail draft or Slack upload has the
-  required review data. The verifier reports which provider receipt to keep for a later delivery check.
-- CI distributes the three longest skill suites across separate groups. Only jobs using the extra
-  connector packages install them. Every existing test group continues to run.
+### Project records and workspaces
 
-## [5.47.6] - 2026-12-05
+- Run `synthesis resume <project> --refresh` to read a bound chat's saved checkpoint and newest dated session entry. A shared checkout that has fallen behind also shows the fetched checkpoint. Other writers can keep their staged and working files in place.
+- Publishing selected records can resume after an earlier local commit included an unrelated draft. The handoff compares the selected bytes and modes with the fetched branch and reads the published files back. It identifies intervening changes that need reconciliation.
+- `synthesis sessions workspace <session-id>` shows working directories and permissions from a Codex or Claude Code chat's own records. It follows resumed Codex chats across rollout files and identifies missing evidence. An explicit path comparison can show the original and temporary directories together.
+- In the DeepSeek Web or desktop composer, `/synthesis-workspace` compares a chat's current folder with its starting folder and its primary writable folder. It counts additional writable folders. It records no folder names and uses no model credit. The Web setup guide shows how to choose a disposable folder before a first launch.
 
-- After selecting a browser, the guard explains when to wait for the result, when an older selection
-  needs to be repeated once, and when the client has omitted the tool-call ID needed to continue.
-- An ordinary browser click reads the shared tab history once. Each subsequent call reads the
-  current tabs, including changes made by a teammate.
-- The DeepSeek conformance check compares the first request after a model switch on two published
-  engines. The installation guide continues to use the supported rc.5 line.
-- In Muse, a scheduled message through the local sender reaches ordinary message approval when its
-  own process ticket identifies the tool call and its calendar read covers the stated time. An
-  ambiguous or missing call keeps the calendar hold. The older 5.39.0 note also described an agent
-  type as decisive. The session's own committed call determines which calendar evidence counts.
+### Correspondence
 
-## [5.47.5] - 2026-12-05
+- Before requesting approval, a sender can check a saved Gmail draft or Slack post with files. The verifier checks the reviewed bytes and identifies the provider receipt needed if the send response is lost.
+- After an interrupted send, the verifier reads authenticated Gmail or Slack responses supplied by the sender. It verifies the mailbox or conversation, content and files. The optional `--explain` output names changed fields and missing evidence while keeping addresses, provider identifiers, message text and file contents private.
 
-- When a release reaches its doctor timeout, the version, plugin-list and app-server probes it started
-  stop with it. The release reports the timeout and leaves other sessions' processes running.
-- The doctor reads the packaged Codex CLI version for registered VS Code, Insiders, VSCodium, Cursor
-  and Windsurf extensions. A missing version is reported as unknown. When every identified client
-  predates the new hook schema, the doctor identifies declarations that must be corrected before an
-  upgrade and checks the current approvals against the version each client actually uses.
-- Workspace comparisons can show the two recorded directory paths together. This helps recover a chat
-  that opened a temporary checkout inside a larger workspace. The normal comparison keeps paths private.
+### Installation and client diagnostics
 
-## [5.47.4] - 2026-12-05
+- Codex onboarding identifies a pinned version that is too old for the current hook setup. It shows how to preview the stable channel and verifies what Codex fetched before changing its hook declarations. Collection users have examples for initial setup, updates and switching to the whole plugin.
+- Interrupted runtime repair can resume. The installer checks the archive before switching the active runtime and preserves a temporary copy of the repaired release. If a client cannot complete uninstall, the runtime and hook declarations stay available. After the clients finish, uninstall backs up Codex settings and removes the switches the installer marked as its own.
+- The doctor identifies the Codex hook requiring attention, the versions reported by clients, and the adapter version in each installed DeepSeek profile. It reads packaged CLI versions from registered editor extensions and marks missing versions unknown. Older clients get hook-schema guidance specific to their versions.
+- A doctor timeout stops the version, plugin-list and app-server probes it started. The release can report the timeout without waiting on inherited pipes. The doctor also reports measured hook latency on systems that cannot report process priority.
 
-- An interrupted runtime repair can resume. The installer checks the archive before switching the active
-  runtime and preserves the temporary copy once the named release is back in use.
-- Uninstall keeps the shared runtime and hook declarations when a client cannot finish removal. After the
-  clients finish, it backs up the Codex settings and removes the switches an earlier installer marked as its own.
+### Browser, scheduling and CI
 
-## [5.47.3] - 2026-12-05
-
-- Publishing selected project records can resume after an older local commit included an unrelated draft.
-  The handoff compares the selected files and their modes with the fetched branch, applies the outstanding
-  selected commits, and reads the published files back. An intervening edit that needs reconciliation is reported.
-
-## [5.47.2] - 2026-12-05
-
-- The doctor identifies the particular Codex hook that needs attention when declarations are missing or
-  installed Codex versions disagree. Other hooks keep their own reported approval status.
-- A workspace history can compare two cited records in the same chat. Codex can report a change in
-  permissions even when the working directory has returned to its original path. Claude Code reports
-  the directory and permission mode it supplied. An incomplete pair identifies the missing evidence.
-- A resumed Codex chat can span multiple rollout files. Workspace history follows its recorded
-  chat ID across those files, keeps each citation distinct and recovers recorded directory changes
-  from older archives. A synced copy can carry the chat ID without the native file path.
-- The doctor names the clients that reported a plugin version and shows which adapter version each
-  installed DeepSeek profile contains. A partial update identifies the profile that needs attention.
-
-## [5.47.1] - 2026-12-05
-
-- Codex onboarding now stops at preview when a pinned release is too old for the current hook setup.
-  It shows how to preview a switch to the stable channel. For a channel that can move, setup verifies
-  the plugin Codex actually fetched before changing the existing hook declaration.
-- The Codex collection examples now run the same setup for installation and updates, including
-  guard registration. The guide explains how to switch a Mac from collections to the whole set.
-- DeepSeek's first request after manual compaction, pressure compaction or a context-overflow
-  retry receives the refreshed project brief. When rc.5 switches to a smaller model window
-  after accepting the step, it supplies the brief on the following step.
-- The doctor reports measured hook latency when the operating system cannot report process priority.
-
-## [5.47.0] - 2026-12-05
-
-- After an interrupted send, the correspondence verifier can read Gmail and Slack API responses supplied by
-  the authenticated sender. It checks the mailbox or conversation, message content and any files. Incomplete
-  reads leave delivery open, so a lost response does not trigger a duplicate send.
-- `synthesis sessions workspace <session-id>` shows the working directories a Codex or Claude Code chat
-  recorded over time. It includes the permissions each harness recorded, so a user can identify the original
-  workspace before choosing a recovery action.
+- Browser guidance distinguishes a pending selection, a stale selection and a missing tool-call ID. Each ordinary click reads the current shared tab history once, including teammates' changes.
+- For a scheduled message in Muse, an attributed tool-call ticket and its recorded calendar read determine whether the call can continue to ordinary message approval. A missing or ambiguous call keeps the calendar hold.
+- DeepSeek receives its refreshed project brief on the first request after manual compaction, pressure compaction or an overflow retry. On rc.5, switching to a smaller model can move delivery to the following step. The conformance comparison covers the published engines.
+- CI places the three longest skill suites in separate groups. Only the jobs that use the extra connector packages install them. All existing test groups run.
 
 ## [5.46.0] - 2026-12-04
 

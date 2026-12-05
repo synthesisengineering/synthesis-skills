@@ -9,7 +9,7 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
 export const name = 'synthesis-skills-dsh'
 export const inject = ['tools']
@@ -25,6 +25,44 @@ const KEPT = 4096 // verdicts kept for calls whose guard has not run yet
 
 export function apply (ctx) {
   createAdapter(ctx)
+  ctx.inject(['commands'], (interactive) => interactive.commands.register({
+    name: 'synthesis-workspace',
+    description: 'Compare this chat’s current folder, starting folder and file sandbox',
+    recordInput: false,
+    handler: ({ agent, rawInput }) => rawInput.trim()
+      ? { kind: 'error', text: 'This command takes no arguments.' }
+      : { kind: 'success', text: workspaceStatus(ctx, agent.session) },
+  }))
+}
+
+function reportedPath (value) {
+  return typeof value === 'string' && isAbsolute(value) && !value.includes('\0')
+}
+
+// The native command's result is logged. Use fixed descriptions and a count, never the paths or session ID.
+function workspaceStatus (ctx, session) {
+  const current = reportedFolder(ctx, session)
+  const initial = session?.header?.cwd
+  let location = 'DeepSeek could not compare the current and starting folders.'
+  if (reportedPath(current) && reportedPath(initial)) {
+    location = current === initial ? 'This chat is in its starting folder.' : 'This chat’s current folder differs from its starting folder.'
+  }
+  const policy = session && reportedPolicy(ctx, session)
+  if (policy?.mode === 'read-only') return location + ' The file sandbox is read-only.'
+  if (policy?.mode === 'danger-full-access') return location + ' The file sandbox allows full access.'
+  if (policy?.mode !== 'workspace-write') return location + ' DeepSeek could not determine the sandbox mode.'
+  let root = 'DeepSeek could not compare the current and primary writable folders.'
+  if (reportedPath(current) && reportedPath(policy.workspaceRoot)) {
+    root = current === policy.workspaceRoot ? 'The current folder matches the primary writable folder.' : 'The current folder differs from the primary writable folder.'
+  }
+  // The vendor omits this optional field when the policy lists no extra grants.
+  const extra = policy.additionalWritableRoots === undefined ? [] : policy.additionalWritableRoots
+  let grants = 'The number of additional writable folders is unknown.'
+  if (Array.isArray(extra) && extra.every(reportedPath)) {
+    const count = new Set(extra).size
+    grants = `The policy lists ${count} additional writable folder${count === 1 ? '' : 's'}.`
+  }
+  return `${location} The file sandbox uses workspace-write. ${root} ${grants}`
 }
 
 export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.limits, launch = DEFAULTS.launch } = {}) {
@@ -193,7 +231,7 @@ function base (ctx, session, event) {
   return {
     session_id: idOf(session),
     transcript_path: '',
-    cwd: folder(ctx, session),
+    cwd: reportedFolder(ctx, session) ?? session?.header?.cwd ?? process.cwd(),
     hook_event_name: event,
     dsh: { sandbox: sandbox(ctx, session), parent_session: session?.header?.parentSession ?? '' },
   }
@@ -212,9 +250,15 @@ function environment (ctx, session) {
   return env
 }
 
+function reportedPolicy (ctx, session) {
+  try {
+    return ctx.get?.('sandboxPolicy')?.resolve?.(session ? { session } : {})
+  } catch {}
+}
+
 function sandbox (ctx, session) {
   try {
-    const policy = ctx.get?.('sandboxPolicy')?.resolve?.(session ? { session } : {})
+    const policy = reportedPolicy(ctx, session)
     if (policy && typeof policy.mode === 'string') {
       return { mode: policy.mode, workspaceRoot: String(policy.workspaceRoot ?? ''), additionalWritableRoots: [...(policy.additionalWritableRoots ?? [])].map(String) }
     }
@@ -222,12 +266,11 @@ function sandbox (ctx, session) {
   return null
 }
 
-function folder (ctx, session) {
+function reportedFolder (ctx, session) {
   try {
     const here = session && ctx.get?.('workingDirectory')?.get?.(session)
     if (typeof here === 'string' && here) return here
   } catch {}
-  return session?.header?.cwd ?? process.cwd()
 }
 
 function idOf (session) {
