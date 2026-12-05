@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -960,6 +961,48 @@ PROBE_TIMEOUT = 2.0  # whether a Codex answers at all: a launcher slower than th
 VERSION_TIMEOUT = 10.0  # a Codex found, asked its version: worth the wait, since its trust hash turns on it (A54)
 
 
+class _ProbeOwner:
+    """Separate process groups started by one invocation of the doctor CLI."""
+    def __init__(self):
+        self.children = set()
+        self.ending = False
+
+    def stop(self, *_):
+        self.ending = True
+        for child in self.children.copy():
+            _kill_probe_group(child)
+
+
+_probe_owner = None
+
+
+def _kill_probe_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return False
+    return True
+
+
+def _probe_process(argv, **options):
+    owner = _probe_owner
+    if owner and owner.ending:
+        raise InterruptedError("the doctor was asked to stop")
+    proc = subprocess.Popen(argv, start_new_session=True, **options)
+    if owner:
+        owner.children.add(proc)
+        if owner.ending:  # a stop can arrive while a worker is creating this group
+            _kill_probe_group(proc)
+    return proc
+
+
+def _forget_probe(proc):
+    if _probe_owner:
+        _probe_owner.children.discard(proc)
+
+
 def _version_probe(path: str, timeout: float | None = None) -> tuple:
     """`<cli> --version` with stdin closed, time-bounded, its process group reaped: a stale launcher can outlive the app
     it launches. (True when it answered, False when it failed, "slow" when it gave no answer in time, None when the probe
@@ -968,21 +1011,26 @@ def _version_probe(path: str, timeout: float | None = None) -> tuple:
     import tempfile
     with tempfile.TemporaryFile() as said:
         try:
-            proc = subprocess.Popen([path, "--version"], stdin=subprocess.DEVNULL, stdout=said,
-                                    stderr=subprocess.DEVNULL, start_new_session=True)
-            ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
+            proc = _probe_process([path, "--version"], stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.DEVNULL)
         except OSError:
             return False, ""
-        except subprocess.TimeoutExpired:
-            ok = "slow"
         try:
-            os.killpg(proc.pid, 9)  # the group too: a launcher's children can outlive it
-        except ProcessLookupError:
-            pass
-        try:
-            proc.wait(timeout=1)
-        except (subprocess.TimeoutExpired, OSError):
-            return None, ""
+            try:
+                ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
+            except subprocess.TimeoutExpired:
+                ok = "slow"
+            except OSError:
+                ok = False
+            finally:
+                closed = _kill_probe_group(proc)
+            try:
+                proc.wait(timeout=1)
+            except (subprocess.TimeoutExpired, OSError):
+                return None, ""
+            if not closed:
+                return None, ""
+        finally:
+            _forget_probe(proc)
         said.seek(0)
         return ok, said.read(4096).decode("utf-8", "replace")
 
@@ -1052,8 +1100,8 @@ def codex_versions(first: str, which=shutil.which, locations=None) -> list:
 def app_server_query(binary: str, method: str, params: dict, timeout: float = 15) -> dict:
     """One JSON-RPC request to `codex app-server --stdio`; never mutates Codex state."""
     import selectors
-    proc = subprocess.Popen([binary, "app-server", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, bufsize=1, start_new_session=True)
+    proc = _probe_process([binary, "app-server", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, bufsize=1)
     selector, stderr, deadline = selectors.DefaultSelector(), [], time.monotonic() + timeout
     selector.register(proc.stdout, selectors.EVENT_READ)
     selector.register(proc.stderr, selectors.EVENT_READ)
@@ -1089,14 +1137,13 @@ def app_server_query(binary: str, method: str, params: dict, timeout: float = 15
 def _reap(proc) -> None:
     """Kill the child's whole process group and wait: a harness CLI starts helpers of its own (Codex's
     app-server runs `git ls-remote` for its marketplace) that would otherwise outlive the doctor."""
-    try:
-        os.killpg(proc.pid, 9)
-    except (ProcessLookupError, PermissionError):
-        pass
+    _kill_probe_group(proc)
     try:
         proc.__exit__(None, None, None)  # waits for it, and closes the pipes opened to it
     except OSError:
         pass  # words still unsent to a child that is gone
+    finally:
+        _forget_probe(proc)
 
 
 def _explicit_only(skill_md: Path) -> bool:
@@ -1830,8 +1877,8 @@ def check_pr_gate(gated, repos: list, run=subprocess.run) -> Check:
 
 def _start(argv: list, env: dict | None = None):
     try:
-        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, start_new_session=True, env=env)
+        return _probe_process(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, env=env)
     except OSError as exc:
         return exc
 
@@ -2156,7 +2203,8 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
     if planned:
         lines, error = planned()
         checks += lines if lines is not None else [Check("unknown", "judge", f"cannot tell whether the plan judge answers ({error})")]
-    _note_waits(home, checks, began)
+    if not (_probe_owner and _probe_owner.ending):
+        _note_waits(home, checks, began)
     return checks
 
 
@@ -2323,6 +2371,28 @@ def report(checks: list, ms: float) -> str:
     return "\n".join([summary(checks, ms)] + [f"  {c.status:<7} {c.name:<24} {c.detail}" for c in rows])
 
 
+def _cli_checks(latest: str) -> list:
+    """A supervisor starts the doctor in its own session. An interactive CLI keeps its signal handling."""
+    if os.getsid(0) != os.getpid():
+        return run_checks(latest_ref=latest)
+    import threading
+    global _probe_owner
+    if threading.current_thread() is not threading.main_thread() or signal.getsignal(signal.SIGTERM) != signal.SIG_DFL:
+        return run_checks(latest_ref=latest)
+    owner = _ProbeOwner()
+    previous = signal.signal(signal.SIGTERM, owner.stop)
+    _probe_owner = owner
+    try:
+        checks = run_checks(latest_ref=latest)
+        if owner.ending:
+            raise SystemExit(128 + signal.SIGTERM)
+        return checks
+    finally:
+        owner.stop()
+        _probe_owner = None
+        signal.signal(signal.SIGTERM, previous)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="synthesis doctor", description="Check that every part of synthesis is "
                                      "installed, current and wired into each harness found on PATH.")
@@ -2361,7 +2431,7 @@ def main(argv=None) -> int:
         print("unknown" if not seen else f"{len(guards)}\n{', '.join(guards)}" if guards else f"unchecked\n{', '.join(stale)}" if stale else "0")
         return 0
     start = time.perf_counter()
-    checks = run_checks(latest_ref=args.latest)
+    checks = _cli_checks(args.latest)
     ms = (time.perf_counter() - start) * 1000
     healthy = not any(c.status == "fail" for c in checks)
     if args.json:  # each check with whether it waits on the person, by this doctor's own rule: the release counts them so (A55)

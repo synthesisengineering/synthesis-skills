@@ -4,6 +4,11 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.5] - 2026-12-05
+
+- When a release reaches its doctor timeout, the version, plugin-list and app-server probes it started
+  stop with it. The release reports the timeout and leaves other sessions' processes running.
+
 ## [5.47.4] - 2026-12-05
 
 - An interrupted runtime repair can resume. The installer checks the archive before switching the active
