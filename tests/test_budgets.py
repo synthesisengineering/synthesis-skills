@@ -4195,7 +4195,9 @@ CORE_BUDGET = 32084
 # Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
 # message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
 # print a private capture's status or fingerprint without sending or opening a grant.
-PLUGIN_BUDGET = 68366
+# Travel evidence adds 32 lines: ten validate named mirror references, eleven check the live
+# occurrence and title policy, nine retain verified copies or report gaps, and two skip working-location status.
+PLUGIN_BUDGET = 68398
 
 
 def _lines(files):
