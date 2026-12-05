@@ -44,8 +44,17 @@ review that exact text, audience and immutable attachments. The sending hook che
 If a separate read fails earlier, it can be repeated while the send has yet to start.
 
 The [delivery verifier](../scripts/verify_delivery.py) compares three private captures. Run it with the review,
-the sender's attempt record and a fresh provider read, in that order. To identify the immutable review at staging,
-give just the review and `--fingerprint`. The tool prints a digest or a status and transmits nothing.
+the sender's attempt record and a fresh provider read, in that order. Before asking for approval, give it
+the review and `--fingerprint --explain`. It checks the saved draft or file bytes and prints the review digest
+and the provider evidence the sender will need if the response is lost. Use `--fingerprint` alone for the digest.
+An incomplete review returns `EVIDENCE_INCOMPLETE` and exit code 1. Correct the capture before requesting approval.
+
+For Gmail, `unique_original_message_id_in_sent` calls for an exhaustive Sent read that finds one message
+with the original Message-ID and matching contents. If the original has no usable unique Message-ID,
+`acknowledged_sent_id_required` means the sender must retain Gmail's sent-message ID and read that message back.
+If the receipt is lost too, leave delivery unresolved. For Slack, `allocated_files_in_conversation` means the
+sender must save every authenticated upload ID before completing the share, then read back the post and files
+in the reviewed conversation. Capturing a review neither grants approval nor establishes that anything was sent.
 
 Add `--explain` to a comparison to get its status and reason names as JSON. For example,
 `draft_revision` and `message_bytes` mean the saved draft changed since review. A Slack result can

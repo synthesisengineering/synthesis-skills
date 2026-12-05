@@ -7,10 +7,12 @@ import json
 import re
 import sys
 from email import policy
-from email.parser import BytesParser
+from email.errors import HeaderParseError
+from email.parser import BytesHeaderParser, BytesParser
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # Reading provider evidence must leave the installed plugin intact.
+SLACK_REVIEW_FIELDS = {"service", "team", "actor", "channel", "thread_ts", "text", "files"}
 
 def _text(row, key, *, empty=False):
     value = row[key]
@@ -27,13 +29,16 @@ def _raw(message):
     return base64.b64decode(raw + "=" * (-len(raw) % 4), altchars=b"-_", validate=True)
 
 
-def _draft(row):
+def _draft_fields(row):
     message = row["message"]
     labels = message["labelIds"]
     if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels) or "DRAFT" not in labels or "SENT" in labels:
         raise ValueError("draft labels")
-    return (_text(row, "id"), _text(message, "id"), _text(message, "threadId"),
-            sorted(labels), hashlib.sha256(_raw(message)).digest())
+    return _text(row, "id"), _text(message, "id"), _text(message, "threadId"), sorted(labels)
+
+
+def _draft(row):
+    return (*_draft_fields(row), hashlib.sha256(_raw(row["message"])).digest())
 
 
 def _file(row):
@@ -52,8 +57,37 @@ def _slack(row):
     files = row["files"]
     if not isinstance(files, list) or not files:
         raise ValueError("files")
+    if any("id" in file for file in files):
+        if len({_text(file, "id") for file in files}) != len(files):
+            raise ValueError("file IDs")
     return (_text(row, "team"), _text(row, "actor"), _text(row, "channel"), _text(row, "thread_ts", empty=True),
             _text(row, "text", empty=True), tuple(_file(file) for file in files))
+
+
+def _header_ids(mail):
+    identifiers = mail.get_all("Message-ID", [])
+    if any(header.defects for header in identifiers):
+        return None
+    return [str(header) for header in identifiers]
+
+
+def _readback_for_review(review):
+    service = _text(review, "service")
+    if service == "slack" and set(review) == SLACK_REVIEW_FIELDS:
+        _slack(review)
+        return "allocated_files_in_conversation"
+    if service != "gmail" or set(review) != {"service", "account", "draft"}:
+        raise ValueError("unsupported review")
+    _text(review, "account")
+    _draft_fields(review["draft"])
+    mail = BytesHeaderParser(policy=policy.default).parsebytes(_raw(review["draft"]["message"]))
+    if not any(address.username for field in ("To", "Cc", "Bcc")
+               for header in mail.get_all(field, []) for address in header.addresses):
+        raise ValueError("draft has no recipient")
+    identifiers = _header_ids(mail)
+    if identifiers and len(identifiers) == 1 and identifiers[0]:
+        return "unique_original_message_id_in_sent"
+    return "acknowledged_sent_id_required"
 
 
 def _sent_mail_matches(reviewed, observation, receipt):
@@ -71,9 +105,11 @@ def _sent_mail_matches(reviewed, observation, receipt):
         for name in ("Message-ID", "Date"):
             if name not in before:
                 del after[name]
-    elif (len(before.get_all("Message-ID", [])) != 1 or not before["Message-ID"] or before.get_all("Message-ID") != after.get_all("Message-ID")
-          or observation.get("matching_sent_ids") != [delivered_id] or observation.get("search_complete") is not True):
-        return False
+    else:
+        reviewed_ids = _header_ids(before)
+        if (not reviewed_ids or len(reviewed_ids) != 1 or not reviewed_ids[0] or reviewed_ids != _header_ids(after)
+                or observation.get("matching_sent_ids") != [delivered_id] or observation.get("search_complete") is not True):
+            return False
     # Mail delivery can add these transport headers. Retain the complete remaining message, including MIME
     # structure, image placement, attachment bytes, recipient fields, references, links and alternative text.
     for mail in (before, after):
@@ -119,9 +155,8 @@ def assess(review, attempt, observation):
             reasons = _differences(("draft", "draft_revision", "thread", "labels", "message_bytes"),
                                    approved, _draft(observation["draft"]))
     elif service == "slack":
-        fields = {"service", "team", "actor", "channel", "thread_ts", "text", "files"}
         extras = {"phase", "ts", "matching_post_ids", "search_complete"} if uncertain else {"phase"}
-        if set(review) != fields or set(observation) - (fields | extras):
+        if set(review) != SLACK_REVIEW_FIELDS or set(observation) - (SLACK_REVIEW_FIELDS | extras):
             raise ValueError("unsupported Slack message features")
         reasons = _differences(("workspace", "sender", "channel", "thread", "text", "files"),
                                _slack(review), _slack(observation))
@@ -163,19 +198,22 @@ def main(argv=None):
     args.add_argument("attempt", type=Path, nargs="?")
     args.add_argument("observation", type=Path, nargs="?")
     mode = args.add_mutually_exclusive_group()
-    mode.add_argument("--fingerprint", action="store_true", help="print only the SHA-256 to bind the sender's own receipt")
+    mode.add_argument("--fingerprint", action="store_true", help="check the review and print its SHA-256 for the sender's receipt")
     mode.add_argument("--provider-readback", action="store_true",
                       help="derive the observation from captured Gmail or Slack API responses")
-    args.add_argument("--explain", action="store_true", help="print the comparison status and fixed reason names as JSON")
+    args.add_argument("--explain", action="store_true", help="include the readback method or comparison reasons in JSON")
     chosen = args.parse_args(argv)
     if (chosen.attempt is None or chosen.observation is None) and not chosen.fingerprint:
         args.error("comparison requires the review, attempt record and provider observation")
-    if chosen.fingerprint and (chosen.attempt or chosen.observation or chosen.explain):
+    if chosen.fingerprint and (chosen.attempt or chosen.observation):
         args.error("a fingerprint takes only the review")
     try:
         captures = [json.loads(p.read_bytes(), object_pairs_hook=_unique) for p in (chosen.review, chosen.attempt, chosen.observation) if p]
         if chosen.fingerprint:
-            print(fingerprint(captures[0]))
+            readback = _readback_for_review(captures[0])
+            digest = fingerprint(captures[0])
+            print(json.dumps({"status": "REVIEW_CAPTURED", "review_sha256": digest, "readback": readback})
+                  if chosen.explain else digest)
             return 0
         review, attempt, observation = captures
         if chosen.provider_readback:
@@ -188,7 +226,7 @@ def main(argv=None):
                 raise ValueError("provider")
             observation = observe(review, attempt, observation)
         outcome, reasons = assess(review, attempt, observation)
-    except (AttributeError, KeyError, OSError, TypeError, ValueError):
+    except (AttributeError, HeaderParseError, IndexError, KeyError, OSError, TypeError, ValueError):
         outcome, reasons = "EVIDENCE_INCOMPLETE", ["incomplete_capture"]
     print(json.dumps({"status": outcome, "reasons": reasons}) if chosen.explain else outcome)
     return 0 if outcome in ("STAGED_MATCH", "DELIVERY_MATCHED") else 1

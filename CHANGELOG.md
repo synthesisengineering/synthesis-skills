@@ -15,6 +15,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - The correspondence verifier's `--explain` option names the part of a reviewed Gmail or Slack
   message that changed. It also identifies missing delivery evidence. Accounts, recipients, message
   text, file contents and provider identifiers stay private.
+- Before requesting approval, a sender can check that a saved Gmail draft or Slack upload has the
+  required review data. The verifier reports which provider receipt to keep for a later delivery check.
 - CI distributes the three longest skill suites across separate groups. Only jobs using the extra
   connector packages install them. Every existing test group continues to run.
 

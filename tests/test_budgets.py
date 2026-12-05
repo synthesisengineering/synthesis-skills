@@ -4258,7 +4258,9 @@ CORE_BUDGET = 32605
 # The same two CLI lines and 21 read-only correspondence comparison lines expose fixed reason labels
 # and their optional CLI output while ordinary callers continue to receive the compact status.
 # The same 28 core lines preview the checkpoint on a diverged shared checkout.
-PLUGIN_BUDGET = 69373
+# The correspondence verifier adds 38 net lines for staging validation, shared header and attachment
+# identity checks, and a private CLI result naming the evidence the sender will need after dispatch.
+PLUGIN_BUDGET = 69411
 
 
 def _lines(files):

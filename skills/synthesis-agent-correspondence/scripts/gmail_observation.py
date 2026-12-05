@@ -11,7 +11,7 @@ from email import policy
 from email.parser import BytesHeaderParser
 
 sys.dont_write_bytecode = True  # Keep the installed plugin's file inventory intact.
-from verify_delivery import _raw, _text
+from verify_delivery import _header_ids, _raw, _text
 
 
 def _read(exchange, method, principal, account):
@@ -37,10 +37,10 @@ def _get(exchange, method, principal, account, params):
 
 def _message_ids(message):
     mail = BytesHeaderParser(policy=policy.default).parsebytes(_raw(message))
-    identifiers = mail.get_all("Message-ID", [])
-    if any(identifier.defects for identifier in identifiers):
+    identifiers = _header_ids(mail)
+    if identifiers is None:
         raise ValueError("malformed Gmail Message-ID header")
-    return [str(value) for value in identifiers]
+    return identifiers
 
 
 def _page_members(pages, principal, account, message_id):

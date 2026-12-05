@@ -176,3 +176,90 @@ def test_missing_capture_prints_no_private_exception_or_file_contents(tmp_path, 
     read["files"][0]["content_base64"] = "private-invalid-capture"
     assert _explain(tmp_path, capsys, review, attempt(review), read) == (
         1, {"status": "EVIDENCE_INCOMPLETE", "reasons": ["incomplete_capture"]})
+
+
+def _stage(tmp_path, capsys, review, *options):
+    source = tmp_path / "capture.json"
+    source.write_text(json.dumps(review), encoding="utf-8")
+    code = delivery.main([str(source), "--fingerprint", *options])
+    output = capsys.readouterr()
+    assert output.err == ""
+    return code, json.loads(output.out) if "--explain" in options else output.out.strip()
+
+
+@pytest.mark.parametrize("headers,route", [
+    ("Message-ID: <one@example.invalid>\r\n", "unique_original_message_id_in_sent"),
+    ("", "acknowledged_sent_id_required"),
+    ("Message-ID: <one@example.invalid>\r\nMessage-ID: <two@example.invalid>\r\n", "acknowledged_sent_id_required"),
+    ("Message-ID: not-an-id\r\n", "acknowledged_sent_id_required"),
+])
+def test_gmail_review_identifies_which_readback_the_original_draft_supports(tmp_path, capsys, headers, route):
+    review = gmail()
+    wire = ("Bcc: copy@example.invalid\r\n" + headers + "\r\nA personal message.").encode()
+    review["draft"]["message"]["raw"] = base64.urlsafe_b64encode(wire).decode()
+    expected = delivery.fingerprint(review)
+    assert _stage(tmp_path, capsys, review) == (0, expected)
+    assert _stage(tmp_path, capsys, review, "--explain") == (
+        0, {"status": "REVIEW_CAPTURED", "review_sha256": expected, "readback": route})
+
+
+def test_slack_review_checks_the_file_before_the_sender_requests_approval(tmp_path, capsys):
+    review = slack()
+    expected = delivery.fingerprint(review)
+    assert _stage(tmp_path, capsys, review, "--explain") == (
+        0, {"status": "REVIEW_CAPTURED", "review_sha256": expected, "readback": "allocated_files_in_conversation"})
+    review["text"] += " Read the last page."
+    assert _stage(tmp_path, capsys, review) == (0, delivery.fingerprint(review))
+    assert delivery.fingerprint(review) != expected
+
+
+def _incomplete_review(tmp_path, capsys, review):
+    assert _stage(tmp_path, capsys, review) == (1, "EVIDENCE_INCOMPLETE")
+    assert _stage(tmp_path, capsys, review, "--explain") == (
+        1, {"status": "EVIDENCE_INCOMPLETE", "reasons": ["incomplete_capture"]})
+
+
+@pytest.mark.parametrize("make,field,value", [
+    (gmail, ("account",), None),
+    (gmail, ("draft", "message", "raw"), None),
+    (gmail, ("draft", "message", "raw"), base64.urlsafe_b64encode(b"Subject: Route\r\n\r\nContent").decode()),
+    (gmail, ("draft", "message", "raw"), "invalid encoding"),
+    (gmail, ("other_recipient",), "another@example.invalid"),
+    (slack, ("files", 0, "content_base64"), base64.b64encode(b"other content").decode()),
+    (slack, ("files", 0, "size"), True),
+    (slack, ("blocks",), [{"type": "divider"}]),
+    (slack, ("service",), "other"),
+])
+def test_incomplete_review_yields_no_receipt_or_private_details(tmp_path, capsys, make, field, value):
+    review = make()
+    target = review
+    for key in field[:-1]:
+        target = target[key]
+    if value is None:
+        del target[field[-1]]
+    else:
+        target[field[-1]] = value
+    _incomplete_review(tmp_path, capsys, review)
+
+
+@pytest.mark.parametrize("second", [{}, {"id": "file-one"}])
+def test_preallocated_files_need_a_distinct_id_for_every_file(tmp_path, capsys, second):
+    review = slack()
+    another = dict(review["files"][0], **second)
+    review["files"][0]["id"] = "file-one"
+    review["files"].append(another)
+    _incomplete_review(tmp_path, capsys, review)
+    review["files"][1]["id"] = "file-two"
+    assert _stage(tmp_path, capsys, review) == (0, delivery.fingerprint(review))
+
+
+def test_invalid_original_mail_id_cannot_identify_a_sent_copy_without_a_receipt():
+    review = gmail()
+    original = review["draft"]["message"]
+    raw = base64.urlsafe_b64decode(original["raw"]).replace(b"<single-route@example.invalid>", b"invalid-id")
+    original["raw"] = base64.urlsafe_b64encode(raw).decode()
+    sent = dict(original, id="sent-copy", labelIds=["SENT"])
+    read = dict(service="gmail", account=review["account"], phase="delivered", message=sent,
+                matching_sent_ids=["sent-copy"], search_complete=True)
+    assert delivery.compare(review, attempt(review, "uncertain"), read) == "READBACK_REQUIRED"
+    assert delivery.compare(review, attempt(review, "attempted", sent_id="sent-copy"), read) == "DELIVERY_MATCHED"
