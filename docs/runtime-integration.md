@@ -1543,10 +1543,13 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   judge: one a listener before it decided, or one dsh hands no token. A session start or a prompt whose hook fails goes
   on, and the failure is logged; a turn end whose hook fails goes on.
 - **What it hands the hook** is the payload above, in Claude Code's shape: `session_id` (the header's id),
-  `transcript_path` empty (dsh exposes no log path), `cwd`, `hook_event_name`, the event's own fields, and `dsh.sandbox`:
+  `transcript_path` empty, `cwd`, `hook_event_name`, the event's own fields, and `dsh.sandbox`:
   the mode, working root and other writable roots `ctx.sandboxPolicy` resolved for the session, `null` where it could
   not. Its environment is dsh's own with no other harness's variables, `DSH_SHELL` and dsh's other `DSH_*` replaced by
-  `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps.
+  `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps. The native rc.5 JSONL backend
+  can return an optional log location for an already written session. The Synthesis hook finds the
+  authorized record under the sessions root that setup recorded, as described below.
+  [Native persistence contract](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/session/session-persistence/src/index.ts#L193-L203)
 - **Skills.** The bundle carries synthesis's skills, and a second row of dsh's own `dsh-skill-filesystem` lists them
   (`providerName: synthesis`, no default roots); dsh reads their `SKILL.md` unchanged.
 - **Starting without a Synthesis project.** A fresh DeepSeek chat keeps other project names and workday summaries

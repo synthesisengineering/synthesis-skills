@@ -11,6 +11,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   the plugin Codex actually fetched before changing the existing hook declaration.
 - The Codex collection examples now run the same setup for installation and updates, including
   guard registration. The guide explains how to switch a Mac from collections to the whole set.
+- DeepSeek's first request after manual compaction, pressure compaction or a context-overflow
+  retry receives the refreshed project brief. When rc.5 switches to a smaller model window
+  after accepting the step, it supplies the brief on the following step.
+- The doctor reports measured hook latency when the operating system cannot report process priority.
 
 ## [5.47.0] - 2026-12-05
 
