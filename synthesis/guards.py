@@ -6544,7 +6544,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("sandbox", "_append _broker _create _delete _hook _remove _rename probes"),  # the seal check's probes (doctor --seal)
     ("sends", "_note _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
               "sender_ticket settle ticket undo window_request"),
-    ("sessions", "_Session _export _ritual_history _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
+    ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
     ("wait", "_watch live main record unread watching"), ("worktree", "create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
                                                                     "paths"))  # the writers approvals rest on; the board's grant nothing
