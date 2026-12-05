@@ -385,10 +385,21 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
 9. The first model request after manual, automatic, overflow and model-switch compaction must receive the refreshed brief once.
    The rc.5 engine can deliver the refreshed brief one request late when switching to a smaller model.
    In 0.2.3-alpha.3 and 0.2.3-alpha.4, the first request received the brief once in all four cases.
-   Both prereleases are outside the adapter's declared install range. To repeat the comparison, put one
-   engine's published packages in a disposable directory and point `SYNTHESIS_TEST_DSH_RUNTIME` there.
-   Alpha.4 also needs its matching `dsh-session-store` and `dsh-agent-loop-testkit` packages. The testkit
-   keeps session data in memory. [Upstream release](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4)
+   CI runs all four cases on the supported rc.5 release in one Linux job with Node 24. The test uses an
+   in-memory model. The vendor's engine uses `Promise.withResolvers` and needs Node 22 or newer.
+   To run it locally from the repository root, use a disposable directory for the locked test packages.
+
+   ```sh
+   runtime=$(mktemp -d)
+   cp tests/fixtures/deepseek-compaction/package.json tests/fixtures/deepseek-compaction/package-lock.json "$runtime/"
+   npm --prefix "$runtime" ci --ignore-scripts --engine-strict --no-audit --no-fund
+   SYNTHESIS_TEST_DSH_RUNTIME="$runtime" python3 -m pytest -q tests/test_dsh_adapter.py::test_first_request_with_the_offline_vendor_compaction_engine
+   ```
+
+   Both prereleases are outside the adapter's declared install range. To compare either one, point
+   `SYNTHESIS_TEST_DSH_RUNTIME` at a separate installation of that release’s engine packages.
+   Alpha.4 also needs its matching `dsh-session-store` and `dsh-agent-loop-testkit` packages for in-memory
+   session data. [Upstream release](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4)
 10. synthesis's skills are in dsh's skill catalog.
 11. A prompt an SDK client submits (`dsh --profile sdk`) is recorded as `user` with or without an `rpcId` (open
     question 2), and grants nothing either way.
