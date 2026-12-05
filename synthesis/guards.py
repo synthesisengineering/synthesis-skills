@@ -6497,7 +6497,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
     ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
-    ("doctor", "_note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
+    ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
     ("hook", "_batch _carried_since _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
