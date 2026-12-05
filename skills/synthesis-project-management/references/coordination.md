@@ -254,7 +254,10 @@ file names relative to its bound canonical project. Claim the files first. The c
 changes with the usual hooks, publishes just their commits, then reads back the remote branch and compares
 the selected files. When upstream has the exact starting contents and modes for a series of selected-only
 commits, the command can publish the rest of that series and leave older mixed commits in place. A needed commit
-that includes an unselected file requires reconciliation. A failed readback leaves the outcome open. Read the
+that includes an unselected file requires reconciliation. The refusal names that local commit. If a later
+checkpoint covers only selected files, the report identifies its parent and the fetched upstream revision,
+then counts how many selected paths differ, including changes in file mode. Review those paths from a clean
+checkout of the upstream branch. The original chat can keep its workspace. A failed readback leaves the outcome open. Read the
 branch again before attempting another publication.
 
 The process can make a temporary Git checkout for integration. It keeps the current chat open in its original

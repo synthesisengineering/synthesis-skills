@@ -319,10 +319,54 @@ def test_records_only_never_publishes_an_earlier_commit_with_unselected_files(re
     board.claim("S1", [str(here)], project="alpha")
     (here / "CONTEXT.md").write_text("selected")
     (here / "extra.md").write_text("sensitive working draft")
-    assert integrate.checkpoint(records, ["projects/alpha/CONTEXT.md", "projects/alpha/extra.md"], "Update records", "S1")[0]
+    mixed, _ = integrate.checkpoint(records, ["projects/alpha/CONTEXT.md", "projects/alpha/extra.md"], "Update records", "S1")
+    assert mixed
     old = _git(tmp_path / "records.git", "rev-parse", "main")
-    assert not project.publish_records("S1", ["CONTEXT.md"], "Update records")[0]
+    ok, lines = project.publish_records("S1", ["CONTEXT.md"], "Update records")
+    assert not ok
+    report = "\n".join(lines)
+    assert mixed[:12] in report and "no later checkpoint" in report
+    assert "extra.md" not in report
     assert _git(tmp_path / "records.git", "rev-parse", "main") == old
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_selected_checkpoint_reports_the_actual_base_difference(records, tmp_path, monkeypatch, capsys, unavailable):
+    from synthesis import cli, integrate
+    here, remote = records / "projects/alpha", tmp_path / "records.git"
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S1")
+    board.claim("S1", [str(here)], project="alpha")
+    selected = ["CONTEXT.md", "agenda.md", "location.md"]
+    first_changes = ["agenda.md", "location.md", "unrelated-draft.md"]
+    for name in first_changes:
+        (here / name).write_text(name)
+    mixed, _ = integrate.checkpoint(records, ["projects/alpha/" + name for name in first_changes],
+                                     "Update records", "S1")
+    assert mixed
+    published = _git(remote, "rev-parse", "main")
+    (here / "CONTEXT.md").write_text("new checkpoint")
+    if unavailable:
+        git = integrate._git
+
+        def cannot_list(repo, *args, **kwargs):
+            if args[0] == "diff" and "--name-only" in args:
+                raise OSError("diagnostic read failed")
+            return git(repo, *args, **kwargs)
+
+        monkeypatch.setattr(integrate, "_git", cannot_list)
+    assert cli.main(["handoff", "--records-only", *selected]) == 1
+    local = _git(records, "rev-parse", "HEAD")
+    report = capsys.readouterr().out
+    assert local != mixed
+    assert mixed[:12] in report and local[:12] in report and published[:12] in report
+    assert "origin/main" in report
+    if unavailable:
+        assert "Git could not compare" in report and "found changes in" not in report
+    else:
+        assert "changes in 2 of 3 selected paths." in report
+    assert "unrelated-draft.md" not in report
+    assert _git(remote, "rev-parse", "main") == published
+    assert _git(records, "diff", "--name-only", local + "^", local) == "projects/alpha/CONTEXT.md"
 
 
 @pytest.mark.parametrize(("peer_text", "peer_mode", "published_count"), [
@@ -368,6 +412,7 @@ def test_publish_a_selected_checkpoint_after_a_mixed_local_history(records, tmp_
         assert _git(remote, "rev-parse", "main") == delivered
     else:
         assert not ok
+        assert "changes in 1 of 1 selected path." in "\n".join(lines)
         assert _git(remote, "rev-parse", "main") == published
         assert _git(remote, "show", "main:" + selected) == peer_text
     assert other not in _git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
