@@ -101,6 +101,9 @@ def test_cli_reads_a_paged_reply_and_withholds_the_private_capture(tmp_path):
     files[-1].write_text(json.dumps(capture), encoding="utf-8")
     result = subprocess.run(command, capture_output=True, text=True)
     assert (result.returncode, result.stdout, result.stderr) == (1, "EVIDENCE_INCOMPLETE\n", "")
+    explained = subprocess.run([*command, "--explain"], capture_output=True, text=True)
+    assert (explained.returncode, json.loads(explained.stdout), explained.stderr) == (
+        1, {"status": "EVIDENCE_INCOMPLETE", "reasons": ["incomplete_capture"]}, "")
 
 
 @pytest.mark.parametrize("thread", ["", PARENT])

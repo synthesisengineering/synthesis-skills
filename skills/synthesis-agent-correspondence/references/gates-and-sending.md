@@ -47,6 +47,12 @@ The [delivery verifier](../scripts/verify_delivery.py) compares three private ca
 the sender's attempt record and a fresh provider read, in that order. To identify the immutable review at staging,
 give just the review and `--fingerprint`. The tool prints a digest or a status and transmits nothing.
 
+Add `--explain` to a comparison to get its status and reason names as JSON. For example,
+`draft_revision` and `message_bytes` mean the saved draft changed since review. A Slack result can
+identify a changed channel, text or file. After an attempted send, `post_readback` means the read
+has yet to identify that particular post. An incomplete capture reports `incomplete_capture`.
+The output contains fixed labels and omits addresses, message text, identifiers and file contents.
+
 - **Review.** For Gmail use `service: gmail`, the authenticated `account` and the full Gmail `draft` response
   including its ID and `message.id`, `threadId`, `labelIds` and base64url `raw`. For a plain Slack post with
   files use `service: slack`, authenticated `team` and `actor`, `channel`, `thread_ts` (empty for a top-level post),

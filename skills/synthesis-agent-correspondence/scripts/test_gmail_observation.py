@@ -197,3 +197,10 @@ def test_provider_readback_cli_consumes_real_response_shapes_and_only_prints_a_s
     files[-1].write_text(json.dumps(capture), encoding="utf-8")
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     assert (result.returncode, result.stdout.strip(), result.stderr) == (1, "EVIDENCE_INCOMPLETE", "")
+    review, attempt, capture = draft_case()
+    capture["draft"]["response"]["message"]["id"] = "unpublished-revision"
+    for path, data in zip(files, (review, attempt, capture)):
+        path.write_text(json.dumps(data), encoding="utf-8")
+    result = subprocess.run([*command, "--explain"], capture_output=True, text=True, check=False)
+    assert (result.returncode, json.loads(result.stdout), result.stderr) == (
+        1, {"status": "FRESH_REVIEW_REQUIRED", "reasons": ["draft_revision"]}, "")

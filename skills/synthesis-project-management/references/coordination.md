@@ -568,8 +568,13 @@ look like retirement.
 
 The board is per Mac: claims coordinate sessions on one machine. Git carries
 project records between Macs. Hand work over with `synthesis handoff` on the
-source Mac (it must end READY), then resume on the destination, which fetches,
-fast-forwards when clean, and never pulls over its own uncommitted changes.
+source Mac and verify its final READY line. On the destination, fetch the
+knowledge repository's upstream. Fast-forward a clean checkout that is only
+behind. Then run `synthesis resume <id> --refresh` and check the newest
+session entry. If the records diverged, the refresh names the fetched commit
+and previews the checkpoint from that commit alongside the local brief. The
+staged files, working files and current branch stay in place.
+If the fetch fails, tell the user which local checkpoint is available.
 Simultaneous writes to the same records from two Macs are prohibited. A branch
 that only diverged is integrated by the handoff from a clean checkout; a
 conflict between two copies is reconciled by hand, never by which copy is newer

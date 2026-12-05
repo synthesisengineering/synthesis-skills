@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.1"
+  version: "2.0.2"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -67,15 +67,19 @@ per synthesis-project-management, then continue as a fresh resume.
 
 **3. Fresh load.**
 
-1. `git -C <knowledge repo> fetch --quiet` (offline: go on; resume says so once).
-2. `synthesis resume <id>`. It prints the directive, the current-state block,
+1. From the knowledge repository, run `git fetch --quiet`. If it fails, say that the remote checkpoint could not be verified and continue from local records.
+2. `synthesis resume <id> --refresh` reads the local files again, including in an already-bound chat. It prints the directive, the current-state block,
    phase, status, last session and the newest session entry, the next actions,
    the plan, and a "Before working" list: the checkout behind its fetched
    upstream (with the commits), uncommitted local changes not to pull over,
    newer or diverged copies on other worktrees or branches, and other live
-   sessions on the project.
-3. Behind and clean: `git -C <knowledge repo> pull --ff-only`, then resume
-   again. Any CONFLICT line: stop and ask before writing.
+   sessions on the project. When project commits are missing locally, the
+   refresh shows the fetched commit and its saved checkpoint fields alongside
+   the local brief. You can read both copies while someone else is editing.
+3. When the checkout is clean and only behind, fast-forward to the fetched
+   upstream with `git merge --ff-only '@{upstream}'` from that repository. Run
+   `synthesis resume <id> --refresh` again and verify the newest session entry.
+   Preserve local changes and resolve any reported conflict with its owner before writing.
 4. Read CONTEXT.md, the plan, REFERENCE.md, the two most recent session files,
    and any brief left for you (a board message names it). For an interrupted
    autopilot run, read its plan file first (synthesis-autopilot); a saved plan
