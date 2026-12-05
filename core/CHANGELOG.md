@@ -4,6 +4,11 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.46.1] - 2026-12-05
+
+- The guard checks the local modules and commands selected by test and task runners, including unittest, tox,
+  Make and npm scripts. When it cannot determine what a project will run within its inspection limits, it asks for approval.
+
 ## [5.46.0] - 2026-12-04
 
 - A chat can publish selected project records with `synthesis handoff --records-only` from its current
