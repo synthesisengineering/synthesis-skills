@@ -314,6 +314,16 @@ def arranged(path: Path, zone) -> tuple:
                 if not (occurrence_key(hold) and occurrence_key(hold) != occurrence_key(program) and isinstance(hold.get("source"), str)
                         and confirmation(hold.get("on"), hold["source"], today)):
                     stop(f"{what} names a reservation: give its distinct calendar occurrence and the dated source linking it to the program")
+                mirrors = hold.get("mirrors", [])
+                if not isinstance(mirrors, list):
+                    stop(f"{what} needs a list of confirmed availability mirrors for the reservation")
+                seen = {occurrence_key(program)}
+                for mirror in mirrors:
+                    key = occurrence_key(mirror)
+                    if (not key or key in seen or key[0] == hold["calendar"] or not isinstance(mirror.get("source"), str)
+                            or not confirmation(mirror.get("on"), mirror["source"], today)):
+                        stop(f"{what} needs each mirror's distinct occurrence on another calendar and dated evidence of what it copies")
+                    seen.add(key)
         confirmed = w.get("confirmed") if isinstance(w.get("confirmed"), dict) else {}
         if not (all(isinstance(w.get(k), str) and w[k].strip() for k in ("event", "start", "place", "measured"))
                 and confirmation(confirmed.get("on"), confirmed.get("source"), today) and all(
@@ -436,6 +446,8 @@ def judge(args, config: dict, read: dict) -> dict:
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         stop('the calendar read\'s "events" is not a list of entries, so it cannot be judged: save the read again')
     for row, entry in enumerate(entries, 1):
+        if entry.get("eventType") == "workingLocation":  # a provider location status holds no time and requires no trip
+            continue
         summary, said = str(entry.get("summary") or "an event"), lines(entry.get("description"))
         identity = (str(entry.get("calendar") or sole_calendar), str(entry.get("id") or ""))
         holds_time = busy(entry)
@@ -494,6 +506,25 @@ def judge(args, config: dict, read: dict) -> dict:
         raw = entries[span.row - 1]
         return (me(raw.get("organizer")) and not raw.get("attendeesOmitted")
                 and all(me(p) for p in raw.get("attendees") or []))
+
+    mirror_titles = slot.mirror_titles(config)
+
+    def program_booking(ref):
+        booking = occurrences.get(occurrence_key(ref))
+        if booking and sources and booking.calendar not in sources:
+            stop(f"calendar coverage is incomplete: read {booking.calendar} for the host program and its reservation")
+        return booking
+
+    def matches_mirror(copy, hold):
+        if not personal(copy) or not {copy.calendar, hold.calendar} <= sources or (copy.start, copy.end) != (hold.start, hold.end):
+            return False
+        raw = entries[copy.row - 1]
+        description = html.unescape(str(raw.get("description") or ""))
+        linked = re.search(r"<a\b[^>]*?\shref\s*=", description, re.IGNORECASE) or re.search(
+            r"\b(?:https?://|www\.)", re.sub(r"<[^<>]+>", " ", description), re.IGNORECASE)
+        return (copy.title.casefold() in mirror_titles and not tidy(raw.get("location"))
+                and not (raw.get("conferenceData") or raw.get("hangoutLink") or linked)
+                and raw.get("visibility", "default") in ("private", "default") and raw.get("eventType", "default") == "default")
 
     def apart(block, c):  # how far a block stands from a commitment
         return min(abs(c["start"] - block["end"]), abs(block["start"] - c["end"]))
@@ -606,7 +637,7 @@ def judge(args, config: dict, read: dict) -> dict:
             require_days(leave.date(), (returned - timedelta.resolution).date())  # neither walk occupies its right endpoint
             program, verified = walked.get("program"), {}
             if program:
-                parent = occurrences.get(occurrence_key(program))
+                parent = program_booking(program)
                 if not parent or parent.start > leave or parent.end < returned:
                     lacks.append("the host program on the private walk does not identify one calendar occurrence covering both walks")
                 else:
@@ -615,11 +646,20 @@ def judge(args, config: dict, read: dict) -> dict:
                     planned.append({"fact": "the host program includes this outing", "evidence": f'{program["on"]}: {program["source"]}'})
                     if "reservation" in program:
                         evidence = program["reservation"]
-                        hold = occurrences.get(occurrence_key(evidence))
+                        hold = program_booking(evidence)
                         if personal(hold) and hold.start <= leave and hold.end >= returned:
                             ours.add(hold.row)
                             verified["program"]["reservation"] = {k: evidence[k] for k in ("id", "calendar", "on", "source")}
                             planned.append({"fact": "the principal reserved the same program", "evidence": f'{evidence["on"]}: {evidence["source"]}'})
+                            for ref in evidence.get("mirrors", []):
+                                copy = occurrences.get(occurrence_key(ref))
+                                if matches_mirror(copy, hold):
+                                    ours.add(copy.row)
+                                    verified["program"]["reservation"].setdefault("mirrors", []).append(
+                                        {k: ref[k] for k in ("id", "calendar", "on", "source")})
+                                else:
+                                    lacks.append(f'the reservation mirror {ref["calendar"]}|{ref["id"]} is missing, ambiguous, '
+                                                 "or does not match the confirmed personal availability copy")
                         else:
                             lacks.append("the program reservation must identify one busy personal hold covering both walks, with no other attendees")
             for way, w, lo, hi in (("there", there, leave, c["start"]), ("back", back, c["end"], returned)):

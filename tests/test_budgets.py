@@ -4262,7 +4262,11 @@ CORE_BUDGET = 34452
 # new function boundaries account for the remaining 12 blank lines.
 # Validating every explicit client adds 16 onboarding lines for the shared argument parser, setup's required
 # client, the release tool's empty selection and the adapter diagnostic. Release uses the same parser.
-PLUGIN_BUDGET = 71364
+# Travel evidence adds 32 lines: ten validate named mirror references, eleven check the live
+# occurrence and title policy, nine retain verified copies or report gaps, and two skip working-location status.
+# Travel review adds 16 lines: six share the availability-title preference in slot_check, two import
+# it in occurrences, and travel_check adds eight net for reading the cited calendar and detecting links in a booking.
+PLUGIN_BUDGET = 71412
 
 
 def _lines(files):

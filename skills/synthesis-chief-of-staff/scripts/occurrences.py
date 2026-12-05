@@ -39,6 +39,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slot_check as slot  # noqa: E402  the same availability title policy as the travel check
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "synthesis-daily-rituals" / "scripts"))
 import meeting_briefs as briefs  # noqa: E402  the calendar read, read as the day-start's briefs read it
 
@@ -346,7 +348,7 @@ def view(store: Path, prefs: dict, zone, state=None) -> dict:
         reach = max((r["window"]["through"] for r in rows if r["read"] and last - datetime.fromisoformat(r["read_at"]) <= timedelta(hours=24)),
                     default=None)
         reads[acct] = {**rows[-1], "reach": reach if rows[-1]["read"] else None}
-    titles = {str(t).casefold() for t in ((prefs.get("calendar_guardian") or {}).get("mirror_titles") or ["Busy"])}
+    titles = slot.mirror_titles(prefs)
     groups = {}
     for r in recs.values():  # an instance read with no original start is known by its own id, which a move keeps
         groups.setdefault(f"{r['ical']}|{r['original_start'] or (r['id'] if r['series'] else '')}" if r["ical"] else r["key"], []).append(r)
