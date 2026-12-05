@@ -1024,6 +1024,88 @@ def test_sync_copies_the_conversation_and_tool_calls_and_never_an_unplaced_sessi
     assert _git(synced["remote"], "rev-list", "--count", "main") == "2"
 
 
+@pytest.mark.parametrize("refuse_first", [False, True])
+def test_monthly_sync_publishes_only_the_archive_files_it_owns(synced, capsys, refuse_first):
+    repo, remote = synced["repo"], synced["remote"]
+    staged = "2026-10/other-session/notes.txt"
+    adjacent = "2026-10/claude-code-c1/reading notes.txt"
+    transcript_note = "2026-10/claude-code-c1/transcript-notes.jsonl"
+    for rel in (staged, adjacent, transcript_note):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("another writer's first version\n")
+    _git(repo, "add", "--", staged)
+    (repo / staged).write_text("another writer's later version\n")
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    if refuse_first:
+        hooks = repo / ".git" / "hooks"
+        gate = hooks / "pre-commit"
+        gate.write_text('#!/bin/sh\ntest -f "$(git rev-parse --git-dir)/fixture-ready"\n')
+        gate.chmod(0o755)
+        _git(repo, "config", "core.hooksPath", str(hooks))
+        assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+        assert "commit for 2026-10 refused" in capsys.readouterr().out
+        assert _git(repo, "diff", "--cached", "--name-only") == staged
+        (repo / ".git" / "fixture-ready").touch()
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "ls-tree", "-r", "--name-only", "main").splitlines() == [
+        "2026-10/claude-code-c1/meta.json", "2026-10/claude-code-c1/transcript-0001.jsonl"]
+    assert _git(repo, "diff", "--cached", "--name-only") == staged
+    assert _git(repo, "show", ":" + staged) == "another writer's first version"
+    assert (repo / staged).read_text() == "another writer's later version\n"
+    assert (repo / adjacent).read_text() == "another writer's first version\n"
+    assert (repo / transcript_note).read_text() == "another writer's first version\n"
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "rev-list", "--count", "main") == "1"
+
+
+@pytest.mark.parametrize("name,stage", [(name, stage) for name in ("meta.json", "transcript-0001.jsonl") for stage in (False, True)])
+def test_monthly_sync_preserves_an_independent_edit_to_a_generated_file(synced, capsys, name, stage):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    capsys.readouterr()
+    directory = repo / "2026-10" / "claude-code-c1"
+    edited = directory / name
+    untouched = directory / ("meta.json" if name.startswith("transcript-") else "transcript-0001.jsonl")
+    before, original = untouched.read_bytes(), _git(remote, "rev-parse", "main")
+    edited.write_text("independent edit\n")
+    if stage:
+        _git(repo, "add", "--", str(edited))
+        edited.write_text("second independent edit\n")
+    work, index = edited.read_bytes(), _git(repo, "diff", "--cached", "--raw")
+    _jsonl(synced["claude"], [{"type": "user", "cwd": synced["work"], "timestamp": "2026-10-30T12:00:00Z",
+                               "message": {"role": "user", "content": "A later question."}}])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert f"{name} has a local change" in capsys.readouterr().out
+    assert edited.read_bytes() == work and untouched.read_bytes() == before
+    assert _git(repo, "diff", "--cached", "--raw") == index
+    assert _git(remote, "rev-parse", "main") == original
+    _git(repo, "restore", "--staged", "--worktree", "--", str(edited))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "rev-list", "--count", "main") == "2"
+
+
+def test_missing_working_segment_cannot_remove_the_other_macs_published_records(synced, capsys):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    capsys.readouterr()
+    rel = "2026-10/claude-code-c1/transcript-0002.jsonl"
+    segment = repo / rel
+    segment.write_text('{"seq": 30, "kind": "user", "text": "An independently recorded question"}\n')
+    _git(repo, "add", "--", rel)
+    _git(repo, "commit", "-m", "Record the other session", "--", rel)
+    _git(repo, "push")
+    published = _git(remote, "rev-parse", "main")
+    segment.unlink()
+    _jsonl(synced["claude"], [{"type": "user", "cwd": synced["work"], "timestamp": "2026-10-30T12:00:00Z",
+                               "message": {"role": "user", "content": "A different addition."}}])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert "records this Mac's archive does not" in capsys.readouterr().out
+    assert _git(remote, "rev-parse", "main") == published
+    assert not segment.exists() and _git(repo, "diff", "--name-only") == rel
+
+
 def test_normal_sync_repairs_an_unchanged_archives_published_metadata_only(synced, monkeypatch, capsys):
     repo, origin = synced["repo"], synced["remote"]
     _jsonl(synced["claude"], _claude_rows(synced["work"]))

@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.6] - 2026-12-05
+
+### Fixed
+
+- Monthly session sync commits the generated transcripts and metadata for the sessions it updated. Other files in the same month keep their staged and working copies, including when a commit hook refuses the sync. If an independent edit conflicts with a generated file, sync reports it and leaves that session in place.
+
 ## [5.48.5] - 2026-12-05
 
 ### Changed

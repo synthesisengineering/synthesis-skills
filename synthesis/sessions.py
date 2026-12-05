@@ -1675,8 +1675,8 @@ def repos() -> dict:
     return {ws: Path(os.path.expanduser(p)) for ws, p in (found.items() if isinstance(found, dict) else ()) if ws != "other" and isinstance(p, str)}
 
 
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace", timeout=900)
+def _git(repo: Path, *args: str, stdin_text: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], input=stdin_text, capture_output=True, text=True, errors="replace", timeout=900)
 
 
 def _fetch_one(repo: str) -> str:
@@ -1749,40 +1749,80 @@ def held(ws: str) -> bool:
         return True
 
 
+def _archive_segment(name: str) -> bool:
+    return re.fullmatch(r"transcript-(?:[0-9]{4}|[1-9][0-9]{4,})\.jsonl", name) is not None and name != "transcript-0000.jsonl"
+
+
+def _archive_edits(repo: Path) -> dict:
+    """Git's index and working status for generated archive files, grouped by session directory."""
+    listed = _git(repo, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z", "--",
+                  ":(glob)**/meta.json", ":(glob)**/transcript-*.jsonl")
+    if listed.returncode:
+        raise ValueError(f"could not inspect the archive checkout: {listed.stderr.strip()[-300:]}")
+    result = {}
+    for entry in listed.stdout.split("\0"):
+        directory, _, name = entry[3:].rpartition("/")
+        if name == "meta.json" or _archive_segment(name):
+            result.setdefault(directory, {})[name] = entry[:2]
+    return result
+
+
+def _archive_git_paths(repo: Path, args: tuple, files) -> subprocess.CompletedProcess:
+    # A first sync can have more paths than the OS allows in argv. Git accepts literal NUL-delimited names on stdin.
+    return _git(repo, "--literal-pathspecs", *args, "--pathspec-from-file=-", "--pathspec-file-nul",
+                stdin_text="".join(name + "\0" for name in sorted(files)))
+
+
 def _sync_workspace(ws: str, repo: Path, push: bool) -> list:
     if not (repo / ".git").exists():
         return [f"FAILED {ws}: {repo} is not a git checkout; clone the workspace's sessions repo there" if held(ws) else
                 f"{ws}: {repo} is not cloned on this Mac, which holds none of its sessions or ritual records; nothing to carry"]
     state_file = root() / ".state" / f"sync-{ws}.json"
     state = paths.read_json(state_file)
-    done, months, lines = dict(state.get("sessions", {})), collections.Counter(), []
+    done, months, lines = dict(state.get("sessions", {})), collections.defaultdict(set), []
     unchanged_claude = set()
     refused, behind = [], _pulled(ws, repo) if push else ""
     if behind:  # nothing is written over a copy older than the upstream's
         return [behind]
+    pending = []
     for meta in catalog(ws, local_only=True):
         rel = Path(meta["folder"]).relative_to(root() / ws).as_posix()
         if done.get(rel) != meta.get("records"):
-            try:
-                months[rel.split("/")[0]] += _write_synced(Path(meta["folder"]), repo / rel, meta)
-            except (Diverged, ValueError) as exc:  # a copy another Mac numbered otherwise, or text that cannot be masked
-                refused.append(f"FAILED {ws}: {rel}: {exc}")
-                continue
-            done[rel] = meta.get("records")
+            pending.append((rel, meta))
         elif meta.get("harness") == "claude-code":
             unchanged_claude.add(rel + "/meta.json")
+    try:
+        before = _archive_edits(repo) if pending else {}
+        for rel, meta in pending:
+            try:
+                _write_synced(Path(meta["folder"]), repo / rel, meta, before.get(rel))
+            except (Diverged, ValueError) as exc:
+                refused.append(f"FAILED {ws}: {rel}: {exc}")
+                continue
+            months[rel.split("/")[0]].add(rel)
+            done[rel] = meta.get("records")
+        after = _archive_edits(repo) if months else {}
+    except ValueError as exc:
+        return refused + [f"FAILED {ws}: {exc}"]
     lines.extend(refused)
     for month in sorted(months):
-        added = _git(repo, "add", "-A", "--", month)
-        if added.returncode:
-            return lines + [f"FAILED {ws}: git add {month}: {added.stderr.strip()[-300:]}"]
-        staged = _git(repo, "diff", "--cached", "--name-only", "--", month).stdout.split()
-        count = len({"/".join(name.split("/")[:2]) for name in staged})  # sessions in this commit, retried ones too
-        if not count:
+        files = {rel + "/" + name: flags for rel in months[month] for name, flags in after.get(rel, {}).items()}
+        if not files:
             continue
-        made = _git(repo, "commit", "-q", "-m", f"Sessions: {month} ({count} changed)", "--", month)  # this month only
-        if made.returncode:  # the commit check refused, or git failed: nothing is recorded as synced, nothing left staged
-            _git(repo, "reset", "-q", "--", month)
+        if any(flags[0] not in " ?" for flags in files.values()):
+            return lines + [f"FAILED {ws}: an archive file was staged during sync; left it in place"]
+        new = [name for name, flags in files.items() if flags == "??"]
+        if new:
+            added = _archive_git_paths(repo, ("add", "--intent-to-add"), new)
+            if added.returncode:
+                return lines + [f"FAILED {ws}: git add {month}: {added.stderr.strip()[-300:]}"]
+        count = len({name.rsplit("/", 1)[0] for name in files})
+        made = _archive_git_paths(repo, ("commit", "--only", "-q", "-m", f"Sessions: {month} ({count} changed)"), files)
+        if made.returncode:
+            if new:
+                cleared = _archive_git_paths(repo, ("reset", "-q"), new)
+                if cleared.returncode:
+                    return lines + [f"FAILED {ws}: commit for {month} refused and its new paths could not be unstaged: {cleared.stderr.strip()[-300:]}"]
             return lines + [f"FAILED {ws}: commit for {month} refused: {(made.stdout + made.stderr).strip()[-600:]}"]
         lines.append(f"{ws}: {month}: {count} session(s) committed")
     lines.extend(_sync_claude_cursors(ws, repo, unchanged_claude))
@@ -1900,7 +1940,7 @@ class Diverged(Exception):
     """A synced copy that holds records this Mac's archive does not: it is not written over."""
 
 
-def _write_synced(src: Path, dst: Path, meta: dict) -> int:
+def _write_synced(src: Path, dst: Path, meta: dict, working: dict | None = None) -> int:
     """Write a session's synced copy from the archive, whole and in order, so the same records always give the same
     files: closed segments never change, and since no line of the archive is ever changed, what this Mac wrote
     before is the start of what it writes now. A copy that is not (another Mac numbered the session too: it
@@ -1918,33 +1958,54 @@ def _write_synced(src: Path, dst: Path, meta: dict) -> int:
             size = 0
         segments[-1].append(line)
         size += len(line.encode("utf-8"))
-    held = "".join(old.read_text(encoding="utf-8") for old in sorted(dst.glob("transcript-*.jsonl"))) if dst.is_dir() else ""
-    if held and not "".join(line for lines in segments for line in lines).startswith(held):
+    bodies = {f"transcript-{n:04d}.jsonl": "".join(lines) for n, lines in enumerate(segments, 1)}
+    del segments
+    existing = {old.name: old for old in dst.glob("transcript-*.jsonl") if _archive_segment(old.name)}
+    kept = {k: v for k, v in meta.items() if k not in ("folder", "native", "updated", "last_claude_workspace")}
+    thread = _resumed_thread(meta)
+    if thread:
+        kept["codex_thread"] = thread
+    metadata = {**kept, "synced_kinds": list(SYNC_KINDS)}
+    indexed = {}
+    for name, flags in (working or {}).items():
+        target = dst / name
+        expected = json.dumps(metadata, indent=1, sort_keys=True) if name == "meta.json" else bodies.get(name)
+        # Only our exact unstaged output can be retried after a refused commit. A separate edit belongs to its writer.
+        if flags[0] in " ?" and not target.is_symlink():
+            if flags != "??" and name != "meta.json":
+                old = _git(dst, "show", ":./" + name)  # compare the archive with what another Mac actually published
+                if old.returncode:
+                    raise Diverged(f"could not read the indexed copy of {name}")
+                indexed[name] = old.stdout
+            if expected is None and not target.exists():
+                continue
+            if expected is not None and target.is_file() and not target.stat().st_mode & 0o111 and target.read_bytes() == expected.encode("utf-8"):
+                continue
+        raise Diverged(f"{name} has a local change; left it in place")
+    if any(old.is_symlink() for old in existing.values()) or (dst / "meta.json").is_symlink():
+        raise Diverged("an archive file is a symbolic link; left it in place")
+    ordered = sorted(existing.keys() | indexed.keys(), key=lambda name: (len(name), name))
+    held = "".join(indexed[name] if name in indexed else existing[name].read_text(encoding="utf-8") for name in ordered)
+    if held and not "".join(bodies.values()).startswith(held):
         raise Diverged("the synced copy holds records this Mac's archive does not (another Mac numbered this session too), so it is "
                        "not written over; its numbers are the ones citations written there use. Clone the sessions repo before a "
                        "Mac's first export, and see the reference's paragraph on another Mac")
     dst.mkdir(parents=True, exist_ok=True)
-    changed, wanted = 0, set()
-    for number, lines in enumerate(segments, 1):
-        target = dst / f"transcript-{number:04d}.jsonl"
-        wanted.add(target.name)
-        body = "".join(lines)
+    changed = 0
+    for name, body in bodies.items():
+        target = dst / name
         if not target.exists() or target.read_text(encoding="utf-8") != body:
             target.write_text(body, encoding="utf-8")
             changed = 1
-    for old in dst.glob("transcript-*.jsonl"):
-        if old.name not in wanted:  # fewer records after a rebuild; git history keeps the old file
+    for old in existing.values():
+        if old.name not in bodies:  # fewer records after a rebuild; git history keeps the old file
             old.unlink()
             changed = 1
-    kept = {k: v for k, v in meta.items() if k not in ("folder", "native", "updated", "last_claude_workspace")}
     previous = paths.read_json(dst / "meta.json")
     if "last_claude_workspace" in previous:  # older copies may have included the directory of a local-only result
         changed = 1
-    thread = _resumed_thread(meta)
-    if thread:
-        kept["codex_thread"] = thread
-        if previous.get("codex_thread") != thread:
-            changed = 1
+    if thread and previous.get("codex_thread") != thread:
+        changed = 1
     if changed or not (dst / "meta.json").exists():
-        paths.write_json(dst / "meta.json", {**kept, "synced_kinds": list(SYNC_KINDS)})
+        paths.write_json(dst / "meta.json", metadata)
     return changed

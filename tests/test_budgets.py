@@ -4224,7 +4224,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Four lines select unchanged local Claude archives during ordinary sync. The other 34 find existing
 # published metadata, preserve unrelated work, retry an interrupted correction and commit only the affected file.
 # The hourly fetch retains both ends of a long diagnostic after removing remote user information.
-CORE_BUDGET = 34552
+# Monthly archive sync adds 4 lines for generated segment names, 14 to read the two Git states,
+# 6 for literal path lists of any length, 16 to commit only this writer's files, and 21 to protect edits and history.
+CORE_BUDGET = 34613
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4279,7 +4281,8 @@ CORE_BUDGET = 34552
 # The same three cursor-cleanup lines are included in the plugin count.
 # The same 38 ordinary-sync lines are included in the plugin count.
 # The same fetch diagnostic line ships in the plugin.
-PLUGIN_BUDGET = 71512
+# The same 61 monthly archive sync lines are included in the plugin count.
+PLUGIN_BUDGET = 71573
 
 
 def _lines(files):
