@@ -665,8 +665,8 @@ def test_the_tree_a_release_commits_holds_exactly_the_built_files(tmp_path):
 
 def test_the_readme_lists_each_collection_with_its_plugin_its_skills_and_its_install_lines():
     """The table is what someone choosing a collection reads, so it is held to the data: a skill that changes collection
-    changes the table in the same pull request. Setup's option comes first; the harnesses' own lines name the branch and
-    the marketplace the data names, and each installs the core, which carries the guard (C8)."""
+    changes the table in the same pull request. The runnable Codex examples use the setup that declares the guard.
+    Claude Code and Muse use the collection marketplace; each example installs the core (C8)."""
     section = (ROOT / "README.md").read_text(encoding="utf-8").split("### Pick your collections", 1)[1]
     section = section.split("\n### ", 1)[0]
     rows = {found.group(1): found.group(2).split(", ")
@@ -677,12 +677,15 @@ def test_the_readme_lists_each_collection_with_its_plugin_its_skills_and_its_ins
     market, branch = SPEC["marketplace"]["name"], SPEC["branch"]
     for line in ("onboard.sh | sh -s -- plugin --collections writing", "setup.py plugin --collections engineering",
                  f"claude plugin marketplace add synthesisengineering/synthesis-skills@{branch}",
-                 f"codex plugin marketplace add synthesisengineering/synthesis-skills --ref {branch}",
                  f"muse plugins marketplace add {market} {WHOLE}.git#{branch}",
                  f"claude plugin install synthesis-skills-engineering@{market}",
-                 f"codex plugin add synthesis-skills-core@{market}", f"muse plugins install synthesis-skills-core@{market}",
+                 f"muse plugins install synthesis-skills-core@{market}",
                  "muse plugins approve synthesis-skills-core"):
         assert line in section, line
+    codex_examples = re.findall(r"```bash\n# Codex\n([^`]+?)\n```", section)
+    command = ("curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh"
+               " | sh -s -- plugin --clients codex --collections core,engineering")
+    assert [example.splitlines() for example in codex_examples] == [[command], [command]]
     assert "without the hooks" not in section and "no hooks" not in section
 
 

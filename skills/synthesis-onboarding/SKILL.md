@@ -6,7 +6,7 @@ depends_on:
   - synthesis-kb-edit
 metadata:
   author: "Rajiv Pant"
-  version: "3.13.1"
+  version: "3.13.4"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -93,8 +93,10 @@ Rerun `onboard.sh` with `plugin`:
 `curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin`
 (`| SYNTHESIS_REF=vX.Y.Z sh -s -- plugin` takes another source ref). It fetches the release
 into `~/.synthesis/v5/source` and leaves that checkout detached, so `git pull` there fails;
-rerunning `onboard.sh` is the update. An install following a channel keeps it; `--ref vX.Y.Z`
+rerun `onboard.sh` to update a clean source checkout. An install following a channel keeps it; `--ref vX.Y.Z`
 pins one. `synthesis doctor --latest` says whether a newer release exists.
+
+If a DeepSeek profile update stops partway, run the same setup again. It checks both profiles, keeps each verified installation and finishes the remaining work.
 
 ### Uninstall
 

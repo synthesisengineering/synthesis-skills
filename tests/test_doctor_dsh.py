@@ -102,6 +102,28 @@ def test_a_profile_that_lost_the_bundle_or_a_home_patch_that_lost_the_row_fails(
     assert found["dsh plugin"].status == "fail" and "web" in found["dsh plugin"].detail
 
 
+def test_each_profile_reports_its_own_adapter_version_even_after_a_partial_update(mac):
+    old = {"package.json": json.dumps({"name": dsh.PACKAGE, "version": "5.0.0"}), "index.js": "// fixture"}
+    installed(mac, "desktop", old)
+    web = installed(mac, "web", old)
+    record = paths.read_json(paths.install_dir() / "registrations.json")
+    record["dsh"]["version"] = "5.0.0"
+    paths.write_json(paths.install_dir() / "registrations.json", record)
+    before = lines(doctor.dsh_checks(paths.home(), find=lambda: None))["dsh plugin"]
+    assert before.status == "warn" and "desktop 5.0.0, web 5.0.0" in before.detail
+    (web / "package.json").write_text(json.dumps({"name": dsh.PACKAGE, "version": __version__}))
+    changed = lines(doctor.dsh_checks(paths.home(), find=lambda: None))["dsh plugin"]
+    assert changed.status == "fail" and f"desktop 5.0.0, web {__version__}" in changed.detail
+    assert "web profile differ" in changed.detail
+
+
+@pytest.mark.parametrize("manifest", ["[]", "{{", '{"version": null}'])
+def test_a_recorded_digest_with_no_readable_package_version_cannot_verify_a_profile(mac, manifest):
+    installed(mac, files={"package.json": manifest})
+    result = lines(doctor.dsh_checks(paths.home(), find=lambda: None))["dsh plugin"]
+    assert result.status == "fail" and "desktop unknown" in result.detail
+
+
 @pytest.mark.parametrize("version", ["0.2.2-rc.1", "0.2.3-alpha.3"])
 def test_a_dsh_outside_the_line_the_adapter_is_written_for_is_named(mac, tmp_path, version):
     found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path, version)))

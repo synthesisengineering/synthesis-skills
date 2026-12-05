@@ -5,8 +5,8 @@
 #   curl -fsSL .../onboard.sh | sh -s -- workspace            # a workspace on a new Mac
 #   curl -fsSL .../onboard.sh | sh -s -- --org-repo URL       # an organization member
 #
-# It keeps a source checkout at ~/.synthesis/v5/source (durable, never a temporary
-# folder) on the stable branch (SYNTHESIS_REF overrides: main or vX.Y.Z), then runs
+# It keeps a source checkout at ~/.synthesis/v5/source. An update fetches the selected
+# release and checks out that commit detached (SYNTHESIS_REF defaults to stable), then runs
 # skills/synthesis-onboarding/scripts/setup.py with the arguments given. setup.py asks
 # its questions on the terminal even though stdin is this pipe. With --dry-run it leaves
 # that checkout alone: setup.py runs from a clone in a temporary folder, removed after.
@@ -56,9 +56,25 @@ if [ "$DRY_RUN" = yes ]; then
   exit "$status"
 fi
 echo "synthesis: getting the $REF source into $SRC ..."  # a first clone is about 15 MB, with nothing else printed
-if [ -d "$SRC/.git" ]; then
+keep_checkout() {
+  echo "synthesis: $SRC: $1" >&2
+  echo "synthesis: keep this checkout for your work. Set SYNTHESIS_SOURCE to a separate empty folder and run onboarding again." >&2
+  exit 1
+}
+if [ -e "$SRC/.git" ] || [ -L "$SRC/.git" ]; then
+  [ -d "$SRC/.git" ] && [ ! -L "$SRC/.git" ] || keep_checkout "this checkout uses a separate Git directory."
+  origin=$(git -C "$SRC" remote get-url origin) || keep_checkout "its origin could not be read."
+  case "${origin%/}" in "$REPO"|"${REPO%.git}") ;; *) keep_checkout "its origin is a different repository or transport." ;; esac
+  changes=$(git --no-optional-locks -C "$SRC" status --porcelain=v1 --untracked-files=normal) || keep_checkout "Git could not read its work."
+  [ -z "$changes" ] || keep_checkout "it contains staged, unstaged or untracked work."
+  branch=$(git -C "$SRC" rev-parse --abbrev-ref HEAD) || keep_checkout "Git could not identify its current branch."
+  case "$branch" in stable|main|HEAD) ;; *) keep_checkout "its current branch is $branch." ;; esac
+  known=$(git -C "$SRC" for-each-ref --count=1 --contains=HEAD --format='%(refname)' refs/remotes/origin) ||
+    keep_checkout "Git could not check the current commit."
+  [ -n "$known" ] || keep_checkout "its current commit is outside the recorded upstream history."
   git -C "$SRC" fetch --quiet origin "$REF"
-  git -C "$SRC" checkout --quiet --detach FETCH_HEAD
+  git -C "$SRC" checkout --quiet --no-overwrite-ignore --detach FETCH_HEAD ||
+    keep_checkout "Git could not switch safely to the selected release."
 else
   mkdir -p "$(dirname "$SRC")"
   git clone --quiet --branch "$REF" "$REPO" "$SRC"

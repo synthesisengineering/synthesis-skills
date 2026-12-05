@@ -53,6 +53,10 @@ from non-coding work are all useful contributions.
    script directly is not proof that a harness delivered the event.
 6. Complete the pull request template.
 
+GitHub hosts the project's CI by default. Maintainers who choose to supply a Mac for
+some jobs can follow the [self-hosted CI rules](AGENTS.md#ci-on-a-self-hosted-mac).
+Installing Synthesis and running the tests above both use your existing account.
+
 ## Skill structure
 
 Every skill follows [docs/skill-format.md](docs/skill-format.md):

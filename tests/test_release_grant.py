@@ -133,6 +133,24 @@ def test_install_spends_the_grant_for_its_tags_fresh_clone_and_asks_no_code(worl
     assert not _grants(world) and not _requests(world)  # spent, and no code asked for
 
 
+def test_an_authorized_release_rebuilds_an_incomplete_copy_of_its_tag(world):
+    clone = _clone(world, "99.0.0")
+    home = world["v5"]
+    release = home / "releases" / install.package_hash(clone)
+    release.mkdir()
+    (release / "previous-note").write_bytes(b"saved before repair")
+
+    assert world["judge"](_launcher(world, "--install-only --tag v99.0.0")) == [None]
+    assert len(_grants(world)) == 1
+    install.install(clone)
+
+    assert (home / "current").resolve() == release.resolve()
+    assert install.package_digest(release) == install.package_digest(clone)
+    archived, = (home / "archive").glob(f"release-{release.name}-*")
+    assert (archived / "previous-note").read_bytes() == b"saved before repair"
+    assert not _grants(world) and not _requests(world)
+
+
 def test_a_second_install_with_the_same_grant_is_refused(world):
     world["judge"](_launcher(world, "--install-only --tag v99.0.0"))
     install.install(_clone(world, "99.0.0"))

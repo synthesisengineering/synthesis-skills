@@ -330,7 +330,7 @@ def test_a_plugin_run_leaves_codexs_profile_unsealed_and_only_the_sandbox_comman
     monkeypatch.setattr(setup, "install_runtime", lambda *a, **k: ["synthesis runtime: installed"])
     monkeypatch.setattr(setup, "first_config", lambda *a, **k: [])
     monkeypatch.setattr(setup, "codex_hooks", lambda *a, **k: ["codex hooks: declared"])  # tested where it lives, with
-    monkeypatch.setattr(setup, "guard_folder", lambda *a, **k: None)                       # the listing it reads
+    monkeypatch.setattr(setup, "guard_folder", lambda *a, **k: setup.REPO)                 # the listing it reads
     sealed, config = json.dumps(str(setup.paths.approvals())), setup.paths.codex_home() / "config.toml"
     for command in (["plugin"], ["all"]):
         assert setup.main(command + ["--clients", "codex", "--no-input"]) == 0
@@ -681,6 +681,52 @@ def test_with_no_harness_setup_stops_before_changing_anything(monkeypatch, capsy
     assert home_tree() == before
 
 
+@pytest.mark.parametrize("client", ["claude", "codex", "muse"])
+def test_uninstall_keeps_shared_files_when_the_client_cannot_remove_its_plugin(tmp_path, monkeypatch, capsys, client):
+    """A busy package manager can be retried. The installed files must still be available to its plugin."""
+    binary, log = fake_cli(tmp_path, client, {"plugin": (1, "package is in use")})
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == client else None)
+    monkeypatch.setattr(setup, "plugin_entry", lambda name, found: {"id": PLUGIN_ID})
+    cleanup = []
+    monkeypatch.setattr(setup, "remove_collections", lambda *args: cleanup.append("collections") or [])
+    monkeypatch.setattr(setup, "remove_codex_hooks",
+                        lambda dry_run=False: cleanup.append("preview" if dry_run else "declarations") or [])
+    monkeypatch.setattr(setup.install, "uninstall", lambda **kwargs: cleanup.append("runtime") or [])
+
+    assert setup.main(["uninstall", "--clients", client]) == 1
+    assert any("remove" in cmd or "uninstall" in cmd for cmd in calls(log))
+    assert cleanup == ["preview"]
+    output = capsys.readouterr().out
+    assert f"{client}: removal failed" in output and "package is in use" in output
+    assert "the runtime stays" in output
+
+    (tmp_path / f"{client}.json").write_text(json.dumps({"plugin": (0, "")}))
+    cleanup.clear()
+    assert setup.main(["uninstall", "--clients", client]) == 0
+    assert cleanup == ["preview", "collections", "declarations", "runtime"]
+
+
+def test_uninstall_keeps_the_runtime_if_the_final_declaration_read_fails(tmp_path, monkeypatch, capsys):
+    binary, _ = fake_cli(tmp_path, "claude", {"plugin": (0, "")})
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary)
+    monkeypatch.setattr(setup, "plugin_entry", lambda *args: {"id": PLUGIN_ID})
+    monkeypatch.setattr(setup, "remove_collections", lambda *args: [])
+    calls_to_cleanup = []
+
+    def remove(dry_run=False):
+        calls_to_cleanup.append("preview" if dry_run else "apply")
+        if not dry_run:
+            raise setup.SetupError("settings changed while the client was running")
+        return []
+
+    monkeypatch.setattr(setup, "remove_codex_hooks", remove)
+    monkeypatch.setattr(setup.install, "uninstall", lambda **kwargs: calls_to_cleanup.append("runtime") or [])
+    assert setup.main(["uninstall", "--clients", "claude"]) == 1
+    assert calls_to_cleanup == ["preview", "apply"]
+    output = capsys.readouterr().out
+    assert "settings changed" in output and "the runtime stays" in output
+
+
 def test_uninstall_removes_the_plugin_with_each_harness_command(tmp_path, monkeypatch, capsys):
     claude, log = fake_cli(tmp_path, "claude", {"plugin list": (0, [{"id": PLUGIN_ID, "version": "5"}]), "plugin": (0, "")})
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: claude if name == "claude" else None)
@@ -773,6 +819,108 @@ def test_onboard_sh_dry_run_runs_from_a_temporary_clone_and_leaves_the_source_al
     log.unlink()
     subprocess.run(["sh", script, "plugin"], env=env, capture_output=True, text=True, timeout=60, check=True)
     assert log.read_text().splitlines()[0].endswith(f" {tmp_path / 'source'}")  # without it, the durable checkout
+
+
+@pytest.fixture
+def bootstrap_checkout(tmp_path):
+    """A real source checkout and its next release. Stand-ins record the network fetch and setup invocation."""
+    import shlex
+    import shutil
+    source, bin_dir, log = tmp_path / "source checkout", tmp_path / "bin", tmp_path / "calls"
+    source.mkdir()
+    bin_dir.mkdir()
+    real_git = shutil.which("git")
+    assert real_git
+
+    def git(*args, repo=source):
+        return subprocess.check_output([real_git, "-C", str(repo), *args], text=True, stderr=subprocess.PIPE).strip()
+
+    git("init", "-q", "-b", "stable")
+    (source / "notes").write_text("first release\n")
+    (source / ".gitignore").write_text("private-local.txt\n")
+    git("add", ".")
+    git("commit", "-qm", "First release")
+    old = git("rev-parse", "HEAD")
+    git("remote", "add", "origin", "https://github.com/synthesisengineering/synthesis-skills.git")
+    git("update-ref", "refs/remotes/origin/stable", old)
+    git("checkout", "-qb", "incoming")
+    (source / "notes").write_text("second release\n")
+    (source / "private-local.txt").write_text("a new release file\n")
+    git("add", "notes")
+    git("add", "-f", "private-local.txt")
+    git("commit", "-qm", "Next release")
+    incoming = git("rev-parse", "HEAD")
+    git("checkout", "-q", "stable")
+    git("fetch", "-q", ".", "incoming")
+
+    _stand_ins(bin_dir, log, uname="echo Linux")
+    # Only the fetch/clone transport and the harness calls are stand-ins. Git itself reads the user's
+    # branch, index and files and performs the checkout. FETCH_HEAD already holds the fixture release.
+    wrapper = bin_dir / "git"
+    wrapper.write_text("#!/bin/sh\n" + "for arg do\n  case \"$arg\" in\n" +
+                       f"    fetch) echo fetch >> {shlex.quote(str(log))}; exit 0;;\n" +
+                       f"    clone) echo clone >> {shlex.quote(str(log))}; exit 9;;\n" +
+                       f"  esac\ndone\nexec {shlex.quote(real_git)} \"$@\"\n")
+
+    def onboard(repo=source):
+        env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"], SYNTHESIS_SOURCE=str(repo))
+        return subprocess.run(["sh", str(setup.REPO / "onboard.sh"), "plugin"], env=env, capture_output=True,
+                              text=True, timeout=10)
+    return source, log, git, onboard, old, incoming
+
+
+@pytest.mark.parametrize("kind", ["working edit", "staged edit", "untracked note", "topic branch", "detached local commit",
+                                  "unpublished stable commit", "linked checkout", "other repository"])
+def test_onboard_preserves_an_existing_development_checkout(bootstrap_checkout, tmp_path, kind):
+    source, log, git, onboard, old, _ = bootstrap_checkout
+    if kind in ("working edit", "staged edit", "detached local commit", "unpublished stable commit"):
+        if kind == "detached local commit":
+            git("checkout", "-q", "--detach", old)
+        (source / "notes").write_text("unfinished chapter\n")
+        if kind != "working edit":
+            git("add", "notes")
+        if kind.endswith("commit"):
+            git("commit", "-qm", "Unpublished chapter")
+    elif kind == "untracked note":
+        (source / "new-note").write_text("untracked chapter\n")
+    elif kind == "topic branch":
+        git("checkout", "-qb", "book-edits")
+    elif kind == "linked checkout":
+        linked = tmp_path / "linked"
+        git("worktree", "add", "-q", "--detach", str(linked), old)
+        source = linked
+    else:
+        git("remote", "set-url", "origin", "https://example.test/another/source.git")
+
+    def state():
+        return (git("rev-parse", "HEAD", repo=source), git("rev-parse", "--abbrev-ref", "HEAD", repo=source),
+                git("ls-files", "--stage", repo=source), git("status", "--porcelain", repo=source),
+                {f.name: f.read_bytes() for f in source.iterdir() if f.is_file()})
+
+    before = state()
+    result = onboard(source)
+    assert result.returncode != 0 and "SYNTHESIS_SOURCE" in result.stderr, result
+    assert not log.exists() and state() == before
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_onboard_updates_a_clean_published_checkout(bootstrap_checkout, detached):
+    source, log, git, onboard, old, incoming = bootstrap_checkout
+    if detached:
+        git("checkout", "-q", "--detach", old)
+    result = onboard()
+    assert result.returncode == 0, result.stderr
+    assert git("rev-parse", "HEAD") == incoming and git("rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+    assert log.read_text().splitlines() == ["fetch", f"python3 {source}/skills/synthesis-onboarding/scripts/setup.py plugin"]
+
+
+def test_onboard_keeps_an_ignored_file_when_a_release_adds_its_path(bootstrap_checkout):
+    source, log, git, onboard, old, _ = bootstrap_checkout
+    own = source / "private-local.txt"
+    own.write_text("my local copy\n")
+    result = onboard()
+    assert result.returncode and own.read_text() == "my local copy\n"
+    assert git("rev-parse", "HEAD") == old and "python3 " not in log.read_text()
 
 
 # ---- the day-end launcher and nudge ---------------------------------------------
@@ -1177,6 +1325,31 @@ def switched(keys) -> str:
     return "".join(f'[hooks.state."{key}"]  {MARK}\nenabled = false  {MARK}\n\n' for key in keys)
 
 
+@pytest.mark.parametrize("recorded", [True, False])
+def test_uninstall_removes_only_earlier_setups_marked_switches(tmp_path, monkeypatch, recorded):
+    whole = plugin_keys()[0]
+    other = "another-plugin@another-market:hooks/hooks.json:stop:0:0"
+    example = f'example = """\n[hooks.state."{whole}"]  {MARK}\nenabled = false  {MARK}\n"""\n'
+    personal = f'[hooks.state."{whole}"]\n# chosen by the user\nuser_value = "keep"\n'
+    untouched = switched([other]) + f'[hooks.state."{plugin_keys()[-1]}"]\nenabled = false\n'
+    untouched += f'[hooks.state."{plugin_keys()[1]}"]  {MARK}\nenabled = true  {MARK}\n'
+    original = example + personal + f'enabled = false  {MARK}\n' + switched([CORE_KEY]) + untouched
+    home = codex_home(tmp_path, monkeypatch, config=None)
+    (home / "config.toml").write_bytes(original.replace("\n", "\r\n").encode())
+    if recorded:
+        setup.codex_hooks(setup.REPO, cleanup=False)
+    before = files(home)
+    preview = setup.remove_codex_hooks(dry_run=True)
+    assert files(home) == before
+    assert any("2" in line and "switch" in line for line in preview)
+    setup.remove_codex_hooks()
+    expected = example + personal + "\n" + untouched
+    assert (home / "config.toml").read_bytes() == expected.replace("\n", "\r\n").encode()
+    finished = files(home)
+    setup.remove_codex_hooks()
+    assert files(home) == finished
+
+
 def plugin_folder(folder: Path, hooks: dict, manifest: dict = None) -> Path:
     """A plugin folder as Codex holds it: its hooks/hooks.json and its Codex manifest, which declares no hooks (A47)
     unless `manifest` says otherwise."""
@@ -1281,6 +1454,120 @@ def test_setup_declares_nothing_from_a_plugin_that_still_ships_codex_its_copies_
     assert "--ref stable" in str(refused.value)
 
 
+def pin_fixture(tmp_path, monkeypatch, current, held="5.40.0", fetched="5.41.0"):
+    """Codex's own listing changes only after plugin add. Both versions' real manifests live in the test cache."""
+    config = (f'[marketplaces.synthesis-engineering]\nref = "{current}"\n\n' if current else "") + switched(plugin_keys())
+    home = codex_home(tmp_path, monkeypatch, config=config, hooks={"hooks": USER_HOOKS})
+    cache = home / "plugins" / "cache" / setup.MARKETPLACE / setup.PLUGIN
+    for version in ["5.40.0", "5.41.0"]:
+        manifest = {"name": setup.PLUGIN, "version": version}
+        if version == "5.41.0":
+            manifest["hooks"] = {}
+        plugin_folder(cache / version, PLUGIN_HOOKS, manifest)
+
+    def responses(version):
+        listing = {"installed": [{**CODEX_ENTRY, "version": version}] if version else [], "available": []}
+        return {"--version": (0, "codex-cli 0.173.0"), LIMITED: (0, listing), WHOLE: (0, listing), "plugin": (0, "{}")}
+
+    binary, log = fake_cli(tmp_path, "codex", responses(held))
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == "codex" else None)
+    monkeypatch.setattr(setup, "install_runtime", lambda *a: ["fixture runtime ready"])
+    original = setup.run
+
+    def run(argv, *args, **kwargs):
+        result = original(argv, *args, **kwargs)
+        if argv[1:3] == ["plugin", "add"] and not result.returncode:
+            (tmp_path / "codex.json").write_text(json.dumps(responses(fetched)))
+        return result
+
+    monkeypatch.setattr(setup, "run", run)
+    return home, log
+
+
+@pytest.mark.parametrize("current,requested", [("v5.40.0", []), ("stable", ["--ref", "v5.40.0"])])
+def test_preview_and_real_setup_stop_before_touching_a_guard_on_an_incompatible_pin(tmp_path, monkeypatch, capsys, current, requested):
+    home, log = pin_fixture(tmp_path, monkeypatch, current)
+    main = ["plugin", "--clients", "codex", "--no-input", *requested]
+    before, tree = files(home), home_tree()
+    monkeypatch.setattr(setup, "install_runtime", lambda *a: pytest.fail("changed the runtime before checking the pin"))
+    for extra in [["--dry-run"], []]:
+        assert setup.main(main + extra) == 1
+        out = capsys.readouterr().out
+        assert "pin v5.40.0 predates v5.41.0" in out and "--ref stable --dry-run" in out and setup.RESTART not in out
+        assert files(home) == before and home_tree() == tree and backups() == []
+    assert all(call.startswith("plugin list") for call in calls(log))
+
+
+@pytest.mark.parametrize("current,ref,held,expected", [
+    ("stable", "", "5.40.0", "stable will supply are unknown"), ("main", "", "5.40.0", "main will supply are unknown"),
+    ("v5.40.0", "stable", "5.40.0", "stable will supply are unknown"),
+    ("v5.40.0", "v5.41.0", "5.40.0", "tag v5.41.0 selects version 5.41.0"),
+    ("v5.40.0", "", None, "stable will supply are unknown"), (None, "", "5.40.0", "existing marketplace ref (unknown)"),
+])
+def test_setup_previews_the_effective_ref_then_checks_the_release_actually_installed(tmp_path, monkeypatch, capsys, current, ref, held, expected):
+    home, log = pin_fixture(tmp_path, monkeypatch, current, held)
+    main = ["plugin", "--clients", "codex", "--no-input", *(["--ref", ref] if ref else [])]
+    before, tree = files(home), home_tree()
+    assert setup.main(main + ["--dry-run"]) == 0
+    preview = capsys.readouterr().out
+    assert expected in preview and "until Codex fetches" in preview and preview.rstrip().endswith("Dry run: nothing was changed.")
+    assert "codex hooks: would declare" not in preview and "codex hooks: would take" not in preview
+    assert files(home) == before and home_tree() == tree and all(call.startswith("plugin list") for call in calls(log))
+    assert setup.main(main) == 0
+    done = capsys.readouterr().out
+    assert "5.41.0" in done and set(declared(home)) == set(USER_HOOKS) and MARK not in (home / "config.toml").read_text()
+    if ref:
+        assert f"plugin marketplace add {setup.SOURCE} --ref {ref} --json" in calls(log)
+
+
+def test_an_installed_matching_immutable_tag_can_preview_its_exact_hooks(tmp_path, monkeypatch, capsys):
+    home, log = pin_fixture(tmp_path, monkeypatch, "v5.41.0", held="5.41.0")
+    before, tree = files(home), home_tree()
+    assert setup.main(["plugin", "--clients", "codex", "--no-input", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "already declared" in out and "codex hooks: would take" in out and "until Codex fetches" not in out
+    assert files(home) == before and home_tree() == tree and all(call.startswith("plugin list") for call in calls(log))
+
+
+@pytest.mark.parametrize("ref,fetched,problem", [
+    ("stable", "5.40.0", "still has Codex load its own copies"), ("v5.42.0", "5.41.0", "Codex lists synthesis-skills version 5.41.0"),
+    ("stable", "5.42.0", "did not identify a readable installed plugin folder"),
+])
+def test_an_unusable_or_unverified_incoming_plugin_leaves_the_working_guard_intact(tmp_path, monkeypatch, capsys, ref, fetched, problem):
+    home, _ = pin_fixture(tmp_path, monkeypatch, "v5.40.0", fetched=fetched)
+    before = (home / "hooks.json").read_bytes()
+    assert setup.main(["plugin", "--clients", "codex", "--no-input", "--ref", ref]) == 1
+    assert problem in capsys.readouterr().out and (home / "hooks.json").read_bytes() == before
+    assert MARK in (home / "config.toml").read_text() and not setup.paths.codex_hooks_record().exists()
+
+
+def test_an_explicit_hook_folder_refuses_its_old_manifest_in_dry_run_too(tmp_path, monkeypatch, capsys):
+    home, _ = pin_fixture(tmp_path, monkeypatch, "v5.40.0")
+    old = home / "plugins" / "cache" / setup.MARKETPLACE / setup.PLUGIN / "5.40.0"
+    before, tree = files(home), home_tree()
+    assert setup.main(["codex-hooks", "--plugin-root", str(old), "--dry-run"]) == 1
+    assert '"hooks": {}' in capsys.readouterr().out and files(home) == before and home_tree() == tree
+
+
+def test_a_floating_preview_can_report_an_existing_unreadable_hooks_file(tmp_path, monkeypatch, capsys):
+    home, log = pin_fixture(tmp_path, monkeypatch, "stable")
+    (home / "hooks.json").write_text("{")
+    before = files(home)
+    assert setup.main(["plugin", "--clients", "codex", "--no-input", "--dry-run"]) == 1
+    assert "Codex would not read" in capsys.readouterr().out and files(home) == before
+    assert all(call.startswith("plugin list") for call in calls(log))
+
+
+def test_a_tag_install_checks_the_manifest_inside_the_folder_codex_lists(tmp_path, monkeypatch, capsys):
+    home, _ = pin_fixture(tmp_path, monkeypatch, "stable")
+    manifest = home / "plugins" / "cache" / setup.MARKETPLACE / setup.PLUGIN / "5.41.0" / ".codex-plugin" / "plugin.json"
+    manifest.write_text(json.dumps({"name": setup.PLUGIN, "version": "5.42.0", "hooks": {}}))
+    before = (home / "hooks.json").read_bytes()
+    assert setup.main(["plugin", "--clients", "codex", "--ref", "v5.41.0", "--no-input"]) == 1
+    assert "installed manifest does not identify synthesis-skills 5.41.0" in capsys.readouterr().out
+    assert (home / "hooks.json").read_bytes() == before and MARK in (home / "config.toml").read_text()
+
+
 @pytest.mark.parametrize("ref", ["stable", "main", None])
 def test_a_plugin_that_predates_this_release_on_stable_or_main_is_named_with_the_step_that_brings_it_current(
         tmp_path, monkeypatch, ref):
@@ -1360,8 +1647,10 @@ def test_a_config_toml_setup_cannot_read_as_text_is_left_as_it_is_and_said(tmp_p
 
 
 def _codex_cli(tmp_path, monkeypatch, version="codex-cli 0.171.0-alpha.13.2"):
+    entry = {**CODEX_ENTRY, "version": "5.41.0"}
+    plugin_folder(setup.paths.codex_home() / "plugins" / "cache" / setup.MARKETPLACE / setup.PLUGIN / entry["version"], PLUGIN_HOOKS)
     binary, log = fake_cli(tmp_path, "codex", {"--version": (0, version + "\n"),
-                                               LIMITED: (0, {"installed": [CODEX_ENTRY], "available": []}), "plugin": (0, "{}")})
+                                               LIMITED: (0, {"installed": [entry], "available": []}), "plugin": (0, "{}")})
     monkeypatch.setattr(setup.doctor, "find_client", lambda name: binary if name == "codex" else None)
     monkeypatch.setattr(setup, "configured_ref", lambda client: "stable")
     return binary
@@ -1378,7 +1667,7 @@ def test_the_plugin_command_declares_them_for_every_codex_install_with_no_option
     for gone in ("--codex-user-hooks", "--no-codex-user-hooks"):                      # no option to turn them on or off
         with pytest.raises(SystemExit):
             setup.main(["plugin", "--no-input", "--clients", "codex", gone])
-    assert setup.install_plugin("codex", binary) == "codex: updated synthesis-skills 5.0.0"   # the release script's update
+    assert setup.install_plugin("codex", binary) == "codex: updated synthesis-skills 5.41.0"   # the release script's update
 
 
 WAITS = ("This changes the synthesis runtime from 5.40.0 to 5.41.0. That runtime is what the guard runs, so it changes "
@@ -1594,7 +1883,7 @@ def test_setup_writes_no_edit_of_config_toml_that_would_change_more_than_the_plu
     for case, wrong in enumerate(('model = "gpt-5"\n', "[a]\nx = 1\n[a]\n")):    # a line of the person's gone; unreadable
         (tmp_path / str(case)).mkdir()
         home = codex_home(tmp_path / str(case), monkeypatch, config=config)
-        monkeypatch.setattr(setup, "_without_plugin_state", lambda text, wrong=wrong: (wrong, plugin_keys()))
+        monkeypatch.setattr(setup, "_without_plugin_state", lambda text, *, marked_only, wrong=wrong: (wrong, plugin_keys()))
         lines = setup.codex_hooks(setup.REPO)
         assert (home / "config.toml").read_text() == config and set(declared(home)) == set(PLUGIN_HOOKS["hooks"])
         assert any("without changing anything else" in line for line in lines)
@@ -1608,7 +1897,7 @@ def test_setup_keeps_why_its_cleanup_left_config_toml_for_the_doctor_and_forgets
     config = f'model = "gpt-5"\n{switched(plugin_keys())}'
     home = codex_home(tmp_path, monkeypatch, config=config)
     real, key = setup._without_plugin_state, setup.doctor.codex_hooks_key(home)
-    monkeypatch.setattr(setup, "_without_plugin_state", lambda text: ('model = "gpt-4"\n', plugin_keys()))
+    monkeypatch.setattr(setup, "_without_plugin_state", lambda text, *, marked_only: ('model = "gpt-4"\n', plugin_keys()))
     setup.codex_hooks(setup.REPO)
     assert "without changing anything else" in setup.paths.read_json(setup.paths.codex_hooks_record())[key]["cleanup"]
     monkeypatch.setattr(setup, "_without_plugin_state", real)
@@ -1759,10 +2048,10 @@ def test_a_write_codex_makes_while_setup_edits_survives_and_setup_says_so(tmp_pa
     home = codex_home(tmp_path, monkeypatch, config='model = "gpt-5"\n' + switched(plugin_keys()))
     real = setup._without_plugin_state
 
-    def racing(text):
+    def racing(text, *, marked_only):
         with open(home / "config.toml", "a") as handle:
             handle.write('[hooks.state."/x/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:approved-just-now"\n')
-        return real(text)
+        return real(text, marked_only=marked_only)
     monkeypatch.setattr(setup, "_without_plugin_state", racing)
     lines = setup.codex_hooks(setup.REPO)
     assert "approved-just-now" in (home / "config.toml").read_text() and set(declared(home)) == set(PLUGIN_HOOKS["hooks"])
@@ -1959,3 +2248,42 @@ def test_a_hooks_file_that_is_no_utf8_is_refused_naming_it(tmp_path, monkeypatch
     monkeypatch.setenv("CODEX_HOME", str(codex))
     with pytest.raises(setup.SetupError, match=r"Codex would not read .*hooks\.json"):
         setup.codex_hooks(setup.REPO)
+
+
+@pytest.mark.parametrize("selection", ["codex,dsh", "claudee", "", "muse,", "codex, ,muse"])
+def test_explicit_client_selection_stops_before_onboarding_reads_state(selection, monkeypatch, capsys):
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("invalid --clients reached the onboarding plan")
+
+    monkeypatch.setattr(setup, "collections_wanted", unexpected_read)
+    with pytest.raises(SystemExit) as stopped:
+        setup.main(["plugin", "--no-input", "--dry-run", "--clients", selection])
+    assert stopped.value.code == 2
+    assert "--clients" in capsys.readouterr().err
+
+
+def test_explicit_client_selection_for_the_adapter_names_its_own_profiles(monkeypatch, capsys):
+    def unexpected_install(*args, **kwargs):
+        pytest.fail("an ordinary-client selection reached the adapter installer")
+
+    monkeypatch.setattr(setup, "install_dsh", unexpected_install)
+    with pytest.raises(SystemExit) as stopped:
+        setup.main(["dsh", "--no-input", "--dry-run", "--clients", "codex"])
+    assert stopped.value.code == 2
+    assert "desktop and web" in capsys.readouterr().err
+
+
+def test_explicit_client_selection_visits_each_onboarding_app_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SYNTHESIS_HOME", str(tmp_path / "synthesis"))
+    monkeypatch.setattr(setup.doctor, "find_client", lambda name: name)
+    seen = []
+
+    def plan(clients, dry_run, seal):
+        assert dry_run and seal
+        seen.extend(clients)
+        return ["sandbox plan"]
+
+    monkeypatch.setattr(setup, "stage_sandbox", plan)
+    assert setup.main(["sandbox", "--dry-run", "--no-input", "--clients", "codex, claude,codex"]) == 0
+    assert seen == ["codex", "claude"]

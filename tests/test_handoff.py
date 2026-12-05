@@ -325,6 +325,60 @@ def test_records_only_never_publishes_an_earlier_commit_with_unselected_files(re
     assert _git(tmp_path / "records.git", "rev-parse", "main") == old
 
 
+@pytest.mark.parametrize(("peer_text", "peer_mode", "published_count"), [
+    ("earlier checkpoint", 0o644, 2), ("second checkpoint", 0o644, 1),
+    ("edited by another writer", 0o644, 0), ("second checkpoint", 0o755, 0),
+])
+def test_publish_a_selected_checkpoint_after_a_mixed_local_history(records, tmp_path, peer_text, peer_mode, published_count):
+    from synthesis import integrate
+    here, remote = records / "projects/alpha", tmp_path / "records.git"
+    selected, other = "projects/alpha/CONTEXT.md", "projects/alpha/local-only.md"
+    board.claim("S1", [str(here)], project="alpha")
+    (records / selected).write_text("earlier checkpoint")
+    (records / other).write_text("keep this draft local")
+    mixed = integrate.checkpoint(records, [selected, other], "Update project records", "S1")[0]
+    assert mixed
+    (records / selected).write_text("second checkpoint")
+    prior = integrate.checkpoint(records, [selected], "Update selected record", "S1")[0]
+    assert prior
+    peer = tmp_path / "peer"
+    _git(tmp_path, "clone", "-q", str(remote), str(peer))
+    (peer / selected).write_text(peer_text)
+    (peer / selected).chmod(peer_mode)
+    (peer / "concurrent").write_text("another project")
+    _git(peer, "add", selected, "concurrent")
+    _git(peer, "commit", "-qm", "Update records")
+    _git(peer, "push", "-q", "origin", "main")
+    published = _git(remote, "rev-parse", "main")
+    (records / selected).write_text("new selected checkpoint")
+    (records / "projects/beta/CONTEXT.md").write_text("staged by another session")
+    _git(records, "add", "projects/beta/CONTEXT.md")
+    (records / "projects/beta/CONTEXT.md").write_text("unstaged addition")
+    staged = _git(records, "diff", "--cached", "--binary")
+    (records / "other-untracked").write_text("in progress")
+
+    ok, lines = project.publish_records("S1", ["CONTEXT.md"], "Update project records")
+    if published_count:
+        assert ok, lines
+        assert _git(remote, "rev-list", "--count", published + "..main") == str(published_count)
+        assert _git(remote, "diff", "--name-only", published, "main") == selected
+        assert _git(remote, "show", "main:" + selected) == "new selected checkpoint"
+        delivered = _git(remote, "rev-parse", "main")
+        assert project.publish_records("S1", ["CONTEXT.md"], "Update project records")[0]
+        assert _git(remote, "rev-parse", "main") == delivered
+    else:
+        assert not ok
+        assert _git(remote, "rev-parse", "main") == published
+        assert _git(remote, "show", "main:" + selected) == peer_text
+    assert other not in _git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+    assert _git(remote, "show", "main:concurrent") == "another project"
+    assert _git(records, "rev-parse", "HEAD^") == prior
+    assert _git(records, "rev-parse", "HEAD^^") == mixed
+    assert _git(records, "diff", "--cached", "--binary") == staged
+    assert (records / "projects/beta/CONTEXT.md").read_text() == "unstaged addition"
+    assert (records / "other-untracked").read_text() == "in progress"
+
+
 def test_records_only_requires_remote_readback_and_recovers_without_a_duplicate_commit(records, tmp_path, monkeypatch):
     here, remote = records / "projects/alpha", tmp_path / "records.git"
     board.claim("S1", [str(here)], project="alpha")
