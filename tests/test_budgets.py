@@ -4184,7 +4184,41 @@ ROOT = Path(__file__).resolve().parents[1]
 # their published contents, 16 to select only their commits during integration, and 13 to retain native workspace changes.
 # Claude workspace evidence adds 19 lines in sessions.py: six select the owning session and an existing
 # record, nine compare and attach its reported directory and mode, and four separate the original record reader.
-CORE_BUDGET = 32084
+# A71 adds 85 core lines. The CLI adds 19 to select and show a workspace history with
+# citations and to explain unavailable evidence. Session reading adds 66 net lines to stream
+# archive rows, recognize a Claude desktop record's owner, project write-target paths and
+# show only directory and permission observations in the order they occurred.
+# The doctor's process-priority probe adds ten lines for a bounded read, refused or invalid results and
+# a warning that reports the measured latency when the operating system cannot return a priority.
+# Hook status adds 16 lines in doctor.py: four carry affected event keys and format the public report,
+# seven retain the affected declarations and trust differences, and five select the saved waiting list.
+# The archived workspace comparison adds 21 lines to sessions for record selection, comparison and its result,
+# and 15 net to the CLI for the option, invalid selections, exit status and text or JSON output.
+# The doctor adds two lines to distinguish incomplete version reports and twelve to read and name
+# each DeepSeek profile's package version alongside its existing file and registration checks.
+# Resumed workspace history adds 78 net session lines for archive identity, legacy directories,
+# qualified citations, chronological comparison and the synced chat ID, and 6 CLI lines for these results.
+# Three lines keep per-event waiting details on the hook check and its public result iterable as a triple.
+# Selected checkpoint publication adds ten net lines in integrate.py. Two recognize a complete prior
+# publication, and eight identify and apply the owned suffix whose selected input is already upstream.
+# 23 installer lines identify, retain and archive earlier repair copies under the install lock,
+# including checking that the archive directory is usable before the active runtime switches.
+# The doctor adds 70 net lines to track its three kinds of independent probe groups, close them
+# when its supervising session stops, and avoid recording approval state after interruption.
+# One net schema line distinguishes the legacy Codex parser. The doctor's 93 net lines identify
+# registered editor builds, read their native CLI manifests, report uncertainty, and check every
+# known client's version before issuing a legacy-only upgrade warning.
+# Workspace comparison adds three session lines to return the two recorded directories on request.
+# Seven CLI lines validate that option, document it, and render the two paths with control characters escaped.
+# Five lines distinguish a saved browser selection without an ID from a client that omits the ID on new selections.
+# Fifteen browser lines share the step and script readers so ordinary actions consult one fresh
+# tab listing. Calls containing page scripts also run the existing independent script check.
+# Calendar evidence adds three net guard lines to match the Muse call's name and ID. Thirteen net
+# sender lines record those identifiers on the process ticket and require one matching origin.
+# R1.1/R1.4: two CLI lines select the existing session once and expose the local checkpoint refresh.
+# R1.1: 23 lines read the exact regular checkpoint blob and bound its labeled fields.
+# Five lines pin the comparison to one fetched commit and include it on explicit refresh.
+CORE_BUDGET = 32605
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4195,7 +4229,38 @@ CORE_BUDGET = 32084
 # Reviewed delivery adds 162 non-test lines in the correspondence skill: compare the selected draft, account and
 # message revision, bind a Slack share to the approved PDF and its allocated ID, verify a provider readback, and
 # print a private capture's status or fingerprint without sending or opening a grant.
-PLUGIN_BUDGET = 68366
+# A69 and A70 add 337 lines for readback of original provider responses. Gmail uses 139: 23 for
+# account-bound reads and MIME identity, 36 for a paginated Sent search, 56 for the three sender
+# outcomes, and 24 for imports, installation integrity, documentation and spacing. Slack uses 183: 13 for response fields
+# and timestamps, 27 for file identity and bytes, 28 for rendered text, 62 for conversation pages,
+# 28 for matching the reviewed post, and 25 for imports, documentation and spacing. The existing
+# verifier adds 15 lines to select the provider, route private inputs and prevent bytecode writes.
+# The workspace-history CLI and reader add the same 85 lines to the whole plugin.
+# Codex onboarding adds 64 lines to setup: 16 for the pinned-ref preflight, 12 to verify the installed tag,
+# 4 net to share hook-file checks, 22 net to preview the effective ref and read the installed folder,
+# 2 to run the preflight before installation, and 8 blank lines between functions.
+# The same priority handling adds ten lines to the plugin.
+# The whole plugin includes those same 16 doctor lines.
+# The same 36 lines implement the comparison throughout the plugin.
+# The plugin includes the same fourteen lines for client and profile version reports.
+# The whole plugin includes the same 84 lines for multi-rollout workspace recovery.
+# The plugin includes the same three doctor lines.
+# The plugin includes the same ten lines for selected project records.
+# The 23 installer lines above, 9 onboarding lines to retain the runtime on client refusal,
+# and 31 to recognize, back up and remove the exact switch records from the previous installer.
+# The same 70 doctor lines and 24 net release lines start the isolated process group, wait with
+# a deadline, clean up on interruption and collect its report without waiting on inherited pipes.
+# The same 94 lines belong to the core and the whole plugin.
+# The same ten workspace lines are included in the complete plugin.
+# The complete plugin includes those five browser diagnostic lines.
+# The whole plugin includes the same fifteen browser lines.
+# The full plugin includes the same sixteen calendar and ticket lines.
+# The same two CLI lines and 21 read-only correspondence comparison lines expose fixed reason labels
+# and their optional CLI output while ordinary callers continue to receive the compact status.
+# The same 28 core lines preview the checkpoint on a diverged shared checkout.
+# The correspondence verifier adds 38 net lines for staging validation, shared header and attachment
+# identity checks, and a private CLI result naming the evidence the sender will need after dispatch.
+PLUGIN_BUDGET = 69411
 
 
 def _lines(files):

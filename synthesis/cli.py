@@ -268,7 +268,8 @@ def cmd_brief(args) -> int:
 
 
 def cmd_resume(args) -> int:
-    print(project.resume(args.project, getattr(args, "session", "") or paths.session_id(), switch=args.switch))
+    session_id = getattr(args, "session", "") or paths.session_id()
+    print(project.resume(args.project, session_id, switch=args.switch, refresh=args.refresh))
     return 0
 
 
@@ -290,6 +291,12 @@ def cmd_sessions(args) -> int:
     def out(rec: dict, line: str) -> None:
         print(json.dumps(rec, ensure_ascii=False, default=str) if args.json else line)
 
+    if args.compare is not None and args.action != "workspace":
+        print("--compare is available with sessions workspace.", file=sys.stderr)
+        return 2
+    if args.show_directories and args.compare is None:
+        print("--show-directories needs sessions workspace --compare BEFORE AFTER.", file=sys.stderr)
+        return 2
     if args.action == "export" and args.lost:
         try:
             print(sessions.lost(args.lost))
@@ -314,11 +321,50 @@ def cmd_sessions(args) -> int:
         for m in sessions.catalog(args.workspace, args.project)[:args.limit]:
             out(m, f"{m.get('last', '')[:16]}  {m.get('harness', '?'):11s} {m.get('session', '?')}  {m.get('records', 0)} records  "
                    f"{','.join(m.get('projects', [])) or '-'}  {m.get('folder')}")
-    elif args.action == "show":
-        found = sessions.find(args.target)
+    elif args.action in ("show", "workspace"):
+        if args.action == "workspace" and not args.target:
+            print("Name a session id or its unique prefix.", file=sys.stderr)
+            return 2
+        try:
+            found = sessions.workspace_archives(args.target) if args.action == "workspace" else sessions.find(args.target)
+        except (OSError, ValueError) as exc:
+            print(f"Cannot read session archives: {exc}", file=sys.stderr)
+            return 2 if args.compare is not None else 1
         if len(found) != 1:
             print(f"{len(found)} sessions match {args.target!r}; give more of the id", file=sys.stderr)
-            return 1
+            return 2 if args.compare is not None else 1
+        if args.action == "workspace":
+            try:
+                thread, archives = found[0]
+                rows = sessions.in_time([row for archive in archives for row in sessions.workspace_history(archive, thread)])
+            except (OSError, ValueError) as exc:
+                print(f"Cannot read workspace history: {exc}", file=sys.stderr)
+                return 2 if args.compare is not None else 1
+            if args.compare is not None:
+                try:
+                    comparison = sessions.workspace_comparison(rows, *args.compare, show_directories=args.show_directories)
+                except ValueError as exc:
+                    print(exc, file=sys.stderr)
+                    return 2
+                result = comparison["result"]
+                detail = [f"{key.title()} {', '.join(comparison[key])}." for key in ("compared", "changed", "missing") if comparison[key]]
+                if args.show_directories:
+                    detail.extend(f"{label} directory: {json.dumps(path)}." for label, path in
+                                  (("Earlier", comparison["directories"]["before"]), ("Later", comparison["directories"]["after"])))
+                refs = [str(ref) if "#" in str(ref) else f"#{ref}" for ref in args.compare]
+                out(comparison, f"{comparison['harness']} {comparison['session']} {refs[0]} to {refs[1]} "
+                    f"({result}). " + " ".join(detail))
+                return {"match": 0, "different": 1, "incomplete": 2}[result]
+            if not rows:
+                print("This session archive contains no recorded workspace evidence.", file=sys.stderr)
+                return 1
+            for row in rows:
+                event = next((f" {key}={row[key]}" for key in ("turn_id", "event_id") if key in row), "")
+                out(row, f"{row['harness']} {row['session']} #{row['seq']}  {row.get('at', 'time unrecorded')}  "
+                    f"{row['source']}{event}  {json.dumps(row['workspace'], ensure_ascii=False)}")
+            if all(row["source"] == "session_start" for row in rows):
+                print("Only the session-start directory was recorded. Turn workspace history is unavailable.", file=sys.stderr)
+            return 0
         rows = (sessions.around(found[0]["folder"], args.seq) if args.seq is not None else
                 sessions.in_time(sessions.records(found[0]["folder"], kinds, whole=args.whole)))
         if args.seq is not None and not rows:  # said, never shown as a record with no words
@@ -611,14 +657,15 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("resume", help="pick up a project: directive, state, next actions and warnings, or the question to ask first")
     s.add_argument("project", help="project id, or the project folder's absolute path")
     s.add_argument("--switch", action="store_true", help="switch this session to the project after the principal agreed")
+    s.add_argument("--refresh", action="store_true", help="reread the local checkpoint and Git warnings for an already-bound chat")
     s.set_defaults(fn=cmd_resume)
     s = sub.add_parser("handoff", help="commit and push changes inside this session's claims")
     s.add_argument("-m", "--message", default="Update project records")
     s.add_argument("--records-only", dest="records", nargs="+", metavar="FILE", help="publish selected files of the bound project and keep working here")
     s.set_defaults(fn=cmd_handoff)
     s = sub.add_parser("sessions", help="export, sync, list, show, search agent session transcripts from every harness")
-    s.add_argument("action", choices=("export", "sync", "list", "show", "recent", "search", "prompts"))
-    s.add_argument("target", nargs="?", default="", help="show: a session id or its start; search: a pattern")
+    s.add_argument("action", choices=("export", "sync", "list", "show", "workspace", "recent", "search", "prompts"))
+    s.add_argument("target", nargs="?", default="", help="show or workspace: a session id or its start; search: a pattern")
     s.set_defaults(late="target")
     s.add_argument("--all", action="store_true", help="export: every transcript, not only those changed in --days")
     s.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)  # the schedule's own run, marked for the doctor
@@ -630,10 +677,12 @@ def parser() -> argparse.ArgumentParser:
                    "and is gone, as the doctor names it; an agent needs the principal's code")
     s.add_argument("--no-push", action="store_true", help="sync: commit in each sessions repo but do not push")
     s.add_argument("--seq", type=int, help="show: the cited record, whole, and three either side")
+    s.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="workspace: compare two record numbers or ARCHIVE#NUMBER citations")
+    s.add_argument("--show-directories", action="store_true", help="workspace --compare: include the two recorded directory paths")
     s.add_argument("--date", default="", help="prompts: the day, YYYY-MM-DD (default today)")
     s.add_argument("--records", action="append", default=[], metavar="FOLDER",
                    help="prompts: list only those no text file under this folder cites; repeat for more; exit 1 while any is left")
-    s.add_argument("--json", action="store_true", help="list, show, recent, search: one JSON object per line")
+    s.add_argument("--json", action="store_true", help="list, show, workspace, recent, search: one JSON object per line")
     s.add_argument("--project", default="")
     s.add_argument("--workspace", default="")
     s.add_argument("--kinds", default="", help="user,brief,assistant,reasoning,tool_call,tool_result,system,compaction,meta")

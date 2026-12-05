@@ -145,6 +145,36 @@ def test_a_claude_homes_self_test_runs_the_stable_hook_as_that_homes_sessions_ru
     assert env["CLAUDE_CONFIG_DIR"] == str(folder) and payload["transcript_path"].startswith(str(folder / "projects") + os.sep)
 
 
+@pytest.mark.parametrize("response", ["denied", "timeout", "unsuccessful", "malformed"])
+def test_slow_hook_reports_time_when_macos_priority_is_unavailable(monkeypatch, tmp_path, response):
+    def priority(argv, **kwargs):
+        assert argv[:2] == ["ps", "-o"]
+        if response == "denied":
+            raise PermissionError("process listing unavailable")
+        if response == "timeout":
+            raise subprocess.TimeoutExpired(argv, 1)
+        if response == "unsuccessful":
+            return subprocess.CompletedProcess(argv, 1, "4", "")
+        return subprocess.CompletedProcess(argv, 0, "?", "")
+
+    monkeypatch.setattr(doctor.sys, "platform", "darwin")
+    monkeypatch.setattr(doctor.subprocess, "run", priority)
+    monkeypatch.setattr(doctor, "run_hook", lambda *args: (True, "recursive delete", 80))
+    result = doctor.check_self_test(tmp_path, runs=1)
+    assert result.status == "warn" and "80 ms" in result.detail
+    assert "priority" in result.detail and "50 ms" in result.detail
+
+
+def test_priority_read_is_unnecessary_for_a_fast_check_or_a_guard_failure(monkeypatch, tmp_path):
+    def unexpected():
+        pytest.fail("queried priority before deciding the guard outcome")
+
+    monkeypatch.setattr(doctor, "run_hook", lambda *args: (True, "recursive delete", 10))
+    assert doctor.check_self_test(tmp_path, runs=1, background=unexpected).status == "ok"
+    monkeypatch.setattr(doctor, "run_hook", lambda *args: (False, "no decision", 80))
+    assert doctor.check_self_test(tmp_path, runs=1, background=unexpected).status == "fail"
+
+
 def test_background_priority_is_read_from_the_os():
     assert doctor.background_priority() is False  # this test process runs at normal priority
     if sys.platform == "darwin":
@@ -423,6 +453,35 @@ def test_each_event_runs_in_codex_only_where_its_own_hooks_json_declares_it(tmp_
     assert check.detail.count(STEP) == 1 and "PreToolUse" not in check.detail
 
 
+@pytest.mark.parametrize("missing,mixed,unapproved,expected", [
+    (["Stop"], False, [], ["stop"]),
+    (["SessionStart", "Stop"], False, [], ["session_start", "stop"]),
+    ([], True, [], ["pre_tool_use"]),
+    (["Stop"], True, ["user_prompt_submit"], ["user_prompt_submit", "pre_tool_use", "stop"]),
+])
+def test_waiting_report_identifies_the_affected_hooks(tmp_path, isolated_home, capsys,
+                                                      missing, mixed, unapproved, expected):
+    declared = doctor.codex_user_declaration(REPO_HOOKS)
+    for event in missing:
+        del declared[event]
+    home, config = user_level(tmp_path, declared=declared, version=doctor.ON_FAILURE_FROM)
+    for event in unapproved:
+        del config["hooks"]["state"][f"{doctor.codex_hooks_key(home)}:{event}:0:0"]
+    versions = [("current-codex", doctor.ON_FAILURE_FROM)]
+    if mixed:
+        versions.append(("older-codex", doctor.BEFORE_ON_FAILURE))
+    check = trust(home, config, versions=versions)
+    assert check.status == "fail"
+    assert not doctor.waits_on_person(check)  # the installation or version fault needs repair
+    assert tuple(check) == (check.status, check.name, check.detail)
+    assert set(check._asdict()) == {"status", "name", "detail"}
+    doctor._note_waits(isolated_home, [check], time.time())
+    assert paths.waits(isolated_home)["codex hook trust"]["waiting"] == expected
+    assert doctor.main(["--waiting"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == (["1", "codex hook trust"] if "pre_tool_use" in expected else ["0"])
+
+
 def test_the_step_named_is_the_plugin_step_for_what_carries_the_guard():
     """Review round 1 of A47, B1: a Codex install made before this release, without setup's option, had the plugin's
     copies as its only guard; Codex upgrades its git marketplaces at its start and reinstalls their plugins (core-plugins
@@ -670,6 +729,43 @@ def test_each_codex_on_the_mac_is_asked_its_version_once(tmp_path, monkeypatch):
     assert doctor.codex_versions(str(stale), which=lambda name: None, locations=[]) == [(str(stale), "")]
 
 
+@pytest.mark.parametrize("platform,folder,triple", [("darwin-arm64", "macos-aarch64", "aarch64-apple-darwin"),
+                                                    ("linux-arm64", "linux-aarch64", "aarch64-unknown-linux-musl")])
+def test_registered_ide_cli_version_is_read_without_launching_the_bundle(tmp_path, monkeypatch, platform, folder, triple):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / ".vscode" / "extensions"
+    bundle = root / f"openai.chatgpt-26.51201.41126-{platform}"
+    native = bundle / "bin" / folder
+    native.mkdir(parents=True)
+    binary = native / "codex"
+    binary.write_text("fixture executable with no startup code")
+    binary.chmod(0o755)
+    row = {"identifier": {"id": "OpenAI.chatgpt"}, "relativeLocation": bundle.name, "version": "26.51201.41126",
+           "metadata": {"targetPlatform": platform}}
+    (root / "extensions.json").write_text(json.dumps([row]))
+    (bundle / "package.json").write_text(json.dumps({"name": "chatgpt", "publisher": "openai", "version": row["version"]}))
+    manifest = native / "codex-package.json"
+    manifest.write_text(json.dumps({"layoutVersion": 1, "variant": "codex", "entrypoint": "bin/codex",
+                                    "target": triple, "version": "0.174.0-alpha.17"}))
+    first = str(tmp_path / "primary")
+    calls = []
+    def version(path):
+        calls.append(path)
+        return "0.172.0"
+    monkeypatch.setattr(doctor, "codex_version", version)
+    def versions():
+        return doctor.codex_versions(first, which=lambda _: None, locations=[])
+    assert versions() == [(first, "0.172.0"), (str(binary), "0.174.0-alpha.17")]
+    assert calls == [first]
+    checked, plugins = doctor.harness_checks([], {}, tmp_path, "")
+    assert not plugins and len(checked) == 1
+    assert checked[0].status == "info" and "0.174.0-alpha.17" in checked[0].detail and "standalone" in checked[0].detail
+    manifest.unlink()
+    assert versions() == [(first, "0.172.0"), (str(binary), "")]
+    (root / "extensions.json").write_text("[]")  # a cached, unregistered copy is outside the installed set
+    assert versions() == [(first, "0.172.0")]
+
+
 def test_the_approvals_are_judged_by_the_hash_every_codex_here_shares(tmp_path):
     home, config = user_level(tmp_path)
     assert trust(home, config, versions=[("/a/codex", CODEX), ("/b/codex", "0.172.0")]).status == "ok"
@@ -773,6 +869,26 @@ def test_codex_reads_no_hooks_file_that_names_an_on_failure_it_does_not_know(pol
     hook = {"type": "command", "command": "x", **({} if policy is None else {"onFailure": policy})}
     said = doctor.codex_hooks_problem({"hooks": {"PreToolUse": [{"hooks": [hook]}]}})
     assert bool(said) is problem and ("onFailure" in said if problem else said == "")
+
+
+def test_doctor_distinguishes_an_older_clients_hook_schema_from_the_installer(tmp_path):
+    home, config = user_level(tmp_path, version="0.172.0")
+    file = home / "hooks.json"
+    data = json.loads(file.read_text())
+    entry = {"type": "command", "command": "echo fixture", "onFailure": "legacy-value"}
+    data["hooks"]["SessionEnd"] = [{"hooks": [entry]}]
+    file.write_text(json.dumps(data))
+    check = trust(home, config, version="0.172.0")
+    assert check.status == "warn" and "4 synthesis hooks" in check.detail and "before upgrading" in check.detail
+    assert trust(home, {"hooks": {"state": {}}}, version="0.172.0").status == "fail"
+    assert "onFailure" in doctor.codex_user_entries(home)[1]  # setup keeps the current schema
+    for versions in ([("/a", "0.173.0-alpha.3")], [("/a", "0.172.0"), ("/b", "0.173.0")], [("/a", "")]):
+        check = trust(home, config, versions=versions)
+        assert check.status in ("fail", "unknown") and "onFailure" in check.detail
+    entry["timeout"] = "several"
+    file.write_text(json.dumps(data))
+    check = trust(home, config, version="0.172.0")
+    assert check.status == "fail" and "timeout" in check.detail
 
 # ---- the state the release that ships A47 leaves behind ---------------------------------------------------------------
 # The first release carrying A47 is run by the installed 5.40.0 runtime's release tool, which imports its own setup and
@@ -2543,12 +2659,21 @@ def test_fetch_retries_with_the_system_ca_bundle_only_on_certificate_failures(mo
 
 def test_versions_agree_differ_or_a_release_is_in_progress():
     from synthesis import board
-    assert doctor.check_versions({"claude": "5.0.0", "codex": "5.0.0"}, []).status == "ok"
+    agree = doctor.check_versions({"codex": "5.0.0", "claude": "5.0.0"}, [])
+    assert (agree.status, agree.detail) == ("ok", "claude 5.0.0, codex 5.0.0")
     differ = {"claude": "5.0.1", "codex": "5.0.0"}
     assert doctor.check_versions(differ, []).status == "warn"
     releaser = board.Session(session="rel", claims=["/src/synthesis-skills/CHANGELOG.md"], seen=time.time())
     check = doctor.check_versions(differ, [releaser])
     assert check.status == "info" and "release is in progress (rel)" in check.detail
+
+
+def test_version_comparison_cannot_confirm_a_missing_version():
+    assert doctor.check_versions({}, []).status == "unknown"
+    check = doctor.check_versions({"muse": "", "codex": "5.0.0"}, [])
+    assert check.status == "unknown" and "codex 5.0.0, muse unknown" in check.detail
+    known_difference = doctor.check_versions({"muse": "", "codex": "5.0.0", "claude": "5.0.1"}, [])
+    assert known_difference.status == "warn" and "muse unknown" in known_difference.detail
 
 
 def test_hand_made_or_edited_packets_are_flagged(tmp_path):

@@ -735,7 +735,31 @@ def doctor_checks(text: str) -> list:
     return found
 
 
-def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS) -> tuple:
+def _run_installed_doctor(argv: list, timeout: float) -> subprocess.CompletedProcess:
+    """On timeout, signal the installed doctor and give its process group the usual cleanup grace."""
+    from tempfile import TemporaryFile
+    from synthesis.wait import _stop
+
+    try:
+        with TemporaryFile() as out, TemporaryFile() as err:
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
+            try:
+                code = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                _stop(proc)
+                return subprocess.CompletedProcess(argv, 124, "", str(exc))
+            except BaseException:
+                _stop(proc)
+                raise
+            out.seek(0)
+            err.seek(0)
+            return subprocess.CompletedProcess(argv, code, out.read().decode("utf-8", "replace"),
+                                               err.read().decode("utf-8", "replace"))
+    except OSError as exc:
+        return subprocess.CompletedProcess(argv, 127, "", str(exc))
+
+
+def installed_doctor(home: Path, run=_run_installed_doctor, seconds: float = DOCTOR_SECONDS) -> tuple:
     """(healthy, lines) of the release's closing check: the doctor of the runtime the release installed, run through the
     launcher its install wrote (`<home>/bin/synthesis doctor --json`) in a process of its own, never this copy's doctor,
     the release before, whose rules are older (A55: a release carrying a fix to the doctor, as A54's to the Codex trust

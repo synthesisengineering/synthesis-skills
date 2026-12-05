@@ -193,6 +193,26 @@ def _add_marketplace(client: str, binary: str, ref: str) -> list:
     return [binary, "plugin", "marketplace", "add", SOURCE, "--ref", ref, "--json"]
 
 
+def _release_pin(ref) -> tuple:
+    """A version tag selects one release. A channel name or an unreadable ref supplies no version."""
+    return install.version_tuple(ref[1:]) if isinstance(ref, str) and ref.startswith("v") else ()
+
+
+def check_codex_pin(ref: str, collections: bool) -> None:
+    """Stop before changing the shared runtime when the effective Codex ref selects the old hook layout."""
+    requested = "" if collections else ref  # a collections install keeps a whole plugin it finds on its existing ref
+    target = requested or configured_ref("codex")
+    version = _release_pin(target)
+    if version and version < (5, 41, 0):  # v5.41.0 first declared no plugin hooks in .codex-plugin/plugin.json
+        binary = doctor.find_client("codex")
+        if binary and (requested or plugin_entry("codex", binary)):  # a new whole install with no explicit ref selects stable
+            raise SetupError(f"Codex marketplace pin {target} predates v5.41.0, the first release with the hook layout "
+                             "this setup requires. Setup stopped before changing the runtime, plugin or guard. To follow "
+                             "current releases, pass `plugin --clients codex --ref stable --dry-run` to your onboarding "
+                             "command (from a source checkout: `sh onboard.sh plugin --clients codex --ref stable --dry-run`). "
+                             "Review the preview, then remove --dry-run to apply it.")
+
+
 def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO, dry_run: bool = False) -> str:
     """Install or update the plugin. Without an explicit ref an existing marketplace keeps its
     ref, so an update never downgrades an install that follows a newer channel."""
@@ -200,6 +220,7 @@ def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO,
         return install_muse(binary, source, dry_run=dry_run)
     SEEN.pop(client, None)  # what this listing shows, never an earlier one's
     entry, current = plugin_entry(client, binary), configured_ref(client)
+    target = ref or (current if entry else "stable")
     if not entry:
         no_second_guard(client)
     plugin = f"{PLUGIN}@{MARKETPLACE}"
@@ -231,6 +252,17 @@ def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO,
     entry = plugin_entry(client, binary)
     if not entry:
         raise SetupError(f"{client}: the plugin list does not show {PLUGIN} after install")
+    if client == "codex" and _release_pin(target):
+        if entry.get("version") != target[1:]:
+            raise SetupError(f"codex: the marketplace selected {target}, but Codex lists {PLUGIN} version "
+                             f"{entry.get('version') or 'unknown'} after installation. Check the marketplace upgrade before "
+                             "rerunning setup. The existing hook declaration was kept.")
+        if entry.get("path"):
+            manifest = paths.read_json(Path(entry["path"]) / ".codex-plugin" / "plugin.json")
+            if manifest.get("name") != PLUGIN or manifest.get("version") != target[1:]:
+                raise SetupError(f"codex: the installed manifest does not identify {PLUGIN} {target[1:]} as the "
+                                 f"marketplace requested. Check the plugin installation for {target} and run setup again. "
+                                 "The existing hook declaration was kept.")
     state = "" if entry.get("enabled") else " but disabled: enable it in the harness's plugin settings"
     return f"{client}: {action} {PLUGIN} {entry.get('version', '')}{state}"
 
@@ -627,14 +659,19 @@ def _codex_state(text: str, config_file: Path) -> dict:
     return state
 
 
-def _without_plugin_state(text: str) -> tuple:
+OLD_SWITCH_MARK = "# synthesis-setup: codex-user-hooks"  # the mark 5.40.0 wrote on its own lines
+
+
+def _without_plugin_state(text: str, *, marked_only: bool = False) -> tuple:
     """(config.toml's text without what it keeps for the plugin's own copies of the hooks, the keys taken out): each
     `[hooks.state."<whole set's or core's id>:hooks/hooks.json:<event>:<group>:<hook>"]` table with its keys and the blank
     lines in it (an older setup's marked switches among them), and each line that sets such a key's state otherwise (a
     dotted key, or a key under [hooks] or [hooks.state]). A comment stays where it was, and a multi-line value is read
-    past, never taken for a header. Lines end at line feeds alone, so each keeps its own ending."""
+    past, never taken for a header. On uninstall only the earlier installer's marked false switches and its then-empty
+    marked headers go. Lines end at line feeds alone, so each keeps its own ending."""
     lines, gone, keys = text.split("\n"), set(), set()
     table, owned, value, owning = [], False, None, False
+    marked_headers, kept_headers = {}, set()
 
     def ours(path) -> bool:
         return path is not None and len(path) >= 3 and path[:2] == ["hooks", "state"] and path[2].startswith(doctor.PLUGIN_COPIES)
@@ -645,7 +682,7 @@ def _without_plugin_state(text: str) -> tuple:
             value = None if codex._closed(value) else value
             continue
         stripped = line.rstrip("\r").strip()
-        if stripped.startswith("#") or not stripped and (i == len(lines) - 1 or not owned):
+        if stripped.startswith("#") or not stripped and (marked_only or i == len(lines) - 1 or not owned):
             continue  # a comment, a blank line outside the copies' tables, and the end of the file stay
         if not stripped:
             gone.add(i)
@@ -655,20 +692,30 @@ def _without_plugin_state(text: str) -> tuple:
             end = codex._find(body, "]")
             table = None if stripped.startswith("[[") else codex._key_parts(body[:end]) if end >= 0 else []
             owned = ours(table)
-            if owned:
+            if marked_only:
+                if owned and len(table) == 3 and body[end + 1:].strip() == OLD_SWITCH_MARK:
+                    marked_headers[table[2]] = i
+            elif owned:
                 gone.add(i)
                 keys.add(table[2])
             continue
         eq = codex._find(stripped, "=")
         path = table + codex._key_parts(stripped[:eq]) if eq > 0 and table is not None else None
+        raw = stripped[eq + 1:].strip() if eq > 0 else ""
         owning = owned or ours(path)
+        if marked_only:
+            flag, _, comment = raw.partition("#")
+            owning = (owned and len(table) == 3 and path == table + ["enabled"]
+                      and flag.strip() == "false" and "#" + comment == OLD_SWITCH_MARK)
+            if owned and not owning:
+                kept_headers.add(table[2])
         if owning:
             gone.add(i)
             keys.add(table[2] if owned else path[2])
-        raw = stripped[eq + 1:].strip() if eq > 0 else ""
         value = raw if eq > 0 and not codex._closed(raw) else None
+    gone.update(marked_headers[k] for k in keys if k in marked_headers and k not in kept_headers)
     kept = [line for i, line in enumerate(lines) if i not in gone]
-    if gone and kept[-2:] == ["", ""] and lines[-2:] != ["", ""]:
+    if not marked_only and gone and kept[-2:] == ["", ""] and lines[-2:] != ["", ""]:
         kept.pop()  # the blank line that stood before a table that ended the file
     return "\n".join(kept), sorted(keys)
 
@@ -688,18 +735,21 @@ def _pruned(value):
     return {key: inner for key, inner in ((key, _pruned(inner)) for key, inner in value.items()) if inner != {}}
 
 
-def _plugin_state_out(text: str, config_file: Path) -> tuple:
+def _plugin_state_out(text: str, config_file: Path, *, marked_only: bool = False) -> tuple:
     """(config.toml's text with synthesis's state for the plugin's copies taken out, the keys taken), read back before
     anything is written: refused, changing nothing, where the edit would leave a file Codex refuses or change anything
     else (review round 1 of 5.21.0: what setup composes is checked before it reaches Codex)."""
-    new, keys = _without_plugin_state(text)
+    new, keys = _without_plugin_state(text, marked_only=marked_only)
     if new == text:
         return text, []
     problem = _toml_problem(new)
     expected = json.loads(json.dumps(doctor.read_toml(text, strict=True)))
     state = (expected.get("hooks") or {}).get("state") or {}
     for key in keys:
-        state.pop(key, None)
+        if marked_only:
+            state[key].pop("enabled")
+        else:
+            state.pop(key, None)
     if problem or _pruned(doctor.read_toml(new, strict=True)) != _pruned(expected):
         raise SetupError(f"codex hooks: setup could not take synthesis's entries for the plugin's copies out of {config_file} "
                          f"without changing anything else ({problem or 'another value would change'})")
@@ -752,6 +802,19 @@ def _copies_out(home: Path, dry_run: bool = False) -> list:
             f"plugin's old copies, which nothing reads; the declaration in {home / 'hooks.json'} stands"] if why else notes
 
 
+def _codex_hook_file(file: Path) -> tuple:
+    """Read the person's current hook declarations, including when a preview cannot know the incoming plugin."""
+    try:
+        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # keep the original line endings
+        data = json.loads(raw) if raw is not None else {"hooks": {}}
+        problem = doctor.codex_hooks_problem(data)
+    except ValueError as exc:
+        data, problem = None, str(exc)
+    if problem:
+        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    return raw, data
+
+
 def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: bool = True) -> list:
     """Declare the guard's four hooks in Codex's own hooks.json as the plugin at `plugin_root` declares them, or keep a
     declaration made earlier in step with it; then take out of config.toml what synthesis keeps there for the plugin's
@@ -767,19 +830,12 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
     known."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
-    try:  # a file that is no UTF-8 is one Codex would not read, named as such (A56's review round 2)
-        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
-        data = json.loads(raw) if raw is not None else {"hooks": {}}
-        problem = doctor.codex_hooks_problem(data)
-    except ValueError as exc:
-        data, problem = None, str(exc)
-    if problem:
-        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    raw, data = _codex_hook_file(file)
     wanted = doctor.codex_user_declaration(paths.read_json(Path(plugin_root) / "hooks" / "hooks.json"))
     if not wanted:
         raise SetupError(f"codex hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
     manifest = paths.read_json(Path(plugin_root) / ".codex-plugin" / "plugin.json")
-    if manifest.get("hooks") != {} and not dry_run:  # a dry run installs nothing, so the plugin it would declare from is not this one
+    if manifest.get("hooks") != {}:  # a caller naming a folder, including codex-hooks --dry-run, knows the manifest to check
         name = manifest.get("name") or PLUGIN
         ref, market = (configured_ref("codex"), MARKETPLACE) if name == PLUGIN else (None, doctor.COLLECTIONS)
         raise SetupError(f"codex hooks: the plugin Codex holds ({name} {manifest.get('version') or 'of no version'}, "
@@ -788,7 +844,7 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
                          "too would run each twice, so nothing was changed and config.toml keeps what synthesis kept "
                          "there for those copies. " + (
                              f"Codex's synthesis marketplace is pinned to {ref}: run this again with --ref stable to "
-                             "move it to a release whose plugin declares none" if ref not in (None, "stable", "main")
+                             "move it to a release whose plugin declares none" if _release_pin(ref) or re.fullmatch(r"[0-9a-f]{40}", str(ref or ""))
                              else "That plugin predates this release: once its marketplace serves this release, "
                              f"`codex plugin marketplace upgrade {market}` and `codex plugin add {name}@{market}` bring "
                              "it current; then run this again"))
@@ -848,14 +904,27 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
 
 def remove_codex_hooks(dry_run: bool = False) -> list:
     """Take out of Codex's own hooks.json the groups setup declared there (its record), and the file where setup made it
-    and nothing else is left in it: what uninstall does before it removes the runtime those hooks run. The person's own
-    hooks, and every approval Codex recorded, stay."""
+    and nothing else is left in it. Also take out the earlier installer's marked switches in config.toml. The person's own
+    hooks, settings and approvals stay."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
     records = paths.read_json(paths.codex_hooks_record())
     record = records.get(key)
+    config = home / "config.toml"
+    text = _text_of(config)
+    writes, notes = [], []
+    if text is None and config.exists():
+        raise SetupError(f"codex hooks: setup cannot read {config} to check for its earlier switches")
+    if text and OLD_SWITCH_MARK in text:
+        _codex_state(text, config)
+        updated, switches = _plugin_state_out(text, config, marked_only=True)
+        if switches:
+            writes.append((config, updated, "codex-config.toml", text))
+            notes.append(f"codex hooks: {'would remove' if dry_run else 'removed'} {len(switches)} marked installer switches from {config}")
     if not record:
-        return ["codex hooks: none declared by setup"]
+        if writes and not dry_run:
+            _write_all(writes)
+        return ["codex hooks: none declared by setup"] + notes
     raw = file.read_bytes().decode("utf-8") if file.exists() else None
     try:
         data = json.loads(raw) if raw is not None else {"hooks": {}}
@@ -874,12 +943,13 @@ def remove_codex_hooks(dry_run: bool = False) -> list:
                 del events[event]
     gone = data == {"hooks": {}} and record.get("created") and raw is not None and not file.is_symlink()
     out = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    writes = [(file, None if gone else out.replace("\n", "\r\n") if "\r\n" in raw else out, "codex-hooks.json", raw)] if done else []
+    if done:
+        writes.append((file, None if gone else out.replace("\n", "\r\n") if "\r\n" in raw else out, "codex-hooks.json", raw))
     if not dry_run:
         _write_all(writes, lambda: paths.write_json(paths.codex_hooks_record(), {k: v for k, v in records.items() if k != key}))
     would = "would " if dry_run else ""
     return [f"codex hooks: {would}take {', '.join(done)} out of {file}" + (", the file setup made with them" if gone else "")
-            if done else f"codex hooks: {file} holds none of setup's declarations now; {would}forget its record of them"]
+            if done else f"codex hooks: {file} holds none of setup's declarations now; {would}forget its record of them"] + notes
 
 
 def configure_claude(dry_run: bool = False) -> list:
@@ -1430,14 +1500,38 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, collections=None) -> t
             print(f"{client}: installing {'the synthesis collections' if collections else PLUGIN} with {binary} ...", flush=True)
         installed = _step(lines, (lambda: install_collections(client, binary, spec, chosen, built[2], dry_run)) if collections
                           else (lambda: [install_plugin(client, binary, ref, dry_run=dry_run)]))
-        declared = not (installed and client == "codex") or _step(lines, lambda: codex_hooks(  # as the guard's plugin declares
-            guard_folder(binary, bool(collections)) or REPO, dry_run, "" if dry_run else doctor.codex_version(binary)))
+        declared = not (installed and client == "codex") or _step(lines, lambda: _installed_codex_hooks(binary, ref, dry_run, bool(collections)))
         settings = not installed or _step(lines, lambda: configure_codex(dry_run) if client == "codex" else
                                           configure_claude(dry_run) if client == "claude" else [])
         replaced = not (installed and client == "codex") or _step(
             lines, lambda: starter_replaced(binary, held_skills(chosen if collections else None), dry_run))
         failed = failed or not (installed and declared and settings and replaced)
     return lines, failed
+
+
+def _installed_codex_hooks(binary: str, ref: str, dry_run: bool, collections: bool) -> list:
+    if not dry_run:
+        folder = guard_folder(binary, collections)
+        if not folder:
+            raise SetupError("codex hooks: Codex did not identify a readable installed plugin folder. No hooks were "
+                             "declared or removed. Check `codex plugin list --json` and run setup again.")
+        return codex_hooks(folder, version=doctor.codex_version(binary))
+    entry = plugin_entry("codex", binary)
+    if collections and not entry:  # the verified local core is built with this checkout's hooks
+        return codex_hooks(REPO, dry_run=True)
+    current = configured_ref("codex") if entry else None
+    target = (ref if not collections else "") or (current if entry else "stable")
+    pinned = _release_pin(target)
+    if pinned and target == current and entry and entry.get("path") and entry.get("version") == target[1:]:
+        folder = Path(entry["path"])
+        manifest = paths.read_json(folder / ".codex-plugin" / "plugin.json")
+        if manifest.get("name") == PLUGIN and manifest.get("version") == target[1:]:
+            return codex_hooks(folder, dry_run=True)
+    _codex_hook_file(paths.codex_home() / "hooks.json")
+    which = f"tag {target} selects version {target[1:]}, but its hook declarations are unverified" if pinned else (
+        f"the version and hook declarations that {target or 'the existing marketplace ref (unknown)'} will supply are unknown")
+    return [f"codex hooks: {which} until Codex fetches the plugin. Setup will check the installed manifest and hooks "
+            "before changing the existing declaration. To fetch and verify, run the same setup without --dry-run."]
 
 
 def declare_meanwhile(clients: list, collections: bool) -> list:
@@ -1698,12 +1792,14 @@ def main(argv=None) -> int:
                 say([f"stopped: {no_harness(clients)}"])
                 return 1
             collections = None
-            if picked:  # built and checked before anything changes, so a build that refuses changes nothing
-                try:
+            try:  # these refusals leave every harness and the shared runtime as they are
+                if picked:
                     collections = (*picked, built_collections(picked[0]))
-                except SetupError as exc:
-                    say([str(exc)])
-                    return 1
+                if "codex" in clients:
+                    check_codex_pin(args.ref, bool(collections))
+            except SetupError as exc:
+                say([str(exc)])
+                return 1
             if not args.dry_run:  # the runtime first: the hooks setup declares in Codex run it (R2-2 of 5.21.0, A47)
                 git_hooks = args.git_hooks or (interactive and args.command == "all" and confirm(
                     "Run the synthesis commit check (secrets, disclosures, other sessions' claims) in every repository?",
@@ -1778,12 +1874,12 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
               f"{paths.codex_home() / 'hooks.json'} run it, and without it Codex would hold every guarded call; remove "
               "them, then run uninstall again")
         return 1
-    try:  # the hooks declared in Codex's own hooks.json run the runtime that goes below: they go first, or nothing does
-        lines = remove_codex_hooks(dry_run=dry_run)
+    try:  # refuse an unreadable declaration before asking any client to remove its plugin
+        planned_hooks = remove_codex_hooks(dry_run=True)
     except SetupError as exc:
-        print(f"{exc}\nstopped: nothing was removed, and the runtime stays, since the hooks declared in Codex's own "
-              "hooks.json run it; mend the file and run uninstall again")
+        print(f"{exc}\nstopped: nothing was removed, and the runtime stays")
         return 1
+    lines = []
     guarded = []  # harnesses that may still hold a guard, whose hooks run the runtime: it stays (review round 1 of C8, N6)
     for client in clients:
         binary = doctor.find_client(client)
@@ -1802,6 +1898,9 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
             proc = subprocess.CompletedProcess(step, 0, "", "") if dry_run else run(step)
             lines.append(f"{client}: {'would remove' if dry_run else 'removed'} {PLUGIN}" if not proc.returncode
                          else f"{client}: removal failed: {_tail(proc)}")
+            if proc.returncode:
+                guarded.append(client)
+                continue
         try:  # the collections too, the core last: its hooks would hold every guarded call once the runtime is gone
             lines += remove_collections(client, binary, dry_run) if binary else []
         except SetupError as exc:
@@ -1811,6 +1910,11 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
         print("\n".join(lines + [f"stopped: the runtime stays, since what {', '.join(guarded)} {'holds' if len(guarded) == 1 else 'hold'} "
                                  "could not all be read or taken out, and a guard left there runs it: without it, every call "
                                  "there would be held; mend that, then run uninstall again"]))
+        return 1
+    try:  # clients have finished with the shared files; read the current declarations before removing setup's own
+        lines += planned_hooks if dry_run else remove_codex_hooks()
+    except SetupError as exc:
+        print("\n".join(lines + [f"{exc}\nstopped: the runtime stays because Codex cleanup did not finish"]))
         return 1
     for gone in (collections_folder(), collections_record()):  # setup's own build and record of the choice
         if os.path.lexists(gone):

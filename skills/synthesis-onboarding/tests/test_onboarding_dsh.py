@@ -242,7 +242,8 @@ def test_a_full_uninstall_waits_while_dshs_adapter_runs_the_runtime(harness, tmp
 
 def test_the_bundle_holds_the_adapter_the_skills_and_the_licenses_and_no_tests(tmp_path):
     files = setup.dsh_files(setup.REPO)
-    assert {"package.json", "cordis.patch.yml", "index.js", "locale/en.json", "LICENSE-APACHE", "LICENSE-CC0"} <= set(files)
+    assert {"package.json", "cordis.patch.yml", "index.js", "client.js", "locale/en.json",
+            "LICENSE-APACHE", "LICENSE-CC0"} <= set(files)
     assert "skills/synthesis-onboarding/SKILL.md" in files and "skills/synthesis-onboarding/scripts/setup.py" in files
     assert not [f for f in files if "/tests/" in f or f.startswith("tests/") or Path(f).name.startswith("test_")
                 or "__pycache__" in f or f.endswith(".DS_Store")]

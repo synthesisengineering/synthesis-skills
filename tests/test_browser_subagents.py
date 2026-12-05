@@ -366,3 +366,29 @@ def test_a_selection_whose_call_is_not_yet_in_the_record_is_searched_for_where_t
     monkeypatch.setattr(guards, "_tail", lambda transcript: lines)
     assert guards._last_selection(str(main), "toolu_2") is None  # its line not yet written
     assert searched.count("toolu_2") <= 1, searched.count("toolu_2")
+
+
+def test_normal_browser_actions_read_one_current_shared_tab_list(tmp_path, monkeypatch):
+    from test_page_scripts import _listing, _ran
+
+    main = tmp_path / "S1.jsonl"
+    main.touch()
+    sibling = _own(main, "a1", "workflows", "run")
+    sibling.parent.mkdir(parents=True)
+    session = {"session_id": "S1", "transcript_path": str(main)}
+    observed = []
+    shared_tabs = guards._shared_tabs
+
+    def observe(session, server):
+        tabs, front = shared_tabs(session, server)
+        observed.append(tabs.get("7"))
+        return tabs, front
+
+    monkeypatch.setattr(guards, "_shared_tabs", observe)
+    pages = ["https://docs.example.test/guide", "https://docs.example.test/reference"]
+    for url in pages:
+        _ran(sibling, guards.BROWSER + "tabs_context_mcp", {}, _listing({7: url}, 7))
+        click = {"action": "left_click", "tabId": 7, "coordinate": [10, 12],
+                 "action_summary": "Opens the documentation index"}
+        assert guards.check_desktop("browser", guards.BROWSER + "computer", click, {}, session) is None
+    assert observed == pages

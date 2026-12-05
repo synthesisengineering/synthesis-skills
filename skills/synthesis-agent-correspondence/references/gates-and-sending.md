@@ -44,8 +44,23 @@ review that exact text, audience and immutable attachments. The sending hook che
 If a separate read fails earlier, it can be repeated while the send has yet to start.
 
 The [delivery verifier](../scripts/verify_delivery.py) compares three private captures. Run it with the review,
-the sender's attempt record and a fresh provider read, in that order. To identify the immutable review at staging,
-give just the review and `--fingerprint`. The tool prints a digest or a status and transmits nothing.
+the sender's attempt record and a fresh provider read, in that order. Before asking for approval, give it
+the review and `--fingerprint --explain`. It checks the saved draft or file bytes and prints the review digest
+and the provider evidence the sender will need if the response is lost. Use `--fingerprint` alone for the digest.
+An incomplete review returns `EVIDENCE_INCOMPLETE` and exit code 1. Correct the capture before requesting approval.
+
+For Gmail, `unique_original_message_id_in_sent` calls for an exhaustive Sent read that finds one message
+with the original Message-ID and matching contents. If the original has no usable unique Message-ID,
+`acknowledged_sent_id_required` means the sender must retain Gmail's sent-message ID and read that message back.
+If the receipt is lost too, leave delivery unresolved. For Slack, `allocated_files_in_conversation` means the
+sender must save every authenticated upload ID before completing the share, then read back the post and files
+in the reviewed conversation. Capturing a review neither grants approval nor establishes that anything was sent.
+
+Add `--explain` to a comparison to get its status and reason names as JSON. For example,
+`draft_revision` and `message_bytes` mean the saved draft changed since review. A Slack result can
+identify a changed channel, text or file. After an attempted send, `post_readback` means the read
+has yet to identify that particular post. An incomplete capture reports `incomplete_capture`.
+The output contains fixed labels and omits addresses, message text, identifiers and file contents.
 
 - **Review.** For Gmail use `service: gmail`, the authenticated `account` and the full Gmail `draft` response
   including its ID and `message.id`, `threadId`, `labelIds` and base64url `raw`. For a plain Slack post with
@@ -70,6 +85,21 @@ give just the review and `--fingerprint`. The tool prints a digest or a status a
 change needs a fresh review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPLETE` keep the send on hold.
 `DELIVERY_MATCHED` closes it with the provider receipt. These statuses compare supplied evidence. Only a
 trusted sender can establish dispatch and only the authenticated provider can establish delivery.
+
+Use `--provider-readback` when the authenticated sender supplies the original API responses.
+Give the same review and attempt, followed by one private JSON capture. The verifier reads local files
+and prints its verdict. Keep provider responses, MIME content, private URLs and file bytes in private storage.
+
+- **Gmail.** Capture the mailbox profile and its raw draft for a pre-send check. After an acknowledged send,
+  read the returned message ID in raw format. After a lost response, list Sent with the reviewed Message-ID
+  (or the entire Sent label), including spam and trash. Follow every page, fetch the raw message for each
+  result and read the profile again. The mailbox history must agree across the search. The verifier checks
+  the thread, the complete reviewed message and the uniqueness of the match. [Capture fields](../scripts/gmail_observation.py)
+- **Slack.** Keep the sender and workspace from `auth.test` and the file IDs from slot allocation.
+  Read the post in the reviewed channel or thread and read each file through `files.info`. Supply the
+  bytes downloaded from that file's original private URL. When completion returned no post timestamp,
+  follow every conversation page covering the files' creation through the readback. A second share of the
+  same file leaves the outcome open. [Capture fields](../scripts/slack_observation.py)
 
 A Gmail tool that accepts just a draft ID cannot bind a mutable draft at dispatch. Slack's separate slot
 allocation, byte upload and completion tools do not carry one another's authorization. A connector that handles
