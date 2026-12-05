@@ -410,7 +410,8 @@ def test_a_wait_found_with_the_settings_protected_stands_when_the_reading_withou
     assert "names the runtime" in str(reason) and passes == [True, False], (reason, passes)
 
 
-def test_shell_guard_settings_lookups_do_not_grow_with_the_number_of_roots(tmp_path, monkeypatch):
+@pytest.mark.parametrize("warm_cache", (False, True), ids=("cold", "warm"))
+def test_shell_guard_settings_lookups_do_not_grow_with_the_number_of_roots(tmp_path, monkeypatch, warm_cache):
     from synthesis import guards
 
     roots, settings = guards._protected_roots, guards._settings_map
@@ -422,14 +423,24 @@ def test_shell_guard_settings_lookups_do_not_grow_with_the_number_of_roots(tmp_p
         reads += 1
         return settings()
 
-    def lookup_count():
-        before = reads
+    def check_command():
         assert guards.check("Bash", {"command": "ls -la && git status"}, {}, str(tmp_path)) is None
-        return reads - before
+
+    def lookup_count():
+        # A long suite can reach the shared cache limit between the two measurements.
+        # Start each from the same cold or warm state so only the number of roots varies.
+        with monkeypatch.context() as cache:
+            cache.setattr(guards, "SETTINGS_MAPS", {})
+            cache.setattr(guards, "ROOTS_MEMO", {})
+            cache.setattr(guards, "OWN_MEMO", {})
+            if warm_cache:
+                check_command()
+            before = reads
+            check_command()
+            return reads - before
 
     monkeypatch.setattr(guards, "_protected_roots", lambda config: roots(config) + extra_roots)
     monkeypatch.setattr(guards, "_settings_map", counted_settings)
-    lookup_count()  # both measured calls start with the same process caches populated
     initial = lookup_count()
     extra_roots.extend(str(tmp_path / f"folder-{n}") for n in range(64))
     assert lookup_count() == initial > 0
