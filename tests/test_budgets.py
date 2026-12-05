@@ -4203,7 +4203,14 @@ ROOT = Path(__file__).resolve().parents[1]
 # publication, and eight identify and apply the owned suffix whose selected input is already upstream.
 # 23 installer lines identify, retain and archive earlier repair copies under the install lock,
 # including checking that the archive directory is usable before the active runtime switches.
-CORE_BUDGET = 32365
+# The doctor adds 70 net lines to track its three kinds of independent probe groups, close them
+# when its supervising session stops, and avoid recording approval state after interruption.
+# One net schema line distinguishes the legacy Codex parser. The doctor's 93 net lines identify
+# registered editor builds, read their native CLI manifests, report uncertainty, and check every
+# known client's version before issuing a legacy-only upgrade warning.
+# Workspace comparison adds three session lines to return the two recorded directories on request.
+# Seven CLI lines validate that option, document it, and render the two paths with control characters escaped.
+CORE_BUDGET = 32539
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4233,7 +4240,11 @@ CORE_BUDGET = 32365
 # The plugin includes the same ten lines for selected project records.
 # The 23 installer lines above, 9 onboarding lines to retain the runtime on client refusal,
 # and 31 to recognize, back up and remove the exact switch records from the previous installer.
-PLUGIN_BUDGET = 69088
+# The same 70 doctor lines and 24 net release lines start the isolated process group, wait with
+# a deadline, clean up on interruption and collect its report without waiting on inherited pipes.
+# The same 94 lines belong to the core and the whole plugin.
+# The same ten workspace lines are included in the complete plugin.
+PLUGIN_BUDGET = 69286
 
 
 def _lines(files):

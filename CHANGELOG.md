@@ -4,6 +4,17 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.47.5] - 2026-12-05
+
+- When a release reaches its doctor timeout, the version, plugin-list and app-server probes it started
+  stop with it. The release reports the timeout and leaves other sessions' processes running.
+- The doctor reads the packaged Codex CLI version for registered VS Code, Insiders, VSCodium, Cursor
+  and Windsurf extensions. A missing version is reported as unknown. When every identified client
+  predates the new hook schema, the doctor identifies declarations that must be corrected before an
+  upgrade and checks the current approvals against the version each client actually uses.
+- Workspace comparisons can show the two recorded directory paths together. This helps recover a chat
+  that opened a temporary checkout inside a larger workspace. The normal comparison keeps paths private.
+
 ## [5.47.4] - 2026-12-05
 
 - An interrupted runtime repair can resume. The installer checks the archive before switching the active

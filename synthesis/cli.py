@@ -293,6 +293,9 @@ def cmd_sessions(args) -> int:
     if args.compare is not None and args.action != "workspace":
         print("--compare is available with sessions workspace.", file=sys.stderr)
         return 2
+    if args.show_directories and args.compare is None:
+        print("--show-directories needs sessions workspace --compare BEFORE AFTER.", file=sys.stderr)
+        return 2
     if args.action == "export" and args.lost:
         try:
             print(sessions.lost(args.lost))
@@ -338,12 +341,15 @@ def cmd_sessions(args) -> int:
                 return 2 if args.compare is not None else 1
             if args.compare is not None:
                 try:
-                    comparison = sessions.workspace_comparison(rows, *args.compare)
+                    comparison = sessions.workspace_comparison(rows, *args.compare, show_directories=args.show_directories)
                 except ValueError as exc:
                     print(exc, file=sys.stderr)
                     return 2
                 result = comparison["result"]
                 detail = [f"{key.title()} {', '.join(comparison[key])}." for key in ("compared", "changed", "missing") if comparison[key]]
+                if args.show_directories:
+                    detail.extend(f"{label} directory: {json.dumps(path)}." for label, path in
+                                  (("Earlier", comparison["directories"]["before"]), ("Later", comparison["directories"]["after"])))
                 refs = [str(ref) if "#" in str(ref) else f"#{ref}" for ref in args.compare]
                 out(comparison, f"{comparison['harness']} {comparison['session']} {refs[0]} to {refs[1]} "
                     f"({result}). " + " ".join(detail))
@@ -670,6 +676,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--no-push", action="store_true", help="sync: commit in each sessions repo but do not push")
     s.add_argument("--seq", type=int, help="show: the cited record, whole, and three either side")
     s.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="workspace: compare two record numbers or ARCHIVE#NUMBER citations")
+    s.add_argument("--show-directories", action="store_true", help="workspace --compare: include the two recorded directory paths")
     s.add_argument("--date", default="", help="prompts: the day, YYYY-MM-DD (default today)")
     s.add_argument("--records", action="append", default=[], metavar="FOLDER",
                    help="prompts: list only those no text file under this folder cites; repeat for more; exit 1 while any is left")

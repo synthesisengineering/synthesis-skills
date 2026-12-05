@@ -317,6 +317,40 @@ def test_workspace_cli_follows_a_resumed_chat_and_preserves_archive_citations(ha
     assert {p: p.read_bytes() for p in sessions.root().rglob("*") if p.is_file()} == files
 
 
+@pytest.mark.parametrize("harness_name", ["codex", "claude-code"])
+def test_workspace_compare_can_show_the_exact_two_directories_privately(harness, capsys, harness_name):
+    original = '/work/Projects with a "quote"'
+    temporary = "/linked/checkpoint\nsecond line"
+    name = "workspace-location"
+    folder = sessions.root() / "acme" / "2026-10" / f"{harness_name}-{name}"
+    data = []
+    for seq, cwd in enumerate([original, temporary]):
+        workspace = {"cwd": cwd}
+        fields = ({"kind": "meta", "source": "workspace", "data": workspace} if harness_name == "codex"
+                  else {"kind": "user", "workspace": workspace})
+        data.append({"seq": seq, "at": f"2026-10-30T10:00:0{seq}Z", "text": "unrelated message", **fields})
+    _jsonl(folder / "transcript-0001.jsonl", data)
+    (folder / "meta.json").write_text(json.dumps({"session": name, "harness": harness_name}))
+    compare = ["sessions", "workspace", name, "--compare", "0", "1"]
+    assert cli.main(compare + ["--json"]) == 1
+    default = json.loads(capsys.readouterr().out)
+    assert "directories" not in default and original not in str(default) and temporary not in str(default)
+    assert cli.main(compare + ["--show-directories", "--json"]) == 1
+    detailed = json.loads(capsys.readouterr().out)
+    assert detailed.pop("directories") == {"before": original, "after": temporary}
+    assert detailed == default and detailed["missing"]
+    assert cli.main(compare + ["--show-directories"]) == 1
+    line = capsys.readouterr().out
+    assert json.dumps(original) in line and json.dumps(temporary) in line
+    assert len(line.splitlines()) == 1 and "unrelated message" not in line
+
+
+def test_show_directories_requires_a_workspace_comparison(harness, capsys):
+    for args in (["show", "s"], ["workspace", "s"], ["export"]):
+        assert cli.main(["sessions", *args, "--show-directories"]) == 2
+        assert "workspace --compare" in capsys.readouterr().err
+
+
 def test_workspace_comparison_requires_two_distinct_ordered_observations(harness, capsys):
     folder = sessions.root() / "acme" / "2026-10" / "claude-code-c1"
     def event(seq, moment):
