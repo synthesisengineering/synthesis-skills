@@ -1263,9 +1263,11 @@ def check_temporary_work(repos: list, cwds: list, roots: list = None, venv_roots
 
 def check_versions(versions: dict, sessions: list) -> Check:
     """Harnesses on different releases mean a release is half-installed, unless one is under way now."""
-    if len(set(versions.values())) <= 1:
-        return Check("ok", "versions", f"every harness on {next(iter(versions.values()), 'nothing')}")
-    shown = ", ".join(f"{h} {v}" for h, v in sorted(versions.items()))
+    shown = ", ".join(f"{h} {v or 'unknown'}" for h, v in sorted(versions.items()))
+    if len({v for v in versions.values() if v}) <= 1:
+        if versions and all(versions.values()):
+            return Check("ok", "versions", shown)
+        return Check("unknown", "versions", shown or "no harness reported a plugin version")
     train = [s for s in sessions if not s.stale and any(c.endswith("/CHANGELOG.md") for c in s.claims)]
     if train:
         return Check("info", "versions", f"{shown}: a release is in progress ({train[0].session}); nothing repaired")
@@ -2199,22 +2201,34 @@ def _dsh_plugin(folder: Path, mine: dict, profiles: list) -> Check:
     """The adapter as setup recorded it: listed in each profile's bundles, its files the bytes setup installed, its row
     kept on in the home patch, and the runtime's own release."""
     from synthesis import __version__, dsh
-    patch, problems = folder / "cordis.patch.yml", []
+    patch, problems, installed = folder / "cordis.patch.yml", [], []
     problems += [f"{_short(patch)} no longer keeps its row on (setup.py dsh writes it back)"] if dsh.BLOCK not in _text(patch) else []
     for profile in profiles:
         manifest = paths.read_json(folder / "profiles" / profile / "package.json")
         listed = ((manifest.get("dsh") or {}).get("profile") or {}).get("bundles") if isinstance(manifest.get("dsh"), dict) else []
         files = dsh.package_files(folder / "profiles" / profile / "node_modules" / dsh.PACKAGE)
+        try:
+            package = json.loads(files.get("package.json", b""))
+        except ValueError:
+            package = {}
+        version = package.get("version") if isinstance(package, dict) else None
+        if not isinstance(version, str) or not version.strip():
+            version = ""
+        installed.append(f"{profile} {version or 'unknown'}")
+        if files and (not version or version != mine.get("version")):
+            problems.append(f"the {profile} package version cannot confirm setup's recorded version {mine.get('version')}")
         problems += ([f"the {profile} profile does not list it"] if dsh.PACKAGE not in (listed or []) else [f"the {profile} profile "
                      "holds none of its files"] if not files else [f"its files in the {profile} profile differ from those setup "
                      "installed"] if dsh.digest(files) != mine.get("digest") else [])
-    if problems or not profiles:
-        return Check("fail", "dsh plugin", "; ".join(problems) or "setup's record names no profile")
+    if not profiles:
+        return Check("fail", "dsh plugin", "; ".join(problems + ["setup's record names no profile"]))
+    shown = ", ".join(installed)
+    if problems:
+        return Check("fail", "dsh plugin", f"{shown}. " + "; ".join(problems))
     if mine.get("version") != __version__:
-        return Check("warn", "dsh plugin", f"the adapter installed is {mine.get('version')}, the runtime {__version__}: setup.py dsh "
+        return Check("warn", "dsh plugin", f"{shown}. The runtime is {__version__}. setup.py dsh "
                                            "installs the runtime's release")
-    return Check("ok", "dsh plugin", f"{dsh.PACKAGE} {__version__} in the {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}, "
-                                     f"its files those setup installed, its row kept on in {_short(patch)}")
+    return Check("ok", "dsh plugin", f"{shown}. The files match setup's record and {_short(patch)} enables the adapter.")
 
 
 def _dsh_record(home: Path) -> Check:

@@ -11,6 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - A workspace history can compare two cited records in the same chat. Codex can report a change in
   permissions even when the working directory has returned to its original path. Claude Code reports
   the directory and permission mode it supplied. An incomplete pair identifies the missing evidence.
+- The doctor names the clients that reported a plugin version and shows which adapter version each
+  installed DeepSeek profile contains. A partial update identifies the profile that needs attention.
 
 ## [5.47.1] - 2026-12-05
 

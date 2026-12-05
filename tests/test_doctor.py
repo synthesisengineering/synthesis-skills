@@ -2600,12 +2600,21 @@ def test_fetch_retries_with_the_system_ca_bundle_only_on_certificate_failures(mo
 
 def test_versions_agree_differ_or_a_release_is_in_progress():
     from synthesis import board
-    assert doctor.check_versions({"claude": "5.0.0", "codex": "5.0.0"}, []).status == "ok"
+    agree = doctor.check_versions({"codex": "5.0.0", "claude": "5.0.0"}, [])
+    assert (agree.status, agree.detail) == ("ok", "claude 5.0.0, codex 5.0.0")
     differ = {"claude": "5.0.1", "codex": "5.0.0"}
     assert doctor.check_versions(differ, []).status == "warn"
     releaser = board.Session(session="rel", claims=["/src/synthesis-skills/CHANGELOG.md"], seen=time.time())
     check = doctor.check_versions(differ, [releaser])
     assert check.status == "info" and "release is in progress (rel)" in check.detail
+
+
+def test_version_comparison_cannot_confirm_a_missing_version():
+    assert doctor.check_versions({}, []).status == "unknown"
+    check = doctor.check_versions({"muse": "", "codex": "5.0.0"}, [])
+    assert check.status == "unknown" and "codex 5.0.0, muse unknown" in check.detail
+    known_difference = doctor.check_versions({"muse": "", "codex": "5.0.0", "claude": "5.0.1"}, [])
+    assert known_difference.status == "warn" and "muse unknown" in known_difference.detail
 
 
 def test_hand_made_or_edited_packets_are_flagged(tmp_path):
