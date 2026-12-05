@@ -273,6 +273,10 @@ def cmd_resume(args) -> int:
 
 
 def cmd_handoff(args) -> int:
+    if args.records:
+        ok, lines = project.publish_records(_session(args), args.records, args.message)
+        print("\n".join(lines))
+        return 0 if ok else 1
     lines = project.handoff(_session(args), args.message)
     print("\n".join(lines))
     return 0 if lines and lines[-1].startswith("READY") else 1
@@ -610,6 +614,7 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_resume)
     s = sub.add_parser("handoff", help="commit and push changes inside this session's claims")
     s.add_argument("-m", "--message", default="Update project records")
+    s.add_argument("--records-only", dest="records", nargs="+", metavar="FILE", help="publish selected files of the bound project and keep working here")
     s.set_defaults(fn=cmd_handoff)
     s = sub.add_parser("sessions", help="export, sync, list, show, search agent session transcripts from every harness")
     s.add_argument("action", choices=("export", "sync", "list", "show", "recent", "search", "prompts"))

@@ -64,6 +64,12 @@ def stopped(repo) -> str:
     return "" if _out(repo, "symbolic-ref", "--quiet", "HEAD") else f"{repo}: detached HEAD, so nothing was committed; check out a branch first."
 
 
+def operation(repo) -> str:
+    """The unfinished Git operation a publisher or landing must leave to its owner."""
+    states = _out(repo, "rev-parse", *(w for name in BEGUN for w in ("--git-path", name))).splitlines()
+    return next((BEGUN[n] for n, path in zip(BEGUN, states) if os.path.exists(os.path.join(str(repo), path))), "")
+
+
 def checkpoint(repo, files: list, message: str, session: str) -> tuple:
     """(the commit, "") or ("", why nothing was committed): `files`, paths in `repo`, committed as the working tree holds
     them and nothing anyone else staged beside them, every hook judging it as `session`'s, read back from git, never from
@@ -137,7 +143,7 @@ def owned(repo, found: list, session: str, claims: list, branch: str, base: str)
     return mine
 
 
-def _integrate(repo, base: str, mine: list, remote: str, target: str) -> tuple:
+def _integrate(repo, base: str, mine: list, remote: str, target: str, *, records=(), expected="") -> tuple:
     """(how it went, what it says, commits applied): "pushed" with the commit pushed, "nothing" when every change is on
     `base` already, "refused" with why, or "push failed" with git's words. `mine` is applied oldest first on `base` in a
     temporary worktree of it, each change committed with `git commit -C` so every hook judges it, then pushed as a
@@ -163,6 +169,8 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str) -> tuple:
                 return "refused", (f"{repo}: NOT published: committing {c['sha'][:12]} on top of {remote}/{target} was refused; "
                                    f"nothing was pushed. Git said: {_said(made)}"), 0
             applied += 1
+        if records and _git(temp, "diff", "--quiet", expected, "HEAD", "--", *records, env=LITERAL).returncode:
+            return "refused", f"{repo}: the integrated records differ from the selected checkpoint; nothing pushed.", 0
         if not applied:
             return "nothing", "", 0
         pushed = _git(temp, "push", "--quiet", remote, f"HEAD:refs/heads/{target}")
@@ -170,10 +178,9 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str) -> tuple:
     finally:
         _git(repo, "worktree", "remove", "--force", temp)
         shutil.rmtree(temp, ignore_errors=True)
-        _git(repo, "worktree", "prune")
 
 
-def publish(repo, branch: str, remote: str, target: str, session: str, claims: list) -> tuple:
+def publish(repo, branch: str, remote: str, target: str, session: str, claims: list, *, records=(), expected="") -> tuple:
     """(this session's commits are on <remote>/<target>, how many were published now, whether they went as they are
     (else from a clean checkout), the problem). A branch that holds this session's commits alone, on top of the fetched
     upstream, is pushed as it is; else they are applied in a clean checkout of the upstream (`_integrate`). Only a
@@ -185,21 +192,31 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
         if fetched.returncode:
             return False, 0, True, f"{repo}: fetch from {remote} failed ({fetched.stderr.strip()[:200]}); commits are safe locally, nothing pushed."
         base = _out(repo, "rev-parse", "--verify", "--quiet", f"{tracking}^{{commit}}")
-        found = commits(repo, *([f"{base}..HEAD"] if base else ["HEAD", "--not", "--remotes"]))
+        head = expected or "HEAD"
+        if records and not base:
+            return False, 0, True, f"{repo}: no fetched upstream for this checkpoint; nothing pushed."
+        found = commits(repo, *([f"{base}..{head}"] if base else [head, "--not", "--remotes"]))
         if found is None:
             return False, 0, True, f"{repo}: cannot compare {branch} with {remote}/{target}; nothing pushed."
         mine = owned(repo, found, session, claims, branch, base)
+        if records:
+            wanted = set(records)
+            mine = [c for c in mine if wanted.intersection(c["files"])]
+            if any(not wanted.issuperset(c["files"]) for c in mine):
+                return False, 0, True, f"{repo}: a selected commit also changes another file; nothing pushed."
         if not mine:
+            if records and _git(repo, "diff", "--quiet", head, base, "--", *records, env=LITERAL).returncode:
+                return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."
             return True, 0, True, ""
-        alone = len(mine) == len(found) and (not base or _out(repo, "rev-list", "--count", f"HEAD..{base}") == "0")
+        alone = len(mine) == len(found) and (not base or _out(repo, "rev-list", "--count", f"{head}..{base}") == "0")
         if not alone and not base:
             return False, 0, True, (f"{repo}: {remote}/{target} does not exist yet, and {branch} holds commits that are not this "
                                     "session's; nothing pushed.")
         if alone:
-            pushed = _git(repo, "push", "--quiet", remote, f"HEAD:refs/heads/{target}")
-            how, said, count = ("pushed", _out(repo, "rev-parse", "HEAD"), len(mine)) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
+            pushed = _git(repo, "push", "--quiet", remote, f"{head}:refs/heads/{target}")
+            how, said, count = ("pushed", _out(repo, "rev-parse", head), len(mine)) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
         else:
-            how, said, count = _integrate(repo, base, mine, remote, target)
+            how, said, count = _integrate(repo, base, mine, remote, target, records=records, expected=expected)
         if how in ("refused", "nothing"):
             return how == "nothing", 0, alone, said
         _git(repo, "fetch", "--quiet", remote)
@@ -263,10 +280,9 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
         return False, f"Not landed: {where} has no commit yet, or {name} is not fetched"
     if head == up:
         return True, f"{where[:1].upper()}{where[1:]} is already at {name} ({up[:12]})"
-    states = dict(zip(BEGUN, _out(repo, "rev-parse", *(w for n in BEGUN for w in ("--git-path", n))).splitlines()))
-    begun = [n for n, path in states.items() if os.path.exists(os.path.join(str(repo), path))]
+    begun = operation(repo)
     if begun:  # moving the checkout would end it for whoever began it (git refuses that only for a merge)
-        return False, f"Not landed: {where} is in the middle of {BEGUN[begun[0]]} someone began; left as it is"
+        return False, f"Not landed: {where} is in the middle of {begun} someone began; left as it is"
     forward = _is_ancestor(repo, head, up)
     kept = not forward and not _contained(repo, head, up)  # it holds work `up` does not
     blocked = _blocking(repo, head, up)

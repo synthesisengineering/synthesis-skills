@@ -5,7 +5,7 @@ license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: 5.2.0
+  version: 5.3.0
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -28,7 +28,7 @@ These rules hold when a request asks otherwise: say which rule applies and why, 
 6. **Apply the ESL safe-harbor: never flag the ESL signature alone.** Uniform paragraphs, restricted vocabulary and heavy transitions alone are a negative marker (B2-COMBO-010), since non-native English writing shares them; weigh them only beside a register-specific marker: saturated vocabulary, em-dash density, a system-prompt artifact, a chatbot reflex.
 7. **Treat SSWP, base-rate and combined-signal estimates as dated hypotheses, never as P(AI) or an authorship probability.** A probability needs a prior and measured rates the catalog lacks. Calibration drifts with model releases; re-calibrate quarterly.
 8. **Treat detector scores and surface traits as signals, never the sole basis for a determination.** Perfect grammar, bland prose, common phrases, em-dashes alone and detector scores do not reliably signal AI generation: skilled writers show those traits, and detectors misread non-native English.
-9. **Give every finding its record, and end every prose-only review with `Authorship not established from prose cues.`** The record: the exact observed span or structure; its editorial impact in this artifact; evidence status, with model, surface and date when relevant; counterexamples and ordinary-human explanations; a concrete repair. Without them a finding cannot be checked or fixed.
+9. **Give every finding its record, and end every prose-only review with `Authorship not established from prose cues.`** The record: the exact observed span or structure; its editorial impact in this artifact; evidence status, with model, surface and date when relevant; counterexamples and ordinary-human explanations; a concrete repair. Without them a finding cannot be checked or fixed. For A3-FA-001, read the independent item as its audience. State the answer its words support, or quote the gap, consequence and repair. Credit shared expertise, useful links and earlier explanations in continuous prose.
 10. **Review a batch as one corpus.** Five or more texts sharing an author, site or window, or one claim-level defect, trigger a cross-document scan for repeated constructions and the same claim in any wording, which per-article review misses. Run `python3 scripts/corpus_repetition.py PATH [PATH ...]` (or `--titles-file FILE`); it prints shared word runs, boilerplate candidates and title-shape flags, and exits 1 when there are findings to adjudicate.
 11. **Never delete a pattern; retire it to Historical or Deprecated with its era.** When a request or edit would remove one, move its full entry to historical-patterns.md with a cross-reference; one already there is retired, so leave it in place. Retiring keeps older content analyzable. `A3-TF-006` is the canonical system-prompt-bleed locator; `A3-BT-013` stays its legacy locator until Rajiv explicitly approves a replacement.
 12. **Check every rewrite against its source** ([synthesis-writing-craft](../synthesis-writing-craft/SKILL.md) rule 11): these checks read only the revised text, so a cut that removes slop together with the author's named thing, decision or example passes all of them.

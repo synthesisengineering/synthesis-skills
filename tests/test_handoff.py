@@ -251,6 +251,94 @@ def records(tmp_path, write_config):
     return root
 
 
+def test_records_only_publishes_from_the_bound_project_without_moving_the_workspace(records, tmp_path, monkeypatch, capsys):
+    from synthesis import cli
+    here = records / "projects/alpha"
+    remote = tmp_path / "records.git"
+    source = tmp_path / "workspace"
+    source.mkdir()
+    monkeypatch.chdir(source)
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S1")
+    board.claim("S1", [str(here)], project="alpha", cwd=str(source))
+    board.notify("S1", "S2", "A separate decision awaits.")
+    seat, mail = board.load("S1"), board.inbox("S1")
+    peer = tmp_path / "peer"
+    _git(tmp_path, "clone", "-q", str(remote), str(peer))
+    (peer / "remote-note").write_text("published elsewhere")
+    _git(peer, "add", "remote-note")
+    _git(peer, "commit", "-qm", "Other record")
+    _git(peer, "push", "-q", "origin", "main")
+    (records / "local-note").write_text("belongs to a different session")
+    _git(records, "add", "local-note")
+    _git(records, "commit", "-qm", "Local record")
+    local = _git(records, "rev-parse", "HEAD")
+    (records / "projects/beta/CONTEXT.md").write_text("someone else's staged text")
+    _git(records, "add", "projects/beta/CONTEXT.md")
+    (records / "projects/beta/CONTEXT.md").write_text("and their unstaged edit")
+    (records / "draft").write_text("someone else's new file")
+    (here / "other.md").write_text("also mine but not requested")
+    (here / "next.md").write_text("selected")
+    (here / "CONTEXT.md").write_text("next checkpoint")
+    staged = _git(records, "diff", "--cached", "--binary")
+    worktrees = _git(records, "worktree", "list", "--porcelain").splitlines()[0]
+    assert cli.main(["handoff", "--records-only", "CONTEXT.md", "next.md"]) == 0
+    tip = _git(remote, "rev-parse", "main")
+    assert tip in capsys.readouterr().out
+    assert _git(remote, "show", "main:projects/alpha/next.md") == "selected"
+    assert _git(remote, "show", "main:remote-note") == "published elsewhere"
+    assert set(_git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()) == {
+        "projects/alpha/CONTEXT.md", "projects/alpha/next.md", "projects/beta/CONTEXT.md", "remote-note"}
+    assert _git(records, "rev-parse", "HEAD^") == local
+    assert _git(records, "diff", "--cached", "--binary") == staged
+    assert (records / "projects/beta/CONTEXT.md").read_text() == "and their unstaged edit"
+    assert (records / "draft").read_text() == "someone else's new file"
+    assert (here / "other.md").read_text() == "also mine but not requested"
+    assert not (records / "remote-note").exists()
+    assert os.getcwd() == str(source) and _git(records, "worktree", "list", "--porcelain").splitlines()[0] == worktrees
+    assert board.load("S1") == seat and board.inbox("S1") == mail
+    assert cli.main(["handoff", "--records-only", "next.md", "CONTEXT.md"]) == 0
+    assert _git(remote, "rev-parse", "main") == tip
+
+
+@pytest.mark.parametrize("choice", ["../beta/CONTEXT.md", "link", "folder", "missing", "*.md", "unclaimed.md"])
+def test_records_only_refuses_an_invalid_selection_before_committing_any_file(records, choice):
+    here = records / "projects/alpha"
+    board.claim("S1", [str(here / "CONTEXT.md")], project="alpha")
+    (here / "link").symlink_to(here / "CONTEXT.md")
+    (here / "folder").mkdir()
+    (here / "unclaimed.md").write_text("not claimed")
+    (here / "CONTEXT.md").write_text("ready")
+    head = _git(records, "rev-parse", "HEAD")
+    assert not project.publish_records("S1", ["CONTEXT.md", choice], "Update records")[0]
+    assert _git(records, "rev-parse", "HEAD") == head
+
+
+def test_records_only_never_publishes_an_earlier_commit_with_unselected_files(records, tmp_path):
+    from synthesis import integrate
+    here = records / "projects/alpha"
+    board.claim("S1", [str(here)], project="alpha")
+    (here / "CONTEXT.md").write_text("selected")
+    (here / "extra.md").write_text("sensitive working draft")
+    assert integrate.checkpoint(records, ["projects/alpha/CONTEXT.md", "projects/alpha/extra.md"], "Update records", "S1")[0]
+    old = _git(tmp_path / "records.git", "rev-parse", "main")
+    assert not project.publish_records("S1", ["CONTEXT.md"], "Update records")[0]
+    assert _git(tmp_path / "records.git", "rev-parse", "main") == old
+
+
+def test_records_only_requires_remote_readback_and_recovers_without_a_duplicate_commit(records, tmp_path, monkeypatch):
+    here, remote = records / "projects/alpha", tmp_path / "records.git"
+    board.claim("S1", [str(here)], project="alpha")
+    (here / "CONTEXT.md").write_text("updated")
+    read = project._out
+    with monkeypatch.context() as patch:
+        patch.setattr(project, "_out", lambda repo, *args: "" if args[0] == "ls-remote" else read(repo, *args))
+        ok, lines = project.publish_records("S1", ["CONTEXT.md"], "Update records")
+        assert not ok and "verify its branch" in lines[-1]
+    delivered = _git(remote, "rev-parse", "main")
+    assert project.publish_records("S1", ["CONTEXT.md"], "Update records")[0]
+    assert _git(remote, "rev-parse", "main") == delivered
+
+
 def test_handoff_carries_what_no_other_session_here_has_read_once_and_never_aborts(records, tmp_path):
     """5.20.0's first review: F3 (a sender's own read hid its message), F14 (a cleared file came back) and F6 (an
     error while carrying aborted the handoff before any commit)."""

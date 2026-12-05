@@ -39,13 +39,17 @@ CROSS = {"arranged": [{"event": "Dinner for the visiting team", "start": f"{DAY}
                        "arrive_buffer_minutes": 0, "buffer_reason": "the group ride arrives at the start, as the principal chose"}]}
 
 
-def checked(tmp_path: Path, cross: bool) -> tuple[int, Path]:
+def checked(tmp_path: Path, cross: bool, *, rows=None, links=None, now=None) -> tuple[int, Path]:
     prefs, events, given, out = (tmp_path / name for name in ("prefs.json", "events.json", "arranged.json", "travel.json"))
     prefs.write_text(json.dumps({"timezone": "America/New_York", "travel_policy": POLICY}), encoding="utf-8")
-    events.write_text(json.dumps({"window": {"from": DAY, "through": "2026-12-07"}, "events": [DINNER, RIDE, HOME]}), encoding="utf-8")
-    given.write_text(json.dumps(CROSS), encoding="utf-8")
+    events.write_text(json.dumps({"window": {"from": DAY, "through": "2026-12-07"},
+                                 "events": [DINNER, RIDE, HOME] if rows is None else rows}), encoding="utf-8")
+    given.write_text(json.dumps(CROSS if links is None else links), encoding="utf-8")
+    original = events.read_bytes()
     done = subprocess.run([sys.executable, str(CHECKER), "--events", str(events), "--config", str(prefs), "--today", DAY,
-                           "--json", *(["--arranged", str(given)] if cross else [])], capture_output=True, text=True)
+                           "--json", *(["--arranged", str(given)] if cross else []),
+                           *(["--now", now] if now else [])], capture_output=True, text=True)
+    assert events.read_bytes() == original
     out.write_text(done.stdout, encoding="utf-8")
     return done.returncode, out
 
@@ -93,3 +97,47 @@ def test_a_result_the_checker_refused_is_never_recorded_over(tmp_path, registrar
     code, _, refusal = registrar(settings, *OPENING, "--travel", str(result))
     assert code != 0 and "lack their travel, so this ritual is not recorded" in refusal
     assert not (tmp_path / "state" / "history.jsonl").exists()            # the registrar says what the checker said
+
+
+@pytest.mark.parametrize("direction,clock", [("day-start", "08:00"), ("day-end", "21:00")])
+@pytest.mark.parametrize("independent", [False, True])
+def test_private_outing_and_dinner_evidence_at_both_rituals(tmp_path, registrar, direction, clock, independent):
+    day, cal = "2026-12-02", "desk@example.com"
+
+    def event(key, title, start, end, *, own=False, **fields):
+        organizer = {"email": cal if own else "host@example.com", "self": own}
+        return {"calendar": cal, "id": key, "summary": title, "start": f"{day}T{start}", "end": f"{day}T{end}",
+                "organizer": organizer, "transparency": "opaque", **fields}
+
+    program = event("host-day", "Visitor workshop", "09:00", "16:00")
+    hold = event("my-hold", "Time reserved for the workshop", "09:00", "16:00", own=True)
+    lunch = event("lunch", "Workshop lunch", "12:00", "13:00", location="Cafe, 15 River St, Example City")
+    dinner = event("dinner", DINNER["summary"], "19:00", "21:30", location=DINNER["location"])
+    going = event("going", "Travel to dinner", "18:10", "18:45", own=True, visibility="private",
+                  description="Paid by: personal\nLeave: 18:10 at home\nRoute: Harbor train\nArrive: 18:45 at 88 Pier St\n"
+                              "Backup: the ferry\nFare: $11\nTicket: rail app")
+    back = event("return", HOME["summary"], "22:05", "23:50", own=True, visibility="private", description=HOME["description"])
+    confirmed = {"on": "2026-11-30", "source": "The principal confirmed the plan"}
+    walk = {"event": lunch["summary"], "start": lunch["start"], "place": lunch["location"],
+            "there": {"from": "the workshop", "minutes": 4}, "back": {"to": "the workshop", "minutes": 4},
+            "measured": "the walking route on the map", "confirmed": confirmed,
+            "program": {"calendar": cal, "id": program["id"], "on": DAY, "source": "Workshop lunch on the host agenda",
+                        "reservation": {"calendar": cal, "id": hold["id"], **confirmed}}}
+    pair = {"event": dinner["summary"], "start": dinner["start"], "calendar": cal, "id": dinner["id"],
+            "there": {"calendar": cal, "id": going["id"]}, "back": {"calendar": cal, "id": back["id"]}, "confirmed": confirmed}
+    rows = [program, hold, lunch, dinner, going, back]
+    if independent:
+        rows.append(event("other", "Independent team call", "11:58", "12:06", own=True))
+    code, path = checked(tmp_path, True, rows=rows, links={"local": [walk], "blocks": [pair]}, now=f"{DAY}T{clock}")
+    result = json.loads(path.read_text(encoding="utf-8"))
+    assert code == int(independent) and result["flagged"] == int(independent), result
+    outcome, _, reason = registrar({"travel_check": True}, "record", "--direction", direction, "--workspace", "desk",
+                                   "--date", DAY, "--outcome", "partial" if independent else "clean", "--travel", str(path))
+    history = tmp_path / "state" / "history.jsonl"
+    if independent:
+        assert outcome and "Independent team call" in reason and not history.exists()
+    else:
+        assert outcome == 0, reason
+        record = json.loads(history.read_text(encoding="utf-8"))
+        assert (record["direction"], record["outcome"], record["travel"]["in_person"]) == (direction, "clean", 2)
+        assert record["travel"]["result"] == str(path.resolve())
