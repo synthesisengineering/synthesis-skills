@@ -4206,7 +4206,10 @@ CORE_BUDGET = 32169
 # 28 for matching the reviewed post, and 25 for imports, documentation and spacing. The existing
 # verifier adds 15 lines to select the provider, route private inputs and prevent bytecode writes.
 # The workspace-history CLI and reader add the same 85 lines to the whole plugin.
-PLUGIN_BUDGET = 68788
+# Codex onboarding adds 64 lines to setup: 16 for the pinned-ref preflight, 12 to verify the installed tag,
+# 4 net to share hook-file checks, 22 net to preview the effective ref and read the installed folder,
+# 2 to run the preflight before installation, and 8 blank lines between functions.
+PLUGIN_BUDGET = 68852
 
 
 def _lines(files):

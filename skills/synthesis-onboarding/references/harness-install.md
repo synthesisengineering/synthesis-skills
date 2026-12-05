@@ -120,6 +120,17 @@ different ref, setup removes the marketplace and adds it again on that ref (a ma
 added earlier on another ref answers "already" and is re-added). An installed but
 disabled plugin is reported, never silently enabled.
 
+**Previewing a Codex install.** An exact pin older than `v5.41.0` uses the earlier hook
+layout. Setup stops before changing the runtime or the guard. To switch from that pin,
+run `sh onboard.sh plugin --clients codex --ref stable --dry-run` from the source checkout.
+Review the marketplace change, then remove `--dry-run` to apply it. To keep the pin, take
+no action. The preview can read the hooks of an installed plugin that matches its current
+version tag. For `stable`, `main` or another branch, the incoming version and its hooks
+remain unknown until Codex fetches it. A replacement version tag names the requested
+release, but its hooks still need verification. Setup reads the installed plugin after
+the update and checks its manifest before changing the guard declaration or clearing
+the earlier plugin's hook settings.
+
 **Another Claude account's folder.** A seat signed in to a second Claude account runs Claude Code with
 `CLAUDE_CONFIG_DIR` naming a folder of its own (`~/.claude-team`), whose settings, plugins, records and login are its
 own. Setup installs into it when run with that variable set: the plugin through Claude Code's own commands, which
