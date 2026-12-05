@@ -212,7 +212,9 @@ If other calendars show copies of that reservation to mark the principal busy, a
 For example, one item can be `{"calendar":"second@example.com","id":"busy-copy","on":"2026-11-30","source":"Calendar owner identified this copy of the workshop hold"}`.
 Each copy must have the hold's exact start and end, a configured availability title (`calendar_guardian.mirror_titles`,
 default `Busy`), the principal as organizer, complete guest-free attendance, default or private visibility, and no
-meeting room or conference link.
+meeting room or conference link. An empty title list disables these exemptions. A link in the copy’s description,
+including one behind linked text, can lead to a separate meeting. The checker keeps the copy busy on each
+walk it overlaps. Put supporting links in the dated private confirmation so the availability copy stays unambiguous.
 A missing or changed copy leaves a gap. An unlisted booking with identical times and title still holds time.
 
 A provider row with `eventType: workingLocation` describes where the person works. Keep that type in the saved

@@ -4197,7 +4197,9 @@ CORE_BUDGET = 32084
 # print a private capture's status or fingerprint without sending or opening a grant.
 # Travel evidence adds 32 lines: ten validate named mirror references, eleven check the live
 # occurrence and title policy, nine retain verified copies or report gaps, and two skip working-location status.
-PLUGIN_BUDGET = 68398
+# Travel review adds 16 lines: six share the availability-title preference in slot_check, two import
+# it in occurrences, and travel_check adds eight net for reading the cited calendar and detecting links in a booking.
+PLUGIN_BUDGET = 68414
 
 
 def _lines(files):

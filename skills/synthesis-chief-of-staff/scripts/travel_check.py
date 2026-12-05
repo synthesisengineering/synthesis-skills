@@ -507,15 +507,23 @@ def judge(args, config: dict, read: dict) -> dict:
         return (me(raw.get("organizer")) and not raw.get("attendeesOmitted")
                 and all(me(p) for p in raw.get("attendees") or []))
 
-    titles = slot.part(config, "calendar_guardian").get("mirror_titles") or ["Busy"]
-    mirror_titles = {t.casefold() for t in titles if isinstance(t, str)} if isinstance(titles, list) else set()
+    mirror_titles = slot.mirror_titles(config)
+
+    def program_booking(ref):
+        booking = occurrences.get(occurrence_key(ref))
+        if booking and sources and booking.calendar not in sources:
+            stop(f"calendar coverage is incomplete: read {booking.calendar} for the host program and its reservation")
+        return booking
 
     def matches_mirror(copy, hold):
         if not personal(copy) or not {copy.calendar, hold.calendar} <= sources or (copy.start, copy.end) != (hold.start, hold.end):
             return False
         raw = entries[copy.row - 1]
+        description = html.unescape(str(raw.get("description") or ""))
+        linked = re.search(r"<a\b[^>]*?\shref\s*=", description, re.IGNORECASE) or re.search(
+            r"\b(?:https?://|www\.)", re.sub(r"<[^<>]+>", " ", description), re.IGNORECASE)
         return (copy.title.casefold() in mirror_titles and not tidy(raw.get("location"))
-                and not (raw.get("conferenceData") or raw.get("hangoutLink"))
+                and not (raw.get("conferenceData") or raw.get("hangoutLink") or linked)
                 and raw.get("visibility", "default") in ("private", "default") and raw.get("eventType", "default") == "default")
 
     def apart(block, c):  # how far a block stands from a commitment
@@ -629,7 +637,7 @@ def judge(args, config: dict, read: dict) -> dict:
             require_days(leave.date(), (returned - timedelta.resolution).date())  # neither walk occupies its right endpoint
             program, verified = walked.get("program"), {}
             if program:
-                parent = occurrences.get(occurrence_key(program))
+                parent = program_booking(program)
                 if not parent or parent.start > leave or parent.end < returned:
                     lacks.append("the host program on the private walk does not identify one calendar occurrence covering both walks")
                 else:
@@ -638,7 +646,7 @@ def judge(args, config: dict, read: dict) -> dict:
                     planned.append({"fact": "the host program includes this outing", "evidence": f'{program["on"]}: {program["source"]}'})
                     if "reservation" in program:
                         evidence = program["reservation"]
-                        hold = occurrences.get(occurrence_key(evidence))
+                        hold = program_booking(evidence)
                         if personal(hold) and hold.start <= leave and hold.end >= returned:
                             ours.add(hold.row)
                             verified["program"]["reservation"] = {k: evidence[k] for k in ("id", "calendar", "on", "source")}
