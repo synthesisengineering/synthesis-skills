@@ -4215,7 +4215,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # tab listing. Calls containing page scripts also run the existing independent script check.
 # Calendar evidence adds three net guard lines to match the Muse call's name and ID. Thirteen net
 # sender lines record those identifiers on the process ticket and require one matching origin.
-CORE_BUDGET = 32575
+# R1.1/R1.4: two CLI lines select the existing session once and expose the local checkpoint refresh.
+# R1.1: 23 lines read the exact regular checkpoint blob and bound its labeled fields.
+# Five lines pin the comparison to one fetched commit and include it on explicit refresh.
+CORE_BUDGET = 32605
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4252,7 +4255,10 @@ CORE_BUDGET = 32575
 # The complete plugin includes those five browser diagnostic lines.
 # The whole plugin includes the same fifteen browser lines.
 # The full plugin includes the same sixteen calendar and ticket lines.
-PLUGIN_BUDGET = 69322
+# The same two CLI lines and 21 read-only correspondence comparison lines expose fixed reason labels
+# and their optional CLI output while ordinary callers continue to receive the compact status.
+# The same 28 core lines preview the checkpoint on a diverged shared checkout.
+PLUGIN_BUDGET = 69373
 
 
 def _lines(files):

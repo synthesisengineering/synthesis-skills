@@ -581,6 +581,29 @@ What the principal decides in dsh itself: its model key; whether it uploads sess
 on by default with the official API); whether dsh keeps loading `~/.agents/skills` before the adapter is in place; and
 keeping its `workspace-write` default, since full access voids approvals there. The doctor reports each.
 
+### Trying DeepSeek Web in a disposable workspace
+
+Before entering a test prompt, check which directory the Web session will use. DeepSeek Harness rc.5 creates its first
+default workspace under the **Web host's** Documents directory. This can be on a different machine from the browser.
+On macOS, a Web process launched with a temporary home and working directory can still use the account's real Documents
+folder. For an interactive trial, pick an empty test directory on the host, open the chat in that workspace and confirm
+the path in the session.
+
+For an automated first launch in a fresh test profile, add this row to its patch. Replace the example path with the
+absolute path to a disposable directory on the host.
+
+```yaml
+- id: workspace-controller
+  config:
+    documentsDirectory: /absolute/path/to/test-documents
+```
+
+Inspect the composed profile with `dsh --profile web --patch trial.yml --dump-config`. An eligible first launch creates
+`deepseek-harness/default-workspace` under the configured directory. An existing profile keeps its registered default
+when this setting changes. Check the selected workspace and the new session's working directory before sharing a file
+with a model. Skill discovery, log uploads and the model account each have their own settings.
+[DeepSeek's first-workspace behavior](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/api/workspace-controller/README.md#first-use-workspace)
+
 ## Coming from the starter edition (Codex)
 
 OpenAI's plugin directory lists a starter edition, `synthesis-skills-starter`: the method skills

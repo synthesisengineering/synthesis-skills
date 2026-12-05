@@ -4,6 +4,20 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.0] - 2026-12-05
+
+- Run `synthesis resume <project> --refresh` in a chat already working on that project to see its
+  saved checkpoint and newest dated session entry. If the shared checkout has fallen behind,
+  the brief also shows the fetched commit and its checkpoint alongside the local records.
+  Other sessions can keep their staged and working files in place.
+- The DeepSeek Web setup guide explains how to select a disposable workspace on its first launch
+  and how to check which directory an existing profile will use.
+- The correspondence verifier's `--explain` option names the part of a reviewed Gmail or Slack
+  message that changed. It also identifies missing delivery evidence. Accounts, recipients, message
+  text, file contents and provider identifiers stay private.
+- CI distributes the three longest skill suites across separate groups. Only jobs using the extra
+  connector packages install them. Every existing test group continues to run.
+
 ## [5.47.6] - 2026-12-05
 
 - After selecting a browser, the guard explains when to wait for the result, when an older selection

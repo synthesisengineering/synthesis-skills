@@ -87,34 +87,47 @@ def fingerprint(review):
     return hashlib.sha256(json.dumps(review, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
-def compare(review, attempt, observation):
-    """Compare independent inputs. Only the sender can attest whether it reached dispatch."""
+def _differences(names, expected, observed):
+    return [name for name, before, after in zip(names, expected, observed) if before != after]
+
+
+def assess(review, attempt, observation):
+    """Return a status and fixed reason names. Only the sender can attest whether it reached dispatch."""
     phase = observation.get("phase")
-    if phase not in ("staged", "delivered") or attempt.get("review_sha256") != fingerprint(review):
-        return "READBACK_REQUIRED"
+    if phase not in ("staged", "delivered"):
+        return "READBACK_REQUIRED", ["provider_observation"]
+    if attempt.get("review_sha256") != fingerprint(review):
+        return "READBACK_REQUIRED", ["review_binding"]
     uncertain = phase == "delivered"
     if uncertain and attempt.get("phase") not in ("attempted", "uncertain"):
-        return "READBACK_REQUIRED"
+        return "READBACK_REQUIRED", ["dispatch_phase"]
     if not uncertain and attempt.get("phase") != "before-dispatch":
-        return "READBACK_REQUIRED"
+        return "READBACK_REQUIRED", ["dispatch_phase"]
     mismatch = "READBACK_REQUIRED" if uncertain else "FRESH_REVIEW_REQUIRED"
     service = _text(review, "service")
     if service != _text(observation, "service"):
-        return mismatch
+        return mismatch, ["service"]
+    reasons = []
     if service == "gmail":
         approved = _draft(review["draft"])
         if _text(review, "account") != _text(observation, "account"):
-            return mismatch
-        matches = (_sent_mail_matches(review, observation, attempt.get("sent_id"))
-                   if uncertain else approved == _draft(observation["draft"]))
+            return mismatch, ["account"]
+        if uncertain:
+            if not _sent_mail_matches(review, observation, attempt.get("sent_id")):
+                reasons.append("sent_message_or_receipt")
+        else:
+            reasons = _differences(("draft", "draft_revision", "thread", "labels", "message_bytes"),
+                                   approved, _draft(observation["draft"]))
     elif service == "slack":
         fields = {"service", "team", "actor", "channel", "thread_ts", "text", "files"}
         extras = {"phase", "ts", "matching_post_ids", "search_complete"} if uncertain else {"phase"}
         if set(review) != fields or set(observation) - (fields | extras):
             raise ValueError("unsupported Slack message features")
-        matches = _slack(review) == _slack(observation)
+        reasons = _differences(("workspace", "sender", "channel", "thread", "text", "files"),
+                               _slack(review), _slack(observation))
         if any("id" in file for file in review["files"]):
-            matches = matches and [f.get("id") for f in review["files"]] == [f.get("id") for f in observation["files"]]
+            if [f.get("id") for f in review["files"]] != [f.get("id") for f in observation["files"]]:
+                reasons.append("reviewed_file_ids")
         if uncertain:
             # An authenticated slot ID for every file, plus its actual share in this channel and thread.
             slot_ids = attempt["allocated_file_ids"]
@@ -122,12 +135,19 @@ def compare(review, attempt, observation):
             ts = _text(observation, "ts")
             correlated = (attempt["ts"] == ts if attempt.get("ts") else
                           observation.get("matching_post_ids") == [ts] and observation.get("search_complete") is True)
-            matches = matches and correlated and slot_ids == read_ids and len(set(read_ids)) == len(read_ids)
+            if not correlated:
+                reasons.append("post_readback")
+            if slot_ids != read_ids or len(set(read_ids)) != len(read_ids):
+                reasons.append("allocated_file_ids")
     else:
         raise ValueError("provider")
-    if not matches:
-        return mismatch
-    return "DELIVERY_MATCHED" if uncertain else "STAGED_MATCH"
+    if reasons:
+        return mismatch, reasons
+    return ("DELIVERY_MATCHED" if uncertain else "STAGED_MATCH"), []
+
+
+def compare(review, attempt, observation):
+    return assess(review, attempt, observation)[0]
 
 
 def _unique(pairs):
@@ -146,10 +166,11 @@ def main(argv=None):
     mode.add_argument("--fingerprint", action="store_true", help="print only the SHA-256 to bind the sender's own receipt")
     mode.add_argument("--provider-readback", action="store_true",
                       help="derive the observation from captured Gmail or Slack API responses")
+    args.add_argument("--explain", action="store_true", help="print the comparison status and fixed reason names as JSON")
     chosen = args.parse_args(argv)
     if (chosen.attempt is None or chosen.observation is None) and not chosen.fingerprint:
         args.error("comparison requires the review, attempt record and provider observation")
-    if chosen.fingerprint and (chosen.attempt or chosen.observation):
+    if chosen.fingerprint and (chosen.attempt or chosen.observation or chosen.explain):
         args.error("a fingerprint takes only the review")
     try:
         captures = [json.loads(p.read_bytes(), object_pairs_hook=_unique) for p in (chosen.review, chosen.attempt, chosen.observation) if p]
@@ -166,10 +187,10 @@ def main(argv=None):
             else:
                 raise ValueError("provider")
             observation = observe(review, attempt, observation)
-        outcome = compare(review, attempt, observation)
+        outcome, reasons = assess(review, attempt, observation)
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
-        outcome = "EVIDENCE_INCOMPLETE"
-    print(outcome)
+        outcome, reasons = "EVIDENCE_INCOMPLETE", ["incomplete_capture"]
+    print(json.dumps({"status": outcome, "reasons": reasons}) if chosen.explain else outcome)
     return 0 if outcome in ("STAGED_MATCH", "DELIVERY_MATCHED") else 1
 
 

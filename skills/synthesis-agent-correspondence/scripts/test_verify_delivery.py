@@ -130,3 +130,49 @@ def test_cli_returns_only_the_evidence_status_and_refuses_incomplete_records(tmp
     files[2].write_text('{"phase":"delivered","phase":"staged"}', encoding="utf-8")
     assert delivery.main([str(p) for p in files]) == 1
     assert capsys.readouterr().out.strip() == "EVIDENCE_INCOMPLETE"
+
+
+def _explain(tmp_path, capsys, review, receipt, observed):
+    paths = [tmp_path / name for name in ("review.json", "attempt.json", "provider.json")]
+    for path, data in zip(paths, (review, receipt, observed)):
+        path.write_text(json.dumps(data), encoding="utf-8")
+    code = delivery.main(["--explain", *map(str, paths)])
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    return code, json.loads(captured.out)
+
+
+def test_explanation_of_a_changed_draft_names_the_revision_and_bytes_without_disclosing_either(tmp_path, capsys):
+    review = gmail()
+    read = dict(copy.deepcopy(review), phase="staged")
+    read["draft"]["message"].update(id="private-edited-revision", raw=base64.urlsafe_b64encode(b"private edit").decode())
+    assert _explain(tmp_path, capsys, review, attempt(review), read) == (
+        1, {"status": "FRESH_REVIEW_REQUIRED", "reasons": ["draft_revision", "message_bytes"]})
+
+
+def test_slack_explanation_separates_a_changed_audience_from_a_changed_file(tmp_path, capsys):
+    review = slack()
+    read = dict(copy.deepcopy(review), phase="staged", channel="private-other-room")
+    read["files"][0]["name"] = "private-other-file"
+    assert _explain(tmp_path, capsys, review, attempt(review), read) == (
+        1, {"status": "FRESH_REVIEW_REQUIRED", "reasons": ["channel", "files"]})
+
+
+def test_explanation_after_a_send_keeps_an_uncertain_delivery_open(tmp_path, capsys):
+    review = slack()
+    read = dict(copy.deepcopy(review), phase="delivered", ts="12.1")
+    read["files"][0]["id"] = "file-id"
+    receipt = attempt(review, "uncertain", allocated_file_ids=["file-id"])
+    assert _explain(tmp_path, capsys, review, receipt, read) == (
+        1, {"status": "READBACK_REQUIRED", "reasons": ["post_readback"]})
+    read.update(search_complete=True, matching_post_ids=["12.1"])
+    assert _explain(tmp_path, capsys, review, receipt, read) == (
+        0, {"status": "DELIVERY_MATCHED", "reasons": []})
+
+
+def test_missing_capture_prints_no_private_exception_or_file_contents(tmp_path, capsys):
+    review = slack()
+    read = dict(copy.deepcopy(review), phase="staged")
+    read["files"][0]["content_base64"] = "private-invalid-capture"
+    assert _explain(tmp_path, capsys, review, attempt(review), read) == (
+        1, {"status": "EVIDENCE_INCOMPLETE", "reasons": ["incomplete_capture"]})
