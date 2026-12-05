@@ -1755,6 +1755,7 @@ def _sync_workspace(ws: str, repo: Path, push: bool) -> list:
     state_file = root() / ".state" / f"sync-{ws}.json"
     state = paths.read_json(state_file)
     done, months, lines = dict(state.get("sessions", {})), collections.Counter(), []
+    unchanged_claude = set()
     refused, behind = [], _pulled(ws, repo) if push else ""
     if behind:  # nothing is written over a copy older than the upstream's
         return [behind]
@@ -1767,6 +1768,8 @@ def _sync_workspace(ws: str, repo: Path, push: bool) -> list:
                 refused.append(f"FAILED {ws}: {rel}: {exc}")
                 continue
             done[rel] = meta.get("records")
+        elif meta.get("harness") == "claude-code":
+            unchanged_claude.add(rel + "/meta.json")
     lines.extend(refused)
     for month in sorted(months):
         added = _git(repo, "add", "-A", "--", month)
@@ -1781,6 +1784,7 @@ def _sync_workspace(ws: str, repo: Path, push: bool) -> list:
             _git(repo, "reset", "-q", "--", month)
             return lines + [f"FAILED {ws}: commit for {month} refused: {(made.stdout + made.stderr).strip()[-600:]}"]
         lines.append(f"{ws}: {month}: {count} session(s) committed")
+    lines.extend(_sync_claude_cursors(ws, repo, unchanged_claude))
     lines += [line for line in [_ritual_history(ws, repo)] if line]  # whatever it says, the transcripts are pushed
     if push:
         if _git(repo, "rev-parse", "--abbrev-ref", "@{u}").returncode:
@@ -1794,6 +1798,40 @@ def _sync_workspace(ws: str, repo: Path, push: bool) -> list:
             return lines + [f"FAILED {ws}: push: {pushed.stderr.strip()[-300:]}"]
     paths.write_json(state_file, {"sessions": done, "synced": _iso(time.time()), "pushed": push})
     return lines + [f"{ws}: {repo.name} up to date" + ("" if push else " (not pushed)")]
+
+
+def _sync_claude_cursors(ws: str, repo: Path, unchanged: set) -> list:
+    """Clean current copies from before the local-cursor fix without rereading their transcripts or staging other work."""
+    if not unchanged:
+        return []
+    matches = _git(repo, "grep", "-l", "-z", "-F", '"last_claude_workspace"', "HEAD", "--", ":(glob)????-??/claude-code-*/meta.json")
+    if matches.returncode not in (0, 1):
+        return [f"FAILED {ws}: could not inspect the published session metadata: {matches.stderr.strip()[-300:]}"]
+    lines = []
+    for rel in sorted(unchanged.intersection(name.removeprefix("HEAD:") for name in matches.stdout.split("\0"))):
+        path = repo / rel
+        try:
+            saved = json.loads(_git(repo, "show", "HEAD:" + rel).stdout)
+            if not isinstance(saved, dict) or "last_claude_workspace" not in saved:
+                continue
+            del saved["last_claude_workspace"]
+            expected = json.dumps(saved, indent=1, sort_keys=True).encode("utf-8")
+            status = _git(repo, "status", "--porcelain", "--", rel)
+            if status.returncode or path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111:
+                raise ValueError("could not verify a regular metadata file")
+            if status.stdout:
+                # Retry our own exact bytes after an interrupted cleanup. A staged or independently edited file stays put.
+                if status.stdout[:2] != " M" or path.read_bytes() != expected or _git(repo, "diff", "--summary", "HEAD", "--", rel).stdout:
+                    raise ValueError("metadata has a local change; left it in place")
+            else:
+                paths.write_json(path, saved)
+            made = _git(repo, "commit", "--only", "-q", "-m", "Sessions: update metadata", "--", rel)
+            if made.returncode:
+                raise ValueError(f"metadata commit refused: {(made.stdout + made.stderr).strip()[-300:]}")
+            lines.append(f"{ws}: {rel}: removed the local export cursor")
+        except (OSError, ValueError) as exc:
+            lines.append(f"FAILED {ws}: {rel}: {exc}")
+    return lines
 
 
 def _ritual_history(ws: str, repo: Path) -> str:

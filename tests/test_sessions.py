@@ -1024,6 +1024,54 @@ def test_sync_copies_the_conversation_and_tool_calls_and_never_an_unplaced_sessi
     assert _git(synced["remote"], "rev-list", "--count", "main") == "2"
 
 
+def test_normal_sync_repairs_an_unchanged_archives_published_metadata_only(synced, monkeypatch, capsys):
+    repo, origin = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    capsys.readouterr()
+    rel = "2026-10/claude-code-c1/meta.json"
+    target = repo / rel
+    original = json.loads(target.read_text())
+    original["field_from_the_other_mac"] = "retained"
+    legacy = {**original, "last_claude_workspace": {"cwd": "/local-only/last-result"}}
+    target.write_text(json.dumps(legacy))
+    _git(repo, "commit", "--only", "-m", "Earlier sync", "--", rel)
+    _git(repo, "push")
+    earlier = _git(origin, "rev-parse", "main")
+    transcript = rel.replace("meta.json", "transcript-0001.jsonl")
+    old_blob = _git(origin, "rev-parse", "main:" + transcript)
+    staged, working = (repo / "2026-10" / name for name in ("another-session", "local-note"))
+    staged.write_text("separately staged")
+    _git(repo, "add", "--", str(staged))
+    working.write_text("separate work")
+    earlier_index = _git(repo, "diff", "--cached", "--raw")
+    monkeypatch.setattr(sessions, "_write_synced", lambda *_: pytest.fail("an unchanged archive was reread"))
+    target.write_text(json.dumps({**legacy, "pending_edit": True}))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert json.loads(target.read_text())["pending_edit"] and _git(origin, "rev-parse", "main") == earlier
+    target.write_text(json.dumps(legacy))
+
+    hooks = repo / ".git" / "hooks"
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\ntest -f .git/ready-for-metadata-sync\n")
+    hook.chmod(0o755)
+    _git(repo, "config", "core.hooksPath", str(hooks))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert json.loads(target.read_text()) == original
+    assert _git(origin, "rev-parse", "main") == earlier
+    (repo / ".git" / "ready-for-metadata-sync").touch()
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert json.loads(_git(origin, "show", "main:" + rel)) == original
+    assert json.loads(_git(origin, "show", earlier + ":" + rel)) == legacy
+    assert _git(origin, "diff", "--name-only", earlier, "main") == rel
+    assert _git(origin, "rev-parse", "main:" + transcript) == old_blob
+    assert _git(repo, "diff", "--cached", "--raw") == earlier_index
+    assert working.read_text() == "separate work" and staged.read_text() == "separately staged"
+    fixed = _git(origin, "rev-parse", "main")
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(origin, "rev-parse", "main") == fixed
+
+
 def test_sessions_another_mac_synced_are_read_from_the_repo(synced):
     folder = synced["repo"] / "2026-09" / "codex-elsewhere"
     folder.mkdir(parents=True)
