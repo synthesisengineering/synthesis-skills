@@ -1207,7 +1207,7 @@ def workspace_history(meta: dict, thread: str = "") -> list:
     return history
 
 
-def workspace_comparison(rows: list, before, after) -> dict:
+def workspace_comparison(rows: list, before, after, *, show_directories: bool = False) -> dict:
     """Compare only what the two native observations recorded, in their event order."""
     indices, citations = [], []
     for value in (before, after):
@@ -1238,9 +1238,12 @@ def workspace_comparison(rows: list, before, after) -> dict:
         elif left[field] != right[field]:
             changed.append(field)
     result = "different" if changed else "incomplete" if missing else "match"
-    return {"session": first.get("thread", first["session"]), "harness": first["harness"],
-            "before": citations[0], "after": citations[1],
-            "compared": fields, "missing": missing, "changed": changed, "result": result}
+    comparison = {"session": first.get("thread", first["session"]), "harness": first["harness"],
+                  "before": citations[0], "after": citations[1],
+                  "compared": fields, "missing": missing, "changed": changed, "result": result}
+    if show_directories:
+        comparison["directories"] = {"before": left["cwd"], "after": right["cwd"]}
+    return comparison
 
 
 # `<session> #<seq>`, or a range of them, as a record cites what the principal typed. A dash joins on the line of

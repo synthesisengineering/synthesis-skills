@@ -12,6 +12,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
   and Windsurf extensions. A missing version is reported as unknown. When every identified client
   predates the new hook schema, the doctor identifies declarations that must be corrected before an
   upgrade and checks the current approvals against the version each client actually uses.
+- Workspace comparisons can show the two recorded directory paths together. This helps recover a chat
+  that opened a temporary checkout inside a larger workspace. The normal comparison keeps paths private.
 
 ## [5.47.4] - 2026-12-05
 

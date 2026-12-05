@@ -275,6 +275,14 @@ The result names the fields that changed and any missing evidence. Exit 0 means 
 and a policy fingerprint. Claude Code reports its directory and permission mode. Each result describes the
 two archived observations. It grants no permissions and does not move the chat.
 
+To recover a particular workspace, first select the observation immediately before the temporary checkout
+became current. Add `--show-directories` to that comparison to see the exact earlier and later paths
+together, including an enclosing directory that contains several repositories. The two citations identify
+the source of each path. Missing permission evidence stays visible. Omit this option when sharing a
+comparison that should reveal only the names of changed fields.
+Some Codex turns record the effective filesystem policy but omit the workspace-roots list. Matching
+directories and write permissions then leave the full comparison incomplete.
+
 Codex can continue one chat in a second rollout file. The command uses the chat ID in the
 archived session headers to connect the files. Each keeps its own record numbers. Use
 `--compare 'ARCHIVE#NUMBER' 'ARCHIVE#NUMBER'` from the listing when a number occurs in both.
@@ -294,6 +302,20 @@ turn after recovery. A chat can already belong to the right sidebar project whil
 Moving its sidebar entry or changing a shell's directory cannot establish recovery. A coordinated switch to the
 Codex CLI can request a working root with `codex resume --cd <original-directory> <session-id>`. Confirm the other
 client is idle and inspect a fresh native turn before relying on it. This does not restore the desktop attachment.
+
+A Codex app-server client can resume the existing thread by ID with the recorded directory and the user's
+selected permission settings. Verify the thread ID, directory, roots and effective permissions in a new
+turn before resuming writes. A desktop worktree picker must offer the same enclosing workspace to do this
+in the desktop chat. [Codex app-server protocol](https://developers.openai.com/codex/app-server/)
+
+Claude Code can locate a session by ID with `claude --resume <session-id>` from another directory.
+Its `/cd` command moves the session into the destination's project storage. Confirm the owning
+session's directory and permission mode after resuming. [Claude Code sessions](https://code.claude.com/docs/en/sessions)
+
+In DeepSeek's SDK, reopen the recorded ID with `resumeSession(id)` and read its directory with
+`getWorkingDirectory()`. Call `setWorkingDirectory(originalDirectory)` on that same session when a move
+is needed. Reopen the same ID and read the directory again to verify persistence. Check the sandbox's
+reported permissions separately. [DeepSeek SDK client](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.2.2-rc.5/packages/sdk/client)
 
 A Claude Code child's transcript does not establish its parent's workspace. DeepSeek's native hook payload can
 report the working directory, sandbox mode, primary sandbox root and additional writable roots. The archive

@@ -4208,7 +4208,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # One net schema line distinguishes the legacy Codex parser. The doctor's 93 net lines identify
 # registered editor builds, read their native CLI manifests, report uncertainty, and check every
 # known client's version before issuing a legacy-only upgrade warning.
-CORE_BUDGET = 32529
+# Workspace comparison adds three session lines to return the two recorded directories on request.
+# Seven CLI lines validate that option, document it, and render the two paths with control characters escaped.
+CORE_BUDGET = 32539
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4241,7 +4243,8 @@ CORE_BUDGET = 32529
 # The same 70 doctor lines and 24 net release lines start the isolated process group, wait with
 # a deadline, clean up on interruption and collect its report without waiting on inherited pipes.
 # The same 94 lines belong to the core and the whole plugin.
-PLUGIN_BUDGET = 69276
+# The same ten workspace lines are included in the complete plugin.
+PLUGIN_BUDGET = 69286
 
 
 def _lines(files):
