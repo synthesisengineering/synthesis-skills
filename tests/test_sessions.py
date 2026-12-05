@@ -3359,14 +3359,18 @@ def test_the_hourly_fetch_leaves_fetch_head_alone_says_why_and_never_asks(tmp_pa
     gone, odd = tmp_path / "workspaces" / "ai-knowledge-gone", tmp_path / "workspaces" / "ai-knowledge-odd"
     for repo in (gone, odd):
         _g(tmp_path, "init", "-q", str(repo))
-    _g(gone, "remote", "add", "origin", str(tmp_path / "no-such-remote.git"))
+    missing_remote = tmp_path / ("shelf-" + "a" * 100) / ("shelf-" + "b" * 100) / "no-such-remote.git"
+    _g(gone, "remote", "add", "origin", str(missing_remote))
     subprocess.run([b"git", b"-C", bytes(odd), b"remote", b"add", b"origin", b"/no/such/caf\xe9.git"], check=True)
     write_config({"knowledge_roots": [str(knowledge), str(gone), str(odd)]})
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
     sessions.fetch()
     assert (knowledge / ".git" / "FETCH_HEAD").read_bytes() == head
     kept = json.loads((sessions.root() / ".state" / "fetch.json").read_text(encoding="utf-8"))["repos"]
-    assert "does not appear to be a git repository" in kept[str(gone)]["failed"] and kept[str(odd)]["failed"]
+    reason = kept[str(gone)]["failed"]
+    assert len(reason) <= 200 and reason.startswith("fatal: ")
+    assert "no-such-remote.git" in reason and "does not appear to be a git repository" in reason
+    assert kept[str(odd)]["failed"]
     seen, run = [], subprocess.run
     monkeypatch.setattr(subprocess, "run", lambda args, **kw: seen.append((args, kw.get("env") or {})) or run(args, **kw))
     _g(odd, "config", "core.sshCommand", "ssh -i /a/key/of/their/own")
@@ -3375,6 +3379,24 @@ def test_the_hourly_fetch_leaves_fetch_head_alone_says_why_and_never_asks(tmp_pa
     assert all("--no-write-fetch-head" in a for a, _ in seen if "fetch" in a) and sorted(fetches) == sorted(map(str, (knowledge, gone, odd)))
     assert all(e["GIT_TERMINAL_PROMPT"] == "0" and e["GCM_INTERACTIVE"] == "never" for e in fetches.values())
     assert "BatchMode=yes" in fetches[str(knowledge)]["GIT_SSH_COMMAND"] and "GIT_SSH_COMMAND" not in fetches[str(odd)]
+
+
+@pytest.mark.parametrize("address_path", ["catalog.git", "shelves/" * 60 + "catalog.git"])
+def test_fetch_errors_keep_the_reason_and_remove_url_userinfo(monkeypatch, tmp_path, address_path):
+    address = f"https://reader@example.invalid/{address_path}"
+    failure = f"fatal: unable to access '{address}': repository unavailable"
+    result = subprocess.CompletedProcess([], 1, b"", failure.encode())
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: result)
+
+    reason = sessions._fetch_one(str(tmp_path))
+    full = failure.replace("reader@", "")
+    assert "reader@" not in reason
+    if len(full) <= 200:
+        assert reason == full
+    else:
+        assert len(reason) == 200
+        assert reason.startswith("fatal: unable to access 'https://example.invalid/")
+        assert reason.endswith("catalog.git': repository unavailable")
 
 
 def test_the_hourly_fetch_says_when_it_is_off_or_has_nothing_to_fetch(tmp_path, write_config, capsys):

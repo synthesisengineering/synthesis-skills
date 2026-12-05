@@ -1696,7 +1696,8 @@ def _fetch_one(repo: str) -> str:
                                                    said[-1] if said else f"exit {done.returncode}")
     except (OSError, subprocess.SubprocessError) as exc:
         why = str(exc)
-    return re.sub(r"//[^/@\s]+@", "//", why)[:200]  # a remote's address can carry a credential
+    why = re.sub(r"//[^/@\s]+@", "//", why)  # a remote's address can carry a credential
+    return why if len(why) <= 200 else why[:97] + " … " + why[-100:]
 
 
 def fetch() -> list:
