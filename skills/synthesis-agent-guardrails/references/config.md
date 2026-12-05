@@ -101,6 +101,19 @@ The guard reads Python identifiers using the normalized spelling Python assigns 
 values and filenames and computes the file digest from the original bytes. It requests approval when it cannot
 preserve the program’s meaning, including when a template exposes the original spelling of an expression.
 
+## Test and task runners
+
+The guard inspects the local files selected by pytest, unittest discovery, nose2, green, ward and doctest.
+It follows their project-local Python imports and reads executable doctest examples separately from the surrounding
+document. Python files use the same source decoder and identifier rules as direct script calls. The original bytes
+determine the source limit and the file digest.
+
+For tox, nox, Invoke, Make and project script tables, the guard inspects the commands selected by the runner.
+It applies the same rules to those commands as it applies when they are entered directly. An unreadable selection
+or one that exceeds the guard's reading limits requires approval. Make reads explicit files in order, follows
+includes and uses the selected recipe and its prerequisites. For an npm restart without an explicit restart
+script, the outer restart lifecycle surrounds the stop and start lifecycles.
+
 ## Contents
 
 - [Keys](#keys)

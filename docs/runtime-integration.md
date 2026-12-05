@@ -1229,10 +1229,8 @@ stay open, and no hook running as that same user can close them:
   overriding the `tmp_path` fixture), or
   that reaches a writer outside its tests by a name it builds at run time (`getattr` with a name
   joined from pieces, a call through a name it assigns), or through a plugin installed rather
-  than its own (plan item 22.21 and its review rounds 1 to 3; crafted). Test runners other than pytest (`unittest` discovery, `tox`,
-  `nox`) are ordinary and their tests are not yet read. One that loads synthesis
-  through `importlib`, `__import__`, `exec`, `eval`, `compile` or `runpy` by a name or a
-  text that says synthesis waits for the principal's code, or is refused on the line.
+  than its own (plan item 22.21 and its review rounds 1 to 3; crafted). The guard reads the project modules and tasks selected by the
+  [supported test runners](../skills/synthesis-agent-guardrails/references/config.md#test-and-task-runners).
 - The same kind of program, loading the installer by a name the item above leaves unread
   (one built from a piece held in a name), can replace what the installer bound when it
   loaded (`install._approve`, `install._released`) by names it builds at run time, then call
