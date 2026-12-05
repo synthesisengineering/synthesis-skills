@@ -365,6 +365,10 @@ def test_ci_runs_the_local_command_in_jobs_that_together_run_each_test_once():
     assert "run: python -m pytest -q tests/ skills/" not in workflow  # no job runs the whole of it
     assert list((ROOT / "tests").glob("test_*.py")) and unrun_core_tests(ROOT, core) == []
     assert unrun_skill_tests(ROOT, skills) == []
+    from fnmatch import fnmatchcase
+    from string import ascii_lowercase
+    for letter in ascii_lowercase:
+        assert sum(fnmatchcase(f"skills/synthesis-{letter}-example", part) for part in skills) == 1, letter
     oses = re.findall(r"[\w.-]+", re.search(r"^\s+os: \[(.+)\]$", workflow, re.M).group(1))
     pythons = re.findall(r"[\w.]+", re.search(r"^\s+python: \[(.+)\]$", workflow, re.M).group(1))
     excluded = set(re.findall(r'- os: ([\w.-]+)\n\s+python: "?([\w.]+)"?', workflow))
@@ -547,7 +551,7 @@ def test_the_expression_reader_reads_as_github_does():
 
 
 def route(*, os: str = "macos-latest", event: str = "pull_request", head="org/repo", actor: str = "maintainer",
-          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[m-o]*"):
+          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[a-cm-n]*"):
     """Where the test job runs, for a run started by `actor` and this attempt of it by `again` (a re-run), from a pull
     request whose code is on `head` (None: GitHub sent no pull request payload) or from a push."""
     github = {"event_name": event, "actor": actor, "triggering_actor": again or actor, "repository": "org/repo",
@@ -582,7 +586,7 @@ def test_only_a_listed_maintainers_own_macos_skill_jobs_are_routed_to_a_self_hos
 
 def test_only_the_three_verified_skill_parts_use_the_headless_mac():
     parts = ci_workflow()["jobs"]["test"]["strategy"]["matrix"]["part"]
-    verified = {"skills/synthesis-[a-l]*", "skills/synthesis-[m-o]*", "skills/synthesis-[p-z]*"}
+    verified = {"skills/synthesis-[a-cm-n]*", "skills/synthesis-[d-hs-z]*", "skills/synthesis-[i-lo-r]*"}
     assert verified.issubset(parts)
     for part in [*parts, "skills/new-part"]:
         expected = SELF_HOSTED_MAC if part in verified else "macos-latest"
@@ -684,7 +688,7 @@ def test_ci_installs_the_connector_lock_only_where_its_packages_are_used():
 
 
 def test_only_the_skills_parts_fetch_chrome_and_a_runner_that_provides_it_is_not_made_to():
-    """The browser tests are all in skills' folders, so only those two parts fetch Chrome's headless shell (about 90 MB
+    """The browser tests are all in skills' folders, so only those three parts fetch Chrome's headless shell (about 90 MB
     each time); a self-hosted runner that already provides one, in its own environment, is not made to fetch another."""
     chrome = next(step for step in ci_workflow()["jobs"]["test"]["steps"] if "@puppeteer/browsers" in str(step.get("run", "")))
     assert chrome["if"] == "startsWith(matrix.part, 'skills/')"

@@ -33,7 +33,7 @@ jobs:
   test:
     runs-on: >-
       ${{ matrix.os == 'macos-latest'
-      && contains(fromJSON('["skills/synthesis-[a-l]*", "skills/synthesis-[m-o]*", "skills/synthesis-[p-z]*"]'), matrix.part)
+      && contains(fromJSON('["skills/synthesis-[a-cm-n]*", "skills/synthesis-[d-hs-z]*", "skills/synthesis-[i-lo-r]*"]'), matrix.part)
       && contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.actor)
       && contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.triggering_actor)
       && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -45,7 +45,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         # The newest Python on both systems; Linux keeps 3.12 and macOS Apple's own /usr/bin/python3 (3.9), the oldest the
-        # plugin runs on: four interpreters, 24 jobs, 12 of them on macOS, where GitHub's runners are scarcest (A5,
+        # plugin runs on: four system/interpreter combinations, 36 jobs, 18 of them on macOS, where GitHub's runners are scarcest (A5,
         # 2026-11-17). The installer pins nothing newer than the newest here (install.TESTED, which a test reads here).
         python: ["3.12", "3.15", "apple"]
         # What `python3 -m pytest -q tests/ skills/` runs, in nine jobs: the core's tests in six parts by file name,
@@ -58,8 +58,9 @@ jobs:
         # on GitHub's runner, 6.7 for 5.38.0's), its other hosted jobs 5 to 9.5 minutes; timed the same day with the six
         # old parts run side by side on the principal's Mac, they took 213 to 402 seconds. Each part here took at most
         # 245 seconds that way (a-c 204, d-h 203, i-o 217, p-r before u 212, p-r from u 209, s-z 241; skills a-l 205,
-        # m-o 245, p-z 153). A lint test holds that each test file runs in exactly one job.
-        part: ["tests/test_[a-c]*.py", "tests/test_[d-h]*.py", "tests/test_[i-o]*.py", "tests/test_[p-r][a-t]*.py", "tests/test_[p-r][u-z]*.py", "tests/test_[s-z]*.py", "skills/synthesis-[a-l]*", "skills/synthesis-[m-o]*", "skills/synthesis-[p-z]*"]
+        # m-o 245, p-z 153). On December 5, m-o hit the hosted Mac limit twice. Separate meeting prep, onboarding
+        # and the skills manager. The longest group in two local suites fell from 316 to 237 and 312 to 224 seconds.
+        part: ["tests/test_[a-c]*.py", "tests/test_[d-h]*.py", "tests/test_[i-o]*.py", "tests/test_[p-r][a-t]*.py", "tests/test_[p-r][u-z]*.py", "tests/test_[s-z]*.py", "skills/synthesis-[a-cm-n]*", "skills/synthesis-[d-hs-z]*", "skills/synthesis-[i-lo-r]*"]
         exclude:
           # Apple's own /usr/bin/python3 (3.9). Until 2026-11-11 a Linux job on setup-python's 3.9 stood in for it. That day
           # apt on the two images that still have a 3.9 build (ubuntu-22.04 and ubuntu-24.04) could resolve no mirror, so
@@ -133,13 +134,13 @@ jobs:
           test -x "$browser"
           echo "SYNTHESIS_TEST_CHROMIUM=$browser" >> "$GITHUB_ENV"
       - name: Install the connector dependencies for the tests that use them
-        # The a–l skills exercise the connector and the inbox TLS helper. The s–z core tests compare
+        # The group containing inbox cleanup and knowledge distribution exercises the connector and TLS helper. The s–z core tests compare
         # the YAML reader against the pinned PyYAML. The lock supports Python 3.12 and newer.
-        if: matrix.python != 'apple' && (matrix.part == 'skills/synthesis-[a-l]*' || matrix.part == 'tests/test_[s-z]*.py')
+        if: matrix.python != 'apple' && (matrix.part == 'skills/synthesis-[i-lo-r]*' || matrix.part == 'tests/test_[s-z]*.py')
         run: |
           python -m pip install --require-hashes --no-deps -r skills/synthesis-kb-distribution/scripts/connector/requirements.txt
           echo "SYNTHESIS_REQUIRE_FASTMCP=1" >> "$GITHUB_ENV"
-      - name: One half of the core's tests, or every skill's tests, wherever they live
+      - name: Run this group of core or skill tests
         run: python -m pytest -q ${{ matrix.part }}
         env:
           SYNTHESIS_REQUIRE_SANDBOX: "1"  # sandbox tests fail instead of skipping
