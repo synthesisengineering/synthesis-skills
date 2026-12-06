@@ -10,6 +10,7 @@ and built folders that must fail. The third is the command line, and the git tre
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -130,6 +131,26 @@ def test_writing_collection_routes_editorial_review_and_explicit_pattern_researc
         prose = " ".join(text.split())
         for route in bad_routes:
             assert route.casefold() not in prose.casefold(), (name, route)
+
+
+def test_worked_source_examples_check_the_claim_with_the_available_evidence(built):
+    files = folder(built, "writing")
+    references = "skills/synthesis-fact-checking/references/"
+    guide = files[references + "citation-laundering-detection.md"].decode()
+    survey = guide.split("### 4.1 ", 1)[1].split("### 4.2 ", 1)[0]
+    report = guide.split("### 4.3 ", 1)[1].split("### 4.4 ", 1)[0]
+    for case in (survey, report):
+        assert "AI-CONTENT-FARM" not in case
+        assert "drafting method is unknown" in case
+        assert "independent" in case
+    assert "47 participants" in survey and "questionnaire" in survey
+    assert "both" in report.lower() and "unnamed survey" in report
+    assert "field dates" in report and "exact question" in report
+    archive = files[references + "coverage-map.md"]
+    passages = re.findall(rb"^~~~~text\n(.*?)^~~~~$", archive, re.MULTILINE | re.DOTALL)
+    preserved = {hashlib.sha256(passage).hexdigest() for passage in passages}
+    assert {"1cf17663ed332363aebe3927e285dbb81efe69a822cc13f8e72cec49c24a4e1b",
+            "247a76b9537e7ae3cc26e90aace97acf699e215e25d24a3620a64a994ba871c6"} <= preserved
 
 
 def test_each_folder_holds_its_skills_its_three_manifests_and_the_two_licenses(built):

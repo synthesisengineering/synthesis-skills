@@ -221,11 +221,11 @@ Following S1's reference: the arXiv preprint is locatable. The authors have no O
 
 **Step 2 upstream identification:** All three level-0 paths converge on the arXiv preprint. U = {U1: arXiv preprint by non-ORCID authors}.
 
-**Step 3 provenance classification:** The arXiv preprint is technically locatable, so it is not SYNTHETIC-CITATION in the URL sense. But: no institutional affiliations, no peer review, no ORCIDs, no preregistration, no methods detail, no replication. The preprint is PERSONAL-BLOG-equivalent in provenance terms. Possibly AI-CONTENT-FARM if the authors are themselves synthetic.
+**Step 3 provenance classification:** The preprint reports what 47 people said in a survey. It gives no instrument or method showing that researchers measured their problem-solving performance. Its drafting method is unknown.
 
-**Step 4 independence check:** GI = 0 if the preprint is classified PERSONAL-BLOG (low-trust upstream); GI = 1 if treated charitably as a preprint with weak provenance. Either way, the draft's three level-0 citations represent at most a single upstream of weak provenance, not three independent sources.
+**Step 4 independence check:** All three citations lead to one preprint. No independent measurement in this record corroborates a 31 percent decline.
 
-**Step 5 scoring and remediation:** The claim is unverifiable as stated. Remediation: remove the 31 percent specific figure; do not claim "research shows" without naming a verifiable study; if the underlying intuition (LLM tools may impair certain problem-solving) is worth preserving, source it from a different study with verifiable provenance or explicitly hedge it.
+**Step 5 scoring and remediation:** Ask for the questionnaire, what was measured before and after, and how the percentage was calculated. Without those records, leave out the performance claim. To report respondents’ impressions, establish what question they answered and attribute their answers to the survey.
 
 **Lesson:** Three news outlets independently writing about a topic looks like multi-source corroboration. When all three cite each other or one common preprint, GI=1. The publication dates of S1, S2, S3 (Nov 2025, Dec 2025, Jan 2026) are also a tell: a true multi-source claim usually accumulates citations over a longer window from authors not in conversation with each other. A two-month cluster around a single preprint is a signature of laundering, not corroboration.
 
@@ -254,7 +254,7 @@ When fact-checking a medical or scientific claim with PubMed-indexed citations, 
 
 **Cross-reference to C1-SYNTH-001:** The fabricated paper that originates the chain is a SYNTHETIC-CITATION upstream. The laundering protocol detects the chain shape; the synthetic-sources protocol classifies the upstream. Both are needed; applying only one misses the other half of the failure mode.
 
-### 4.3 The Wikipedia-news-AI-farm invented example
+### 4.3 Two citations that lead to one unnamed survey (invented example)
 
 A worked example showing how a chain that appears to cross publication categories can still collapse to one upstream.
 
@@ -278,11 +278,11 @@ The 42 percent figure appears in a report titled "AI in Small Business: 2025 Ado
 
 **Step 2 upstream identification:** Both level-0 paths converge on this single research-report site. U = {U1: the research-report domain}.
 
-**Step 3 provenance classification:** The research-report site presents AI-CONTENT-FARM markers (domain age, volume, no editorial team, no methodology, uniform structure across unrelated topics, no traceable bylines). Classification: AI-CONTENT-FARM.
+**Step 3 provenance classification:** The report names no survey and gives no sampling method or question. A reporter cannot use it to verify the 42 percent figure. Its drafting method is unknown.
 
-**Step 4 independence check:** GI = 0. The Wikipedia article and the news article do not constitute two sources; they both forward the same content-farm claim.
+**Step 4 independence check:** Both citations lead to one report. Neither offers independent corroboration for the adoption rate.
 
-**Step 5 scoring and remediation:** Remove the 42 percent figure. The claim is unverifiable. If the underlying point (adoption is rising among small businesses) is worth preserving, source it from a different study with traceable methodology, or rewrite as a hedged general observation that does not depend on a specific number.
+**Step 5 scoring and remediation:** Ask the publisher for the survey, the population, the field dates and the exact question. Without those records, leave out the figure. A claim that adoption rose also needs comparable results from more than one date.
 
 **Lesson:** Surface-level credibility (Wikipedia + technology news outlet) is not graph independence. Both intermediate nodes can be doing the same thing: trusting and forwarding a single low-provenance upstream. The graph traversal is the only reliable way to detect this; visual inspection of citation surface ("two named sources, looks fine") will miss it every time.
 
