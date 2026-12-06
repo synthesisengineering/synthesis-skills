@@ -794,7 +794,16 @@ def test_packaged_weekly_review_uses_the_installed_core_for_an_unclaimed_tab(wri
     runtime_home = tmp_path / "runtime"
     runtime_home.mkdir()
     (runtime_home / "current").symlink_to(written / "core", target_is_directory=True)
-    scope = {"workspace": "office", "browser": "chrome", "profile": "Work", "host": "desk"}
+    script = written / "chief-of-staff/skills/synthesis-daily-rituals/scripts/weekly_tabs.py"
+    command = [sys.executable, "-I", str(script), "--workspace", "office", "--browser", "chrome",
+               "--profile", "Work", "--ritual", "day-end", "--day", "2026-12-04"]
+    options = dict(env={**alone(tmp_path), "SYNTHESIS_HOME": str(runtime_home), "SYNTHESIS_HOST": "desk"},
+                   cwd=tmp_path, text=True, capture_output=True, timeout=30)
+    due = subprocess.run(command, **options)
+    assert due.returncode == 0, due.stderr
+    request = json.loads(due.stdout)
+    assert request["action"] == "inventory" and request["friday"] == "2026-12-04"
+    scope = request["scope"]
     inventory = tmp_path / "inventory.json"
     inventory.write_text(json.dumps({
         "scope": scope, "verified_profile": "Work", "observed_on": "2026-12-04",
@@ -803,13 +812,7 @@ def test_packaged_weekly_review_uses_the_installed_core_for_an_unclaimed_tab(wri
                   "in_use": False, "protected": False, "completion": "the reading is finished",
                   "native": {"kind": "browser.tabs", "instance": "test-run", "id": 7}}],
     }), encoding="utf-8")
-    script = written / "chief-of-staff/skills/synthesis-daily-rituals/scripts/weekly_tabs.py"
-    result = subprocess.run(
-        [sys.executable, "-I", str(script), "--workspace", "office", "--browser", "chrome", "--profile", "Work",
-         "--ritual", "day-end", "--day", "2026-12-04", "--read", str(inventory)],
-        env={**alone(tmp_path), "SYNTHESIS_HOME": str(runtime_home), "SYNTHESIS_HOST": "desk"},
-        cwd=tmp_path, text=True, capture_output=True, timeout=30,
-    )
+    result = subprocess.run([*command, "--read", str(inventory)], **options)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"scope": scope, "friday": "2026-12-04", "action": "ask", "tab": "tab-7"}
 
