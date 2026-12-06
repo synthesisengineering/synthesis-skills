@@ -463,5 +463,8 @@ def parse_and_validate(model_output: str):
 if __name__ == "__main__":
     # Smoke test from stdin: pipe a raw email message in.
     import sys
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        import argparse
+        argparse.ArgumentParser(description="Read a message from standard input and print its sanitized form.").parse_args()
     raw = sys.stdin.read()
     print(sanitize_message(raw))

@@ -17,6 +17,9 @@ import email, collections
 from email.utils import parseaddr
 import sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
+if __name__ == "__main__" and sys.argv[1:] in (["-h"], ["--help"]):
+    import argparse
+    argparse.ArgumentParser(description="Report inbox senders and which rules cover them.").parse_args()
 from _lib import MANIFEST_PATH, connect, dec, _load_yaml
 
 MASKED_DOMAINS = {"icloud.com", "privaterelay.appleid.com"}
