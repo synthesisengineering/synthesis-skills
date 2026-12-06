@@ -30,6 +30,7 @@ This is a production requirement, not proof that every provider or model complie
 
 ## Contents
 
+- [Earlier editorial routes](references/editorial-routing-history.md)
 - [references/coverage-map.md](references/coverage-map.md): where each part of the 2.0.0 text now lives, and the audit script's move here.
 - Requirements, Capability Boundary, The character audit, Rationale, Application, Related: below.
 

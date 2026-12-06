@@ -35,6 +35,7 @@ The writer's own instructions and later edits govern the piece where they apply,
 
 ## Contents
 
+- [Earlier editorial routes](references/editorial-routing-history.md)
 - [references/principles.md](references/principles.md): the craft tradition and the full principles by craft level (sentences, paragraphs and pacing, voice and honesty, voice across registers, structure, process, revision), each with its reasoning and examples, then the quick-reference list. Read it when drafting or revising, or when a binding rule needs its full reasoning.
 - [references/revision-fidelity.md](references/revision-fidelity.md): binding rule 11 in full: what the source is, what to keep, the survival map, restoring without guessing, first-draft fidelity, and five worked cases. Read it before revising, condensing, adapting or reviewing someone's prose, and before a first draft becomes the baseline.
 - [references/autopilot-writing-quality.md](references/autopilot-writing-quality.md): writing outcome review: how to judge, reject, calibrate and repair in an autonomous review. Read it before reviewing prose without the writer present.

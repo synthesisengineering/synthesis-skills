@@ -29,6 +29,7 @@ A hedge, a long preamble or an unexplained reference can get between a reader an
 
 ## Contents
 
+- [Archived 2.1.0 examples](references/detailed-pitfalls-1-archived-2.1.0.md)
 - [references/catalog.md](references/catalog.md): the full text of patterns 1 to 24 with their fixes, and the quick-reference checklist (phrases to grep for, cringe patterns beyond phrases, structural checks). Read it when scanning or editing.
 - [references/detailed-pitfalls.md](references/detailed-pitfalls.md): examples, why each pattern fails, fixes and edge cases for all 24. Read it when a case is unclear or when teaching.
 - [Editorial method and related skills](references/background.md) explains how to use the catalog on a draft.

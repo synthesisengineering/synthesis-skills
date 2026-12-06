@@ -30,6 +30,7 @@ Records how text was produced and changed, and keeps every claim about it inside
 
 ## Contents
 
+- [Earlier editorial routes](references/editorial-routing-history.md)
 - [references/workflow.md](references/workflow.md): the seven steps in full with every command and option. Read it when running a step for the first time in a session.
 - [references/capability-claims.md](references/capability-claims.md): evidence classes and bounded language. Read it before stating what a provider or detector does.
 - [references/open-weight-runner-contract.md](references/open-weight-runner-contract.md): local generation by hand against a loopback endpoint, with the runtime metadata to capture first. Read it before local generation.

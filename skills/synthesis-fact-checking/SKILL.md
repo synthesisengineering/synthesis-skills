@@ -36,6 +36,7 @@ Rule numbers are the section numbers that other files cite as "SKILL.md section 
 
 ## Contents
 
+- [Earlier editorial routes](references/editorial-routing-history.md)
 - [3.0.0 entry point](references/entrypoint-3.0.0.md). Use this complete historical text to trace the former rule numbers and explanations.
 - [Prior signature summaries](references/past-source-signatures.md). Use when tracing the old checklist’s examples or claims.
 - [Prior family-checking method](references/family-method-v2-archive.md). Its original instructions are preserved for historical replication. Factual review follows rules 1–6 above.
