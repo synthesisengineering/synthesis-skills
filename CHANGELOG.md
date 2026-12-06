@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.49.1] - 2026-12-06
+
+### Fixed
+
+- The travel check verifies each walk to and from an outing separately. When the host program ends with the outing, the traveler's linked reservation can cover the return. The check still reports independent meetings that overlap either walk.
+- The travel check verifies each availability copy against the host program or personal reservation named in its dated evidence. It reports the two groups separately and flags independent bookings, including ones with identical hours and titles.
+
 ## [5.49.0] - 2026-12-05
 
 ### Added

@@ -4296,7 +4296,9 @@ CORE_BUDGET = 34914
 # The plugin includes the same 23 upload review lines.
 # The writing skill adds 77 lines for its standalone editorial prompt: 17 for shared inputs and authorship labels,
 # 29 to select the article, assignment and source, 13 to verify and return the pinned rubric, and 18 for the CLI.
-PLUGIN_BUDGET = 72003
+# Travel adds 15 net lines to identify the linked booking covering each walk and report other overlaps.
+# Travel adds five net lines to validate copies across both source lists and verify each against its named busy booking.
+PLUGIN_BUDGET = 72023
 
 
 def _lines(files):
