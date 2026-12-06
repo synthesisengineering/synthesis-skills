@@ -144,13 +144,17 @@ def test_worked_source_examples_check_the_claim_with_the_available_evidence(buil
         assert "drafting method is unknown" in case
         assert "independent" in case
     assert "47 participants" in survey and "questionnaire" in survey
+    conclusion = survey.split("**Lesson:**", 1)[1].lower()
+    assert all(name in conclusion for name in ("news article", "linkedin post", "aggregator", "preprint"))
+    assert "dates" in conclusion and "second study" in conclusion
     assert "both" in report.lower() and "unnamed survey" in report
     assert "field dates" in report and "exact question" in report
     archive = files[references + "coverage-map.md"]
     passages = re.findall(rb"^~~~~text\n(.*?)^~~~~$", archive, re.MULTILINE | re.DOTALL)
     preserved = {hashlib.sha256(passage).hexdigest() for passage in passages}
     assert {"1cf17663ed332363aebe3927e285dbb81efe69a822cc13f8e72cec49c24a4e1b",
-            "247a76b9537e7ae3cc26e90aace97acf699e215e25d24a3620a64a994ba871c6"} <= preserved
+            "247a76b9537e7ae3cc26e90aace97acf699e215e25d24a3620a64a994ba871c6",
+            "d739ee364795110efdefcad3af5de30c55e5c26fe9e2a81540502fd637060a3a"} <= preserved
 
 
 def test_each_folder_holds_its_skills_its_three_manifests_and_the_two_licenses(built):

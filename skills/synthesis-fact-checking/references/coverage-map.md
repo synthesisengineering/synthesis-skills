@@ -162,3 +162,11 @@ The 42 percent figure appears in a report titled "AI in Small Business: 2025 Ado
 
 **Step 5 scoring and remediation:** Remove the 42 percent figure. The claim is unverifiable. If the underlying point (adoption is rising among small businesses) is worth preserving, source it from a different study with traceable methodology, or rewrite as a hedged general observation that does not depend on a specific number.
 ~~~~
+
+### Earlier conclusion about the three citations, December 5, 2026
+
+Source `565c822e7b9b0d230508aa9fa742b4c2a4c18976`, `skills/synthesis-fact-checking/references/citation-laundering-detection.md`, line 230. Passage SHA-256 `d739ee364795110efdefcad3af5de30c55e5c26fe9e2a81540502fd637060a3a`.
+
+~~~~text
+**Lesson:** Three news outlets independently writing about a topic looks like multi-source corroboration. When all three cite each other or one common preprint, GI=1. The publication dates of S1, S2, S3 (Nov 2025, Dec 2025, Jan 2026) are also a tell: a true multi-source claim usually accumulates citations over a longer window from authors not in conversation with each other. A two-month cluster around a single preprint is a signature of laundering, not corroboration.
+~~~~

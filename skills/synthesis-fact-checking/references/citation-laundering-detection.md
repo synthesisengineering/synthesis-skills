@@ -227,7 +227,7 @@ Following S1's reference: the arXiv preprint is locatable. The authors have no O
 
 **Step 5 scoring and remediation:** Ask for the questionnaire, what was measured before and after, and how the percentage was calculated. Without those records, leave out the performance claim. To report respondents’ impressions, establish what question they answered and attribute their answers to the survey.
 
-**Lesson:** Three news outlets independently writing about a topic looks like multi-source corroboration. When all three cite each other or one common preprint, GI=1. The publication dates of S1, S2, S3 (Nov 2025, Dec 2025, Jan 2026) are also a tell: a true multi-source claim usually accumulates citations over a longer window from authors not in conversation with each other. A two-month cluster around a single preprint is a signature of laundering, not corroboration.
+**Lesson:** The news article cites the preprint. The LinkedIn post cites the article, and the aggregator cites both the article and the post. The publication dates tell us when each item appeared. Even accounts published years apart can draw on the same survey. A second study measuring the claimed decline would provide an independent check.
 
 ### 4.2 The PubMed laundering case (Topaz et al. May 2026 Lancet letter)
 
