@@ -78,6 +78,12 @@ def part(holder: dict, name: str) -> dict:
     return holder[name] if isinstance(holder.get(name), dict) else {}
 
 
+def mirror_titles(config: dict) -> set:
+    """The owner's availability titles. An explicitly empty or malformed list exempts no bookings."""
+    titles = part(config, "calendar_guardian").get("mirror_titles", ["Busy"])
+    return {title.casefold() for title in titles if isinstance(title, str) and title.strip()} if isinstance(titles, list) else set()
+
+
 def hm(value: datetime) -> str:
     return value.strftime("%H:%M")
 

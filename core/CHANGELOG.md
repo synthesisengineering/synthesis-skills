@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.4] - 2026-12-05
+
+### Fixed
+
+- The travel check can verify calendar copies of a personal reservation when checking walks during a host program. It reports overlapping independent meetings, flags a copy that now contains a meeting link, and identifies a missing source calendar. A working-location status leaves the walk available. An empty list of availability titles disables copy recognition in both the travel check and the calendar inventory.
+
 ## [5.48.3] - 2026-12-05
 
 ### Fixed
