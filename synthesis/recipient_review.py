@@ -34,7 +34,7 @@ def _list_of_text(values):
 
 class Draft:
     def __init__(self, capture):
-        fields = {"body", "recipients", "subject", "attachment_names", *ROUTING}
+        fields = {"body", "recipients", "subject", "attachment_names", "revision", *ROUTING}
         if not isinstance(capture, dict) or set(capture) - fields or not _text(capture.get("body")):
             raise ValueError("supply the exact body, recipients and only the documented visible or routing fields")
         recipients = capture.get("recipients")
@@ -52,8 +52,22 @@ class Draft:
         if "subject" in capture:
             self.visible["subject"] = capture["subject"]
         self.routing = {k: capture[k] for k in ROUTING if k in capture}
+        basis = {**self.routing, **self.visible, "recipients": sorted(recipients)}
+        self.retained = {}
+        if "revision" in capture:
+            revision = capture["revision"]
+            if (not isinstance(revision, dict) or set(revision) != {"original", "request", "retain"}
+                    or not _text(revision["original"]) or not _text(revision["request"])):
+                raise ValueError("a revision needs its original draft, requested change and facts to preserve")
+            retained = revision["retain"]
+            if (not isinstance(retained, dict) or not retained
+                    or not all(_text(passage) and passage in revision["original"] and _list_of_text(support)
+                               for passage, support in retained.items())):
+                raise ValueError("map each exact original passage to the visible phrases that support its meaning")
+            self.retained = retained
+            basis["revision"] = revision
         # A change to the audience requires a fresh read. One reader's new history invalidates only their own read.
-        self.digest = sends.batch_digest({**self.routing, **self.visible, "recipients": sorted(recipients)})
+        self.digest = sends.batch_digest(basis)
 
     def reader_view(self, recipient):
         if recipient not in self.recipients:
@@ -81,6 +95,18 @@ class Draft:
             passages = [self.body, *self.recipients[who]]
             if "subject" in self.visible:
                 passages.append(self.visible["subject"])
+            if self.retained:
+                retained = record.get("retained_facts")
+                if not isinstance(retained, dict) or set(retained) != set(self.retained):
+                    raise ValueError("compare the recipient's independent reading with every fact the revision must keep")
+                for fact, finding in retained.items():
+                    if not isinstance(finding, dict) or not _text(finding.get("answer")):
+                        raise ValueError("record what the recipient understood about the retained fact")
+                    quote = finding.get("quote")
+                    if not _text(quote) or not any(quote in passage for passage in passages):
+                        raise ValueError("a fact retained from the original needs evidence visible to this recipient")
+                    if not any(support in quote for support in self.retained[fact]):
+                        raise ValueError("the recipient's quotation does not identify the evidence for this retained fact")
             for question, answer in reading.items():
                 if not isinstance(answer, dict) or not _text(answer.get("answer")) or "quote" not in answer:
                     raise ValueError("each question needs a finding and its supporting quotation when applicable")

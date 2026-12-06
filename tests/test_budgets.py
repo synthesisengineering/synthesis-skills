@@ -4326,6 +4326,10 @@ PLUGIN_BUDGET += 92 + 19
 # Messages adds 31 lines for reading the editorial evidence, matching text, route and audience, and passing the
 # two inputs through its CLI and both send paths. The repository's shared synthetic reading fixture adds 28.
 PLUGIN_BUDGET += 31 + 28
+# A source-grounded revision adds 14 lines to bind the original, requested edit and retained facts to supporting
+# phrases, and 12 to check that each reader cites the evidence for each fact in a passage they actually received.
+CORE_BUDGET += 26
+PLUGIN_BUDGET += 26
 
 
 def test_core_stays_within_its_budget():

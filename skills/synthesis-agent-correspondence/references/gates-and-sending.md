@@ -37,6 +37,8 @@ Carry the result with the exact text and its audience through saving, filing and
 
 Run `synthesis sends reader-view CURRENT --reader RECIPIENT` for each addressed person. The result gives them the exact body and only their own relevant earlier conversation. After the individual readings, `synthesis sends checked-draft CURRENT --readings READINGS` returns the body for presentation, filing or submission for approval. It stops when a reading is missing, calls for revision or describes an earlier draft. Refresh CURRENT from the saved draft and thread before relying on a prior reading. Keep the writing check separate from the provider’s dispatch and delivery receipts.
 
+When revising a reply for timing, tone or brevity, compare the requested change with the saved original before showing it. Keep the source passages a recipient needs under `revision.retain`. Ask a fresh reader how the people, names and actions connect. A quoted line from the recipient's own earlier exchange can supply a relationship that the revised reply leaves implicit. Record the comparison under `retained_facts` for that person. If the relationship appears only in the original or sender's notes, restore it to the visible draft and repeat the read.
+
 ### 3. Pre-send relevance & grounding gate — at send time
 
 Approval of text is not approval of staleness. Immediately before transmitting: re-read the target thread or channel live — never from local transcripts alone — and check whether anyone has replied or moved the topic since composing. Re-verify every factual claim the message makes. A draft that has been sitting in an approval queue or drafts folder for more than about a day needs a full re-gate, not a glance. The verdict is always one of three: send, revise, or withdraw.

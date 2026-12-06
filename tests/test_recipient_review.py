@@ -66,6 +66,47 @@ def test_one_recipient_sees_only_their_own_thread(tmp_path, draft):
     assert B not in result.stdout and "short route" not in result.stdout
 
 
+RENAME = "Linen Index is the new name for Clearbox."
+EDIT_REQUEST = "Make this courteous about the weekend. Move the request to Monday."
+EARLIER = "I am setting up Clearbox for the textile archive."
+COURTEOUS = "No need to work this weekend. On Monday, please try the import in Linen Index at linen.example. The old guide is at clearbox.example."
+
+
+@pytest.mark.parametrize("case", ["omitted", "restored", "known-in-thread"])
+def test_a_timing_edit_must_keep_the_relationship_its_recipient_needs(tmp_path, case):
+    known = "We renamed our Clearbox catalog to Linen Index yesterday."
+    body = COURTEOUS if case != "restored" else COURTEOUS + " You are setting up the same catalog under its new name."
+    draft = {"body": body, "recipients": {A: [EARLIER] + ([known] if case == "known-in-thread" else [])},
+             "revision": {"original": RENAME + " Please try the import today.", "request": EDIT_REQUEST,
+                          "retain": {RENAME: ["the same catalog under its new name", "renamed our Clearbox catalog to Linen Index"]}}}
+    view = call(tmp_path, "reader-view", draft, recipient=A)
+    assert view.returncode == 0, view.stderr
+    result = json.loads(view.stdout)
+    assert RENAME not in view.stdout and EDIT_REQUEST not in view.stdout
+    reading = {"trigger": {"answer": "Check the import Monday.", "quote": "On Monday"},
+               "recipient": {"answer": "I am setting up the catalog.", "quote": EARLIER},
+               "action": {"answer": "Try the import.", "quote": "please try the import"},
+               "event_status": {"answer": "The request is for Monday.", "quote": "No need to work this weekend."}}
+    record = {"view_sha256": result["view_sha256"], "reading": reading, "verdict": "ready"}
+    evidence = {"draft_sha256": result["draft_sha256"], "readings": {A: record}}
+    assert call(tmp_path, "checked-draft", draft, readings=evidence).returncode == 2
+    if case == "known-in-thread":
+        record["retained_facts"] = {RENAME: {"answer": "The tools are the same catalog.",
+                                             "quote": "The old guide is at clearbox.example."}}
+        weak = call(tmp_path, "checked-draft", draft, readings=evidence)
+        assert weak.returncode == 2 and not weak.stdout
+    quote = {"omitted": RENAME, "restored": "the same catalog under its new name", "known-in-thread": known}[case]
+    record["retained_facts"] = {RENAME: {"answer": "The tools are the same catalog.", "quote": quote}}
+    checked = call(tmp_path, "checked-draft", draft, readings=evidence)
+    if case == "omitted":
+        assert checked.returncode == 2 and checked.stdout == ""
+    else:
+        assert checked.returncode == 0, checked.stderr
+        assert json.loads(checked.stdout)["body"] == body
+        draft["revision"]["request"] += " Also give its new name."
+        assert call(tmp_path, "checked-draft", draft, readings=evidence).returncode == 2
+
+
 def test_checked_draft_reopens_verbatim_without_an_approval(tmp_path, draft):
     draft["body"] += "\n"
     checks = ready(tmp_path, draft)
@@ -73,6 +114,18 @@ def test_checked_draft_reopens_verbatim_without_an_approval(tmp_path, draft):
         result = call(tmp_path, "checked-draft", draft, readings=checks)
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout)["body"] == draft["body"]
+
+
+@pytest.mark.parametrize("revision", [
+    None, {"original": RENAME, "request": EDIT_REQUEST}, {"original": RENAME, "request": " ", "retain": {RENAME: []}},
+    {"original": RENAME, "request": EDIT_REQUEST, "retain": {}},
+    {"original": RENAME, "request": EDIT_REQUEST, "retain": {RENAME: [" "]}},
+    {"original": RENAME, "request": EDIT_REQUEST, "retain": {"a fact absent from the original": ["a passage"]}},
+])
+def test_editorial_basis_requires_a_real_request_and_passages_from_the_original(tmp_path, draft, revision):
+    draft["revision"] = revision
+    result = call(tmp_path, "reader-view", draft, recipient=A)
+    assert result.returncode == 2 and not result.stdout
 
 
 def test_same_members_and_empty_attachment_list_reuse_the_existing_reads(tmp_path, draft):

@@ -18,6 +18,8 @@ Compare every revision with the author's source, which is:
 - every later instruction or correction from the author: a term they asked to keep, a passage they rewrote by hand, a name they chose to leave out;
 - for a first draft, the author's brief, dictation, notes or source passage.
 
+A narrow revision has two sources. The earlier draft supplies the facts the reader needs. The new request says what to change. A timing edit can replace “today” with “on Monday” and accidentally drop the sentence explaining that two names refer to the same tool. Both names may remain on the page. Compare the relationship, who owns the work and what action is due with the earlier draft. Have a fresh reader recover them from the revised words and the thread they actually saw. If the recipient already acknowledged the name change there, that exchange can supply the explanation.
+
 The previous revision is not the source unless the author approved it. For a chain of revisions, read the cumulative change from the source as well as each step: a phrase lost in the first revision is already missing from the second revision's baseline, so every later diff looks faithful. The author's own later edits, and cuts the author made on purpose, are part of the source; putting back what the author removed is not a repair.
 
 ## What to cut and what to keep
