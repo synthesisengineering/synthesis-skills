@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import sqlite3
 import sys
 from datetime import date
 from pathlib import Path
@@ -15,7 +16,7 @@ for root in (source, installed):
         sys.path.insert(0, str(root))
         break
 try:
-    from synthesis import rituals  # noqa: E402
+    from synthesis import rituals, tab_use  # noqa: E402
 except ImportError as exc:
     print(f"{__file__} needs the synthesis runtime ({exc}). Run it from the plugin or its source checkout.", file=sys.stderr)
     sys.exit(2)
@@ -33,12 +34,18 @@ def read_record(path):
     return value
 
 
-def next_step(tab, scope):
+def next_step(tab, scope, use):
     status = tab.get("status")
     if status in ("keep", "active", "draft") or tab.get("in_use") is True or tab.get("protected") is True:
         return "keep"
+    if use["state"] in ("held", "closing"):
+        if tab.get("asked_owners") == use["owners"]:
+            return "ask" if tab.get("owner_unreachable") is True else "await-owner"
+        return "check-owner"
     if (status != "completed" or not text(tab.get("completion"))
             or tab.get("in_use") is not False or tab.get("protected") is not False):
+        return "ask"
+    if use["state"] != "released":
         return "ask"
     url = tab.get("url")
     if not text(url) or tab.get("current_url") != url:
@@ -82,18 +89,30 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
         raise ValueError("tab count does not match the profile inventory")
     ids = set()
     choices = []
-    for tab in tabs:
-        if (not isinstance(tab, dict) or not text(tab.get("id")) or tab["id"] in ids
-                or tab.get("profile") != profile or tab.get("private") is not False):
-            raise ValueError("every ordinary tab needs a unique window/tab identity in the verified profile")
-        ids.add(tab["id"])
-        action = next_step(tab, scope)
-        if action != "keep":
-            choices.append((action, tab["id"]))
+    profile_key = tab_use.scope_id(browser, profile)
+    native_ids = set()
+    with tab_use.ledger() as db:
+        for tab in tabs:
+            if (not isinstance(tab, dict) or not text(tab.get("id")) or tab["id"] in ids
+                    or tab.get("profile") != profile or tab.get("private") is not False):
+                raise ValueError("every ordinary tab needs a unique window/tab identity in the verified profile")
+            ids.add(tab["id"])
+            native = tab.get("native") or {}
+            if not isinstance(native, dict):
+                raise ValueError("expected a browser tab identity object")
+            key = tab_use.target(native.get("instance"), native.get("id")) if native.get("kind") == "browser.tabs" else ""
+            if key and key in native_ids:
+                raise ValueError("two inventory entries identify the same physical tab")
+            native_ids.add(key)
+            use = tab_use.status(db, profile_key, key)
+            action = next_step(tab, scope, use)
+            if action != "keep":
+                owners = {"owners": use["owners"]} if action in ("check-owner", "await-owner") else {}
+                choices.append((action, tab["id"], owners))
     if choices:
-        order = ("save", "close", "verify-save", "inspect", "ask")
-        action, tab_id = min(choices, key=lambda choice: order.index(choice[0]))
-        return dict(out, action=action, tab=tab_id)
+        order = ("save", "close", "verify-save", "inspect", "check-owner", "ask", "await-owner")
+        action, tab_id, owners = min(choices, key=lambda choice: order.index(choice[0]))
+        return dict(out, action=action, tab=tab_id, **owners)
     if data.get("final_read") is not True:
         return dict(out, action="verify-profile")
     return dict(out, action="complete", reviewed=len(tabs))
@@ -111,7 +130,7 @@ def main():
     args = parser.parse_args()
     try:
         result = review(args.workspace, args.browser, args.profile, args.ritual, args.day, args.receipt, args.read)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, sqlite3.Error) as exc:
         parser.exit(2, f"tab review: {exc}\n")
     print(json.dumps(result, ensure_ascii=False))
     return 0

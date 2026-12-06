@@ -848,6 +848,13 @@ def _writers_in(root: Path) -> set:
     sh_w = {"copy", "copy2", "copyfile", "copytree", "move", "rmtree", "make_archive", "unpack_archive", "chown", "copymode", "copystat"}
     path_w = {"write_text", "write_bytes", "mkdir", "touch", "unlink", "rmdir", "symlink_to", "hardlink_to", "chmod", "lchmod"}
 
+    def writes_sql(c) -> bool:
+        if not isinstance(c.func, ast.Attribute) or c.func.attr not in ("execute", "executemany", "executescript"):
+            return False
+        sql = c.args[0] if c.args else None
+        return not (c.func.attr == "execute" and isinstance(sql, ast.Constant) and isinstance(sql.value, str)
+                    and sql.value.lstrip().upper().startswith("SELECT "))
+
     def opens_to_write(c) -> bool:
         f = c.func
         if not ((isinstance(f, ast.Name) and f.id == "open") or (isinstance(f, ast.Attribute) and f.attr == "open"
@@ -870,7 +877,7 @@ def _writers_in(root: Path) -> set:
                 for c in (n for n in ast.walk(g) if isinstance(n, ast.Call)):
                     f = c.func
                     owner = f.value.id if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) else ""
-                    writes = writes or opens_to_write(c) or (isinstance(f, ast.Attribute) and (
+                    writes = writes or opens_to_write(c) or writes_sql(c) or (isinstance(f, ast.Attribute) and (
                         (owner == "os" and f.attr in os_w) or (owner == "shutil" and f.attr in sh_w) or f.attr in path_w))
                     if isinstance(top, ast.ClassDef) and g.name not in ("__init__", "__post_init__", "__new__"):
                         continue  # another method writes through another function only when it is called, which is not followed

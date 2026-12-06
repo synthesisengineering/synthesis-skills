@@ -7,9 +7,29 @@ from pathlib import Path
 
 import pytest
 
+from synthesis import tab_use
+
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "weekly_tabs.py"
 FRIDAY = "2026-12-04"
+
+
+def native_id(identity):
+    window, tab_id = identity.removeprefix("w").split("/")
+    return int(window) * 100 + int(tab_id)
+
+
+@pytest.fixture(autouse=True)
+def completed_browser_work(monkeypatch):
+    """The completed tabs in the saved-link tests have real releases in the isolated local board."""
+    monkeypatch.setenv("SYNTHESIS_HOST", "desk")
+    with tab_use.ledger(write=True) as db:
+        for browser in ("chrome", "safari"):
+            scope = tab_use.scope_id(browser, "Work")
+            for number in (101, 102, 103, 201, 202, 203, 204, 304):
+                key = tab_use.target("fixture-run", number)
+                tab_use.change(db, "opened", scope, key, "original-chat", "task")
+                tab_use.change(db, "finish", scope, key, "original-chat", "task")
 
 
 def run(browser="chrome", profile="Work", ritual="day-end", day=FRIDAY, workspace="office", **files):
@@ -38,6 +58,7 @@ def read_for(scope, tabs, **extra):
 
 def tab(identity, status="completed", **changes):
     item = dict(id=identity, profile="Work", private=False, status=status, protected=False, in_use=False, useful=False,
+                native=dict(kind="browser.tabs", instance="fixture-run", id=native_id(identity)),
                 completion="The owner accepted the issue.", url="https://example.org/ticket",
                 current_url="https://example.org/ticket")
     return dict(item, **changes)
@@ -137,3 +158,47 @@ def test_an_old_completed_task_can_still_have_a_tab_in_use(tmp_path, browser):
     assert step() == "ask"
     monitor["in_use"] = False  # the owner finished and the fresh read confirms the tab is free
     assert step() == "close"
+
+
+def test_owner_answer_drives_review_across_workspaces_and_provider_id_changes(tmp_path):
+    scope = output(workspace="second-project")["scope"]
+    item = tab("w1/1")  # same browser profile, another project
+    path = tmp_path / "read"
+
+    def step():
+        return output(workspace="second-project", read=write(path, read_for(scope, [item])))
+
+    key, profile = tab_use.target("fixture-run", 101), tab_use.scope_id("chrome", "Work")
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, key, "another-chat", "reading")
+    reply = step()
+    assert reply["action"] == "check-owner" and len(reply["owners"]) == 1
+    item["asked_owners"] = reply["owners"]
+    assert step()["action"] == "await-owner"
+    item["owner_unreachable"] = True
+    assert step()["action"] == "ask"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, key, "another-chat", "reading")
+    assert step()["action"] == "close"
+    item["native"]["instance"] = "reopened-browser"
+    assert step()["action"] == "ask"
+    item["native"] = dict(kind="window-position", id=101)
+    assert step()["action"] == "ask"
+    del item["native"]
+    assert step()["action"] == "ask"
+
+
+def test_an_unmapped_tool_holds_the_profile_and_a_duplicate_native_id_refuses(tmp_path):
+    profile = tab_use.scope_id("chrome", "Work")
+    key = tab_use.target("fixture-run", 101)
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, "", "ui-chat", "reading")
+    scope = output()["scope"]
+    item = tab("w1/1")
+    path = tmp_path / "read"
+    assert output(read=write(path, read_for(scope, [item])))["action"] == "check-owner"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, "", "ui-chat", "reading")
+        assert tab_use.status(db, profile, key)["state"] == "released"
+    result = run(read=write(path, read_for(scope, [item, dict(item, id="different-ui-handle")])))
+    assert result.returncode == 2 and "physical tab" in result.stderr

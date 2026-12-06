@@ -12,3 +12,7 @@ supported agent client receives the same rules.
   `REFERENCE.md`, session log, and artifacts rather than chat memory.
 - Keep durable workspace-specific additions in this file. Do not edit the
   workspace-root `AGENTS.md`; it is a link to this source.
+- When your task uses Chrome or Safari, register the tab or profile with
+  `synthesis tabs hold`. Record a newly opened tab with `opened` and release
+  your use with `finish` at the task checkpoint. See the project-management
+  skill's coordination reference for shared tabs, handoffs and closing.
