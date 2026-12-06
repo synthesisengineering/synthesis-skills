@@ -19,6 +19,18 @@ CORRECTIONS = (
 )
 
 
+# Keep the original baseline and corrections. Only the declared full-file moves
+# change where this historical test reads each member of the same catalog.
+MOVE_FILE = FIXTURE.with_name("editorial-archive-moves.json")
+MOVED_REFERENCES = {item["from"]: item["to"] for item in json.loads(MOVE_FILE.read_text())["files"]
+                    if "/references/" in item["from"]}
+QUALITY = REPO_ROOT / "skills/synthesis-content-quality"
+
+
+def current_path(relative: str) -> Path:
+    return REPO_ROOT / MOVED_REFERENCES.get(relative, relative)
+
+
 def line_hashes(text: str) -> list[str]:
     return [
         hashlib.sha256(line.encode("utf-8")).hexdigest()
@@ -43,7 +55,10 @@ def is_v5_skill(path: Path) -> bool:
 
 def skill_folder_lines(skill_md: Path) -> list[str]:
     hashes: list[str] = []
-    for path in sorted(skill_md.parent.rglob("*.md")):
+    files = set(skill_md.parent.rglob("*.md"))
+    if skill_md.parent == QUALITY:
+        files.update(REPO_ROOT / moved for moved in MOVED_REFERENCES.values())
+    for path in sorted(files):
         hashes.extend(line_hashes(path.read_text(encoding="utf-8")))
     return hashes
 
@@ -67,7 +82,7 @@ def with_split_parts(path: Path) -> list[Path]:
 
 def count(pattern: str, relative_path: str) -> int:
     """Count in one file (with its split parts), or across a skill folder's markdown when given its directory."""
-    target = REPO_ROOT / relative_path
+    target = current_path(relative_path)
     files = sorted(target.rglob("*.md")) if target.is_dir() else with_split_parts(target)
     return sum(len(re.findall(pattern, f.read_text(encoding="utf-8"), flags=re.MULTILINE)) for f in files)
 
@@ -123,7 +138,7 @@ class NoRemovalsTests(unittest.TestCase):
     def test_every_baseline_file_and_nonblank_line_remains(self) -> None:
         failures: list[str] = []
         for relative, record in self.baseline["files"].items():
-            path = REPO_ROOT / relative
+            path = current_path(relative)
             if not path.is_file():
                 failures.append(f"missing file: {relative}")
                 continue
@@ -204,6 +219,7 @@ class NoRemovalsTests(unittest.TestCase):
             "skills/synthesis-writing-pitfalls",
             "skills/synthesis-writing-craft",
             "skills/synthesis-clean-text",
+            "skills/synthesis-model-writing-patterns",
         )
         current = {
             str(path.relative_to(REPO_ROOT))
@@ -211,7 +227,8 @@ class NoRemovalsTests(unittest.TestCase):
             for path in (REPO_ROOT / root).rglob("*.md")
             if "tests" not in path.parts
         }
-        self.assertTrue(set(self.baseline["files"]).issubset(current))
+        expected = {str(current_path(name).relative_to(REPO_ROOT)) for name in self.baseline["files"]}
+        self.assertTrue(expected.issubset(current))
 
 
 if __name__ == "__main__":

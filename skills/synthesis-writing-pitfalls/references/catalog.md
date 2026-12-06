@@ -64,15 +64,15 @@ Each pattern is tagged with its confidence tier: **[HIGH]** (almost always a pit
 
 21. **Cliché as substitute for thought** [MED] — Familiar phrases that have stopped meaning anything specific: "at the end of the day," "moving the needle," "low-hanging fruit," "thinking outside the box," "a perfect storm," "moving forward," "circle back," "boil the ocean," "drink from the firehose." Fix: state the underlying claim in original language. Cliché is the writer's brain on autopilot.
 
-This is distinct from the AI-typical "exhausted metaphor" pattern (covered in `synthesis-content-quality` v4.0 as A3-BT-002) — that pattern catches mechanical recombination of training-set phrases like "navigating the complex landscape of." Human cliché reliance is laziness; AI exhausted metaphor is statistical artifact. Different root causes; both pollute prose.
+“Navigating the complex landscape of” leaves the reader to supply which obstacles matter. Ask the writer to name one. A familiar expression can earn its place when it conveys exactly what happened.
 
 ### Stilted formality
 
 22. **Register mismatch** [MED] — Writing in a register that does not fit the venue: corporate-formal in a personal essay, academic in a popular piece, breezy in a serious analysis. Fix: pick the register that matches audience and venue. Personal essays use first person and contractions. Popular technical writing uses active voice and concrete examples. Read a few exemplars in the target venue if unsure.
 
-**Article register in a social media post** is the dominant modern variant of this pitfall, and its symptoms are now common enough to be cataloged separately. They include: third-person narration of first-person experience ("the site" / "the audit" / "the fix" where it should be "my site" / "my audit" / "my fix"); formal severity labels imported from source material (CRITICAL / HIGH / MEDIUM in a conversational post); essay structure markers ("first", "second", "the principle", "the takeaway", "in summary"); no first-person pronouns in posts about the author's own work; no closing engagement; sentences over 25 words without compression; over-smoothed prose with no rhythmic variation. The same writer's voice should sound different in articles vs social posts — same person, different mode. See [`synthesis-content-quality`](../../synthesis-content-quality/SKILL.md) criteria 38-41 for the AI-detectable variants and [`synthesis-content-distribution`](../../synthesis-content-distribution/SKILL.md) "Social register vs article register" for the rationale and the expectation gap that drives the failure.
+**Article register in a social media post.** A third-person account of something the author did can hide who acted. A label such as CRITICAL can omit the consequence that made the problem urgent. Read the post aloud in the writer’s own voice and retain the details that an interested reader can use. See [writing for a social audience](../../synthesis-content-distribution/references/writing-posts.md).
 
-The current canonical social-register locators are A3-SR-001 through A3-SR-005. The older criteria 38-41 wording above remains as a historical locator for readers of earlier versions.
+Earlier editions recorded these examples under criteria 38–41 and A3-SR-001 through A3-SR-005. The [routing history](editorial-routing-history.md) preserves those labels.
 
 23. **Unnecessary editorial intervention** [HIGH] — Editing that makes accurate, purposeful prose longer, more generic, more symmetrical, or less recognizably the writer's own without correcting a concrete problem. Fix: require every edit to name the defect it repairs. Preserve a strong sentence when the proposed change has no demonstrable gain.
 

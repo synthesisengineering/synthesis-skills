@@ -5,7 +5,7 @@ license: Apache-2.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: "2.0.0"
+  version: "2.0.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -30,6 +30,7 @@ Records how text was produced and changed, and keeps every claim about it inside
 
 ## Contents
 
+- [Earlier editorial routes](references/editorial-routing-history.md)
 - [references/workflow.md](references/workflow.md): the seven steps in full with every command and option. Read it when running a step for the first time in a session.
 - [references/capability-claims.md](references/capability-claims.md): evidence classes and bounded language. Read it before stating what a provider or detector does.
 - [references/open-weight-runner-contract.md](references/open-weight-runner-contract.md): local generation by hand against a loopback endpoint, with the runtime metadata to capture first. Read it before local generation.
@@ -81,10 +82,7 @@ Use this skill when the request concerns:
 - making or reviewing a claim that text is marked, unmarked, AI-authored, or
   human-authored.
 
-Use [`synthesis-content-quality`](../synthesis-content-quality/SKILL.md) for
-editorial quality and model-shaped prose. Use
-[`synthesis-clean-text`](../synthesis-clean-text/SKILL.md) for ordinary text
-normalization. This skill owns provenance mechanics and claim boundaries.
+Use [synthesis-content-quality](../synthesis-content-quality/SKILL.md) for an editorial review. For explicitly requested studies of patterns in dated model output, use [synthesis-model-writing-patterns](../synthesis-model-writing-patterns/SKILL.md). Use [synthesis-clean-text](../synthesis-clean-text/SKILL.md) for ordinary text normalization. This skill records what an authorized provenance check can establish. The [routing history](references/editorial-routing-history.md) preserves the earlier instruction.
 
 ## Tools
 

@@ -1,15 +1,10 @@
 # Writing pitfalls: background
 
-Why this skill stands apart from AI-pattern detection, the philosophy under every fix, and the sibling skills.
+A passage can sound confident and still leave its reader guessing. The catalog helps an editor name the choices that produced that effect.
 
-## Why This Is a Separate Skill
+## Reviewing the passage
 
-Bad writing has two distinct root-cause classes that need different detection and different fixes:
-
-- **AI-generation patterns** (covered by `synthesis-content-quality`): statistical regression to the mean, training-data bias, optimization for blandness. Fix is to inject specificity, voice, and expertise.
-- **Human-source patterns** (covered HERE): social and psychological insecurity, defensive posturing, performance of credibility, laziness, lack of confident voice. Fix is to remove defensiveness, trust the reader, and state the substance plainly.
-
-These overlap in surface symptoms (a humble-brag from a human reads similar to a sycophantic phrase from an AI), but the root cause and the fix differ. Treating them as one category obscures both.
+If a neighborhood notice says “use the second entrance,” ask whether a new visitor can identify it. If an earlier sentence has already named both doors, the instruction may need no edit. A declaration about who drafted the notice changes neither judgment.
 
 ## Core Philosophy
 
@@ -17,9 +12,9 @@ The patterns in this catalog are rooted in writer-reader dynamics that have exis
 
 A pattern is identified by its function (what is the writer doing that weakens the prose?), not by surface form. The same words can be a pitfall in one context and appropriate in another. Calibrate by venue, audience, and intent.
 
-## Distinct from AI-Pattern Detection
+## Studying model writing
 
-This skill catches HUMAN-SOURCE failures. For AI-generation patterns (saturated vocabulary clustering, exhausted metaphors as structural filler, the concierge tone, hyperbolic subheadings, the rule of three, mechanical transitions, etc.), use [`synthesis-content-quality`](../../synthesis-content-quality/SKILL.md). The two skills together cover the bad-writing landscape from both root-cause directions.
+An explicitly requested comparison of model writing belongs in [synthesis-model-writing-patterns](../../synthesis-model-writing-patterns/SKILL.md). Record the model, date, task and comparison material before interpreting a pattern. In a writing review, judge whether the words help this reader.
 
 Surface prose alone does not establish authorship. Classify the observable pattern, explain its effect, and revise the prose; do not convert a stylistic cue into a claim that a human or a model wrote it.
 
@@ -27,7 +22,7 @@ For positive principles (what to DO instead of what to avoid), use [`synthesis-w
 
 ## Related Skills
 
-- [`synthesis-content-quality`](../../synthesis-content-quality/SKILL.md) — AI-generation patterns and AI-slop detection
+- [synthesis-content-quality](../../synthesis-content-quality/SKILL.md) evaluates the reader value, contribution, specificity, clarity and engagement of a submitted passage.
 - [`synthesis-writing-craft`](../../synthesis-writing-craft/SKILL.md) — Positive principles drawn from the writing-craft tradition
 - [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) — Pre-writing audience analysis that prevents many of these pitfalls upstream
 - [`synthesis-article-writing`](../../synthesis-article-writing/SKILL.md) — End-to-end article workflow with quality gates

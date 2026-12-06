@@ -174,3 +174,7 @@ Follow steps 1 to 7 of [references/review-method.md](references/review-method.md
 
 For every flagged pattern, report: the exact observed span or structure; the editorial impact in this artifact; evidence status and applicable model/surface/date when relevant; counterexamples and ordinary-human explanations; and a concrete repair. End prose-only reviews with `Authorship not established from prose cues.` Do not convert inherited SSWP, base-rate, or combined-signal estimates into an authorship probability.
 ````
+
+## Preserved at the editorial and research split, December 5, 2026
+
+The complete [5.3.0 entry point](entrypoint-5.3.0.md) and [migration inventory](../tests/fixtures/editorial-archive-moves.json) retain instructions, examples and dated evidence at the time the two questions acquired separate entry points. For the rationale and the current home of all twelve binding rules, consult the [coverage map](coverage-map.md#530-to-600-december-5-2026).

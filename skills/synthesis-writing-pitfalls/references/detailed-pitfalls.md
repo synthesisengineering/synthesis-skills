@@ -317,7 +317,7 @@ Contents:
 - "Eating our own dog food"
 - "Picking up steam"
 - "Making waves"
-- "Game-changer" (also flagged in `synthesis-content-quality` for AI use)
+- “Game-changer” without a specific account of what changed
 
 **Why it fails:** The reader's eyes glaze. Cliché signals that the writer was on autopilot — they reached for the familiar phrase instead of finding the specific one. The result is prose that takes up space without conveying anything.
 
@@ -328,7 +328,7 @@ Contents:
 - "Moving the needle" becomes "improving the metric we actually care about."
 - "At the end of the day" becomes nothing — the sentence is usually fine without it.
 
-**Distinct from A3-BT-002 in `synthesis-content-quality` v4.0:** AI-typical exhausted metaphors ("navigating the complex landscape of," "viewed through the lens of") are statistical artifacts of training data — the model recombined common phrasings. Human cliché reliance is laziness — the writer reached for the familiar phrase. Both produce dead prose; the root cause and detection signature differ. A human writer using "circle back" is being lazy; an AI producing "navigating the complex landscape of regulatory change" is producing a training-set artifact.
+A phrase such as “navigating the complex landscape of regulatory change” postpones the useful information. Which rule changed, and how does that affect the reader? A named rule and its consequence can give the sentence a purpose.
 
 ## Stilted formality
 

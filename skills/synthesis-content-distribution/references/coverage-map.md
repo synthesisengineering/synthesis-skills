@@ -37,3 +37,7 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Promote content on social media: strategic brief, platform posts for LinkedIn, X, Hacker News, Reddit, BlueSky and Instagram, social-register checks, a social.md sidecar, and engagement follow-up. Use to promote a blog post or article, or to write posts about an event or topic."
 ```
+
+## Editorial routes, December 5, 2026
+
+The [routing history](editorial-routing-history.md) records the previous instructions and their source revision.

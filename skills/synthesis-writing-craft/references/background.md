@@ -45,17 +45,13 @@ For more on each book and how to choose where to start, see [`references/recomme
 
 For autonomous review, apply [writing outcome review](autopilot-writing-quality.md). Preserve distinctive sound prose in positive controls, distinguish reader harm from optional taste, and retain false-rejection findings alongside missed substantive defects.
 
-This skill is the positive half of a pair:
-
-- For pattern detection (what to AVOID), use [`synthesis-writing-pitfalls`](../../synthesis-writing-pitfalls/SKILL.md)
-- For AI-generation pattern detection, use [`synthesis-content-quality`](../../synthesis-content-quality/SKILL.md)
-
-A typical workflow combines all three: use this skill to apply positive principles during drafting and revision; use pitfalls to detect human-source weaknesses; use content-quality to detect AI-source weaknesses.
+A writing review can draw on three methods. Use the craft principles to develop a passage, [writing pitfalls](../../synthesis-writing-pitfalls/SKILL.md) to locate a habit that gets in the reader’s way, and [content quality](../../synthesis-content-quality/SKILL.md) to judge what the complete piece offers its audience. Each finding needs words from the submitted text.
 
 ## Related Skills
 
-- [`synthesis-writing-pitfalls`](../../synthesis-writing-pitfalls/SKILL.md) — Human-source bad-writing patterns
-- [`synthesis-content-quality`](../../synthesis-content-quality/SKILL.md) — AI-generation patterns
+- [synthesis-writing-pitfalls](../../synthesis-writing-pitfalls/SKILL.md) examines specific habits and their effect on a reader.
+- [synthesis-content-quality](../../synthesis-content-quality/SKILL.md) gives a passage-backed editorial assessment.
+- For explicitly requested research on model writing, use [synthesis-model-writing-patterns](../../synthesis-model-writing-patterns/SKILL.md).
 - [`synthesis-article-writing`](../../synthesis-article-writing/SKILL.md) — End-to-end article workflow
 - [`synthesis-article-refresh`](../../synthesis-article-refresh/SKILL.md) — Revising older articles
 - [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) — Pre-writing audience analysis

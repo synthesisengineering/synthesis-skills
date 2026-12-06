@@ -60,7 +60,7 @@ class AdditiveUpgradeContractTests(unittest.TestCase):
 
     def test_authorship_and_candidate_boundaries_are_explicit(self) -> None:
         skill = read("skills/synthesis-content-quality/SKILL.md")
-        ledger = read("skills/synthesis-content-quality/references/current-model-candidates.md")
+        ledger = read("skills/synthesis-model-writing-patterns/references/current-model-candidates.md")
         provenance = read("skills/synthesis-text-provenance/SKILL.md")
         self.assertIn("Authorship not established from prose cues.", skill)
         self.assertIn("Controlled-test quarantine", ledger)
