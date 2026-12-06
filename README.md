@@ -427,7 +427,7 @@ keeps Codex's skill catalog within its budget.
 | [synthesis-content-framing](skills/synthesis-content-framing/SKILL.md) | Frame synthesis engineering and synthesis coding articles: topic, sophistication, engagement and confidentiality gates. |
 | [synthesis-content-quality](skills/synthesis-content-quality/SKILL.md) | Evaluate what five writing qualities mean for the reader, quote the words behind each judgment and keep factual checks separate. |
 | [synthesis-model-writing-patterns](skills/synthesis-model-writing-patterns/SKILL.md) | Study dated patterns in model writing on request, with comparison groups, counterexamples and limits. |
-| [synthesis-writing-pitfalls](skills/synthesis-writing-pitfalls/SKILL.md) | Catch human-source bad-writing patterns: humble-bragging, throat-clearing, caveat overload, cliché, register mismatch. |
+| [synthesis-writing-pitfalls](skills/synthesis-writing-pitfalls/SKILL.md) | Find where a writing habit, such as a long preamble or an unexplained reference, gets in the reader’s way. |
 | [synthesis-writing-craft](skills/synthesis-writing-craft/SKILL.md) | Positive principles from the writing-craft tradition for agents drafting or editing on a writer's behalf. |
 | [synthesis-fact-checking](skills/synthesis-fact-checking/SKILL.md) | Fact-check claims, quotes, studies, URLs and laundered citations before publication. |
 | [synthesis-link-research](skills/synthesis-link-research/SKILL.md) | Find authoritative links for people and organizations, and recover dead URLs in archives. |

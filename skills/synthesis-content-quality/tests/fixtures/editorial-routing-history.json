@@ -1,0 +1,262 @@
+{
+  "source": "1fb510d333c7a6cdf22e5820103c255babf1fbe1",
+  "passages": [
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 3,
+      "end": 3,
+      "sha256": "817d5aa82d5100a52675d3e4abc2c2530e21e5b3a3860f1c6ffffcb1b8053dad",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 8,
+      "end": 8,
+      "sha256": "715a9d784156fd2b908a7f512989a0c5e209ce598f8076afaf39cee74accf626",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 17,
+      "end": 17,
+      "sha256": "5a79999e7ccb4e6986d411379392c1bfb817a1b8ec7c47eb78bdfa032eafb5fa",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 25,
+      "end": 27,
+      "sha256": "49d34528d0dce86b44774642918143d5dc769ca525697cc2b29302725da52a60",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 34,
+      "end": 35,
+      "sha256": "25858bf1085819a0913c99b48c16f458471f20a26ba20462aec3f703c4d73372",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 44,
+      "end": 44,
+      "sha256": "4774c275a634341aed3178caa7e945eb977e5b50780e4ba96ccf92a91ffe0db1",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 105,
+      "end": 105,
+      "sha256": "8e908ac7e0d1bef7147630df5c9d9ce9b2eac2451c72172e3f41da41711f4378",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 109,
+      "end": 112,
+      "sha256": "856354098cf592b17a993e8c921293d93fc3859d0b876c34a89132f5951ddbfd",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/SKILL.md",
+      "start": 116,
+      "end": 121,
+      "sha256": "8693355c2fb2ffafb1118d8f0fa5f35b20da704f9b8caa00bad460efaf219748",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/references/background.md",
+      "start": 3,
+      "end": 12,
+      "sha256": "01304e5542001c71756e17a7e15afd68819d5195efac9f44021ee5da6f5506da",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/references/background.md",
+      "start": 20,
+      "end": 22,
+      "sha256": "295585e105ab9fce27928dedaf76501b0fc3e0a26e208d2d8915d34e2a3ea60e",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/references/background.md",
+      "start": 30,
+      "end": 30,
+      "sha256": "16bf2c9844d5abbe9c37bc733cf35564d9ea93e0e9f20abae07551b23da33774",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/references/catalog.md",
+      "start": 67,
+      "end": 67,
+      "sha256": "7c356ca63cd28cc24b2d8f19a40ae7be6316d901bf910cebb3a4d5ffd588a731",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/references/catalog.md",
+      "start": 73,
+      "end": 75,
+      "sha256": "de37c19591e1f52ba93eb3bc9a6729813cbe8e48ffd5c83be6d57d4ddc286bb8",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/references/detailed-pitfalls.md",
+      "start": 320,
+      "end": 320,
+      "sha256": "9a92cbc2b3d1bb1af0a7db184531b6a3355e34ee0f04cdabb092cc8484a7ca56",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-pitfalls/references/detailed-pitfalls.md",
+      "start": 331,
+      "end": 331,
+      "sha256": "6a94921d7bffc50e5f898caee6b772609e38bcb981c511a0a9a71151472b257d",
+      "archive": "skills/synthesis-writing-pitfalls/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-clean-text/SKILL.md",
+      "start": 8,
+      "end": 8,
+      "sha256": "3601eb6b07fd9a6b1832fbf81adacec71409adcc320f48cb184993f0311737b4",
+      "archive": "skills/synthesis-clean-text/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-clean-text/SKILL.md",
+      "start": 82,
+      "end": 86,
+      "sha256": "878dff696a1536f35b4abb07ad109a01be78290ef3117956ac8769eaed7c4972",
+      "archive": "skills/synthesis-clean-text/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-text-provenance/SKILL.md",
+      "start": 8,
+      "end": 8,
+      "sha256": "74cb28fc9c3d0a11f4931edcdcfd1e9643145064d0401461042d3ad269d4c35c",
+      "archive": "skills/synthesis-text-provenance/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-text-provenance/SKILL.md",
+      "start": 84,
+      "end": 87,
+      "sha256": "4cd0b036728c099a8ebd51abaaa277afc23fb83817065c2256831c22bdfd553a",
+      "archive": "skills/synthesis-text-provenance/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-craft/references/background.md",
+      "start": 48,
+      "end": 53,
+      "sha256": "b95a0b5988f9b29fb204116a653f95e74232b970f7ab62402f3cca372bb79e8a",
+      "archive": "skills/synthesis-writing-craft/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-writing-craft/references/background.md",
+      "start": 57,
+      "end": 58,
+      "sha256": "a76d888117b603b9cfa9f0a491c2eb37542c91802775f769c06e94306f9add72",
+      "archive": "skills/synthesis-writing-craft/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-content-distribution/references/writing-posts.md",
+      "start": 26,
+      "end": 28,
+      "sha256": "500999ea08f44b8b478e8d27a50fa1488198bc6d6efc94ab2187ba8551550ddb",
+      "archive": "skills/synthesis-content-distribution/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-content-distribution/references/writing-posts.md",
+      "start": 34,
+      "end": 34,
+      "sha256": "eb689652ac0c695eaf1cc4ced98f5b334a86c059285f7a2c65079f0d9fc062c6",
+      "archive": "skills/synthesis-content-distribution/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-content-distribution/references/writing-posts.md",
+      "start": 36,
+      "end": 36,
+      "sha256": "7fd2cd047568774b14f4c4ee288daecee7ead6b3a5aa2d4d9386d69bbb43af5a",
+      "archive": "skills/synthesis-content-distribution/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-content-distribution/references/writing-posts.md",
+      "start": 42,
+      "end": 42,
+      "sha256": "b0c9a3bb98e6dec52621b02d0c7a5b3513efaf76742af1fcf6ab1373e20d3a6c",
+      "archive": "skills/synthesis-content-distribution/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-executive-communication/references/background.md",
+      "start": 20,
+      "end": 21,
+      "sha256": "467580d8cdd548f05ce0b6ae8170c89f1bc82579bfa973c31a06b60299f4e06f",
+      "archive": "skills/synthesis-executive-communication/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/citation-laundering-detection.md",
+      "start": 148,
+      "end": 148,
+      "sha256": "90e620b5dddacda8b6f21ebf626494f27de0c3f451f26ad0e4ec4d627cab4872",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/citation-laundering-detection.md",
+      "start": 153,
+      "end": 160,
+      "sha256": "6a70d9990a9fe978626f4e6ca2060bb79d398ed8836856f943aa6ed79cbedf96",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/citation-laundering-detection.md",
+      "start": 180,
+      "end": 180,
+      "sha256": "4ab6ecef51740b1b9464ed04a4865b236da6ca0297a45016bb1ba9f276953786",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/citation-laundering-detection.md",
+      "start": 380,
+      "end": 388,
+      "sha256": "ba0f73b01099d97990187590258bd33ad8a56cef10162e4a6ad93a2b6124fce2",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/detailed-protocols-sources.md",
+      "start": 329,
+      "end": 336,
+      "sha256": "ebf54fda6f85325cd5863be5bf3334fce50c7c923116ae281413514fa867ee72",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/detailed-protocols-sources.md",
+      "start": 340,
+      "end": 340,
+      "sha256": "bd1947b2eae4d1a086b00e7d2fe11dcd87adea1af17bd1252c4557c8633ff231",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/detailed-protocols-sources.md",
+      "start": 343,
+      "end": 344,
+      "sha256": "4c02e01008b6abdab1bc4436ce7d89b1c6e6abdd49aae9cebd96bb330557de0a",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/detailed-protocols-sources.md",
+      "start": 348,
+      "end": 348,
+      "sha256": "0076774cc89e433b36c2e7b773827ef63313bf24f06f1b9aa40ed92ef1b8fa95",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    },
+    {
+      "path": "skills/synthesis-fact-checking/references/detailed-protocols-sources.md",
+      "start": 350,
+      "end": 350,
+      "sha256": "3eda1108d2486f9f43a01d5a0594bfc6028c8635b6598fe7dd0c9e21fc971911",
+      "archive": "skills/synthesis-fact-checking/references/editorial-routing-history.md"
+    }
+  ],
+  "fullSnapshot": {
+    "source": "skills/synthesis-writing-pitfalls/references/detailed-pitfalls.md",
+    "destination": "skills/synthesis-writing-pitfalls/references/detailed-pitfalls-1-archived-2.1.0.md",
+    "sha256": "5fe62e29c16070be61be2f999f6c9007e99eb29653260da857be7ac5aa7e921c"
+  }
+}

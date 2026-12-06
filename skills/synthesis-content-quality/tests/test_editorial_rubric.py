@@ -104,6 +104,20 @@ class EditorialRubricTests(unittest.TestCase):
             with self.subTest(path=entry["to"]):
                 self.assertEqual(hashlib.sha256((ROOT / entry["to"]).read_bytes()).hexdigest(), entry["sha256"])
 
+    def test_superseded_routes_are_preserved_under_their_source_skills(self):
+        plan = json.loads((HERE / "fixtures/editorial-routing-history.json").read_text())
+        self.assertEqual(plan["source"], "1fb510d333c7a6cdf22e5820103c255babf1fbe1")
+        for item in plan["passages"]:
+            with self.subTest(path=item["path"], start=item["start"]):
+                archive = (ROOT / item["archive"]).read_text(encoding="utf-8")
+                key = f"## {item['path']} · lines {item['start']}–{item['end']}\n"
+                self.assertEqual(archive.count(key), 1)
+                self.assertIn(plan["source"], archive)
+                original = archive.split(key, 1)[1].split("~~~~text\n", 1)[1].split("\n~~~~\n", 1)[0] + "\n"
+                self.assertEqual(hashlib.sha256(original.encode()).hexdigest(), item["sha256"])
+        snapshot = plan["fullSnapshot"]
+        self.assertEqual(hashlib.sha256((ROOT / snapshot["destination"]).read_bytes()).hexdigest(), snapshot["sha256"])
+
     def test_explicit_research_discovery_and_quality_prompt_do_not_load_the_archive(self):
         self.assertIn('allow_implicit_invocation: false', (STYLE / "agents/openai.yaml").read_text())
         router = (ROOT / "skills/synthesis-skill-router/SKILL.md").read_text()

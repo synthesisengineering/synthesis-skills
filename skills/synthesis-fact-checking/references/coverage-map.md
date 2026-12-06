@@ -106,3 +106,7 @@ The prior rule 6 read as follows. It is preserved here because the examples rema
 The complete original reference is in [the family-method archive](family-method-v2-archive.md). The rule now directs explicit model-family research to the separate research skill.
 
 The [complete 3.0.0 entry point](entrypoint-3.0.0.md) preserves the prior rule 5 description, rule 6, the former reading order and the original process headings in their exact words.
+
+## Editorial routes, December 5, 2026
+
+The [routing history](editorial-routing-history.md) records the previous instructions and their source revision.

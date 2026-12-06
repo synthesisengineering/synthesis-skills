@@ -145,19 +145,12 @@ The protocol has five steps. Each step has explicit inputs, outputs, and stoppin
 | **REPUTABLE-NEWS** | Reporting by news organization with documented editorial standards, named author, retraction policy | High |
 | **TRADE-PUBLICATION** | Industry publication with named editorial team, but lower verification rigor than reputable news | Moderate |
 | **PERSONAL-BLOG** | Named individual's blog, no editorial review, but identifiable author with traceable credentials | Low |
-| **AI-CONTENT-FARM** | Site producing AI-generated content at volume, no editorial process, no traceable byline, AI markers in content | Very low (treat as not-a-source) |
+| **AI-CONTENT-FARM** | Use this historical category only where mass production and the drafting method are independently documented. Record whether the publisher supplies sources, identifies its editors and corrects errors. | Judge the claim against its traceable evidence. |
 | **USER-GENERATED-FORUM** | Reddit, Twitter, Stack Exchange, or similar; user posts without editorial review | Very low |
 | **SYNTHETIC-CITATION** | Citation to a paper, expert, or institution that does not exist | Zero (not a source) |
 | **DEAD-END** | Source makes the claim without citing further; the claim originates at this node by assertion | Depends on the asserting node's provenance category |
 
-**Detection signals for AI-CONTENT-FARM upstream:**
-
-- Domain registered within the past 18 months.
-- No identifiable editorial team or contact information.
-- High-volume publishing on niche topics with comprehensive coverage and uniform structure.
-- Stylometric AI markers per synthesis-content-quality A1 patterns (saturated vocabulary, exhausted metaphors, conclusion-shaped paragraphs that do not conclude).
-- No outgoing primary-document citations.
-- Author bylines, if present, lead to LinkedIn pages with no traceable institutional affiliations.
+**Reporting on a high-volume publisher.** Identify who operates the site, whether the article identifies its sources, and whether another publisher independently verified the same claim. Record missing evidence by name. A high posting rate, anonymous byline or familiar turn of phrase leaves the drafting method unknown. When reporting requires an authorship claim, document the basis independently.
 
 **Detection signals for SYNTHETIC-CITATION upstream:**
 
@@ -177,7 +170,7 @@ The protocol has five steps. Each step has explicit inputs, outputs, and stoppin
 **Procedure:**
 
 1. Drop from U any node classified as SYNTHETIC-CITATION (it is not a source).
-2. Drop from U any node classified as AI-CONTENT-FARM (it is not a source for fact-checking purposes).
+2. Exclude a node from the independent-source count for this claim when it merely repeats another node or supplies no traceable support. Record that reason.
 3. Drop from U any DEAD-END node whose asserting node was itself classified low (PERSONAL-BLOG, AI-CONTENT-FARM, USER-GENERATED-FORUM, DEAD-END recursively).
 4. Count the remaining nodes. This is GI, the graph-independent upstream count.
 
@@ -377,15 +370,9 @@ The graph traversal is feasible by hand for short chains. For longer chains, too
 
 - **Retraction Watch Database** (retractiondatabase.org). Catalogs retracted papers. Catches the case where a cited paper has been retracted between draft writing and fact-check.
 
-### 5.3 AI-content detection tools
+### 5.3 Verify the source of the claim
 
-For classifying intermediate or upstream nodes as AI-CONTENT-FARM, apply the synthesis-content-quality skill's A1 model-family fingerprints to the cited source text. Specifically:
-
-- Score the source for saturated AI vocabulary (criteria from A3.1 in synthesis-content-quality v4.0).
-- Apply the substance-and-depth tests (A2) to assess insight-to-word ratio and load-bearing claim count.
-- Check for combined-signal fingerprints (B2) that indicate generated rather than authored content.
-
-A source that scores high on stylistic AI markers and also has the institutional markers of a content farm (recent domain registration, no editorial team, no traceable bylines) is a strong AI-CONTENT-FARM classification.
+Follow the citation to the document, dataset, interview or direct observation that supports the specific assertion. If two reports rely on the same press release, count that release once. If a cited report contains no supporting record, tell the editor which claim remains unresolved. Evidence of how a publisher produced its text answers a separate question.
 
 ### 5.4 General fact-checking organizations
 

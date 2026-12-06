@@ -5,7 +5,7 @@ license: "CC0-1.0"
 user-invocable: false
 depends_on: []
 metadata:
-  author: "Rajiv Pant"
+  version: "3.0.1"
   version: "3.0.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -79,10 +79,8 @@ If the active model cannot establish compliance, disclose that limitation and us
 
 ## Related
 
-This skill enforces a watermark-free, fingerprint-free output policy and audits the parts of that policy that are technically inspectable. For detecting model-shaped patterns in finished prose, see the companion [`synthesis-content-quality`](../synthesis-content-quality/SKILL.md). That skill is zone-aware: wrapper-zone patterns apply to chat-log analysis, while body-persistent patterns apply to artifact-only editorial review. Neither skill may claim that ordinary prose revision verified removal of an unknown statistical mark.
+A character audit reports what it found in the text. For a judgment about the passage’s meaning and usefulness, use [synthesis-content-quality](../synthesis-content-quality/SKILL.md). For explicitly requested research on patterns across known model outputs, use [synthesis-model-writing-patterns](../synthesis-model-writing-patterns/SKILL.md).
 
-The preceding sentence states the intended output standard, not a universal detection guarantee. Use [`synthesis-text-provenance`](../synthesis-text-provenance/SKILL.md) for auditable model choice, immutable source/output hashes, non-mutating text-integrity inspection, and bounded capability claims.
-
-For per-LLM-family hallucination signatures and fact-checking, see [`synthesis-fact-checking`](../synthesis-fact-checking/SKILL.md) v2.0.
+Use [synthesis-text-provenance](../synthesis-text-provenance/SKILL.md) for a record of model choice, source and output hashes or an authorized detector result. For checking a claim in the prose against an original record, use [synthesis-fact-checking](../synthesis-fact-checking/SKILL.md). The [routing history](references/editorial-routing-history.md) preserves earlier instructions.
 
 Part of the [synthesis writing](https://synthesiswork.org/writing/) craft — the writer writes, the AI assists.

@@ -23,23 +23,23 @@ Articles and social posts have different reader expectations. The same writer's 
 
 **The expectation gap.** Readers expect articles to be edited; they expect social posts to be conversational. Over-polished social posts read as AI-generated and get skipped, even when a human wrote them. A few rough edges (a fragment, a casual word, a slight digression) signal authenticity.
 
-### Common AI-cadence failures specific to social posts
+### Revising a social post for its audience
 
-These patterns are tolerable in articles and flag immediately in social:
+Check whether a reader encountering the post on its own can follow it:
 
 1. **Article structure imported wholesale.** Topic sentences, transitions, "the principle" / "the takeaway" / "first / second / finally" labels read as essay scaffolding in social register.
 2. **Imported spec language uppercase.** Formal severity labels (CRITICAL, HIGH, MEDIUM) lifted from technical specs read as press-release register in a conversational post. Translate to conversational equivalents.
 3. **Third-person narration of first-person experience.** Using "the site", "the audit", "the fix" instead of "my site", "my audit", "my fix" reads as third-party reporting. First-person throughout for personal-experience posts.
 4. **Long sentences (>25 words) without compression.** Essay register. Break them.
-5. **Over-smoothed prose with no rhythmic variation.** When every sentence is grammatically tidy and every paragraph the same shape, the post reads as machine-edited.
+5. **Uniform rhythm.** Read the passage aloud. Where two sentences bury the action in a repeated preamble, start the second with the action.
 6. **Closing the loop instead of inviting response.** Conversational posts invite a reply (question, observation, "tell me what you've seen"). Posts that wrap up cleanly are essay-shaped, not conversation-shaped.
-7. **Em dashes.** Em dashes in articles are tolerable in moderation (the general rule against overuse from `synthesis-content-quality` A3-SS-001 still applies, per-family weighted; HIGH for Claude and pre-GPT-5.1 ChatGPT, LOW for newer GPT and Llama). In social posts the threshold drops to zero (A3-SR-005). Fast-scrolling readers register any em dash as the AI-typical polished-prose signal. Use commas, parentheses, colons, or sentence breaks instead.
+7. **Punctuation.** Use the author’s or publication’s stated style. When a parenthetical interrupts a short post, read it once without the aside and decide which detail matters.
 
 ### Pre-publish register check
 
 Read the post aloud. If it sounds like prepared remarks instead of conversation, rewrite. The author's voice in social must be the author's actual voice, in less-polished form.
 
-For voice-specific rules tailored to a particular author, layer the author's voice profile on top — generate one with [`synthesis-voice-profiler`](../../synthesis-voice-profiler/SKILL.md) if needed. For AI-pattern detection across both registers, see [`synthesis-content-quality`](../../synthesis-content-quality/SKILL.md), which catalogs social-register failures (criteria 38-41) on top of the general pattern catalog.
+Use [synthesis-voice-profiler](../../synthesis-voice-profiler/SKILL.md) for the author’s own voice preferences. Use [synthesis-content-quality](../../synthesis-content-quality/SKILL.md) to review the post for its audience. For explicitly requested comparisons of model-writing patterns, use [synthesis-model-writing-patterns](../../synthesis-model-writing-patterns/SKILL.md).
 
 ## Platform-Specific Guidelines
 
