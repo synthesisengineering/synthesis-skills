@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.49.0] - 2026-12-05
+
+### Added
+
+- The writing collection includes a five-part editorial rubric. Reviewers point to passages that support each judgment and can supply source material for checking claims. The same criteria apply to a draft regardless of its stated author.
+- The `synthesis-model-writing-patterns` skill gathers the catalog and evidence for readers who explicitly ask to research model writing styles. The writing skills now route an editorial review and a model-style research request to their respective methods.
+
 ## [5.48.7] - 2026-12-05
 
 ### Fixed

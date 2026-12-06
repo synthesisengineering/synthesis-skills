@@ -326,28 +326,23 @@ The study found that citation practices have changed from reading papers to prom
 
 14. *Claude exec canonical worked example.* "Dr. Helena Marsh, University of East Yorkshire" synthetic citation; Springer "Mastering ML" book with two-thirds fabricated references (Retraction Watch, April 2025). The AI synthesis cited "Dr. Helena Marsh of the University of East Yorkshire" as the source for a specific claim about machine-learning ethics. The University of East Yorkshire does not exist; no Helena Marsh appears in any academic database; the citation is fully synthetic. Separately, a Springer-published book on machine learning ("Mastering Machine Learning") was found to contain AI-fabricated citations to non-existent papers, with two-thirds of references fabricated (Retraction Watch April 2025 coverage). The Springer case shows that synthetic citations can survive peer review and traditional publishing channels.
 
-### How to detect AI-generated synthetic sources
+### Establish whether the cited source exists and supports the claim
 
-- Check whether the cited source itself appears AI-generated using the criteria in synthesis-content-quality.
-- Look for recent publication dates combined with suspiciously comprehensive, well-structured content on niche topics.
-- Check whether the cited source itself has citations: AI-generated pages often have no secondary citations or have their own hallucinated citations.
-- Check whether the author of the cited source has other published work (institutional affiliation, academic profile).
-- Check multiple AI generation detection signals against the cited source text.
-- The target source will lack an author byline, lack primary evidence, and display high Verbal Tic Indexes (for example "In today's fast-paced digital world").
+Find the named work and open it. Compare the passage, figure or table with the wording in the story. Verify any author, affiliation and publication date that the claim depends on. When the original is missing, identify the record or interview that would resolve the question. A polished web page or a familiar phrase cannot establish how the source was written.
 
 ### Trace-back procedure
 
-1. For any source that was found through AI-assisted search: retrieve it and apply the synthesis-content-quality detection protocol.
+1. Retrieve the cited source, however it was discovered, and check what it actually says about the claim.
 2. Check the publication's domain registration date against the content's claimed date. A domain registered six months ago publishing comprehensive "industry analysis" of a niche topic from 2018 is a red flag.
 3. Check whether the publication has editorial policies, contact information, or institutional backing.
-4. Search for independent non-AI sources that cite the same original claim.
-5. If the claim exists only in AI-generated or AI-indexed sources: classify as unverifiable and do not cite.
+4. Find independent reporting or a primary record that supports the same factual claim.
+5. If every reference leads back to the same assertion without evidence, mark that claim unverified.
 6. For every cited source, verify the source's basic provenance (author identity, institution, publication venue).
 7. For "experts," check at minimum: academic appointments via institution websites, peer-reviewed publications via Google Scholar, professional registrations where applicable.
 8. For "studies," check publication venue, peer review status, authors' credentials and affiliation, citation count and source.
-9. Look up the cited work in CrossRef, Google Scholar, or legitimate databases. If absent, search the exact title on the web; examine the host site for AI markers.
+9. Look up the cited work in an appropriate registry, such as Crossref for a DOI. If the exact title is absent, check the publisher’s own archive and record what you found.
 10. Trace sources upstream until you hit a primary document, direct interview, official data release, transcript, or credible original reporting. Run a provenance ladder. If source A cites source B which cites source C, stop only when a primary or accountable original is found. If no primary emerges, do not use the chain as factual support.
-11. Click through to the cited source. Evaluate the source domain for journalistic or academic integrity (look for contact info, editorial boards, and author histories). If the source cannot prove its own provenance or displays overwhelming AI stylometry, the citation is invalid.
+11. Identify the publisher and any editorial review or corrections it documents. If no source supports the specific claim, tell the editor what remains unverified.
 12. Apply Retraction Watch databases.
 13. Flag synthetic sources at the citation level. In editorial workflow, this means a flag visible in the fact-check log, not just a silent removal.
 

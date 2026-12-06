@@ -186,3 +186,7 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Positive writing principles from the writing-craft tradition for AI agents drafting, editing or reviewing prose on a writer's behalf: sentences, pacing, voice, register, structure, revision. Use with synthesis-content-quality and synthesis-writing-pitfalls."
 ```
+
+## Editorial routes, December 5, 2026
+
+The [routing history](editorial-routing-history.md) records the previous instructions and their source revision.

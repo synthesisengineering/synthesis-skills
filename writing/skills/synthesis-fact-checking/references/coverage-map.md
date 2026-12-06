@@ -96,3 +96,77 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Fact-check articles, posts, news and AI-synthesized content before publication: claims, quotes, studies, URLs and laundered citations. Use to fact-check, verify claims or sources, check accuracy, verify citations, validate references, or audit AI-summarized content."
 ```
+
+## Editorial and research boundary, December 5, 2026
+
+The prior rule 6 read as follows. It is preserved here because the examples remain research evidence while choosing an ordinary factual check now depends on the claim and record.
+
+6. **When the producing model family is known, run its signature check first** (Claude: DOIs; GPT: URLs; Gemini: vague attribution), rather than every check on every piece.
+
+The complete original reference is in [the family-method archive](family-method-v2-archive.md). The rule now directs explicit model-family research to the separate research skill.
+
+The [complete 3.0.0 entry point](entrypoint-3.0.0.md) preserves the prior rule 5 description, rule 6, the former reading order and the original process headings in their exact words.
+
+## Editorial routes, December 5, 2026
+
+The [routing history](editorial-routing-history.md) records the previous instructions and their source revision.
+
+## Earlier worked examples of citation tracing
+
+The active [citation guide](citation-laundering-detection.md#4-worked-examples) asks what evidence supports each numerical claim. These records preserve the earlier wording, including its authorship classifications.
+
+### Citation guide at lines 224–228
+
+Source `d9fb79d46986397962d472ee808cac66645806fd`, `skills/synthesis-fact-checking/references/citation-laundering-detection.md`, lines 224–228. Passage SHA-256 `1cf17663ed332363aebe3927e285dbb81efe69a822cc13f8e72cec49c24a4e1b`.
+
+~~~~text
+**Step 3 provenance classification:** The arXiv preprint is technically locatable, so it is not SYNTHETIC-CITATION in the URL sense. But: no institutional affiliations, no peer review, no ORCIDs, no preregistration, no methods detail, no replication. The preprint is PERSONAL-BLOG-equivalent in provenance terms. Possibly AI-CONTENT-FARM if the authors are themselves synthetic.
+
+**Step 4 independence check:** GI = 0 if the preprint is classified PERSONAL-BLOG (low-trust upstream); GI = 1 if treated charitably as a preprint with weak provenance. Either way, the draft's three level-0 citations represent at most a single upstream of weak provenance, not three independent sources.
+
+**Step 5 scoring and remediation:** The claim is unverifiable as stated. Remediation: remove the 31 percent specific figure; do not claim "research shows" without naming a verifiable study; if the underlying intuition (LLM tools may impair certain problem-solving) is worth preserving, source it from a different study with verifiable provenance or explicitly hedge it.
+~~~~
+
+### Citation guide at lines 257–285
+
+Source `d9fb79d46986397962d472ee808cac66645806fd`, `skills/synthesis-fact-checking/references/citation-laundering-detection.md`, lines 257–285. Passage SHA-256 `247a76b9537e7ae3cc26e90aace97acf699e215e25d24a3620a64a994ba871c6`.
+
+~~~~text
+### 4.3 The Wikipedia-news-AI-farm invented example
+
+A worked example showing how a chain that appears to cross publication categories can still collapse to one upstream.
+
+**The claim as it appeared in a draft article:** "An estimated 42 percent of small businesses adopted AI tools in 2025."
+
+**Citations attached to the claim:**
+
+- S1: A Wikipedia article on AI adoption with the 42 percent figure cited inline.
+- S2: A news article from a technology publication, dated mid-2025, also citing the 42 percent figure.
+
+The draft writer reasons: Wikipedia plus a major news outlet is two independent sources. Multi-source confidence is satisfied. Confidence is high.
+
+**Step 1 graph traversal:**
+
+- S1 (Wikipedia article): the inline citation for the 42 percent figure points to a footnote. The footnote cites a research report URL from a domain the writer does not recognize.
+- S2 (news article): the article's text says "according to a 2025 report, 42 percent of small businesses ...". The hyperlink in the article points to the same research report URL as the Wikipedia footnote.
+
+Following the research report URL: the domain was registered eight months ago. The site publishes "research reports" on AI adoption, supply chain efficiency, marketing trends, and other unrelated topics at a rate of three to four reports per week. No editorial team is named on the About page. Reports do not list methodology, sample size, response rate, or survey instrument. The site uses uniformly templated structure across reports.
+
+The 42 percent figure appears in a report titled "AI in Small Business: 2025 Adoption Trends" published by this site. The report cites "industry surveys" without naming any.
+
+**Step 2 upstream identification:** Both level-0 paths converge on this single research-report site. U = {U1: the research-report domain}.
+
+**Step 3 provenance classification:** The research-report site presents AI-CONTENT-FARM markers (domain age, volume, no editorial team, no methodology, uniform structure across unrelated topics, no traceable bylines). Classification: AI-CONTENT-FARM.
+
+**Step 4 independence check:** GI = 0. The Wikipedia article and the news article do not constitute two sources; they both forward the same content-farm claim.
+
+**Step 5 scoring and remediation:** Remove the 42 percent figure. The claim is unverifiable. If the underlying point (adoption is rising among small businesses) is worth preserving, source it from a different study with traceable methodology, or rewrite as a hedged general observation that does not depend on a specific number.
+~~~~
+
+### Earlier conclusion about the three citations, December 5, 2026
+
+Source `565c822e7b9b0d230508aa9fa742b4c2a4c18976`, `skills/synthesis-fact-checking/references/citation-laundering-detection.md`, line 230. Passage SHA-256 `d739ee364795110efdefcad3af5de30c55e5c26fe9e2a81540502fd637060a3a`.
+
+~~~~text
+**Lesson:** Three news outlets independently writing about a topic looks like multi-source corroboration. When all three cite each other or one common preprint, GI=1. The publication dates of S1, S2, S3 (Nov 2025, Dec 2025, Jan 2026) are also a tell: a true multi-source claim usually accumulates citations over a longer window from authors not in conversation with each other. A two-month cluster around a single preprint is a signature of laundering, not corroboration.
+~~~~

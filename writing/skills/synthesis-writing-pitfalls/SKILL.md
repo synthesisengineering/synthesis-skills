@@ -1,11 +1,11 @@
 ---
 name: synthesis-writing-pitfalls
-description: "Catch human bad-writing habits: humble-bragging, throat-clearing, hedging, clichés, register slips. Use when reviewing or editing prose."
+description: "Find writing habits that get in a reader’s way, including hedging, clichés and buried leads. Use when reviewing or editing prose."
 license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: 2.1.0
+  version: 3.0.0
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -14,7 +14,7 @@ metadata:
 
 # Writing Pitfalls
 
-Universal bad-writing patterns that human authors and editors fall into, independent of AI. This skill is the human-source counterpart to `synthesis-content-quality` (which catches AI-generation patterns) and the negative complement to `synthesis-writing-craft` (which carries positive principles).
+A hedge, a long preamble or an unexplained reference can get between a reader and the point. Quote the words, describe what this reader would miss, and offer an edit that keeps the writer’s meaning. The same test applies to every draft.
 
 ## Binding rules
 
@@ -22,17 +22,18 @@ Universal bad-writing patterns that human authors and editors fall into, indepen
 2. **The fix is some version of: trust the reader, drop the defense, state the substance plainly.**
 3. **Every edit names the defect it repairs** (pattern 23). Keep a strong sentence when a change has no demonstrable gain.
 4. **Prose cues do not establish authorship.** Classify the pattern, explain its effect and revise; never turn a style cue into a claim that a human or a model wrote it.
-5. **Keep the two root causes apart.** Human-source patterns are fixed here; AI-generation patterns go to `synthesis-content-quality`. Merging them obscures both fixes.
-6. **One high-confidence indicator means a craft failure** whoever wrote it; three or more medium ones warrant revision, five or more substantial revision.
-7. **Read the families, not just the hits**: a cluster names the underlying problem more clearly than any single indicator.
+5. **Choose the method by the question.** For a writing review, use [synthesis-content-quality](../synthesis-content-quality/SKILL.md) to assess the effect on the intended reader. For explicitly requested research into dated model-writing patterns, use [synthesis-model-writing-patterns](../synthesis-model-writing-patterns/SKILL.md).
+6. **A count identifies places to inspect.** Before recommending a change, show the effect of a particular passage. Several short sentences can make instructions easier to follow.
+7. **Read related passages together.** If several hedges leave a reader unsure what the writer is claiming, quote one and explain how a clearer qualification would help.
 8. **An edit that names its defect can still lose the point** (pattern 24). Compare a revision with the author's original or last approved text, not only the version before it, and restore what it dropped from the source: [synthesis-writing-craft](../synthesis-writing-craft/SKILL.md) rule 11.
 
 ## Contents
 
+- [Archived 2.1.0 examples](references/detailed-pitfalls-1-archived-2.1.0.md)
 - [references/catalog.md](references/catalog.md): the full text of patterns 1 to 24 with their fixes, and the quick-reference checklist (phrases to grep for, cringe patterns beyond phrases, structural checks). Read it when scanning or editing.
 - [references/detailed-pitfalls.md](references/detailed-pitfalls.md): examples, why each pattern fails, fixes and edge cases for all 24. Read it when a case is unclear or when teaching.
-- [references/background.md](references/background.md): why this is a separate skill, the core philosophy, how it differs from AI-pattern detection, related skills. Read it when choosing between this skill and its siblings.
-- [references/coverage-map.md](references/coverage-map.md): where each part of the 1.1.0 text now lives, and what 2.1.0 added.
+- [Editorial method and related skills](references/background.md) explains how to use the catalog on a draft.
+- [Earlier coverage](references/coverage-map.md) and [superseded routing rules](references/editorial-routing-history.md) preserve the previous editions.
 - When to use, Pattern index, Detection process: below.
 
 ## When to Use This Skill
@@ -41,7 +42,7 @@ Universal bad-writing patterns that human authors and editors fall into, indepen
 - Auditing an existing archive of writing
 - Self-editing a draft before publication
 - Training writers or editors
-- Performing editorial review when AI involvement is unlikely or irrelevant
+- Reviewing a draft with an unknown author or drafting history
 - Running a comprehensive scan over older or pre-AI content
 
 ## Pattern index
@@ -102,23 +103,22 @@ Editing that loses the source:
 
 Check for: pre-emptive originality defenses, third-person self-reference in personal writing, "Before I begin," "As we all know," reader-flattering or reader-condescending postures, buried ledes.
 
-If any are present, the prose almost certainly has a craft failure regardless of who wrote it.
+Read each occurrence in context. A direct address can establish who needs to act. Flag it when the words impose a real cost on that reader.
 
 When the prose is a revision, also compare it with its source for pattern 24: a loss made in an earlier revision does not show in the latest one's diff.
 
-### Step 2: Count Medium-Confidence Indicators
+### Step 2: Follow recurring patterns
 
-- 3 or more present: revision warranted
-- 5 or more present: substantial revision warranted
+If the same habit recurs, look at its cumulative effect. Quote the passage that best shows why a change would help.
 
 ### Step 3: Assess by Family
 
-- Multiple cringe-family patterns: the writer is performing credibility instead of demonstrating it
-- Multiple throat-clearing patterns: the writer has not yet figured out what they are saying
-- Multiple caveat-overload patterns: the writer does not believe their own claims
-- Multiple reader-relationship missteps: the writer has not figured out who the reader is
+- Several paragraphs about credentials can delay the evidence for a claim.
+- Repeated introductions can make the reader search for the point.
+- Qualifications can obscure which claim the evidence supports.
+- A phrase such as “as everyone knows” can leave a new reader without the explanation they need.
 
-The family pattern often points to the underlying problem more clearly than any single indicator.
+Describe the effect visible in the passage. The writer can decide whether to revise it.
 
 ### Step 4: Calibrate by Venue
 

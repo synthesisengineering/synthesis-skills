@@ -244,3 +244,26 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Detect AI slop and empty substance in prose: model-family fingerprints (Claude, GPT, Gemini, Llama and more), substance and depth tests, combined signals, two-axis calibration, ESL safe-harbor. Use for content quality, slop detection, AI content audits, editorial review and publishing standards."
 ```
+
+## 5.3.0 to 6.0.0, December 5, 2026
+
+The [5.3.0 entry point](entrypoint-5.3.0.md) preserves every former binding rule and example in its original order. The [move inventory](https://github.com/synthesisengineering/synthesis-skills/blob/v5.49.0/skills/synthesis-content-quality/tests/fixtures/editorial-archive-moves.json) names each former and current path, the base revision and the SHA-256 of each complete file. The original [source tree](https://github.com/synthesisengineering/synthesis-skills/tree/96b962964fa2e991d22b31224aaed5ffbb34b224/skills/synthesis-content-quality) resolves links in the archived entry point in their original directory. The earlier coverage descriptions above retain the historical rule numbers.
+
+| Former rule | Present owner and disposition |
+| --- | --- |
+| 1. Separate quality, style, provenance and authorship | Content quality rule 5 and rubric `evidence.authorship`; model writing patterns rule 1; text provenance for externally issued evidence. Quality cannot consume a style or provenance finding. |
+| 2. Full-response versus artifact modes | Model writing patterns rule 2. Conversational wrappers are relevant to a research question about complete model replies. Visible debris in a published draft is an editorial defect under quality rule 4. |
+| 3. Literal defects | Content quality rule 4. Check the actual artifact or source before naming a defect. |
+| 4. Combinations and inherited false-positive estimates | Model writing patterns rules 3–4 and its B2 archive. Past relative weights remain model hypotheses and carry no authorship or editorial score. |
+| 5. Substance and rewriting | Content quality rule 3. A2-SUB-001 through A2-SUB-003 retain their original IDs and text. Supply an actual revision grounded in the writer's evidence. |
+| 6. ESL safe-harbor | Content quality rule 5 and model writing patterns rule 3. Retain the B2-COMBO-010 control and human counterexamples in their complete catalog entries. |
+| 7. Calibration and probability | Model writing patterns rules 3, 4 and 6, the full B3 archive and the August quarantine. Dated group frequencies cannot decide a particular author's involvement. |
+| 8. Limits on surface traits and detectors | Content quality rule 5; model writing patterns rules 1 and 3. |
+| 9. The record for a finding and reader context | Rubric `evidence.passage`, `evidence.reader` and `evidence.fact-check`; content quality rules 2, 4 and 5. Historical instructions ended every prose review with an authorship sentence. The current path answers that question when someone asks it. A3-FA-001 and the independently readable item remain editorial. |
+| 10. Corpus review | Content quality rule 6. The existing repetition script and its command line stay with the publishing workflow. |
+| 11. Never discard historical evidence | Model writing patterns rule 6 and the complete dated archives. A3-TF-006 is the canonical system-prompt-bleed locator. A3-BT-013 remains its legacy locator. |
+| 12. Preserve the source in rewrites | Content quality rule 3, `evidence.fidelity` and writing craft rule 11. |
+
+The seven A1 files, three B2 files, three B3 files, three historical files and August candidate ledger moved whole to the [optional research skill](../../synthesis-model-writing-patterns/SKILL.md). Navigation pages resolve older links across the two directories. A2 substance and all six A3 detailed-criteria files retain their locations. Prior mixed checklists and workflows remain available for archival inspection. The previous [paste-in prompt and manifest](https://github.com/synthesisengineering/synthesis-skills/blob/v5.49.0/tools/slop-detection/manifest.md) are preserved beside the new editorial entry point.
+
+The portable rubric is the canonical definition of each axis and band. Article writing, reader briefing, writing craft, writing pitfalls and fact checking keep ownership of their established editorial methods.

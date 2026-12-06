@@ -65,6 +65,7 @@ Pick the synthesis skill that owns a request and load it. Most synthesis skills 
 - Write or refresh an article: `../synthesis-article-writing/SKILL.md`, `../synthesis-article-refresh/SKILL.md`
 - Frame a topic or brief its readers: `../synthesis-content-framing/SKILL.md`, `../synthesis-reader-briefing/SKILL.md`
 - Check quality and revise prose: `../synthesis-content-quality/SKILL.md`, `../synthesis-writing-pitfalls/SKILL.md`, `../synthesis-writing-craft/SKILL.md`
+- An explicit request to study dated model-writing patterns or group differences: `../synthesis-model-writing-patterns/SKILL.md`.
 - Fact-check or research links: `../synthesis-fact-checking/SKILL.md`, `../synthesis-link-research/SKILL.md`
 - Distribute content: `../synthesis-content-distribution/SKILL.md`
 - Write executive or very concise communication: `../synthesis-executive-communication/SKILL.md`, `../synthesis-concise-messaging/SKILL.md`

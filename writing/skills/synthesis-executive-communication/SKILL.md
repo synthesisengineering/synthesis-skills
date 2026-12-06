@@ -31,6 +31,7 @@ Make technical work readable to the business executives a technology leader repo
 
 ## Contents
 
+- [Earlier editorial routes](references/editorial-routing-history.md)
 - [references/kill-list.md](references/kill-list.md): the six kill-list categories in full, and the translation table with invented examples. Read for step 3 of the review protocol, and whenever you translate a sentence.
 - [references/writing-upward.md](references/writing-upward.md): writing to a reader with more power than you: the edits that make a sound case acceptable, answering the question asked, what drafts get wrong, and the pre-send check. Read it before any note to a senior reader or reply to a decision question.
 - [references/background.md](references/background.md): the problem this skill solves, where it came from, and related skills. Read once, or when choosing between this and a sibling writing skill.
