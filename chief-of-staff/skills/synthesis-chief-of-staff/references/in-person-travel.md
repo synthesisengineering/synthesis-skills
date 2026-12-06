@@ -192,7 +192,8 @@ the host's, so it can carry no `Travel:` line (A60, 2026-12-02). The same cross-
 When the host's agenda puts the outing inside a daylong program, the private walk can carry a `program` record.
 Copy the calendar and occurrence id from the calendar read. Give the date and source of the agenda that includes
 the outing. For example, `{"calendar":"me@example.com","id":"workshop-day-one","on":"2026-11-30","source":"Host agenda lists the noon lunch as part of the workshop"}`.
-The identified occurrence must contain the outing and both walks. The JSON result records the matched program.
+The identified occurrence must contain the outing. Each walk needs coverage for its full duration from the program
+or its linked personal reservation. The JSON result identifies the source for each covered walk in `local.coverage`.
 Use the event's source calendar. A read of one calendar can name it once in its header. Each independent booking
 that overlaps a walk still appears, including another booked transfer. A travel block can stand for this outing when
 its `For:` line names the outing. Bookings with the same title and times are distinguished by calendar and occurrence.
@@ -202,15 +203,17 @@ no end occupies its start day. An explicit date-only end is exclusive and falls 
 
 If the principal also reserved the host program on their own calendar, add a `reservation` inside `program`.
 Give the reservation's own `calendar`, occurrence `id`, confirmation date `on` and `source` connecting that hold
-to the same program. The checker verifies that both occurrences cover both walks. The reservation must be busy,
+to the same program. The reservation must contain the outing. For example, when the program ends at lunch's
+end, a verified personal reservation can cover the walk back. The reservation must be busy,
 organized by the principal, and show every attendee. A guest makes it a separate booking. Every independent
 meeting still occupies its time, even one with the same title as the reservation.
 
-If other calendars show copies of that reservation to mark the principal busy, add a `mirrors` list inside
-`reservation`. Each item names the copy's source `calendar` and occurrence `id`, with the date `on` and the
-`source` that identifies it as a copy of this particular hold. Include every named calendar in the saved read.
+When another calendar marks the principal busy for the host program, list that copy in `program.mirrors`.
+Put copies of the personal reservation in `program.reservation.mirrors`. The two bookings can have different hours.
+Each item names the copy's `calendar` and occurrence `id`, the date `on`, and the `source` that identifies
+which booking it copies. Include every named calendar in the saved read. List each occurrence only once.
 For example, one item can be `{"calendar":"second@example.com","id":"busy-copy","on":"2026-11-30","source":"Calendar owner identified this copy of the workshop hold"}`.
-Each copy must have the hold's exact start and end, a configured availability title (`calendar_guardian.mirror_titles`,
+Each copy must match its named busy booking's exact start and end, with a configured availability title (`calendar_guardian.mirror_titles`,
 default `Busy`), the principal as organizer, complete guest-free attendance, default or private visibility, and no
 meeting room or conference link. An empty title list disables these exemptions. A link in the copy’s description,
 including one behind linked text, can lead to a separate meeting. The checker keeps the copy busy on each

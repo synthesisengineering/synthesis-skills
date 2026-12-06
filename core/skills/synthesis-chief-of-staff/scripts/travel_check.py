@@ -309,18 +309,21 @@ def arranged(path: Path, zone) -> tuple:
             program = w["program"]
             if not (occurrence_key(program) and isinstance(program.get("source"), str) and confirmation(program.get("on"), program["source"], today)):
                 stop(f"{what} names a host program: give its calendar and event id, and the day (on) and source of the agenda linking it")
+            originals = [program]
             if "reservation" in program:
                 hold = program["reservation"]
                 if not (occurrence_key(hold) and occurrence_key(hold) != occurrence_key(program) and isinstance(hold.get("source"), str)
                         and confirmation(hold.get("on"), hold["source"], today)):
                     stop(f"{what} names a reservation: give its distinct calendar occurrence and the dated source linking it to the program")
-                mirrors = hold.get("mirrors", [])
+                originals.append(hold)
+            seen = {occurrence_key(original) for original in originals}
+            for original in originals:
+                mirrors = original.get("mirrors", [])
                 if not isinstance(mirrors, list):
-                    stop(f"{what} needs a list of confirmed availability mirrors for the reservation")
-                seen = {occurrence_key(program)}
+                    stop(f"{what} needs a list of confirmed availability mirrors for the named occurrence")
                 for mirror in mirrors:
                     key = occurrence_key(mirror)
-                    if (not key or key in seen or key[0] == hold["calendar"] or not isinstance(mirror.get("source"), str)
+                    if (not key or key in seen or key[0] == original["calendar"] or not isinstance(mirror.get("source"), str)
                             or not confirmation(mirror.get("on"), mirror["source"], today)):
                         stop(f"{what} needs each mirror's distinct occurrence on another calendar and dated evidence of what it copies")
                     seen.add(key)
@@ -515,8 +518,10 @@ def judge(args, config: dict, read: dict) -> dict:
             stop(f"calendar coverage is incomplete: read {booking.calendar} for the host program and its reservation")
         return booking
 
-    def matches_mirror(copy, hold):
-        if not personal(copy) or not {copy.calendar, hold.calendar} <= sources or (copy.start, copy.end) != (hold.start, hold.end):
+    def matches_mirror(copy, original):
+        if not personal(copy) or not original.busy or not {copy.calendar, original.calendar} <= sources:
+            return False
+        if (copy.start, copy.end) != (original.start, original.end):
             return False
         raw = entries[copy.row - 1]
         description = html.unescape(str(raw.get("description") or ""))
@@ -636,37 +641,48 @@ def judge(args, config: dict, read: dict) -> dict:
             leave, returned = c["start"] - timedelta(minutes=there["minutes"]), c["end"] + timedelta(minutes=back["minutes"])
             require_days(leave.date(), (returned - timedelta.resolution).date())  # neither walk occupies its right endpoint
             program, verified = walked.get("program"), {}
+            bookings, coverage, program_rows = {}, {}, set()
             if program:
                 parent = program_booking(program)
-                if not parent or parent.start > leave or parent.end < returned:
-                    lacks.append("the host program on the private walk does not identify one calendar occurrence covering both walks")
+                if not parent or parent.start > c["start"] or parent.end < c["end"]:
+                    lacks.append("the host program on the private walk does not identify one calendar occurrence containing the outing")
                 else:
-                    ours.add(parent.row)
-                    verified["program"] = {k: program[k] for k in ("id", "calendar", "on", "source")}
+                    bookings["program"] = parent
+                    program_record = {k: program[k] for k in ("id", "calendar", "on", "source")}
                     planned.append({"fact": "the host program includes this outing", "evidence": f'{program["on"]}: {program["source"]}'})
                     if "reservation" in program:
                         evidence = program["reservation"]
                         hold = program_booking(evidence)
-                        if personal(hold) and hold.start <= leave and hold.end >= returned:
-                            ours.add(hold.row)
-                            verified["program"]["reservation"] = {k: evidence[k] for k in ("id", "calendar", "on", "source")}
+                        if personal(hold) and hold.start <= c["start"] and hold.end >= c["end"]:
+                            bookings["reservation"] = hold
+                            program_record["reservation"] = {k: evidence[k] for k in ("id", "calendar", "on", "source")}
                             planned.append({"fact": "the principal reserved the same program", "evidence": f'{evidence["on"]}: {evidence["source"]}'})
-                            for ref in evidence.get("mirrors", []):
-                                copy = occurrences.get(occurrence_key(ref))
-                                if matches_mirror(copy, hold):
-                                    ours.add(copy.row)
-                                    verified["program"]["reservation"].setdefault("mirrors", []).append(
-                                        {k: ref[k] for k in ("id", "calendar", "on", "source")})
-                                else:
-                                    lacks.append(f'the reservation mirror {ref["calendar"]}|{ref["id"]} is missing, ambiguous, '
-                                                 "or does not match the confirmed personal availability copy")
                         else:
-                            lacks.append("the program reservation must identify one busy personal hold covering both walks, with no other attendees")
+                            lacks.append("the program reservation must identify one busy personal hold containing the outing, with no other attendees")
+                    for name, booking in bookings.items():
+                        program_rows.add(booking.row)
+                        evidence, record = (program, program_record) if name == "program" else (program[name], program_record[name])
+                        for ref in evidence.get("mirrors", []):
+                            copy = occurrences.get(occurrence_key(ref))
+                            if matches_mirror(copy, booking):
+                                program_rows.add(copy.row)
+                                record.setdefault("mirrors", []).append({k: ref[k] for k in ("id", "calendar", "on", "source")})
+                            else:
+                                lacks.append(f'the {name} mirror {ref["calendar"]}|{ref["id"]} is missing, ambiguous, '
+                                             "or does not match the confirmed personal availability copy")
             for way, w, lo, hi in (("there", there, leave, c["start"]), ("back", back, c["end"], returned)):
+                exempt = ours
+                if bookings:
+                    source = next((name for name, booking in bookings.items() if booking.start <= lo and hi <= booking.end), None)
+                    if source:
+                        coverage[way] = source
+                        exempt = ours | program_rows
+                    else:
+                        lacks.append(f"the host program or a verified personal reservation must cover the entire walk {way}")
                 lacks += [f"the private walk {way} is {w['minutes']} minutes, over the {local} the policy calls local: it needs travel "
                           "blocks"] if w["minutes"] > local else []
                 hits = sorted({(s.start, s.end, s.title, s.calendar, s.occurrence or f"row {s.row}") for s in spans
-                               if s.busy and s.row not in ours and s.start < hi and s.end > lo})
+                               if s.busy and s.row not in exempt and s.start < hi and s.end > lo})
                 alike = Counter((a, b, label) for a, b, label, _, _ in hits)
                 for a, b, label, calendar, occurrence in hits:
                     crosses_day = a.date() != b.date()
@@ -674,6 +690,10 @@ def judge(args, config: dict, read: dict) -> dict:
                     identity = " [" + "|".join(filter(None, (calendar, occurrence))) + "]" if alike[a, b, label] > 1 else ""
                     lacks.append(f'the walk {way} ({w["minutes"]} min) does not fit: "{label}" runs {hours}, '
                                  f"and the walk {'leaves' if way == 'there' else 'ends'} {walk_time(lo if way == 'there' else hi)}{identity}")
+            if coverage:
+                verified["coverage"] = coverage
+                if len(coverage) == 2:
+                    verified["program"] = program_record
             found["local"] = {"place": walked["place"], "there": there, "back": back, "measured": walked["measured"],
                               "confirmed": confirmed, "cross_reference": str(args.arranged), **verified}
             close(c, found, lacks, unplaced, returned, planned)
