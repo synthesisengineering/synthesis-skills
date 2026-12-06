@@ -14,6 +14,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Fixed
 
+- The shell hook skips unused directory lookups for ordinary reads such as listing files and checking Git status. It resolves protected directories when a command needs them.
+
 - Updating from an existing onboarding checkout preserves local work, including an ignored file whose name a new release now uses. Setup identifies developer branches, linked checkouts and commits outside the recorded upstream history. It explains how to use a separate source folder.
 
 - Setup and release now check each name given to `--clients`. An unknown name or a missing entry between commas stops the command before it changes anything. Repeated names select an app once, and the installer identifies the separate DeepSeek option. An explicitly empty release selection keeps its existing meaning of zero client installations.

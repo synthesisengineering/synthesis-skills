@@ -10655,11 +10655,20 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     names = sorted({s for r in raw for n in (r, *["~" + r[len(home):]] * paths.inside(r, home)) for s in spelled(n)} | mine)  # `~` spells only the home folder's (22.26)
     feeds, redirects, bodies = [], [], {}  # stdin, redirect targets and the text a heredoc writes there
     found, readable = _parse(text, cwd, feeds=feeds, writes=redirects, bodies=bodies)
-    held = [_real(r) for r in raw if not store or r != str(store)]
+    membership = {}
+
+    def within(where: str) -> bool:
+        if where not in membership:
+            directory = _real(where)
+            membership[where] = any(paths.inside(directory, _real(root)) for root in raw)
+        return membership[where]
 
     def spots(where: str) -> list:  # where a command runs; for one `find -execdir` runs, the top of its search and each protected folder under it
+        if not where.endswith(DEEP):
+            return [where]
         top = where[:-len(DEEP)]
-        return [top] + [r for r in held if paths.inside(r, _real(top))] if where.endswith(DEEP) else [where]
+        held = (_real(root) for root in raw if not store or root != str(store))
+        return [top] + [root for root in held if paths.inside(root, _real(top))]
     asked = [(_led(os.path.expanduser(os.path.expandvars(t)), spot), spot) for t, w in redirects for spot in spots(w)]  # each write's target, and where it runs
     asked += [(t.strip("'\""), cwd) for t in re.findall(r">{1,2}\|?\s*([^\s;&|<>()]+)", text)] if names and not readable else []
     why, wheres, handed, links, made, linked, waits = "", {cwd}, [], [], [], [], None
@@ -10710,11 +10719,10 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         for link, aim in [pair for pair in linked if pair[0] in moves[:-1]]:  # a link made here and then moved is that link at its new place
             for spot in (moves[-1], os.path.join(moves[-1], os.path.basename(link))):
                 links, linked = links + [spot], linked + [(spot, aim)]
-        within = any(paths.inside(_real(where), _real(r)) for r in raw)
         quoted = isinstance(where, Quoted)  # read out of a word handed to another program: judged for what it writes, runs and starts
         for word in _named(words) if readable and (not quoted or head in OPAQUE) else ():  # words the parser could not read name no program
             for led in {_real(m) for m in _globbed(os.path.join(where, _led(os.path.expanduser(os.path.expandvars(word)), where)))}:
-                if not within or word[:1] in ("~", "/") or word == HANDED or os.path.lexists(led):  # inside the folder, a file that is there
+                if not within(where) or word[:1] in ("~", "/") or word == HANDED or os.path.lexists(led):  # inside the folder, a file that is there
                     handed.append((head, word, led))
         script = (fed or text) if _program(words)[0] == "stdin" else own  # read from stdin: its own heredoc, else whatever the line pipes in
         label, code, program, mine = _unread(words, where, written, text, bodies) if readable else ("", "", False, "")  # a program not known to only read, its script, its text
@@ -10765,7 +10773,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         unsited = bool(twin and unplain and quiet) and not _plainly(words, where, command + "\n" + text, found, given, True)  # but for -s
         values = [v for v in (m[3].strip("'\"") for m in given) if not paths.inside(ran, _real(os.path.join(where, os.path.expanduser(v))))]
         heard = (_spells([fed, *args, *values], [head, *args], where, env, [r for r in raw if r in kept or settings_by_path.get(r, ("",))[0] not in TRUSTED],
-                         linked) or (where if within else "") or (  # what its line names, but a trusted file it only reads (H9, R9),
+                         linked) or (where if within(where) else "") or (  # what its line names, but a trusted file it only reads (H9, R9),
             _handed(words, where, names))) if ran and (not unplain or unsited) else ""  # past where it lies
         heard = heard or (_follows(code, where, args, env, raw, linked) if mine_run and not unplain else "")  # and the config it follows
         trusted = mine_run and not unplain  # the release's own code, run as the release holds it
@@ -10827,7 +10835,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             v[:1] == "/" and paths.inside(v, _real(r)) for v in os.environ.values() for r in inherited))
         reaches = hit is None and (carried or any(n in w for w in words[1:] if w != source for n in names))  # read by its syntax, both are placed
         lost = where[:1] in ("$", "`") and bool(names)  # it runs in a folder the guard cannot read, in a command that names a protected one
-        if SCRIPT.match(head) and (hit or (wrote and (reaches or lost or (hit is None and (within or any(n in script for n in names)))))):
+        if SCRIPT.match(head) and (hit or (wrote and (reaches or lost or (hit is None and (within(where) or any(n in script for n in names)))))):
             inner = re.search(r"this command (.*?)\. Approvals come", hit) if isinstance(hit, str) else None
             why = why or (f"runs a program that starts a command this guard refuses: it {inner[1]}" if inner else
                           "runs a script that writes where the synthesis state, its board or a harness's transcripts live, or that "
@@ -10861,12 +10869,12 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         waits = waits or (Unproven(f"runs `{label}` on {ran}, which {started}") if started.startswith("starts a command") else None)
         waits = waits or (Unproven(f"runs `{head}`, which starts a command that {inner}") if inner else None)
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
-                within or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
+                within(where) or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
             waits = Unproven(f"runs `{head}`, which unpacks where it stands or where its members say, in {where}")  # findings 9 and 15
         unpacks = _unpacks_into(head, words, where) if _CALL.get("settings") and not waits and (head in PATCHERS or (
             head in EXTRACTS and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]))) else []  # its input names its targets (R5, R6)
         reach = list(dict.fromkeys(f for f in map(_real, _trusted_files()) for d in unpacks if paths.inside(os.path.dirname(f), d)
-                                   and paths.inside(d, _real(home))))  # up to the home folder, as the gates above a protected one
+                                   and paths.inside(d, _real(home)))) if unpacks else []  # gates above the protected file, up to the home folder
         waits = waits or (Unproven(f"runs `{head}`, which writes the files its {'patch' if head in PATCHERS else 'archive'} names, "
                                    f"in {unpacks[0]}, where {' and '.join(reach)} lies") if reach else None)
         sub, acts = _git(words, where)  # git acts where -C sends it; sent somewhere this cannot read, it is not shown to act here
