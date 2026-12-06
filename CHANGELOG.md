@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.49.2] - 2026-12-06
+
+### Fixed
+
+- At startup, on resume and after compaction, an unbound Codex chat receives its own mail without a suggestion to join a project that has unread mail for someone else. A bound chat receives its project's brief and mail.
+
 ## [5.49.1] - 2026-12-06
 
 ### Fixed
