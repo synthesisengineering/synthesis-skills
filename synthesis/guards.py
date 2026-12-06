@@ -18,7 +18,7 @@ import shlex
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from synthesis import approvals, paths
+from synthesis import approvals, paths, plist_options, shell_patterns
 from synthesis.patterns import LazyPattern as _Pattern
 
 DEFAULT_SEND_TOOLS = [
@@ -747,6 +747,30 @@ def check_send(tool: str, tool_input: dict, config: dict, session: dict | None =
         return _judged_send(tool, tool_input, config, session, run)
 
 
+def _upload_description(tool_input: dict, bound: dict) -> str:
+    """Name each source and destination. Keep incidental connector text within its existing display allowance."""
+    names = dict.fromkeys(_file_refs(tool_input))
+    details, destinations = {}, {}
+    for key, value in _strings(tool_input):
+        field = key.lower()
+        if FETCHES.search(key):
+            local_name = field.endswith(("path", "paths", "filename", "filenames", "file_name", "file_names"))
+            file_uri = value[:7].lower() == "file://"
+            file_path = field.endswith(("file", "files")) and value.startswith(("/", "./", "../", "~/"))
+            if value in bound or local_name or file_uri or file_path:
+                # Keep verified names whole. Show both ends when an unverified path exceeds an ordinary pathname.
+                label = value if value in bound or len(value) <= 4096 else value[:99] + "…" + value[-100:]
+                names[label] = None
+            elif not FILE_REF.fullmatch(value.strip()):
+                details[value] = None
+        elif field.endswith("id"):
+            destinations[key, value] = None
+    extra = ", ".join(value for value in details if value not in names)
+    if extra:
+        names[extra if len(extra) <= 200 else extra[:199] + "…"] = None
+    return (", ".join(names) or "a file") + "".join(f" to {key} {value}" for key, value in destinations)
+
+
 def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None, run: dict | None = None) -> str | None:
     from synthesis import sends
     if tool in ("imessage_send", "messages_send"):  # the messages sender's: the session whose guard let it run, never one it names
@@ -806,8 +830,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
             _after(lambda: _note_guests([{}]))
         return None
     text, upload = " ".join(t for _, t in _strings(tool_input)), _hands_over(tool, tool_input)  # A14: an upload is named as one
-    handed = ((", ".join(dict.fromkeys([*_file_refs(tool_input), *(t for k, t in _strings(tool_input) if FETCHES.search(k))])) or "a file") + "".join(
-        f" to {k} {t}" for k, t in _strings(tool_input) if k.lower().endswith("id") and not FETCHES.search(k)))[:200]
+    handed = _upload_description(tool_input, files) if upload else ""
     said = ("SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else
             "WRITES TO A CALENDAR through Zapier" if zap else tool)
     code = approvals.request(kind, subject, f"{said}: {'uploads ' + handed if upload else text[:120]}")
@@ -2258,7 +2281,7 @@ def _braces(word: str, room: int = 4096) -> list:
     return [word]
 
 
-def _lex(s: str) -> list:
+def _lex(s: str, filenames: bool = False) -> list:
     """Tokens: ("w", word), ("op", op), ("redir", op), ("in", stdin text, literal) and ("sub", script)."""
     tokens, word, started, heredocs, i = [], [], False, [], 0
 
@@ -2268,12 +2291,33 @@ def _lex(s: str) -> list:
             made = _braces("".join(word))
             if len(made) > 4096:
                 raise Unreadable("a brace list too long to read")
-            tokens.extend(("w", "$" * bool(STACKED.match(w)) + w) for w in (m.translate({1: "{", 2: "}", 3: ","}) for m in made))
+            for spelling in made:
+                w = spelling.translate({1: "{", 2: "}", 3: ","})
+                quoted = s[word_start] in ("'", '"', "\\") or s.startswith("$'", word_start)
+                if w.startswith("~") and quoted and not shell_patterns.has_wildcard(w):
+                    w = shell_patterns.LiteralTilde(w)
+                else:
+                    w = "$" * bool(STACKED.match(w)) + w
+                    w = shell_patterns.decoded(word, w)
+                tokens.append(("w", w))
         word, started = [], False
 
     while i < len(s):
         c = s[i]
+        if not started:
+            word_start = i
         plain = PLAIN.match(s, i)
+        if filenames and not started and c not in " \t\r\n;&|>":
+            complete = plain and (plain.end() == len(s) or s[plain.end()] in " \t\r\n;&|)")
+            if not complete or shell_patterns.possible(plain.group()):
+                last = next((t for t in reversed(tokens) if t[0] != "sub"), ())
+                argument = bool(last and (last[0] == "redir" or (last[0] == "w" and last[1] not in KEYWORDS and last[1] != "in")))
+                selected = shell_patterns.scan(s, i, argument, _close)
+                if selected is not None:
+                    i, pattern = selected
+                    tokens.extend(("sub", script) for script in pattern.scripts)
+                    tokens.append(("w", pattern))
+                    continue
         if plain:
             word.append(plain.group())
             started, i = True, plain.end()
@@ -2282,7 +2326,7 @@ def _lex(s: str) -> list:
             i += 1
         elif c == "\\":
             if s[i + 1:i + 2] != "\n":
-                word.append(s[i + 1:i + 2].translate(SHIELD))
+                word.append(shell_patterns.selected(s[i + 1:i + 2].translate(SHIELD)))
                 started = True
             i += 2
         elif c == "'" or s.startswith("$'", i):  # single quotes, or ANSI-C quotes with their escapes decoded
@@ -2295,13 +2339,13 @@ def _lex(s: str) -> list:
             if c == "$":  # $'g\x69t' is git: decode \xHH, octal and the letter escapes
                 import codecs
                 text = codecs.escape_decode(text.encode("utf-8", "surrogateescape"))[0].decode("utf-8", "replace")
-            word.append(text.translate(SHIELD))
+            word.append(shell_patterns.selected(text.translate(SHIELD)))
             started, i = True, end + 1
         elif c == '"':
             subs = []
             i, text = _dquote(s, i + 1, subs)
             tokens += [("sub", x) for x in subs]
-            word.append(text.translate(SHIELD))
+            word.append(shell_patterns.selected(text.translate(SHIELD)))
             started = True
         elif c == "`" or (s.startswith("$(", i) and not s.startswith("$((", i)) or s.startswith(("<(", ">("), i):
             start = i + (1 if c == "`" else 2)  # a process substitution is a file's name to the command, its script run beside it
@@ -2416,9 +2460,9 @@ def _simple(tokens: list) -> list:
     for kind, *rest in _uncased(tokens) + [("op", ";")]:  # a closing ";" flushes the last command
         if kind == "w":
             if skip == "<<<":
-                stdin.append((rest[0], True))
+                stdin.append((str(rest[0]), True))
             elif skip == "<":  # a file on its input: read where a program takes its script from there (finding 18)
-                stdin.append(("\0<" + rest[0], True))
+                stdin.append((rest[0] if isinstance(rest[0], shell_patterns.Word) else "\0<" + rest[0], True))
             elif not skip:
                 words.append(rest[0])
             elif skip in OUTPUTS or (skip == ">&" and not rest[0].isdigit()):
@@ -2888,8 +2932,9 @@ def _commands(command: str, cwd: str, depth: int = 0, writes: list | None = None
     commands starts its own."""
     if mode is None:  # a line's own reading: by each change of folder's text, then, if one lands elsewhere physically, by its real path
         top, line = line is None, line or {"paths": _search_paths(command, cwd), "written": {}, "names": set(), "later": []}
-        mode = {"real": False, "split": False, "quiet": prose, "wrote": 1 - bool(_CALL.get("clean")), "line": line, "sources": {  # wrote: commands that may have written a file
-            "CDPATH": [e for e in os.environ.get("CDPATH", "").split(":") if e], "OLDPWD": [os.environ["OLDPWD"]] if os.environ.get("OLDPWD") else [],
+        filenames = "literal" if isinstance(command, shell_patterns.Reading) and command.literal else isinstance(command, shell_patterns.Reading)
+        mode = {"filenames": filenames, "real": False, "split": False, "quiet": prose, "wrote": 1 - bool(_CALL.get("clean")), "line": line, "sources": {  # wrote: commands that may have written a file
+            "CDPATH": [e for e in os.environ.get("CDPATH", "").split(":") if e],
             "vars": {}, "cdable": False, "autocd": False, "unread": False, "pathdirs": False}}
         found = _commands(command, cwd, depth, writes, runs, feeds, prose, mode, bodies)
         if mode["split"]:
@@ -2901,11 +2946,13 @@ def _commands(command: str, cwd: str, depth: int = 0, writes: list | None = None
     if depth > MAX_DEPTH:
         raise Unreadable("nested too deeply")
     try:
-        items, found, todo, seen = _simple(_lex(command)), [], [(0, cwd, cwd, (), (), "", False, frozenset(), frozenset())], set()
+        items = _simple(_lex(command, mode["filenames"] and not prose))
+        found, todo, seen = [], [(0, cwd, "$OLDPWD", (), (), "", False, frozenset(), frozenset(), ((), (), None))], set()
     except (Unreadable, StopIteration, IndexError, RecursionError):
         _cd_sources(command, mode, None)  # what it sets up is still read, its aliases as any it may define
         raise
     _cd_sources(command, mode, items)
+    directory_contexts = _directory_contexts(items) if "hash" in command or "PWD" in command else {}
     while todo:
         state = todo.pop()
         if (*state[:5], repr(state[5]), *state[6:]) in seen:
@@ -2914,43 +2961,127 @@ def _commands(command: str, cwd: str, depth: int = 0, writes: list | None = None
         if len(seen) > PLACINGS:
             _CALL["unplaced"] = _CALL["unplaced"] or not mode["quiet"]
             break
-        found += _walk(items, state, depth, writes, runs, feeds, prose, mode, todo, bodies)
+        found += _walk(items, state, depth, writes, runs, feeds, prose, mode, todo, bodies, directory_contexts)
     return found
 
 
-def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: bool, mode: dict, todo: list, bodies: dict | None = None) -> list:
+def _directory_contexts(items):
+    """The start of each item's success chain and whether it falls inside a conditional branch or loop."""
+    depth, chain, contexts = 0, 0, {}
+    for i, item in enumerate(items):
+        if isinstance(item, str):
+            continue
+        for word in item[0]:
+            if word in ("fi", "done", "esac"):
+                depth = max(0, depth - 1)
+            elif word in ("if", "for", "select", "while", "until", "case"):
+                depth += 1
+            elif word not in KEYWORDS:
+                break
+        if item[5] != "&&":
+            chain = i
+        contexts[i] = (chain, bool(depth))
+    return contexts
+
+
+def _directory_bindings(words, bindings, conditional, scripts):
+    """Apply literal assignments made by this simple command. Missing or uncertain names stay symbolic."""
+    if not words:
+        return bindings
+    at = next((i for i, w in enumerate(words) if w not in KEYWORDS and w != "builtin"), len(words))
+    args = words[at:]
+    if not args:
+        return bindings
+    if args[:2] in (["hash", "-d"], ["unhash", "-d"]):
+        names = [(name, value if eq and args[0] == "hash" else None)
+                 for name, eq, value in (a.partition("=") for a in args[2:]) if re.fullmatch(r"[A-Za-z_][\w.-]*", name)]
+        prefix = "~"
+    elif args[0] == "read" or args[:2] == ["printf", "-v"]:
+        names = [(name, None) for name in args[1:] if name in ("PWD", "OLDPWD")]
+        prefix = "$"
+    else:
+        given = args[1:] if args[0] in ("export", "typeset", "readonly", "unset") else args
+        if given is args and any(not re.match(r"[A-Za-z_]\w*=", w) for w in given):
+            return bindings
+        names = [(name, value if eq else None) for name, eq, value in (a.partition("=") for a in given)
+                 if name in ("PWD", "OLDPWD") and (eq or args[0] == "unset")]
+        prefix = "$"
+    if not names:
+        return bindings
+    values = dict(bindings)
+    for name, value in names:
+        key = prefix + name
+        safe = value and not any(c in value for c in "$`*?[") and (prefix == "$" or os.path.isabs(value))
+        if prefix == "$" or key in values or sum(k.startswith("~") for k in values) < 64:
+            values[key] = value if safe and not (conditional or scripts) else "$" + key.lstrip("$")
+    return tuple(sorted(values.items()))
+
+
+def _directory_values(state, chain):
+    """A reader in the successful chain sees its assignments. A later list sees the joined values."""
+    successful, joined, owner = state
+    return successful if chain == owner else joined
+
+
+def _directory_step(words, state, chain, link, conditional, scripts):
+    before = _directory_values(state, chain)
+    successful = _directory_bindings(words, before, conditional or link == "||", scripts)
+    if successful is before:  # the command makes no directory assignment
+        return state
+    joined = _directory_bindings(words, state[1], True, scripts) if link else successful
+    return successful, joined, chain if successful != joined else None
+
+
+def _after_directory_move(state):
+    """A successful cd supplies its own PWD and OLDPWD in both readings. Named directories survive."""
+    successful, joined = (tuple(pair for pair in values if pair[0].startswith("~")) for values in state[:2])
+    return successful, joined, state[2]
+
+
+def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: bool, mode: dict, todo: list, bodies: dict | None = None,
+          directory_contexts=None) -> list:
     """The commands of a line read from one starting point (its item, the folder, the one before it, pushd's stack, the
     subshells open, what the command before piped, whether a command before may have changed a folder, and the folders
     this reading found there or missing): each landing of a change of folder past its first, and the folder a failed
     one leaves the shell in after its `&&` chain, goes on `todo` as a starting point of its own."""
-    start, cwd, back, stack, outer, upstream, changed, present, gone = state
+    start, cwd, back, stack, outer, upstream, changed, present, gone, bindings = state
     found, stack, outer, chain, pending, started, kept, after, made = [], list(stack), list(outer), object(), [], None, True, None, {}
     line = mode["line"]  # the whole line's: its search paths, what it writes, and each word looked at (22.32)
     for i, item in enumerate(items[start:], start):
         if after:  # the list before was sent to the background: its changes of folder stay there
-            (cwd, back, stack), pending, after = after, [], None
+            (cwd, back, stack, bindings), pending, after = after, [], None
             stack = list(stack)
         if item in ("(", ")"):
             if item == "(":
-                outer.append((cwd, back, tuple(stack), tuple(pending)))
+                outer.append((cwd, back, tuple(stack), tuple(pending), bindings))
                 pending = []
             elif outer:
-                cwd, back, stack, pending = outer.pop()  # a subshell's cd ends with it
+                cwd, back, stack, pending, bindings = outer.pop()  # a subshell's cd ends with it
                 stack, pending = list(stack), list(pending)
             continue
         words, stdin, scripts, piped, targets, link, ended = item
+        if not prose and (mode["filenames"] or any(isinstance(w, shell_patterns.BasicWord)
+                for w in (*words, *targets, *(value for value, lit in stdin)))):
+            words = _filename_args(words, cwd, mode["filenames"] == "literal")
+            targets = _filename_args(targets, cwd, mode["filenames"] == "literal")
+            stdin = [(name, lit) for value, lit in stdin for name in (
+                ["\0<" + f for f in _filename_args([value], cwd, mode["filenames"] == "literal")]
+                if isinstance(value, shell_patterns.Word) else [value])]
         changed, kept = changed or not kept, _keeps(words)
         if link != "&&":  # a new chain: a change of folder before it may have failed, leaving the shell where it was
             todo += [(i, *was[:3], tuple(outer), upstream, changed, *was[3:]) for was in pending]
             pending = []
         if link == "" and not piped:  # a list starts here: where `&` after it leaves the shell
-            started = (cwd, back, tuple(stack))
-        after = (started or (cwd, back, tuple(stack))) if ended == "&" else None
+            started = (cwd, back, tuple(stack), bindings)
+        after = (started or (cwd, back, tuple(stack), bindings)) if ended == "&" else None
         lead = next((os.path.basename(w) for w in words if w not in KEYWORDS and not re.match(r"[A-Za-z_]\w*=", w)), "")
         chain = chain if link == "&&" else object()
         opening = words[:next((i for i, w in enumerate(words) if w not in KEYWORDS), len(words))]
         needed = link != "||" and "!" not in opening  # after `||` it may be skipped; under `!` its failure is what counts
-        stdin = [(text if literal else PLACE.sub(lambda m: back if m[1] or m[2] else cwd, text), literal) for text, literal in stdin]
+        directory_chain, conditional = directory_contexts[i] if directory_contexts else (i, False)
+        directories = dict(_directory_values(bindings, directory_chain))
+        current, previous = directories.get("$PWD", cwd), directories.get("$OLDPWD", back)
+        stdin = [(text if literal else PLACE.sub(lambda m: previous if m[1] or m[2] else current, text), literal) for text, literal in stdin]
         for text, literal in stdin:
             if not literal:  # an unquoted heredoc expands its substitutions
                 _dquote(text, 0, scripts, "")
@@ -2977,8 +3108,20 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
                  if t.startswith("\0<") else (_python_text("its input", t) if python else t, lit) for t, lit in stdin]  # its script, when it reads one there; else nothing it runs
         # $PWD and $OLDPWD in a command's own words and targets are the folder it is in and the one before. A script it
         # hands a shell is left as written: that script puts its own, where it runs.
-        words, targets = [[PLACE.sub(lambda m: back if m[1] or m[2] else cwd, w) for w in each] for each in (words, targets)]
+        def placed(w):
+            if isinstance(w, shell_patterns.LiteralTilde):
+                return w
+            if w.startswith(("$~", "~")):
+                prefix, slash, tail = w.lstrip("$").partition("/")
+                if prefix in ("~+", "~-"):
+                    return (current if prefix == "~+" else previous) + slash + tail
+                if re.fullmatch(r"~[A-Za-z_][\w.-]*", prefix):
+                    return directories.get(prefix, "$" + prefix) + slash + tail
+            return shell_patterns.derived(w, PLACE.sub(lambda m: previous if m[1] or m[2] else current, w))
+        words, targets = [list(map(placed, each)) for each in (words, targets)]
         words = script if words and _shell_input(script)[0] is not None else words
+        if directory_contexts and not piped and ended not in ("|", "|&", "&"):
+            bindings = _directory_step(before, bindings, directory_chain, link, conditional, scripts)
         # Read out of a word that may be a message, a line counts as a command only when it starts as one the guard
         # knows (a shell, an interpreter, a file utility): `select ... where n > 5` and `Example: echo x > file` are words.
         taken = not prose or head in STARTERS or head in SHELLS or bool(SCRIPT.match(head)) or head in WRITERS or head in OWN_RULES or (
@@ -3024,24 +3167,27 @@ def _walk(items: list, state: tuple, depth: int, writes, runs, feeds, prose: boo
                 turn = next((w for w in verb[1:] if re.fullmatch(r"[-+]\d+", w)), "")  # +N from this folder, -N from the oldest
                 dirs = [cwd] + stack[::-1]  # the stack as the shell shows it: this folder first
                 at = (int(turn[1:]) if turn[:1] == "+" else len(dirs) - 1 - int(turn[1:])) % len(dirs) if turn else 0
-                lands = [cwd] if verb[0] == "popd" else _landings(operands, cwd, back, mode)
+                lands = [cwd] if verb[0] == "popd" else _landings(operands, cwd, previous, mode)
                 aim = _moved(verb[0], dirs, lands[0], to, turn, at)[0]
                 if not changed and aim in gone:  # this reading had it fail before, and nothing since made it: it fails again
                     lands = []
                 elif changed or not (aim in present or _enterable(aim)):  # no folder there now, or a command before may have
-                    pending.append((cwd, back, tuple(stack), present, gone | {aim}))  # made, removed or moved one: it may fail
+                    pending.append((cwd, back, tuple(stack), present, gone | {aim}, bindings))  # made, removed or moved one: it may fail
                     present = present | {aim}
+                moved_bindings = _after_directory_move(bindings)
                 for went in lands[1:] + [None] * (piped and bool(lands)):  # each other landing, and the last of a pipeline
                     moved = _moved(verb[0], dirs, went, to, turn, at) if went else dirs  # in bash's own subshell: unmoved
                     todo.append((i + 1, moved[0], cwd if went else back, tuple(moved[1:][::-1]), tuple(outer), f"{UNREAD_INPUT} {verb[0]}", changed,
-                                 present, gone))
+                                 present, gone, moved_bindings if went else bindings))
                 if lands:
                     dirs = _moved(verb[0], dirs, lands[0], to, turn, at)
                     cwd, back, stack = dirs[0], cwd, dirs[1:][::-1]
+                    bindings = moved_bindings
             elif (mode["sources"]["autocd"] and len(words) == 1) or (re.match(r"[$`]", words[0]) and words[1:]):
                 # a folder named as a command (auto_cd), or a command whose name this cannot read, which may be a cd
-                went = _landings(words[:1] if len(words) == 1 else words[1:2], cwd, back, mode)[0]
-                todo.append((i + 1, went, cwd, tuple(stack), tuple(outer), f"{UNREAD_INPUT} {head}", changed or not kept, present, gone))
+                went = _landings(words[:1] if len(words) == 1 else words[1:2], cwd, previous, mode)[0]
+                todo.append((i + 1, went, cwd, tuple(stack), tuple(outer), f"{UNREAD_INPUT} {head}", changed or not kept, present, gone,
+                             _after_directory_move(bindings)))
             if os.path.basename(words[0]) == "find":  # what it runs with -exec is a command of its own, `{}` a file under each folder it
                 roots, ran = _find(words)[0], _find(script)[1]  # searches; with -execdir it runs in the folder of what it found; it starts
                 scripts += [f"cd {shlex.quote(root.rstrip('/') + DEEP)} && env " + shlex.join(w.replace("{}", "./{}") for w in run) if there
@@ -3139,7 +3285,7 @@ def _moved(verb: str, dirs: list, went: str, to, turn: str, at: int) -> list:
 
 def _landings(operands: list, cwd: str, back: str, mode: dict) -> list:
     """Every folder a `cd` or `pushd` with these operands may land in, the one its words name first (review round 4 of
-    5.23.1, Q1): `cd -` at OLDPWD too, wherever the line or the environment sets it; a relative name under each CDPATH
+    5.23.1, Q1): `cd -` at OLDPWD as known at this command; a relative name under each CDPATH
     or cdpath entry, and under cdable_vars at a variable's value, a folder `hash -d` names or a user's home; zsh's `cd
     old new` at this folder's path with `old` replaced by `new`, and old bash's, which takes `old`. Each by its text,
     or in the physical reading by its real path. A relative name on a line that sets CDPATH in a way this cannot read
@@ -3147,6 +3293,8 @@ def _landings(operands: list, cwd: str, back: str, mode: dict) -> list:
     src, to = mode["sources"], operands[0] if operands else None
 
     def placed(aim: str) -> str:  # a substitution it cannot read stays as written
+        if aim.startswith(("$OLDPWD", "$PWD", "$~")):
+            return aim
         aim = _led(os.path.expanduser(os.path.expandvars(aim)), cwd)
         if aim[:1] in ("$", "`"):
             return aim
@@ -3154,7 +3302,7 @@ def _landings(operands: list, cwd: str, back: str, mode: dict) -> list:
         mode["split"] = mode["split"] or os.path.realpath(text) != real  # a link before a `..` (round 3, M1)
         return real if mode["real"] else text
     if to == "-":
-        lands = [back] + [placed(v) for v in src["OLDPWD"]]
+        lands = [placed(back)]
     elif len(operands) > 1:
         lands = [placed(cwd.replace(operands[0], operands[1], 1))] * (operands[0] in cwd) + [placed(operands[0])]
     else:
@@ -3162,7 +3310,7 @@ def _landings(operands: list, cwd: str, back: str, mode: dict) -> list:
         if to and not (to.startswith(("/", "~", "$", "`", "./", "../")) or to in (".", "..")):  # a relative name
             _CALL["unplaced"] = _CALL["unplaced"] or (src["unread"] and not mode["quiet"])
             lands += [placed(os.path.join(entry, to)) for entry in src["CDPATH"] if entry]
-            home = os.path.expanduser("~" + to) if re.fullmatch(r"[A-Za-z_][\w.-]*", to) else ""
+            home = os.path.expanduser("~" + to) if src["cdable"] and re.fullmatch(r"[A-Za-z_][\w.-]*", to) else ""
             lands += [placed(v) for v in src["vars"].get(to, []) + [os.environ.get(to, ""), home] if src["cdable"] and v and v != "~" + to]
     return list(dict.fromkeys(lands))
 
@@ -3198,7 +3346,7 @@ def _aliased(items: list) -> list:
 
 def _cd_sources(text: str, mode: dict, items: list) -> None:
     """What a line sets up that its changes of folder read (review round 4 of 5.23.1, Q1), read with its quoting taken
-    away: CDPATH (given a value, exported, or in `${CDPATH:=…}`) and zsh's cdpath; OLDPWD; the variables it gives
+    away: CDPATH (given a value, exported, or in `${CDPATH:=…}`) and zsh's cdpath; the variables it gives
     values and the folders `hash -d` names, read under cdable_vars; and whether it turns cdable_vars or auto_cd on (zsh
     reads option names in any case and without underscores; -T and -J are their letters). A CDPATH or cdpath set in a
     way this cannot read, or a name set through another name (a nameref, `printf -v`, zsh's (P) flag), leaves a
@@ -3220,8 +3368,6 @@ def _cd_sources(text: str, mode: dict, items: list) -> None:
             value = m[3].strip("'\"")
             if m[1] == "CDPATH":
                 src["CDPATH"], given = src["CDPATH"] + value.split(":"), given + counted
-            elif m[1] == "OLDPWD":
-                src["OLDPWD"] = src["OLDPWD"] + [value]
             src["vars"].setdefault(m[1], []).append(value)
     for m in re.finditer(r"\bcdpath\+?=\(([^()]*)\)|\$\{(?:cdpath|CDPATH):{0,2}=([^}]*)\}", plain):
         src["CDPATH"], given = src["CDPATH"] + (m[1].split() if m[1] is not None else m[2].split(":")), given + 1
@@ -4291,8 +4437,8 @@ def _put(use, values: dict) -> str:
     """What the shell puts for one use of a variable: its value from the command or the environment, the default
     the use carries, or the value with an end trimmed. The use as written when that cannot be told."""
     name, op, word = use[1] or use[4], use[2] or "", use[3] or ""
-    if name in ("PWD", "OLDPWD") and name not in values:
-        return use[0]  # the folder each command is in: the parser puts it, not the guard's own environment
+    if name in ("PWD", "OLDPWD"):
+        return use[0]  # read from the state at this command, including any earlier assignment
     value = values.get(name, os.environ.get(name))
     if name in values and value is None:
         return use[0]
@@ -4410,7 +4556,41 @@ def _resolved(text: str, whole: bool = True) -> list[str]:
                 if put == before:
                     break
             readings[put] = None
-    return list(readings)
+    result = list(readings)
+    if whole or re.search(r"\bzsh\b", text):
+        for put in readings:
+            if _filename_reading(put):
+                result.extend((shell_patterns.Reading(put), shell_patterns.Reading(put, literal=True)))
+    return result
+
+
+def _filename_reading(text: str, depth: int = 0) -> bool:
+    """A filename-pattern reading is useful only when a shell word or a nested shell script has one."""
+    if not shell_patterns.possible(text):
+        return False
+    if depth > MAX_DEPTH:
+        return True
+    try:
+        tokens = _lex(text, True)
+        if any(isinstance(t[1], shell_patterns.Word) for t in tokens):
+            return True
+        subs = [t[1] for t in tokens if t[0] == "sub"]
+        for token in tokens:
+            if token[0] == "in" and not token[2]:
+                _dquote(token[1], 0, subs, "")
+        if any(_filename_reading(script, depth + 1) for script in subs):
+            return True
+        for item in _simple(tokens):
+            if isinstance(item, str) or not item[0]:
+                continue
+            words, inner = _bare(item[0])
+            script, reads, _ = _shell_input(words) if words else (None, False, [])
+            scripts = inner + ([script] if script is not None else []) + ([s for s, _ in item[1]] if reads else [])
+            if any(_filename_reading(s, depth + 1) for s in scripts if s):
+                return True
+    except (Unreadable, IndexError, StopIteration, RecursionError):
+        pass
+    return False
 
 
 def _whole_uses(text: str, whole: bool) -> set:
@@ -4448,6 +4628,11 @@ def _landing(words: list[str]) -> list[str]:
     marks as ~-, ~+ or ~N may be any option or a target joined to one, so where a program's words decide what it writes,
     every operand may change throughout, and for find the folder it stands in (review round 1 of 5.25.2)."""
     head = os.path.basename(words[0])
+    if head == "plutil":
+        outputs = _plist_outputs(words)
+        if outputs is None:
+            _CALL["unplaced"] = True
+        return ["./" + w if isinstance(w, shell_patterns.LiteralTilde) else w for w in outputs or []]
     every = [w for w in words[1:] if not w.startswith("-")] + ["."] * (head == "find")  # find's root, should the word be -delete
     if any(w[:1] == "$" and STACKED.match(w, 1) for w in every) and (head not in READERS or head in READER_WRITES or head in ("git", "uniq")):
         return every + [w.rstrip("/") + GONE for w in every]
@@ -4457,12 +4642,19 @@ def _landing(words: list[str]) -> list[str]:
 
     def all_of(folders: list, how: str = GONE) -> list:  # a folder changed throughout, marked: one that holds a protected folder changes it
         return [w.rstrip("/") + how for w in folders] if whole else []
+
+    def option_value(match, index):
+        attached = match[1] or match[2]
+        if attached:
+            return shell_patterns.derived(words[index], attached)
+        return words[index + 1] if index + 1 < len(words) else ""
+
     if head in ("chmod", "chown", "chgrp") and not any(w.startswith("--reference") for w in words):
         rest = rest[1:]  # the mode or the owner comes first
     if head == "dd":
-        return [w[3:] for w in rest if w.startswith("of=")]
+        return [shell_patterns.derived(w, w[3:]) for w in rest if w.startswith("of=")]
     if head == "sort":  # a reader, unless told where to write
-        return [m[1] or m[2] or "".join(words[i + 1:i + 2]) for i, w in enumerate(words)
+        return [option_value(m, i) for i, w in enumerate(words)
                 for m in [re.fullmatch(r"-o(.*)|--output(?:=(.*))?", w)] if m]
     ops = [w for i, w in enumerate(words) if i and i not in refs and (w == "-" or not w.startswith("-"))]  # `-` is an operand: the input
     if head == "xxd":  # a hex dump reads its first file; a second names its output
@@ -4487,7 +4679,7 @@ def _landing(words: list[str]) -> list[str]:
     if head not in COPIERS or (head == "install" and any(re.fullmatch(r"-\w*d\w*|--directory", w) for w in words)):
         return rest + all_of(rest, GONE if head == "rm" else OVER) * (head in ("rm", "chmod", "chown", "chgrp")) if head in WRITERS else []
     given = [(INTO.fullmatch(w), i) for i, w in enumerate(words)] if head != "rsync" else []
-    into = [m[1] or m[2] or "".join(words[i + 1:i + 2]) for m, i in given if m] or rest[-1:]
+    into = [option_value(m, i) for m, i in given if m] or rest[-1:]
     lands = into + [os.path.join(d, os.path.basename(s.rstrip("/"))) for d in into for s in rest if s not in into]
     if head == "mv" or "--remove-source-files" in words:  # these also take their sources away
         return rest + lands + all_of([s for s in rest if s not in into])
@@ -4559,6 +4751,8 @@ def _named(words: list[str]) -> list[str]:
     head = os.path.basename(words[0])
     if "/" in words[0] or head in READERS or head in WRITERS or head in OWN_RULES or head in SHELLS or SCRIPT.match(head) or _plist_reads(words):
         return []  # a program run by its path is a script the guard cannot read, like one run by its shell
+    if head == "plutil" and _plist_outputs(words):
+        return []  # its input files and option values do not add to its known outputs
     inner = [path for w in words[1:] for path in re.findall(r"[~/][\w./~+@%-]*", w)] if head in OPAQUE else []  # each path its program names
     told = [w for at, w in enumerate(words) if at and not (w.startswith("-") and MESSAGE.fullmatch(w.split("=", 1)[0]))
             and not MESSAGE.fullmatch(words[at - 1])]  # --body=TEXT and --body TEXT are words for a reader
@@ -4954,7 +5148,20 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
     in every reading of the line (`_resolved`). A reading that cannot be made is passed over, and kept in `unread`
     for a caller that counts them. `~` is put in before a target is joined to its folder, as the shell does (22.20: a
     claimed file written as `~/…` was joined to the folder the command ran in, and its claim never looked at)."""
-    targets, at = [], lambda where, t: os.path.join(where, os.path.expanduser(t))
+    targets = []
+
+    def add(where, target, may_be_literal=False):
+        if where.startswith(("$", "`")) or target.startswith(("$~", "$OLDPWD", "$PWD")):
+            _CALL["unplaced"] = True
+            if unread is not None:
+                unread.append(target)
+            return
+        path = os.path.join(where, os.path.expanduser(target))
+        if isinstance(target, shell_patterns.Selected):
+            targets.append(path)
+        else:
+            targets.extend(_globbed(path, True, may_be_literal=may_be_literal))
+
     for text in _resolved(command):
         writes = []
         try:
@@ -4963,12 +5170,22 @@ def _shell_writes(command: str, cwd: str, unread: list | None = None) -> list[st
             if unread is not None:
                 unread.append(text)
             continue
-        targets += [at(w, t) for t, w in writes]
+        for target, where in writes:
+            add(where, target)
         for words, where in found:
-            targets += [at(where, w) for w in _landing(words)]
+            landed = _landing(words)
+            if unread is not None and not landed and os.path.basename(words[0]) == "plutil" and _plist_outputs(words) is None:
+                unread.append(text)
+            if landed:
+                # A utility can construct a new path from several operands. Retain its literal possibility when
+                # the spelling has no quote information of its own; a directly returned operand has a known reading.
+                operands = {id(word) for word in words}
+                for target in landed:
+                    add(where, target, may_be_literal=id(target) not in operands)
             if os.path.basename(words[0]) == "apply_patch":
-                targets += [at(where, a or b) for a, b in PATCH_PATHS.findall(text)]
-    return [m for t in targets for m in _globbed(t, True)]  # a target written as a pattern: what it names, through any link
+                for a, b in PATCH_PATHS.findall(text):
+                    add(where, shell_patterns.selected(a or b))
+    return targets
 
 
 def check_claimed(targets: list[str], cwd: str, session: dict | None) -> str | None:
@@ -6771,8 +6988,25 @@ def _git_reads(words: list) -> bool:
 # plutil's help and manual: -type writes where -o names a file, -extract in any format but raw rewrites the file it reads
 # unless -o names another, and -convert rewrites it in place, beside it (-e) or where -o says.
 PLISTS = ("plutil", "defaults")
-PLIST_TAKES = {"-type": 1, "-extract": 2, "-convert": 1, "-expect": 1, "-o": 1}  # plutil's options that take words, and how many
 PLIST_WRITES = ("-convert", "-insert", "-replace", "-remove", "-extract", "-create", "-o", "-e", "-header")  # what a * or ? may become
+
+
+def _plist_program(word: str) -> str:
+    """A bare utility handled by command lookup, or a sealed path to the native executable."""
+    name = os.path.basename(word)
+    if name not in PLISTS:
+        return ""
+    if word == name:
+        return name
+    native = "/usr/bin/" + name
+    if (os.path.isabs(word) and _runnable(word) and _runnable(native) and _real(word) == _real(native) and _sealed(word)
+            and _system_chain(word) and _system_chain(native)):
+        return name
+    return ""
+
+
+def _plist_outputs(words: list):
+    return plist_options.outputs(words) if _plist_program(words[0]) == "plutil" else None
 
 
 def _plist_reads(words: list) -> bool:
@@ -6782,8 +7016,8 @@ def _plist_reads(words: list) -> bool:
     options, an option it does not know, -o naming a file, or a word the shell may still make another (a substitution, a
     variable it cannot read, ~-, ~+ or ~N, xargs's files, a pattern that may name an option or that fnmatch does not read
     as a shell does), the program's own word among them."""
-    head = os.path.basename(words[0]) if words else ""
-    if head not in PLISTS or any(re.search(r"[$`\[^#()|<>]|(?<=.)~", w) or (re.search(r"[*?]", w) and any(  # a class, zsh's operators
+    head = _plist_program(words[0]) if words else ""
+    if not head or any(re.search(r"[$`\[^#()|<>]|(?<=.)~", w) or (re.search(r"[*?]", w) and any(  # a class, zsh's operators
             fnmatch.fnmatchcase(o, w) for o in PLIST_WRITES)) for w in words):
         return False
     if head == "defaults":
@@ -6792,18 +7026,7 @@ def _plist_reads(words: list) -> bool:
             i += 1 + (words[i] in ("-host", "-container"))
         given = len(words[i + 1:]) - (words[i + 1:i + 2] == ["-app"])  # `-app <name>` names one domain
         return (words[i:i + 1] == ["read"] and given <= 2) or (words[i:i + 1] == ["read-type"] and given == 2)
-    verbs, outs, i = [], [], 1
-    while i < len(words) and words[i] != "--":  # past `--`, every word is a file
-        word, takes = words[i], PLIST_TAKES.get(words[i], 0)
-        taken = words[i + 1:i + 1 + takes]
-        if word[:1] == "-" and word != "-" and (word not in (*PLIST_TAKES, "-p", "-lint", "-help", "-s", "-r", "-n")
-                                                or len(taken) < takes or any(t[:1] == "-" for t in taken if word != "-o")):
-            return False
-        verbs += [[word, *taken]] if word in ("-p", "-lint", "-help", "-type", "-extract", "-convert") else []
-        outs += taken if word == "-o" else []
-        i += 1 + takes
-    verb = (verbs or [["-lint"]])[0]
-    return len(verbs) <= 1 and outs in ([], ["-"]) and (verb[0] not in ("-extract", "-convert") or outs == ["-"] or verb[2:] == ["raw"])
+    return plist_options.outputs(words) == []
 
 
 def _isolated(words: list) -> bool:
@@ -7144,47 +7367,103 @@ SERVICE_WRITERS = frozenset(f"skills/synthesis-meeting-transcripts/optional-work
 SUBSCRIPTED = _Pattern(r"(?:^|(?<=[\s;&|({]))([A-Za-z_]\w*)\[[^\]\n]*\]\+?=")  # NAME[...]=, zsh's PATH[1,-1]= (round 3, N1)
 
 
-GLOB_NAMES, GLOB_FOLDERS = 1024, 256  # what one pattern may name, and the folders read to match it: past either, its line waits
+GLOB_NAMES, GLOB_FOLDERS, GLOB_ENTRIES = 1024, 256, 32768  # bound the matches, folders and directory entries inspected
 
 
-def _globbed(path: str, hidden: bool = False) -> list:
-    """A path after the shell's own pattern expansion (`*`, `?`, `[...]`, and `**` as zsh reads it, every folder below):
-    what it matches on the file system, as the copy and redirect checks read one, else the path as written (review round
-    2, R2-3). Matched part by part with no recursion (A12: glob recursed past Python's limit on a JSON argument of 3,000
-    slashes), each folder read through any link it is, as the shell follows one (review round 1 of 5.25.1: a pattern
-    through a link the agent made wrote into approvals/); a leading dot only to a part that starts with one, unless
-    `hidden`. One that names more than GLOB_NAMES paths, reads more than GLOB_FOLDERS folders or runs past the call's
-    deadline is not matched: it is kept in `_CALL["unmatched"]`, and its line waits."""
-    found, read = [os.sep if path.startswith(os.sep) else ""], 0
-    parts = [part for part in path.split(os.sep) if part not in ("", ".")] if re.search(r"[*?\[]", path) else []
+def _filename_args(words: list, cwd: str, literal: bool) -> list:
+    """Expand shell filename operands in the folder in which this simple command actually runs."""
+    found = []
+    for word in words:
+        if literal and isinstance(word, shell_patterns.Word) and not isinstance(word, shell_patterns.BasicWord):
+            word = shell_patterns.basic_reading(str(word), word.chars)
+        if isinstance(word, shell_patterns.Word):
+            found.extend(map(shell_patterns.selected, _globbed(word, True, where=cwd)))
+            if len(found) > len(words) + GLOB_NAMES:
+                _CALL["unmatched"] = str(word)
+                return [str(w) for w in words]
+        else:
+            found.append(word)
+    return found
+
+
+def _globbed(path: str, hidden: bool = False, *, where: str = "", may_be_literal: bool = True) -> list:
+    """Possible filename selections. A parsed shell word retains original literal characters and
+    quoting; an ordinary path here still uses the existing simple glob syntax. Walk by component,
+    counting candidate names, visited folders, directory entries and the call's deadline."""
+    literal = str(path)
+    structured = isinstance(path, shell_patterns.Word)
+    if not structured and not re.search(r"[*?\[]", path):
+        return [literal]
+    folders = entries = 0
     try:
+        if structured:
+            if path.chars[:1] == (("~", False),):
+                first = literal.partition(os.sep)[0]
+                home = os.path.expanduser(first)
+                if not os.path.isabs(home):
+                    raise shell_patterns.Unresolved("a named directory cannot be resolved")
+                path = shell_patterns.Word([(ch, True) for ch in home] + list(path.chars[len(first):]), path.unsupported)
+            parts = shell_patterns.components(path)
+        else:
+            parts = [shell_patterns.Component([(c, c in "()|<>~#") for c in word]) if "[[:" in word or "[^" in word else word
+                     for word in path.split(os.sep) if word not in ("", ".")]
+        found = [os.sep if path.startswith(os.sep) else ""]
         for at, part in enumerate(parts):
-            last, grown, queue = at == len(parts) - 1, [], list(found) if re.search(r"[*?\[]", part) else []
-            if not queue:  # a literal part: the name, where it is there
-                grown = [p for p in (os.path.join(f, part) for f in found) if (os.path.lexists(p) if last else os.path.isdir(p))]
+            parsed = isinstance(part, shell_patterns.Component)
+            name = part.text if parsed else part
+            last = at == len(parts) - 1
+            is_literal = part.literal if parsed else not re.search(r"[*?\[]", name)
+            if is_literal:
+                found = [p for p in (os.path.join(f, name) for f in found)
+                         if (os.path.lexists if last else os.path.isdir)(os.path.join(where, p))]
+                if not found:
+                    return [literal]
+                continue
+            recursive = part.recursive if parsed else name in ("**", "***")
+            dots = hidden or (part.dot if parsed else name.startswith("."))
+            queue, grown = list(found), []
             while queue:
-                folder, read = queue.pop(0), read + 1
-                if read > GLOB_FOLDERS or len(grown) > GLOB_NAMES or time.monotonic() > _CALL["until"]:
-                    _CALL["unmatched"] = path
-                    return [path]
-                grown += [folder] if part == "**" and not last else []  # zero folders or more
+                folder = queue.pop()
+                folders += 1
+                if folders > GLOB_FOLDERS or time.monotonic() > _CALL["until"]:
+                    raise shell_patterns.Unresolved()
+                if recursive and not last:
+                    grown.append(folder)
                 try:
-                    names = sorted(os.listdir(folder or "."))
-                except OSError:
+                    with os.scandir(os.path.join(where, folder) or ".") as scan:
+                        for entry in scan:
+                            entries += 1
+                            if entries > GLOB_ENTRIES or (entries % 64 == 0 and time.monotonic() > _CALL["until"]):
+                                raise shell_patterns.Unresolved()
+                            if not dots and entry.name.startswith("."):
+                                continue
+                            if not (part.matches(entry.name, _CALL["until"]) if parsed else fnmatch.fnmatchcase(entry.name, name)):
+                                continue
+                            spot = os.path.join(folder, entry.name)
+                            directory = entry.is_dir() if recursive or not last else False
+                            if recursive and directory:
+                                queue.append(spot)
+                            if (last or directory) and not (recursive and not last):
+                                grown.append(spot)
+                            if len(grown) > GLOB_NAMES or folders + len(queue) > GLOB_FOLDERS:
+                                raise shell_patterns.Unresolved()
+                except (FileNotFoundError, NotADirectoryError):
                     continue
-                for name in (n for n in names if (hidden or n[:1] != "." or part[:1] == ".") and fnmatch.fnmatchcase(n, part.replace("**", "*"))):
-                    spot = os.path.join(folder, name)
-                    queue += [spot] if part == "**" and os.path.isdir(spot) else []
-                    grown += [spot] if (last or os.path.isdir(spot)) and not (part == "**" and not last) else []
-            if len(grown) > GLOB_NAMES:
-                _CALL["unmatched"] = path
-                return [path]
-            found = list(dict.fromkeys(grown))
+            found = sorted(set(grown))
             if not found:
-                return [path]
-    except re.error:  # a range Python 3.9 cannot compile (`[t-f]`), which matches nothing in the shell either
-        return [path]
-    return found if parts else [path]
+                return [literal]
+        # Some callers receive concrete filenames after a shell has already expanded its words.
+        # Such a filename can itself contain '*', '?' or brackets. Keep its existing literal target.
+        if may_be_literal and not structured and literal not in found and os.path.lexists(os.path.join(where, literal)):
+            if len(found) >= GLOB_NAMES:
+                raise shell_patterns.Unresolved()
+            found.append(literal)
+    except (OSError, shell_patterns.Unresolved):
+        _CALL["unmatched"] = literal
+        return [literal]
+    except re.error:  # a simple reversed range on Apple's Python matches no filename
+        return [literal]
+    return found
 
 
 def _shared(path: str, roots: list) -> str:
@@ -7285,11 +7564,9 @@ def _same_runtime_source(path: str, text: str) -> bool:
 # every setting the guard has). A script the runtime carries, asked by the interpreter's plain word for `--help` or `-h`
 # alone, prints its usage and makes none of its decisions, so it needs no -s: what the user's own site folder loads into
 # it loads into every Python run the guard lets through. A test runs each such script both ways in a home of its own and
-# holds it to its usage, writing and starting nothing. These answer none: they read a config or their input first, or
-# are no script.
+# holds it to its usage, writing and starting nothing. The modules below have no command line.
 NO_HELP = frozenset(f"skills/{name}.py" for name in (
-    *(f"synthesis-inbox-cleanup/scripts/{n}" for n in ("_lib", "icloud_apply", "icloud_archive_senders", "icloud_catchall_google_purge",
-                                                         "icloud_census", "icloud_inspect_senders", "icloud_plan", "icloud_tail", "sanitize")),
+    "synthesis-inbox-cleanup/scripts/_lib",
     "synthesis-local-messaging/scripts/os_sandbox", "synthesis-bitbucket/scripts/pr_queue",
     *(f"synthesis-voice-learning/scripts/{n}" for n in ("voice_codex", "voice_gmail"))))  # the harvester's modules
 
@@ -16237,7 +16514,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                              lambda: check_hook_skip(command, cwd, session),  # H13: a commit with the commit check turned off
                              lambda: _CALL["unmatched"] and _unread_line(command, cwd, session, (  # a pattern past the matcher's cap
                                  f"names a file pattern this guard cannot match within its limit ({GLOB_NAMES} names, {GLOB_FOLDERS} "
-                                 f"folders read): `{_CALL['unmatched'][:120]}`"), "Name the files it writes instead."),
+                                 f"folders read): `{_CALL['unmatched'][:120]}`"), "Name the files directly."),
                              lambda: check_git_programs(command, config, cwd, session)),  # last: each program as a call of its own
                             deep=lambda: _unread_line(command, cwd, session, "nests or repeats deeper than this guard can read (past "
                                                       "Python's recursion limit)", "To hand a program a large value, write it to a "

@@ -4,6 +4,15 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.7] - 2026-12-05
+
+### Fixed
+
+- The shell guard recognizes filename groups, ranges and bracket classes. Quoted or escaped characters keep their literal meaning, including in new filenames.
+- When reviewing file changes, the guard resolves paths from the command’s working directory and accounts for property-list output files.
+- Eight inbox cleanup commands now print their usage for `--help` and `-h` before reading configuration or input.
+- Upload approval prompts and saved requests show each file path and destination in full, including for long paths.
+
 ## [5.48.6] - 2026-12-05
 
 ### Fixed

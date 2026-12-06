@@ -4232,7 +4232,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Two workspace lines and one cursor line connect the transaction. Rendering gains 21 lines for fresh status,
 # verified ownership across retries and complete file replacements. Six lines separate the added functions.
 # Eight net guard lines resolve protected directories for the commands that use them and reuse each directory's membership in that reading.
-CORE_BUDGET = 34718
+# Early help in eight inbox commands adds 52 script lines and removes two lines from the core help inventory.
+# Plist output operands and their shell directory bindings add 175 lines to both measured totals.
+# Upload review adds 23 lines to name each local file and destination and bound incidental connector text.
+CORE_BUDGET = 34914
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4290,11 +4293,20 @@ CORE_BUDGET = 34718
 # The same 61 monthly archive sync lines are included in the plugin count.
 # The 97 lines for verified archive publication and retry recovery also ship in the plugin.
 # The whole plugin includes the same eight guard lines.
-PLUGIN_BUDGET = 71678
+# The plugin includes the same 23 upload review lines.
+PLUGIN_BUDGET = 71926
 
 
 def _lines(files):
     return sum(len(f.read_text(encoding="utf-8").splitlines()) for f in files)
+
+
+# The filename grammar accounts for 515 lines and its shell reader integration for another 137.
+FILENAME_SOURCE_LINES = 515 + 137
+# An explicit property-list command path must identify Apple's utility before its options can establish a read.
+PLIST_IDENTITY_LINES = 18
+CORE_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES
+PLUGIN_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES
 
 
 def test_core_stays_within_its_budget():
@@ -4330,7 +4342,7 @@ def test_shell_hook_modules_compile_no_patterns_as_they_load():
              "    return real(*a, **k)\n"
              "re._compile = counted\n"
              "from synthesis import approvals, guards, sends\n"
-             "owners = ('/synthesis/guards.py', '/synthesis/approvals.py', '/synthesis/sends.py', '/synthesis/patterns.py')\n"
+             "owners = ('/synthesis/guards.py', '/synthesis/approvals.py', '/synthesis/sends.py', '/synthesis/patterns.py', '/synthesis/shell_patterns.py')\n"
              "print(sum(f.endswith(owners) for f in made))\n")
     done = subprocess.run([sys.executable, "-I", "-S", "-c", probe, str(ROOT)], capture_output=True, text=True, timeout=120)
     assert (done.returncode, done.stdout.strip()) == (0, "0"), done.stdout + done.stderr
