@@ -42,6 +42,17 @@ import argparse, collections, re, email
 from email.utils import getaddresses
 import sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
+
+
+def _arguments():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--apply", action="store_true", help="actually trash (default: dry-run)")
+    return ap.parse_args()
+
+
+if __name__ == "__main__":
+    script_args = _arguments()  # before _lib reads account settings
+
 from _lib import connect, dec, CONFIG
 
 GOOGLE_EXACT = {"google.com", "googlemail.com", "googleapis.com"}
@@ -130,10 +141,9 @@ def parse_addrs(header_value: str):
     return [a for _, a in getaddresses([decoded]) if a]
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--apply", action="store_true", help="actually trash (default: dry-run)")
-    args = ap.parse_args()
+def main(args=None):
+    if args is None:
+        args = _arguments()
 
     if not DOMAINS:
         import sys
@@ -215,4 +225,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(script_args)

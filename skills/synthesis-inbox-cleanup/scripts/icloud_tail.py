@@ -6,6 +6,9 @@ READ-ONLY. Shares disposition logic with planner/executor via _lib.
 """
 import collections, sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
+if __name__ == "__main__" and sys.argv[1:] in (["-h"], ["--help"]):
+    import argparse
+    argparse.ArgumentParser(description="List inbox senders without a matching rule.").parse_args()
 from _lib import connect, resolve, msg_fields, rules
 
 

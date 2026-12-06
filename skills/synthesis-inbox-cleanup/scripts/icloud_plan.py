@@ -7,6 +7,9 @@ Shares disposition logic with the executor via _lib (cannot diverge).
 """
 import collections, sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
+if __name__ == "__main__" and sys.argv[1:] in (["-h"], ["--help"]):
+    import argparse
+    argparse.ArgumentParser(description="Report planned inbox actions by sender.").parse_args()
 from _lib import connect, resolve, msg_fields, rules
 
 

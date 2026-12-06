@@ -26,10 +26,9 @@ from email.utils import parseaddr
 
 import sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
-from _lib import connect, dec
 
 
-def main():
+def _arguments():
     ap = argparse.ArgumentParser(
         description="One-time archive of INBOX messages from specific senders.",
     )
@@ -37,7 +36,18 @@ def main():
                     help="Exact From addresses (case-insensitive) to archive.")
     ap.add_argument("--apply", action="store_true",
                     help="Actually move messages (default: dry-run).")
-    args = ap.parse_args()
+    return ap.parse_args()
+
+
+if __name__ == "__main__":
+    script_args = _arguments()  # before _lib reads account settings
+
+from _lib import connect, dec
+
+
+def main(args=None):
+    if args is None:
+        args = _arguments()
 
     targets = {a.lower() for a in args.addresses}
     M, user = connect(readonly=not args.apply)
@@ -93,4 +103,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(script_args)
