@@ -61,6 +61,32 @@ def test_session_start_registers_the_session_and_reports_unread_messages(tmp_pat
 ALL = ["session_start", "user_prompt_submit", "pre_tool_use", "stop"]
 
 
+def test_codex_start_beside_a_bound_chat_does_not_suggest_its_project(tmp_path, write_config):
+    _knowledge(tmp_path, write_config)
+    board.touch("visible", project="alpha", harness="codex", cwd=str(tmp_path))
+    board.touch("other", harness="codex", cwd=str(tmp_path))
+    board.message("project:alpha", "visible", "the project letter", durable=True)
+    board.message("other", "visible", "a letter for this chat")
+
+    def startup(session, source):
+        transcript = str(tmp_path / f"rollout-{session}.jsonl")
+        out = _hook("session-start", {"session_id": session, "source": source, "cwd": str(tmp_path),
+                                      "transcript_path": transcript})
+        assert out.returncode == 0, out.stderr
+        return json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    for source in ("startup", "resume", "compact"):
+        assert "alpha" in board.waiting("other")
+        other = startup("other", source)
+        assert "alpha" not in other and "synthesis resume" not in other
+        assert "1 unread board message" in other
+        visible = startup("visible", source)
+        assert "Active project: alpha" in visible and "1 unread board message" in visible
+        assert board.load("visible").project == "alpha" and not board.load("other").project
+    assert [mail["text"] for mail in board.inbox("other")] == ["a letter for this chat"]
+    assert [mail["text"] for mail in board.inbox("visible", "alpha")] == ["the project letter"]
+
+
 def _waits(ago=3600.0, version=None, **waiting):
     """The note as a run of the doctor `ago` seconds back would have left it: `codex=[...]`, `muse=[...]` are the
     hook events that waited in each."""
