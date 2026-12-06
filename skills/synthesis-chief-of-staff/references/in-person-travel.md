@@ -206,6 +206,22 @@ to the same program. The checker verifies that both occurrences cover both walks
 organized by the principal, and show every attendee. A guest makes it a separate booking. Every independent
 meeting still occupies its time, even one with the same title as the reservation.
 
+If other calendars show copies of that reservation to mark the principal busy, add a `mirrors` list inside
+`reservation`. Each item names the copy's source `calendar` and occurrence `id`, with the date `on` and the
+`source` that identifies it as a copy of this particular hold. Include every named calendar in the saved read.
+For example, one item can be `{"calendar":"second@example.com","id":"busy-copy","on":"2026-11-30","source":"Calendar owner identified this copy of the workshop hold"}`.
+Each copy must have the hold's exact start and end, a configured availability title (`calendar_guardian.mirror_titles`,
+default `Busy`), the principal as organizer, complete guest-free attendance, default or private visibility, and no
+meeting room or conference link. An empty title list disables these exemptions. A link in the copy’s description,
+including one behind linked text, can lead to a separate meeting. The checker keeps the copy busy on each
+walk it overlaps. Put supporting links in the dated private confirmation so the availability copy stays unambiguous.
+A missing or changed copy leaves a gap. An unlisted booking with identical times and title still holds time.
+
+A provider row with `eventType: workingLocation` describes where the person works. Keep that type in the saved
+read so the checker can distinguish it from a booking. An ordinary event with the same title still counts.
+For a transfer between rooms in one building, record the measured indoor minutes and the room at each end in
+the private walk. For an invitation with separate private travel blocks, use the `blocks` record below.
+
 The event then needs no line of its own and no blocks, as `Travel: local, N min walk` in its own description would, and
 more is asked of the record: each way within `local_minutes`, and each clear of every entry that holds the principal's
 time. The walk there runs from its minutes before the start to the start, the walk back from the end for its minutes,

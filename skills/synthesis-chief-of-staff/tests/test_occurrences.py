@@ -448,6 +448,15 @@ def test_a_person_a_reserved_room_and_a_private_busy_mirror_are_told_apart(tmp_p
                                                                        ("pat@example.org", "America/New_York")]
 
 
+def test_explicit_empty_mirror_title_preference_keeps_a_personal_booking_in_the_inventory(tmp_path):
+    desk = Desk(tmp_path, prefs={**PREFS, "calendar_guardian": {"mirror_titles": []}})
+    held = event("busy-1", "Busy", "2026-12-07", "13:00", "14:00", calendar="pat@example.org", visibility="private",
+                 organizer={"email": "pat@example.org", "self": True})
+    report = desk.reconcile(calendar_read(held, calendars=[HOME]), "2026-12-07T07:30")
+    assert report["mirrors"] == []
+    assert occurrence(desk.show("2026-12-07T07:31"), "pat@example.org|busy-1")["attendance"] == "own"
+
+
 # ---- links by provider id, never by title ----------------------------------------------------------------------------
 
 def test_a_moved_recurring_instance_and_one_meeting_on_two_calendars_link_by_provider_id_and_never_by_title(tmp_path):

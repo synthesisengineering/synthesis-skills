@@ -331,6 +331,131 @@ def test_a_missing_foreign_partial_or_attended_hold_cannot_clear_the_walk(tmp_pa
     assert "reservation" not in found(report, LUNCH)["local"].get("program", {})
 
 
+MIRROR_REF = {"calendar": "second@example.com", "id": "busy-copy", "on": RESERVATION["on"],
+              "source": "The calendar owner identified this availability copy of the workshop reservation"}
+MIRROR = {**HOLD, "calendar": MIRROR_REF["calendar"], "account": MIRROR_REF["calendar"], "id": MIRROR_REF["id"],
+          "organizer": {"email": MIRROR_REF["calendar"], "self": True}, "summary": "Busy", "visibility": "private"}
+
+
+def mirrored_walk(tmp_path, refs, entries, config=CONFIG, calendars=None):
+    program = {**AGENDA, "reservation": {**RESERVATION, "mirrors": refs}}
+    rows = [PROGRAM_DAY, HOLD, LUNCH, *entries]
+    sources = sorted({r["calendar"] for r in rows}) if calendars is None else calendars
+    return check(tmp_path, rows, cross={"local": [{**WALK, "program": program}]}, config=config, first=NEXT, today=DAY,
+                 calendars=[{"id": c, "account": c, "read": True} for c in sources])
+
+
+def test_verified_reservation_mirrors_exempt_only_the_named_copies(tmp_path):
+    another = {**MIRROR_REF, "calendar": "third@example.com", "id": "other-copy"}
+    second = {**MIRROR, "id": another["id"], "calendar": another["calendar"], "account": another["calendar"],
+              "organizer": {"email": another["calendar"], "self": True}}
+    refs, rows = [MIRROR_REF, another], [MIRROR, second]
+    for saved in (rows, list(reversed(rows))):
+        code, report = mirrored_walk(tmp_path, refs, saved)
+        assert code == 0, report
+        assert found(report, LUNCH)["local"]["program"]["reservation"]["mirrors"] == refs
+    separate = {**MIRROR, "id": "independent-at-the-same-time"}
+    code, report = mirrored_walk(tmp_path, refs, [*rows, separate])
+    gaps = found(report, LUNCH)["lacks"]
+    assert code == 1 and len(gaps) == 2 and all('"Busy"' in gap for gap in gaps)
+    code, report = mirrored_walk(tmp_path, [], rows)
+    assert code == 1 and len(found(report, LUNCH)["lacks"]) == 4
+
+
+@pytest.mark.parametrize("changes", [
+    {"id": "missing"}, {"start": at(NEXT, "09:01")}, {"end": at(NEXT, "16:59")},
+    {"organizer": {"email": HOST}}, {"attendees": [{"email": HOST}]}, {"attendeesOmitted": True},
+    {"summary": "Independent booking"}, {"transparency": "transparent"}, {"status": "cancelled"},
+    {"location": "A booked meeting room"}, {"visibility": "public"}, {"eventType": "focusTime"},
+    {"hangoutLink": "https://example.com/meeting"}, {"conferenceData": {"entryPoints": [{"entryPointType": "video"}]}},
+])
+def test_changed_or_unverified_occurrence_does_not_clear_the_walk(tmp_path, changes):
+    code, report = mirrored_walk(tmp_path, [MIRROR_REF], [{**MIRROR, **changes}])
+    item = found(report, LUNCH)
+    assert code == 1 and any("mirror" in why for why in item["lacks"])
+    assert not item["local"]["program"]["reservation"].get("mirrors")
+
+
+def test_mirror_titles_use_preferences_and_each_calendar_must_have_been_read(tmp_path):
+    config = {**CONFIG, "calendar_guardian": {"mirror_titles": ["Unavailable"]}}
+    code, report = mirrored_walk(tmp_path, [MIRROR_REF], [{**MIRROR, "summary": "Unavailable"}], config)
+    assert code == 0, report
+    code, report = mirrored_walk(tmp_path, [MIRROR_REF], [MIRROR], {**CONFIG, "calendar_guardian": {"mirror_titles": 1}})
+    assert code == 1 and any("mirror" in why for why in found(report, LUNCH)["lacks"])
+    for rows, calendars in (([MIRROR, dict(MIRROR)], None), ([MIRROR], [ME])):
+        code, report = mirrored_walk(tmp_path, [MIRROR_REF], rows, calendars=calendars)
+        assert code == 1 and any("mirror" in why for why in found(report, LUNCH)["lacks"])
+
+
+@pytest.mark.parametrize("missing", ["program@example.com", "hold@example.com"])
+def test_attached_booking_does_not_establish_coverage_of_an_unread_calendar(tmp_path, missing):
+    program = {**AGENDA, "calendar": "program@example.com"}
+    hold = {**RESERVATION, "calendar": "hold@example.com", "mirrors": [MIRROR_REF]}
+    walk = {**WALK, "program": {**program, "reservation": hold}}
+    rows = [{**PROGRAM_DAY, "calendar": program["calendar"]}, {**HOLD, "calendar": hold["calendar"]}, LUNCH, MIRROR]
+    calendars = [{"id": key, "read": True} for key in (program["calendar"], hold["calendar"], ME, MIRROR_REF["calendar"])]
+    options = {"cross": {"local": [walk]}, "first": NEXT, "today": DAY}
+    assert check(tmp_path, rows, calendars=calendars, **options)[0] == 0
+    code, error = check(tmp_path, rows, calendars=[c for c in calendars if c["id"] != missing], **options)
+    assert code == 2 and missing in error and "read" in error.lower()
+
+
+@pytest.mark.parametrize("description", [
+    "Join the call at https://meet.google.com/aaa-bbbb-ccc",
+    '<p><a href="https://video.example.com/meet">Join the meeting</a></p>',
+])
+def test_link_in_a_cited_copy_keeps_both_walk_conflicts(tmp_path, description):
+    code, report = mirrored_walk(tmp_path, [MIRROR_REF], [{**MIRROR, "description": description}])
+    trip = found(report, LUNCH)
+    assert code == 1 and "mirrors" not in trip["local"]["program"]["reservation"]
+    for way in ("there", "back"):
+        assert any(f"walk {way}" in gap and '"Busy"' in gap for gap in trip["lacks"])
+    note = '<div xmlns="http://www.w3.org/1999/xhtml">Copy of the workshop reservation.</div>'
+    assert mirrored_walk(tmp_path, [MIRROR_REF], [{**MIRROR, "description": note}])[0] == 0
+
+
+def test_an_empty_mirror_title_preference_keeps_the_cited_booking_busy(tmp_path):
+    config = {**CONFIG, "calendar_guardian": {"mirror_titles": []}}
+    code, report = mirrored_walk(tmp_path, [MIRROR_REF], [MIRROR], config)
+    assert code == 1 and "mirrors" not in found(report, LUNCH)["local"]["program"]["reservation"]
+    assert sum('"Busy"' in gap for gap in found(report, LUNCH)["lacks"]) == 2
+
+
+def test_eight_named_copies_and_a_location_status_leave_an_independent_booking_visible(tmp_path):
+    refs = [{**MIRROR_REF, "calendar": f"calendar-{i}@example.com", "id": f"copy-{i}"} for i in range(8)]
+    copies = [{**MIRROR, "calendar": ref["calendar"], "account": ref["calendar"], "id": ref["id"],
+               "organizer": {"email": ref["calendar"], "self": True}} for ref in refs]
+    status = {**HOLD, "id": "where", "summary": "Working location", "eventType": "workingLocation"}
+    code, report = mirrored_walk(tmp_path, refs, [status, *copies])
+    assert code == 0 and found(report, LUNCH)["local"]["program"]["reservation"]["mirrors"] == refs
+    meeting = entry("call", "Separate call", "13:01", "13:05", day=NEXT)
+    code, report = mirrored_walk(tmp_path, refs, [*copies, meeting, status])
+    gaps = found(report, LUNCH)["lacks"]
+    assert code == 1 and len(gaps) == 1 and '"Separate call"' in gaps[0] and "walk back" in gaps[0]
+
+
+@pytest.mark.parametrize("refs", [
+    "busy-copy", [None], [MIRROR_REF, MIRROR_REF], [{**MIRROR_REF, "calendar": ME}],
+    [{**MIRROR_REF, "source": ""}], [{**MIRROR_REF, "on": "2999-01-01"}],
+])
+def test_a_mirror_needs_a_distinct_occurrence_and_dated_evidence(tmp_path, refs):
+    code, error = mirrored_walk(tmp_path, refs, [MIRROR])
+    assert code == 2 and "mirror" in error
+
+
+@pytest.mark.parametrize("times", [{}, {"start": {"date": NEXT}, "end": {"date": "2026-12-09"}}])
+def test_working_location_status_is_neither_a_booking_nor_a_destination(tmp_path, times):
+    status = {**HOLD, **times, "id": "where-i-work", "summary": "Working location",
+              "location": "Remote office, 62 Wharf St, Example City", "eventType": "workingLocation"}
+    code, report = lunch(tmp_path, PROGRAM_DAY, HOLD, LUNCH, status, walk=RESERVED_WALK)
+    assert code == 0 and [e["summary"] for e in report["events"]] == [LUNCH["summary"]]
+    for kind in ("default", "outOfOffice", "focusTime"):
+        independent = {**status, "id": "other", "eventType": kind, "location": ""}
+        code, report = lunch(tmp_path, PROGRAM_DAY, HOLD, LUNCH, status, independent, walk=RESERVED_WALK)
+        assert code == 1 and len(found(report, LUNCH)["lacks"]) == 2
+        assert all("Working location" in why for why in found(report, LUNCH)["lacks"])
+
+
 BLOCK_LINK = {"calendar": ME, "id": REVIEW["id"], "event": REVIEW["summary"], "start": REVIEW["start"],
               "there": {"calendar": ME, "id": WALK_IN["id"]}, "back": {"calendar": ME, "id": WALK_BACK["id"]},
               "confirmed": {"on": "2026-11-30", "source": "The principal confirmed the two saved travel blocks"}}
