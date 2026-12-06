@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Send one approved message to an existing Messages chat through the v5 send guard, at most once.
 
-Run: python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --to HANDLE --text-file FILE [--photo PATH] [--account ACCOUNT_ID]
-     python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --members HANDLE[,HANDLE...] --text-file FILE [--photo PATH] [--service iMessage|SMS]
+Run: python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --to HANDLE --text-file FILE --current-draft CURRENT --readings READINGS [--photo PATH] [--account ACCOUNT_ID]
+     python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --members HANDLE[,HANDLE...] --text-file FILE --current-draft CURRENT --readings READINGS [--photo PATH] [--service iMessage|SMS]
                               [--account ID]
 
 --photo adds one photo (2026-10-22, the principal's ruling: iMessage and SMS photos send directly). The approval
@@ -15,7 +15,8 @@ every member, and the send stops if the chat's members or service changed since.
 
 1. An earlier attempt with this recipient and text refuses the send, unless that attempt is
    known not to have reached the send call: never resend after an uncertain outcome.
-2. The one existing chat is found read-only (messages_route.js). No chat is created, a chat's service is never
+2. The sender checks the current recipient readings for a text or caption and finds the existing chat read-only.
+   A review that cites earlier messages must match its service, account and chat. No chat is created, a chat's service is never
    changed (no fallback between iMessage and SMS), and RCS is never used.
 3. The v5 send guard decides: the principal's forbidden phrases, then their single-use approval
    of this exact recipient and text. Without one it files a request and prints the code the
@@ -186,7 +187,29 @@ def _save(path: Path, record: dict) -> None:
     tmp.replace(path)
 
 
-def _send(to, text: str, key: str, resolve, tool: str, subject, attachment: dict | None = None, run: dict | None = None) -> dict:
+def _reviewed_route(to, text, attachment, editorial):
+    """Check the private current copy before requesting approval. The send guard still owns every dispatch."""
+    if not editorial or not all(editorial):
+        raise Refused("a text needs its current draft and recipient readings; supply --current-draft and --readings")
+    try:
+        from synthesis.recipient_review import Draft, load_capture
+        current, readings = editorial
+        draft = Draft(load_capture(current))
+        draft.checked(load_capture(readings))
+    except (ImportError, OSError, ValueError, RecursionError) as exc:
+        raise Refused(f"the draft did not pass its recipient check: {exc}") from exc
+    audience = [to] if isinstance(to, str) else to
+    names = [attachment["name"]] if attachment else []
+    if (draft.body != text or set(draft.recipients) != set(audience) or
+            draft.visible["attachment_names"] != names or "subject" in draft.visible):
+        raise Refused("the outgoing text, recipients or visible attachments differ from the reviewed Messages draft")
+    if any(draft.recipients.values()) and set(draft.routing) != {"channel", "account", "thread"}:
+        raise Refused("a review relying on earlier messages must identify the service, account and conversation")
+    return draft.routing
+
+
+def _send(to, text: str, key: str, resolve, tool: str, subject, attachment: dict | None = None, run: dict | None = None,
+          editorial=None) -> dict:
     """The shared path: refuse a repeat, find the chat, ask the guard, record, then one send call per part. `run` holds
     the arguments this process was run with; the guard is handed them with this file and the folder it runs in."""
     if (not text.strip() and attachment is None) or len(text) > 65536 or "\0" in text:
@@ -204,7 +227,11 @@ def _send(to, text: str, key: str, resolve, tool: str, subject, attachment: dict
             raise Refused(f"an attempt to send this text to {shown} at {earlier.get('at')} ended {earlier.get('status')}. "
                           "Never resend: check the conversation in Messages. If the principal wants these words sent "
                           "again, they send them by hand.")
+    reviewed = _reviewed_route(to, text, attachment, editorial) if text else {}
     route = resolve()
+    keys = {"channel": "service", "account": "account_id", "thread": "chat_id"}
+    if any(route.get(keys[name]) != value for name, value in reviewed.items()):
+        raise Refused("the Messages conversation differs from the current reviewed copy")
     # No session of its own: a batch's entry is spent for the session whose guard let the command that runs this through,
     # on the ticket that command filed for this run (its file, its arguments, its folder), which no other run takes.
     mine = {"program": str(Path(__file__).resolve()), "argv": [str(a) for a in (run or {}).get("argv") or []],
@@ -232,15 +259,16 @@ def _key(*parts: str, attachment: dict | None = None) -> str:
     return hashlib.sha256("\0".join(parts + ((attachment["sha256"],) if attachment else ())).encode("utf-8")).hexdigest()[:32]
 
 
-def send(to: str, text: str, account: str | None = None, attachment: dict | None = None, run: dict | None = None) -> dict:
+def send(to: str, text: str, account: str | None = None, attachment: dict | None = None, run: dict | None = None,
+         editorial=None) -> dict:
     if not HANDLE.match(to):
         raise Refused("the recipient must be +<country code><number> or an email address")
     return _send(to, text, _key(to, text, attachment=attachment), lambda: resolve_route(to, account), TOOL,
-                 lambda route: {"to": to, "text": text, **_named(attachment)}, attachment, run)
+                 lambda route: {"to": to, "text": text, **_named(attachment)}, attachment, run, editorial)
 
 
 def send_members(members: list, text: str, service: str | None = None, account: str | None = None,
-                 attachment: dict | None = None, run: dict | None = None) -> dict:
+                 attachment: dict | None = None, run: dict | None = None, editorial=None) -> dict:
     """The approval binds every member, the chat's service and the chat itself, so it covers exactly this send."""
     members = sorted(set(members))
     if not 1 <= len(members) <= 32 or not all(HANDLE.match(m) for m in members):
@@ -250,7 +278,7 @@ def send_members(members: list, text: str, service: str | None = None, account: 
     key = _key("members", ",".join(members), text, attachment=attachment)
     return _send(members, text, key, lambda: resolve_members(members, service, account), MEMBERS_TOOL,
                  lambda route: {"to": members, "service": route["service"], "text": text, "chat": route["chat_id"],
-                                **_named(attachment)}, attachment, run)
+                                **_named(attachment)}, attachment, run, editorial)
 
 
 def main(argv=None) -> int:
@@ -259,6 +287,8 @@ def main(argv=None) -> int:
     target.add_argument("--to", help="the recipient's handle: +<country code><number> or an email address")
     target.add_argument("--members", help="comma-separated handles: exactly the members of an existing chat")
     parser.add_argument("--text-file", help="UTF-8 file holding the exact approved text (with --photo, its caption)")
+    parser.add_argument("--current-draft", help="current private recipient-view capture for the outgoing text")
+    parser.add_argument("--readings", help="private editorial readings of that exact draft")
     parser.add_argument("--photo", help="one photo to send first, approved by its SHA-256 with the text")
     parser.add_argument("--service", choices=("iMessage", "SMS"), help="with --members, when chats on both match")
     parser.add_argument("--account", help="the Messages account id, when more than one has a matching chat")
@@ -268,13 +298,14 @@ def main(argv=None) -> int:
             raise Refused("pass --text-file, --photo, or both")
         text = Path(args.text_file).read_text(encoding="utf-8") if args.text_file else ""
         picture = photo(args.photo)
+        editorial = (args.current_draft, args.readings)
         if args.members:
             result = send_members([m.strip() for m in args.members.split(",") if m.strip()], text, args.service,
-                                  args.account, picture, run)
+                                  args.account, picture, run, editorial)
         elif args.service:
             raise Refused("--service goes with --members; --to reaches a one-to-one iMessage chat")
         else:
-            result = send(args.to, text, args.account, picture, run)
+            result = send(args.to, text, args.account, picture, run, editorial)
     except (Refused, OSError, ValueError) as exc:
         result = {"status": "refused", "reason": str(exc)}
     print(json.dumps(result, ensure_ascii=False))

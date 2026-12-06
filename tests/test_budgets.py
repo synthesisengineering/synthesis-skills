@@ -4323,6 +4323,9 @@ PLUGIN_BUDGET += 177 + 20 + 9 + 1 + 23
 # draft and audience, seven for one recipient's visible copy and 28 for checking all readings. Its CLI adds 19.
 CORE_BUDGET += 92 + 19
 PLUGIN_BUDGET += 92 + 19
+# Messages adds 31 lines for reading the editorial evidence, matching text, route and audience, and passing the
+# two inputs through its CLI and both send paths. The repository's shared synthetic reading fixture adds 28.
+PLUGIN_BUDGET += 31 + 28
 
 
 def test_core_stays_within_its_budget():
