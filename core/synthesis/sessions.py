@@ -25,9 +25,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,6 +46,7 @@ BLOB_KINDS = ("tool_result", "tool_call", "system", "brief")
 # What leaves the Mac (R10.3, ruled 2026-10-30): the conversation and each tool call. Tool output, injected text, long
 # text and images stay in the local archive.
 SYNC_KINDS = ("session", "meta", "user", "brief", "assistant", "reasoning", "compaction", "tool_call")
+CLAUDE_WORKSPACE_KINDS = ("user", "brief", "system", "compaction", "tool_result")
 GLOB = set("*?[")
 INJECTED = ("<system-reminder>", "<command-", "<local-command-", "<task-notification>", "<ci-monitor-event>",
             "<environment_context>", "<user_instructions>", "# AGENTS.md instructions", "<permissions instructions>",
@@ -235,7 +238,19 @@ class _Session:
         if held is None:
             self.seq = max(self.seq, self.held() + 1)  # a torn last line is taken off first
             held = records(str(self.folder))
-        self.again = collections.Counter(_same(_as_today(rec, self.folder)) for rec in held)
+        self.again = collections.Counter()
+        self.workspace_sources, self.workspace_events = {}, set()
+        for rec in reversed(held):
+            key = _same(_as_today(rec, self.folder))
+            self.again[key] += 1
+            if self.harness == "claude-code":
+                if isinstance(rec.get("workspace"), dict) and isinstance(rec.get("workspace_event_id"), str):
+                    self.workspace_events.add(rec["workspace_event_id"])
+                elif rec.get("kind") in CLAUDE_WORKSPACE_KINDS and "workspace" not in rec:
+                    # Decreasing counts during replay select the original occurrence, even for identical records.
+                    self.workspace_sources[key, self.again[key]] = rec.get("seq")
+        if self.harness == "claude-code":
+            self.meta.pop("last_claude_workspace", None)  # the first row on a rebuild has no preceding observation
         self.offset, self.seen, self.turn, self.trigger, self.model, self.cwd = 0, set(), [], None, "", ""
         self.skipped = collections.Counter()
 
@@ -395,9 +410,21 @@ class _Session:
         line = json.dumps({"seq": self.seq, **rec}, ensure_ascii=False, default=str)
         if self.again is not None:
             key = _same(json.loads(line))  # as the archive would hold it
-            if self.again[key] > 0:  # held already, under the number it was given
+            remaining = self.again[key]
+            event = rec.get("workspace_event_id")
+            if remaining > 0:  # held already, under the number it was given
                 self.again[key] -= 1
-                return
+                if not isinstance(event, str) or not event or event in self.workspace_events:
+                    return
+                original = self.workspace_sources.get((key, remaining))
+                if type(original) is not int or not 0 <= original < self.seq or not isinstance(rec.get("workspace"), dict):
+                    return
+                # Attach a new observation to the old citation without repeating its text or replacing its bytes.
+                line = json.dumps({"seq": self.seq, "kind": "meta", "source": "claude_workspace",
+                                   "source_kind": rec["kind"], "source_seq": original, "at": rec.get("at"),
+                                   "workspace_event_id": event, "workspace": rec["workspace"]}, ensure_ascii=False)
+            if isinstance(event, str):
+                self.workspace_events.add(event)
         self.lines.append(line + "\n")
         self.seq += 1
 
@@ -1165,7 +1192,15 @@ def workspace_history(meta: dict, thread: str = "") -> list:
             source, id_key, ident = "turn_context", "turn_id", rec.get("turn_id")
         elif harness == "codex" and rec.get("kind") == "meta" and rec.get("source") == "turn_context":
             source, id_key, ident = "legacy_turn_context", "", None
-        elif harness == "claude-code" and rec.get("kind") in ("user", "brief", "system", "compaction", "tool_result"):
+        elif harness == "claude-code":
+            if rec.get("kind") == "meta" and rec.get("source") == "claude_workspace":
+                original = rec.get("source_seq")
+                if (rec.get("source_kind") not in CLAUDE_WORKSPACE_KINDS or type(original) is not int
+                        or type(rec.get("seq")) is not int or not 0 <= original < rec["seq"]):
+                    continue
+                rec = {**rec, "seq": original}
+            elif rec.get("kind") not in CLAUDE_WORKSPACE_KINDS:
+                continue
             data = rec.get("workspace")
             source, id_key, ident = "user_row", "event_id", rec.get("workspace_event_id")
         else:
@@ -1642,8 +1677,9 @@ def repos() -> dict:
     return {ws: Path(os.path.expanduser(p)) for ws, p in (found.items() if isinstance(found, dict) else ()) if ws != "other" and isinstance(p, str)}
 
 
-def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace", timeout=900)
+def _git(repo: Path, *args: str, stdin_text: str | None = None, index: Path | None = None) -> subprocess.CompletedProcess:
+    env = {**os.environ, "GIT_INDEX_FILE": str(index)} if index is not None else None
+    return subprocess.run(["git", "-C", str(repo), *args], input=stdin_text, env=env, capture_output=True, text=True, errors="replace", timeout=900)
 
 
 def _fetch_one(repo: str) -> str:
@@ -1663,7 +1699,8 @@ def _fetch_one(repo: str) -> str:
                                                    said[-1] if said else f"exit {done.returncode}")
     except (OSError, subprocess.SubprocessError) as exc:
         why = str(exc)
-    return re.sub(r"//[^/@\s]+@", "//", why)[:200]  # a remote's address can carry a credential
+    why = re.sub(r"//[^/@\s]+@", "//", why)  # a remote's address can carry a credential
+    return why if len(why) <= 200 else why[:97] + " … " + why[-100:]
 
 
 def fetch() -> list:
@@ -1715,39 +1752,153 @@ def held(ws: str) -> bool:
         return True
 
 
+def _archive_segment(name: str) -> bool:
+    return re.fullmatch(r"transcript-(?:[0-9]{4}|[1-9][0-9]{4,})\.jsonl", name) is not None and name != "transcript-0000.jsonl"
+
+
+def _archive_edits(repo: Path, single: bool = False) -> dict:
+    """Git's index and working status for generated archive files, grouped by session directory."""
+    scope = ("meta.json", ":(glob)transcript-*.jsonl") if single else (":(glob)**/meta.json", ":(glob)**/transcript-*.jsonl")
+    listed = _git(repo, "status", "--porcelain=v1", "--no-renames", "--untracked-files=all", "-z", "--", *scope)
+    if listed.returncode:
+        raise ValueError(f"could not inspect the archive checkout: {listed.stderr.strip()[-300:]}")
+    result = {}
+    for entry in listed.stdout.split("\0"):
+        directory, _, name = entry[3:].rpartition("/")
+        if name == "meta.json" or _archive_segment(name):
+            result.setdefault(directory, {})[name] = entry[:2]
+    return result
+
+
+def _archive_command(repo: Path, *args: str, **kwargs) -> str:
+    ran = _git(repo, *args, **kwargs)
+    if ran.returncode:
+        raise ValueError((ran.stdout + ran.stderr).strip()[-600:] or f"git {args[0]} exited {ran.returncode}")
+    return ran.stdout
+
+
+def _archive_blob(body: bytes, algorithm: str) -> str:
+    digest = hashlib.new(algorithm, f"blob {len(body)}\0".encode())
+    digest.update(body)
+    return digest.hexdigest()
+
+
+def _finish_archive_commit(repo: Path, marker: Path, carried: Path | None = None) -> None:
+    """After interruption only the exact prepared tree and parent can advance the checkout's index or reach a push."""
+    if not marker.exists():
+        return
+    saved = json.loads(marker.read_text(encoding="utf-8"))
+    head = _git(repo, "rev-parse", "--verify", "--quiet", "HEAD").stdout.strip()
+    if saved["repo"] != str(repo.resolve()):
+        raise ValueError("the pending archive commit belongs to another checkout")
+    if head != saved["parent"]:
+        actual = _archive_command(repo, "show", "-s", "--format=%T%x00%P", "HEAD").rstrip("\n")
+        if actual != saved["tree"] + "\0" + saved["parent"]:
+            raise ValueError("the archive commit differs from its prepared tree or parent; inspect the checkout before publishing")
+        if carried is None:
+            _archive_command(repo, "read-tree", "-i", "-m", saved["base_tree"], saved["tree"])
+        else:
+            index = repo / _archive_command(repo, "rev-parse", "--git-path", "index").strip()
+            os.replace(carried, index)
+    marker.unlink()
+
+
+def _commit_archive_files(repo: Path, month: str, wanted: dict, message: str, marker: Path) -> bool:
+    """Use Git's commit hooks on an index containing the generated bytes. A later working edit stays in the checkout."""
+    index = repo / _archive_command(repo, "rev-parse", "--git-path", "index").strip()
+    lock = index.with_name(index.name + ".lock")
+    with tempfile.TemporaryDirectory(prefix="synthesis-sync-", dir=index.parent) as folder:
+        staged, carried = Path(folder, "index"), Path(folder, "carried")
+        with lock.open("xb"):  # serialize ordinary Git index/branch writes for the snapshot and the verified commit
+            pass
+        try:
+            parent = _git(repo, "rev-parse", "--verify", "--quiet", "HEAD").stdout.strip()
+            _archive_command(repo, "read-tree", parent or "--empty", index=staged)
+            base = _archive_command(repo, "write-tree", index=staged).strip()
+            staged_names = _archive_command(repo, "diff", "--cached", "--name-only", "--no-renames", "-z", base, "--", month)
+            if wanted.keys() & set(staged_names.split("\0")):
+                raise ValueError("an archive file was staged during sync; left it in place")
+            _archive_command(repo, "--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul",
+                             stdin_text="".join(name + "\0" for name in wanted), index=staged)
+            entries = {}
+            for row in _archive_command(repo, "ls-files", "--stage", "-z", "--", month, index=staged).split("\0"):
+                if row:
+                    info, name = row.split("\t", 1)
+                    mode, blob, stage = info.split()
+                    entries[name] = blob if mode == "100644" and stage == "0" else "unexpected Git entry"
+            if any(entries.get(name) != blob for name, blob in wanted.items()):
+                raise ValueError("an archive file changed after rendering; its working bytes were left in place")
+            tree = _archive_command(repo, "write-tree", index=staged).strip()
+            if tree == base:
+                return False
+            if index.exists():
+                shutil.copy2(index, carried)
+            else:
+                _archive_command(repo, "read-tree", "--empty", index=carried)
+            _archive_command(repo, "read-tree", "-i", "-m", base, tree, index=carried)  # only the index, never the working files
+            paths.write_json(marker, {"repo": str(repo.resolve()), "parent": parent, "base_tree": base, "tree": tree})
+            try:
+                _archive_command(repo, "commit", "-q", "-m", message, index=staged)
+            finally:
+                _finish_archive_commit(repo, marker, carried)
+            return True
+        finally:
+            lock.unlink(missing_ok=True)
+
+
 def _sync_workspace(ws: str, repo: Path, push: bool) -> list:
     if not (repo / ".git").exists():
         return [f"FAILED {ws}: {repo} is not a git checkout; clone the workspace's sessions repo there" if held(ws) else
                 f"{ws}: {repo} is not cloned on this Mac, which holds none of its sessions or ritual records; nothing to carry"]
     state_file = root() / ".state" / f"sync-{ws}.json"
     state = paths.read_json(state_file)
-    done, months, lines = dict(state.get("sessions", {})), collections.Counter(), []
+    marker = state_file.with_suffix(".commit.json")
+    try:
+        _finish_archive_commit(repo, marker)
+    except (ValueError, OSError, KeyError) as exc:
+        return [f"FAILED {ws}: {exc}"]
+    done, months, lines = dict(state.get("sessions", {})), collections.defaultdict(dict), []
+    unchanged_claude = set()
     refused, behind = [], _pulled(ws, repo) if push else ""
     if behind:  # nothing is written over a copy older than the upstream's
         return [behind]
+    pending = []
     for meta in catalog(ws, local_only=True):
         rel = Path(meta["folder"]).relative_to(root() / ws).as_posix()
         if done.get(rel) != meta.get("records"):
+            pending.append((rel, meta))
+        elif meta.get("harness") == "claude-code":
+            unchanged_claude.add(rel + "/meta.json")
+    journals = []
+    try:
+        before = _archive_edits(repo) if pending else {}
+        algorithm = _archive_command(repo, "rev-parse", "--show-object-format").strip() if pending else ""
+        for rel, meta in pending:
+            receipt = root() / ".state" / "sync-pending" / ws / (rel + ".json")
+            prepared = {}
             try:
-                months[rel.split("/")[0]] += _write_synced(Path(meta["folder"]), repo / rel, meta)
-            except (Diverged, ValueError) as exc:  # a copy another Mac numbered otherwise, or text that cannot be masked
+                _write_synced(Path(meta["folder"]), repo / rel, meta, before.get(rel), prepared, receipt, algorithm)
+            except (Diverged, ValueError) as exc:
                 refused.append(f"FAILED {ws}: {rel}: {exc}")
                 continue
+            months[rel.split("/")[0]].update({rel + "/" + name: blob for name, blob in prepared.items()})
+            journals.append(receipt)
             done[rel] = meta.get("records")
+    except (OSError, ValueError) as exc:
+        return refused + [f"FAILED {ws}: {exc}"]
     lines.extend(refused)
-    for month in sorted(months):
-        added = _git(repo, "add", "-A", "--", month)
-        if added.returncode:
-            return lines + [f"FAILED {ws}: git add {month}: {added.stderr.strip()[-300:]}"]
-        staged = _git(repo, "diff", "--cached", "--name-only", "--", month).stdout.split()
-        count = len({"/".join(name.split("/")[:2]) for name in staged})  # sessions in this commit, retried ones too
-        if not count:
+    for month, files in sorted(months.items()):
+        if not files:
             continue
-        made = _git(repo, "commit", "-q", "-m", f"Sessions: {month} ({count} changed)", "--", month)  # this month only
-        if made.returncode:  # the commit check refused, or git failed: nothing is recorded as synced, nothing left staged
-            _git(repo, "reset", "-q", "--", month)
-            return lines + [f"FAILED {ws}: commit for {month} refused: {(made.stdout + made.stderr).strip()[-600:]}"]
-        lines.append(f"{ws}: {month}: {count} session(s) committed")
+        count = len({name.rsplit("/", 1)[0] for name in files})
+        try:
+            if _commit_archive_files(repo, month, files, f"Sessions: {month} ({count} changed)", marker):
+                lines.append(f"{ws}: {month}: {count} session(s) committed")
+        except (OSError, ValueError) as exc:
+            return lines + [f"FAILED {ws}: commit for {month} refused: {exc}"]
+    lines.extend(_sync_claude_cursors(ws, repo, unchanged_claude, marker))
+    if marker.exists():
+        return lines  # the commit or its index reconciliation could not be verified; nothing can be pushed
     lines += [line for line in [_ritual_history(ws, repo)] if line]  # whatever it says, the transcripts are pushed
     if push:
         if _git(repo, "rev-parse", "--abbrev-ref", "@{u}").returncode:
@@ -1760,7 +1911,44 @@ def _sync_workspace(ws: str, repo: Path, push: bool) -> list:
         if pushed.returncode:
             return lines + [f"FAILED {ws}: push: {pushed.stderr.strip()[-300:]}"]
     paths.write_json(state_file, {"sessions": done, "synced": _iso(time.time()), "pushed": push})
+    for receipt in journals:
+        receipt.unlink(missing_ok=True)
     return lines + [f"{ws}: {repo.name} up to date" + ("" if push else " (not pushed)")]
+
+
+def _sync_claude_cursors(ws: str, repo: Path, unchanged: set, marker: Path) -> list:
+    """Clean current copies from before the local-cursor fix without rereading their transcripts or staging other work."""
+    if not unchanged:
+        return []
+    matches = _git(repo, "grep", "-l", "-z", "-F", '"last_claude_workspace"', "HEAD", "--", ":(glob)????-??/claude-code-*/meta.json")
+    if matches.returncode not in (0, 1):
+        return [f"FAILED {ws}: could not inspect the published session metadata: {matches.stderr.strip()[-300:]}"]
+    lines = []
+    for rel in sorted(unchanged.intersection(name.removeprefix("HEAD:") for name in matches.stdout.split("\0"))):
+        path = repo / rel
+        try:
+            saved = json.loads(_git(repo, "show", "HEAD:" + rel).stdout)
+            if not isinstance(saved, dict) or "last_claude_workspace" not in saved:
+                continue
+            del saved["last_claude_workspace"]
+            expected = json.dumps(saved, indent=1, sort_keys=True).encode("utf-8")
+            status = _git(repo, "status", "--porcelain", "--", rel)
+            if status.returncode or path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111:
+                raise ValueError("could not verify a regular metadata file")
+            if status.stdout:
+                # Retry our own exact bytes after an interrupted cleanup. A staged or independently edited file stays put.
+                if status.stdout[:2] != " M" or path.read_bytes() != expected or _git(repo, "diff", "--summary", "HEAD", "--", rel).stdout:
+                    raise ValueError("metadata has a local change; left it in place")
+            else:
+                paths.write_json(path, saved)
+            algorithm = _archive_command(repo, "rev-parse", "--show-object-format").strip()
+            _commit_archive_files(repo, rel.split("/")[0], {rel: _archive_blob(expected, algorithm)}, "Sessions: update metadata", marker)
+            lines.append(f"{ws}: {rel}: removed the local export cursor")
+        except (OSError, ValueError) as exc:
+            lines.append(f"FAILED {ws}: {rel}: {exc}")
+            if marker.exists():
+                break
+    return lines
 
 
 def _ritual_history(ws: str, repo: Path) -> str:
@@ -1828,7 +2016,8 @@ class Diverged(Exception):
     """A synced copy that holds records this Mac's archive does not: it is not written over."""
 
 
-def _write_synced(src: Path, dst: Path, meta: dict) -> int:
+def _write_synced(src: Path, dst: Path, meta: dict, working: dict | None = None, prepared: dict | None = None,
+                  receipt: Path | None = None, algorithm: str = "sha1") -> int:
     """Write a session's synced copy from the archive, whole and in order, so the same records always give the same
     files: closed segments never change, and since no line of the archive is ever changed, what this Mac wrote
     before is the start of what it writes now. A copy that is not (another Mac numbered the session too: it
@@ -1837,36 +2026,83 @@ def _write_synced(src: Path, dst: Path, meta: dict) -> int:
     changed."""
     segments, size = [[]], 0
     for rec in records(str(src), SYNC_KINDS):
+        if rec.get("source") == "claude_workspace" and (rec.get("source_kind") not in CLAUDE_WORKSPACE_KINDS
+                                                       or rec.get("source_kind") not in SYNC_KINDS):
+            continue  # the supplement travels only if its original record does
         line = json.dumps(_clean(rec), ensure_ascii=False) + "\n"
         if segments[-1] and size + len(line.encode("utf-8")) > SEGMENT_BYTES:
             segments.append([])
             size = 0
         segments[-1].append(line)
         size += len(line.encode("utf-8"))
-    held = "".join(old.read_text(encoding="utf-8") for old in sorted(dst.glob("transcript-*.jsonl"))) if dst.is_dir() else ""
-    if held and not "".join(line for lines in segments for line in lines).startswith(held):
-        raise Diverged("the synced copy holds records this Mac's archive does not (another Mac numbered this session too), so it is "
-                       "not written over; its numbers are the ones citations written there use. Clone the sessions repo before a "
-                       "Mac's first export, and see the reference's paragraph on another Mac")
-    dst.mkdir(parents=True, exist_ok=True)
-    changed, wanted = 0, set()
-    for number, lines in enumerate(segments, 1):
-        target = dst / f"transcript-{number:04d}.jsonl"
-        wanted.add(target.name)
-        body = "".join(lines)
-        if not target.exists() or target.read_text(encoding="utf-8") != body:
-            target.write_text(body, encoding="utf-8")
-            changed = 1
-    for old in dst.glob("transcript-*.jsonl"):
-        if old.name not in wanted:  # fewer records after a rebuild; git history keeps the old file
-            old.unlink()
-            changed = 1
-    kept = {k: v for k, v in meta.items() if k not in ("folder", "native", "updated")}
+    bodies = {f"transcript-{n:04d}.jsonl": "".join(lines) for n, lines in enumerate(segments, 1)}
+    del segments
+    existing = {old.name: old for old in dst.glob("transcript-*.jsonl") if _archive_segment(old.name)}
+    kept = {k: v for k, v in meta.items() if k not in ("folder", "native", "updated", "last_claude_workspace")}
     thread = _resumed_thread(meta)
     if thread:
         kept["codex_thread"] = thread
-        if paths.read_json(dst / "meta.json").get("codex_thread") != thread:
-            changed = 1
-    if changed or not (dst / "meta.json").exists():
-        paths.write_json(dst / "meta.json", {**kept, "synced_kinds": list(SYNC_KINDS)})
-    return changed
+    metadata = {**kept, "synced_kinds": list(SYNC_KINDS)}
+    if prepared is not None and dst.is_dir():
+        # A previous session in the same batch can take time to render. Read this folder again before replacing its files.
+        working = next(iter(_archive_edits(dst, single=True).values()), {})
+    indexed, owned = {}, {}
+    previous_attempt = paths.read_json(receipt) if receipt else {}
+    previous_blobs = previous_attempt.get("blobs", {}) if previous_attempt.get("folder") == str(dst.resolve()) else {}
+    for name, flags in (working or {}).items():
+        target = dst / name
+        expected = json.dumps(metadata, indent=1, sort_keys=True) if name == "meta.json" else bodies.get(name)
+        # The native conversation may grow after a hook refuses. Only this checkout's recorded bytes can be retried.
+        if flags[0] in " ?" and not target.is_symlink():
+            if flags != "??" and name != "meta.json":
+                old = _git(dst, "show", ":./" + name)  # compare the archive with what another Mac actually published
+                if old.returncode:
+                    raise Diverged(f"could not read the indexed copy of {name}")
+                indexed[name] = old.stdout
+            if expected is None and not target.exists():
+                continue
+            if target.is_file() and not target.stat().st_mode & 0o111:
+                content = target.read_bytes()
+                actual = _archive_blob(content, algorithm)
+                if ((expected is not None and content == expected.encode("utf-8")) or actual in previous_blobs.get(name, ())):
+                    owned[name] = actual
+                    continue
+        raise Diverged(f"{name} has a local change; left it in place")
+    if any(old.is_symlink() for old in existing.values()) or (dst / "meta.json").is_symlink():
+        raise Diverged("an archive file is a symbolic link; left it in place")
+    ordered = sorted(existing.keys() | indexed.keys(), key=lambda name: (len(name), name))
+    held = "".join(indexed[name] if name in indexed else existing[name].read_text(encoding="utf-8") for name in ordered)
+    if held and not "".join(bodies.values()).startswith(held):
+        raise Diverged("the synced copy holds records this Mac's archive does not (another Mac numbered this session too), so it is "
+                       "not written over; its numbers are the ones citations written there use. Clone the sessions repo before a "
+                       "Mac's first export, and see the reference's paragraph on another Mac")
+    changes = {name: body for name, body in bodies.items()
+               if name not in existing or existing[name].read_bytes() != body.encode("utf-8")}
+    changes.update({name: None for name in existing if name not in bodies})
+    changes.update({name: None for name in indexed if name not in bodies and name not in existing})
+    previous = paths.read_json(dst / "meta.json")
+    metadata_text = json.dumps(metadata, indent=1, sort_keys=True)
+    if (changes or "last_claude_workspace" in previous or not (dst / "meta.json").exists()
+            or thread and previous.get("codex_thread") != thread or "meta.json" in owned):
+        changes["meta.json"] = metadata_text
+    if prepared is not None:
+        retrying = {name: metadata_text if name == "meta.json" else bodies.get(name) for name in owned}
+        for name, text in {**retrying, **changes}.items():
+            prepared[name] = _archive_blob(text.encode("utf-8"), algorithm) if text is not None else None
+        if prepared:
+            # Written before touching the checkout. Each entry identifies this output and any verified prior write
+            # still present. A crash between two file replacements leaves both generations recognizable.
+            blobs = {name: [blob] + ([owned[name]] if name in owned and owned[name] != blob else []) for name, blob in prepared.items()}
+            paths.write_json(receipt, {"folder": str(dst.resolve()), "blobs": blobs})
+    dst.mkdir(parents=True, exist_ok=True)
+    if changes:
+        with tempfile.TemporaryDirectory(prefix=".synthesis-sync-", dir=dst) as staging:
+            for name, text in changes.items():
+                target = dst / name
+                if text is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    complete = Path(staging, name)
+                    complete.write_text(text, encoding="utf-8")
+                    os.replace(complete, target)
+    return int(bool(changes))

@@ -180,6 +180,24 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, records
         shutil.rmtree(temp, ignore_errors=True)
 
 
+def _mixed_records_reason(repo, mixed, latest, upstream, base, records):
+    """Explain a refused publication using the selected paths and the two immutable commits."""
+    reason = f"{repo}: publication stopped. Local commit {mixed[:12]} includes files outside the selection."
+    if latest == mixed:
+        return f"{reason} There is no later checkpoint for the selected records."
+    revisions = f"the parent of local checkpoint {latest[:12]} and {upstream} ({base[:12]})"
+    try:
+        diff = _git(repo, "diff", "--no-renames", "--name-only", "-z", latest + "^", base, "--", *records, env=LITERAL)
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        diff = None
+    if diff is None or diff.returncode:
+        return f"{reason} Git could not compare {revisions}."
+    changed = diff.stdout.count("\0")
+    unit = "path" if len(records) == 1 else "paths"
+    return (f"{reason} Comparing {revisions} found changes in {changed} of {len(records)} selected {unit}. "
+            f"Review those changes in a clean checkout of {upstream}.")
+
+
 def publish(repo, branch: str, remote: str, target: str, session: str, claims: list, *, records=(), expected="") -> tuple:
     """(this session's commits are on <remote>/<target>, how many were published now, whether they went as they are
     (else from a clean checkout), the problem). A branch that holds this session's commits alone, on top of the fetched
@@ -213,7 +231,8 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
                         mine = mine[i:]
                         break
                 else:
-                    return False, 0, True, f"{repo}: a selected commit also changes another file; nothing pushed."
+                    reason = _mixed_records_reason(repo, mine[mixed[-1]]["sha"], mine[-1]["sha"], f"{remote}/{target}", base, records)
+                    return False, 0, True, reason
         if not mine:
             if records and _git(repo, "diff", "--quiet", head, base, "--", *records, env=LITERAL).returncode:
                 return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."

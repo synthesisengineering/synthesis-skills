@@ -4,6 +4,21 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.6] - 2026-12-05
+
+### Fixed
+
+- Monthly session sync verifies each generated transcript and metadata file against the Git commit before publication. Other files in the same month keep their staged and working copies. When a commit hook refuses one attempt, the next sync can include messages that arrived afterward. Independent edits stay in the checkout.
+
+## [5.48.5] - 2026-12-05
+
+### Changed
+
+- When a project checkpoint cannot be published because of an earlier commit with unrelated files, the handoff identifies that commit. If later changes affect only the selected records, it reports which local and upstream revisions it compared and how many selected paths differ. The local checkpoint remains available for review.
+- The DeepSeek conformance test now covers the 0.2.3-alpha.4 engine. It uses that engine's own in-memory session service to check when the first request receives the refreshed project brief after compaction.
+- Rebuilding an older Claude Code session on the Mac that retains its transcript can now recover the working directory and recorded permission mode. Existing archive citations keep their numbers. Workspace observations from tool results stay on that Mac. The next sync removes the exporter's last working directory from older copies of this Mac's session metadata. It can repair a closed session without rereading its transcript and leaves independent edits in place.
+- When an hourly fetch fails on a long repository address, the report keeps Git’s reason and removes any user information from the address.
+
 ## [5.48.4] - 2026-12-05
 
 ### Fixed
