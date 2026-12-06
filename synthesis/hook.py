@@ -123,7 +123,7 @@ def session_start(payload, plugin=""):
         pass  # a project's inbox must never cost a session its start
     unread = [] if unbound_dsh else board.inbox(session_id, session.project)
     notes += [f"{len(unread)} unread board message(s): run `synthesis inbox`."] if unread else []
-    kept = [] if session.project or unbound_dsh else board.waiting(session_id)
+    kept = [] if session.project or session.harness in ("codex", "dsh") else board.waiting(session_id)
     if unbound_dsh:
         notes.append("Select a Synthesis project to include its brief and board mail in this chat.")
     notes += [f"This session is bound to no project, so mail addressed to one does not reach it. Mail it has not read is "
