@@ -173,6 +173,12 @@ def test_owner_answer_drives_review_across_workspaces_and_provider_id_changes(tm
         tab_use.change(db, "hold", profile, key, "another-chat", "reading")
     reply = step()
     assert reply["action"] == "check-owner" and len(reply["owners"]) == 1
+    item["in_use"] = True  # copying an old hold into the inventory is not today's answer
+    assert step()["action"] == "check-owner"
+    item["current_use_evidence"] = "The owner confirmed the running comparison during this pass."
+    assert step()["action"] == "verify-profile"
+    item.pop("current_use_evidence")
+    item["in_use"] = False
     item["asked_owners"] = reply["owners"]
     assert step()["action"] == "await-owner"
     item["owner_unreachable"] = True

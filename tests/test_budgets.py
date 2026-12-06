@@ -4316,9 +4316,9 @@ SHELL_READING_LINES = 7
 CORE_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES + SHELL_READING_LINES
 PLUGIN_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES + SHELL_READING_LINES
 # Shared tab use adds 177 lines for native lifetimes, profile binding, private holds and close reservations, 20 for its CLI,
-# nine for reminders to the owning chat and one for its guard writer inventory. The weekly review adds 19.
+# nine for reminders to the owning chat and one for its guard writer inventory. The weekly review adds 23.
 CORE_BUDGET += 177 + 20 + 9 + 1
-PLUGIN_BUDGET += 177 + 20 + 9 + 1 + 19
+PLUGIN_BUDGET += 177 + 20 + 9 + 1 + 23
 
 
 def test_core_stays_within_its_budget():

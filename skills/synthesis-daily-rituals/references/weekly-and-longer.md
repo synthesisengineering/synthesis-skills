@@ -48,6 +48,8 @@ For `check-owner`, contact only the listed owners using the existing board. Grou
 
 When the helper says `verify-profile`, read all ordinary windows of the same verified profile again and set `final_read: true` on that fresh inventory. Save its `complete` result in the workspace. Record counts reviewed, kept, saved, closed and awaiting a decision. On the weekend `already-complete` skips only that same profile. An inaccessible profile remains outstanding. Observer mode may prepare the review and leave changes to its active owner.
 
+A past hold identifies whom to ask. For a completed-looking tab marked `in_use`, record the owner's current answer or the work directly observed during this pass in `current_use_evidence`. Copying an old hold into the inventory leaves the owner question open until someone answers.
+
 ## Scope
 
 **Scope: past 14 calendar days.** Look back from today through 14 days ago. This captures the current week + the previous week — enough to surface items deferred across one weekend boundary, which is the typical failure mode.

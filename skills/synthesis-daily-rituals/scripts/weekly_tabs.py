@@ -36,12 +36,16 @@ def read_record(path):
 
 def next_step(tab, scope, use):
     status = tab.get("status")
-    if status in ("keep", "active", "draft") or tab.get("in_use") is True or tab.get("protected") is True:
+    if status in ("keep", "active", "draft") or tab.get("protected") is True:
         return "keep"
     if use["state"] in ("held", "closing"):
+        if tab.get("in_use") is True and text(tab.get("current_use_evidence")):
+            return "keep"
         if tab.get("asked_owners") == use["owners"]:
             return "ask" if tab.get("owner_unreachable") is True else "await-owner"
         return "check-owner"
+    if tab.get("in_use") is True:
+        return "keep"
     if (status != "completed" or not text(tab.get("completion"))
             or tab.get("in_use") is not False or tab.get("protected") is not False):
         return "ask"
