@@ -535,6 +535,18 @@ def _unlike(release: Path, wanted: str, listing: dict) -> list:
     return [f"{release / 'HASH'} does not name {wanted}"] * (named != wanted) + _differences(release, listing)
 
 
+def _previous_bridges(home: Path) -> list:
+    """Interrupted repairs' own directories. Both regular markers are written to the stage before its bridge is copied."""
+    previous = []
+    for folder in (home / "releases").glob(".bridge.*"):
+        if not re.fullmatch(r"\.bridge\.[0-9]+\.[0-9a-f]{8}", folder.name) or folder.is_symlink() or not folder.is_dir():
+            continue
+        markers = [folder / name for name in ("HASH", "SOURCE")]
+        if all(not marker.is_symlink() and marker.is_file() for marker in markers):
+            previous.append(folder)
+    return previous
+
+
 def _leads(home: Path, release: Path) -> bool:
     """Whether `current` is the link an install makes to `release`: one that names that folder itself."""
     try:
@@ -703,10 +715,13 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
         digest = package_digest(staging)
         wanted = digest[:16]
         listing = {p.relative_to(staging).as_posix(): _blob(p) for p in staging.rglob("*") if p.is_file()}
-        if found and not _would_change(home, listing, wanted, python, git_hooks):
+        previous = _previous_bridges(home)
+        if found and not previous and not _would_change(home, listing, wanted, python, git_hooks):
             return wanted, False, ""
         if found:
             wanted_change, said = change(home, staging, plugin_root, digest, git_hooks)
+            if previous:
+                said += f" and archives {len(previous)} temporary runtime {'copy' if len(previous) == 1 else 'copies'} from interrupted repairs"
             if wanted_change["action"] == "rollback" or not _released(home, wanted_change["to"], plugin_root, staging):
                 _approve(wanted_change, said, session or {"session_id": paths.session_id()})
         release = home / "releases" / wanted
@@ -716,6 +731,11 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
             unlike = _unlike(release, wanted, listing) if os.path.lexists(release) else []
         except OSError as exc:
             unlike = [f"{release} cannot be read ({exc})"]
+        archive = home / "archive"
+        if unlike or previous:
+            if archive.is_symlink() or (archive.exists() and not archive.is_dir()):
+                raise Refused(f"{archive} must be a directory of its own to preserve the old runtime. The current runtime is unchanged")
+            archive.mkdir(exist_ok=True)
         if unlike:  # reused as it was, the code bought nothing: the folder is kept in the archive, and the copy takes its name
             if paths.inside(os.path.realpath(home / "current"), os.path.realpath(release)):  # into it: first a whole copy
                 bridge = home / "releases" / f".bridge.{os.getpid()}.{os.urandom(4).hex()}"
@@ -725,8 +745,7 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
                 link = home / f".current.{os.getpid()}"
                 link.symlink_to(bridge)
                 os.replace(link, home / "current")
-            aside = home / "archive" / f"release-{wanted}-{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}-{os.urandom(3).hex()}"
-            aside.parent.mkdir(parents=True, exist_ok=True)
+            aside = archive / f"release-{wanted}-{time.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}-{os.urandom(3).hex()}"
             os.replace(release, aside)
         if not os.path.lexists(release):
             os.replace(staging, release)
@@ -739,6 +758,10 @@ def _install_locked(plugin_root: Path, home: Path, python: str, found: list, git
             _move_records(home)  # this release runs already: they belong where it reads them
         if bridge:  # `current` leads to the release now
             shutil.rmtree(bridge, ignore_errors=True)
+        current = os.path.realpath(home / "current")
+        for old in previous:
+            if not paths.inside(current, str(old.resolve())):
+                os.rename(old, archive / f"interrupted-{old.name[1:]}-{os.urandom(6).hex()}")
     except BaseException:
         if bridge and os.path.realpath(home / "current") != os.path.realpath(bridge):
             shutil.rmtree(bridge, ignore_errors=True)  # a copy `current` never came to lead to; one it leads to stays

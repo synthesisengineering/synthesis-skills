@@ -93,7 +93,7 @@ def codex_hook_hash(event: str, matcher, handler: dict, version: str) -> str:
 CODEX_HANDLERS = {"command": ("command",), "mcp_tool": ("server", "tool"), "prompt": (), "agent": ()}  # the text each needs
 
 
-def codex_hooks_problem(data) -> str:
+def codex_hooks_problem(data, *, version: str = ON_FAILURE_FROM) -> str:
     """Why Codex would read none of a hooks.json, or '': codex-rs reads the whole file or nothing (HooksFile): only
     `hooks` and a `description` at its top, each event a list of groups, a group's matcher text, each of its hooks
     of a type Codex knows with the text that type needs, a whole number of seconds as its timeout and, for a command or
@@ -111,10 +111,11 @@ def codex_hooks_problem(data) -> str:
                 kind, timeout = (hook.get("type"), hook.get("timeout")) if isinstance(hook, dict) else (None, None)
                 need = CODEX_HANDLERS.get(kind) if isinstance(kind, str) else None
                 if need is None or not all(isinstance(hook.get(k), str) for k in need) or not (
-                        timeout is None or type(timeout) is int and timeout >= 0) or kind in ("command", "mcp_tool") and \
-                        hook.get("onFailure") not in (None, "continue", "block"):
-                    return (f"a {event} hook is not one Codex reads (a known type, the text it needs, a whole-number timeout, "
-                            "an onFailure of continue or block)")
+                        timeout is None or type(timeout) is int and timeout >= 0):
+                    return f"a {event} hook is not one Codex reads (a known type, the text it needs, a whole-number timeout)"
+                if kind in ("command", "mcp_tool") and hook.get("onFailure") not in (None, "continue", "block") and \
+                        hashes_on_failure(version):
+                    return f"{event} onFailure must be continue or block in Codex {ON_FAILURE_FROM} or later"
     return ""
 
 

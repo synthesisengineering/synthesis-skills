@@ -252,18 +252,46 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
 Run `synthesis handoff --records-only CONTEXT.md sessions/YYYY-MM.md` from the current chat. Give literal
 file names relative to its bound canonical project. Claim the files first. The command commits the selected
 changes with the usual hooks, publishes just their commits, then reads back the remote branch and compares
-the selected files. A commit that also contains an unselected file needs reconciliation. A failed readback
-leaves the outcome open. Read the branch again before attempting another publication.
+the selected files. When upstream has the exact starting contents and modes for a series of selected-only
+commits, the command can publish the rest of that series and leave older mixed commits in place. A needed commit
+that includes an unselected file requires reconciliation. A failed readback leaves the outcome open. Read the
+branch again before attempting another publication.
 
 The process can make a temporary Git checkout for integration. It keeps the current chat open in its original
 workspace, leaves claims and unread mail with their owner, and leaves other sessions' staging and working files
 in place. This operation needs the harness's ordinary permission to write the records and publish to their
 configured upstream. A full cross-machine handoff also syncs conversation archives and carried mail.
 
-**If a Codex chat has already moved**, compare its last native turn before the switch with its first turn after.
-The private session archive's `workspace` metadata records changes of directory and permission profile, including
-a return. Earlier archives may need the original native turn contexts. Check the native session ID, original
-workspace directory, explicit workspace roots when available, write entries and policy fingerprint. The source
+**If a chat has already moved**, run `synthesis sessions workspace <session-id>` locally. A unique ID prefix
+also works. Add `--json` for one observation per line. Compare the last observation before the switch with the
+first one after it. Each line gives the harness, session, archive record number and available timestamp.
+Codex labels the session-start directory separately. Its turn records give the directory, recorded workspace
+roots, write entries and permission-policy fingerprint where present, with the turn ID where supplied. A return
+or a permission change in the same directory has its own record. Claude Code observations come from the owning
+session's rows and include the event ID and permission mode when recorded. Missing fields remain unknown.
+To check a return to a previous workspace, add `--compare BEFORE AFTER` with two record numbers from that list.
+The result names the fields that changed and any missing evidence. Exit 0 means the recorded fields match,
+1 means at least one differs, and 2 means the comparison is incomplete. Codex records roots, write entries
+and a policy fingerprint. Claude Code reports its directory and permission mode. Each result describes the
+two archived observations. It grants no permissions and does not move the chat.
+
+To recover a particular workspace, first select the observation immediately before the temporary checkout
+became current. Add `--show-directories` to that comparison to see the exact earlier and later paths
+together, including an enclosing directory that contains several repositories. The two citations identify
+the source of each path. Missing permission evidence stays visible. Omit this option when sharing a
+comparison that should reveal only the names of changed fields.
+Some Codex turns record the effective filesystem policy but omit the workspace-roots list. Matching
+directories and write permissions then leave the full comparison incomplete.
+
+Codex can continue one chat in a second rollout file. The command uses the chat ID in the
+archived session headers to connect the files. Each keeps its own record numbers. Use
+`--compare 'ARCHIVE#NUMBER' 'ARCHIVE#NUMBER'` from the listing when a number occurs in both.
+Each archive needs a distinct, time-zoned observation to order a cross-file comparison.
+Older turn records report the directory alone. The other Mac can resolve a continued chat
+after the originating Mac syncs the archive with a version that records the chat ID.
+
+The command reads the exported archive without opening conversation blobs or changing the chat. An older or
+partial archive can lack turns. Consult the original native records when a needed observation is missing. The source
 repository on a worktree attachment can sit inside the original workspace. Confirm the binding, claims and unread
 mail through Synthesis separately. A changed directory and an intact project binding can occur together.
 
@@ -275,11 +303,32 @@ Moving its sidebar entry or changing a shell's directory cannot establish recove
 Codex CLI can request a working root with `codex resume --cd <original-directory> <session-id>`. Confirm the other
 client is idle and inspect a fresh native turn before relying on it. This does not restore the desktop attachment.
 
-Claude Code's private workspace records retain the owning session's directory and the permission mode on rows
-that report it. Child transcripts do not determine the parent's workspace. DeepSeek's native hook payload can
-report the working directory, sandbox mode, primary sandbox root and additional writable roots. An unavailable
-sandbox is unknown. Both harnesses can run the shared publisher in their current workspace. Compare only fields
-the harness actually reports and keep transcripts and permission details private.
+A Codex app-server client can resume the existing thread by ID with the recorded directory and the user's
+selected permission settings. Verify the thread ID, directory, roots and effective permissions in a new
+turn before resuming writes. A desktop worktree picker must offer the same enclosing workspace to do this
+in the desktop chat. [Codex app-server protocol](https://developers.openai.com/codex/app-server/)
+
+Claude Code can locate a session by ID with `claude --resume <session-id>` from another directory.
+Its `/cd` command moves the session into the destination's project storage. Confirm the owning
+session's directory and permission mode after resuming. [Claude Code sessions](https://code.claude.com/docs/en/sessions)
+
+In DeepSeek's SDK, reopen the recorded ID with `resumeSession(id)` and read its directory with
+`getWorkingDirectory()`. Call `setWorkingDirectory(originalDirectory)` on that same session when a move
+is needed. Reopen the same ID and read the directory again to verify persistence. Check the sandbox's
+reported permissions separately. [DeepSeek SDK client](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.2.2-rc.5/packages/sdk/client)
+
+A Claude Code child's transcript does not establish its parent's workspace. DeepSeek's native hook payload can
+report the working directory, sandbox mode, primary sandbox root and additional writable roots. The archive
+command covers Codex and Claude Code. An unavailable DeepSeek sandbox leaves its write scope unknown.
+Both Claude Code and DeepSeek can run the shared publisher in their current
+workspace. Compare only fields the harness actually reports and keep transcripts and permission details private.
+
+In DeepSeek’s interactive chat, run `/synthesis-workspace` before continuing work after a checkout change or
+harness update. Read both comparisons. A chat can use a linked checkout even when its file sandbox still names the
+starting folder as its primary writable folder. If either comparison is unexpected, select the intended workspace
+in the client and check again before editing files. A missing comparison identifies which native setting DeepSeek
+could not report. The command reads the session’s reported paths and file policy, keeps the names private and
+uses no model call. The Synthesis project binding, claims and inbox still have their own checks.
 
 ### Integrate a full handoff
 
@@ -526,8 +575,13 @@ look like retirement.
 
 The board is per Mac: claims coordinate sessions on one machine. Git carries
 project records between Macs. Hand work over with `synthesis handoff` on the
-source Mac (it must end READY), then resume on the destination, which fetches,
-fast-forwards when clean, and never pulls over its own uncommitted changes.
+source Mac and verify its final READY line. On the destination, fetch the
+knowledge repository's upstream. Fast-forward a clean checkout that is only
+behind. Then run `synthesis resume <id> --refresh` and check the newest
+session entry. If the records diverged, the refresh names the fetched commit
+and previews the checkpoint from that commit alongside the local brief. The
+staged files, working files and current branch stay in place.
+If the fetch fails, tell the user which local checkpoint is available.
 Simultaneous writes to the same records from two Macs are prohibited. A branch
 that only diverged is integrated by the handoff from a clean checkout; a
 conflict between two copies is reconciled by hand, never by which copy is newer

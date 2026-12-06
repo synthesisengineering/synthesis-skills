@@ -108,7 +108,8 @@ What it does, when `browser_routing.workspaces` maps the workspace the session s
   latest selection, to its device, and its own record shows that very call returned `Selected browser "..."`
   without an error. Another call's success never stands in for it: Claude Code writes its records as it goes, so
   until the call's own line and result are written in full, the selection waits (review round 1 of A42: an older
-  success confirmed a newest call whose line was cut short). A selection judged with no call id never confirms. A
+  success confirmed a newest call whose line was cut short). If an older saved selection has no call ID, select the
+  workspace browser once. If the current client also omits the ID, stop retrying and report that to its maintainer. A
   selection by any other session of the same Claude home, or by another agent of the same session, to any device,
   re-arms the check, because the shared extension's browser or tab group may have changed. The record is read once
   per selection, from its last 8 MB.
@@ -119,7 +120,7 @@ id and transcript, with the sub-agent's own id as `agent_id`, and keeps the sub-
 beside the session's: `<session>/subagents/agent-<id>.jsonl`, a workflow's agents in `subagents/workflows/<run>/`. The
 guard reads the sub-agent's selection there, so a session's selection never lets one of its sub-agents through, nor
 one sub-agent's selection another. It looks in those two places alone, with one listing of the runs at most, no walk
-and nothing deeper, and the record counts only where it really lies, with no link on the way, and with the session's
+and nothing deeper. It checks the resolved location of the agent's record and requires the session's
 transcript in Claude Code's own folder of records (the Claude home the session runs from, else the one the harness's
 environment names). A transcript outside that folder, or a record not found there, holds the sub-agent's browser
 calls, before it selects and after, its listing apart; the hold tells it to hand the browser step back to the session
@@ -127,6 +128,10 @@ that started it. A payload that names a sub-agent and no transcript is held the 
 configured; where one is, the seat check below refuses it first, as it refuses any session's payload that names no
 transcript, saying it cannot tell which Claude home the call runs from. The main thread of an `--agent` session names
 an agent type and no id: it is the session.
+
+Teammates sharing the same browser extension should take turns on browser tasks, including when they run in one
+process. Before returning to a task after another agent selected a browser, have its owner select the workspace's
+browser again and wait for the result. The shared extension can change the active tab group between selections.
 
 The workspace is the one recorded when the session started, so a session that changes directory keeps its
 browser. Outside every mapped root, and with no `browser_routing`, nothing is checked. A malformed map or a

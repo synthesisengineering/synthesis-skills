@@ -1026,11 +1026,65 @@ def muse_session(*reads, session=MUSE, folder=None, day=("2026", "12", "01"), ca
     with record.open("a", encoding="utf-8") as handle:
         handle.write("".join(json.dumps(line) + "\n" for line in [*head, *(line for read in reads for line in read),
                                                                   *([muse_call(ident, session)] if ident else [])]))
-    return {"session_id": session, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp", **({"tool_use_id": ident} if ident else {})}
+    return {"session_id": session, "transcript_path": None, "hook_event_name": "PreToolUse", "tool_name": MUSE_MAIL,
+            "cwd": "/tmp", **({"tool_use_id": ident} if ident else {})}
 
 
 def ask_muse(session, body=CONFIRM, config=CONFIG):
     return guards.check(MUSE_MAIL, mail(body), config, cwd="/tmp", session=session)
+
+
+@pytest.mark.parametrize("reported_tool", ["", "mcp__workspace_mcp__list_calendars"])
+def test_a_muse_calendar_read_needs_the_native_tool_named_in_the_record(in_muse, reported_tool):
+    session = muse_session(muse_read(minutes_ago=2))
+    assert ordinary(ask_muse(session))
+    assert stale(ask_muse({**session, "tool_name": reported_tool}))
+
+
+def test_a_calendar_read_completed_on_another_muse_stream_does_not_cover_this_message(in_muse):
+    reading = muse_read(minutes_ago=2)
+    for line in reading:
+        if line["payload_type"] == "tool_batch.effect.terminal":
+            line["stream"]["id"] = MUSE_OTHER
+    assert stale(ask_muse(muse_session(reading)))
+
+
+def test_an_fc_id_on_another_muse_stream_does_not_identify_this_message(in_muse):
+    call = "call_01a000000000000000000000000000fa"
+    session = muse_session(muse_read(minutes_ago=2), [muse_call(call, session=MUSE_OTHER)], call=False)
+    assert stale(ask_muse({**session, "tool_use_id": "fc_" + call.removeprefix("call_")}))
+
+
+@pytest.mark.parametrize("case", ["own call", "two concurrent calls", "missing native call"])
+def test_muse_local_sender_carries_its_own_calendar_check_to_message_review(in_muse, tmp_path, monkeypatch, case):
+    from synthesis import approvals
+
+    account = tmp_path / "account"
+    folder = account / ".local" / "share" / "muse" / "sessions"
+    call = "call_01a000000000000000000000000000ac"
+    session = muse_session(muse_read(minutes_ago=2), [muse_call(call, tool="exec_command")], call=False, folder=folder)
+    session.update(tool_use_id=call, tool_name="exec_command")
+    if case == "missing native call":
+        del session["tool_use_id"]
+    sender = tmp_path / "messages_send.py"
+    sender.write_text("pass\n", encoding="utf-8")
+    run = {"program": str(sender), "argv": ["--text-file", "weather.txt"], "cwd": str(tmp_path)}
+    command = f"python3 {sender} --text-file weather.txt"
+    config = {**CONFIG, "send_tools": [*CONFIG["send_tools"], "imessage_send"]}
+    monkeypatch.setattr(paths, "account_home", lambda: account)
+    monkeypatch.setattr(sends, "_harness", lambda: [91, "fixture-start"])
+    monkeypatch.setattr(sends, "_ancestors", lambda: {(91, "fixture-start")})
+    monkeypatch.setattr(sends, "_own_line", lambda: command)
+    assert guards.check("exec_command", {"cmd": command}, config, cwd=str(tmp_path), session=session) is None
+    if case == "two concurrent calls":
+        other = "call_01a000000000000000000000000000ad"
+        muse_session([muse_call(other, tool="exec_command")], call=False, folder=folder)
+        assert guards.check("exec_command", {"cmd": command}, config, cwd=str(tmp_path),
+                            session={**session, "tool_use_id": other}) is None
+    monkeypatch.setattr(approvals, "IN_HOOK", False)
+    verdict = guards.check_send("imessage_send", {"to": "+12025550100", "text": CONFIRM}, config, run=run)
+    assert (ordinary(verdict) if case == "own call" else stale(verdict)), verdict
+    assert sends.ticket(run) is None
 
 
 @pytest.mark.parametrize("end", ["completed", "completed by its task's terminal"])
@@ -1089,7 +1143,7 @@ def test_only_the_record_in_its_own_folder_of_muses_sessions_folder_is_read(in_m
     session's, however the payload or a link points at it."""
     root, outside, call = Path(paths.transcript_roots()["muse"]), tmp_path / "elsewhere", "call_01a00000000000000000000000000a45"
     day, session = root / "2026" / "12" / "01", {"session_id": MUSE, "transcript_path": None, "hook_event_name": "PreToolUse", "cwd": "/tmp",
-                                                 "tool_use_id": call}  # the call is committed in each record below
+                                                 "tool_use_id": call, "tool_name": MUSE_MAIL}  # committed in each record below
     if how == "a payload that names a record elsewhere":
         muse_session(muse_read(), folder=outside, call=call)
         session["transcript_path"] = str(outside / "2026" / "12" / "01" / MUSE / "session.jsonl")
@@ -1181,7 +1235,7 @@ def test_a_muse_call_the_sessions_record_does_not_hold_is_held_whatever_it_read(
 
 @pytest.mark.parametrize("how", ["the ticket's session", "the shell's environment", "the environment naming another session"])
 def test_a_muse_message_judged_from_a_shell_names_no_call_and_is_held(in_muse, tmp_path, monkeypatch, how):
-    """The local-messaging sender asks from a script: its ticket names the session and no call, and a check with no
+    """A ticket naming the session alone carries no native call, and a check with no
     session takes the id the command's environment names, which may be another session's. No read is tied to the call."""
     from synthesis import approvals
     monkeypatch.setattr(approvals, "IN_HOOK", False)

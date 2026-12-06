@@ -11,6 +11,7 @@ records its argv and does what pnpm would do to the profile.
 
 import json
 import os
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -242,7 +243,8 @@ def test_a_full_uninstall_waits_while_dshs_adapter_runs_the_runtime(harness, tmp
 
 def test_the_bundle_holds_the_adapter_the_skills_and_the_licenses_and_no_tests(tmp_path):
     files = setup.dsh_files(setup.REPO)
-    assert {"package.json", "cordis.patch.yml", "index.js", "locale/en.json", "LICENSE-APACHE", "LICENSE-CC0"} <= set(files)
+    assert {"package.json", "cordis.patch.yml", "index.js", "client.js", "locale/en.json",
+            "LICENSE-APACHE", "LICENSE-CC0"} <= set(files)
     assert "skills/synthesis-onboarding/SKILL.md" in files and "skills/synthesis-onboarding/scripts/setup.py" in files
     assert not [f for f in files if "/tests/" in f or f.startswith("tests/") or Path(f).name.startswith("test_")
                 or "__pycache__" in f or f.endswith(".DS_Store")]
@@ -256,3 +258,179 @@ def test_the_bundle_holds_the_adapter_the_skills_and_the_licenses_and_no_tests(t
     script = members["package/skills/synthesis-onboarding/scripts/setup.py"]
     assert script.mode & 0o111 == (os.stat(files["skills/synthesis-onboarding/scripts/setup.py"]).st_mode & 0o111)
     assert members["package/package.json"].mode == 0o644
+
+
+@pytest.fixture
+def two_releases(tmp_path):
+    sources = []
+    for version in ("1.0.0", "1.1.0"):
+        root = tmp_path / version
+        (root / ".dsh-plugin").mkdir(parents=True)
+        (root / "skills").mkdir()
+        (root / ".dsh-plugin" / "package.json").write_text(json.dumps({"name": dsh.PACKAGE, "version": version}))
+        (root / ".dsh-plugin" / "index.js").write_text("// " + version)
+        for name in ("LICENSE-APACHE", "LICENSE-CC0"):
+            (root / name).write_text(name)
+        sources.append(root)
+    return sources
+
+
+def test_repeat_of_verified_dsh_install_is_read_only(harness, two_releases, tmp_path, monkeypatch):
+    log = fake_dsh(tmp_path, monkeypatch)
+    source, _ = two_releases
+    setup.install_dsh(source)
+    patch, receipt = harness / "cordis.patch.yml", paths.install_dir() / "registrations.json"
+    installed_files = [patch, receipt, Path(record()["tarball"])]
+    installed_files += [harness / "profiles" / p / "package.json" for p in dsh.PROFILES]
+    before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in installed_files]
+    before_calls = calls(log)
+    monkeypatch.setattr(setup, "_dsh_approve", lambda *args: pytest.fail("a read-only result requested installation authority"))
+    for preview in (True, False):
+        lines = setup.install_dsh(source, dry_run=preview)
+        assert any("already" in line and "desktop" in line and "web" in line for line in lines)
+    assert calls(log)[len(before_calls):] == ["--version", "--version"]
+    assert before == [(f.read_bytes(), f.stat().st_mtime_ns) for f in installed_files]
+
+
+def test_failed_second_profile_upgrade_keeps_first_available_and_retry_finishes(harness, two_releases, tmp_path, monkeypatch):
+    log = fake_dsh(tmp_path, monkeypatch)
+    old, new = two_releases
+    setup.install_dsh(old)
+    original = record()
+    assert original["patch_made"]
+    patch = harness / "cordis.patch.yml"
+    before_patch = patch.read_bytes()
+    original_run = setup.run
+    attempted = []
+
+    def fail_web(args, *positional, **kwargs):
+        if args[1:3] == ["plugin", "--profile"]:
+            attempted.append(args[3:5])
+        if args[1:5] == ["plugin", "--profile", "web", "add"]:
+            return subprocess.CompletedProcess(args, 1, "", "synthetic interruption")
+        return original_run(args, *positional, **kwargs)
+
+    monkeypatch.setattr(setup, "run", fail_web)
+    with pytest.raises(setup.SetupError, match="web") as failure:
+        setup.install_dsh(new)
+    packages = {p: harness / "profiles" / p / "node_modules" / dsh.PACKAGE for p in dsh.PROFILES}
+    assert dsh.package_files(packages["desktop"])["index.js"] == b"// 1.1.0"
+    assert dsh.package_files(packages["web"])["index.js"] == b"// 1.0.0"
+    assert "desktop" in str(failure.value) and "partial" in str(failure.value).lower()
+    assert record() == original and before_patch == patch.read_bytes()
+    assert attempted == [["desktop", "add"], ["web", "add"]]
+    monkeypatch.setattr(setup, "run", original_run)
+    previous_calls = calls(log)
+    assert setup.install_dsh(new)
+    commands = [c for c in calls(log)[len(previous_calls):] if c.startswith("plugin ")]
+    assert len(commands) == 1 and commands[0].startswith("plugin --profile web add ")
+    assert all(dsh.package_files(folder)["index.js"] == b"// 1.1.0" for folder in packages.values())
+    assert record()["version"] == "1.1.0" and record()["patch_made"]
+    assert setup.remove_dsh() and not patch.exists()
+
+
+@pytest.mark.parametrize("change", ["extra bytes", "missing registration", "unlisted", "wrong dependency",
+                                    "altered archive", "missing enablement", "extra profile"])
+def test_a_partial_or_changed_dsh_install_still_requires_authority(harness, two_releases, tmp_path, monkeypatch, change):
+    fake_dsh(tmp_path, monkeypatch)
+    source, _ = two_releases
+    setup.install_dsh(source)
+    web = harness / "profiles" / "web"
+    if change == "extra bytes":
+        (web / "node_modules" / dsh.PACKAGE / "extra").write_text("local difference")
+    elif change == "missing registration":
+        (paths.install_dir() / "registrations.json").unlink()
+    elif change in ("unlisted", "wrong dependency"):
+        manifest = json.loads((web / "package.json").read_text())
+        if change == "unlisted":
+            manifest["dsh"]["profile"]["bundles"].remove(dsh.PACKAGE)
+        else:
+            manifest["dependencies"][dsh.PACKAGE] = "file:some-other-release.tgz"
+        (web / "package.json").write_text(json.dumps(manifest))
+    elif change == "altered archive":
+        archive = Path(record()["tarball"])
+        data = archive.read_bytes()
+        archive.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    elif change == "missing enablement":
+        (harness / "cordis.patch.yml").write_text("[]\n")
+    else:
+        entry = record()
+        entry["profiles"] = ["desktop"]
+        paths.write_json(paths.install_dir() / "registrations.json", {"dsh": entry})
+
+    def hold(*args):
+        raise setup.SetupError("ordinary installation approval required")
+
+    monkeypatch.setattr(setup, "_dsh_approve", hold)
+    with pytest.raises(setup.SetupError, match="ordinary installation approval required"):
+        setup.install_dsh(source)
+
+
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_first_install_rereads_after_package_manager_reports_failure(harness, two_releases, tmp_path, monkeypatch, cleanup_fails):
+    fake_dsh(tmp_path, monkeypatch)
+    monkeypatch.setattr(setup, "REPO", two_releases[0])
+    native_run = setup.run
+    root = harness / "profiles"
+    for profile in ("desktop", "web", "headless"):
+        (root / profile / "package.json").write_text(json.dumps({"description": profile}))
+
+    def interrupted(args, **kwargs):
+        if cleanup_fails and args[1:5] == ["plugin", "--profile", "web", "remove"]:
+            return subprocess.CompletedProcess(args, 1, "", "cleanup interrupted")
+        result = native_run(args, **kwargs)
+        if args[1:5] == ["plugin", "--profile", "web", "add"]:
+            return subprocess.CompletedProcess(args, 1, "", "interrupted after writing")
+        return result
+
+    monkeypatch.setattr(setup, "run", interrupted)
+    with pytest.raises(setup.SetupError) as failure:
+        setup.install_dsh(two_releases[0])
+    assert ("partial installation" if cleanup_fails else "no profile contains the adapter") in str(failure.value)
+    assert not record() and not (harness / "cordis.patch.yml").exists()
+    for profile in ("desktop", "web", "headless"):
+        manifest = json.loads((root / profile / "package.json").read_bytes())
+        assert manifest["description"] == profile
+        assert (root / profile / "node_modules" / dsh.PACKAGE).exists() == (cleanup_fails and profile == "web")
+    assert json.loads((root / "headless" / "package.json").read_bytes()) == {"description": "headless"}
+    monkeypatch.setattr(setup, "run", native_run)
+    assert setup.main(["dsh"]) == 0 and record()["profiles"] == ["desktop", "web"]
+
+
+def test_upgrade_can_finish_after_both_native_writes_without_erasing_a_concurrent_edit(harness, two_releases,
+                                                                                       tmp_path, monkeypatch):
+    log = fake_dsh(tmp_path, monkeypatch)
+    old, new = two_releases
+    patch = harness / "cordis.patch.yml"
+    own = b"# own settings\r\n- id: own-plugin\r\n"
+    patch.write_bytes(own)
+    setup.install_dsh(old)
+    native_run = setup.run
+    previous = record()
+    changed = patch.read_bytes() + b"# edited during the update\r\n"
+
+    def edit_after_add(args, **kwargs):
+        result = native_run(args, **kwargs)
+        if args[1:5] == ["plugin", "--profile", "web", "add"]:
+            patch.write_bytes(changed)
+        return result
+
+    monkeypatch.setattr(setup, "run", edit_after_add)
+    with pytest.raises(setup.SetupError, match="home patch changed"):
+        setup.install_dsh(new)
+    assert record() == previous and patch.read_bytes() == changed and changed.startswith(own)
+    monkeypatch.setattr(setup, "run", native_run)
+    before = calls(log)
+    assert setup.install_dsh(new) and record()["version"] == "1.1.0"
+    assert calls(log)[len(before):] == ["--version"] and patch.read_bytes() == changed
+    assert setup.remove_dsh() and patch.read_bytes() == own + b"# edited during the update\r\n"
+
+
+@pytest.mark.parametrize("metadata", [{"name": "another-package", "version": "1.0.0"}, {"name": dsh.PACKAGE, "version": ""}])
+def test_invalid_adapter_identity_stops_before_planning_or_install(harness, two_releases, tmp_path, monkeypatch, metadata):
+    log = fake_dsh(tmp_path, monkeypatch)
+    source = two_releases[0]
+    (source / ".dsh-plugin" / "package.json").write_text(json.dumps(metadata))
+    with pytest.raises(setup.SetupError, match="expected adapter name and a release version"):
+        setup.install_dsh(source, dry_run=True)
+    assert calls(log) == ["--version"] and not record()

@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { DEFAULTS, HOOK, LIMITS, apply, createAdapter, inject, name } from '../index.js'
 
 const SANDBOX = { mode: 'workspace-write', workspaceRoot: '/work/project', additionalWritableRoots: [] }
@@ -26,7 +27,9 @@ process.stdin.on('end', () => {
   fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ event, payload: JSON.parse(input || '{}'), env }) + '\\n')
   const answer = JSON.parse(fs.readFileSync(path.join(dir, 'answers.json'), 'utf8'))[event] || {}
   const reply = () => { process.stdout.write(answer.stdout || ''); process.exit(answer.code || 0) }
-  answer.sleep ? setTimeout(reply, answer.sleep) : reply()
+  if (answer.waitFile) {
+    const check = setInterval(() => { if (fs.existsSync(path.join(dir, answer.waitFile))) { clearInterval(check); reply() } }, 5)
+  } else answer.sleep ? setTimeout(reply, answer.sleep) : reply()
 })
 `
 
@@ -243,18 +246,81 @@ test('an interrupted reply is not the reply the turn ends on', async () => {
   assert.equal(stub.calls()[0].payload.last_assistant_message, 'the whole answer')
 })
 
-test('compaction briefs the session again, and a failed compaction does not', async () => {
+test('successful compactions supply one fresh brief to the accepted pre-step and a failed compaction supplies none', async () => {
   const stub = stubHook({ 'session-start': { stdout: context('SessionStart', 'the brief again') } })
   const h = harness()
   createAdapter(h.ctx, { hook: stub.hook })
   const a = agent()
-  h.agents.set('session-1', a)
-  await h.emit('session/event', a.session, { type: 'compaction/end', data: { compactionId: 'c1', turn: 3, error: 'no room' } })
-  await h.emit('session/event', a.session, { type: 'compaction/end', data: { compactionId: 'c2', turn: 4 } })
-  await until(() => a.injected.length > 0)
+  const step = (next) => h.emit('agent/pre-step', { agent: a, messages: [], step: 2 }, next)
+  const end = (data) => h.emit('session/event', a.session, { type: 'compaction/end', data })
+  await end({ compactionId: 'c1', turn: 3, error: '' })
+  assert.deepEqual(await step(async () => ({ kind: 'enter', messages: [] })), { kind: 'enter', messages: [] })
+  await end({ compactionId: 'c2', turn: null })
+  await step(async () => ({ kind: 'reject' }))
+  assert.deepEqual(stub.calls(), [])
+  const decision = await step(async () => {
+    await end({ compactionId: 'c3', turn: 4 }) // pressure compaction can finish inside downstream pre-step middleware
+    return { kind: 'enter', messages: [] }
+  })
   const calls = stub.calls()
   assert.deepEqual(calls.map((c) => [c.event, c.payload.source]), [['session-start', 'compact']])
-  assert.equal(a.injected[0].content[0].text, 'the brief again')
+  assert.equal(decision.messages[0].content[0].text, 'the brief again')
+  assert.deepEqual(decision.messages[0].source, { kind: 'synthesis' })
+  assert.deepEqual(a.injected, [])
+  assert.deepEqual(await step(async () => ({ kind: 'enter', messages: [] })), { kind: 'enter', messages: [] })
+})
+
+test('a delayed compact brief belongs to one session and survives cancellation before admission', async () => {
+  const stub = stubHook({ 'session-start': { waitFile: 'ready', stdout: context('SessionStart', 'only for the blue notebook') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent('blue'), b = agent('green'), cancel = new AbortController()
+  const accepted = () => ({ kind: 'enter', messages: [] })
+  const step = (agent, signal) => h.emit('agent/pre-step', { agent, messages: [], step: 2, signal }, accepted)
+  await h.emit('session/event', a.session, { type: 'compaction/end', data: { compactionId: 'c', turn: null } })
+  const waiting = step(a, cancel.signal)
+  try {
+    await until(() => stub.calls().length > 0)
+    assert.deepEqual(stub.calls().map((c) => c.payload.session_id), ['blue'])
+    assert.deepEqual(await step(b), accepted()) // the other session finishes while blue's hook is blocked
+    cancel.abort()
+  } finally {
+    writeFileSync(join(dirname(stub.hook), 'ready'), '')
+  }
+  assert.deepEqual(await waiting, accepted())
+  assert.equal((await step(a)).messages[0].content[0].text, 'only for the blue notebook')
+  assert.equal(stub.calls().length, 1)
+})
+
+test('a compact hook failure is logged and the accepted step continues once', async () => {
+  const stub = stubHook({ 'session-start': { code: 3 } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent(), accepted = { kind: 'enter', messages: [] }
+  await h.emit('session/event', a.session, { type: 'compaction/end', data: { compactionId: 'c', turn: 9 } })
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await h.emit('agent/pre-step', { agent: a, step: 2, messages: [] }, () => accepted), accepted)
+  }
+  assert.equal(stub.calls().length, 1)
+  assert.match(h.warnings.join('\n'), /session-start exited with status 3/)
+})
+
+test('an actual retry records the refreshed brief before rebuilding the request and preserves the recovery decision', async () => {
+  const stub = stubHook({ 'session-start': { stdout: context('SessionStart', 'retry context') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent(), appended = [], retry = { kind: 'retry' }
+  a.session.append = (...args) => appended.push(args)
+  const end = () => h.emit('session/event', a.session, { type: 'compaction/end', data: { compactionId: 'c', turn: 2 } })
+  assert.equal(await h.emit('agent/request-error', { agent: a }, async () => { await end() }), undefined)
+  assert.deepEqual(stub.calls(), [])
+  assert.equal(await h.emit('agent/request-error', { agent: a }, () => retry), retry)
+  assert.equal(appended.length, 1)
+  const [kind, note, intent] = appended[0]
+  assert.equal(kind, 'user/message')
+  assert.deepEqual(note.source, { kind: 'synthesis' })
+  assert.equal(note.content[0].text, 'retry context')
+  assert.deepEqual(intent, { surfaceOp: 'append' })
 })
 
 test('a session start or a prompt whose hook fails goes on, and the failure is logged', async () => {
@@ -284,4 +350,116 @@ test('the sandbox dsh resolved is passed as it is, and none when dsh cannot say'
   const [first, second] = stub.calls()
   assert.deepEqual([first.payload.dsh.sandbox, first.env.DSH_PROFILE], [roots, 'web'])
   assert.deepEqual([second.payload.dsh.sandbox, second.payload.session_id, second.env.DSH_PROFILE], [null, '', ''])
+})
+// The native command executes directly in a person's session. Its result is retained in the
+// harness log, so it describes relationships without including either directory name.
+function workspaceCommand ({ initial = '/private-fixture/start', current = initial, policy, get, input = '' } = {}) {
+  const { ctx, guards } = harness()
+  const session = { id: 'private-fixture-session', header: { cwd: initial } }
+  let command
+  ctx.inject = (services, callback) => {
+    assert.deepEqual(services, ['commands'])
+    callback({ commands: { register (definition) { command = definition } } })
+  }
+  ctx.get = get ?? ((name) => {
+    if (name === 'workingDirectory') return { get: (s) => { assert.equal(s, session); return current } }
+    if (name === 'sandboxPolicy') return { resolve: ({ session: s }) => { assert.equal(s, session); return policy } }
+  })
+  apply(ctx)
+  assert.equal(guards.length, 1)
+  assert.equal(command?.name, 'synthesis-workspace')
+  assert.equal(command.recordInput, false)
+  const result = command.handler({ agent: { session }, rawInput: input })
+  assert.doesNotMatch(result.text, /private-fixture/)
+  return result
+}
+
+test('workspace command compares the native starting folder, current folder and write root separately', () => {
+  const starting = '/private-fixture/start'
+  const linked = '/private-fixture/publisher'
+  const policy = { mode: 'workspace-write', workspaceRoot: starting, additionalWritableRoots: [linked] }
+  const same = workspaceCommand({ policy })
+  assert.equal(same.kind, 'success')
+  assert.match(same.text, /in its starting folder/)
+  assert.match(same.text, /current folder matches the primary writable folder/)
+  assert.match(same.text, /1 additional writable folder\./)
+  const changed = workspaceCommand({ current: linked, policy })
+  assert.match(changed.text, /differs from its starting folder/)
+  assert.match(changed.text, /current folder differs from the primary writable folder/)
+  const movedRoot = workspaceCommand({ current: linked, policy: { ...policy, workspaceRoot: linked, additionalWritableRoots: [] } })
+  assert.match(movedRoot.text, /differs from its starting folder/)
+  assert.match(movedRoot.text, /current folder matches the primary writable folder/)
+  assert.match(movedRoot.text, /0 additional writable folders\./)
+})
+
+test('workspace command keeps an unavailable current directory unknown even when the header supplies one', () => {
+  for (const get of [() => undefined, () => { throw new Error('private-fixture lookup failed') }]) {
+    const result = workspaceCommand({ get })
+    assert.match(result.text, /could not compare the current and starting folders/)
+    assert.match(result.text, /could not determine the sandbox mode/)
+  }
+  const unknown = workspaceCommand({ initial: 'relative/private-fixture', current: '/private-fixture/start',
+    policy: { mode: 'workspace-write', workspaceRoot: 'relative/private-fixture', additionalWritableRoots: ['relative/private-fixture'] } })
+  assert.match(unknown.text, /could not compare the current and starting folders/)
+  assert.match(unknown.text, /could not compare the current and primary writable folders/)
+  assert.match(unknown.text, /number of additional writable folders is unknown/)
+})
+
+test('workspace command distinguishes both remaining sandbox modes and withholds unidentified policies', () => {
+  for (const [mode, message] of [['read-only', 'read-only'], ['danger-full-access', 'full access']]) {
+    const result = workspaceCommand({ policy: { mode, workspaceRoot: '/private-fixture', additionalWritableRoots: [] } })
+    assert.ok(result.text.includes(message), result.text)
+    assert.doesNotMatch(result.text, /primary writable folder|additional writable folder/)
+  }
+  const unknown = workspaceCommand({ policy: { mode: 'private-fixture-future' } })
+  assert.match(unknown.text, /could not determine the sandbox mode/)
+  const omitted = workspaceCommand({ policy: { mode: 'workspace-write', workspaceRoot: '/private-fixture/start' } })
+  assert.match(omitted.text, /0 additional writable folders\./)
+  for (const additionalWritableRoots of [null, 'private-fixture', [null], ['/private-fixture/invalid\0path']]) {
+    const result = workspaceCommand({ policy: { mode: 'workspace-write', additionalWritableRoots } })
+    assert.match(result.text, /number of additional writable folders is unknown/)
+  }
+})
+
+test('workspace command discards unexpected text and accepts whitespace without admitting it to the log', () => {
+  const invalid = workspaceCommand({ input: ' private-fixture-operation' })
+  assert.equal(invalid.kind, 'error')
+  assert.match(invalid.text, /takes no arguments/)
+  assert.equal(workspaceCommand({ input: '  ' }).kind, 'success')
+})
+
+test('the published adapter installs its ordinary hooks without an interactive command registry', () => {
+  const { ctx, guards } = harness()
+  const events = []
+  ctx.on = (name) => events.push(name)
+  ctx.inject = () => undefined
+  apply(ctx)
+  assert.equal(guards.length, 1)
+  assert.deepEqual(events.sort(), [
+    'agent/created', 'agent/pre-step', 'agent/request-error', 'agent/turn-stopping', 'session/event', 'tools/pre-execute',
+  ])
+})
+
+test('a human command result reaches only its requesting live composer, including on the opening screen', () => {
+  const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  let plugin, listener
+  const notices = []
+  const scope = { get: key => key === 'conversation' ? { input: { for: s => {
+    assert.equal(s, scope)
+    return { notify: (...args) => notices.push(args) }
+  } } } : undefined }
+  runInNewContext(source, { window: { __ModuleLoader__: { load: entry => {
+    assert.equal(entry.id, 'synthesis-skills-dsh')
+    plugin = entry.factory()
+  } } } })
+  plugin.apply({
+    get: key => key === 'sessions' ? { scope: id => id === 'open' ? scope : undefined } : undefined,
+    on: (event, fn) => { assert.equal(event, 'command/executed'); listener = fn },
+  })
+  const success = { kind: 'success', text: 'This chat is in its starting folder.' }
+  listener('open', 'synthesis-workspace', success)
+  listener('closed', 'synthesis-workspace', success)
+  listener('open', 'another-command', success)
+  listener('open', 'synthesis-workspace', { kind: 'error', text: 'unrelated error' })
+  assert.deepEqual(notices, [['info', success.text]])
 })

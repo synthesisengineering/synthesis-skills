@@ -120,6 +120,17 @@ different ref, setup removes the marketplace and adds it again on that ref (a ma
 added earlier on another ref answers "already" and is re-added). An installed but
 disabled plugin is reported, never silently enabled.
 
+**Previewing a Codex install.** An exact pin older than `v5.41.0` uses the earlier hook
+layout. Setup stops before changing the runtime or the guard. To switch from that pin,
+run `sh onboard.sh plugin --clients codex --ref stable --dry-run` from the source checkout.
+Review the marketplace change, then remove `--dry-run` to apply it. To keep the pin, take
+no action. The preview can read the hooks of an installed plugin that matches its current
+version tag. For `stable`, `main` or another branch, the incoming version and its hooks
+remain unknown until Codex fetches it. A replacement version tag names the requested
+release, but its hooks still need verification. Setup reads the installed plugin after
+the update and checks its manifest before changing the guard declaration or clearing
+the earlier plugin's hook settings.
+
 **Another Claude account's folder.** A seat signed in to a second Claude account runs Claude Code with
 `CLAUDE_CONFIG_DIR` naming a folder of its own (`~/.claude-team`), whose settings, plugins, records and login are its
 own. Setup installs into it when run with that variable set: the plugin through Claude Code's own commands, which
@@ -423,6 +434,13 @@ only copy of the guard in Codex, and setup writes it for every Codex install, wi
   its version and says by it whether a changed declaration keeps the approval Codex holds;
   where it cannot tell, it says to approve again where Codex asks.
 
+The doctor also checks Codex registered in VS Code, Insiders, VSCodium, Cursor and Windsurf.
+It reads the native CLI version inside the editor's installed extension without running the extension.
+The editor's extension version and its bundled Codex CLI have separate version numbers. A missing or
+unrecognized package is reported as unknown. A standalone Codex command is needed to check plugin
+installation. When every identified client predates the newer hook schema, the doctor can report
+which declarations need correcting before an upgrade while checking those clients' current approvals.
+
 A rerun changes nothing. Each of these stops it before anything is written: a `hooks.json`
 Codex would not read (not JSON, a top-level key other than `hooks` and `description`, a hook of
 a type Codex does not know, an `onFailure` other than `continue` or `block`); a plugin whose
@@ -539,13 +557,15 @@ Setup never installs it on its own; `setup.py dsh` does, and only:
    outside the line the adapter declares in `engines.dsh` (`>=0.2.2-rc.5 <0.2.3-0`) is refused before anything changes.
 2. Builds the adapter bundle from the plugin folder: `.dsh-plugin/` (its tests left out), synthesis's skills and both
    licenses, packed as npm packs a tarball, with `tarfile`, so the same files give the same bytes.
-3. Waits for the principal's code for exactly that install (the bundle's digest, dsh's home, the profiles), as every
-   `synthesis install` does, filed under the session `--session` names.
+3. On a repeat, checks the recorded version, enabled profiles, retained archive, installed files and home settings.
+   An exact match finishes with a readback. A change needs the principal's code for that bundle, home and set of profiles.
 4. Installs it into the `desktop` and `web` profiles that are here, and no other, with
    `dsh plugin --profile <p> add <tarball>` (dsh hands that to pnpm, which must be on `PATH`), the tarball kept in the
-   sealed install folder where the profile's dependency points. It reads each installed copy back from
-   `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/` and, where the bytes are not the bundle's or dsh's command
-   fails, takes out what it added and records nothing.
+   sealed install folder where the profile's dependency points. Setup verifies the native registration and the files at
+   `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/`. During an upgrade, a working profile stays available
+   if another fails. Setup reports each profile's state. A new authorized run can finish the missing update. If a first
+   installation began with empty profiles, setup tries to remove its additions and reports anything left. The completion
+   record advances only after the selected profiles and archive verify.
 5. Keeps the adapter's row on in `$DSH_HOME/cordis.patch.yml`, a marked block after the file's own rows (or in place of an
    empty `[]`): that file outranks each profile's own `cordis.patch.yml`, which dsh's `plugin_manager` tool writes. A
    profile's own patch is never edited, and a home patch of another form stops setup, naming the lines to add.
@@ -562,6 +582,35 @@ with `--dsh`, from its own clone, through the same steps and the same code.
 What the principal decides in dsh itself: its model key; whether it uploads session logs to DeepSeek (Settings, General:
 on by default with the official API); whether dsh keeps loading `~/.agents/skills` before the adapter is in place; and
 keeping its `workspace-write` default, since full access voids approvals there. The doctor reports each.
+
+### Trying DeepSeek Web in a disposable workspace
+
+Before entering a test prompt, check which directory the Web session will use. DeepSeek Harness rc.5 creates its first
+default workspace under the **Web host's** Documents directory. This can be on a different machine from the browser.
+On macOS, a Web process launched with a temporary home and working directory can still use the account's real Documents
+folder. For an interactive trial, pick an empty test directory on the host, open the chat in that workspace and confirm
+the path in the session.
+
+For an automated first launch in a fresh test profile, add this row to its patch. Replace the example path with the
+absolute path to a disposable directory on the host.
+
+```yaml
+- id: workspace-controller
+  config:
+    documentsDirectory: /absolute/path/to/test-documents
+```
+
+Inspect the composed profile with `dsh --profile web --patch trial.yml --dump-config`. An eligible first launch creates
+`deepseek-harness/default-workspace` under the configured directory. An existing profile keeps its registered default
+when this setting changes. Check the selected workspace and the new session's working directory before sharing a file
+with a model. Skill discovery, log uploads and the model account each have their own settings.
+[DeepSeek's first-workspace behavior](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/api/workspace-controller/README.md#first-use-workspace)
+
+After reopening a chat, enter `/synthesis-workspace` in the Web or desktop chat composer. The reply tells you
+whether the current folder matches the chat’s starting folder. In workspace-write mode it also compares the
+current folder with the primary writable folder and counts any additional writable folders the policy lists.
+Folder names stay out of the command result. The command uses no model credit and leaves the workspace and
+permissions as they are. Use the client’s workspace controls to select another folder.
 
 ## Coming from the starter edition (Codex)
 

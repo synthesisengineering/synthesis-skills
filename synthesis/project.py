@@ -229,20 +229,48 @@ def _copies(repo: Path, rel: str, dirty_here: bool) -> list[str]:
     return notes
 
 
-def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, str]]) -> list[str]:
+def _fetched_checkpoint(repo: Path, rel: str, upstream: str, tip: str) -> str:
+    """Preview this project's saved state from one fetched commit without moving the shared checkout."""
+    label = f"Fetched checkpoint {upstream} @ {tip[:12]}"
+    missing = f"{label} | CONTEXT.md preview unavailable"
+    entry = _out(repo, "ls-tree", "-l", "-z", tip, "--", f"{rel}/CONTEXT.md").partition("\t")[0].split()
+    if len(entry) != 4 or entry[0] not in ("100644", "100755") or entry[1] != "blob":
+        return missing
+    if not entry[3].isdigit() or int(entry[3]) > 1024 * 1024:
+        return missing
+    try:
+        text = _out(repo, "cat-file", "blob", entry[2])
+    except UnicodeError:
+        return missing
+    block = STATE_BLOCK.search(text)
+    state = block.group(1) if block else "\n".join(text.splitlines()[:60])
+    fields = []
+    for key in ("Last session", "Phase", "Latest checkpoint"):
+        value = field(state, key)
+        if value:
+            fields.append(f"{key} {value[:197] + '...' if len(value) > 200 else value}")
+    return " | ".join([label, *fields]) if fields else missing
+
+
+def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, str]], *, show_checkpoint: bool = False) -> list[str]:
     """This checkout against its already-fetched upstream, for this project's records only."""
     fresh, detail = record_freshness(project_dir)
     if fresh:
         return [] if detail.startswith("record current") else [
             "No fetched upstream to compare with, so other machines' changes are unknown here; resuming from local files."]
     upstream = _out(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
-    behind = _out(repo, "log", "--format=%h %ad %s", "--date=short", "--cherry-pick", "--left-only", f"{upstream}...HEAD",
+    tip = _out(repo, "rev-parse", "--verify", f"{upstream}^{{commit}}") if upstream else ""
+    if not tip:
+        return [detail]
+    behind = _out(repo, "log", "--format=%h %ad %s", "--date=short", "--cherry-pick", "--left-only", f"{tip}...HEAD",
                   "--", rel).splitlines()
-    if not upstream or not behind:
+    if not behind:
         return [detail]
     notes = [f"This checkout is {len(behind)} commit(s) behind its fetched {upstream} for these records "
              "(as of the last fetch):"] + [f"  {line}" for line in behind[:10]]
-    ahead = _out(repo, "rev-list", "--count", "--cherry-pick", "--right-only", f"{upstream}...HEAD", "--", rel)
+    if show_checkpoint:
+        notes.append(_fetched_checkpoint(repo, rel, upstream, tip))
+    ahead = _out(repo, "rev-list", "--count", "--cherry-pick", "--right-only", f"{tip}...HEAD", "--", rel)
     if ahead not in ("", "0"):
         notes.append(f"CONFLICT: this checkout also has {ahead} unpushed commit(s) to these records; reconcile by hand.")
     elif dirty:
@@ -253,7 +281,7 @@ def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, st
     return notes
 
 
-def resume(name: str, session_id: str = "", *, switch: bool = False) -> str:
+def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bool = False) -> str:
     """The text a session needs to pick up a project, or the question it must ask first."""
     me = board.load(session_id) if session_id else None
     found = locate(name)
@@ -269,7 +297,7 @@ def resume(name: str, session_id: str = "", *, switch: bool = False) -> str:
     if me and me.project and me.project != pid and not switch:
         return (f"This session is working project {me.project}; you asked to resume {pid}. Switch this session "
                 f"to {pid}, or stay on {me.project}? Nothing was switched (after a yes: synthesis resume {pid} --switch).")
-    if me and me.project == pid and not switch:  # nothing is reloaded, and the seats that work here are named as at a fresh resume
+    if me and me.project == pid and not (switch or refresh):
         peers = [f"- {w}" for w in _peers(pid, project_dir, session_id) + carried_note(pid, project_dir)]
         return "\n".join([f"Already working {pid} in this session; continuing without reloading."] + ["", "Before working:"] * bool(peers) + peers)
     text = (project_dir / "CONTEXT.md").read_text(encoding="utf-8") if (project_dir / "CONTEXT.md").is_file() else ""
@@ -287,14 +315,14 @@ def resume(name: str, session_id: str = "", *, switch: bool = False) -> str:
         rel = os.path.relpath(os.path.realpath(project_dir), os.path.realpath(repo))
         try:
             dirty = _changed(repo, [rel])
-            warnings += _upstream(project_dir, repo, rel, dirty) + _copies(repo, rel, bool(dirty))
+            warnings += _upstream(project_dir, repo, rel, dirty, show_checkpoint=refresh) + _copies(repo, rel, bool(dirty))
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             warnings.append(f"could not compare these records with other copies: {exc}")
     warnings += _peers(pid, project_dir, session_id) + carried_note(pid, project_dir)
     if warnings:
         lines += ["", "Before working:"] + [f"- {w}" if not w.startswith("  ") else w for w in warnings]
     lines += _recent_conversation(pid, session_id)
-    if session_id:
+    if session_id and not (refresh and me and me.project == pid and me.briefed == pid):
         board.touch(session_id, project=pid, harness=paths.harness(), briefed=pid)  # the brief is in this text
     return "\n".join(lines)
 

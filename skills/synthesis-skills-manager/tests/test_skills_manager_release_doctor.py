@@ -10,8 +10,11 @@ cannot start, does not finish, or prints no report it can read leaves the releas
 """
 
 import json
+import os
+import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -22,7 +25,7 @@ for path in (ROOT, ROOT / "skills" / "synthesis-onboarding" / "scripts", Path(__
         sys.path.insert(0, str(path))
 
 import release  # noqa: E402
-from synthesis import doctor, paths  # noqa: E402
+from synthesis import doctor, install, paths  # noqa: E402
 
 TRUST = "needs /hooks approval: pre_tool_use:0:0 untrusted"
 
@@ -170,6 +173,58 @@ def test_a_report_its_own_exit_does_not_agree_with_leaves_the_release_not_comple
 def test_a_doctor_that_does_not_finish_leaves_the_release_not_complete(home):
     launcher(home, report(("ok", "runtime", "current")), sleep=30)
     _one_line(home, "did not finish within 2 s", seconds=2)
+
+
+def test_release_timeout_closes_the_doctors_three_probe_groups(home, tmp_path):
+    """Listings, version probes and app-server queries each own a group, separate from the doctor."""
+    stop = tmp_path / "fixture-stop"
+    probe = tmp_path / "probe"
+    probe.write_text(f"""#!{sys.executable}
+import json, os, subprocess, sys, time
+from pathlib import Path
+root = Path(__file__).parent
+if sys.argv[1] == "worker":
+    while not (root / "fixture-stop").exists():
+        time.sleep(.03)
+    sys.exit(0)
+worker = subprocess.Popen([sys.executable, __file__, "worker"])
+(root / (sys.argv[1] + '.json')).write_text(json.dumps([os.getpid(), worker.pid]))
+worker.wait()
+""", encoding="utf-8")
+    probe.chmod(0o755)
+    command = home / "bin" / "synthesis"
+    command.parent.mkdir(parents=True, exist_ok=True)
+    fixture = tmp_path / "doctor-fixture.py"
+    fixture.write_text(f"""import sys
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, {str(ROOT)!r})
+from synthesis import doctor
+def checks(latest_ref=""):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pool.submit(doctor._version_probe, {str(probe)!r}, 45)
+        pool.submit(doctor.app_server_query, {str(probe)!r}, "skills/list", {{}}, 45)
+        doctor._finish(doctor._start([{str(probe)!r}, 'listing']), timeout=45)
+    return []
+doctor.run_checks = checks
+sys.exit(doctor.main(sys.argv[2:]))
+""", encoding="utf-8")
+    command.write_text(install.launcher_text(sys.executable, shlex.quote(str(fixture)), home=home), encoding="utf-8")
+    command.chmod(0o755)
+    outsider = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        _one_line(home, "did not finish within 4 s", seconds=4)
+        pids = [pid for name in ("listing", "--version", "app-server")
+                for pid in json.loads((tmp_path / (name + ".json")).read_text())]
+        for pid in pids:
+            with pytest.raises(ProcessLookupError):
+                for _ in range(50):
+                    os.kill(pid, 0)
+                    time.sleep(.02)
+        assert outsider.poll() is None
+    finally:
+        stop.touch()  # also closes all fixture workers when this regression runs on the old release
+        outsider.terminate()
+        outsider.wait(timeout=5)
 
 
 def test_a_launcher_that_is_not_there_leaves_the_release_not_complete(home):
