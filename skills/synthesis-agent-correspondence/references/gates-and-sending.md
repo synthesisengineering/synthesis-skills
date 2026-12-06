@@ -29,6 +29,12 @@ Before drafting any reply, or any message that continues an existing topic: read
 
 Load whatever voice/style skill governs the principal's correspondence register before writing a word — their own private voice rules, or the general-purpose public catalogs (`synthesis-content-quality` and `synthesis-writing-pitfalls`: AI-cadence patterns, disproportionate praise, apology overuse, aphorism-pivot closers). Grounding is necessary but not sufficient — a factually accurate draft that reads as slop still damages the relationship the message exists to serve. This gate matters most in the bot lane, where the agent's words carry the principal's name; in the assistant lane the principal's own authorship is the voice gate.
 
+### Recipient read
+
+Before the first review, start with exactly what the recipient can see in the addressed message and their own visible thread. Leave linked and attached material closed. Identify why the message is arriving, why it reached that person and what action the reader would infer. Check whether the draft makes a possible event sound like a present fact. Preserve a genuine invitation as optional and a heads-up as informational.
+
+Carry the result with the exact text and its audience through saving, filing and approval. Reread the stored draft on return. If the text, recipients or relevant thread have changed, repeat the read before presenting or submitting the new version. When a read is missing or exposes a problem, correct the proposed version before offering it as ready. Show an existing original verbatim and keep a proposed edit visibly separate. A successful editorial read needs no second confirmation from the principal. Their ordinary send approval and provider readback still apply.
+
 ### 3. Pre-send relevance & grounding gate — at send time
 
 Approval of text is not approval of staleness. Immediately before transmitting: re-read the target thread or channel live — never from local transcripts alone — and check whether anyone has replied or moved the topic since composing. Re-verify every factual claim the message makes. A draft that has been sitting in an approval queue or drafts folder for more than about a day needs a full re-gate, not a glance. The verdict is always one of three: send, revise, or withdraw.

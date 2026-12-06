@@ -20,6 +20,23 @@ Access to a source gives the writer knowledge the reader was never given. A coll
 
 Read the draft with the source notes, the conversation and earlier installments closed, as the person who will receive it. At the first reference to a person, event, framework, acronym or proposal, ask what this reader can reasonably recognize and what they need to understand the next sentence. Introduce the unfamiliar thing there, where it first matters, with the smallest explanation that does the work: a role for a person, what happened and when for an event, the words behind an acronym, what a framework or proposal does. A link is useful for depth once the necessary context is on the page; it does not replace that context.
 
+## Short messages
+
+Before showing someone a fresh draft or bringing back a saved one, read the exact message each recipient will get. Keep links, images and attachments closed. An earlier exchange counts when that recipient actually received it and can see it in this thread. A forwarded excerpt or a new participant may have less context.
+
+Answer three questions from those words. What prompted the sender to write now? Why did this particular person receive it? What would they think they should do? Point to the wording or to a specific earlier message they can see. Check what the recipient believes is true today. If the sender is preparing for a possible change, preserve the condition. A heads-up can be complete without asking for work. If feedback is optional, the recipient should be able to tell.
+
+| What the recipient sees | Editorial decision |
+| --- | --- |
+| In a new thread a librarian writes “Here’s the map. Comments welcome.” | The map’s title cannot explain why it arrived. If the recipient asked yesterday about the new returns desk, say so. Check with the sender if the occasion is unknown. |
+| A scene painter gets “The stage lights change Tuesday. Please pick a replacement blue.” The lighting designer owns that choice. | The timing is clear. Remove the assignment the sender never gave the painter. |
+| A rehearsal note says “Use Studio B while the roof is repaired.” Repairs have only been proposed and the company still rehearses in Studio A. | Say what applies today and under what condition the venue would change. A warmer tone leaves the original implication intact. |
+| “The kiln is booked for cleaning Monday. Your Tuesday firing slot is unchanged. This is just a heads-up.” | The potter can identify the event and the effect on their slot. No reply is called for. Keep it short. |
+| “Yesterday you asked how we label donated prints. Here’s the card we use. If a label seems unclear, I’d welcome a note.” | The occasion and the invitation are both in the message. Feedback is optional. |
+| In a thread visible to both people, a buyer asks “Which crate holds the brass hinges?” The reply reads “The short crate by the loading door.” | The question already establishes the occasion and reason for the reply. A forwarded answer would need to identify the hinges. |
+
+When a saved original fails the read, keep it verbatim and label the proposed revision separately. Repeat the read for the proposed wording before presenting it as ready. A different audience or a change in visible thread context also requires a fresh read.
+
 ## A term the reader already knows
 
 Leave it alone. The test is what this reader has seen, not what a stranger would need. Glossing a term the audience uses every day pads the message and talks down to its readers ([`synthesis-writing-pitfalls`](../../synthesis-writing-pitfalls/SKILL.md) pattern 15). The same term may need an introduction for one audience and none for another.
