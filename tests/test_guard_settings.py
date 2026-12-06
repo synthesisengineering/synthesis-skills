@@ -444,3 +444,41 @@ def test_shell_guard_settings_lookups_do_not_grow_with_the_number_of_roots(tmp_p
     initial = lookup_count()
     extra_roots.extend(str(tmp_path / f"folder-{n}") for n in range(64))
     assert lookup_count() == initial > 0
+
+
+def test_shell_readings_inspect_variables_only_when_text_can_reference_one(monkeypatch):
+    finditer, scanned = guards.USED.finditer, []
+
+    def count(text):
+        scanned.append(text)
+        return finditer(text)
+
+    monkeypatch.setattr(guards.USED, "finditer", count)
+    literal = "ls -la && git status"
+    glob = "cat journal-(apr|may).txt"
+    assert guards._resolved(literal) == [literal]
+    assert guards._resolved(glob) == [
+        glob, guards.shell_patterns.Reading(glob), guards.shell_patterns.Reading(glob, literal=True)]
+    assert scanned == []
+
+    monkeypatch.setenv("REPORT_MONTH", "apr")
+    assert guards._resolved("cat journal-$REPORT_MONTH.txt") == ["cat journal-apr.txt"]
+    assert scanned and set(scanned) == {"cat journal-$REPORT_MONTH.txt"}
+
+
+def test_shell_walker_reads_only_named_source_files(tmp_path, monkeypatch):
+    read, targets = guards._code_of, []
+
+    def count(path):
+        targets.append(path)
+        return read(path)
+
+    monkeypatch.setattr(guards, "_code_of", count)
+    assert guards._parse("ls -la && git status", str(tmp_path))[1]
+    assert targets == []
+
+    script = tmp_path / "colors.sh"
+    script.write_text("printf '%s' cobalt\n", encoding="utf-8")
+    assert guards._parse("source ./colors.sh", str(tmp_path))[1]
+    assert any(os.path.normpath(path) == str(script) for path in targets)
+    assert all(targets)

@@ -35,11 +35,9 @@ from email.utils import parsedate_to_datetime
 
 import sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
-from _lib import connect, dec
-import sanitize
 
 
-def main():
+def _arguments():
     ap = argparse.ArgumentParser(
         description="Inspect specific senders in INBOX in depth (read-only).",
         epilog="Body samples are sanitized per the synthesis-inbox-cleanup prompt-injection rules.",
@@ -50,7 +48,19 @@ def main():
                     help="Max bytes of sanitized body to show per sender (default: 700).")
     ap.add_argument("--top-subjects", type=int, default=20,
                     help="Max number of distinct subjects to list per pattern (default: 20).")
-    args = ap.parse_args()
+    return ap.parse_args()
+
+
+if __name__ == "__main__":
+    script_args = _arguments()  # before _lib reads account settings
+
+from _lib import connect, dec
+import sanitize
+
+
+def main(args=None):
+    if args is None:
+        args = _arguments()
 
     patterns = [p.lower() for p in args.patterns]
 
@@ -140,4 +150,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(script_args)

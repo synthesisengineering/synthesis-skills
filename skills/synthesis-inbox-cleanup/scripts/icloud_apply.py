@@ -12,6 +12,18 @@ inbox, so stages can run independently.
 """
 import argparse, re, collections, sys
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
+
+
+def _arguments():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("stage", choices=["newsletter", "archive", "trash", "all"])
+    ap.add_argument("--apply", action="store_true", help="actually move (default: dry-run)")
+    return ap.parse_args()
+
+
+if __name__ == "__main__":
+    script_args = _arguments()  # before _lib reads account settings
+
 from _lib import connect, resolve, msg_fields, rules
 
 TARGET = {"newsletter": "Newsletters", "archive": "Archive", "trash": "Trash"}
@@ -43,11 +55,9 @@ def move_batch(M, uids, target, has_move):
         M.uid('EXPUNGE', csv)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["newsletter", "archive", "trash", "all"])
-    ap.add_argument("--apply", action="store_true", help="actually move (default: dry-run)")
-    args = ap.parse_args()
+def main(args=None):
+    if args is None:
+        args = _arguments()
     stages = ["newsletter", "archive", "trash"] if args.stage == "all" else [args.stage]
 
     rules()  # before connecting: a missing or broken manifest stops the run before any mail is read
@@ -79,4 +89,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(script_args)

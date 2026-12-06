@@ -781,18 +781,25 @@ def test_a_help_request_through_more_than_the_plain_interpreter_or_from_a_protec
 
 
 def test_only_a_carried_script_that_answers_a_help_request_has_one_without_a_code(mac, tmp_path):
-    """The runtime's copy, and a copy whose runtime copy answers one (its hold names that copy); never a carried script
-    that reads a config or its input before its arguments, the release kit, or a script the runtime does not carry."""
+    """The runtime's copy, and a copy whose runtime copy answers one (its hold names that copy); never a library
+    module without a command line, the release kit, or a script the runtime does not carry."""
     program = ("import json, sys; sys.path.insert(0, sys.argv[1]); from synthesis import guards; "
                "print(json.dumps([guards._answers_help(p) for p in sys.argv[2:]]))")
     work = _work(tmp_path)
+    inbox = mac.rt / "skills/synthesis-inbox-cleanup/scripts"
+    commands = [*sorted(inbox.glob("icloud_*.py")), inbox / "sanitize.py"]
+    libraries = [inbox / "_lib.py", mac.rt / "skills/synthesis-local-messaging/scripts/os_sandbox.py",
+                 mac.rt / "skills/synthesis-bitbucket/scripts/pr_queue.py",
+                 mac.rt / "skills/synthesis-voice-learning/scripts/voice_codex.py",
+                 mac.rt / "skills/synthesis-voice-learning/scripts/voice_gmail.py"]
     asked = [os.path.realpath(mac.rt / DOCTOR), str(mac.plugin / DOCTOR),
-             os.path.realpath(mac.rt / "skills/synthesis-inbox-cleanup/scripts/sanitize.py"),
+             *map(os.path.realpath, commands + libraries),
              os.path.realpath(mac.rt / "skills/synthesis-skills-manager/scripts/release.py"), str(work / "tool.py")]
     done = subprocess.run([sys.executable, "-I", "-c", program, str(mac.rt), *asked], capture_output=True, text=True,
                           env=mac.env, timeout=60)
     assert done.returncode == 0, done.stderr[-600:]
-    assert json.loads(done.stdout) == [True, True, False, False, False], list(zip(asked, json.loads(done.stdout)))
+    expected = [True] * (2 + len(commands)) + [False] * (len(libraries) + 2)
+    assert json.loads(done.stdout) == expected, list(zip(asked, json.loads(done.stdout)))
 
 
 def _snapshot(*folders: Path) -> dict:

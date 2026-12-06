@@ -390,9 +390,12 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      that folder waits again.
      A target outside a protected folder may still change one, and is judged so: a folder
      changed throughout that holds it (`rm -r`, a move, a recursive copy or sync onto it,
-     `chmod -R`, a `find` that deletes or runs a changing command), and a pattern that may
-     name what lies in it (`*/*/*.jsonl` from the folder above; a part that starts with a
-     pattern does not match a name that starts with a dot, as the shell reads one).
+     `chmod -R`, a `find` that deletes or runs a changing command), and a filename pattern
+     that selects a path inside it. The guard recognizes zsh groups and numeric ranges, shell
+     bracket classes and Bash extended patterns. Quoted and escaped characters keep their literal
+     meaning in filenames, including new output files. When shell options can change a selection,
+     the guard considers the possible readings. If it cannot resolve the paths within its limits,
+     it asks for explicit filenames or approval.
    - **What counts as a change.** A redirect; what a file utility changes (the destination
      of `cp`, `ln`, `install`, `rsync` and `ditto`, with `-t`; both ends of `mv`; `tee`,
      `touch`, `truncate`, `mkdir`, `rmdir`, `rm`, `unlink`, `shred`, `chmod`, `chown`,
