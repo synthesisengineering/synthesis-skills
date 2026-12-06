@@ -61,6 +61,25 @@ def test_reads_are_never_guarded(tool):
     assert guards.check(tool, {"query": "x"}, {}) is None
 
 
+def test_shell_hook_resolves_protected_directories_when_the_command_needs_them(tmp_path, monkeypatch):
+    from synthesis import guards, paths
+
+    archive = str(paths.codex_home() / "archived_sessions")
+    resolved = []
+    real = guards._real
+
+    def observe(path):
+        if path == archive:
+            resolved.append(path)
+        return real(path)
+
+    monkeypatch.setattr(guards, "_real", observe)
+    assert guards.check("Bash", {"command": "ls -la && git status"}, {}, cwd=str(tmp_path)) is None
+    assert not resolved
+    assert guards.check("Bash", {"command": r"find . -execdir ls \;"}, {}, cwd=str(tmp_path)) is None
+    assert resolved
+
+
 def test_deploy_needs_approval_of_that_exact_command(principal):
     command = "cd ~/site && bash build.sh && wrangler pages deploy dist --project-name=site"
     reason = guards.check("Bash", {"command": command}, {})

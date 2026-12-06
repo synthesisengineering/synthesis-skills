@@ -4216,7 +4216,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # R1.1/R1.4: two CLI lines select the existing session once and expose an explicit local checkpoint refresh.
 # R1.1: 23 lines read the exact regular checkpoint blob and bound its labeled fields.
 # Five lines pin the comparison to one fetched commit and include it on explicit refresh.
-CORE_BUDGET = 34452
+# Eight net guard lines resolve protected directories for the commands that use them and reuse each directory's membership in that reading.
+CORE_BUDGET = 34460
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4262,7 +4263,8 @@ CORE_BUDGET = 34452
 # new function boundaries account for the remaining 12 blank lines.
 # Validating every explicit client adds 16 onboarding lines for the shared argument parser, setup's required
 # client, the release tool's empty selection and the adapter diagnostic. Release uses the same parser.
-PLUGIN_BUDGET = 71364
+# The whole plugin includes the same eight guard lines.
+PLUGIN_BUDGET = 71372
 
 
 def _lines(files):
