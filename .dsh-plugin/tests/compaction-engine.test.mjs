@@ -13,7 +13,11 @@ import { createAdapter } from '../index.js'
 
 const packageRoot = process.env.SYNTHESIS_TEST_DSH_RUNTIME
 const skip = packageRoot ? false : 'supply the isolated engine packages with SYNTHESIS_TEST_DSH_RUNTIME'
-const registries = { '0.2.2-rc.5': 'dsh-tool-executor-native', '0.2.3-alpha.3': 'dsh-tool-registry-native' }
+const registries = {
+  '0.2.2-rc.5': 'dsh-tool-executor-native',
+  '0.2.3-alpha.3': 'dsh-tool-registry-native',
+  '0.2.3-alpha.4': 'dsh-tool-registry-native',
+}
 const marker = 'The invented work order uses apricot paper.'
 
 // A bounded delayed hook, using the same pipes and JSON as the production launcher.
@@ -47,7 +51,11 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
     const version = versionOf('dsh-agent-loop')
     const registry = registries[version]
     assert.ok(registry, `No reference fixture for DeepSeek ${version}`)
-    for (const name of ['dsh-compaction-basic', 'dsh-llm', 'dsh-token-meter', registry]) {
+    const splitSession = version === '0.2.3-alpha.4'
+    const store = splitSession ? 'dsh-session-store' : 'dsh-session'
+    const pinned = ['dsh-compaction-basic', 'dsh-llm', 'dsh-token-meter', registry, store]
+    if (splitSession) pinned.push('dsh-agent-loop-testkit')
+    for (const name of pinned) {
       assert.equal(versionOf(name), version, `${name} must match the agent loop`)
     }
     const load = (name) => import(pathToFileURL(published.resolve('@deepseek-ai/' + name)).href)
@@ -78,7 +86,11 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
     }
     try {
       await ctx.plugin(llm.default)
-      for (const name of ['dsh-session', 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-agent']) {
+      if (splitSession) {
+        // Alpha.4 moved the live store into its own package. Its testkit supplies session data in memory.
+        await ctx.plugin((await load('dsh-agent-loop-testkit')).MemorySessionDataService)
+      }
+      for (const name of [store, 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-agent']) {
         await ctx.plugin((await load(name)).default)
       }
       await ctx.plugin(await load(registry))
@@ -121,7 +133,7 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
       const firstCopies = first.text.filter((s) => s.includes(marker)).length
       assert.equal(requests.filter((r) => r.compactEnds > 0).length, 1, 'receiving the brief did not start another model step')
       if (mode === 'model switch') {
-        // rc.5 finishes model-switch compaction during request preparation. Alpha.3 moved it to pre-step.
+        // rc.5 finishes model-switch compaction during request preparation. Both tested alphas do it before the step.
         if (version === '0.2.2-rc.5') assert.ok(firstCopies <= 1)
         else assert.equal(firstCopies, 1, 'the first request on the smaller model must carry the refreshed brief')
         await send('Continue the synthetic work order.')

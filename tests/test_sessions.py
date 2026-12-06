@@ -125,6 +125,132 @@ def test_claude_workspace_history_uses_the_owning_session_and_reported_modes(har
     assert all(r["session"] == "c1" and r["source"] == "user_row" for r in history)
 
 
+def test_sync_keeps_the_claude_export_cursor_local(harness, tmp_path):
+    native, work = harness["claude"], harness["work"]
+    private_cwd = str(Path(work) / "worktree-only-in-a-tool-result")
+
+    def event(n, cwd, content):
+        return {"type": "user", "sessionId": "c1", "uuid": f"event-{n}", "cwd": cwd,
+                "timestamp": f"2026-10-30T10:00:0{n}Z", "permissionMode": "default",
+                "message": {"role": "user", "content": content}}
+
+    _jsonl(native, [event(1, work, "Begin."),
+                    event(2, private_cwd, [{"type": "tool_result", "tool_use_id": "local", "content": "Finished."}])])
+    sessions.export_file("claude-code", native)
+    local = _meta(native)
+    folder, second = Path(local["folder"]), tmp_path / "second-mac"
+    assert local["last_claude_workspace"]["cwd"] == private_cwd
+    assert any(r["kind"] == "tool_result" and r["workspace"]["cwd"] == private_cwd
+               for r in sessions.records(str(folder)))
+    assert sessions._write_synced(folder, second, local) == 1
+    assert all(private_cwd not in p.read_text() for p in second.iterdir())
+    synced = sessions.records(str(second))
+    assert [r["workspace"]["cwd"] for r in synced if "workspace" in r] == [work]
+    metadata = second / "meta.json"
+    clean = json.loads(metadata.read_text())
+    assert clean["session"] == local["session"] and clean.get("projects") == local.get("projects")
+    assert "last_claude_workspace" not in clean
+
+    # A prior sync may already have copied the cursor even when its transcript is up to date.
+    transcript = (second / "transcript-0001.jsonl").read_bytes()
+    metadata.write_text(json.dumps({**clean, "last_claude_workspace": local["last_claude_workspace"]}))
+    assert sessions._write_synced(folder, second, local) == 1
+    assert json.loads(metadata.read_text()) == clean
+    assert (second / "transcript-0001.jsonl").read_bytes() == transcript
+    assert sessions._write_synced(folder, second, local) == 0
+
+
+def test_rebuild_recovers_old_claude_workspaces_without_renumbering(harness, tmp_path, monkeypatch, capsys):
+    native, original = harness["claude"], harness["work"]
+    linked = str(Path(original) / "checkout")
+
+    def event(n, cwd, text, **fields):
+        return {"type": "user", "sessionId": "c1", "uuid": f"event-{n}", "cwd": cwd,
+                "timestamp": f"2026-10-30T10:00:0{n}Z", "permissionMode": "default",
+                "message": {"role": "user", "content": text}, **fields}
+
+    local_result = [{"type": "tool_result", "tool_use_id": "tool-4", "content": "Only on this machine."}]
+    _jsonl(native, [event(1, original, "Begin."), event(2, linked, "Someone else.", isSidechain=True),
+                    event(3, linked, "Another chat.", sessionId="other"), event(4, linked, local_result),
+                    event(5, linked, "Continue here.", permissionMode="plan"),
+                    event(6, original, "Return to the original folder.")])
+    # The earlier reader filed these same conversation records without the workspace annotation.
+    with monkeypatch.context() as patch:
+        patch.setitem(sessions.ADAPTERS, "claude-code", sessions._claude_records)
+        sessions.export_file("claude-code", native)
+    folder = Path(_meta(native)["folder"])
+    old = {p.name: p.read_bytes() for p in folder.glob("transcript-*.jsonl")}
+    original_rows = sessions.records(str(folder))
+    assert not any("workspace" in r for r in original_rows)
+    assert cli.main(["sessions", "workspace", "c1", "--json"]) == 1
+    assert "export --rebuild --session" in capsys.readouterr().err
+    remote = tmp_path / "synced"
+    assert sessions._write_synced(folder, remote, _meta(native)) == 1
+    old_remote = {p.name: p.read_bytes() for p in remote.glob("transcript-*.jsonl")}
+    seq_for_time = {r["at"]: r["seq"] for r in original_rows}
+    assert len(seq_for_time) == len(original_rows) == 6
+    # A real upgrade can also leave new inline evidence beside the older, unannotated records.
+    _jsonl(native, [event(7, original, "A later input.")])
+    assert sessions.export_file("claude-code", native) == 1
+    assert cli.main(["sessions", "export", "--session", "c1", "--rebuild"]) == 0
+    capsys.readouterr()
+    rebuilt = sessions.records(str(folder))
+    assert all((folder / name).read_bytes().startswith(body) for name, body in old.items())
+    assert rebuilt[:len(original_rows)] == original_rows
+    assert [r["seq"] for r in rebuilt] == list(range(len(rebuilt)))
+    added = rebuilt[len(original_rows) + 1:]
+    assert [r["workspace_event_id"] for r in added] == ["event-1", "event-4", "event-5", "event-6"]
+    assert all(r["source_seq"] == seq_for_time[r["at"]] and r["source"] == "claude_workspace"
+               and set(r) == {"kind", "source", "seq", "source_seq", "source_kind", "at", "workspace",
+                              "workspace_event_id"} for r in added)
+    assert cli.main(["sessions", "workspace", "c1", "--json"]) == 0
+    history = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["event_id"] for r in history] == ["event-1", "event-4", "event-5", "event-6", "event-7"]
+    assert [r["seq"] for r in history[:4]] == [r["source_seq"] for r in added]
+    assert [r["workspace"]["cwd"] for r in history[:4]] == [original, linked, linked, original]
+    assert cli.main(["sessions", "workspace", "c1", "--compare", str(history[0]["seq"]),
+                     str(history[3]["seq"]), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["result"] == "match"
+    assert sessions.export_file("claude-code", native, again=True) == 0
+    assert sessions.records(str(folder)) == rebuilt
+
+    # A second Mac gets only the workspace annotations whose source records the existing sync policy carries.
+    assert sessions._write_synced(folder, remote, _meta(native)) == 1
+    assert all((remote / name).read_bytes().startswith(body) for name, body in old_remote.items())
+    synced = sessions.records(str(remote))
+    assert all(r.get("workspace_event_id") != "event-4" for r in synced)
+    assert "Only on this machine." not in json.dumps(synced)
+    copy = {**_meta(native), "folder": str(remote)}
+    assert [r["event_id"] for r in sessions.workspace_history(copy)] == ["event-1", "event-5", "event-6", "event-7"]
+    assert sessions._write_synced(folder, remote, _meta(native)) == 0
+
+
+def test_old_workspace_citations_distinguish_identical_records_at_one_time(harness, monkeypatch):
+    native, original = harness["claude"], harness["work"]
+    linked = str(Path(original) / "branch")
+    first = {"type": "user", "sessionId": "c1", "uuid": "first", "cwd": original,
+             "timestamp": "2026-10-30T12:00:00Z", "permissionMode": "default",
+             "message": {"role": "user", "content": "Continue."}}
+    answer = {"type": "assistant", "sessionId": "c1", "timestamp": first["timestamp"],
+              "message": {"role": "assistant", "content": [{"type": "text", "text": "Ready."}]}}
+    second = {**first, "uuid": "second", "cwd": linked}
+    second.pop("permissionMode")  # the later native row did not supply a permission mode
+    missing_id = {**first, "uuid": None, "timestamp": "2026-10-30T12:01:00Z"}
+    _jsonl(native, [first, answer, second, answer, missing_id])
+    with monkeypatch.context() as patch:
+        patch.setitem(sessions.ADAPTERS, "claude-code", sessions._claude_records)
+        sessions.export_file("claude-code", native)
+    before = sessions.records(_meta(native)["folder"])
+    assert sessions.export_file("claude-code", native, again=True) == 2
+    after = sessions.records(_meta(native)["folder"])
+    assert after[:len(before)] == before
+    rows = sessions.workspace_history(_meta(native))
+    assert [(r["seq"], r["event_id"], r["workspace"]) for r in rows] == [
+        (0, "first", {"cwd": original, "permissionMode": "default"}), (2, "second", {"cwd": linked})]
+    assert sessions.export_file("claude-code", native, again=True) == 0
+    assert sessions.records(_meta(native)["folder"]) == after
+
+
 def test_codex_workspace_history_keeps_the_return_and_a_permission_only_change(harness, capsys):
     owner = "01a18a2b-0000-7000-8000-000000000003"
     native = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "10" / "30" / f"rollout-2026-10-30T10-00-00-{owner}.jsonl"
@@ -896,6 +1022,246 @@ def test_sync_copies_the_conversation_and_tool_calls_and_never_an_unplaced_sessi
                                "message": {"role": "user", "content": "One more thing."}}])
     sessions.sync()
     assert _git(synced["remote"], "rev-list", "--count", "main") == "2"
+
+
+@pytest.mark.parametrize("refuse_first", [False, True])
+def test_monthly_sync_publishes_only_the_archive_files_it_owns(synced, capsys, refuse_first):
+    repo, remote = synced["repo"], synced["remote"]
+    staged = "2026-10/other-session/notes.txt"
+    adjacent = "2026-10/claude-code-c1/reading notes.txt"
+    transcript_note = "2026-10/claude-code-c1/transcript-notes.jsonl"
+    for rel in (staged, adjacent, transcript_note):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("another writer's first version\n")
+    _git(repo, "add", "--", staged)
+    (repo / staged).write_text("another writer's later version\n")
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    if refuse_first:
+        hooks = repo / ".git" / "hooks"
+        gate = hooks / "pre-commit"
+        gate.write_text('#!/bin/sh\ntest -f "$(git rev-parse --git-dir)/fixture-ready"\n')
+        gate.chmod(0o755)
+        _git(repo, "config", "core.hooksPath", str(hooks))
+        assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+        assert "commit for 2026-10 refused" in capsys.readouterr().out
+        assert _git(repo, "diff", "--cached", "--name-only") == staged
+        (repo / ".git" / "fixture-ready").touch()
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "ls-tree", "-r", "--name-only", "main").splitlines() == [
+        "2026-10/claude-code-c1/meta.json", "2026-10/claude-code-c1/transcript-0001.jsonl"]
+    assert _git(repo, "diff", "--cached", "--name-only") == staged
+    assert _git(repo, "show", ":" + staged) == "another writer's first version"
+    assert (repo / staged).read_text() == "another writer's later version\n"
+    assert (repo / adjacent).read_text() == "another writer's first version\n"
+    assert (repo / transcript_note).read_text() == "another writer's first version\n"
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "rev-list", "--count", "main") == "1"
+
+
+@pytest.mark.parametrize("name,stage", [(name, stage) for name in ("meta.json", "transcript-0001.jsonl") for stage in (False, True)])
+def test_monthly_sync_preserves_an_independent_edit_to_a_generated_file(synced, capsys, name, stage):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    capsys.readouterr()
+    directory = repo / "2026-10" / "claude-code-c1"
+    edited = directory / name
+    untouched = directory / ("meta.json" if name.startswith("transcript-") else "transcript-0001.jsonl")
+    before, original = untouched.read_bytes(), _git(remote, "rev-parse", "main")
+    edited.write_text("independent edit\n")
+    if stage:
+        _git(repo, "add", "--", str(edited))
+        edited.write_text("second independent edit\n")
+    work, index = edited.read_bytes(), _git(repo, "diff", "--cached", "--raw")
+    _jsonl(synced["claude"], [{"type": "user", "cwd": synced["work"], "timestamp": "2026-10-30T12:00:00Z",
+                               "message": {"role": "user", "content": "A later question."}}])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert f"{name} has a local change" in capsys.readouterr().out
+    assert edited.read_bytes() == work and untouched.read_bytes() == before
+    assert _git(repo, "diff", "--cached", "--raw") == index
+    assert _git(remote, "rev-parse", "main") == original
+    _git(repo, "restore", "--staged", "--worktree", "--", str(edited))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "rev-list", "--count", "main") == "2"
+
+
+@pytest.mark.parametrize("edit", ["between sessions", "commit hook"])
+def test_monthly_commit_cannot_publish_an_edit_made_after_rendering(synced, monkeypatch, edit):
+    repo, remote = synced["repo"], synced["remote"]
+    rows = _claude_rows(synced["work"])
+    _jsonl(synced["claude"], rows)
+    _jsonl(synced["claude"].with_name("c2.jsonl"), [{**row, "sessionId": "c2"} for row in rows])
+    rel = "2026-10/claude-code-c1/meta.json"
+    target = repo / rel
+    if edit == "between sessions":
+        write = sessions._write_synced
+
+        def with_peer(*args, **kwargs):
+            result = write(*args, **kwargs)
+            if args[1] == target.parent:
+                target.write_text("local annotation\n")
+            return result
+
+        monkeypatch.setattr(sessions, "_write_synced", with_peer)
+    else:
+        hooks = repo / ".git" / "hooks"
+        hook = hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\nprintf 'local annotation\\n' > " + rel + "\n")
+        hook.chmod(0o755)
+        _git(repo, "config", "core.hooksPath", str(hooks))
+    code = cli.main(["sessions", "sync", "--workspace", "acme"])
+    assert target.read_text() == "local annotation\n"
+    if code:
+        assert subprocess.run(["git", "-C", str(remote), "rev-parse", "--verify", "--quiet", "main"]).returncode
+    else:
+        assert json.loads(_git(remote, "show", "main:" + rel))["session"] == "c1"
+        assert "local annotation" not in _git(remote, "show", "main:" + rel)
+        assert _git(repo, "diff", "--name-only") == rel
+
+
+@pytest.mark.parametrize("peer_edits", [False, True])
+def test_refused_month_can_retry_after_the_native_conversation_grows(synced, peer_edits):
+    repo, remote, native = synced["repo"], synced["remote"], synced["claude"]
+    _jsonl(native, _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    first = _git(remote, "rev-parse", "main")
+    hooks = repo / ".git" / "hooks"
+    gate = hooks / "pre-commit"
+    gate.write_text("#!/bin/sh\nexit 1\n")
+    gate.chmod(0o755)
+    _git(repo, "config", "core.hooksPath", str(hooks))
+    base = {"cwd": synced["work"], "sessionId": "c1"}
+    _jsonl(native, [_typed(base, "Second question.", "2026-10-30T16:00:00Z")])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert _git(remote, "rev-parse", "main") == first
+    meta = repo / "2026-10/claude-code-c1/meta.json"
+    if peer_edits:
+        meta.write_text("other writer\n")
+    gate.write_text("#!/bin/sh\nexit 0\n")
+    _jsonl(native, [_typed(base, "Third question.", "2026-10-30T17:00:00Z")])
+    code = cli.main(["sessions", "sync", "--workspace", "acme"])
+    if peer_edits:
+        assert code == 1 and meta.read_text() == "other writer\n" and _git(remote, "rev-parse", "main") == first
+    else:
+        assert code == 0
+        body = _git(remote, "show", "main:2026-10/claude-code-c1/transcript-0001.jsonl")
+        assert body.count("Second question.") == body.count("Third question.") == 1
+        assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+        assert _git(remote, "rev-list", "--count", "main") == "2"
+
+
+def test_a_verified_month_recovers_its_index_after_a_commit_interruption(synced, monkeypatch):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    note = repo / "2026-10" / "notes.txt"
+    note.parent.mkdir(parents=True)
+    note.write_text("approved first edition")
+    _git(repo, "add", "--", str(note))
+    note.write_text("independent second edition")
+    finish = sessions._finish_archive_commit
+
+    def stop_after_native_commit(checkout, marker, carried=None):
+        if carried is not None:
+            raise OSError("fixture interruption after the native Git commit")
+        return finish(checkout, marker)
+
+    monkeypatch.setattr(sessions, "_finish_archive_commit", stop_after_native_commit)
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    local = _git(repo, "rev-parse", "HEAD")
+    assert subprocess.run(["git", "-C", str(remote), "rev-parse", "--verify", "--quiet", "main"]).returncode
+    monkeypatch.setattr(sessions, "_finish_archive_commit", finish)
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(remote, "rev-parse", "main") == local and _git(remote, "rev-list", "--count", "main") == "1"
+    assert _git(repo, "diff", "--cached", "--name-only") == "2026-10/notes.txt"
+    assert _git(repo, "show", ":2026-10/notes.txt") == "approved first edition" and note.read_text() == "independent second edition"
+
+
+def test_a_hook_preparing_different_bytes_cannot_publish_them_on_a_subsequent_sync(synced, capsys):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    published = _git(remote, "rev-parse", "main")
+    hooks = repo / ".git" / "hooks"
+    rel = "2026-10/claude-code-c1/meta.json"
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\nprintf '\\n' >> " + rel + "\ngit add -- " + rel + "\n")
+    hook.chmod(0o755)
+    _git(repo, "config", "core.hooksPath", str(hooks))
+    _jsonl(synced["claude"], [_typed({"cwd": synced["work"], "sessionId": "c1"}, "A new question.", "2026-10-30T17:00:00Z")])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert "differs from its prepared tree" in capsys.readouterr().out
+    assert _git(remote, "rev-parse", "main") == published
+
+
+def test_missing_working_segment_cannot_remove_the_other_macs_published_records(synced, capsys):
+    repo, remote = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    capsys.readouterr()
+    rel = "2026-10/claude-code-c1/transcript-0002.jsonl"
+    segment = repo / rel
+    segment.write_text('{"seq": 30, "kind": "user", "text": "An independently recorded question"}\n')
+    _git(repo, "add", "--", rel)
+    _git(repo, "commit", "-m", "Record the other session", "--", rel)
+    _git(repo, "push")
+    published = _git(remote, "rev-parse", "main")
+    segment.unlink()
+    _jsonl(synced["claude"], [{"type": "user", "cwd": synced["work"], "timestamp": "2026-10-30T12:00:00Z",
+                               "message": {"role": "user", "content": "A different addition."}}])
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert "records this Mac's archive does not" in capsys.readouterr().out
+    assert _git(remote, "rev-parse", "main") == published
+    assert not segment.exists() and _git(repo, "diff", "--name-only") == rel
+
+
+def test_normal_sync_repairs_an_unchanged_archives_published_metadata_only(synced, monkeypatch, capsys):
+    repo, origin = synced["repo"], synced["remote"]
+    _jsonl(synced["claude"], _claude_rows(synced["work"]))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    capsys.readouterr()
+    rel = "2026-10/claude-code-c1/meta.json"
+    target = repo / rel
+    original = json.loads(target.read_text())
+    original["field_from_the_other_mac"] = "retained"
+    legacy = {**original, "last_claude_workspace": {"cwd": "/local-only/last-result"}}
+    target.write_text(json.dumps(legacy))
+    _git(repo, "commit", "--only", "-m", "Earlier sync", "--", rel)
+    _git(repo, "push")
+    earlier = _git(origin, "rev-parse", "main")
+    transcript = rel.replace("meta.json", "transcript-0001.jsonl")
+    old_blob = _git(origin, "rev-parse", "main:" + transcript)
+    staged, working = (repo / "2026-10" / name for name in ("another-session", "local-note"))
+    staged.write_text("separately staged")
+    _git(repo, "add", "--", str(staged))
+    working.write_text("separate work")
+    earlier_index = _git(repo, "diff", "--cached", "--raw")
+    monkeypatch.setattr(sessions, "_write_synced", lambda *_: pytest.fail("an unchanged archive was reread"))
+    target.write_text(json.dumps({**legacy, "pending_edit": True}))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert json.loads(target.read_text())["pending_edit"] and _git(origin, "rev-parse", "main") == earlier
+    target.write_text(json.dumps(legacy))
+
+    hooks = repo / ".git" / "hooks"
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\ntest -f .git/ready-for-metadata-sync\n")
+    hook.chmod(0o755)
+    _git(repo, "config", "core.hooksPath", str(hooks))
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 1
+    assert json.loads(target.read_text()) == original
+    assert _git(origin, "rev-parse", "main") == earlier
+    (repo / ".git" / "ready-for-metadata-sync").touch()
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert json.loads(_git(origin, "show", "main:" + rel)) == original
+    assert json.loads(_git(origin, "show", earlier + ":" + rel)) == legacy
+    assert _git(origin, "diff", "--name-only", earlier, "main") == rel
+    assert _git(origin, "rev-parse", "main:" + transcript) == old_blob
+    assert _git(repo, "diff", "--cached", "--raw") == earlier_index
+    assert working.read_text() == "separate work" and staged.read_text() == "separately staged"
+    fixed = _git(origin, "rev-parse", "main")
+    assert cli.main(["sessions", "sync", "--workspace", "acme"]) == 0
+    assert _git(origin, "rev-parse", "main") == fixed
 
 
 def test_sessions_another_mac_synced_are_read_from_the_repo(synced):
@@ -3185,14 +3551,18 @@ def test_the_hourly_fetch_leaves_fetch_head_alone_says_why_and_never_asks(tmp_pa
     gone, odd = tmp_path / "workspaces" / "ai-knowledge-gone", tmp_path / "workspaces" / "ai-knowledge-odd"
     for repo in (gone, odd):
         _g(tmp_path, "init", "-q", str(repo))
-    _g(gone, "remote", "add", "origin", str(tmp_path / "no-such-remote.git"))
+    missing_remote = tmp_path / ("shelf-" + "a" * 100) / ("shelf-" + "b" * 100) / "no-such-remote.git"
+    _g(gone, "remote", "add", "origin", str(missing_remote))
     subprocess.run([b"git", b"-C", bytes(odd), b"remote", b"add", b"origin", b"/no/such/caf\xe9.git"], check=True)
     write_config({"knowledge_roots": [str(knowledge), str(gone), str(odd)]})
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
     sessions.fetch()
     assert (knowledge / ".git" / "FETCH_HEAD").read_bytes() == head
     kept = json.loads((sessions.root() / ".state" / "fetch.json").read_text(encoding="utf-8"))["repos"]
-    assert "does not appear to be a git repository" in kept[str(gone)]["failed"] and kept[str(odd)]["failed"]
+    reason = kept[str(gone)]["failed"]
+    assert len(reason) <= 200 and reason.startswith("fatal: ")
+    assert "no-such-remote.git" in reason and "does not appear to be a git repository" in reason
+    assert kept[str(odd)]["failed"]
     seen, run = [], subprocess.run
     monkeypatch.setattr(subprocess, "run", lambda args, **kw: seen.append((args, kw.get("env") or {})) or run(args, **kw))
     _g(odd, "config", "core.sshCommand", "ssh -i /a/key/of/their/own")
@@ -3201,6 +3571,24 @@ def test_the_hourly_fetch_leaves_fetch_head_alone_says_why_and_never_asks(tmp_pa
     assert all("--no-write-fetch-head" in a for a, _ in seen if "fetch" in a) and sorted(fetches) == sorted(map(str, (knowledge, gone, odd)))
     assert all(e["GIT_TERMINAL_PROMPT"] == "0" and e["GCM_INTERACTIVE"] == "never" for e in fetches.values())
     assert "BatchMode=yes" in fetches[str(knowledge)]["GIT_SSH_COMMAND"] and "GIT_SSH_COMMAND" not in fetches[str(odd)]
+
+
+@pytest.mark.parametrize("address_path", ["catalog.git", "shelves/" * 60 + "catalog.git"])
+def test_fetch_errors_keep_the_reason_and_remove_url_userinfo(monkeypatch, tmp_path, address_path):
+    address = f"https://reader@example.invalid/{address_path}"
+    failure = f"fatal: unable to access '{address}': repository unavailable"
+    result = subprocess.CompletedProcess([], 1, b"", failure.encode())
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: result)
+
+    reason = sessions._fetch_one(str(tmp_path))
+    full = failure.replace("reader@", "")
+    assert "reader@" not in reason
+    if len(full) <= 200:
+        assert reason == full
+    else:
+        assert len(reason) == 200
+        assert reason.startswith("fatal: unable to access 'https://example.invalid/")
+        assert reason.endswith("catalog.git': repository unavailable")
 
 
 def test_the_hourly_fetch_says_when_it_is_off_or_has_nothing_to_fetch(tmp_path, write_config, capsys):

@@ -697,6 +697,37 @@ def test_ci_installs_the_connector_lock_only_where_its_packages_are_used():
     assert "SYNTHESIS_REQUIRE_FASTMCP=1" in step["run"]
 
 
+def test_ci_runs_the_supported_deepseek_engine_in_one_hosted_job():
+    from fnmatch import fnmatchcase
+    from itertools import product
+
+    job = ci_workflow()["jobs"]["test"]
+    steps = job["steps"]
+    node, = [step for step in steps if step.get("id") == "deepseek_node"]
+    setup, = [step for step in steps if "SYNTHESIS_TEST_DSH_RUNTIME" in step.get("run", "")]
+    run, = [step for step in steps if "python -m pytest" in step.get("run", "")]
+    assert steps.index(node) < steps.index(setup) < steps.index(run)
+    assert re.fullmatch(r"actions/setup-node@[a-f0-9]{40}", node["uses"])
+    assert node["with"] == {"node-version": "24", "package-manager-cache": False}
+    assert setup["if"] == "steps.deepseek_node.outcome == 'success'"
+    matrix = job["strategy"]["matrix"]
+    owner, = [part for part in matrix["part"] if fnmatchcase("tests/test_dsh_adapter.py", part)]
+    selected = [(os_name, python, part) for os_name, python, part in product(matrix["os"], matrix["python"], matrix["part"])
+                if github_expression("${{ " + node["if"] + " }}",
+                                     {"matrix": {"os": os_name, "python": python, "part": part}})]
+    assert selected == [("ubuntu-latest", "3.12", owner)]
+    assert 'ci --ignore-scripts --engine-strict' in setup["run"] and '>> "$GITHUB_ENV"' in setup["run"]
+
+    fixture = ROOT / "tests" / "fixtures" / "deepseek-compaction"
+    manifest = json.loads((fixture / "package.json").read_text(encoding="utf-8"))
+    packages = json.loads((fixture / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+    assert manifest["private"] is True and manifest["dependencies"] == packages[""]["dependencies"]
+    assert manifest["dependencies"]["@deepseek-ai/dsh-agent-loop"] == dsh.FLOOR
+    for path, package in packages.items():
+        if path:
+            assert package["resolved"].startswith("https://registry.npmjs.org/") and package["integrity"].startswith("sha512-"), path
+
+
 def test_only_the_skills_parts_fetch_chrome_and_a_runner_that_provides_it_is_not_made_to():
     """The browser tests are all in skills' folders, so only those three parts fetch Chrome's headless shell (about 90 MB
     each time); a self-hosted runner that already provides one, in its own environment, is not made to fetch another."""

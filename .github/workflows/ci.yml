@@ -140,6 +140,20 @@ jobs:
         run: |
           python -m pip install --require-hashes --no-deps -r skills/synthesis-kb-distribution/scripts/connector/requirements.txt
           echo "SYNTHESIS_REQUIRE_FASTMCP=1" >> "$GITHUB_ENV"
+      - name: Set up Node for the DeepSeek engine
+        id: deepseek_node
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.part == 'tests/test_[d-h]*.py'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install the supported DeepSeek engine for the offline compaction test
+        if: steps.deepseek_node.outcome == 'success'
+        run: |
+          runtime=$(mktemp -d "$RUNNER_TEMP/deepseek-compaction.XXXXXX")
+          cp tests/fixtures/deepseek-compaction/package.json tests/fixtures/deepseek-compaction/package-lock.json "$runtime/"
+          npm --prefix "$runtime" ci --ignore-scripts --engine-strict --no-audit --no-fund
+          echo "SYNTHESIS_TEST_DSH_RUNTIME=$runtime" >> "$GITHUB_ENV"
       - name: Run this group of core or skill tests
         run: python -m pytest -q ${{ matrix.part }}
         env:

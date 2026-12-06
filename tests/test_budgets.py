@@ -4216,8 +4216,23 @@ ROOT = Path(__file__).resolve().parents[1]
 # R1.1/R1.4: two CLI lines select the existing session once and expose an explicit local checkpoint refresh.
 # R1.1: 23 lines read the exact regular checkpoint blob and bound its labeled fields.
 # Five lines pin the comparison to one fetched commit and include it on explicit refresh.
+# A71 adds 19 lines to integrate.py. Eighteen explain a mixed commit, name the revisions and count the
+# selected differences on refusal, including an unavailable Git read. One connects that report to the existing refusal.
+# Older Claude archives add 36 lines in sessions.py for matching a native event to its original citation,
+# appending its workspace observations and keeping local-only records private; three CLI lines explain the rebuild.
+# Three lines in sync read existing metadata and remove a previously copied Claude export cursor.
+# Four lines select unchanged local Claude archives during ordinary sync. The other 34 find existing
+# published metadata, preserve unrelated work, retry an interrupted correction and commit only the affected file.
+# The hourly fetch retains both ends of a long diagnostic after removing remote user information.
+# Monthly archive sync adds 4 lines for generated segment names, 14 to read the two Git states,
+# 6 for literal path lists of any length, 16 to commit only this writer's files, and 21 to protect edits and history.
+# Independent monthly-sync review adds 97 lines. Two imports and one Git-call line support a private index.
+# Five lines report Git failures, four compute the generated blob, 18 reconcile an interrupted commit,
+# and 41 verify and commit the prepared tree with ordinary hooks. This replaces the four-line path-only helper.
+# Two workspace lines and one cursor line connect the transaction. Rendering gains 21 lines for fresh status,
+# verified ownership across retries and complete file replacements. Six lines separate the added functions.
 # Eight net guard lines resolve protected directories for the commands that use them and reuse each directory's membership in that reading.
-CORE_BUDGET = 34460
+CORE_BUDGET = 34718
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4267,8 +4282,15 @@ CORE_BUDGET = 34460
 # occurrence and title policy, nine retain verified copies or report gaps, and two skip working-location status.
 # Travel review adds 16 lines: six share the availability-title preference in slot_check, two import
 # it in occurrences, and travel_check adds eight net for reading the cited calendar and detecting links in a booking.
+# The same 19 handoff lines are included in the plugin count.
+# The same 39 archive recovery and help lines are included in the plugin count.
+# The same three cursor-cleanup lines are included in the plugin count.
+# The same 38 ordinary-sync lines are included in the plugin count.
+# The same fetch diagnostic line ships in the plugin.
+# The same 61 monthly archive sync lines are included in the plugin count.
+# The 97 lines for verified archive publication and retry recovery also ship in the plugin.
 # The whole plugin includes the same eight guard lines.
-PLUGIN_BUDGET = 71420
+PLUGIN_BUDGET = 71678
 
 
 def _lines(files):

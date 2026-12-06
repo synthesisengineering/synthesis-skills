@@ -357,6 +357,9 @@ def cmd_sessions(args) -> int:
                 return {"match": 0, "different": 1, "incomplete": 2}[result]
             if not rows:
                 print("This session archive contains no recorded workspace evidence.", file=sys.stderr)
+                if archives[0].get("harness") == "claude-code":
+                    print("The Mac that has the original Claude transcript can rebuild this session's export "
+                          "with synthesis sessions export --rebuild --session <session-id>.", file=sys.stderr)
                 return 1
             for row in rows:
                 event = next((f" {key}={row[key]}" for key in ("turn_id", "event_id") if key in row), "")

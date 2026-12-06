@@ -254,7 +254,10 @@ file names relative to its bound canonical project. Claim the files first. The c
 changes with the usual hooks, publishes just their commits, then reads back the remote branch and compares
 the selected files. When upstream has the exact starting contents and modes for a series of selected-only
 commits, the command can publish the rest of that series and leave older mixed commits in place. A needed commit
-that includes an unselected file requires reconciliation. A failed readback leaves the outcome open. Read the
+that includes an unselected file requires reconciliation. The refusal names that local commit. If a later
+checkpoint covers only selected files, the report identifies its parent and the fetched upstream revision,
+then counts how many selected paths differ, including changes in file mode. Review those paths from a clean
+checkout of the upstream branch. The original chat can keep its workspace. A failed readback leaves the outcome open. Read the
 branch again before attempting another publication.
 
 The process can make a temporary Git checkout for integration. It keeps the current chat open in its original
@@ -269,6 +272,10 @@ Codex labels the session-start directory separately. Its turn records give the d
 roots, write entries and permission-policy fingerprint where present, with the turn ID where supplied. A return
 or a permission change in the same directory has its own record. Claude Code observations come from the owning
 session's rows and include the event ID and permission mode when recorded. Missing fields remain unknown.
+For an older Claude archive, use `synthesis sessions export --rebuild --session <session-id>` on the Mac
+that still has the original transcript. The exporter appends the workspace facts it can tie to a native
+event and an existing archive record. The workspace command cites the original record number. The usual
+sync carries observations from records shared between Macs. A tool result and its observation stay local.
 To check a return to a previous workspace, add `--compare BEFORE AFTER` with two record numbers from that list.
 The result names the fields that changed and any missing evidence. Exit 0 means the recorded fields match,
 1 means at least one differs, and 2 means the comparison is incomplete. Codex records roots, write entries
