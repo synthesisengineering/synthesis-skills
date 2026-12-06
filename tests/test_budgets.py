@@ -4298,7 +4298,9 @@ CORE_BUDGET = 34914
 # 29 to select the article, assignment and source, 13 to verify and return the pinned rubric, and 18 for the CLI.
 # Travel adds 15 net lines to identify the linked booking covering each walk and report other overlaps.
 # Travel adds five net lines to validate copies across both source lists and verify each against its named busy booking.
-PLUGIN_BUDGET = 72023
+# The weekly profile review adds 120 lines: 35 for runtime discovery and inputs, 22 for tab dispositions,
+# 43 for the Friday schedule, full profile read and next action, and 20 for the command and its errors.
+PLUGIN_BUDGET = 72143
 
 
 def _lines(files):
