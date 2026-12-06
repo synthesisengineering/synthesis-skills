@@ -4231,7 +4231,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # and 41 verify and commit the prepared tree with ordinary hooks. This replaces the four-line path-only helper.
 # Two workspace lines and one cursor line connect the transaction. Rendering gains 21 lines for fresh status,
 # verified ownership across retries and complete file replacements. Six lines separate the added functions.
-CORE_BUDGET = 34710
+# Eight net guard lines resolve protected directories for the commands that use them and reuse each directory's membership in that reading.
+CORE_BUDGET = 34718
 # A63 final review adds 19 net lines: 4 share the locked append and 1 locks the fact decision,
 # 14 enforce the requested kind, a complete source, retained coverage and their status explanations.
 # A65 review adds 54 net lines: 47 in travel_check for occurrence identity, independent bookings and complete reads,
@@ -4288,7 +4289,8 @@ CORE_BUDGET = 34710
 # The same fetch diagnostic line ships in the plugin.
 # The same 61 monthly archive sync lines are included in the plugin count.
 # The 97 lines for verified archive publication and retry recovery also ship in the plugin.
-PLUGIN_BUDGET = 71670
+# The whole plugin includes the same eight guard lines.
+PLUGIN_BUDGET = 71678
 
 
 def _lines(files):
@@ -4354,6 +4356,25 @@ def test_bash_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
 
 
 FILE_HOOK_NEEDS = tuple(name for name in HOOK_NEEDS if name != "urllib.parse")  # no send to read
+
+
+def test_shell_hook_resolves_protected_directories_when_the_command_needs_them(tmp_path, monkeypatch):
+    from synthesis import guards, paths
+
+    archive = str(paths.codex_home() / "archived_sessions")
+    resolved = []
+    real = guards._real
+
+    def observe(path):
+        if path == archive:
+            resolved.append(path)
+        return real(path)
+
+    monkeypatch.setattr(guards, "_real", observe)
+    assert guards.check("Bash", {"command": "ls -la && git status"}, {}, cwd=str(tmp_path)) is None
+    assert not resolved
+    assert guards.check("Bash", {"command": r"find . -execdir ls \;"}, {}, cwd=str(tmp_path)) is None
+    assert resolved
 
 
 def test_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
