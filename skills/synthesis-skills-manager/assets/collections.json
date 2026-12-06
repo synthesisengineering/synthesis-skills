@@ -65,6 +65,7 @@
     "skills/synthesis-daily-rituals/scripts/plate.py": "the rituals' records are the runtime's",
     "skills/synthesis-daily-rituals/scripts/relied_on.py": "it checks the guards the runtime runs",
     "skills/synthesis-daily-rituals/scripts/ritual_state.py": "the rituals' records are the runtime's",
+    "skills/synthesis-daily-rituals/scripts/weekly_tabs.py": "the runtime identifies the review week and tracks which chats still need each tab",
     "skills/synthesis-voice-learning/scripts/voice_harvest.py": "the send records and the session archive are the runtime's"
   },
   "optional_loads": {

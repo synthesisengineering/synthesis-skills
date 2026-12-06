@@ -18,7 +18,7 @@ for root in (source, installed):
 try:
     from synthesis import rituals, tab_use  # noqa: E402
 except ImportError as exc:
-    print(f"{__file__} needs the synthesis runtime ({exc}). Run it from the plugin or its source checkout.", file=sys.stderr)
+    print(f"Weekly tab review needs the synthesis runtime, which cannot be imported ({exc}). Install the core with this collection or run from the full checkout.", file=sys.stderr)
     sys.exit(2)
 
 
