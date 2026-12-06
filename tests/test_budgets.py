@@ -4262,7 +4262,9 @@ CORE_BUDGET = 34452
 # new function boundaries account for the remaining 12 blank lines.
 # Validating every explicit client adds 16 onboarding lines for the shared argument parser, setup's required
 # client, the release tool's empty selection and the adapter diagnostic. Release uses the same parser.
-PLUGIN_BUDGET = 71364
+# The writing skill adds 77 lines for its standalone editorial prompt: 17 for shared inputs and authorship labels,
+# 29 to select the article, assignment and source, 13 to verify and return the pinned rubric, and 18 for the CLI.
+PLUGIN_BUDGET = 71441
 
 
 def _lines(files):

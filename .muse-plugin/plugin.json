@@ -207,6 +207,10 @@
         "path": "skills/synthesis-model-tiers/SKILL.md"
       },
       {
+        "id": "synthesis-model-writing-patterns",
+        "path": "skills/synthesis-model-writing-patterns/SKILL.md"
+      },
+      {
         "id": "synthesis-okf",
         "path": "skills/synthesis-okf/SKILL.md"
       },

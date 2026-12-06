@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-content-quality"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.0.0"
+  version: "3.1.0"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -24,8 +24,8 @@ Rule numbers are the section numbers that other files cite as "SKILL.md section 
 2. **Agreement counts only among graph-independent sources.** Sources that trace to one AI-generated upstream, or to the author's own doctrine, are single-sourced however many there are.
 3. **Verify against the primary source.** Secondary and tertiary sources help you find it; AI output is what you check, never what you check against.
 4. **Check the framing, not just the number.** The common errors are 4a to 4g: wrong framing, conflated findings, wrong specifics, wrong entity, misattribution, fabricated citation, superseded data.
-5. **Apply the nine C1 protocols wherever their claim type appears:** nested attribution, paraphrase drift, composite quotes, position shifting, translation drift, URL rot, synthetic sources, citation laundering, per-family hallucination.
-6. **When the producing model family is known, run its signature check first** (Claude: DOIs; GPT: URLs; Gemini: vague attribution), rather than every check on every piece.
+5. **Apply the nine C1 protocols wherever their claim type appears:** nested attribution, paraphrase drift, composite quotes, position shifting, translation drift, URL rot, synthetic sources, citation laundering, recurrent source errors.
+6. **Choose factual checks from the claim and independent record.** A paper identifier, link or attributed statement calls for the same verification across drafts. An explicit research study with independently documented model versions can compare error rates afterward. Wording and author declarations supply no source verdict.
 7. **A quote is verified only when** it exists, its wording is exact, its speaker and context are right, and it is one continuous utterance traced to the original speaker; paraphrase never gains quotation marks. A misquote damages trust out of proportion.
 8. **A study is verified only when** existence, paper number, every author, venue, method, findings and retraction status check out. An unfindable study's citation is removed; its claim is re-sourced, hedged or cut.
 9. **A backdated article cites only sources that predate its date**, unless marked "Updated on", and its time-relative words are true as of that date.
@@ -36,6 +36,10 @@ Rule numbers are the section numbers that other files cite as "SKILL.md section 
 
 ## Contents
 
+- [3.0.0 entry point](references/entrypoint-3.0.0.md). Use this complete historical text to trace the former rule numbers and explanations.
+- [Prior signature summaries](references/past-source-signatures.md). Use when tracing the old checklist’s examples or claims.
+- [Prior family-checking method](references/family-method-v2-archive.md). Its original instructions are preserved for historical replication. Factual review follows rules 1–6 above.
+
 - [references/verification-steps.md](references/verification-steps.md): sections 1, 2, 3, 7, 8 and 13 in full: claim extraction, the confidence table and graph-independence check, the source hierarchy, the quote and study protocols, the decision tree. Read it when starting a fact-check.
 - [references/error-patterns.md](references/error-patterns.md): sections 4 to 6: errors 4a to 4g with examples, summaries of the nine C1 protocols and of the family signatures. Read it when a claim looks wrong, to name the error and pick the deeper protocol.
 - [references/temporal-and-translation.md](references/temporal-and-translation.md): sections 9 and 10. Read it when the article is backdated or has been de-jargoned, anonymized or simplified.
@@ -43,9 +47,9 @@ Rule numbers are the section numbers that other files cite as "SKILL.md section 
 - [detailed-protocols.md](references/detailed-protocols.md): All nine C1 protocol sections with full failure modes, worked examples, and detection procedures. An index to three parts; read the part with the protocol you are applying:
   - [references/detailed-protocols-quotes.md](references/detailed-protocols-quotes.md): C1-NESTED, PARAPH, COMPOSITE, POSSHIFT
   - [references/detailed-protocols-sources.md](references/detailed-protocols-sources.md): C1-TRANS, URLROT, SYNTH, LAUNDER
-  - [references/detailed-protocols-model-families.md](references/detailed-protocols-model-families.md): C1-TOOLHALL, incident list
+  - [references/detailed-protocols-model-families.md](references/detailed-protocols-model-families.md): historical C1-TOOLHALL examples and incident list, for known-version research
 - [autopilot-research-quality.md](references/autopilot-research-quality.md): Decision-changing primary evidence, counterevidence and task-specific research acceptance. Read it when research must support a decision.
-- [per-family-hallucination-signatures.md](references/per-family-hallucination-signatures.md): Detailed per-family signature catalog with empirical anchors. An index to two parts; read it for rule 6 in depth:
+- [per-family-hallucination-signatures.md](references/per-family-hallucination-signatures.md): Dated model-family catalog with empirical anchors. Consult only to study a known system under rule 6:
   - [references/per-family-signatures-claude-gpt-gemini.md](references/per-family-signatures-claude-gpt-gemini.md): why, caveats, anchors; Claude, GPT, Gemini
   - [references/per-family-signatures-llama-grok-deepseek-mistral-qwen.md](references/per-family-signatures-llama-grok-deepseek-mistral-qwen.md): Llama, Grok, DeepSeek, Mistral, Qwen
 - [citation-laundering-detection.md](references/citation-laundering-detection.md): Graph-traversal protocol for detecting citation laundering chains. Read it when sources may share an upstream.
@@ -62,7 +66,7 @@ Rule numbers are the section numbers that other files cite as "SKILL.md section 
 3. Verification by Source Hierarchy
 4. Common Error Pattern Detection (4a through 4g, refreshed)
 5. **Nine new protocol sections for v2.0 (C1)**
-6. **Per-family hallucination signatures (v2.0)**
+6. **Source checks selected by claim type.** Family comparisons belong to an explicitly identified research study.
 7. Quote Verification (with nested attribution per v2.0)
 8. Study Verification
 9. Temporal Verification (if backdated)

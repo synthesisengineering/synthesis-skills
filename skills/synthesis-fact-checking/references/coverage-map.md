@@ -96,3 +96,13 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Fact-check articles, posts, news and AI-synthesized content before publication: claims, quotes, studies, URLs and laundered citations. Use to fact-check, verify claims or sources, check accuracy, verify citations, validate references, or audit AI-summarized content."
 ```
+
+## Editorial and research boundary, December 5, 2026
+
+The prior rule 6 read as follows. It is preserved here because the examples remain research evidence while choosing an ordinary factual check now depends on the claim and record.
+
+6. **When the producing model family is known, run its signature check first** (Claude: DOIs; GPT: URLs; Gemini: vague attribution), rather than every check on every piece.
+
+The complete original reference is in [the family-method archive](family-method-v2-archive.md). The rule now directs explicit model-family research to the separate research skill.
+
+The [complete 3.0.0 entry point](entrypoint-3.0.0.md) preserves the prior rule 5 description, rule 6, the former reading order and the original process headings in their exact words.

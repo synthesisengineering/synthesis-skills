@@ -1,3 +1,5 @@
+**Historical research catalog.** The entries below retain their original examples and dates. Use them only to examine a known-version research sample. For a factual review, choose checks from the claim and its source under [the current method](../SKILL.md).
+
 # Per-family hallucination signatures, part 2: Llama, Grok, DeepSeek, Mistral, Qwen
 
 Part 2 of two, split from [per-family-hallucination-signatures.md](per-family-hallucination-signatures.md) so each part can be read in one pass. The text is verbatim, and the index's em-dash audit covers this part. The caveats and empirical anchors that apply to every family are in part 1, [per-family-signatures-claude-gpt-gemini.md](per-family-signatures-claude-gpt-gemini.md).
