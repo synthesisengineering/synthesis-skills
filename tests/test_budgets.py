@@ -4319,6 +4319,10 @@ PLUGIN_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES + SHELL_READING_LI
 # nine for reminders to the owning chat and one for its guard writer inventory. The weekly review adds 23.
 CORE_BUDGET += 177 + 20 + 9 + 1
 PLUGIN_BUDGET += 177 + 20 + 9 + 1 + 23
+# Short correspondence adds 24 lines for imports, fields and private JSON reads, 33 for validating the current
+# draft and audience, seven for one recipient's visible copy and 28 for checking all readings. Its CLI adds 19.
+CORE_BUDGET += 92 + 19
+PLUGIN_BUDGET += 92 + 19
 
 
 def test_core_stays_within_its_budget():

@@ -37,6 +37,20 @@ Answer three questions from those words. What prompted the sender to write now? 
 
 When a saved original fails the read, keep it verbatim and label the proposed revision separately. Repeat the read for the proposed wording before presenting it as ready. A different audience or a change in visible thread context also requires a fresh read.
 
+### Prepare and check the exact draft
+
+Use the core command with a private working copy before returning a new or saved draft. Put the exact text in `body`. In `recipients`, map each addressed identifier to the earlier messages visible to that person in this thread. Use an empty list for a new thread. Optional fields are `subject`, `attachment_names`, `channel`, `account` and `thread`. Keep sender notes in the private brief.
+
+    synthesis sends reader-view current.json --reader sam@example.com
+
+Give one independent reader just the returned `view`. Ask what prompted the message (`trigger`), why this person received it (`recipient`), what they would do (`action`) and what is established or conditional (`event_status`). For each, record an `answer` and an exact `quote` from the body, subject or their visible conversation. For `action` and `event_status`, a null quote can accompany a finding such as “no action requested.” Compare the reading with the sender’s intent before marking it ready.
+
+Keep the returned `draft_sha256` at the top of a private JSON object. Its `readings` maps each addressed identifier to that reader’s `view_sha256`, four answers under `reading`, and a `verdict` of `ready` or `revise`. A saved draft can reuse a passing reading when the content, audience and relevant thread match. Refresh each recipient’s current view when bringing it back.
+
+    synthesis sends checked-draft current.json --readings readings.json
+
+Use the returned body for presentation or filing. A failed check returns no body. Keep the saved original intact and prepare any proposed revision separately. The command validates the recorded findings against the supplied current view. The reader and editor still make the judgment about what the words mean. None of the commands transmits correspondence.
+
 ## A term the reader already knows
 
 Leave it alone. The test is what this reader has seen, not what a stranger would need. Glossing a term the audience uses every day pads the message and talks down to its readers ([`synthesis-writing-pitfalls`](../../synthesis-writing-pitfalls/SKILL.md) pattern 15). The same term may need an introduction for one audience and none for another.
