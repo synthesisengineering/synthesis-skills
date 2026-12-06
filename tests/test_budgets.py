@@ -4330,6 +4330,9 @@ PLUGIN_BUDGET += 31 + 28
 # phrases, and 12 to check that each reader cites the evidence for each fact in a passage they actually received.
 CORE_BUDGET += 26
 PLUGIN_BUDGET += 26
+# Slack staging adds 13 lines for the transport phase and inputs, 13 to match the slot, URL digest and
+# uploaded bytes, eight to form the observed share and four to select the proper provider readback.
+PLUGIN_BUDGET += 13 + 13 + 8 + 4
 
 
 def test_core_stays_within_its_budget():

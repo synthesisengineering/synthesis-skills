@@ -91,6 +91,24 @@ The output contains fixed labels and omits addresses, message text, identifiers 
   file's ID, name, title, size and digest verified from its bytes. If the post timestamp was lost, include
   `matching_post_ids` and `search_complete` from the exact conversation and allocated files.
 
+For one Slack file, the authenticated sender can check the uploaded bytes before it shares them.
+Use `--provider-readback` with a `phase: staged` capture and the sender's own record that it stopped
+before calling completion. Slack has already received the bytes at this point. The private capture
+ties the allocation and upload to the prepared share.
+
+- `auth` holds the successful `auth.test` result. In `allocation.request`, keep the connector's
+  `filename` and `content_length`. In `allocation.response`, keep `ok`, `file_id` and
+  `upload_url_sha256`, computed from the exact signed URL when the provider returned it.
+- In `upload`, record the HTTP `status`, the SHA-256 of the URL actually requested as `url_sha256`,
+  and the exact raw bytes posted as `content_base64`. Keep the signed URL itself out of saved records.
+- In `prepared_completion`, keep the connector arguments for the intended share. These are `file_id`,
+  `channel_id` and, where used, `thread_ts`, `title` and `initial_comment`. The attempt record carries
+  that same file ID in `allocated_file_ids`.
+- If completion was attempted or its result is uncertain, use the conversation and file readback
+  described above. An HTTP 200 on the byte upload establishes receipt by Slack. The separate completion
+  call shares the file and can be made only once. [Slack upload](https://docs.slack.dev/reference/methods/files.getUploadURLExternal/)
+  · [Slack completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/)
+
 `STAGED_MATCH` allows the workflow to return to the original, still-valid guarded send. A content or audience
 change needs a fresh review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPLETE` keep the send on hold.
 `DELIVERY_MATCHED` closes it with the provider receipt. These statuses compare supplied evidence. Only a
