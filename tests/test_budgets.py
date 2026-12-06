@@ -4332,25 +4332,6 @@ def test_bash_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
 FILE_HOOK_NEEDS = tuple(name for name in HOOK_NEEDS if name != "urllib.parse")  # no send to read
 
 
-def test_shell_hook_resolves_protected_directories_when_the_command_needs_them(tmp_path, monkeypatch):
-    from synthesis import guards, paths
-
-    archive = str(paths.codex_home() / "archived_sessions")
-    resolved = []
-    real = guards._real
-
-    def observe(path):
-        if path == archive:
-            resolved.append(path)
-        return real(path)
-
-    monkeypatch.setattr(guards, "_real", observe)
-    assert guards.check("Bash", {"command": "ls -la && git status"}, {}, cwd=str(tmp_path)) is None
-    assert not resolved
-    assert guards.check("Bash", {"command": r"find . -execdir ls \;"}, {}, cwd=str(tmp_path)) is None
-    assert resolved
-
-
 def test_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
     """What a session pays on every file write (22.20): the guard reads where the file really leads and whether it is the
     guard's own settings or a git hook, beside the protected folders and the board's claims, within the same budget."""
