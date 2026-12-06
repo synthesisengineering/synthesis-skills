@@ -145,19 +145,12 @@ The protocol has five steps. Each step has explicit inputs, outputs, and stoppin
 | **REPUTABLE-NEWS** | Reporting by news organization with documented editorial standards, named author, retraction policy | High |
 | **TRADE-PUBLICATION** | Industry publication with named editorial team, but lower verification rigor than reputable news | Moderate |
 | **PERSONAL-BLOG** | Named individual's blog, no editorial review, but identifiable author with traceable credentials | Low |
-| **AI-CONTENT-FARM** | Site producing AI-generated content at volume, no editorial process, no traceable byline, AI markers in content | Very low (treat as not-a-source) |
+| **AI-CONTENT-FARM** | Use this historical category only where mass production and the drafting method are independently documented. Record whether the publisher supplies sources, identifies its editors and corrects errors. | Judge the claim against its traceable evidence. |
 | **USER-GENERATED-FORUM** | Reddit, Twitter, Stack Exchange, or similar; user posts without editorial review | Very low |
 | **SYNTHETIC-CITATION** | Citation to a paper, expert, or institution that does not exist | Zero (not a source) |
 | **DEAD-END** | Source makes the claim without citing further; the claim originates at this node by assertion | Depends on the asserting node's provenance category |
 
-**Detection signals for AI-CONTENT-FARM upstream:**
-
-- Domain registered within the past 18 months.
-- No identifiable editorial team or contact information.
-- High-volume publishing on niche topics with comprehensive coverage and uniform structure.
-- Stylometric AI markers per synthesis-content-quality A1 patterns (saturated vocabulary, exhausted metaphors, conclusion-shaped paragraphs that do not conclude).
-- No outgoing primary-document citations.
-- Author bylines, if present, lead to LinkedIn pages with no traceable institutional affiliations.
+**Reporting on a high-volume publisher.** Identify who operates the site, whether the article identifies its sources, and whether another publisher independently verified the same claim. Record missing evidence by name. A high posting rate, anonymous byline or familiar turn of phrase leaves the drafting method unknown. When reporting requires an authorship claim, document the basis independently.
 
 **Detection signals for SYNTHETIC-CITATION upstream:**
 
@@ -177,7 +170,7 @@ The protocol has five steps. Each step has explicit inputs, outputs, and stoppin
 **Procedure:**
 
 1. Drop from U any node classified as SYNTHETIC-CITATION (it is not a source).
-2. Drop from U any node classified as AI-CONTENT-FARM (it is not a source for fact-checking purposes).
+2. Exclude a node from the independent-source count for this claim when it merely repeats another node or supplies no traceable support. Record that reason.
 3. Drop from U any DEAD-END node whose asserting node was itself classified low (PERSONAL-BLOG, AI-CONTENT-FARM, USER-GENERATED-FORUM, DEAD-END recursively).
 4. Count the remaining nodes. This is GI, the graph-independent upstream count.
 
@@ -228,13 +221,13 @@ Following S1's reference: the arXiv preprint is locatable. The authors have no O
 
 **Step 2 upstream identification:** All three level-0 paths converge on the arXiv preprint. U = {U1: arXiv preprint by non-ORCID authors}.
 
-**Step 3 provenance classification:** The arXiv preprint is technically locatable, so it is not SYNTHETIC-CITATION in the URL sense. But: no institutional affiliations, no peer review, no ORCIDs, no preregistration, no methods detail, no replication. The preprint is PERSONAL-BLOG-equivalent in provenance terms. Possibly AI-CONTENT-FARM if the authors are themselves synthetic.
+**Step 3 provenance classification:** The preprint reports what 47 people said in a survey. It gives no instrument or method showing that researchers measured their problem-solving performance. Its drafting method is unknown.
 
-**Step 4 independence check:** GI = 0 if the preprint is classified PERSONAL-BLOG (low-trust upstream); GI = 1 if treated charitably as a preprint with weak provenance. Either way, the draft's three level-0 citations represent at most a single upstream of weak provenance, not three independent sources.
+**Step 4 independence check:** All three citations lead to one preprint. No independent measurement in this record corroborates a 31 percent decline.
 
-**Step 5 scoring and remediation:** The claim is unverifiable as stated. Remediation: remove the 31 percent specific figure; do not claim "research shows" without naming a verifiable study; if the underlying intuition (LLM tools may impair certain problem-solving) is worth preserving, source it from a different study with verifiable provenance or explicitly hedge it.
+**Step 5 scoring and remediation:** Ask for the questionnaire, what was measured before and after, and how the percentage was calculated. Without those records, leave out the performance claim. To report respondents’ impressions, establish what question they answered and attribute their answers to the survey.
 
-**Lesson:** Three news outlets independently writing about a topic looks like multi-source corroboration. When all three cite each other or one common preprint, GI=1. The publication dates of S1, S2, S3 (Nov 2025, Dec 2025, Jan 2026) are also a tell: a true multi-source claim usually accumulates citations over a longer window from authors not in conversation with each other. A two-month cluster around a single preprint is a signature of laundering, not corroboration.
+**Lesson:** The news article cites the preprint. The LinkedIn post cites the article, and the aggregator cites both the article and the post. The publication dates tell us when each item appeared. Even accounts published years apart can draw on the same survey. A second study measuring the claimed decline would provide an independent check.
 
 ### 4.2 The PubMed laundering case (Topaz et al. May 2026 Lancet letter)
 
@@ -261,7 +254,7 @@ When fact-checking a medical or scientific claim with PubMed-indexed citations, 
 
 **Cross-reference to C1-SYNTH-001:** The fabricated paper that originates the chain is a SYNTHETIC-CITATION upstream. The laundering protocol detects the chain shape; the synthetic-sources protocol classifies the upstream. Both are needed; applying only one misses the other half of the failure mode.
 
-### 4.3 The Wikipedia-news-AI-farm invented example
+### 4.3 Two citations that lead to one unnamed survey (invented example)
 
 A worked example showing how a chain that appears to cross publication categories can still collapse to one upstream.
 
@@ -285,11 +278,11 @@ The 42 percent figure appears in a report titled "AI in Small Business: 2025 Ado
 
 **Step 2 upstream identification:** Both level-0 paths converge on this single research-report site. U = {U1: the research-report domain}.
 
-**Step 3 provenance classification:** The research-report site presents AI-CONTENT-FARM markers (domain age, volume, no editorial team, no methodology, uniform structure across unrelated topics, no traceable bylines). Classification: AI-CONTENT-FARM.
+**Step 3 provenance classification:** The report names no survey and gives no sampling method or question. A reporter cannot use it to verify the 42 percent figure. Its drafting method is unknown.
 
-**Step 4 independence check:** GI = 0. The Wikipedia article and the news article do not constitute two sources; they both forward the same content-farm claim.
+**Step 4 independence check:** Both citations lead to one report. Neither offers independent corroboration for the adoption rate.
 
-**Step 5 scoring and remediation:** Remove the 42 percent figure. The claim is unverifiable. If the underlying point (adoption is rising among small businesses) is worth preserving, source it from a different study with traceable methodology, or rewrite as a hedged general observation that does not depend on a specific number.
+**Step 5 scoring and remediation:** Ask the publisher for the survey, the population, the field dates and the exact question. Without those records, leave out the figure. A claim that adoption rose also needs comparable results from more than one date.
 
 **Lesson:** Surface-level credibility (Wikipedia + technology news outlet) is not graph independence. Both intermediate nodes can be doing the same thing: trusting and forwarding a single low-provenance upstream. The graph traversal is the only reliable way to detect this; visual inspection of citation surface ("two named sources, looks fine") will miss it every time.
 
@@ -377,15 +370,9 @@ The graph traversal is feasible by hand for short chains. For longer chains, too
 
 - **Retraction Watch Database** (retractiondatabase.org). Catalogs retracted papers. Catches the case where a cited paper has been retracted between draft writing and fact-check.
 
-### 5.3 AI-content detection tools
+### 5.3 Verify the source of the claim
 
-For classifying intermediate or upstream nodes as AI-CONTENT-FARM, apply the synthesis-content-quality skill's A1 model-family fingerprints to the cited source text. Specifically:
-
-- Score the source for saturated AI vocabulary (criteria from A3.1 in synthesis-content-quality v4.0).
-- Apply the substance-and-depth tests (A2) to assess insight-to-word ratio and load-bearing claim count.
-- Check for combined-signal fingerprints (B2) that indicate generated rather than authored content.
-
-A source that scores high on stylistic AI markers and also has the institutional markers of a content farm (recent domain registration, no editorial team, no traceable bylines) is a strong AI-CONTENT-FARM classification.
+Follow the citation to the document, dataset, interview or direct observation that supports the specific assertion. If two reports rely on the same press release, count that release once. If a cited report contains no supporting record, tell the editor which claim remains unresolved. Evidence of how a publisher produced its text answers a separate question.
 
 ### 5.4 General fact-checking organizations
 

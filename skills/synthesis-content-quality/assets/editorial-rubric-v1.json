@@ -1,0 +1,106 @@
+{
+  "schema": "synthesis-editorial-rubric/1",
+  "version": "1.0.0",
+  "axes": [
+    {
+      "id": "reader-value",
+      "label": "Reader value",
+      "question": "What can your reader understand, feel or do after reading this?"
+    },
+    {
+      "id": "contribution",
+      "label": "Contribution",
+      "question": "What does the writer add through reporting, observation or bringing facts together?"
+    },
+    {
+      "id": "specificity",
+      "label": "Specificity",
+      "question": "Which details help a reader picture what happened or follow the directions?"
+    },
+    {
+      "id": "clarity",
+      "label": "Clarity",
+      "question": "Can a reader follow who did what and when a statement applies?"
+    },
+    {
+      "id": "engagement",
+      "label": "Engagement",
+      "question": "What holds the reader’s attention or helps them find an answer quickly?"
+    }
+  ],
+  "levels": [
+    {
+      "label": "Limited",
+      "min": 0,
+      "max": 39,
+      "meaning": "The reader is missing something essential to this part of the story."
+    },
+    {
+      "label": "Developing",
+      "min": 40,
+      "max": 59,
+      "meaning": "There is useful material, but a major gap still gets in the reader’s way."
+    },
+    {
+      "label": "Mixed",
+      "min": 60,
+      "max": 74,
+      "meaning": "Some passages work well. One identifiable part needs a focused revision."
+    },
+    {
+      "label": "Strong",
+      "min": 75,
+      "max": 89,
+      "meaning": "The writing consistently gives this reader what they need on this dimension."
+    },
+    {
+      "label": "Standout",
+      "min": 90,
+      "max": 100,
+      "meaning": "The writing does that consistently, and a particular choice adds something the reader would lose if it were cut."
+    }
+  ],
+  "unassessed": [
+    "Not applicable",
+    "Insufficient evidence"
+  ],
+  "aggregation": {
+    "method": "equal-arithmetic-mean",
+    "requires": "five-assessed-point-scores",
+    "missing": null
+  },
+  "evidenceRules": [
+    {
+      "id": "evidence.passage",
+      "instruction": "For each assessed dimension, quote an exact passage in the submitted draft and explain its effect on the intended reader. Identify the words to keep, the edit to consider or the reporting question to pursue."
+    },
+    {
+      "id": "evidence.scope",
+      "instruction": "Read the complete submission. For an excerpt, judge only what it contains. When the question requires the whole story, cite the relevant passages across it and identify missing evidence."
+    },
+    {
+      "id": "evidence.reader",
+      "instruction": "Judge the words from the intended reader’s point of entry. Credit earlier explanations in continuous prose. Read each independently opened item under its own heading. Private reporting can explain a claim to the reviewer while leaving the reader without an introduction."
+    },
+    {
+      "id": "evidence.fidelity",
+      "instruction": "Keep the writer’s voice, the source’s qualifications and the difference between an observation, a forecast and a promise. Before recommending a factual addition, show the reporting behind it or ask the writer to establish it."
+    },
+    {
+      "id": "evidence.authorship",
+      "instruction": "Apply the same editorial judgment to the same passage, assignment and reporting regardless of any author label, drafting history, style-pattern count, detector score or watermark. Keep those inputs outside editorial scoring."
+    },
+    {
+      "id": "evidence.fact-check",
+      "instruction": "Compare each factual claim with the exact relevant source wording in a separate finding. Distinguish a supported claim, a conflict and a question that still needs reporting. A writing score cannot establish factual accuracy."
+    },
+    {
+      "id": "evidence.points",
+      "instruction": "Give an integer within the supported word band when the passage warrants points. Use null for an unassessed dimension. Preserve a word-only historical review without inventing points."
+    },
+    {
+      "id": "evidence.mean",
+      "instruction": "Calculate an equally weighted arithmetic mean only when all five dimensions have assessed points. Show every tied lowest assessed dimension. Genre can guide the first edit without changing weights."
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+**Research archive.** These dated examples and workflows apply to studies of independently documented model outputs. Check an article using its claims and sources under [the fact-checking skill](../SKILL.md).
+
 # Detailed protocols, part 3: model families and incidents
 
 Part 3 of three, split from [detailed-protocols.md](detailed-protocols.md) so each part can be read in one pass. The text is verbatim, and the index's em-dash audit covers this part.

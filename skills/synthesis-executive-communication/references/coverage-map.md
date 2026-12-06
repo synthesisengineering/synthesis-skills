@@ -30,3 +30,7 @@ The description in SKILL.md's frontmatter was shortened to fit Claude Code's ski
 ```yaml
 description: "Translate technical work for CEOs, CFOs, boards and other non-technical executives: persona tests, de-jargoning, consequence over mechanism, trusted upward reports. Use for executive updates, progress reports, executive summaries, board updates, leadership status or business-term translation."
 ```
+
+## Editorial routes, December 5, 2026
+
+The [routing history](editorial-routing-history.md) records the previous instructions and their source revision.

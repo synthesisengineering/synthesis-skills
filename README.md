@@ -1,6 +1,6 @@
 # Synthesis Skills
 
-Synthesis Skills is one plugin for Claude Code, Codex and Muse. It carries 74 skills
+Synthesis Skills is one plugin for Claude Code, Codex and Muse. It carries 75 skills
 for software engineering, writing, project management, correspondence and daily
 operations, plus a small runtime: a `synthesis` command and four lifecycle hooks. The
 skills follow the [Agent Skills](https://agentskills.io) standard. The runtime keeps
@@ -320,7 +320,7 @@ folders from its own files and publishes them as the `collections` branch of thi
 | Core, which every other collection builds on, with the guard | `synthesis-skills-core` | action-sheet, agent-guardrails, anti-shortcuts, checkpoint, context-lifecycle, decision-packet, grounding-discipline, implementation-integrity, kb-edit, model-tiers, okf, onboarding, project-management, skill-router, skills-manager, thinking-framework, tree-of-thought |
 | Project management | `synthesis-skills-project-management` | adversarial-review, agent-conformance, autopilot, kb-distribution, knowledge-capture, project-resume, waiting |
 | Engineering | `synthesis-skills-engineering` | bitbucket, code-audit, code-integration, code-planning, codebase-review, git-hooks, llm-setup, local-model-runtime, pr-review, preflight, preplan, review-triage, technical-advisor |
-| Writing | `synthesis-skills-writing` | article-refresh, article-writing, clean-text, content-distribution, content-framing, content-quality, creative-writer, disclosure-policy, executive-communication, fact-checking, link-research, promotion-gate, reader-briefing, response-merger, text-provenance, voice-profiler, writing-craft, writing-pitfalls |
+| Writing | `synthesis-skills-writing` | article-refresh, article-writing, clean-text, content-distribution, content-framing, content-quality, creative-writer, disclosure-policy, executive-communication, fact-checking, link-research, model-writing-patterns, promotion-gate, reader-briefing, response-merger, text-provenance, voice-profiler, writing-craft, writing-pitfalls |
 | Chief of staff | `synthesis-skills-chief-of-staff` | absence-coordination, agent-correspondence, catchup-ledger, chief-of-staff, concise-messaging, daily-rituals, fleet-secrets, inbox-cleanup, local-messaging, mac-sync, machine-sync, meeting-prep, meeting-transcripts, message-exports, message-guard, quick-answers, repo-guard, slack-sync, voice-learning |
 
 To install the engineering collection, use the example for your harness. Claude Code installs
@@ -425,8 +425,9 @@ keeps Codex's skill catalog within its budget.
 | [synthesis-article-writing](skills/synthesis-article-writing/SKILL.md) | Write and review articles: research, drafting, critical review, and review of the title, description and slug as a package. |
 | [synthesis-article-refresh](skills/synthesis-article-refresh/SKILL.md) | Refresh an older published article while keeping the author's voice and its temporal integrity. |
 | [synthesis-content-framing](skills/synthesis-content-framing/SKILL.md) | Frame synthesis engineering and synthesis coding articles: topic, sophistication, engagement and confidentiality gates. |
-| [synthesis-content-quality](skills/synthesis-content-quality/SKILL.md) | Detect AI slop and empty substance in prose: model-family fingerprints, substance and depth tests, calibration, ESL safe-harbor. |
-| [synthesis-writing-pitfalls](skills/synthesis-writing-pitfalls/SKILL.md) | Catch human-source bad-writing patterns: humble-bragging, throat-clearing, caveat overload, cliché, register mismatch. |
+| [synthesis-content-quality](skills/synthesis-content-quality/SKILL.md) | Evaluate what five writing qualities mean for the reader, quote the words behind each judgment and keep factual checks separate. |
+| [synthesis-model-writing-patterns](skills/synthesis-model-writing-patterns/SKILL.md) | Study dated patterns in model writing on request, with comparison groups, counterexamples and limits. |
+| [synthesis-writing-pitfalls](skills/synthesis-writing-pitfalls/SKILL.md) | Find where a writing habit, such as a long preamble or an unexplained reference, gets in the reader’s way. |
 | [synthesis-writing-craft](skills/synthesis-writing-craft/SKILL.md) | Positive principles from the writing-craft tradition for agents drafting or editing on a writer's behalf. |
 | [synthesis-fact-checking](skills/synthesis-fact-checking/SKILL.md) | Fact-check claims, quotes, studies, URLs and laundered citations before publication. |
 | [synthesis-link-research](skills/synthesis-link-research/SKILL.md) | Find authoritative links for people and organizations, and recover dead URLs in archives. |
@@ -591,7 +592,7 @@ installed side. [AGENTS.md](AGENTS.md) describes both, and the release process.
 Each skill declares its license as an SPDX identifier in the `license` field of its
 `SKILL.md`, and that identifier selects the terms that apply to the skill's folder:
 
-- **[CC0 1.0](LICENSE-CC0)** (public domain dedication, no attribution required): 46
+- **[CC0 1.0](LICENSE-CC0)** (public domain dedication, no attribution required): 47
   skills, mostly methodology and writing.
 - **[Apache 2.0](LICENSE-APACHE)**: 28 skills, mostly those built around executable
   code.
@@ -612,7 +613,7 @@ and so do each collection's; every collection carries both license files.
 - [Slopcheck](https://tools.synthesiswriting.org/slopcheck/): the content-quality and
   fact-checking methods as a web page.
   [tools/slop-detection/manifest.md](tools/slop-detection/manifest.md) lets a chatbot
-  load the same methods from URLs without installing anything.
+  use the same pinned rubric for a review without installing software.
 - [Why synthesis engineering exists](docs/why-synthesis-engineering.md) and the
   [runtime contract](docs/runtime-integration.md) for adding another harness.
 

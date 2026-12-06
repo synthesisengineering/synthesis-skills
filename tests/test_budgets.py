@@ -4294,7 +4294,9 @@ CORE_BUDGET = 34914
 # The 97 lines for verified archive publication and retry recovery also ship in the plugin.
 # The whole plugin includes the same eight guard lines.
 # The plugin includes the same 23 upload review lines.
-PLUGIN_BUDGET = 71926
+# The writing skill adds 77 lines for its standalone editorial prompt: 17 for shared inputs and authorship labels,
+# 29 to select the article, assignment and source, 13 to verify and return the pinned rubric, and 18 for the CLI.
+PLUGIN_BUDGET = 72003
 
 
 def _lines(files):

@@ -10,6 +10,7 @@ and built folders that must fail. The third is the command line, and the git tre
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -102,6 +103,58 @@ def manifest(built, collection, path) -> dict:
 def test_the_owner_ruled_five_collections_the_fifth_named_chief_of_staff():
     assert list(SPEC["collections"]) == FIVE and SPEC["core"] == "core"
     assert [entry["name"] for entry in SPEC["collections"].values()] == [f"synthesis-skills-{name}" for name in FIVE]
+
+
+def test_writing_collection_routes_editorial_review_and_explicit_pattern_research_separately(built):
+    files = folder(built, "writing")
+    entries = {name: content.decode() for name, content in files.items()
+               if name.startswith("skills/") and name.endswith("/SKILL.md")}
+    assert set(entries) == {"skills/" + skill + "/SKILL.md" for skill, category in homes().items()
+                            if category == "writing"}
+    for skill in ("synthesis-writing-pitfalls", "synthesis-clean-text", "synthesis-text-provenance"):
+        body = entries["skills/" + skill + "/SKILL.md"]
+        assert "../synthesis-content-quality/SKILL.md" in body, skill
+        assert re.search(r"explicit[^.\n]*synthesis-model-writing-patterns|synthesis-model-writing-patterns[^.\n]*explicit",
+                         body, re.I), skill
+    bad_routes = ("which catches AI-generation patterns", "AI-generation patterns go to `synthesis-content-quality`",
+                  "For detecting model-shaped patterns in finished prose, see the companion",
+                  "for editorial quality and model-shaped prose", "use content-quality to detect AI-source weaknesses",
+                  "apply the synthesis-content-quality skill's A1 model-family fingerprints",
+                  "apply the synthesis-content-quality detection protocol")
+    guides = (
+        "synthesis-writing-pitfalls/references/background.md", "synthesis-writing-craft/references/background.md",
+        "synthesis-executive-communication/references/background.md", "synthesis-content-distribution/references/writing-posts.md",
+        "synthesis-fact-checking/references/citation-laundering-detection.md",
+        "synthesis-fact-checking/references/detailed-protocols-sources.md",
+    )
+    for name, text in {**entries, **{"skills/" + guide: files["skills/" + guide].decode() for guide in guides}}.items():
+        prose = " ".join(text.split())
+        for route in bad_routes:
+            assert route.casefold() not in prose.casefold(), (name, route)
+
+
+def test_worked_source_examples_check_the_claim_with_the_available_evidence(built):
+    files = folder(built, "writing")
+    references = "skills/synthesis-fact-checking/references/"
+    guide = files[references + "citation-laundering-detection.md"].decode()
+    survey = guide.split("### 4.1 ", 1)[1].split("### 4.2 ", 1)[0]
+    report = guide.split("### 4.3 ", 1)[1].split("### 4.4 ", 1)[0]
+    for case in (survey, report):
+        assert "AI-CONTENT-FARM" not in case
+        assert "drafting method is unknown" in case
+        assert "independent" in case
+    assert "47 participants" in survey and "questionnaire" in survey
+    conclusion = survey.split("**Lesson:**", 1)[1].lower()
+    assert all(name in conclusion for name in ("news article", "linkedin post", "aggregator", "preprint"))
+    assert "dates" in conclusion and "second study" in conclusion
+    assert "both" in report.lower() and "unnamed survey" in report
+    assert "field dates" in report and "exact question" in report
+    archive = files[references + "coverage-map.md"]
+    passages = re.findall(rb"^~~~~text\n(.*?)^~~~~$", archive, re.MULTILINE | re.DOTALL)
+    preserved = {hashlib.sha256(passage).hexdigest() for passage in passages}
+    assert {"1cf17663ed332363aebe3927e285dbb81efe69a822cc13f8e72cec49c24a4e1b",
+            "247a76b9537e7ae3cc26e90aace97acf699e215e25d24a3620a64a994ba871c6",
+            "d739ee364795110efdefcad3af5de30c55e5c26fe9e2a81540502fd637060a3a"} <= preserved
 
 
 def test_each_folder_holds_its_skills_its_three_manifests_and_the_two_licenses(built):

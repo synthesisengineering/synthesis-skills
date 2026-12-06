@@ -1,0 +1,7 @@
+interface:
+  display_name: "Synthesis Model Writing Patterns"
+  short_description: "Study dated model-style observations and human controls"
+  default_prompt: "Use $synthesis-model-writing-patterns to evaluate a dated observation about a model's writing."
+
+policy:
+  allow_implicit_invocation: false

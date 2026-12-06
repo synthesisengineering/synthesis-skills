@@ -1,0 +1,95 @@
+{
+  "sourceRevision": "96b962964fa2e991d22b31224aaed5ffbb34b224",
+  "files": [
+    {
+      "from": "skills/synthesis-content-quality/references/calibration-tables-1-master-table.md",
+      "to": "skills/synthesis-model-writing-patterns/references/calibration-tables-1-master-table.md",
+      "sha256": "cffce9bf324a9239f1124b0c621919bdf4c45e7e1cdd14f02b931f78369d996f"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/calibration-tables-2-framework-esl-recalibration.md",
+      "to": "skills/synthesis-model-writing-patterns/references/calibration-tables-2-framework-esl-recalibration.md",
+      "sha256": "dc601f6f1bd9136c673f2bbd9902bfea1640bcd5298a07ac2fae7477bc0f1ff5"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/calibration-tables.md",
+      "to": "skills/synthesis-model-writing-patterns/references/calibration-tables.md",
+      "sha256": "046fc0bc4d9af9fccf96b098941652dc408d6dbbececcd3da1e4b68747e66b18"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/combined-signal-fingerprints-1-family-rlhf-wrapper.md",
+      "to": "skills/synthesis-model-writing-patterns/references/combined-signal-fingerprints-1-family-rlhf-wrapper.md",
+      "sha256": "f5f6d86abd9ad3c24d698bbca6d4bff152d4d4f747d6df2505eb9386e34bcb1f"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/combined-signal-fingerprints-2-content-sourcing-esl.md",
+      "to": "skills/synthesis-model-writing-patterns/references/combined-signal-fingerprints-2-content-sourcing-esl.md",
+      "sha256": "1a052b535cd2724575a5722c7636b0590e8906efaee155b1f567fbbcb45782dd"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/combined-signal-fingerprints.md",
+      "to": "skills/synthesis-model-writing-patterns/references/combined-signal-fingerprints.md",
+      "sha256": "d1652d623f05a5dca469ad69783977628a29d81b37d9fa34b7c48f5e6badbf3c"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/current-model-candidates.md",
+      "to": "skills/synthesis-model-writing-patterns/references/current-model-candidates.md",
+      "sha256": "fc67fcde8b3c7350819e77fa87cbd2c0c17683bdcfae559e651184a231428fbe"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/historical-patterns-1-retained-v3.md",
+      "to": "skills/synthesis-model-writing-patterns/references/historical-patterns-1-retained-v3.md",
+      "sha256": "1b90dc07fa0bf9a4ba3ad6e5cd89d6bdbe99167ff9f0b204969f94f7e38d975d"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/historical-patterns-2-net-new-and-forensics.md",
+      "to": "skills/synthesis-model-writing-patterns/references/historical-patterns-2-net-new-and-forensics.md",
+      "sha256": "e70be107c09dd21690136c7669b83c959455007d1e7c4fbc20f6ada74ae0478f"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/historical-patterns.md",
+      "to": "skills/synthesis-model-writing-patterns/references/historical-patterns.md",
+      "sha256": "20e5e835810848679b5510dce6ac01cc338a628190d809224b514a355cfe1782"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/model-family-fingerprints-1-claude.md",
+      "to": "skills/synthesis-model-writing-patterns/references/model-family-fingerprints-1-claude.md",
+      "sha256": "a34bbf249ab751c37ec3ab718c4fd045f0d77ae22e582ed7d18993c4e53adcdd"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/model-family-fingerprints-2-claude-continued.md",
+      "to": "skills/synthesis-model-writing-patterns/references/model-family-fingerprints-2-claude-continued.md",
+      "sha256": "a5b6563d3b2fd8dde002bb5f8e877576232f2c09e76c8439e5e90c1d8e1e54fd"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/model-family-fingerprints-3-gpt.md",
+      "to": "skills/synthesis-model-writing-patterns/references/model-family-fingerprints-3-gpt.md",
+      "sha256": "fb65ddba18a49ef8f73256c8069ac0360bb4b68860083528bf20b471e6bc4498"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/model-family-fingerprints-4-gemini-llama.md",
+      "to": "skills/synthesis-model-writing-patterns/references/model-family-fingerprints-4-gemini-llama.md",
+      "sha256": "e6ec23d572eac8f4d0a063d1ad352c445326250d907051272378de0e62b5c8b6"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/model-family-fingerprints-5-grok-deepseek.md",
+      "to": "skills/synthesis-model-writing-patterns/references/model-family-fingerprints-5-grok-deepseek.md",
+      "sha256": "576bc6d87937247fcc5a058bdf1876675b2a4eec17b66f464ccf81ed5f9ca6bb"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/model-family-fingerprints-6-mistral-qwen.md",
+      "to": "skills/synthesis-model-writing-patterns/references/model-family-fingerprints-6-mistral-qwen.md",
+      "sha256": "12d9189700da914354370a5636a8625598396831fa115185b811eb16182aa60d"
+    },
+    {
+      "from": "skills/synthesis-content-quality/references/model-family-fingerprints.md",
+      "to": "skills/synthesis-model-writing-patterns/references/model-family-fingerprints.md",
+      "sha256": "86155cbfda439464ea9ebe1055da671cb03b898468d097b8a3aee429705c4cb5"
+    },
+    {
+      "from": "skills/synthesis-content-quality/SKILL.md",
+      "to": "skills/synthesis-content-quality/references/entrypoint-5.3.0.md",
+      "sha256": "049dbcc2d99ab93875ba864424ce31b52a03e38cc8abdae3a75ad8b18743b470"
+    }
+  ]
+}

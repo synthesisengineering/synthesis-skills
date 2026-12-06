@@ -92,28 +92,17 @@ The nine new protocol sections address structural gaps in v1.1.0 that have becom
 - **C1-NESTED-001.** Second-party and third-party quote handling. Quotes that pass through multiple speakers have multiple drift points. Detection protocol: trace attribution chain back to original speaker.
 - **C1-PARAPH-001.** Paraphrase boundary drift (bidirectional). Source's epistemic frame lost in summary; quotation marks added to non-quoted paraphrase. Per the 500-summary audit cited in research (source flagged for verification), 11 percent of AI-generated news summaries contained composite quotes and 8 percent added quotation marks.
 - **C1-COMPOSITE-001.** Composite quotes. Non-contiguous source fragments stitched into a single quoted utterance. Detection: verify exact word sequence appears in source as one continuous quote.
-- **C1-POSSHIFT-001.** Position-shifting (framing drift). Source's stated position shifted toward more balanced framing than source held. Common with Claude-family due to constitutional-AI training toward balanced presentation.
+- **C1-POSSHIFT-001.** Position-shifting occurs when a summary changes the position its source took. Compare the original position and qualifications with the submitted account.
 - **C1-TRANS-001.** Source-translation drift. AI-translated quotes from non-English sources without professional translation cited; translation-of-translation chains undocumented.
 - **C1-URLROT-001.** URL rot versus hallucination distinction. Six-category taxonomy: HALLUCINATED, STALE, REDIRECTED, RETRACTED, PAYWALLED, UPDATED. Each requires different remediation.
 - **C1-SYNTH-001.** AI-generated synthetic sources. Citations to "studies" that are AI blog posts; "experts" that are synthetic identities; "news articles" that are content-farm output. Per Retrieval Collapse research (arxiv 2602.16136 cited; verification flagged), 67 percent pool contamination yields 80 percent exposure contamination.
 - **C1-LAUNDER-001.** Citation laundering chains. Apparent multi-source corroboration collapses to single AI-generated upstream. Full graph-traversal protocol in [references/citation-laundering-detection.md](citation-laundering-detection.md).
-- **C1-TOOLHALL-001.** Tool-specific hallucination patterns. Per-family signatures: Claude DOI fabrication, GPT URL fabrication, Gemini vague attribution, DeepSeek language-mixing, Llama long-context fabrication, Grok tweet fabrication. See section 6 below and [references/per-family-hallucination-signatures.md](per-family-hallucination-signatures.md).
+- **C1-TOOLHALL-001.** A reference can look plausible while pointing to another paper, quotation or URL. Match it to the exact document and claim. See section 6 below.
 
 ---
 
-## 6. Per-Family Hallucination Signatures (v2.0)
+## 6. Verify the object of the claim
 
-Different LLM families fabricate facts in distinctive ways. Knowing the source family (via the A1 stylistic detection in the companion synthesis-content-quality skill) lets fact-checkers apply the most-effective family-specific check rather than running every check on every piece.
+Check that a DOI identifies the claimed study and that the study supports the conclusion. Trace a quoted speaker's actual words to the primary record, including quotes in translations or on social platforms. A link to a real organization still needs to support the stated fact. Perform these checks wherever an article warrants them.
 
-### Family signature summary
-
-- **Anthropic Claude.** Plausible-seeming DOIs (correctly formatted but resolving to a different paper or to nothing). Claude 3.7 hallucinated citation rate 15-20 percent per Buchanan/Hill/Shapoval Sage 2024 (cited; verification flagged). Check every DOI.
-- **OpenAI GPT.** URLs on real domains that 404. GPT-3.5 30-55 percent of citations hallucinated (Walters and Wilder Sci Rep 2023, cited); GPT-4 18-29 percent; GPT-4o approximately 20 percent with 56 percent of those containing errors per Chelli JMIR 2024 (cited). Check every URL.
-- **Google Gemini.** Vague attribution ("studies show," "research indicates") without specific source. Detect via the absence of named citations, not by checking citations that do not exist.
-- **Meta Llama.** Above approximately 32K-token context, factual confabulation increases substantially per RIKER benchmark (cited; verification flagged). For long-context analysis, audit the factual claims for source independence.
-- **xAI Grok.** Tweet/X-source bias; fabricated quotes attributed to social media; over-reliance on X corpus as authoritative. Verify any social-media-cited quote.
-- **DeepSeek.** Language-mixing under reasoning load. Chinese characters appearing unexpectedly in English output. The `<think>` tag leakage in R1 outputs is itself diagnostic.
-- **Mistral.** Less heavily documented. Note European-corpus citation bias and more direct refusal style (less hedge-wrapped fabrications).
-- **Qwen.** Chinese-source bias; CJK-language sources cited but not English-translated; less hallucination on Chinese-language facts.
-
-Full per-family detail with detection workflows, empirical anchors, and worked examples: [references/per-family-hallucination-signatures.md](per-family-hallucination-signatures.md).
+For a research question about a documented system, consult the [dated model research index](per-family-hallucination-signatures.md). The [prior signature summary](past-source-signatures.md) retains the examples and uncertainty recorded at the time.

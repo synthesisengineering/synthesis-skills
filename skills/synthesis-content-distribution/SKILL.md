@@ -29,6 +29,7 @@ Strategically promote content across social media platforms to build genuine tho
 
 ## Contents
 
+- [Earlier editorial routes](references/editorial-routing-history.md)
 - [references/strategy.md](references/strategy.md): the initial analysis (strategic brief), the content information template, strategic context and voice, and special situations. Read it before Step 1.
 - [references/writing-posts.md](references/writing-posts.md): social register versus article register, the platform-by-platform guidelines, and the human polish pass. Read it before writing any post.
 - [references/quick-starts.md](references/quick-starts.md): condensed workflows for blog article promotion and for an event or topic post. Read it when asked for one of those directly.
