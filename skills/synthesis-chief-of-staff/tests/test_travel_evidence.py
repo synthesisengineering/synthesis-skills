@@ -309,6 +309,49 @@ RESERVATION = {"calendar": ME, "id": HOLD["id"], "on": "2026-11-30", "source": "
 RESERVED_WALK = {**WALK, "program": {**AGENDA, "reservation": RESERVATION}}
 
 
+@pytest.mark.parametrize("host_hours, hold_hours, there, back", [
+    (("09:00", "13:00"), ("12:00", "17:00"), "program", "reservation"),
+    (("12:00", "17:00"), ("09:00", "13:00"), "reservation", "program"),
+])
+def test_linked_program_and_personal_hold_can_cover_different_walks(tmp_path, host_hours, hold_hours, there, back):
+    program = dict(PROGRAM_DAY, start=at(NEXT, host_hours[0]), end=at(NEXT, host_hours[1]))
+    hold = dict(HOLD, start=at(NEXT, hold_hours[0]), end=at(NEXT, hold_hours[1]))
+    code, report = lunch(tmp_path, program, LUNCH, hold, walk=RESERVED_WALK)
+    trip = found(report, LUNCH)
+    assert code == 0, trip["lacks"]
+    assert trip["local"]["coverage"] == {"there": there, "back": back}
+
+
+def test_host_ending_with_outing_keeps_an_independent_return_meeting_visible(tmp_path):
+    program = dict(PROGRAM_DAY, end=at(NEXT, "13:00"))
+    hold = dict(HOLD, start={"date": NEXT}, end={"date": "2026-12-09"})
+    walk = {**RESERVED_WALK, "back": {**WALK["back"], "minutes": 10}}
+    meeting = entry("review", "Independent review", "13:04", "13:08", own=True, day=NEXT)
+    code, report = lunch(tmp_path, hold, meeting, LUNCH, program, walk=walk)
+    trip = found(report, LUNCH)
+    assert code == 1
+    assert trip["local"]["coverage"] == {"there": "program", "back": "reservation"}
+    assert len(trip["lacks"]) == 1 and "Independent review" in trip["lacks"][0] and "walk back" in trip["lacks"][0]
+
+
+def test_an_uncovered_return_does_not_flag_the_covered_outbound_walk(tmp_path):
+    program = dict(PROGRAM_DAY, end=at(NEXT, "13:00"))
+    hold = dict(HOLD, end=at(NEXT, "13:02"))
+    code, report = lunch(tmp_path, program, LUNCH, hold, walk=RESERVED_WALK)
+    trip = found(report, LUNCH)
+    assert code == 1 and trip["local"]["coverage"] == {"there": "program"}
+    assert any("walk back" in gap for gap in trip["lacks"])
+    assert all("walk there" not in gap for gap in trip["lacks"])
+
+
+def test_personal_hold_cannot_stand_in_for_a_host_that_does_not_contain_the_outing(tmp_path):
+    program = dict(PROGRAM_DAY, end=at(NEXT, "12:45"))
+    code, report = lunch(tmp_path, program, LUNCH, HOLD, walk=RESERVED_WALK)
+    trip = found(report, LUNCH)
+    assert code == 1 and "program" not in trip["local"] and not trip["local"].get("coverage")
+    assert any("host program" in gap for gap in trip["lacks"])
+
+
 def test_linked_schedule_hold_and_host_program_exempt_only_the_two_named_occurrences(tmp_path):
     rows = [PROGRAM_DAY, LUNCH, HOLD]
     assert lunch(tmp_path, *rows, walk=PROGRAM_WALK)[0] == 1
@@ -337,12 +380,59 @@ MIRROR = {**HOLD, "calendar": MIRROR_REF["calendar"], "account": MIRROR_REF["cal
           "organizer": {"email": MIRROR_REF["calendar"], "self": True}, "summary": "Busy", "visibility": "private"}
 
 
-def mirrored_walk(tmp_path, refs, entries, config=CONFIG, calendars=None):
-    program = {**AGENDA, "reservation": {**RESERVATION, "mirrors": refs}}
-    rows = [PROGRAM_DAY, HOLD, LUNCH, *entries]
+def check_program_walk(tmp_path, program, rows, config=CONFIG, calendars=None):
     sources = sorted({r["calendar"] for r in rows}) if calendars is None else calendars
     return check(tmp_path, rows, cross={"local": [{**WALK, "program": program}]}, config=config, first=NEXT, today=DAY,
                  calendars=[{"id": c, "account": c, "read": True} for c in sources])
+
+
+def mirrored_walk(tmp_path, refs, entries, config=CONFIG, calendars=None):
+    program = {**AGENDA, "reservation": {**RESERVATION, "mirrors": refs}}
+    return check_program_walk(tmp_path, program, [PROGRAM_DAY, HOLD, LUNCH, *entries], config, calendars)
+
+
+def test_two_windows_verify_each_named_copy_and_retain_independent_bookings(tmp_path):
+    host = dict(PROGRAM_DAY, start=at(NEXT, "07:40"), end=at(NEXT, "15:20"))
+    rows = [host, HOLD, LUNCH]
+    references = {}
+    for name, original in (("program", host), ("reservation", HOLD)):
+        refs = []
+        for i in range(4):
+            calendar, occurrence = f"calendar-{i}@example.com", f"{name}-{i}"
+            refs.append({"calendar": calendar, "id": occurrence, "on": AGENDA["on"],
+                         "source": f"The calendar owner identified this copy of the {name}"})
+            rows.append(dict(MIRROR, calendar=calendar, account=calendar, id=occurrence, start=original["start"],
+                             end=original["end"], organizer={"email": calendar, "self": True}))
+        references[name] = refs
+    same_hours = dict(rows[3], id="independent-busy")
+    meeting = entry("review", "Independent review", "13:01", "13:05", day=NEXT)
+    program = dict(AGENDA, mirrors=references["program"], reservation=dict(RESERVATION, mirrors=references["reservation"]))
+    code, report = check_program_walk(tmp_path, program, [same_hours, meeting, *reversed(rows)])
+    trip = found(report, LUNCH)
+    assert code == 1 and trip["local"]["program"]["mirrors"] == references["program"]
+    assert trip["local"]["program"]["reservation"]["mirrors"] == references["reservation"]
+    assert len(trip["lacks"]) == 3
+    for way in ("there", "back"):
+        assert any(f"walk {way}" in gap and '"Busy"' in gap for gap in trip["lacks"])
+    assert any("walk back" in gap and '"Independent review"' in gap for gap in trip["lacks"])
+
+
+def test_host_copy_uses_its_own_window_even_without_a_reservation(tmp_path):
+    ref = dict(MIRROR_REF, source="The calendar owner confirmed this copy of the host program")
+    program = dict(AGENDA, mirrors=[ref])
+    code, report = check_program_walk(tmp_path, program, [PROGRAM_DAY, LUNCH, MIRROR])
+    assert code == 0 and found(report, LUNCH)["local"]["program"]["mirrors"] == [ref]
+    for host in (dict(PROGRAM_DAY, start=at(NEXT, "08:15")), dict(PROGRAM_DAY, transparency="transparent")):
+        code, report = check_program_walk(tmp_path, program, [host, LUNCH, MIRROR])
+        trip = found(report, LUNCH)
+        assert code == 1 and not trip["local"].get("program", {}).get("mirrors")
+        assert all(any(f"walk {way}" in gap and '"Busy"' in gap for gap in trip["lacks"]) for way in ("there", "back"))
+
+
+def test_a_copy_cannot_be_claimed_by_both_bookings_even_if_the_hours_match(tmp_path):
+    program = dict(AGENDA, mirrors=[MIRROR_REF], reservation=dict(RESERVATION, mirrors=[MIRROR_REF]))
+    code, error = check_program_walk(tmp_path, program, [PROGRAM_DAY, HOLD, LUNCH, MIRROR])
+    assert code == 2 and "each mirror's distinct occurrence" in error
 
 
 def test_verified_reservation_mirrors_exempt_only_the_named_copies(tmp_path):
