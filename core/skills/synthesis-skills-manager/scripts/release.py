@@ -735,7 +735,31 @@ def doctor_checks(text: str) -> list:
     return found
 
 
-def installed_doctor(home: Path, run=setup.run, seconds: float = DOCTOR_SECONDS) -> tuple:
+def _run_installed_doctor(argv: list, timeout: float) -> subprocess.CompletedProcess:
+    """On timeout, signal the installed doctor and give its process group the usual cleanup grace."""
+    from tempfile import TemporaryFile
+    from synthesis.wait import _stop
+
+    try:
+        with TemporaryFile() as out, TemporaryFile() as err:
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
+            try:
+                code = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as exc:
+                _stop(proc)
+                return subprocess.CompletedProcess(argv, 124, "", str(exc))
+            except BaseException:
+                _stop(proc)
+                raise
+            out.seek(0)
+            err.seek(0)
+            return subprocess.CompletedProcess(argv, code, out.read().decode("utf-8", "replace"),
+                                               err.read().decode("utf-8", "replace"))
+    except OSError as exc:
+        return subprocess.CompletedProcess(argv, 127, "", str(exc))
+
+
+def installed_doctor(home: Path, run=_run_installed_doctor, seconds: float = DOCTOR_SECONDS) -> tuple:
     """(healthy, lines) of the release's closing check: the doctor of the runtime the release installed, run through the
     launcher its install wrote (`<home>/bin/synthesis doctor --json`) in a process of its own, never this copy's doctor,
     the release before, whose rules are older (A55: a release carrying a fix to the doctor, as A54's to the Codex trust
@@ -786,7 +810,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="release.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("--repo-root", type=Path, help="a release: the canonical checkout, never this copy's folder")
     parser.add_argument("--tag", default="", help="an install: the tag to install, as GitHub serves it")
-    parser.add_argument("--clients", default="claude,codex,muse")
+    parser.add_argument("--clients", type=setup.client_selection, default=list(doctor.HARNESSES),
+                        help="comma-separated clients from claude, codex and muse. Add --dsh for DeepSeek Harness")
     parser.add_argument("--install-only", action="store_true", help="install and verify --tag from a fresh clone")
     parser.add_argument("--dry-run", action="store_true", help="check and print the plan; change nothing")
     parser.add_argument("--session", default="", help="this session's id (default: the harness's own)")
@@ -797,7 +822,6 @@ def main(argv=None) -> int:
         parser.error("a release names --repo-root; --install-only names --tag and no --repo-root")
     if args.tag and not TAG.fullmatch(args.tag):
         parser.error("--tag takes a tag such as v5.23.1")
-    clients = [c for c in args.clients.split(",") if c in doctor.HARNESSES]
     repo = args.repo_root.resolve() if args.repo_root else None
     own = PLUGIN.parent.parent  # the synthesis home whose runtime this copy is, when it runs from one
     if PLUGIN.parent.name == "releases" and os.path.realpath(paths.home()) != os.path.realpath(own):
@@ -833,7 +857,7 @@ def main(argv=None) -> int:
             opened, formula = retrying(homebrew_formula, clone, version, args.dry_run)
             held_to(clone, sha, version, "gh")
             lines += opened
-        installed, verified, found = install_and_verify(clone, version, clients, args.dry_run,
+        installed, verified, found = install_and_verify(clone, version, args.clients, args.dry_run,
                                                         lambda client: held_to(clone, sha, version, f"{client}'s own command"))
         lines += installed
         if not args.dry_run:  # the stable runtime from the clone, its staged copy checked against the verified commit's listing

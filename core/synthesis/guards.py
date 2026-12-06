@@ -913,7 +913,7 @@ def _reads_calendar(name: str, reads: list) -> bool:
         or any(sends.matches(name, [known]) or known == short for known in reads))
 
 
-def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = "") -> list | None:
+def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = "", tool: str = "") -> list | None:
     """(when, what its call asked for) for each read of a calendar this session made that came back and was no error, in
     its record's last 8 MB, newest first: in a Claude Code transcript a call and the time on its result; in a Codex
     rollout a call to an MCP tool, which Codex records, a script's and the model's own alike, as one `item_completed`
@@ -925,7 +925,7 @@ def _calendar_reads(transcript: str, reads: list, muse: str = "", call: str = ""
     fixed = [max(re.split(r"[*?\[\]]", known), key=len) for known in reads]  # the longest stretch of an entry that is no pattern
     hints = ("event", "freebusy", "suggest_time", *fixed, *(f.rsplit("__", 1)[-1] for f in fixed)) if all(fixed) else ("",)  # an entry with none can name any tool
     if muse:  # a Muse record holds no line of the kinds read below
-        lines, found = [], _muse_reads(lines, muse, reads, hints, call)
+        lines, found = [], _muse_reads(lines, muse, reads, hints, call, tool)
         if found is None:
             return None
     try:
@@ -991,10 +991,10 @@ def _muse_record(sid: str) -> tuple:
     return record, not found and bool(glob.glob(os.path.join(day, "*", "subagent", sid, "session.jsonl")))
 
 
-def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> list | None:
+def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str, tool: str) -> list | None:
     """(when, what its call asked for) for each calendar read in the lines of the record of the Muse session `own` (A45),
     and None where they hold no committed call `call` of the session `own`: the call the guard judges, which Muse commits
-    before its hook runs and the hook names (`tool_use_id`), so a read is this session's only for a call it made itself
+    before its hook runs and the hook names by ID and tool, so a read is this session's only for a call it made itself
     (a sub-agent's call is in its own record; review round 1). Muse 1.4.25 writes each line as an event naming its
     session as its stream (`{"kind": "session", "id": ...}`) and when it was recorded, in microseconds. A read is the
     model's call (`assistant_tool_calls_committed`: the call's id, the tool's name and its arguments as a JSON text) to a
@@ -1023,7 +1023,10 @@ def _muse_reads(lines: list, own: str, reads: list, hints: tuple, call: str) -> 
             said = payload.get("event") if kind == "runtime.session" and payload.get("kind") == "run" else None
             for each in said["tool_calls"] if isinstance(said, dict) and said.get("kind") == "assistant_tool_calls_committed" and isinstance(
                     said.get("tool_calls"), list) else []:
-                bound = bound or isinstance(each, dict) and bool(call) and call in (each.get("call_id"), each.get("id"))  # by either id
+                if isinstance(each, dict) and call and call in (each.get("call_id"), each.get("id")):
+                    if not tool or each.get("name") != tool:
+                        return None
+                    bound = True
                 if isinstance(each, dict) and isinstance(each.get("call_id"), str):
                     asked.pop(each["call_id"], None)  # a later call that reuses an id takes it over
                 try:
@@ -1172,9 +1175,8 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     code of its own goes. A setting of another shape is its own refusal, which begins with the key. Where the record is
     one this does not read for a calendar read (DeepSeek Harness's, a sub-agent's), the hold says so: reading one cannot
     clear it. A Muse session's record, which Muse names its hooks by no path, is found by the session's id (A45), and a
-    read there counts only for a call the session committed itself (`_muse_reads`): a sub-agent's call (its id found only
-    under its parent's folder, or the payload naming an agent type) and any other call the record does not hold, a
-    shell's among them, are held so too."""
+    read there counts only for a call the session committed itself (`_muse_reads`). The local sender can carry that
+    call from its hook through its own process ticket. A sub-agent or a shell with no matching call gets the hold."""
     rule = config.get("fresh_calendar", False)
     if rule is False:
         return None
@@ -1193,7 +1195,8 @@ def _time_without_calendar(texts: list, config: dict, session: dict | None) -> s
     if not unseen and harness == "muse":  # Muse names its hooks no record: its session's id finds it, and the call binds a read to it
         sid = paths.session_id(session)
         record, child = _muse_record(sid)
-        seen = _calendar_reads(record, reads, sid, str(payload.get("tool_use_id") or "")) if record else None
+        seen = _calendar_reads(record, reads, sid, str(payload.get("tool_use_id") or ""),
+                               str(payload.get("tool_name") or "")) if record else None
         unseen = "" if seen is not None else "a sub-agent's own record" if child or payload.get("agent_type") else "a record that holds this call"
     elif not unseen:
         seen = _calendar_reads(approvals.transcript(session), reads)  # a sender that asks from a script passes no record: the session's id finds it
@@ -1851,8 +1854,13 @@ def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: 
                 f"list_connected_browsers, then select_browser with deviceId {device} ({label}), before any other browser call.")
     if not current.get("confirmed"):
         if _last_selection(own, str(current.get("call") or "")) != (device, True):  # that call's own result alone
+            if "call" not in current:
+                return "This saved selection has no recorded tool-call ID. Select the workspace browser once and wait for its result."
+            if not current["call"]:
+                return ("The selection has not reported success that Synthesis can verify. The client did not supply a tool-call ID "
+                        "for select_browser. Stop retrying this selection and report the missing ID to the client maintainer.")
             return (f"This {this}'s last select_browser for {device} has not reported success ('Selected browser ...'), "
-                    "so actions could reach another profile. Call select_browser again and wait for its result.")
+                    "so actions could reach another profile. Wait for its result. If it failed, select the workspace browser again.")
         paths.write_json(record, {**current, "confirmed": True})
     return _account_hold(name, tool_input, named, config, device, label, session) if named else None
 
@@ -6525,7 +6533,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
     ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
-    ("doctor", "_note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
+    ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
     ("hook", "_batch _carried_since _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
@@ -10647,11 +10655,20 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     names = sorted({s for r in raw for n in (r, *["~" + r[len(home):]] * paths.inside(r, home)) for s in spelled(n)} | mine)  # `~` spells only the home folder's (22.26)
     feeds, redirects, bodies = [], [], {}  # stdin, redirect targets and the text a heredoc writes there
     found, readable = _parse(text, cwd, feeds=feeds, writes=redirects, bodies=bodies)
-    held = [_real(r) for r in raw if not store or r != str(store)]
+    membership = {}
+
+    def within(where: str) -> bool:
+        if where not in membership:
+            directory = _real(where)
+            membership[where] = any(paths.inside(directory, _real(root)) for root in raw)
+        return membership[where]
 
     def spots(where: str) -> list:  # where a command runs; for one `find -execdir` runs, the top of its search and each protected folder under it
+        if not where.endswith(DEEP):
+            return [where]
         top = where[:-len(DEEP)]
-        return [top] + [r for r in held if paths.inside(r, _real(top))] if where.endswith(DEEP) else [where]
+        held = (_real(root) for root in raw if not store or root != str(store))
+        return [top] + [root for root in held if paths.inside(root, _real(top))]
     asked = [(_led(os.path.expanduser(os.path.expandvars(t)), spot), spot) for t, w in redirects for spot in spots(w)]  # each write's target, and where it runs
     asked += [(t.strip("'\""), cwd) for t in re.findall(r">{1,2}\|?\s*([^\s;&|<>()]+)", text)] if names and not readable else []
     why, wheres, handed, links, made, linked, waits = "", {cwd}, [], [], [], [], None
@@ -10702,11 +10719,10 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         for link, aim in [pair for pair in linked if pair[0] in moves[:-1]]:  # a link made here and then moved is that link at its new place
             for spot in (moves[-1], os.path.join(moves[-1], os.path.basename(link))):
                 links, linked = links + [spot], linked + [(spot, aim)]
-        within = any(paths.inside(_real(where), _real(r)) for r in raw)
         quoted = isinstance(where, Quoted)  # read out of a word handed to another program: judged for what it writes, runs and starts
         for word in _named(words) if readable and (not quoted or head in OPAQUE) else ():  # words the parser could not read name no program
             for led in {_real(m) for m in _globbed(os.path.join(where, _led(os.path.expanduser(os.path.expandvars(word)), where)))}:
-                if not within or word[:1] in ("~", "/") or word == HANDED or os.path.lexists(led):  # inside the folder, a file that is there
+                if not within(where) or word[:1] in ("~", "/") or word == HANDED or os.path.lexists(led):  # inside the folder, a file that is there
                     handed.append((head, word, led))
         script = (fed or text) if _program(words)[0] == "stdin" else own  # read from stdin: its own heredoc, else whatever the line pipes in
         label, code, program, mine = _unread(words, where, written, text, bodies) if readable else ("", "", False, "")  # a program not known to only read, its script, its text
@@ -10757,7 +10773,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         unsited = bool(twin and unplain and quiet) and not _plainly(words, where, command + "\n" + text, found, given, True)  # but for -s
         values = [v for v in (m[3].strip("'\"") for m in given) if not paths.inside(ran, _real(os.path.join(where, os.path.expanduser(v))))]
         heard = (_spells([fed, *args, *values], [head, *args], where, env, [r for r in raw if r in kept or settings_by_path.get(r, ("",))[0] not in TRUSTED],
-                         linked) or (where if within else "") or (  # what its line names, but a trusted file it only reads (H9, R9),
+                         linked) or (where if within(where) else "") or (  # what its line names, but a trusted file it only reads (H9, R9),
             _handed(words, where, names))) if ran and (not unplain or unsited) else ""  # past where it lies
         heard = heard or (_follows(code, where, args, env, raw, linked) if mine_run and not unplain else "")  # and the config it follows
         trusted = mine_run and not unplain  # the release's own code, run as the release holds it
@@ -10819,7 +10835,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             v[:1] == "/" and paths.inside(v, _real(r)) for v in os.environ.values() for r in inherited))
         reaches = hit is None and (carried or any(n in w for w in words[1:] if w != source for n in names))  # read by its syntax, both are placed
         lost = where[:1] in ("$", "`") and bool(names)  # it runs in a folder the guard cannot read, in a command that names a protected one
-        if SCRIPT.match(head) and (hit or (wrote and (reaches or lost or (hit is None and (within or any(n in script for n in names)))))):
+        if SCRIPT.match(head) and (hit or (wrote and (reaches or lost or (hit is None and (within(where) or any(n in script for n in names)))))):
             inner = re.search(r"this command (.*?)\. Approvals come", hit) if isinstance(hit, str) else None
             why = why or (f"runs a program that starts a command this guard refuses: it {inner[1]}" if inner else
                           "runs a script that writes where the synthesis state, its board or a harness's transcripts live, or that "
@@ -10853,12 +10869,12 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
         waits = waits or (Unproven(f"runs `{label}` on {ran}, which {started}") if started.startswith("starts a command") else None)
         waits = waits or (Unproven(f"runs `{head}`, which starts a command that {inner}") if inner else None)
         if head in EXTRACTS and not waits and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]) and (
-                within or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
+                within(where) or head == "pax" or any(ABSOLUTE.fullmatch(w) for w in words[1:]) or paths.spelled(_real(where)) in _spellings(raw, env)[2]):
             waits = Unproven(f"runs `{head}`, which unpacks where it stands or where its members say, in {where}")  # findings 9 and 15
         unpacks = _unpacks_into(head, words, where) if _CALL.get("settings") and not waits and (head in PATCHERS or (
             head in EXTRACTS and any(re.fullmatch(EXTRACTS[head], w) for w in words[1:]))) else []  # its input names its targets (R5, R6)
         reach = list(dict.fromkeys(f for f in map(_real, _trusted_files()) for d in unpacks if paths.inside(os.path.dirname(f), d)
-                                   and paths.inside(d, _real(home))))  # up to the home folder, as the gates above a protected one
+                                   and paths.inside(d, _real(home)))) if unpacks else []  # gates above the protected file, up to the home folder
         waits = waits or (Unproven(f"runs `{head}`, which writes the files its {'patch' if head in PATCHERS else 'archive'} names, "
                                    f"in {unpacks[0]}, where {' and '.join(reach)} lies") if reach else None)
         sub, acts = _git(words, where)  # git acts where -C sends it; sent somewhere this cannot read, it is not shown to act here
@@ -11578,19 +11594,28 @@ def _repl_items(given: dict) -> list:
     return items or ([{"action": "left_click", "action_summary": title}] if title.strip() else [])
 
 
+def _browser_script(step: str, given: dict):
+    if step.endswith(("javascript_tool", "browser_script")):
+        return str(given.get("text") or "")
+    if step.endswith("navigate"):
+        return _script_address(str(given.get("url") or ""))
+    return None
+
+
 def _browser_item(step: str, given: dict) -> dict:
     """A browser step as a computer-use action: a form's value is text typed into the page, and a page script is a
     script, which reached no send rule until the second review; so is a navigate to a javascript: address, as the
     code it runs (round 4 of 5.24.0's review, #1). Any other navigate does nothing to anyone. An upload step is an
     upload of the files or the image it names (A14)."""
     if step.endswith("navigate"):
-        code = _script_address(str(given.get("url") or ""))
-        return {**given, "action": "script", "text": code} if code is not None else {}
+        script = _browser_script(step, given)
+        return {**given, "action": "script", "text": script} if script is not None else {}
     if upload_tool(step):
         return {**given, "action": "upload", "text": ", ".join(map(str, given.get("paths") or [])) or str(given.get("imageId") or "")}
-    return ({**given, "action": "type", "text": str(given.get("value", ""))} if step.endswith(("form_input", "browser_form"))
-            else {**given, "action": "script", "text": str(given.get("text") or "")} if step.endswith(("javascript_tool", "browser_script"))
-            else given)
+    if step.endswith(("form_input", "browser_form")):
+        return {**given, "action": "type", "text": str(given.get("value", ""))}
+    script = _browser_script(step, given)
+    return {**given, "action": "script", "text": script} if script is not None else given
 
 
 def _url_read(url: str) -> str:
@@ -11963,6 +11988,13 @@ def _shared_tabs(session: dict | None, server: str) -> tuple:
     return {tab: address for tab, (_, address) in newest.items()}, front
 
 
+def _browser_inputs(name: str, tool_input: dict) -> list:
+    if name != "browser_batch":
+        return [(name, tool_input)]
+    return [(str(s.get("name", "")), s["input"]) for s in tool_input.get("actions") or []
+            if isinstance(s, dict) and isinstance(s.get("input"), dict)]
+
+
 def _steps(name: str, tool_input: dict, session: dict | None, keep: bool = False, tool: str = ""):
     """(step, its input, the address of the page it acts on, its tab) for a browser call, or for each step of a batch:
     its tab's address in the newest list of tabs of the browser `tool` belongs to, or the one a navigate step earlier in
@@ -11972,10 +12004,7 @@ def _steps(name: str, tool_input: dict, session: dict | None, keep: bool = False
     tabs, front = _shared_tabs(session, tool.rpartition("__")[0]) if keep else _tabs(str((session or {}).get("transcript_path") or ""), tool.rpartition("__")[0])
     unknown = keep and bool(re.search(r"claude-in-chrome|claude[_-]browser", tool, re.I))  # its own lists show its pages (round 1 of 5.23.1, #3)
     own = bool(driven_tool(tool))  # the guard's own steps for a driven browser; an agent's `exact` places nothing (round 5, #1)
-    steps = [(name, tool_input)] if name != "browser_batch" else [
-        (str(s.get("name", "")), s["input"]) for s in tool_input.get("actions") or []
-        if isinstance(s, dict) and isinstance(s.get("input"), dict)]
-    for step, given in steps:
+    for step, given in _browser_inputs(name, tool_input):
         tab, before = str(given.get("tabId") or front), None
         if step.endswith("navigate"):  # the steps after it act on the new page; `back`, a path or a script names no host, and that page is not known
             url, before = _url_read(given.get("url") or "").replace("\\", "/"), tabs.get(tab, "")
@@ -12218,7 +12247,10 @@ def _refused_scripts(name: str, tool: str, tool_input: dict, session: dict | Non
     only reads and the move was from and onto pages that are no Messenger site's (round 4, #2; round 5, #1 and #2, kept
     as protection by the coordinator's ruling: one more call, and no code)."""
     from synthesis import sends
-    readers, steps = None, list(_steps("computer" if name == "browser" else name, tool_input, session, keep=True, tool=tool))
+    name = "computer" if name == "browser" else name
+    if not any(_browser_script(kind, given) is not None for kind, given in _browser_inputs(name, tool_input)):
+        return None  # Only this script check is finished. The action check reads the current tabs.
+    readers, steps = None, list(_steps(name, tool_input, session, keep=True, tool=tool))
     own = bool(driven_tool(tool))
 
     def on_messenger(kind: str, where: str) -> str:
@@ -12228,8 +12260,7 @@ def _refused_scripts(name: str, tool: str, tool_input: dict, session: dict | Non
                 "send sends, then or later. Read the page with the browser's own read tools (get_page_text, read_page, find) instead.")
     moved, went = {}, set()  # tab: "strict" or "ordinary", by the page a step of this call may have moved it from or to; tabs it navigated
     for n, (kind, given, address, tab) in enumerate(steps):
-        text = (str(given.get("text") or "") if kind.endswith(("javascript_tool", "browser_script")) else
-                _script_address(str(given.get("url") or "")) if kind.endswith("navigate") else None)
+        text = _browser_script(kind, given)
         text = text.strip() if text is not None else None
         other = text and not (step and n == len(steps) - 1) and sends.SEND_MARK not in text and text not in (
             readers := _read_only_scripts() if readers is None else readers)
@@ -16214,7 +16245,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
         if verdict is None and senders:  # it runs messages_send.py: each run's sends spend this session's entries alone
             from synthesis import sends
             for run in senders:
-                sends.sender_ticket(paths.session_id(session), run)
+                sends.sender_ticket(paths.session_id(session), run, hook=session)
         return verdict
     if file_tool(tool):
         return _file_checks(tool, tool_input, cwd, config, session)

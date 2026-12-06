@@ -971,18 +971,24 @@ def _own_line() -> str:
         return ""
 
 
-def sender_ticket(session_id: str, run: dict) -> None:
+def sender_ticket(session_id: str, run: dict, *, hook: dict | None = None) -> None:
+    from synthesis import approvals
     key = _run_key(run)
     if re.fullmatch(r"[\w.-]+", session_id or "") and key:
+        origin = {}
+        if (approvals.IN_HOOK and hook and hook.get("hook_event_name") == "PreToolUse"
+                and hook.get("session_id") == session_id and not hook.get("agent_id") and paths.harness(hook) == "muse"
+                and all(isinstance(hook.get(k), str) and hook[k] for k in ("tool_use_id", "tool_name"))):
+            origin = {k: hook[k] for k in ("tool_use_id", "tool_name")}
         paths.write_json(_ticket_file(f"{key[:16]}-{os.urandom(6).hex()}"), {"at": time.time(), "session": session_id, "run": key,
-                                                                             "line": str(run.get("line") or ""), "harness": _harness()})
+                                                                             "line": str(run.get("line") or ""), "harness": _harness(), **origin})
 
 
 def ticket(run: dict | None) -> dict | None:
     """The session of a ticket this run's command filed in the last minute, taken (one ticket, one run) by a process of the
     harness whose hook filed it whose own command line is that command's run; None for none, or when the fresh tickets
-    this process may take name more than one session. The caller holds approvals.alone(); stale tickets go as they are
-    passed."""
+    this process may take name more than one session or Muse call. A Muse hook also binds its native call ID and tool
+    name for the calendar check. The caller holds approvals.alone(); stale tickets go as they are passed."""
     key, fresh, mine = _run_key(run) if run else "", [], None
     for file in _ticket_file("x").parent.glob("*.json"):
         data = paths.read_json(file)
@@ -991,11 +997,18 @@ def ticket(run: dict | None) -> dict | None:
         elif key and data.get("run") == key and isinstance(data.get("session"), str):
             mine = mine or (_ancestors(), _own_line())
             if data.get("harness") and tuple(data["harness"]) in mine[0] and data.get("line") and mine[1].endswith(" " + str(data["line"])):
-                fresh.append((file, data["session"]))
-    if not fresh or len({who for _, who in fresh}) != 1:
+                fresh.append((file, data))
+    if not fresh or len({data["session"] for _, data in fresh}) != 1:
         return None
-    fresh[0][0].unlink(missing_ok=True)
-    return {"session_id": fresh[0][1]}
+    file, first = fresh[0]
+    call, tool = first.get("tool_use_id"), first.get("tool_name")
+    if any((data.get("tool_use_id"), data.get("tool_name")) != (call, tool) for _, data in fresh):
+        return None  # Matching processes for different native calls cannot select each other's calendar reads.
+    session = {"session_id": first["session"]}
+    if isinstance(call, str) and call and isinstance(tool, str) and tool:
+        session.update(tool_use_id=call, tool_name=tool)
+    file.unlink(missing_ok=True)
+    return session
 
 
 def _backed(data: dict, session: dict | None) -> bool:

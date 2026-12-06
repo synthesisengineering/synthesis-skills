@@ -4,6 +4,56 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.48.3] - 2026-12-05
+
+### Fixed
+
+- The shell hook skips unused directory lookups for ordinary reads such as listing files and checking Git status. It resolves protected directories when a command needs them.
+
+- Updating from an existing onboarding checkout preserves local work, including an ignored file whose name a new release now uses. Setup identifies developer branches, linked checkouts and commits outside the recorded upstream history. It explains how to use a separate source folder.
+
+- Setup and release now check each name given to `--clients`. An unknown name or a missing entry between commas stops the command before it changes anything. Repeated names select an app once, and the installer identifies the separate DeepSeek option. An explicitly empty release selection keeps its existing meaning of zero client installations.
+
+## [5.48.2] - 2026-12-05
+
+### Fixed
+
+- If one DeepSeek profile fails to update, the other keeps its verified adapter. Running setup again finishes the remaining profile. A fully verified repeat reads the installed files and registrations without asking for another package approval.
+
+## [5.48.1] - 2026-12-05
+
+### Changed
+
+- A sender can check a saved draft’s paragraph text, link targets and inline image placement in a read-only browser operation before requesting send approval. The result identifies an exact match, a change or a layout requiring inspection.
+
+## [5.48.0] - 2026-12-05
+
+### Project records and workspaces
+
+- Run `synthesis resume <project> --refresh` to read a bound chat's saved checkpoint and newest dated session entry. A shared checkout that has fallen behind also shows the fetched checkpoint. Other writers can keep their staged and working files in place.
+- Publishing selected records can resume after an earlier local commit included an unrelated draft. The handoff compares the selected bytes and modes with the fetched branch and reads the published files back. It identifies intervening changes that need reconciliation.
+- `synthesis sessions workspace <session-id>` shows working directories and permissions from a Codex or Claude Code chat's own records. It follows resumed Codex chats across rollout files and identifies missing evidence. An explicit path comparison can show the original and temporary directories together.
+- In the DeepSeek Web or desktop composer, `/synthesis-workspace` compares a chat's current folder with its starting folder and its primary writable folder. It counts additional writable folders. It records no folder names and uses no model credit. The Web setup guide shows how to choose a disposable folder before a first launch.
+
+### Correspondence
+
+- Before requesting approval, a sender can check a saved Gmail draft or Slack post with files. The verifier checks the reviewed bytes and identifies the provider receipt needed if the send response is lost.
+- After an interrupted send, the verifier reads authenticated Gmail or Slack responses supplied by the sender. It verifies the mailbox or conversation, content and files. The optional `--explain` output names changed fields and missing evidence while keeping addresses, provider identifiers, message text and file contents private.
+
+### Installation and client diagnostics
+
+- Codex onboarding identifies a pinned version that is too old for the current hook setup. It shows how to preview the stable channel and verifies what Codex fetched before changing its hook declarations. Collection users have examples for initial setup, updates and switching to the whole plugin.
+- Interrupted runtime repair can resume. The installer checks the archive before switching the active runtime and preserves a temporary copy of the repaired release. If a client cannot complete uninstall, the runtime and hook declarations stay available. After the clients finish, uninstall backs up Codex settings and removes the switches the installer marked as its own.
+- The doctor identifies the Codex hook requiring attention, the versions reported by clients, and the adapter version in each installed DeepSeek profile. It reads packaged CLI versions from registered editor extensions and marks missing versions unknown. Older clients get hook-schema guidance specific to their versions.
+- A doctor timeout stops the version, plugin-list and app-server probes it started. The release can report the timeout without waiting on inherited pipes. The doctor also reports measured hook latency on systems that cannot report process priority.
+
+### Browser, scheduling and CI
+
+- Browser guidance distinguishes a pending selection, a stale selection and a missing tool-call ID. Each ordinary click reads the current shared tab history once, including teammates' changes.
+- For a scheduled message in Muse, an attributed tool-call ticket and its recorded calendar read determine whether the call can continue to ordinary message approval. A missing or ambiguous call keeps the calendar hold.
+- DeepSeek receives its refreshed project brief on the first request after manual compaction, pressure compaction or an overflow retry. On rc.5, switching to a smaller model can move delivery to the following step. The conformance comparison covers the published engines.
+- CI places the three longest skill suites in separate groups. Only the jobs that use the extra connector packages install them. All existing test groups run.
+
 ## [5.46.1] - 2026-12-05
 
 - The guard checks the local modules and commands selected by test and task runners, including unittest, tox,

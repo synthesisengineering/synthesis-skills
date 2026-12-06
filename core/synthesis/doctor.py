@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -57,6 +58,11 @@ class Check(NamedTuple):
     status: str  # ok, warn, fail; unknown where the check could not tell (never fine, never a failure); info only reports
     name: str
     detail: str
+
+
+class _HookCheck(Check):
+    """A three-field doctor result with event details for the local waiting list."""
+    affected_hooks: tuple
 
 
 def _short(path) -> str:
@@ -134,13 +140,20 @@ def run_hook(home: Path, payload: dict, run=subprocess.run, env: dict | None = N
     return decision.get("permissionDecision") == "deny", str(decision.get("permissionDecisionReason", "")), ms
 
 
-def background_priority() -> bool:
-    """True when this process runs at background priority, as a launchd Background job or under `taskpolicy -b`
-    does. macOS throttles it, so a latency it measures says nothing about the hook at normal priority."""
-    if sys.platform != "darwin":
-        return os.getpriority(os.PRIO_PROCESS, 0) >= 10
-    pri = subprocess.run(["ps", "-o", "pri=", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip()
-    return pri.isdigit() and int(pri) <= 4
+def background_priority() -> bool | None:
+    """Read the process priority, or return None when the OS cannot report it.
+    macOS throttles a background job, so its timing cannot establish normal-priority latency."""
+    try:
+        if sys.platform != "darwin":
+            return os.getpriority(os.PRIO_PROCESS, 0) >= 10
+        probe = subprocess.run(["ps", "-o", "pri=", "-p", str(os.getpid())], capture_output=True,
+                               text=True, timeout=2)
+        value = probe.stdout.strip()
+        if probe.returncode or not value.isdecimal():
+            return None
+        return int(value) <= 4
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 def check_self_test(home: Path, runs: int = 3, run=subprocess.run, background=background_priority) -> Check:
@@ -152,12 +165,15 @@ def check_self_test(home: Path, runs: int = 3, run=subprocess.run, background=ba
     denied, reason = results[-1][0], results[-1][1]
     if not denied or "recursive delete" not in reason:
         return Check("fail", "hook self-test", f"the stable hook let `rm -rf ~` through ({reason or 'no decision'})")
-    if ms > HOOK_BUDGET_MS and background():
-        return Check("info", "hook self-test", f"denied `rm -rf ~` in {ms:.0f} ms at background priority, which macOS "
-                     f"throttles; the {HOOK_BUDGET_MS} ms budget is for a normal call")
-    if ms > HOOK_BUDGET_MS:
-        return Check("warn", "hook self-test", f"denied `rm -rf ~` in {ms:.0f} ms, over the {HOOK_BUDGET_MS} ms budget")
-    return Check("ok", "hook self-test", f"denied `rm -rf ~` in {ms:.0f} ms")
+    timing = f"denied `rm -rf ~` in {ms:.0f} ms"
+    if ms <= HOOK_BUDGET_MS:
+        return Check("ok", "hook self-test", timing)
+    priority = background()
+    if priority is None:
+        return Check("warn", "hook self-test", f"{timing}. Process priority is unknown, so the {HOOK_BUDGET_MS} ms budget could not be assessed.")
+    if priority:
+        return Check("info", "hook self-test", f"{timing} at background priority. The {HOOK_BUDGET_MS} ms budget is for a normal call.")
+    return Check("warn", "hook self-test", f"{timing}, over the {HOOK_BUDGET_MS} ms budget")
 
 
 def check_home_self_test(home: Path, harness: str, folder: Path, run=subprocess.run) -> Check:
@@ -370,9 +386,10 @@ def check_codex_nested_hooks(codex_home: Path, files: int = NESTED_FILES, now: f
                                "hooks on the calls such scripts make is unproven, and the guard sees code-mode work only through them")
 
 
-def codex_user_entries(codex_home: Path) -> tuple:
+def codex_user_entries(codex_home: Path, *, legacy_notes: list | None = None) -> tuple:
     """({event: [(event:group:place, group, hook)]} for each hook in Codex's own hooks.json that runs the stable hook
-    with its event, why Codex reads none of that file or '')."""
+    with its event, why Codex reads none of that file or ''). When checking only verified legacy clients,
+    collect the schema change they will need upon upgrading. Setup always checks the modern schema."""
     file = Path(codex_home) / "hooks.json"
     try:
         data = json.loads(file.read_text(encoding="utf-8"))
@@ -381,8 +398,13 @@ def codex_user_entries(codex_home: Path) -> tuple:
     except (OSError, ValueError) as exc:
         return {}, f"Codex cannot read {_short(file)} ({exc})"
     problem = codex_hooks_problem(data)
+    if problem and legacy_notes is not None:
+        current_problem = problem
+        problem = codex_hooks_problem(data, version=BEFORE_ON_FAILURE)
+        if not problem:
+            legacy_notes.append(f"{current_problem}; correct it before upgrading")
     if problem:
-        return {}, f"Codex reads none of {_short(file)}: {problem}"
+        return {}, f"Codex reads none of {_short(file)} when its parser rejects a declaration: {problem}"
     found = {}
     for event, groups in data.get("hooks", {}).items():
         for gi, group in enumerate(groups):
@@ -832,9 +854,11 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
                      "`state = {...}` or a key's `= {...}`), which the doctor does not read, so it cannot tell what Codex "
                      "trusts: write it as [hooks.state.\"<key>\"] tables")
     file = Path(codex_home) / "hooks.json"
-    user, unread = codex_user_entries(codex_home)
+    # Only an entirely identified set of older clients ignores onFailure. Setup always uses the current schema.
+    legacy = [] if versions and all(v and not hashes_on_failure(v) for _, v in versions) else None
+    user, unread = codex_user_entries(codex_home, legacy_notes=legacy)
     if unread:
-        return Check("fail", "codex hook trust", f"{unread}, so no synthesis hook runs in Codex")
+        return Check("fail", "codex hook trust", f"{unread}, so no synthesis hook runs in Codex versions that cannot read it")
     if not os.path.lexists(file):
         return Check("fail", "codex hook trust", f"{_short(file)} is not there, so Codex runs no synthesis hook: run the "
                      f"plugin step once: {step}")
@@ -843,6 +867,7 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     record = paths.read_json(paths.codex_hooks_record()).get(keys[0]) or {}
     mine = record.get("groups") or {}
     missing = [event for event in EVENTS if not user.get(event)]
+    affected = set(missing)
     either = " or ".join(filter(None, [", ".join(missing[:-1]), missing[-1]])) if missing else ""
     none = {1: "none runs in Codex", 2: "Codex runs neither"}.get(len(missing), "Codex runs none of them")
     others = [f"{_short(file)} declares no {either} hook that runs the stable hook, so {none}: run the plugin step once: "
@@ -850,9 +875,11 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     for event in [event for event in EVENTS if user.get(event)]:
         found, many = user[event], sum(len(g.get("hooks") or []) for g in wanted.get(event, []))
         if many and len(found) > many:
+            affected.add(event)
             others.append(f"{event} runs {len(found)} times: that many hooks in {_short(file)} call the stable hook for it "
                           f"({', '.join(where for where, _, _ in found)}); keep one")
         elif not codex_covers([g for _, g, _ in found], wanted.get(event)):
+            affected.add(event)
             mended = ("run setup.py plugin again" if all(g in mine.get(event, []) for _, g, _ in found)
                       else "edit your own to cover it or remove it; setup keeps it as written")
             others.append(f"{_short(file)}:{found[0][0]} differs from the plugin's {event}: {mended}")
@@ -864,6 +891,7 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
             sides.setdefault(hashes_on_failure(version), (path, version))
     if len(sides) > 1:
         (new, newer), (old, older) = sides[True], sides[False]
+        affected.update(event for event, _, _, handler in declared if handler.get("onFailure") is not None)
         others.append(f"Codex {newer} ({_short(new)}) trusts a hook by a hash that covers its onFailure and Codex {older} "
                       f"({_short(old)}) by one that does not, so the guard, which carries one, runs in only the one whose hash "
                       f"was approved last: update Codex {older} or remove it")
@@ -871,21 +899,27 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
     for event, where, group, hook in declared:
         state = next((states[f"{k}:{where}"] for k in keys if f"{k}:{where}" in states), {})
         said = {_trust_problem(state, event, group.get("matcher"), hook, version) for version in judged}
+        if said != {""}:
+            affected.add(event)
         undecided += [f"{_short(file)}:{where}"] if len(said) > 1 else []
         problems += [f"{_short(file)}:{where} {said.pop()}"] if len(said) == 1 and said != {""} else []
     if problems or others:
-        return Check("fail", "codex hook trust", "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else [])))
+        detail = "; ".join(others + (["needs /hooks approval: " + ", ".join(problems)] if problems else []))
+        check = _HookCheck("fail", "codex hook trust", detail)
+        check.affected_hooks = tuple(_snake(event) for event in EVENTS if event in affected)
+        return check
     if undecided:
-        who = f"{_short(unnamed[0])} is (it named no released version in time)" if unnamed else "this is (none was found to ask)"
+        who = f"{_short(unnamed[0])} is (its released CLI version could not be established)" if unnamed else "this is (none was found to ask)"
         return Check("unknown", "codex hook trust", f"cannot tell which Codex {who}, so which hash it trusts the guard by: "
                      f"Codex hashes a hook's onFailure from {ON_FAILURE_FROM}, and the approval of {', '.join(undecided)} "
                      "holds under one of the two hashes only")
     left = [key for key in states if key.startswith(PLUGIN_COPIES)]
     clears = (f"setup's last run left them ({record['cleanup']}): take them out by hand, or run setup.py plugin again once "
               "that no longer holds" if record.get("cleanup") else "the next setup.py plugin takes them out")
-    return Check("ok", "codex hook trust", f"all {sum(map(len, user.values()))} synthesis hooks declared in {_short(file)} and "
+    return Check("warn" if legacy else "ok", "codex hook trust", f"all {sum(map(len, user.values()))} synthesis hooks declared in {_short(file)} and "
                  "trusted" + (f"; config.toml still holds {len(left)} of synthesis's entries for the plugin's own copies of "
-                              f"them, which Codex no longer loads, so nothing reads them: {clears}" if left else ""))
+                              f"them, which Codex no longer loads, so nothing reads them: {clears}" if left else "")
+                 + (f"; {legacy[0]}" if legacy else ""))
 
 
 # ---- Muse ---------------------------------------------------------------------
@@ -936,6 +970,48 @@ PROBE_TIMEOUT = 2.0  # whether a Codex answers at all: a launcher slower than th
 VERSION_TIMEOUT = 10.0  # a Codex found, asked its version: worth the wait, since its trust hash turns on it (A54)
 
 
+class _ProbeOwner:
+    """Separate process groups started by one invocation of the doctor CLI."""
+    def __init__(self):
+        self.children = set()
+        self.ending = False
+
+    def stop(self, *_):
+        self.ending = True
+        for child in self.children.copy():
+            _kill_probe_group(child)
+
+
+_probe_owner = None
+
+
+def _kill_probe_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return False
+    return True
+
+
+def _probe_process(argv, **options):
+    owner = _probe_owner
+    if owner and owner.ending:
+        raise InterruptedError("the doctor was asked to stop")
+    proc = subprocess.Popen(argv, start_new_session=True, **options)
+    if owner:
+        owner.children.add(proc)
+        if owner.ending:  # a stop can arrive while a worker is creating this group
+            _kill_probe_group(proc)
+    return proc
+
+
+def _forget_probe(proc):
+    if _probe_owner:
+        _probe_owner.children.discard(proc)
+
+
 def _version_probe(path: str, timeout: float | None = None) -> tuple:
     """`<cli> --version` with stdin closed, time-bounded, its process group reaped: a stale launcher can outlive the app
     it launches. (True when it answered, False when it failed, "slow" when it gave no answer in time, None when the probe
@@ -944,21 +1020,26 @@ def _version_probe(path: str, timeout: float | None = None) -> tuple:
     import tempfile
     with tempfile.TemporaryFile() as said:
         try:
-            proc = subprocess.Popen([path, "--version"], stdin=subprocess.DEVNULL, stdout=said,
-                                    stderr=subprocess.DEVNULL, start_new_session=True)
-            ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
+            proc = _probe_process([path, "--version"], stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.DEVNULL)
         except OSError:
             return False, ""
-        except subprocess.TimeoutExpired:
-            ok = "slow"
         try:
-            os.killpg(proc.pid, 9)  # the group too: a launcher's children can outlive it
-        except ProcessLookupError:
-            pass
-        try:
-            proc.wait(timeout=1)
-        except (subprocess.TimeoutExpired, OSError):
-            return None, ""
+            try:
+                ok = proc.wait(timeout=PROBE_TIMEOUT if timeout is None else timeout) == 0
+            except subprocess.TimeoutExpired:
+                ok = "slow"
+            except OSError:
+                ok = False
+            finally:
+                closed = _kill_probe_group(proc)
+            try:
+                proc.wait(timeout=1)
+            except (subprocess.TimeoutExpired, OSError):
+                return None, ""
+            if not closed:
+                return None, ""
+        finally:
+            _forget_probe(proc)
         said.seek(0)
         return ok, said.read(4096).decode("utf-8", "replace")
 
@@ -1009,18 +1090,96 @@ def codex_version(binary: str) -> str:
     return "" if re.match(r"0\.0\.0\b", named) else named
 
 
-def codex_versions(first: str, which=shutil.which, locations=None) -> list:
+def _ide_json(path: Path, limit: int):
+    """Read an editor's small local metadata file without waiting on a pipe or following a file link."""
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("expected a regular file")
+        data = source.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("editor metadata too large")
+    return json.loads(data)
+
+
+def _ide_codex(root: Path, row: dict) -> tuple:
+    """Read the CLI version shipped alongside the executable in the registered OpenAI extension's VSIX."""
+    where = root / "extensions.json"
+    try:
+        version, part = row["version"], row["relativeLocation"]
+        target = row["metadata"]["targetPlatform"]
+        if not (isinstance(version, str) and re.fullmatch(VERSION, version) and isinstance(target, str)):
+            return str(where), ""
+        if part not in (f"openai.chatgpt-{version}", f"openai.chatgpt-{version}-{target}") or Path(part).name != part:
+            return str(where), ""
+        folder = root.resolve() / part
+        if folder.is_symlink():
+            return str(where), ""
+        where = folder
+        outer = _ide_json(folder / "package.json", 1 << 20)
+        if (outer.get("name"), str(outer.get("publisher")).lower(), outer.get("version")) != ("chatgpt", "openai", version):
+            return str(where), ""
+        system, _, arch = target.partition("-")
+        cpu = {"arm64": "aarch64", "x64": "x86_64"}[arch]
+        family = {"darwin": "macos", "alpine": "linux", "linux": "linux"}[system]
+        native = folder / "bin" / f"{family}-{cpu}"
+        if native.resolve() != native:
+            return str(where), ""
+        where = native / "codex"
+        if not stat.S_ISREG(where.lstat().st_mode) or not os.access(where, os.X_OK):
+            return str(where), ""
+        package = _ide_json(native / "codex-package.json", 64 << 10)
+        triples = {cpu + "-apple-darwin"} if system == "darwin" else {cpu + "-unknown-linux-gnu", cpu + "-unknown-linux-musl"}
+        named = package.get("version")
+        if (type(package.get("layoutVersion")) is int and package["layoutVersion"] == 1 and package.get("variant") == "codex"
+                and package.get("target") in triples and package.get("entrypoint") == "bin/codex"
+                and isinstance(named, str) and re.fullmatch(VERSION, named) and not re.match(r"0\.0\.0\b", named)):
+            return str(where), named
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+        pass
+    return str(where), ""
+
+
+def _ide_codex_versions(home: Path) -> list:
+    found = []
+    for editor in (".vscode", ".vscode-insiders", ".vscode-oss", ".cursor", ".windsurf"):
+        root = home / editor / "extensions"
+        registry = root / "extensions.json"
+        try:
+            rows = _ide_json(registry, 4 << 20)
+            if not isinstance(rows, list):
+                raise ValueError("expected an editor extension list")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RecursionError):
+            found.append((str(registry), ""))
+            continue
+        for row in rows:
+            identity = row.get("identifier") if isinstance(row, dict) else None
+            if isinstance(identity, dict) and str(identity.get("id")).lower() == "openai.chatgpt":
+                found.append(_ide_codex(root, row))
+    return found
+
+
+def codex_versions(first: str, which=shutil.which, locations=None, *, ide=None) -> list:
     """[(path, version or '')] of each Codex on this Mac: the one the doctor runs (`first`), then each other on PATH or in
     Codex's install folders, once by its real path. The desktop app runs the Codex it ships, which the one on PATH need
     not be, and each trusts a hook by the hash its own version computes (A54). Each is asked at once, so the wait is one
     VERSION_TIMEOUT however many there are. Another install counts where it names its version, so a launcher that
     outlived its app, or one that fails, is passed over as find_client passes it over; the first is named even where it
-    cannot say."""
+    cannot say. Registered IDE bundles contribute their packaged CLI versions without executing editor code.
+    A registration whose CLI version cannot be read stays unknown."""
     from concurrent.futures import ThreadPoolExecutor
     others = [p for p in installs("codex", which, locations) if os.path.realpath(p) != os.path.realpath(first)]
     with ThreadPoolExecutor(max_workers=len(others) + 1) as pool:
         said = list(pool.map(codex_version, [first, *others]))
-    return [(first, said[0])] + [(path, version) for path, version in zip(others, said[1:]) if version]
+    result = [(first, said[0])] + [(path, version) for path, version in zip(others, said[1:]) if version]
+    seen = {os.path.realpath(path) for path, _ in result}
+    for path, version in (_ide_codex_versions(Path.home()) if ide is None else ide):
+        real = os.path.realpath(path)
+        if real not in seen:
+            result.append((path, version))
+            seen.add(real)
+    return result
 
 
 # ---- Codex skill catalog, through its read-only app-server -----------------------
@@ -1028,8 +1187,8 @@ def codex_versions(first: str, which=shutil.which, locations=None) -> list:
 def app_server_query(binary: str, method: str, params: dict, timeout: float = 15) -> dict:
     """One JSON-RPC request to `codex app-server --stdio`; never mutates Codex state."""
     import selectors
-    proc = subprocess.Popen([binary, "app-server", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, bufsize=1, start_new_session=True)
+    proc = _probe_process([binary, "app-server", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, bufsize=1)
     selector, stderr, deadline = selectors.DefaultSelector(), [], time.monotonic() + timeout
     selector.register(proc.stdout, selectors.EVENT_READ)
     selector.register(proc.stderr, selectors.EVENT_READ)
@@ -1065,14 +1224,13 @@ def app_server_query(binary: str, method: str, params: dict, timeout: float = 15
 def _reap(proc) -> None:
     """Kill the child's whole process group and wait: a harness CLI starts helpers of its own (Codex's
     app-server runs `git ls-remote` for its marketplace) that would otherwise outlive the doctor."""
-    try:
-        os.killpg(proc.pid, 9)
-    except (ProcessLookupError, PermissionError):
-        pass
+    _kill_probe_group(proc)
     try:
         proc.__exit__(None, None, None)  # waits for it, and closes the pipes opened to it
     except OSError:
         pass  # words still unsent to a child that is gone
+    finally:
+        _forget_probe(proc)
 
 
 def _explicit_only(skill_md: Path) -> bool:
@@ -1242,9 +1400,11 @@ def check_temporary_work(repos: list, cwds: list, roots: list = None, venv_roots
 
 def check_versions(versions: dict, sessions: list) -> Check:
     """Harnesses on different releases mean a release is half-installed, unless one is under way now."""
-    if len(set(versions.values())) <= 1:
-        return Check("ok", "versions", f"every harness on {next(iter(versions.values()), 'nothing')}")
-    shown = ", ".join(f"{h} {v}" for h, v in sorted(versions.items()))
+    shown = ", ".join(f"{h} {v or 'unknown'}" for h, v in sorted(versions.items()))
+    if len({v for v in versions.values() if v}) <= 1:
+        if versions and all(versions.values()):
+            return Check("ok", "versions", shown)
+        return Check("unknown", "versions", shown or "no harness reported a plugin version")
     train = [s for s in sessions if not s.stale and any(c.endswith("/CHANGELOG.md") for c in s.claims)]
     if train:
         return Check("info", "versions", f"{shown}: a release is in progress ({train[0].session}); nothing repaired")
@@ -1804,8 +1964,8 @@ def check_pr_gate(gated, repos: list, run=subprocess.run) -> Check:
 
 def _start(argv: list, env: dict | None = None):
     try:
-        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, start_new_session=True, env=env)
+        return _probe_process(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, env=env)
     except OSError as exc:
         return exc
 
@@ -1924,6 +2084,12 @@ def _commands(hooks) -> list:
 def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=None, cwd: Path = None) -> tuple:
     """Checks per harness, plus {harness: installed version} for the release comparison."""
     checks, versions = [], {}
+    ide = _ide_codex_versions(Path.home())
+    for path, version in ide:
+        detail = f"{_short(path)}: packaged Codex CLI {version}" if version else f"cannot establish the packaged Codex CLI version at {_short(path)}"
+        if "codex" not in found:
+            detail += "; a standalone Codex command is needed to check the installed plugin"
+        checks.append(Check("info" if version else "unknown", "codex IDE package", detail))
     if "claude" in found:
         listing, error = _finish(procs["claude"])
         entry = guard_entry(claude_entries(listing))  # the whole set, or a collections install's core (C8)
@@ -1967,7 +2133,7 @@ def harness_checks(found: list, procs: dict, home: Path, runtime: str, catalog=N
                 trust = check_codex_managed_hooks()
             else:  # judged by the hash each Codex here computes, as its version decides it (A54)
                 manifest = paths.read_json(entry["path"] / ".codex-plugin" / "plugin.json") if entry["path"] else None
-                trust = check_codex_trust(manifest, hooks, config, codex_home, codex_versions(procs["codex"].args[0]),
+                trust = check_codex_trust(manifest, hooks, config, codex_home, codex_versions(procs["codex"].args[0], ide=ide),
                                           codex_step(held))
             checks += [check_package("codex", entry["path"], runtime), check_hooks_wired("codex", _commands(hooks)), trust]
             checks += [c for c in [check_codex_nested_hooks(codex_home)] if c]
@@ -2130,7 +2296,8 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
     if planned:
         lines, error = planned()
         checks += lines if lines is not None else [Check("unknown", "judge", f"cannot tell whether the plan judge answers ({error})")]
-    _note_waits(home, checks, began)
+    if not (_probe_owner and _probe_owner.ending):
+        _note_waits(home, checks, began)
     return checks
 
 
@@ -2178,22 +2345,34 @@ def _dsh_plugin(folder: Path, mine: dict, profiles: list) -> Check:
     """The adapter as setup recorded it: listed in each profile's bundles, its files the bytes setup installed, its row
     kept on in the home patch, and the runtime's own release."""
     from synthesis import __version__, dsh
-    patch, problems = folder / "cordis.patch.yml", []
+    patch, problems, installed = folder / "cordis.patch.yml", [], []
     problems += [f"{_short(patch)} no longer keeps its row on (setup.py dsh writes it back)"] if dsh.BLOCK not in _text(patch) else []
     for profile in profiles:
         manifest = paths.read_json(folder / "profiles" / profile / "package.json")
         listed = ((manifest.get("dsh") or {}).get("profile") or {}).get("bundles") if isinstance(manifest.get("dsh"), dict) else []
         files = dsh.package_files(folder / "profiles" / profile / "node_modules" / dsh.PACKAGE)
+        try:
+            package = json.loads(files.get("package.json", b""))
+        except ValueError:
+            package = {}
+        version = package.get("version") if isinstance(package, dict) else None
+        if not isinstance(version, str) or not version.strip():
+            version = ""
+        installed.append(f"{profile} {version or 'unknown'}")
+        if files and (not version or version != mine.get("version")):
+            problems.append(f"the {profile} package version cannot confirm setup's recorded version {mine.get('version')}")
         problems += ([f"the {profile} profile does not list it"] if dsh.PACKAGE not in (listed or []) else [f"the {profile} profile "
                      "holds none of its files"] if not files else [f"its files in the {profile} profile differ from those setup "
                      "installed"] if dsh.digest(files) != mine.get("digest") else [])
-    if problems or not profiles:
-        return Check("fail", "dsh plugin", "; ".join(problems) or "setup's record names no profile")
+    if not profiles:
+        return Check("fail", "dsh plugin", "; ".join(problems + ["setup's record names no profile"]))
+    shown = ", ".join(installed)
+    if problems:
+        return Check("fail", "dsh plugin", f"{shown}. " + "; ".join(problems))
     if mine.get("version") != __version__:
-        return Check("warn", "dsh plugin", f"the adapter installed is {mine.get('version')}, the runtime {__version__}: setup.py dsh "
+        return Check("warn", "dsh plugin", f"{shown}. The runtime is {__version__}. setup.py dsh "
                                            "installs the runtime's release")
-    return Check("ok", "dsh plugin", f"{dsh.PACKAGE} {__version__} in the {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}, "
-                                     f"its files those setup installed, its row kept on in {_short(patch)}")
+    return Check("ok", "dsh plugin", f"{shown}. The files match setup's record and {_short(patch)} enables the adapter.")
 
 
 def _dsh_record(home: Path) -> Check:
@@ -2256,8 +2435,13 @@ def _note_waits(home: Path, checks: list, began: float) -> None:
         def change(old, check=check, plugin=plugin, harness=harness):
             mine, line = old if old and old["version"] == __version__ else None, check or plugin
             if check is not None and check.status in ("ok", "warn", "fail"):
-                named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
-                waiting = [] if check.status != "fail" else named if named and "none of its hooks" not in check.detail else hooks
+                if check.status != "fail":
+                    waiting = []
+                elif isinstance(check, _HookCheck):
+                    waiting = list(check.affected_hooks)
+                else:
+                    named = [e for e in hooks if re.search(rf"\b{e}:\d|synthesis-{e.replace('_', '-')}\b", check.detail)]
+                    waiting = named if named and "none of its hooks" not in check.detail else hooks
                 struck, now = mine["struck"] if mine else {}, time.time()  # the clock is read under the note's lock
                 waiting = [e for e in waiting if not began < struck.get(e, 0) <= now]
                 return {"at": began, "waiting": waiting, "struck": {}, "said": check.detail[:300] if waiting else "", "untold": False}
@@ -2278,6 +2462,28 @@ def report(checks: list, ms: float) -> str:
     """The summary line, then every check, failures first."""
     rows = sorted(checks, key=lambda c: ("fail", "unknown", "warn", "info", "ok").index(c.status))
     return "\n".join([summary(checks, ms)] + [f"  {c.status:<7} {c.name:<24} {c.detail}" for c in rows])
+
+
+def _cli_checks(latest: str) -> list:
+    """A supervisor starts the doctor in its own session. An interactive CLI keeps its signal handling."""
+    if os.getsid(0) != os.getpid():
+        return run_checks(latest_ref=latest)
+    import threading
+    global _probe_owner
+    if threading.current_thread() is not threading.main_thread() or signal.getsignal(signal.SIGTERM) != signal.SIG_DFL:
+        return run_checks(latest_ref=latest)
+    owner = _ProbeOwner()
+    previous = signal.signal(signal.SIGTERM, owner.stop)
+    _probe_owner = owner
+    try:
+        checks = run_checks(latest_ref=latest)
+        if owner.ending:
+            raise SystemExit(128 + signal.SIGTERM)
+        return checks
+    finally:
+        owner.stop()
+        _probe_owner = None
+        signal.signal(signal.SIGTERM, previous)
 
 
 def main(argv=None) -> int:
@@ -2318,7 +2524,7 @@ def main(argv=None) -> int:
         print("unknown" if not seen else f"{len(guards)}\n{', '.join(guards)}" if guards else f"unchecked\n{', '.join(stale)}" if stale else "0")
         return 0
     start = time.perf_counter()
-    checks = run_checks(latest_ref=args.latest)
+    checks = _cli_checks(args.latest)
     ms = (time.perf_counter() - start) * 1000
     healthy = not any(c.status == "fail" for c in checks)
     if args.json:  # each check with whether it waits on the person, by this doctor's own rule: the release counts them so (A55)

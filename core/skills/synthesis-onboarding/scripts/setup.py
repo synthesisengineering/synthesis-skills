@@ -193,6 +193,26 @@ def _add_marketplace(client: str, binary: str, ref: str) -> list:
     return [binary, "plugin", "marketplace", "add", SOURCE, "--ref", ref, "--json"]
 
 
+def _release_pin(ref) -> tuple:
+    """A version tag selects one release. A channel name or an unreadable ref supplies no version."""
+    return install.version_tuple(ref[1:]) if isinstance(ref, str) and ref.startswith("v") else ()
+
+
+def check_codex_pin(ref: str, collections: bool) -> None:
+    """Stop before changing the shared runtime when the effective Codex ref selects the old hook layout."""
+    requested = "" if collections else ref  # a collections install keeps a whole plugin it finds on its existing ref
+    target = requested or configured_ref("codex")
+    version = _release_pin(target)
+    if version and version < (5, 41, 0):  # v5.41.0 first declared no plugin hooks in .codex-plugin/plugin.json
+        binary = doctor.find_client("codex")
+        if binary and (requested or plugin_entry("codex", binary)):  # a new whole install with no explicit ref selects stable
+            raise SetupError(f"Codex marketplace pin {target} predates v5.41.0, the first release with the hook layout "
+                             "this setup requires. Setup stopped before changing the runtime, plugin or guard. To follow "
+                             "current releases, pass `plugin --clients codex --ref stable --dry-run` to your onboarding "
+                             "command (from a source checkout: `sh onboard.sh plugin --clients codex --ref stable --dry-run`). "
+                             "Review the preview, then remove --dry-run to apply it.")
+
+
 def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO, dry_run: bool = False) -> str:
     """Install or update the plugin. Without an explicit ref an existing marketplace keeps its
     ref, so an update never downgrades an install that follows a newer channel."""
@@ -200,6 +220,7 @@ def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO,
         return install_muse(binary, source, dry_run=dry_run)
     SEEN.pop(client, None)  # what this listing shows, never an earlier one's
     entry, current = plugin_entry(client, binary), configured_ref(client)
+    target = ref or (current if entry else "stable")
     if not entry:
         no_second_guard(client)
     plugin = f"{PLUGIN}@{MARKETPLACE}"
@@ -231,6 +252,17 @@ def install_plugin(client: str, binary: str, ref: str = "", source: Path = REPO,
     entry = plugin_entry(client, binary)
     if not entry:
         raise SetupError(f"{client}: the plugin list does not show {PLUGIN} after install")
+    if client == "codex" and _release_pin(target):
+        if entry.get("version") != target[1:]:
+            raise SetupError(f"codex: the marketplace selected {target}, but Codex lists {PLUGIN} version "
+                             f"{entry.get('version') or 'unknown'} after installation. Check the marketplace upgrade before "
+                             "rerunning setup. The existing hook declaration was kept.")
+        if entry.get("path"):
+            manifest = paths.read_json(Path(entry["path"]) / ".codex-plugin" / "plugin.json")
+            if manifest.get("name") != PLUGIN or manifest.get("version") != target[1:]:
+                raise SetupError(f"codex: the installed manifest does not identify {PLUGIN} {target[1:]} as the "
+                                 f"marketplace requested. Check the plugin installation for {target} and run setup again. "
+                                 "The existing hook declaration was kept.")
     state = "" if entry.get("enabled") else " but disabled: enable it in the harness's plugin settings"
     return f"{client}: {action} {PLUGIN} {entry.get('version', '')}{state}"
 
@@ -627,14 +659,19 @@ def _codex_state(text: str, config_file: Path) -> dict:
     return state
 
 
-def _without_plugin_state(text: str) -> tuple:
+OLD_SWITCH_MARK = "# synthesis-setup: codex-user-hooks"  # the mark 5.40.0 wrote on its own lines
+
+
+def _without_plugin_state(text: str, *, marked_only: bool = False) -> tuple:
     """(config.toml's text without what it keeps for the plugin's own copies of the hooks, the keys taken out): each
     `[hooks.state."<whole set's or core's id>:hooks/hooks.json:<event>:<group>:<hook>"]` table with its keys and the blank
     lines in it (an older setup's marked switches among them), and each line that sets such a key's state otherwise (a
     dotted key, or a key under [hooks] or [hooks.state]). A comment stays where it was, and a multi-line value is read
-    past, never taken for a header. Lines end at line feeds alone, so each keeps its own ending."""
+    past, never taken for a header. On uninstall only the earlier installer's marked false switches and its then-empty
+    marked headers go. Lines end at line feeds alone, so each keeps its own ending."""
     lines, gone, keys = text.split("\n"), set(), set()
     table, owned, value, owning = [], False, None, False
+    marked_headers, kept_headers = {}, set()
 
     def ours(path) -> bool:
         return path is not None and len(path) >= 3 and path[:2] == ["hooks", "state"] and path[2].startswith(doctor.PLUGIN_COPIES)
@@ -645,7 +682,7 @@ def _without_plugin_state(text: str) -> tuple:
             value = None if codex._closed(value) else value
             continue
         stripped = line.rstrip("\r").strip()
-        if stripped.startswith("#") or not stripped and (i == len(lines) - 1 or not owned):
+        if stripped.startswith("#") or not stripped and (marked_only or i == len(lines) - 1 or not owned):
             continue  # a comment, a blank line outside the copies' tables, and the end of the file stay
         if not stripped:
             gone.add(i)
@@ -655,20 +692,30 @@ def _without_plugin_state(text: str) -> tuple:
             end = codex._find(body, "]")
             table = None if stripped.startswith("[[") else codex._key_parts(body[:end]) if end >= 0 else []
             owned = ours(table)
-            if owned:
+            if marked_only:
+                if owned and len(table) == 3 and body[end + 1:].strip() == OLD_SWITCH_MARK:
+                    marked_headers[table[2]] = i
+            elif owned:
                 gone.add(i)
                 keys.add(table[2])
             continue
         eq = codex._find(stripped, "=")
         path = table + codex._key_parts(stripped[:eq]) if eq > 0 and table is not None else None
+        raw = stripped[eq + 1:].strip() if eq > 0 else ""
         owning = owned or ours(path)
+        if marked_only:
+            flag, _, comment = raw.partition("#")
+            owning = (owned and len(table) == 3 and path == table + ["enabled"]
+                      and flag.strip() == "false" and "#" + comment == OLD_SWITCH_MARK)
+            if owned and not owning:
+                kept_headers.add(table[2])
         if owning:
             gone.add(i)
             keys.add(table[2] if owned else path[2])
-        raw = stripped[eq + 1:].strip() if eq > 0 else ""
         value = raw if eq > 0 and not codex._closed(raw) else None
+    gone.update(marked_headers[k] for k in keys if k in marked_headers and k not in kept_headers)
     kept = [line for i, line in enumerate(lines) if i not in gone]
-    if gone and kept[-2:] == ["", ""] and lines[-2:] != ["", ""]:
+    if not marked_only and gone and kept[-2:] == ["", ""] and lines[-2:] != ["", ""]:
         kept.pop()  # the blank line that stood before a table that ended the file
     return "\n".join(kept), sorted(keys)
 
@@ -688,18 +735,21 @@ def _pruned(value):
     return {key: inner for key, inner in ((key, _pruned(inner)) for key, inner in value.items()) if inner != {}}
 
 
-def _plugin_state_out(text: str, config_file: Path) -> tuple:
+def _plugin_state_out(text: str, config_file: Path, *, marked_only: bool = False) -> tuple:
     """(config.toml's text with synthesis's state for the plugin's copies taken out, the keys taken), read back before
     anything is written: refused, changing nothing, where the edit would leave a file Codex refuses or change anything
     else (review round 1 of 5.21.0: what setup composes is checked before it reaches Codex)."""
-    new, keys = _without_plugin_state(text)
+    new, keys = _without_plugin_state(text, marked_only=marked_only)
     if new == text:
         return text, []
     problem = _toml_problem(new)
     expected = json.loads(json.dumps(doctor.read_toml(text, strict=True)))
     state = (expected.get("hooks") or {}).get("state") or {}
     for key in keys:
-        state.pop(key, None)
+        if marked_only:
+            state[key].pop("enabled")
+        else:
+            state.pop(key, None)
     if problem or _pruned(doctor.read_toml(new, strict=True)) != _pruned(expected):
         raise SetupError(f"codex hooks: setup could not take synthesis's entries for the plugin's copies out of {config_file} "
                          f"without changing anything else ({problem or 'another value would change'})")
@@ -752,6 +802,19 @@ def _copies_out(home: Path, dry_run: bool = False) -> list:
             f"plugin's old copies, which nothing reads; the declaration in {home / 'hooks.json'} stands"] if why else notes
 
 
+def _codex_hook_file(file: Path) -> tuple:
+    """Read the person's current hook declarations, including when a preview cannot know the incoming plugin."""
+    try:
+        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # keep the original line endings
+        data = json.loads(raw) if raw is not None else {"hooks": {}}
+        problem = doctor.codex_hooks_problem(data)
+    except ValueError as exc:
+        data, problem = None, str(exc)
+    if problem:
+        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    return raw, data
+
+
 def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: bool = True) -> list:
     """Declare the guard's four hooks in Codex's own hooks.json as the plugin at `plugin_root` declares them, or keep a
     declaration made earlier in step with it; then take out of config.toml what synthesis keeps there for the plugin's
@@ -767,19 +830,12 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
     known."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
-    try:  # a file that is no UTF-8 is one Codex would not read, named as such (A56's review round 2)
-        raw = file.read_bytes().decode("utf-8") if file.exists() else None  # as written: no line ending translated
-        data = json.loads(raw) if raw is not None else {"hooks": {}}
-        problem = doctor.codex_hooks_problem(data)
-    except ValueError as exc:
-        data, problem = None, str(exc)
-    if problem:
-        raise SetupError(f"codex hooks: Codex would not read {file} ({problem}), so nothing was changed")
+    raw, data = _codex_hook_file(file)
     wanted = doctor.codex_user_declaration(paths.read_json(Path(plugin_root) / "hooks" / "hooks.json"))
     if not wanted:
         raise SetupError(f"codex hooks: {plugin_root} has no hooks/hooks.json to declare, so nothing was changed")
     manifest = paths.read_json(Path(plugin_root) / ".codex-plugin" / "plugin.json")
-    if manifest.get("hooks") != {} and not dry_run:  # a dry run installs nothing, so the plugin it would declare from is not this one
+    if manifest.get("hooks") != {}:  # a caller naming a folder, including codex-hooks --dry-run, knows the manifest to check
         name = manifest.get("name") or PLUGIN
         ref, market = (configured_ref("codex"), MARKETPLACE) if name == PLUGIN else (None, doctor.COLLECTIONS)
         raise SetupError(f"codex hooks: the plugin Codex holds ({name} {manifest.get('version') or 'of no version'}, "
@@ -788,7 +844,7 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
                          "too would run each twice, so nothing was changed and config.toml keeps what synthesis kept "
                          "there for those copies. " + (
                              f"Codex's synthesis marketplace is pinned to {ref}: run this again with --ref stable to "
-                             "move it to a release whose plugin declares none" if ref not in (None, "stable", "main")
+                             "move it to a release whose plugin declares none" if _release_pin(ref) or re.fullmatch(r"[0-9a-f]{40}", str(ref or ""))
                              else "That plugin predates this release: once its marketplace serves this release, "
                              f"`codex plugin marketplace upgrade {market}` and `codex plugin add {name}@{market}` bring "
                              "it current; then run this again"))
@@ -848,14 +904,27 @@ def codex_hooks(plugin_root, dry_run: bool = False, version: str = "", cleanup: 
 
 def remove_codex_hooks(dry_run: bool = False) -> list:
     """Take out of Codex's own hooks.json the groups setup declared there (its record), and the file where setup made it
-    and nothing else is left in it: what uninstall does before it removes the runtime those hooks run. The person's own
-    hooks, and every approval Codex recorded, stay."""
+    and nothing else is left in it. Also take out the earlier installer's marked switches in config.toml. The person's own
+    hooks, settings and approvals stay."""
     home = paths.codex_home()
     file, key = home / "hooks.json", doctor.codex_hooks_key(home)
     records = paths.read_json(paths.codex_hooks_record())
     record = records.get(key)
+    config = home / "config.toml"
+    text = _text_of(config)
+    writes, notes = [], []
+    if text is None and config.exists():
+        raise SetupError(f"codex hooks: setup cannot read {config} to check for its earlier switches")
+    if text and OLD_SWITCH_MARK in text:
+        _codex_state(text, config)
+        updated, switches = _plugin_state_out(text, config, marked_only=True)
+        if switches:
+            writes.append((config, updated, "codex-config.toml", text))
+            notes.append(f"codex hooks: {'would remove' if dry_run else 'removed'} {len(switches)} marked installer switches from {config}")
     if not record:
-        return ["codex hooks: none declared by setup"]
+        if writes and not dry_run:
+            _write_all(writes)
+        return ["codex hooks: none declared by setup"] + notes
     raw = file.read_bytes().decode("utf-8") if file.exists() else None
     try:
         data = json.loads(raw) if raw is not None else {"hooks": {}}
@@ -874,12 +943,13 @@ def remove_codex_hooks(dry_run: bool = False) -> list:
                 del events[event]
     gone = data == {"hooks": {}} and record.get("created") and raw is not None and not file.is_symlink()
     out = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    writes = [(file, None if gone else out.replace("\n", "\r\n") if "\r\n" in raw else out, "codex-hooks.json", raw)] if done else []
+    if done:
+        writes.append((file, None if gone else out.replace("\n", "\r\n") if "\r\n" in raw else out, "codex-hooks.json", raw))
     if not dry_run:
         _write_all(writes, lambda: paths.write_json(paths.codex_hooks_record(), {k: v for k, v in records.items() if k != key}))
     would = "would " if dry_run else ""
     return [f"codex hooks: {would}take {', '.join(done)} out of {file}" + (", the file setup made with them" if gone else "")
-            if done else f"codex hooks: {file} holds none of setup's declarations now; {would}forget its record of them"]
+            if done else f"codex hooks: {file} holds none of setup's declarations now; {would}forget its record of them"] + notes
 
 
 def configure_claude(dry_run: bool = False) -> list:
@@ -1430,14 +1500,38 @@ def setup_plugins(clients: list, ref: str, dry_run: bool, collections=None) -> t
             print(f"{client}: installing {'the synthesis collections' if collections else PLUGIN} with {binary} ...", flush=True)
         installed = _step(lines, (lambda: install_collections(client, binary, spec, chosen, built[2], dry_run)) if collections
                           else (lambda: [install_plugin(client, binary, ref, dry_run=dry_run)]))
-        declared = not (installed and client == "codex") or _step(lines, lambda: codex_hooks(  # as the guard's plugin declares
-            guard_folder(binary, bool(collections)) or REPO, dry_run, "" if dry_run else doctor.codex_version(binary)))
+        declared = not (installed and client == "codex") or _step(lines, lambda: _installed_codex_hooks(binary, ref, dry_run, bool(collections)))
         settings = not installed or _step(lines, lambda: configure_codex(dry_run) if client == "codex" else
                                           configure_claude(dry_run) if client == "claude" else [])
         replaced = not (installed and client == "codex") or _step(
             lines, lambda: starter_replaced(binary, held_skills(chosen if collections else None), dry_run))
         failed = failed or not (installed and declared and settings and replaced)
     return lines, failed
+
+
+def _installed_codex_hooks(binary: str, ref: str, dry_run: bool, collections: bool) -> list:
+    if not dry_run:
+        folder = guard_folder(binary, collections)
+        if not folder:
+            raise SetupError("codex hooks: Codex did not identify a readable installed plugin folder. No hooks were "
+                             "declared or removed. Check `codex plugin list --json` and run setup again.")
+        return codex_hooks(folder, version=doctor.codex_version(binary))
+    entry = plugin_entry("codex", binary)
+    if collections and not entry:  # the verified local core is built with this checkout's hooks
+        return codex_hooks(REPO, dry_run=True)
+    current = configured_ref("codex") if entry else None
+    target = (ref if not collections else "") or (current if entry else "stable")
+    pinned = _release_pin(target)
+    if pinned and target == current and entry and entry.get("path") and entry.get("version") == target[1:]:
+        folder = Path(entry["path"])
+        manifest = paths.read_json(folder / ".codex-plugin" / "plugin.json")
+        if manifest.get("name") == PLUGIN and manifest.get("version") == target[1:]:
+            return codex_hooks(folder, dry_run=True)
+    _codex_hook_file(paths.codex_home() / "hooks.json")
+    which = f"tag {target} selects version {target[1:]}, but its hook declarations are unverified" if pinned else (
+        f"the version and hook declarations that {target or 'the existing marketplace ref (unknown)'} will supply are unknown")
+    return [f"codex hooks: {which} until Codex fetches the plugin. Setup will check the installed manifest and hooks "
+            "before changing the existing declaration. To fetch and verify, run the same setup without --dry-run."]
 
 
 def declare_meanwhile(clients: list, collections: bool) -> list:
@@ -1486,24 +1580,47 @@ def dsh_files(source: Path) -> dict:
     return {**found, **{name: str(source / name) for name in ("LICENSE-APACHE", "LICENSE-CC0")}}
 
 
-def dsh_tarball(files: dict, folder: Path) -> Path:
-    """The bundle as npm packs one, each file under package/, made with tarfile so the same files give the same bytes: in
-    order, owned by no one, of one fixed time, 0755 where the source is executable and 0644 elsewhere."""
+def _dsh_archive(files: dict, bundle: dict) -> bytes:
+    """Pack exactly the bytes compared with the profiles and presented for approval."""
     import gzip
     import io
-    named = json.loads(Path(files["package.json"]).read_text(encoding="utf-8"))
-    folder.mkdir(parents=True, exist_ok=True)
-    made, raw = folder / f"{named['name']}-{named['version']}.tgz", io.BytesIO()
+    raw, compressed = io.BytesIO(), io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
-        for name in sorted(files):
-            data, entry = Path(files[name]).read_bytes(), tarfile.TarInfo(f"package/{name}")
+        for name in sorted(bundle):
+            data, entry = bundle[name], tarfile.TarInfo(f"package/{name}")
             entry.size, entry.mtime, entry.mode = len(data), 499162500, 0o755 if os.stat(files[name]).st_mode & 0o111 else 0o644
             entry.uid = entry.gid = 0
             entry.uname = entry.gname = ""
             tar.addfile(entry, io.BytesIO(data))
-    with open(made, "wb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0) as packed:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, mtime=0) as packed:
         packed.write(raw.getvalue())
-    return made
+    return compressed.getvalue()
+
+
+def _dsh_package_version(bundle: dict) -> str:
+    metadata = json.loads(bundle["package.json"])
+    version = metadata.get("version") if isinstance(metadata, dict) else None
+    if not isinstance(version, str) or not dsh.VERSION.fullmatch(version) or metadata.get("name") != dsh.PACKAGE:
+        raise SetupError("dsh: the source must declare the expected adapter name and a release version")
+    return version
+
+
+def dsh_tarball(files: dict, folder: Path, *, bundle=None, archive=None) -> Path:
+    """Publish the completed archive at the native dependency path, reusing the reviewed bytes on an install."""
+    if bundle is None:
+        bundle = {name: Path(path).read_bytes() for name, path in files.items()}
+    tarball = folder / f"{dsh.PACKAGE}-{_dsh_package_version(bundle)}.tgz"
+    if archive is None:
+        archive = _dsh_archive(files, bundle)
+    tarball.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=tarball.parent, delete=False) as staged:
+        try:
+            staged.write(archive)
+            staged.flush()
+            os.replace(staged.name, tarball)
+        finally:
+            Path(staged.name).unlink(missing_ok=True)
+    return tarball
 
 
 def dsh_differences(folder: Path, bundle: dict) -> list:
@@ -1541,10 +1658,31 @@ def _with_block(text: str, path: Path) -> str:
     return text + ("\n" if text and not text.endswith("\n") else "") + dsh.BLOCK
 
 
+def _dsh_profile_state(root: Path, tarball: Path, bundle: dict) -> str:
+    """Read both the native registration and the installed package; files alone cannot enable it."""
+    manifest = paths.read_json(root / "package.json")
+    native = manifest.get("dsh")
+    profile = native.get("profile") if isinstance(native, dict) else None
+    listed = profile.get("bundles") if isinstance(profile, dict) else None
+    enabled = isinstance(listed, list) and dsh.PACKAGE in listed
+    dependencies = manifest.get("dependencies")
+    dependency = dependencies.get(dsh.PACKAGE) if isinstance(dependencies, dict) else None
+    package = root / "node_modules" / dsh.PACKAGE
+    if not enabled and dependency is None and not os.path.lexists(package):
+        return "absent"
+    if (enabled and isinstance(dependency, str) and dependency.startswith("file:")
+            and (root / dependency[5:]).resolve() == tarball.resolve() and not dsh_differences(package, bundle)):
+        return "verified"
+    return "needs update"
+
+
+def _dsh_archive_matches(tarball: Path, archive: bytes) -> bool:
+    return (not tarball.is_symlink() and tarball.is_file() and tarball.stat().st_size == len(archive)
+            and tarball.read_bytes() == archive)
+
+
 def install_dsh(source: Path = REPO, dry_run: bool = False, session: dict | None = None) -> list:
-    """The adapter, from the plugin folder `source`, into dsh's desktop and web profiles that are here; SetupError, with
-    nothing changed, for a dsh outside the line it is written for, no such profile, a home patch it cannot add to, or no
-    code from the principal, and with what it added taken out again where dsh's command or the bytes fail."""
+    """Finish the requested installation across the existing desktop/web profiles. A verified retry only reads."""
     binary = doctor.find_client("dsh")
     if not binary:
         raise SetupError("dsh: no DeepSeek Harness command here (dsh on PATH, or the desktop app's own CLI), so nothing was installed")
@@ -1556,35 +1694,74 @@ def install_dsh(source: Path = REPO, dry_run: bool = False, session: dict | None
     if not profiles:
         raise SetupError(f"dsh: neither the desktop nor the web profile is under {folder} yet: open the DeepSeek Harness app or "
                          "run `dsh web` once, then run this again")
-    before = patch.read_text(encoding="utf-8") if patch.is_file() else None
+    before = patch.read_bytes().decode("utf-8") if patch.is_file() else None
     after, bundle = _with_block(before or "", patch), {name: Path(path).read_bytes() for name, path in files.items()}
-    named, many = json.loads(bundle["package.json"]), " and ".join(profiles) + f" profile{'s' * (len(profiles) > 1)}"
-    tarball = paths.install_dir() / "dsh" / f"{dsh.PACKAGE}-{named['version']}.tgz"
+    version = _dsh_package_version(bundle)
+    many = " and ".join(profiles) + f" profile{'s' * (len(profiles) > 1)}"
+    tarball = paths.install_dir() / "dsh" / f"{dsh.PACKAGE}-{version}.tgz"
+    wanted = {"home": str(folder), "sessions": str(folder / "sessions"), "profiles": profiles,
+              "version": version, "digest": dsh.digest(bundle), "tarball": str(tarball)}
+    mine = dsh.installed()
+    archive = None
+    if before == after and all(mine.get(key) == value for key, value in wanted.items()):
+        archive = _dsh_archive(files, bundle)
+        if (_dsh_archive_matches(tarball, archive)
+                and all(_dsh_profile_state(folder / "profiles" / p, tarball, bundle) == "verified" for p in profiles)):
+            return [f"dsh: {dsh.PACKAGE} {version} already verified in the {many}; no installation needed", f"dsh: {dsh.NOT_PROTECTED}"]
     if dry_run:
-        return [f"dsh: would install {dsh.PACKAGE} {named['version']} into the {many} with `{binary} plugin --profile <profile> "
+        return [f"dsh: would install {dsh.PACKAGE} {version} into the {many} with `{binary} plugin --profile <profile> "
                 f"add {tarball}`", f"dsh: would keep its row on in {patch}, which outranks each profile's own patch", f"dsh: {dsh.NOT_PROTECTED}"]
-    _dsh_approve({"action": "install", "home": os.path.realpath(folder), "profiles": profiles, "version": named["version"],
-                  "digest": dsh.digest(bundle)}, f"installs synthesis's adapter {named['version']} into DeepSeek Harness's {many} "
+    _dsh_approve({"action": "install", "home": os.path.realpath(folder), "profiles": profiles, "version": version,
+                  "digest": wanted["digest"]}, f"installs synthesis's adapter {version} into DeepSeek Harness's {many} "
                   f"under {folder}", session)
-    dsh_tarball(files, tarball.parent)
-    lines, added = [], []
+    with install._install_lock(paths.home()):
+        if archive is None:
+            archive = _dsh_archive(files, bundle)
+        return _finish_dsh_install(binary, files, archive, bundle, wanted)
+
+
+def _finish_dsh_install(binary, files, archive, bundle, wanted):
+    folder, tarball = Path(wanted["home"]), Path(wanted["tarball"])
+    profiles = wanted["profiles"]
+    if profiles != [p for p in dsh.PROFILES if (folder / "profiles" / p).is_dir()]:
+        raise SetupError("dsh: the set of profiles changed before installation; check the new plan")
+    patch = folder / "cordis.patch.yml"
+    before = patch.read_bytes().decode("utf-8") if patch.is_file() else None
+    after = _with_block(before or "", patch)
+    mine = dsh.installed()
+    prior = {p: _dsh_profile_state(folder / "profiles" / p, tarball, bundle) for p in profiles}
+    if not _dsh_archive_matches(tarball, archive):
+        dsh_tarball(files, tarball.parent, bundle=bundle, archive=archive)
+    lines, attempted = [], []
     for profile in profiles:
+        if prior[profile] == "verified":
+            lines.append(f"dsh: {profile} already has the verified {wanted['version']} package")
+            continue
+        attempted.append(profile)
         done = run([binary, "plugin", "--profile", profile, "add", str(tarball)], timeout=600)
-        added += [profile] * (done.returncode == 0)
-        problems = [_tail(done)] if done.returncode else dsh_differences(folder / "profiles" / profile / "node_modules" / dsh.PACKAGE, bundle)
-        if problems:
-            for undo in added:  # nothing is left half installed
-                run([binary, "plugin", "--profile", undo, "remove", dsh.PACKAGE], timeout=600)
-            raise SetupError(f"dsh: `dsh plugin --profile {profile} add {tarball}` did not install the bundle's files "
-                             f"({'; '.join(problems[:4])}), so the adapter was taken out again and nothing is recorded")
-        lines.append(f"dsh: installed {dsh.PACKAGE} {named['version']} into the {profile} profile, verified: its files are the bundle's")
+        if done.returncode or _dsh_profile_state(folder / "profiles" / profile, tarball, bundle) != "verified":
+            reason = _tail(done) if done.returncode else "the native registration or package differs"
+            if not mine and all(s == "absent" for s in prior.values()):
+                for undo in reversed(attempted):
+                    if _dsh_profile_state(folder / "profiles" / undo, tarball, bundle) != "absent":
+                        run([binary, "plugin", "--profile", undo, "remove", dsh.PACKAGE], timeout=600)
+            remaining = {p: _dsh_profile_state(folder / "profiles" / p, tarball, bundle) for p in profiles}
+            states = ", ".join(f"{p}: {state}" for p, state in remaining.items())
+            outcome = "no profile contains the adapter" if all(s == "absent" for s in remaining.values()) else "partial installation"
+            raise SetupError(f"dsh: `dsh plugin --profile {profile} add {tarball}` failed ({reason}); {outcome} "
+                             f"for {wanted['version']} ({states}). The completion record was not advanced. Run setup again to finish.")
+        lines.append(f"dsh: installed {dsh.PACKAGE} {wanted['version']} into the {profile} profile, verified: its files are the bundle's")
+    if any(_dsh_profile_state(folder / "profiles" / p, tarball, bundle) != "verified" for p in profiles):
+        raise SetupError("dsh: a profile changed during installation; the completion record was not advanced")
+    if not _dsh_archive_matches(tarball, archive):
+        raise SetupError("dsh: the profile archive changed during installation; the completion record was not advanced")
+    if (patch.read_bytes().decode("utf-8") if patch.is_file() else None) != before:
+        raise SetupError("dsh: the home patch changed during installation; its owner's edit was kept. Run setup again to finish.")
     if after != before:
-        patch.parent.mkdir(parents=True, exist_ok=True)
-        patch.write_text(after, encoding="utf-8")
+        _replace(patch, after, "dsh-home-patch.yml", before)
     record = paths.read_json(paths.install_dir() / "registrations.json")
-    paths.write_json(paths.install_dir() / "registrations.json", {**record, "dsh": {
-        "home": str(folder), "sessions": str(folder / "sessions"), "profiles": profiles, "version": named["version"],
-        "digest": dsh.digest(bundle), "tarball": str(tarball), "patch_made": before is None}})
+    made = before is None or (mine.get("home") == str(folder) and mine.get("patch_made") is True and dsh.BLOCK in before)
+    paths.write_json(paths.install_dir() / "registrations.json", {**record, "dsh": {**wanted, "patch_made": made}})
     return lines + [f"dsh: its row is kept on in {patch}, which outranks each profile's own patch", f"dsh: {dsh.NOT_PROTECTED}",
                     "dsh: restart the DeepSeek Harness app, and any `dsh web`, to load it"]
 
@@ -1603,11 +1780,18 @@ def remove_dsh(dry_run: bool = False, session: dict | None = None) -> list:
         return [f"dsh: would remove {dsh.PACKAGE} from the {p} profile" for p in profiles] + [f"dsh: would take its row out of {patch}"]
     _dsh_approve({"action": "uninstall", "home": os.path.realpath(folder), "profiles": profiles},
                  f"removes synthesis's adapter from DeepSeek Harness's {' and '.join(profiles)} profiles under {folder}", session)
+    with install._install_lock(paths.home()):
+        if dsh.installed() != mine:
+            raise SetupError("dsh: the registered installation changed before removal; check the new plan")
+        return _remove_dsh_profiles(profiles, patch, binary, mine)
+
+
+def _remove_dsh_profiles(profiles, patch, binary, mine):
     for profile in profiles:
         done = run([binary, "plugin", "--profile", profile, "remove", dsh.PACKAGE], timeout=600)
         if done.returncode:
             raise SetupError(f"dsh: `dsh plugin --profile {profile} remove {dsh.PACKAGE}` failed, so its record stays: {_tail(done)}")
-    text = patch.read_text(encoding="utf-8") if patch.is_file() else ""
+    text = patch.read_bytes().decode("utf-8") if patch.is_file() else ""
     left = text.replace(dsh.BLOCK, "")
     if dsh.BLOCK in text and mine.get("patch_made") and not left.strip():
         patch.unlink()
@@ -1621,11 +1805,23 @@ def remove_dsh(dry_run: bool = False, session: dict | None = None) -> list:
     return [f"dsh: removed {dsh.PACKAGE} from the {p} profile" for p in profiles] + [f"dsh: took its row out of {patch}"]
 
 
+def client_selection(value: str) -> list:
+    """Read the complete requested set before setup or release takes any action."""
+    if value == "":
+        return []
+    clients = [name.strip() for name in value.split(",")]
+    if any(name not in doctor.HARNESSES for name in clients):
+        hint = " For DeepSeek, use setup.py dsh or the release option --dsh." if any(
+            name in ("dsh", "deepseek") for name in clients) else ""
+        raise argparse.ArgumentTypeError("choose claude, codex or muse, separated by commas." + hint)
+    return list(dict.fromkeys(clients))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="setup.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh",
                                                                     "codex-hooks"))
-    parser.add_argument("--clients", default="", help="default claude,codex,muse (or what the organization asks for)")
+    parser.add_argument("--clients", type=client_selection, help="default claude,codex,muse (or what the organization asks for)")
     parser.add_argument("--ref", default="", help="marketplace ref: stable (default for new installs), main or vX.Y.Z")
     parser.add_argument("--git-hooks", action="store_true", help="run the commit check for every repository")
     parser.add_argument("--kb", default="", help="knowledge repository URL or path (new Mac)")
@@ -1653,6 +1849,10 @@ def main(argv=None) -> int:
     parser.add_argument("--plugin-root", default="", help="codex-hooks: the Codex plugin folder whose hooks/hooks.json it declares")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.clients == []:
+        parser.error("setup requires at least one app when --clients is given")
+    if args.command == "dsh" and args.clients is not None:
+        parser.error("dsh installs into the initialized desktop and web profiles. Use plugin --clients to select other apps.")
     if args.command == "codex-hooks":  # a release's declaration, made by the runtime it installed, in a process of its own (A56)
         if not args.plugin_root:
             parser.error("codex-hooks names --plugin-root, the Codex plugin folder whose hooks it declares")
@@ -1676,7 +1876,7 @@ def main(argv=None) -> int:
         print(f"stopped: this shell belongs to session {own}; it cannot act as {args.session}")
         return 1
     session = {"session_id": args.session or own}
-    clients = [c.strip() for c in (args.clients or "claude,codex,muse").split(",") if c.strip() in doctor.HARNESSES]
+    clients = args.clients or list(doctor.HARNESSES)
     failed, scratch = False, Path(tempfile.mkdtemp(prefix="synthesis-dry-run-")) if args.dry_run else None
 
     def say(lines):  # each step's lines as soon as it finishes, so a long run never looks hung
@@ -1698,12 +1898,14 @@ def main(argv=None) -> int:
                 say([f"stopped: {no_harness(clients)}"])
                 return 1
             collections = None
-            if picked:  # built and checked before anything changes, so a build that refuses changes nothing
-                try:
+            try:  # these refusals leave every harness and the shared runtime as they are
+                if picked:
                     collections = (*picked, built_collections(picked[0]))
-                except SetupError as exc:
-                    say([str(exc)])
-                    return 1
+                if "codex" in clients:
+                    check_codex_pin(args.ref, bool(collections))
+            except SetupError as exc:
+                say([str(exc)])
+                return 1
             if not args.dry_run:  # the runtime first: the hooks setup declares in Codex run it (R2-2 of 5.21.0, A47)
                 git_hooks = args.git_hooks or (interactive and args.command == "all" and confirm(
                     "Run the synthesis commit check (secrets, disclosures, other sessions' claims) in every repository?",
@@ -1742,7 +1944,7 @@ def main(argv=None) -> int:
         if args.command in ("all", "workspace", "org"):  # what a compaction summary keeps, in every synthesis workspace
             import workspace
             say(workspace.add_brief(interactive, args.compact_brief, args.dry_run))
-    except (SetupError, ValueError, OSError, install.Unapproved) as exc:  # a malformed manifest, an unwritable folder, or a
+    except (SetupError, ValueError, OSError, install.Unapproved, install.Refused) as exc:  # a malformed manifest, an unwritable folder, or a
         # change of an installed runtime that waits for the principal's code: say which
         say([f"stopped: {exc}"])
         failed = True
@@ -1778,12 +1980,12 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
               f"{paths.codex_home() / 'hooks.json'} run it, and without it Codex would hold every guarded call; remove "
               "them, then run uninstall again")
         return 1
-    try:  # the hooks declared in Codex's own hooks.json run the runtime that goes below: they go first, or nothing does
-        lines = remove_codex_hooks(dry_run=dry_run)
+    try:  # refuse an unreadable declaration before asking any client to remove its plugin
+        planned_hooks = remove_codex_hooks(dry_run=True)
     except SetupError as exc:
-        print(f"{exc}\nstopped: nothing was removed, and the runtime stays, since the hooks declared in Codex's own "
-              "hooks.json run it; mend the file and run uninstall again")
+        print(f"{exc}\nstopped: nothing was removed, and the runtime stays")
         return 1
+    lines = []
     guarded = []  # harnesses that may still hold a guard, whose hooks run the runtime: it stays (review round 1 of C8, N6)
     for client in clients:
         binary = doctor.find_client(client)
@@ -1802,6 +2004,9 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
             proc = subprocess.CompletedProcess(step, 0, "", "") if dry_run else run(step)
             lines.append(f"{client}: {'would remove' if dry_run else 'removed'} {PLUGIN}" if not proc.returncode
                          else f"{client}: removal failed: {_tail(proc)}")
+            if proc.returncode:
+                guarded.append(client)
+                continue
         try:  # the collections too, the core last: its hooks would hold every guarded call once the runtime is gone
             lines += remove_collections(client, binary, dry_run) if binary else []
         except SetupError as exc:
@@ -1811,6 +2016,11 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
         print("\n".join(lines + [f"stopped: the runtime stays, since what {', '.join(guarded)} {'holds' if len(guarded) == 1 else 'hold'} "
                                  "could not all be read or taken out, and a guard left there runs it: without it, every call "
                                  "there would be held; mend that, then run uninstall again"]))
+        return 1
+    try:  # clients have finished with the shared files; read the current declarations before removing setup's own
+        lines += planned_hooks if dry_run else remove_codex_hooks()
+    except SetupError as exc:
+        print("\n".join(lines + [f"{exc}\nstopped: the runtime stays because Codex cleanup did not finish"]))
         return 1
     for gone in (collections_folder(), collections_record()):  # setup's own build and record of the choice
         if os.path.lexists(gone):

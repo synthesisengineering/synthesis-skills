@@ -44,8 +44,23 @@ review that exact text, audience and immutable attachments. The sending hook che
 If a separate read fails earlier, it can be repeated while the send has yet to start.
 
 The [delivery verifier](../scripts/verify_delivery.py) compares three private captures. Run it with the review,
-the sender's attempt record and a fresh provider read, in that order. To identify the immutable review at staging,
-give just the review and `--fingerprint`. The tool prints a digest or a status and transmits nothing.
+the sender's attempt record and a fresh provider read, in that order. Before asking for approval, give it
+the review and `--fingerprint --explain`. It checks the saved draft or file bytes and prints the review digest
+and the provider evidence the sender will need if the response is lost. Use `--fingerprint` alone for the digest.
+An incomplete review returns `EVIDENCE_INCOMPLETE` and exit code 1. Correct the capture before requesting approval.
+
+For Gmail, `unique_original_message_id_in_sent` calls for an exhaustive Sent read that finds one message
+with the original Message-ID and matching contents. If the original has no usable unique Message-ID,
+`acknowledged_sent_id_required` means the sender must retain Gmail's sent-message ID and read that message back.
+If the receipt is lost too, leave delivery unresolved. For Slack, `allocated_files_in_conversation` means the
+sender must save every authenticated upload ID before completing the share, then read back the post and files
+in the reviewed conversation. Capturing a review neither grants approval nor establishes that anything was sent.
+
+Add `--explain` to a comparison to get its status and reason names as JSON. For example,
+`draft_revision` and `message_bytes` mean the saved draft changed since review. A Slack result can
+identify a changed channel, text or file. After an attempted send, `post_readback` means the read
+has yet to identify that particular post. An incomplete capture reports `incomplete_capture`.
+The output contains fixed labels and omits addresses, message text, identifiers and file contents.
 
 - **Review.** For Gmail use `service: gmail`, the authenticated `account` and the full Gmail `draft` response
   including its ID and `message.id`, `threadId`, `labelIds` and base64url `raw`. For a plain Slack post with
@@ -71,6 +86,21 @@ change needs a fresh review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPL
 `DELIVERY_MATCHED` closes it with the provider receipt. These statuses compare supplied evidence. Only a
 trusted sender can establish dispatch and only the authenticated provider can establish delivery.
 
+Use `--provider-readback` when the authenticated sender supplies the original API responses.
+Give the same review and attempt, followed by one private JSON capture. The verifier reads local files
+and prints its verdict. Keep provider responses, MIME content, private URLs and file bytes in private storage.
+
+- **Gmail.** Capture the mailbox profile and its raw draft for a pre-send check. After an acknowledged send,
+  read the returned message ID in raw format. After a lost response, list Sent with the reviewed Message-ID
+  (or the entire Sent label), including spam and trash. Follow every page, fetch the raw message for each
+  result and read the profile again. The mailbox history must agree across the search. The verifier checks
+  the thread, the complete reviewed message and the uniqueness of the match. [Capture fields](../scripts/gmail_observation.py)
+- **Slack.** Keep the sender and workspace from `auth.test` and the file IDs from slot allocation.
+  Read the post in the reviewed channel or thread and read each file through `files.info`. Supply the
+  bytes downloaded from that file's original private URL. When completion returned no post timestamp,
+  follow every conversation page covering the files' creation through the readback. A second share of the
+  same file leaves the outcome open. [Capture fields](../scripts/slack_observation.py)
+
 A Gmail tool that accepts just a draft ID cannot bind a mutable draft at dispatch. Slack's separate slot
 allocation, byte upload and completion tools do not carry one another's authorization. A connector that handles
 all three under one reviewed operation must bind the destination and file bytes, keep the allocated ID, and
@@ -83,6 +113,52 @@ Check which operation actually shares the file. In the Slack connector, `slack_s
 `slack_send_message_draft` can attach files already uploaded without a channel. For a direct share,
 `slack_complete_file_upload` takes the allocated file ID, destination, message as `initial_comment`,
 and optional thread. Use the approved account and check the resulting post and file together.
+
+### Check the position of a staged inline image
+
+In a read-only browser evaluation, select the editable body of the draft you reviewed. Scope the selection
+to its composer and exclude the quoted conversation. Pass all matching bodies to the function below. Build
+the expected sequence from the approved draft. Each paragraph has its exact text and ordered pairs of
+link text and target. Each image has its approved alternative text. This example places a map between two paragraphs.
+
+```json
+[["p","The west path is open.",[]],["img","West path on a map"],["p","See the map.",[["map","https://example.invalid/map"]]]]
+```
+
+```javascript
+function stagedImageLayout(bodies, reviewed) {
+  if (!bodies || bodies.length !== 1 || !Array.isArray(reviewed) ||
+      !reviewed.some(row => Array.isArray(row) && row[0] === 'img')) return 'LAYOUT_UNVERIFIED';
+  const body = bodies[0];
+  const seen = [];
+  let paragraphText = '', linkCount = 0;
+  for (const node of body.querySelectorAll('p, img')) {
+    if (node.tagName === 'IMG') {
+      const alt = node.getAttribute('alt');
+      if (!alt || !alt.trim()) return 'LAYOUT_UNVERIFIED';
+      seen.push(['img', alt]);
+    } else {
+      const text = node.textContent;
+      if (!text.trim()) continue;
+      if (node.querySelectorAll('img').length) return 'LAYOUT_UNVERIFIED';
+      const links = Array.from(node.querySelectorAll('a'), a => [a.textContent, a.getAttribute('href')]);
+      if (links.some(link => !link[1])) return 'LAYOUT_UNVERIFIED';
+      paragraphText += text;
+      linkCount += links.length;
+      seen.push(['p', text, links]);
+    }
+  }
+  if (body.textContent.replace(/\s/g, '') !== paragraphText.replace(/\s/g, '') ||
+      body.querySelectorAll('a').length !== linkCount) return 'LAYOUT_UNVERIFIED';
+  return JSON.stringify(seen) === JSON.stringify(reviewed) ? 'LAYOUT_MATCH' : 'LAYOUT_CHANGED';
+}
+```
+
+The function reads document order in one pass and returns only a status. It supports an image on its own
+line, including inside an otherwise empty paragraph. Mixed image and text inside one paragraph calls for
+a separate inspection. A match covers paragraph text, inline-image order, descriptions and link targets.
+Verify the account, draft ID, saved revision and image bytes through the authenticated draft read. Keep the
+sending action separate so a failed inspection can be repeated before the user’s send approval is spent.
 
 Use HTML paragraphs by default and avoid rendered line breaks inside prose
 paragraphs. The principal may explicitly choose plain text or intentional line
@@ -210,8 +286,8 @@ the connector could not read is refused before any code, as it is for a send.
 ## Related
 
 - [`synthesis-message-guard`](../../synthesis-message-guard/SKILL.md) — the mechanical enforcement layer: a fail-closed pre-send hook that blocks a send until the text passes the register and format scan and the principal approves that exact call. This skill states the conventions; message-guard makes the scan and the approval impossible to skip, and the gates above remain the composing agent's to run.
-- [`synthesis-content-quality`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.1/skills/synthesis-content-quality/SKILL.md) and [`synthesis-writing-pitfalls`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.1/skills/synthesis-writing-pitfalls/SKILL.md) — the detection catalogs behind the compose-time voice gate.
-- [`synthesis-writing-craft`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.1/skills/synthesis-writing-craft/SKILL.md) — the positive craft principles underneath any drafted correspondence.
-- [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.46.1/skills/synthesis-disclosure-policy/SKILL.md) — a sibling config-driven pattern (a published-precedent ledger instead of a persona registry) for the adjacent question of what may be said about real parties, rather than who's speaking.
+- [`synthesis-content-quality`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.48.3/skills/synthesis-content-quality/SKILL.md) and [`synthesis-writing-pitfalls`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.48.3/skills/synthesis-writing-pitfalls/SKILL.md) — the detection catalogs behind the compose-time voice gate.
+- [`synthesis-writing-craft`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.48.3/skills/synthesis-writing-craft/SKILL.md) — the positive craft principles underneath any drafted correspondence.
+- [`synthesis-disclosure-policy`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.48.3/skills/synthesis-disclosure-policy/SKILL.md) — a sibling config-driven pattern (a published-precedent ledger instead of a persona registry) for the adjacent question of what may be said about real parties, rather than who's speaking.
 
 A private companion configuration — the user's actual persona registry, exact signature wording, and any organization-specific rules layered on top (assignment routing, approval-phase state, team-specific content limits) — belongs in their private skill collection. This public skill carries the mechanism only.
