@@ -35,9 +35,10 @@ def read_record(path):
 
 def next_step(tab, scope):
     status = tab.get("status")
-    if status in ("keep", "active", "draft") or tab.get("protected") is True:
+    if status in ("keep", "active", "draft") or tab.get("in_use") is True or tab.get("protected") is True:
         return "keep"
-    if status != "completed" or not text(tab.get("completion")) or tab.get("protected") is not False:
+    if (status != "completed" or not text(tab.get("completion"))
+            or tab.get("in_use") is not False or tab.get("protected") is not False):
         return "ask"
     url = tab.get("url")
     if not text(url) or tab.get("current_url") != url:

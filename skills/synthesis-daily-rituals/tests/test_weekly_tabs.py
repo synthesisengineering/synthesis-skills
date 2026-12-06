@@ -37,7 +37,7 @@ def read_for(scope, tabs, **extra):
 
 
 def tab(identity, status="completed", **changes):
-    item = dict(id=identity, profile="Work", private=False, status=status, protected=False, useful=False,
+    item = dict(id=identity, profile="Work", private=False, status=status, protected=False, in_use=False, useful=False,
                 completion="The owner accepted the issue.", url="https://example.org/ticket",
                 current_url="https://example.org/ticket")
     return dict(item, **changes)
@@ -120,3 +120,20 @@ def test_an_unverified_save_does_not_block_another_finished_tab(tmp_path):
     items = [tab("w1/1", useful=True, saved={}), tab("w1/2", "unclear"), tab("w1/3")]
     result = output(read=write(tmp_path / "read", read_for(scope, items)))
     assert (result["action"], result["tab"]) == ("close", "w1/3")
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_an_old_completed_task_can_still_have_a_tab_in_use(tmp_path, browser):
+    scope = output(browser=browser)["scope"]
+    monitor = tab("w3/4", in_use=True, last_used="2026-11-01")
+    path = tmp_path / "profile.json"
+
+    def step():
+        write(path, read_for(scope, [monitor], final_read=True))
+        return output(browser=browser, read=path)["action"]
+
+    assert step() == "complete"  # reviewed and kept while another chat needs it
+    del monitor["in_use"]
+    assert step() == "ask"
+    monitor["in_use"] = False  # the owner finished and the fresh read confirms the tab is free
+    assert step() == "close"
