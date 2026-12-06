@@ -715,13 +715,29 @@ const LIVE = {contenteditable: 'true', role: 'textbox', 'aria-label': 'Write to 
 
 def _on_page(page: str, script: str) -> str:
     import shutil
-    if not shutil.which("node"):
-        pytest.skip("node runs the composer's scripts against a page here; this machine has none")
+    runtime = shutil.which("bun") or shutil.which("node")
+    if not runtime:
+        pytest.skip("Bun or Node is needed to run the composer's scripts against a page")
     program = (FAKE_DOM + page + "\nconst document = {querySelectorAll: s => body.querySelectorAll(s), activeElement: focus};"
                "\nconst location = new URL(href);\nconst report = " + script + ";\nconsole.log(JSON.stringify({report, clicks}));")
-    done = subprocess.run(["node", "-"], input=program, capture_output=True, text=True, timeout=30)
+    done = subprocess.run([runtime, "-"], input=program, capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
     return done.stdout
+
+
+def test_a_failed_composer_runtime_reports_its_error_and_runs_only_once(monkeypatch):
+    import shutil
+    attempts = []
+    monkeypatch.setattr(shutil, "which", lambda name: f"/fixture/{name}")
+
+    def fail(command, **kwargs):
+        attempts.append(command)
+        return subprocess.CompletedProcess(command, 23, "", "synthetic composer error")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises(AssertionError, match="synthetic composer error"):
+        _on_page("", "")
+    assert attempts == [["/fixture/bun", "-"]]
 
 
 def _composer_on(page: str) -> dict:

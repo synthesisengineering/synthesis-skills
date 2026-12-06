@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The guarded iMessage send (R3.1, E84). The real fixed JXA programs run under a Node double of
+"""The guarded iMessage send (R3.1, E84). The real fixed JXA programs run under a JavaScript double of
 the Messages scripting bridge: synthetic accounts and chats only, nothing reaches Messages."""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import pytest
 from local_messaging_fixtures import approve as principal_approves
 import messages_send as ms
 
-NODE = shutil.which("node")
+JS_RUNTIME = shutil.which("bun") or shutil.which("node")
 DEST = "+15551234567"
 TEXT = "Review \"quoted\" text.\n\nSecond paragraph: 'single' \\ path. 😀"
 FIXTURE = r"""
@@ -83,7 +83,7 @@ try {
 
 
 class FakeMessages:
-    """Stands in for /usr/bin/osascript: runs the real script source under the Node double."""
+    """Stands in for /usr/bin/osascript and runs the real script source against synthetic accounts."""
 
     def __init__(self, tmp_path: Path, route="one", transport="ok"):
         self.route, self.transport = route, transport
@@ -98,7 +98,7 @@ class FakeMessages:
         if mode == "timeout":
             return None
         world = {"mode": mode, "destination": DEST, "calls": str(self.calls_file)}
-        return subprocess.run([NODE, "-e", FIXTURE, base64.b64encode(script.read_bytes()).decode(), json.dumps(args),
+        return subprocess.run([JS_RUNTIME, "-e", FIXTURE, base64.b64encode(script.read_bytes()).decode(), json.dumps(args),
                                json.dumps(world)], capture_output=True, text=True, timeout=30,
                               pass_fds=(fd,) if fd is not None else ())
 
@@ -111,8 +111,8 @@ class FakeMessages:
 
 @pytest.fixture
 def messages(tmp_path, monkeypatch):
-    if not NODE:
-        pytest.skip("node is needed to run the fixed JXA programs under the Messages double")
+    if not JS_RUNTIME:
+        pytest.skip("Bun or Node is needed to run the fixed JXA programs under the Messages double")
     fake = FakeMessages(tmp_path)
     monkeypatch.setattr(ms, "osascript", fake)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))  # the session's transcript lives here

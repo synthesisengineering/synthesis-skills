@@ -16,3 +16,10 @@ supported agent client receives the same rules.
   `synthesis tabs hold`. Record a newly opened tab with `opened` and release
   your use with `finish` at the task checkpoint. See the project-management
   skill's coordination reference for shared tabs, handoffs and closing.
+
+## Project automation
+
+Use the automation runtime rule in the shared `synthesis-code-planning` skill.
+Prefer Python for reusable automation and installed Bun for verified portable
+JavaScript. Keep a tested Node path and honor the runtime and package manager
+the project or host requires. Run the chosen command once and report its result.
