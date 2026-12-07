@@ -15,6 +15,7 @@ are made up, shaped like the seat's redacted ones. Committed before the change t
 """
 from __future__ import annotations
 
+import html
 import json
 import re
 import subprocess
@@ -391,7 +392,18 @@ def mirrored_walk(tmp_path, refs, entries, config=CONFIG, calendars=None):
     return check_program_walk(tmp_path, program, [PROGRAM_DAY, HOLD, LUNCH, *entries], config, calendars)
 
 
-def test_two_windows_verify_each_named_copy_and_retain_independent_bookings(tmp_path):
+BLOCKED_EVENT_CREDIT = ('Event blocked with <b><a href="https://www.notion.com/product/calendar?source=blockedEvent">'
+                        'Notion Calendar</a></b>')
+
+
+@pytest.mark.parametrize("description", [
+    "",
+    'Event blocked with <a href="https://www.notion.com/product/calendar">Notion Calendar</a>',
+    BLOCKED_EVENT_CREDIT,
+    html.escape(BLOCKED_EVENT_CREDIT, quote=False),
+    BLOCKED_EVENT_CREDIT + ".",
+])
+def test_two_windows_verify_each_named_copy_and_retain_independent_bookings(tmp_path, description):
     host = dict(PROGRAM_DAY, start=at(NEXT, "07:40"), end=at(NEXT, "15:20"))
     rows = [host, HOLD, LUNCH]
     references = {}
@@ -402,7 +414,7 @@ def test_two_windows_verify_each_named_copy_and_retain_independent_bookings(tmp_
             refs.append({"calendar": calendar, "id": occurrence, "on": AGENDA["on"],
                          "source": f"The calendar owner identified this copy of the {name}"})
             rows.append(dict(MIRROR, calendar=calendar, account=calendar, id=occurrence, start=original["start"],
-                             end=original["end"], organizer={"email": calendar, "self": True}))
+                             end=original["end"], description=description, organizer={"email": calendar, "self": True}))
         references[name] = refs
     same_hours = dict(rows[3], id="independent-busy")
     meeting = entry("review", "Independent review", "13:01", "13:05", day=NEXT)
@@ -493,6 +505,14 @@ def test_attached_booking_does_not_establish_coverage_of_an_unread_calendar(tmp_
 @pytest.mark.parametrize("description", [
     "Join the call at https://meet.google.com/aaa-bbbb-ccc",
     '<p><a href="https://video.example.com/meet">Join the meeting</a></p>',
+    'Event blocked with <a href="https://video.example.com/meeting">Notion Calendar</a>',
+    'Event blocked with <a href="https://www.notion.com/product/calendar">Notion Calendar</a>. Join the team meeting.',
+    'Event blocked with <a href="https://www.notion.com/product/calendar">Notion Calendar</a> '
+    '<a href="https://video.example.com/meeting">Join the meeting</a>',
+    BLOCKED_EVENT_CREDIT.replace("source=blockedEvent", "source=teamMeeting"),
+    BLOCKED_EVENT_CREDIT.replace("source=blockedEvent", "source=blockedEvent&room=weekly"),
+    BLOCKED_EVENT_CREDIT.replace("</b>", ""),
+    BLOCKED_EVENT_CREDIT + ". Join the team meeting.",
 ])
 def test_link_in_a_cited_copy_keeps_both_walk_conflicts(tmp_path, description):
     code, report = mirrored_walk(tmp_path, [MIRROR_REF], [{**MIRROR, "description": description}])
