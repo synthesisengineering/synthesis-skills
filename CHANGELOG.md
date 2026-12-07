@@ -11,6 +11,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - The Friday close reviews Chrome and Safari tabs one profile at a time. A weekend ritual picks up an unfinished review. Chats record which tabs they opened or borrowed and when they finish using them. The review keeps drafts and active tabs open, confirms saved links before closing completed tabs, and asks about one ambiguous tab at a time.
 - New workspaces include guidance for choosing an interpreter. Use Python for reusable automation and prefer an installed Bun for portable JavaScript that passes its checks there. Keep a tested Node path. The project's pinned runtime and package manager take precedence. A failed command returns its original error.
 
+### Fixed
+
+- The installed hook loads the module that Synthesis compiled during installation. Each shell command avoids compiling the hook entry file again.
+
 ## [5.49.2] - 2026-12-06
 
 ### Fixed

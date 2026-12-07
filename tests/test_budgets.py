@@ -4319,6 +4319,9 @@ PLUGIN_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES + SHELL_READING_LI
 # nine for reminders to the owning chat and one for its guard writer inventory. The weekly review adds 23.
 CORE_BUDGET += 177 + 20 + 9 + 1
 PLUGIN_BUDGET += 177 + 20 + 9 + 1 + 23
+# Two installer lines load the hook from the compiled runtime on every event.
+CORE_BUDGET += 2
+PLUGIN_BUDGET += 2
 
 
 def test_core_stays_within_its_budget():
@@ -4368,6 +4371,36 @@ def test_shell_hook_modules_compile_no_patterns_as_they_load():
     assert vars(lazy)["search"].__self__.pattern == real.pattern  # from then on the compiled pattern's own methods answer
 
 
+def _installed_pre_tool_call(runtime):
+    """The Python arguments the installed launcher actually uses for this event."""
+    import shlex
+
+    launcher = runtime.parent / "bin" / "synthesis-hook"
+    command, = (line for line in launcher.read_text().splitlines() if line.startswith("exec "))
+    words = shlex.split(command)
+    isolated = words.index("-I")
+    assert words[isolated + 1] == "-S" and words[-1] == "$@"
+    return [*words[isolated + 2:-1], "pre-tool-use"]
+
+
+def test_the_installed_hook_imports_its_compiled_module(compiled_runtime, tmp_path):
+    import subprocess
+    from synthesis import install
+
+    # Python reports an import of the module when it can use the installer's checked bytecode.
+    # A directly executed source script is compiled again by the interpreter at every invocation.
+    python = install.pinned(compiled_runtime.parent)
+    assert python and install._compiled(compiled_runtime / "synthesis")
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "pwd"}})
+    actual = subprocess.run([str(compiled_runtime.parent / "bin" / "synthesis-hook"), "pre-tool-use"],
+                            input=payload, cwd=tmp_path, capture_output=True, text=True, check=True)
+    measured = subprocess.run([python, "-I", "-S", "-B", "-X", "importtime", *_installed_pre_tool_call(compiled_runtime)],
+                              input=payload, cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert measured.stdout == actual.stdout
+    modules = {line.rsplit("|", 1)[-1].strip() for line in measured.stderr.splitlines() if line.startswith("import time:")}
+    assert "synthesis.hook" in modules
+
+
 def test_bash_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
     """What a session pays on every shell command: a new process that runs the installed runtime, compiled as the
     installer leaves it. On the principal's Mac the modules named above load in 27 ms, so twice that is 54 ms,
@@ -4375,7 +4408,7 @@ def test_bash_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
     2.7 times with its own code compiled on every call (73 ms: the fault 5.8.1 fixed, which a fixed 150 ms had let
     pass)."""
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls -la && git status"}})
-    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], HOOK_NEEDS,
+    hook_budget(_installed_pre_tool_call(compiled_runtime), HOOK_NEEDS,
                 input=payload, cwd=str(tmp_path))
 
 
@@ -4386,7 +4419,7 @@ def test_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budget):
     """What a session pays on every file write (22.20): the guard reads where the file really leads and whether it is the
     guard's own settings or a git hook, beside the protected folders and the board's claims, within the same budget."""
     payload = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "notes.md"), "content": "x\n"}})
-    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], FILE_HOOK_NEEDS,
+    hook_budget(_installed_pre_tool_call(compiled_runtime), FILE_HOOK_NEEDS,
                 input=payload, cwd=str(tmp_path))
 
 
@@ -4395,13 +4428,13 @@ def test_mcp_file_write_guard_hook_is_fast(compiled_runtime, tmp_path, hook_budg
     path arguments as it judges a file tool's, beside the connector rules every MCP call meets, within the same budget."""
     payload = json.dumps({"tool_name": "mcp__serena__replace_content", "cwd": str(tmp_path),
                           "tool_input": {"relative_path": "notes.md", "needle": "a", "repl": "b", "mode": "literal"}})
-    hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], HOOK_NEEDS,
+    hook_budget(_installed_pre_tool_call(compiled_runtime), HOOK_NEEDS,
                 input=payload, cwd=str(tmp_path))
 
 
 def test_the_hook_budget_fails_an_unnamed_import_a_name_nothing_imports_and_a_slow_call(compiled_runtime, tmp_path, hook_budget):
     """The budget is a test's only word on a hook's cost, so each way it can refuse is shown to refuse."""
-    hook = [str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"]
+    hook = _installed_pre_tool_call(compiled_runtime)
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls"}})
     with pytest.raises(AssertionError, match=r"synthesis\.sends imports urllib\.parse while the call runs: every call pays for it"):
         hook_budget(hook, tuple(name for name in HOOK_NEEDS if name != "urllib.parse"), input=payload, cwd=str(tmp_path))
@@ -4453,6 +4486,6 @@ def test_the_hook_budget_fails_a_runtime_that_is_not_compiled(compiled_runtime, 
         file.unlink()
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls -la && git status"}})
     with pytest.raises(AssertionError, match="the runtime is not compiled for this interpreter, so every call compiles it"):
-        hook_budget([str(compiled_runtime / "synthesis" / "hook.py"), "pre-tool-use"], HOOK_NEEDS,
+        hook_budget(_installed_pre_tool_call(compiled_runtime), HOOK_NEEDS,
                     input=payload, cwd=str(tmp_path))
     assert not [file for file in compiled if file.exists()]  # and the budget's own run of the call wrote none
