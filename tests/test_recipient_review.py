@@ -1,6 +1,8 @@
 """Exercise the same two local commands used for new and saved correspondence."""
 import copy
+import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +14,7 @@ A = "sam@example.com"
 B = "lee@example.com"
 
 
-def call(tmp_path, action, draft, *, recipient=None, readings=None):
+def call(tmp_path, action, draft, *, recipient=None, readings=None, filed_body=None):
     current = tmp_path / "current.json"
     current.write_text(json.dumps(draft), encoding="utf-8")
     command = [sys.executable, "-B", "-m", "synthesis", "sends", action, str(current)]
@@ -22,6 +24,8 @@ def call(tmp_path, action, draft, *, recipient=None, readings=None):
         saved = tmp_path / "readings.json"
         saved.write_text(json.dumps(readings), encoding="utf-8")
         command += ["--readings", str(saved)]
+    if filed_body is not None:
+        command += ["--filed-body", str(filed_body)]
     return subprocess.run(command, cwd=ROOT, text=True, capture_output=True, timeout=10)
 
 
@@ -114,6 +118,80 @@ def test_checked_draft_reopens_verbatim_without_an_approval(tmp_path, draft):
         result = call(tmp_path, "checked-draft", draft, readings=checks)
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout)["body"] == draft["body"]
+
+
+def test_read_back_the_filed_body_without_redisplaying_it(tmp_path, draft):
+    draft["body"] += "\nCafé opens at 8.\n"
+    checks = ready(tmp_path, draft)
+    presented = call(tmp_path, "checked-draft", draft, readings=checks)
+    body = json.loads(presented.stdout)["body"].encode("utf-8")
+    filed = tmp_path / "saved-message.txt"
+    filed.write_bytes(body)
+    for _ in range(2):
+        result = call(tmp_path, "checked-draft", draft, readings=checks, filed_body=filed)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {"draft_sha256": checks["draft_sha256"],
+                                             "filed_body_sha256": hashlib.sha256(body).hexdigest(),
+                                             "filed_body_bytes": len(body)}
+    assert filed.read_bytes() == body
+
+
+@pytest.mark.parametrize("change", ["same length", "newline", "missing", "directory", "fifo", "stale reading"])
+def test_a_changed_or_unreadable_filed_copy_returns_no_receipt(tmp_path, draft, change):
+    checks = ready(tmp_path, draft)
+    body = draft["body"].encode("utf-8")
+    filed = tmp_path / "saved-message.txt"
+    if change == "same length":
+        filed.write_bytes(body.replace(b"west", b"east"))
+    elif change == "newline":
+        filed.write_bytes(body + b"\n")
+    elif change == "directory":
+        filed.mkdir()
+    elif change == "fifo":
+        os.mkfifo(filed)
+    elif change == "stale reading":
+        filed.write_bytes(body)
+        draft["recipients"][A].append("Our delivery has moved.")
+    original = filed.read_bytes() if filed.is_file() else None
+    result = call(tmp_path, "checked-draft", draft, readings=checks, filed_body=filed)
+    assert result.returncode == 2 and not result.stdout
+    assert draft["body"] not in result.stderr
+    if original is not None:
+        assert filed.read_bytes() == original
+
+
+def test_filed_body_option_is_only_for_a_checked_draft(tmp_path, draft):
+    for action in ("reader-view", "status"):
+        result = call(tmp_path, action, draft, recipient=A, filed_body=tmp_path / "missing.txt")
+        assert result.returncode == 2 and not result.stdout
+        assert "--filed-body" in result.stderr
+
+
+def test_an_editor_replacing_the_saved_file_during_readback_needs_a_fresh_check(tmp_path, draft, monkeypatch):
+    from synthesis.recipient_review import Draft
+
+    checks = ready(tmp_path, draft)
+    filed = tmp_path / "saved.txt"
+    edited = tmp_path / "edited.txt"
+    filed.write_text(draft["body"], encoding="utf-8")
+    edited.write_text(draft["body"].replace("west", "east"), encoding="utf-8")
+    original_stat = os.stat
+    visits = 0
+
+    def stat_after_editor_save(path, *args, **kwargs):
+        nonlocal visits
+        if path == filed:
+            visits += 1
+            if visits == 2:
+                edited.replace(filed)
+        return original_stat(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "stat", stat_after_editor_save)
+        with pytest.raises(ValueError, match="changed during verification"):
+            Draft(draft).checked(checks, filed_body=filed)
+    assert visits == 2
+    assert filed.read_text(encoding="utf-8") == draft["body"].replace("west", "east")
 
 
 @pytest.mark.parametrize("revision", [

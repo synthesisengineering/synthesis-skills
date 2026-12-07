@@ -4337,6 +4337,10 @@ PLUGIN_BUDGET += 26
 # Slack staging adds 13 lines for the transport phase and inputs, 13 to match the slot, URL digest and
 # uploaded bytes, eight to form the observed share and four to select the proper provider readback.
 PLUGIN_BUDGET += 13 + 13 + 8 + 4
+# Filed correspondence adds seven CLI lines for the readback option and its scope.
+# The reader adds three imports, two dispatch lines and eighteen lines to compare the file and report its digest.
+CORE_BUDGET += 7 + 23
+PLUGIN_BUDGET += 7 + 23
 
 
 def test_core_stays_within_its_budget():
