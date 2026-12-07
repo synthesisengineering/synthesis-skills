@@ -13,8 +13,8 @@ board is one of the two synthesis folders granted there (onboarding setup writes
 the permissions profile), so a Codex session can claim and post; the other is the
 outbox, `~/.synthesis/v5/outbox/`, where a session stages a file it attaches to a
 message. Approvals and send windows stay in `~/.synthesis/v5/approvals/`, out of any
-sandboxed agent's reach. Write the board only through `synthesis claim`,
-`release` and `msg`: the guard refuses file tools and shell writes there.
+sandboxed agent's reach. Use the installed board commands for claims, releases,
+messages and browser tab use. The guard refuses direct file and shell writes there.
 
 ## Contents
 
@@ -28,6 +28,7 @@ sandboxed agent's reach. Write the board only through `synthesis claim`,
 - [Integration from a clean checkout (2026-12-01)](#integration-from-a-clean-checkout-2026-12-01)
 - [Priority, stale claims and takeover](#priority-stale-claims-and-takeover)
 - [Addressing a peer session](#addressing-a-peer-session)
+- [Browser tabs shared by chats](#browser-tabs-shared-by-chats)
 - [Shared repositories and worktrees](#shared-repositories-and-worktrees)
 - [Release trains](#release-trains)
 - [Digests: what survives a crash](#digests-what-survives-a-crash)
@@ -402,6 +403,19 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   a message still reaches it. Once it has been quiet for 8 hours its row also
   says STALE and its claims go stale like any other's: the wait keeps the seat
   reachable, not its claims.
+
+## Browser tabs shared by chats
+
+A chat answers for the work it does in a tab. Use the same local Synthesis board from Codex, Claude Code or DeepSeek Harness. At the first browser action, verify the ordinary browser profile and record a short opaque task reference in the project's private checkpoint. Keep page titles, addresses and the reason the tab matters in that project. Use the same identifier for the physical browser profile in every project that uses it. If the connector cannot establish that profile or the chat cannot record its hold, keep the affected tab open and record the gap in the task. Never infer a free tab from an unavailable board.
+
+- When an authorized browser opens a new tab for your task, confirm the returned tab and record `synthesis tabs opened --browser chrome --profile PROFILE --instance RUN --tab ID --task REF`. For an existing tab, use `hold` before working in it. A borrowed tab stays under its original owner's control. Multiple chats or tasks can hold the same tab. On handoff, the recipient takes its hold before the sender finishes its own.
+- For a local Mac browser, `synthesis tabs instance --browser chrome` (or `safari`) reads the running app's process and launch time without opening a window or reading a page. Obtain it before and after resolving the tab. Both reads must agree. Registration and close reservation check the lifetime again. Use a common, browser-native tab ID from the authorized browser connection. An extension's `browser.tabs` ID is suitable when the connection establishes that namespace. A provider-specific handle, a Safari tab position, a URL or the frontmost window alone cannot establish it. On platforms without a verified lifetime reader, use a profile hold.
+- If the connection cannot prove the exact tab, take a **profile hold** with `synthesis tabs hold --browser BROWSER --profile PROFILE --task REF` before using the profile. Release it when done. When an exact hold becomes possible, take the exact hold first. The profile hold protects tabs even when chats use different browser tools. Never inspect a private window or another profile to resolve an ambiguous handle.
+- At task completion and before parking a chat, read `synthesis tabs mine`. Use `finish` with the same scope and task for each tab you no longer need. Keep references for unfinished work in the checkpoint. A turn ending, a crash or an idle chat leaves its holds intact. At resume the owning chat gets a reminder. If the work is complete, it may also close its own released tab after the save and live-state checks in the weekly ritual.
+- Before a close, check `status` for that exact tab. An owner attached to a completed-looking task gets one question through the normal board, grouped by task. Wait for its actual answer. A missing answer leaves the tab open. For a retired or unreachable chat, take the specific question and task evidence to the principal. An old untracked tab needs its own decision. The board stores no browsing history and cannot observe a person's unsaved work.
+
+At the first review after installation, have each identified chat reconcile its outstanding browser tasks from its own checkpoint. For an older tab, use a saved task record or an actual browser-tool receipt to find its likely owner. Ask once about the related tabs. The original chat can record an untracked tab as opened if its successful creation receipt and a fresh read identify the same native tab and browser lifetime. It can then release finished work in that pass. A matching URL or timestamp cannot establish who opened a tab. When all contacted owners are unreachable, record that observation as `owner_unreachable` in the private weekly inventory so the next review brings the principal one concrete decision.
+- A close recommendation precedes an exclusive `reserve` on the same tab. A new hold and that reservation cannot both succeed. Re-read the actual tab, profile, browser lifetime, human use, drafts and saved link in the ordinary browser immediately before acting. Cancel the reservation if anything changed. After closing that one tab, verify its absence in that same browser lifetime and use `closed`; on an uncertain outcome keep the reservation and inspect before any further action. An interrupted close appears in the reserving chat's `mine`. All browser permissions and confirmation dialogs apply.
 
 ## Addressing a peer session
 

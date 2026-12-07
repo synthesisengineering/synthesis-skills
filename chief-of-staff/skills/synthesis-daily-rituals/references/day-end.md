@@ -175,6 +175,8 @@ record the plan and any missing facts. [Travel checks](../../synthesis-chief-of-
 
 ## 10. Weekly Loose-Ends Review (owed weekly — v2.14.0)
 
+- [ ] On Friday and at weekend catch-up, check each assigned Chrome and Safari profile using the [browser-tab review](weekly-and-longer.md#friday-browser-tab-review), including in Quick Close. Assess this separately from the general weekly-review marker.
+
 - [ ] If `ritual_state.py query weekly-review --workspace <W>` says `owed: true`, run the review in [weekly-and-longer.md](weekly-and-longer.md), in any day-end mode including Quick Close, and record it.
 
 ## 11. Remote Readiness and Final Verification

@@ -177,4 +177,4 @@ For every flagged pattern, report: the exact observed span or structure; the edi
 
 ## Preserved at the editorial and research split, December 5, 2026
 
-The complete [5.3.0 entry point](entrypoint-5.3.0.md) and [migration inventory](https://github.com/synthesisengineering/synthesis-skills/blob/v5.49.2/skills/synthesis-content-quality/tests/fixtures/editorial-archive-moves.json) retain instructions, examples and dated evidence at the time the two questions acquired separate entry points. For the rationale and the current home of all twelve binding rules, consult the [coverage map](coverage-map.md#530-to-600-december-5-2026).
+The complete [5.3.0 entry point](entrypoint-5.3.0.md) and [migration inventory](https://github.com/synthesisengineering/synthesis-skills/blob/v5.50.0/skills/synthesis-content-quality/tests/fixtures/editorial-archive-moves.json) retain instructions, examples and dated evidence at the time the two questions acquired separate entry points. For the rationale and the current home of all twelve binding rules, consult the [coverage map](coverage-map.md#530-to-600-december-5-2026).

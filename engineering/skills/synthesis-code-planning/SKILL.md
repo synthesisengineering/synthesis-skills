@@ -6,7 +6,7 @@ user-invocable: false
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.1.0"
+  version: "2.2.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -33,8 +33,9 @@ A checkpoint, decision or grant the user gives governs within its scope; these r
 ## Contents
 
 - Which path: below. Read it first.
+- [Automation runtimes](#automation-runtimes): choosing an interpreter for a script or launcher.
 - [references/process.md](references/process.md): Inputs and Steps 1 to 4 (analyze, generate approaches in a template, evaluate and select, implement), with the diagnosis method. Read it for a real choice between approaches or a defect.
-- [Decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.49.2/skills/synthesis-thinking-framework/references/decision-ownership.md), in synthesis-thinking-framework: the whole contract rule 1 applies, of which rules 1 to 3 and 6 state the rows code work meets; it adds decision records and reopened premises. Read it when writing a decision record or reopening a settled choice.
+- [Decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.50.0/skills/synthesis-thinking-framework/references/decision-ownership.md), in synthesis-thinking-framework: the whole contract rule 1 applies, of which rules 1 to 3 and 6 state the rows code work meets; it adds decision records and reopened premises. Read it when writing a decision record or reopening a settled choice.
 - [references/coverage-map.md](references/coverage-map.md): where each rule of 2.0.0, and of 1.1.1, lives now. Read it to check a rewrite.
 - [references/preserved.md](references/preserved.md): the 2.0.0 text replaced in 2.1.0, word for word, with reasons. Read it only to review a rewrite.
 
@@ -45,3 +46,7 @@ A checkpoint, decision or grant the user gives governs within its scope; these r
 - **A real choice between approaches:** Inputs and Steps 1 to 4 in [references/process.md](references/process.md).
 - **A defect:** rule 5's three lines first, then Step 2's diagnosis paragraph in [references/process.md](references/process.md); compare fixes only when a real choice remains.
 - **A request to stop at a plan or step for review:** work up to that point, deliver it and stop there (rule 2).
+
+## Automation runtimes
+
+Prefer Python for reusable automation that fits its libraries and the project's distribution. Keep short shell commands and platform entry points in their native form. For portable JavaScript, prefer installed Bun when the task has been verified with it. Keep a tested Node path for installations without Bun. Use Node directly when the host, dependencies, test runner or release requires it. Keep the project's pinned commands, package manager, lockfile and approval checks. Choose the runtime before starting the task. Return its output and exit status, including failures. Running the task a second time under another interpreter can hide an error or repeat a write.

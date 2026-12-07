@@ -24,6 +24,18 @@ def _session(args) -> str:
     return session_id
 
 
+def cmd_tabs(args) -> int:
+    import sqlite3
+    from synthesis import tab_use
+    try:
+        result = tab_use.command(args)
+    except (ValueError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
+        print(f"tab coordination: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result))
+    return 0
+
+
 def cmd_claim(args) -> int:
     from synthesis import checkout
     sid = _session(args)
@@ -596,6 +608,14 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="synthesis", description=__doc__)
     p.add_argument("--session", default="", help="session id (default: the harness's own)")
     sub = p.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("tabs", help="coordinate a browser tab across chats")
+    s.add_argument("action", choices=("opened", "hold", "finish", "status", "reserve", "cancel", "closed", "mine", "instance"))
+    s.add_argument("--browser", choices=("chrome", "safari"))
+    s.add_argument("--profile", help="the verified common browser profile identifier")
+    s.add_argument("--instance", help="the verified lifetime of this browser process")
+    s.add_argument("--tab", type=int, help="native browser.tabs ID; omit both tab and instance for a profile hold")
+    s.add_argument("--task", help="opaque task reference from the owning project's private record")
+    s.set_defaults(fn=cmd_tabs)
     s = sub.add_parser("claim", help="claim paths for this session")
     s.add_argument("paths", nargs="+")
     s.add_argument("--project", default=None)

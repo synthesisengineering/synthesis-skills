@@ -111,6 +111,15 @@ def session_start(payload, plugin=""):
     except Exception:
         line = ""  # a ritual line must never cost a session its start
     notes += [n for n in (run, line) if n]
+    if (paths.board() / "browser-tabs").is_dir():
+        import sqlite3
+        from synthesis import tab_use
+        try:
+            with tab_use.ledger() as db:
+                if tab_use.owned(db, session_id):
+                    notes.append("This chat has browser work recorded. Read synthesis tabs mine at its task checkpoint.")
+        except (OSError, sqlite3.Error):
+            notes.append("Browser tab ownership could not be read. Keep tabs open until it is available.")
     try:  # uncommitted work in this checkout stays recoverable from the start of the session (2026-10-20)
         from synthesis import checkout
         checkout.snapshot(checkout.repo_of(str(payload.get("cwd") or os.getcwd())), "session start", session_id,
