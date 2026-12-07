@@ -39,6 +39,24 @@ Run `synthesis sends reader-view CURRENT --reader RECIPIENT` for each addressed 
 
 When revising a reply for timing, tone or brevity, compare the requested change with the saved original before showing it. Keep the source passages a recipient needs under `revision.retain`. Ask a fresh reader how the people, names and actions connect. A quoted line from the recipient's own earlier exchange can supply a relationship that the revised reply leaves implicit. Record the comparison under `retained_facts` for that person. If the relationship appears only in the original or sender's notes, restore it to the visible draft and repeat the read.
 
+### Prepare and check the exact draft
+
+Use the core command with a private working copy before returning a new or saved draft. Put the exact text in `body`. In `recipients`, map each addressed identifier to the earlier messages visible to that person in this thread. Use an empty list for a new thread. Optional fields are `subject`, `attachment_names`, `channel`, `account` and `thread`. Keep sender notes in the private brief.
+
+    synthesis sends reader-view current.json --reader sam@example.com
+
+Give one independent reader just the returned `view`. Ask what prompted the message (`trigger`), why this person received it (`recipient`), what they would do (`action`) and what is established or conditional (`event_status`). For each, record an `answer` and an exact `quote` from the body, subject or their visible conversation. For `action` and `event_status`, a null quote can accompany a finding such as “no action requested.” Compare the reading with the sender’s intent before marking it ready.
+
+Keep the returned `draft_sha256` at the top of a private JSON object. Its `readings` maps each addressed identifier to that reader’s `view_sha256`, four answers under `reading`, and a `verdict` of `ready` or `revise`. A saved draft can reuse a passing reading when the content, audience and relevant thread match. Refresh each recipient’s current view when bringing it back.
+
+    synthesis sends checked-draft current.json --readings readings.json
+
+For a revision with facts to retain, add `revision` to the private working copy. Store the earlier `original` and the author's `request`. Under `retain`, map a short exact passage from the original to the phrases that carry its meaning in the new text or the audience's prior conversation. An empty list records that a fact still needs an explanation. Choose phrases that establish the relationship. Two names or links alone leave that relationship open.
+
+Give the reader only their `view`. Ask what the people, tools and decisions in it have to do with each other and what action follows. Compare the reader's answer with the original. In that person's reading, `retained_facts` maps each source passage to the reader's `answer` and an exact `quote` they could see. The quotation must include one of the phrases that establishes the fact. If a reader knows two names mean the same thing but cites two web addresses, ask which visible sentence tells them that. When the answer comes from the recipient's own earlier exchange, the new message can stay short. The original, edit request and expected facts stay private to the editor.
+
+Use the returned body for presentation or filing. A failed check returns no body. Keep the saved original intact and prepare any proposed revision separately. The command validates the recorded findings against the supplied current view. The reader and editor still make the judgment about what the words mean. None of the commands transmits correspondence.
+
 ### 3. Pre-send relevance & grounding gate — at send time
 
 Approval of text is not approval of staleness. Immediately before transmitting: re-read the target thread or channel live — never from local transcripts alone — and check whether anyone has replied or moved the topic since composing. Re-verify every factual claim the message makes. A draft that has been sitting in an approval queue or drafts folder for more than about a day needs a full re-gate, not a glance. The verdict is always one of three: send, revise, or withdraw.
