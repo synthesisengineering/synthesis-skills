@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.52.0] - 2026-12-07
+
+### Added
+
+- A sender can check that a saved message contains the exact text its recipients reviewed. Pass the saved text file to `synthesis sends checked-draft` with `--filed-body`. The command returns the file size and digest on a match. A change to the wording or line endings, or an editor replacing the file during the check, leaves the draft unverified.
+
 ## [5.51.0] - 2026-12-06
 
 ### Added
