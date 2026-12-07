@@ -300,6 +300,60 @@ def test_records_only_publishes_from_the_bound_project_without_moving_the_worksp
     assert _git(remote, "rev-parse", "main") == tip
 
 
+def test_records_only_keeps_the_branch_and_index_when_the_ownership_log_is_unavailable(records, tmp_path, monkeypatch, capsys):
+    from synthesis import cli, paths
+    here = records / "projects/alpha"
+    remote = tmp_path / "records.git"
+    board.claim("S1", [str(here)], project="alpha")
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S1")
+    (here / "next.md").write_text("Selected checkpoint")
+    peer = records / "projects/beta/CONTEXT.md"
+    peer.write_text("Other session staged")
+    _git(records, "add", "projects/beta/CONTEXT.md")
+    peer.write_text("Other session still editing")
+    staged = _git(records, "ls-files", "--stage")
+    head = _git(records, "rev-parse", "HEAD")
+    log = paths.board() / "commits.jsonl"
+    log.mkdir()  # An actual file-open failure, including when the tests run as root.
+    command = ["handoff", "--records-only", "next.md"]
+    assert cli.main(command) == 1
+    assert "ownership log" in capsys.readouterr().out
+    assert _git(records, "rev-parse", "HEAD") == _git(remote, "rev-parse", "main") == head
+    assert _git(records, "ls-files", "--stage") == staged
+    assert (here / "next.md").read_text() == "Selected checkpoint"
+    assert peer.read_text() == "Other session still editing"
+    log.rmdir()
+    assert cli.main(command) == 0
+    tip = _git(remote, "rev-parse", "main")
+    assert _git(remote, "rev-parse", tip + "^") == head
+    assert _git(remote, "show", tip + ":projects/alpha/next.md") == "Selected checkpoint"
+    assert _git(records, "diff", "--cached", "--name-only") == "projects/beta/CONTEXT.md"
+    assert peer.read_text() == "Other session still editing"
+    assert cli.main(command) == 0 and _git(remote, "rev-parse", "main") == tip
+
+
+def test_records_only_names_the_saved_commit_if_ownership_recording_fails_after_git(records, tmp_path, monkeypatch):
+    from synthesis import checkout
+    here = records / "projects/alpha"
+    board.claim("S1", [str(here)], project="alpha")
+    (here / "CONTEXT.md").write_text("Saved locally")
+    before = _git(records, "rev-parse", "HEAD")
+    append = checkout._append
+
+    def full_disk(name, entry):
+        if name == "commits.jsonl":
+            raise OSError("storage full")
+        return append(name, entry)
+
+    monkeypatch.setattr(checkout, "_append", full_disk)
+    ok, lines = project.publish_records("S1", ["CONTEXT.md"], "Update records")
+    commit = _git(records, "rev-parse", "HEAD")
+    assert not ok and commit != before and commit in "\n".join(lines)
+    assert "storage full" in "\n".join(lines)
+    assert _git(records, "show", commit + ":projects/alpha/CONTEXT.md") == "Saved locally"
+    assert _git(tmp_path / "records.git", "rev-parse", "main") == before
+
+
 @pytest.mark.parametrize("choice", ["../beta/CONTEXT.md", "link", "folder", "missing", "*.md", "unclaimed.md"])
 def test_records_only_refuses_an_invalid_selection_before_committing_any_file(records, choice):
     here = records / "projects/alpha"
