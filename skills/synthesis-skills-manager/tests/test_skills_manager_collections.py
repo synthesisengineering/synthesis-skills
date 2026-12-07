@@ -790,6 +790,33 @@ def test_every_collected_script_runs_from_its_folder_or_says_in_a_line_that_it_n
     assert wrong == [] and seen == set(FIVE)
 
 
+def test_packaged_weekly_review_uses_the_installed_core_for_an_unclaimed_tab(written, tmp_path):
+    runtime_home = tmp_path / "runtime"
+    runtime_home.mkdir()
+    (runtime_home / "current").symlink_to(written / "core", target_is_directory=True)
+    script = written / "chief-of-staff/skills/synthesis-daily-rituals/scripts/weekly_tabs.py"
+    command = [sys.executable, "-I", str(script), "--workspace", "office", "--browser", "chrome",
+               "--profile", "Work", "--ritual", "day-end", "--day", "2026-12-04"]
+    options = dict(env={**alone(tmp_path), "SYNTHESIS_HOME": str(runtime_home), "SYNTHESIS_HOST": "desk"},
+                   cwd=tmp_path, text=True, capture_output=True, timeout=30)
+    due = subprocess.run(command, **options)
+    assert due.returncode == 0, due.stderr
+    request = json.loads(due.stdout)
+    assert request["action"] == "inventory" and request["friday"] == "2026-12-04"
+    scope = request["scope"]
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps({
+        "scope": scope, "verified_profile": "Work", "observed_on": "2026-12-04",
+        "all_normal_windows": True, "tab_count": 1,
+        "tabs": [{"id": "tab-7", "profile": "Work", "private": False, "status": "completed",
+                  "in_use": False, "protected": False, "completion": "the reading is finished",
+                  "native": {"kind": "browser.tabs", "instance": "test-run", "id": 7}}],
+    }), encoding="utf-8")
+    result = subprocess.run([*command, "--read", str(inventory)], **options)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"scope": scope, "friday": "2026-12-04", "action": "ask", "tab": "tab-7"}
+
+
 def test_the_core_s_knowledge_base_gate_runs_from_the_core_s_folder(written, tmp_path):
     """kb-edit's rule 5: a protective control that cannot run blocks shipping. Its gate exited 2 in the core, so every
     knowledge-base edit in a collection install stopped there."""

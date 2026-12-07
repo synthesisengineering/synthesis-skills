@@ -4298,7 +4298,9 @@ CORE_BUDGET = 34914
 # 29 to select the article, assignment and source, 13 to verify and return the pinned rubric, and 18 for the CLI.
 # Travel adds 15 net lines to identify the linked booking covering each walk and report other overlaps.
 # Travel adds five net lines to validate copies across both source lists and verify each against its named busy booking.
-PLUGIN_BUDGET = 72023
+# The weekly profile review adds 121 lines: 35 for runtime discovery and inputs, 23 for tab dispositions,
+# 43 for the Friday schedule, full profile read and next action, and 20 for the command and its errors.
+PLUGIN_BUDGET = 72144
 
 
 def _lines(files):
@@ -4313,6 +4315,10 @@ PLIST_IDENTITY_LINES = 18
 SHELL_READING_LINES = 7
 CORE_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES + SHELL_READING_LINES
 PLUGIN_BUDGET += FILENAME_SOURCE_LINES + PLIST_IDENTITY_LINES + SHELL_READING_LINES
+# Shared tab use adds 177 lines for native lifetimes, profile binding, private holds and close reservations, 20 for its CLI,
+# nine for reminders to the owning chat and one for its guard writer inventory. The weekly review adds 23.
+CORE_BUDGET += 177 + 20 + 9 + 1
+PLUGIN_BUDGET += 177 + 20 + 9 + 1 + 23
 
 
 def test_core_stays_within_its_budget():

@@ -1,0 +1,210 @@
+"""Exercise the Friday and weekend ritual through its command, using invented browser reads."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from synthesis import tab_use
+
+SKILL = Path(__file__).resolve().parents[1]
+SCRIPT = SKILL / "scripts" / "weekly_tabs.py"
+FRIDAY = "2026-12-04"
+
+
+def native_id(identity):
+    window, tab_id = identity.removeprefix("w").split("/")
+    return int(window) * 100 + int(tab_id)
+
+
+@pytest.fixture(autouse=True)
+def completed_browser_work(monkeypatch):
+    """The completed tabs in the saved-link tests have real releases in the isolated local board."""
+    monkeypatch.setenv("SYNTHESIS_HOST", "desk")
+    with tab_use.ledger(write=True) as db:
+        for browser in ("chrome", "safari"):
+            scope = tab_use.scope_id(browser, "Work")
+            for number in (101, 102, 103, 201, 202, 203, 204, 304):
+                key = tab_use.target("fixture-run", number)
+                tab_use.change(db, "opened", scope, key, "original-chat", "task")
+                tab_use.change(db, "finish", scope, key, "original-chat", "task")
+
+
+def run(browser="chrome", profile="Work", ritual="day-end", day=FRIDAY, workspace="office", **files):
+    args = [sys.executable, str(SCRIPT), "--workspace", workspace, "--browser", browser, "--profile", profile,
+            "--ritual", ritual, "--day", day]
+    for name, path in files.items():
+        args.extend(["--" + name, str(path)])
+    return subprocess.run(args, text=True, capture_output=True, env={**os.environ, "SYNTHESIS_HOST": "desk"})
+
+
+def output(**kwargs):
+    result = run(**kwargs)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def write(path, data):
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def read_for(scope, tabs, **extra):
+    return dict(scope=scope, verified_profile=scope["profile"], observed_on=FRIDAY, all_normal_windows=True,
+                tab_count=len(tabs), tabs=tabs, **extra)
+
+
+def tab(identity, status="completed", **changes):
+    item = dict(id=identity, profile="Work", private=False, status=status, protected=False, in_use=False, useful=False,
+                native=dict(kind="browser.tabs", instance="fixture-run", id=native_id(identity)),
+                completion="The owner accepted the issue.", url="https://example.org/ticket",
+                current_url="https://example.org/ticket")
+    return dict(item, **changes)
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_review_saves_then_closes_only_completed_tabs_and_asks_one_at_a_time(tmp_path, browser):
+    scope = output(browser=browser)["scope"]
+    todo = [tab("w1/1", "unclear"), tab("w1/2", "draft"), tab("w2/1", useful=True),
+            tab("w2/2", "active"), tab("w2/3", "unclear"), tab("w2/4", protected=True)]
+    path = tmp_path / "profile.json"
+
+    def step(**extra):
+        write(path, read_for(scope, todo, **extra))
+        return output(browser=browser, read=path)
+
+    assert step() == dict(scope=scope, friday=FRIDAY, action="save", tab="w2/1")
+    useful = todo[2]
+    useful["saved"] = dict(scope=dict(scope, profile="Other"), url=useful["url"], location="work note", read_back=True)
+    assert step()["action"] == "verify-save"
+    useful["saved"]["scope"] = scope
+    useful["saved"]["url"] = "https://example.org/other"
+    assert step()["action"] == "verify-save"
+    useful["saved"]["url"] = useful["url"]
+    useful["current_url"] = "https://example.org/new-draft"
+    assert step()["action"] == "inspect"
+    useful["current_url"] = useful["url"]
+    assert step() == dict(scope=scope, friday=FRIDAY, action="close", tab="w2/1")
+    todo.pop(2)  # simulated readback after closing exactly the reviewed tab
+    assert step() == dict(scope=scope, friday=FRIDAY, action="ask", tab="w1/1")
+    todo[0]["status"] = "keep"
+    assert step() == dict(scope=scope, friday=FRIDAY, action="ask", tab="w2/3")
+    todo[3]["status"] = "keep"
+    assert step()["action"] == "verify-profile"
+    receipt = step(final_read=True)
+    assert receipt == dict(scope=scope, friday=FRIDAY, action="complete", reviewed=5)
+    saved = write(tmp_path / "receipt.json", receipt)
+    assert output(browser=browser, ritual="day-start", day="2026-12-05", receipt=saved)["action"] == "already-complete"
+    assert output(browser=browser, day="2026-12-11", receipt=saved)["action"] == "inventory"
+    assert run(browser=browser, profile="Home", receipt=saved).returncode == 2
+    assert run(browser=browser, workspace="another", receipt=saved).returncode == 2
+    assert run(browser="safari" if browser == "chrome" else "chrome", receipt=saved).returncode == 2
+
+
+@pytest.mark.parametrize(("day", "ritual", "action"), [
+    ("2026-12-03", "weekly-review", "not-due"), (FRIDAY, "day-start", "not-due"), (FRIDAY, "day-end", "inventory"),
+    ("2026-12-05", "day-sweep", "inventory"), ("2026-12-06", "day-start", "inventory"),
+    ("2026-12-07", "day-end", "not-due")])
+def test_friday_close_and_weekend_catch_up(day, ritual, action):
+    assert output(day=day, ritual=ritual)["action"] == action
+
+
+def test_incomplete_or_mixed_inventory_cannot_issue_a_close(tmp_path):
+    scope = output()["scope"]
+    valid = tab("w1/2")
+    for other in (tab("w1/2"), tab("w2/1", profile="Home"), tab("w2/1", private=True)):
+        data = read_for(scope, [valid, other])
+        result = run(read=write(tmp_path / "read", data))
+        assert result.returncode == 2 and not result.stdout
+    for change in ({"all_normal_windows": False}, {"tab_count": 0}, {"verified_profile": "Home"},
+                   {"observed_on": "2026-12-03"}, {"scope": dict(scope, host="another-device")}):
+        data = dict(read_for(scope, [valid]), **change)
+        result = run(read=write(tmp_path / "read", data))
+        assert result.returncode == 2 and not result.stdout
+    assert output(read=write(tmp_path / "read", read_for(scope, [valid])))["action"] == "close"
+    for change in ({"completion": ""}, {"useful": None}, {"protected": None}):
+        data = read_for(scope, [dict(valid, **change)])
+        assert output(read=write(tmp_path / "read", data))["action"] == "ask"
+
+
+def test_normal_ritual_entry_points_link_the_profile_workflow():
+    for name in ("day-start", "day-end", "procedure"):
+        page = SKILL / "references" / (name + ".md")
+        assert "(weekly-and-longer.md#friday-browser-tab-review)" in page.read_text(encoding="utf-8")
+    assert "## Friday browser-tab review" in (SKILL / "references" / "weekly-and-longer.md").read_text(encoding="utf-8")
+
+
+def test_an_unverified_save_does_not_block_another_finished_tab(tmp_path):
+    scope = output()["scope"]
+    items = [tab("w1/1", useful=True, saved={}), tab("w1/2", "unclear"), tab("w1/3")]
+    result = output(read=write(tmp_path / "read", read_for(scope, items)))
+    assert (result["action"], result["tab"]) == ("close", "w1/3")
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_an_old_completed_task_can_still_have_a_tab_in_use(tmp_path, browser):
+    scope = output(browser=browser)["scope"]
+    monitor = tab("w3/4", in_use=True, last_used="2026-11-01")
+    path = tmp_path / "profile.json"
+
+    def step():
+        write(path, read_for(scope, [monitor], final_read=True))
+        return output(browser=browser, read=path)["action"]
+
+    assert step() == "complete"  # reviewed and kept while another chat needs it
+    del monitor["in_use"]
+    assert step() == "ask"
+    monitor["in_use"] = False  # the owner finished and the fresh read confirms the tab is free
+    assert step() == "close"
+
+
+def test_owner_answer_drives_review_across_workspaces_and_provider_id_changes(tmp_path):
+    scope = output(workspace="second-project")["scope"]
+    item = tab("w1/1")  # same browser profile, another project
+    path = tmp_path / "read"
+
+    def step():
+        return output(workspace="second-project", read=write(path, read_for(scope, [item])))
+
+    key, profile = tab_use.target("fixture-run", 101), tab_use.scope_id("chrome", "Work")
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, key, "another-chat", "reading")
+    reply = step()
+    assert reply["action"] == "check-owner" and len(reply["owners"]) == 1
+    item["in_use"] = True  # copying an old hold into the inventory is not today's answer
+    assert step()["action"] == "check-owner"
+    item["current_use_evidence"] = "The owner confirmed the running comparison during this pass."
+    assert step()["action"] == "verify-profile"
+    item.pop("current_use_evidence")
+    item["in_use"] = False
+    item["asked_owners"] = reply["owners"]
+    assert step()["action"] == "await-owner"
+    item["owner_unreachable"] = True
+    assert step()["action"] == "ask"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, key, "another-chat", "reading")
+    assert step()["action"] == "close"
+    item["native"]["instance"] = "reopened-browser"
+    assert step()["action"] == "ask"
+    item["native"] = dict(kind="window-position", id=101)
+    assert step()["action"] == "ask"
+    del item["native"]
+    assert step()["action"] == "ask"
+
+
+def test_an_unmapped_tool_holds_the_profile_and_a_duplicate_native_id_refuses(tmp_path):
+    profile = tab_use.scope_id("chrome", "Work")
+    key = tab_use.target("fixture-run", 101)
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, "", "ui-chat", "reading")
+    scope = output()["scope"]
+    item = tab("w1/1")
+    path = tmp_path / "read"
+    assert output(read=write(path, read_for(scope, [item])))["action"] == "check-owner"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, "", "ui-chat", "reading")
+        assert tab_use.status(db, profile, key)["state"] == "released"
+    result = run(read=write(path, read_for(scope, [item, dict(item, id="different-ui-handle")])))
+    assert result.returncode == 2 and "physical tab" in result.stderr

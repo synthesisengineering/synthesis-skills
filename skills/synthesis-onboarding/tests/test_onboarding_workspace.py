@@ -370,6 +370,9 @@ def test_a_new_workspace_gets_a_committed_knowledge_repository_and_links(tmp_pat
     manifest = load((repo / ".agents" / "repos.yaml").read_text())
     assert manifest["repos"][0]["remotes"]["origin"] == "https://example.test/me/ai-knowledge-demo.git"
     assert os.readlink(repo.parent / "AGENTS.md") == "ai-knowledge-demo/.agents/workspace-AGENTS.md"
+    instructions = (repo.parent / "AGENTS.md").read_text(encoding="utf-8")
+    assert "synthesis tabs hold" in instructions
+    assert "synthesis-code-planning" in instructions
     (repo / "projects" / "index.yaml").write_text("projects: [mine]\n")
     git("-C", str(repo), "commit", "-qam", "mine")
     assert workspace.new_workspace("demo") [0] == "ai-knowledge-demo: already set up"

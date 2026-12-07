@@ -12,3 +12,14 @@ supported agent client receives the same rules.
   `REFERENCE.md`, session log, and artifacts rather than chat memory.
 - Keep durable workspace-specific additions in this file. Do not edit the
   workspace-root `AGENTS.md`; it is a link to this source.
+- When your task uses Chrome or Safari, register the tab or profile with
+  `synthesis tabs hold`. Record a newly opened tab with `opened` and release
+  your use with `finish` at the task checkpoint. See the project-management
+  skill's coordination reference for shared tabs, handoffs and closing.
+
+## Project automation
+
+Use the automation runtime rule in the shared `synthesis-code-planning` skill.
+Prefer Python for reusable automation and installed Bun for verified portable
+JavaScript. Keep a tested Node path and honor the runtime and package manager
+the project or host requires. Run the chosen command once and report its result.

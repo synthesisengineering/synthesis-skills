@@ -32,6 +32,8 @@ its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's 
 
 **Weekly review** ([weekly-and-longer.md](weekly-and-longer.md)), owed once a week: the week and month ahead, with the inventory and lead times over several weeks (`occurrences.py reconcile --trigger weekly-review`, `conflicts.py scan --read <the read>`, `readiness.py`, `lead_times.py plan --trigger weekly-review`), the pull-request queue, the plans of the past 14 days and the lapse register.
 
+**Browser tabs** at Friday’s close or the first weekend ritual with a pending pass: follow the [profile-by-profile review](weekly-and-longer.md#friday-browser-tab-review) in Chrome and Safari. A weekly review already recorded for the workspace can still have a browser profile outstanding.
+
 **Desk** (only with a workers registry): `python3 -s <rituals>/scripts/ritual_workers.py coverage` prints the coverage line that opens every brief.
 
 Every script's exact command line, what it prints and its exit codes: [scripts.md](scripts.md).

@@ -46,6 +46,9 @@ here, verify it, merge it to `main`, then update the installed plugins.
 7. Do not add compatibility shims unless the task explicitly requires them.
 8. Do not include credentials, private organization names, personal paths, or
    client-confidential examples in this public repository.
+9. Follow the [automation runtime rule](skills/synthesis-code-planning/SKILL.md#automation-runtimes).
+   The release launcher pins Python, the DeepSeek engine tests pin Node, and
+   Messages uses Apple's JavaScript for Automation through `osascript`.
 
 ## Cross-Client Contract
 
