@@ -100,8 +100,10 @@ NO_PYTHON = (f"synthesis: no final release of Python 3.9 to {TESTED[0]}.{TESTED[
              "writable by neither this user nor its groups was found, so nothing runs; install python.org's Python or Apple's "
              "Command Line Tools, then run the plugin's install again")
 ENTRY_POINTS = ("synthesis-hook", "synthesis", "synthesis-release")  # in bin/; the git hooks' are in git-hooks/
-ENTRY = {"synthesis-hook": "{runtime}/synthesis/hook.py", "synthesis-release":
-         "{runtime}/skills/synthesis-skills-manager/scripts/release.py",
+# Import the hook so the interpreter uses the installer's checked bytecode on every event.
+ENTRY = {"synthesis-hook": "-c 'import sys; sys.path.insert(0, sys.argv.pop(1)); "
+                           "from synthesis.hook import main; sys.exit(main(sys.argv))' {runtime}",
+         "synthesis-release": "{runtime}/skills/synthesis-skills-manager/scripts/release.py",
          "synthesis": "-c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from synthesis.cli import main; sys.exit(main())' "
                       "{runtime}", "git-hook": "{runtime}/synthesis/commit_check.py"}
 
