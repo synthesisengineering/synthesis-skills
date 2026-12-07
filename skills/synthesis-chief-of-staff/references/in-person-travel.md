@@ -216,8 +216,11 @@ For example, one item can be `{"calendar":"second@example.com","id":"busy-copy",
 Each copy must match its named busy booking's exact start and end, with a configured availability title (`calendar_guardian.mirror_titles`,
 default `Busy`), the principal as organizer, complete guest-free attendance, default or private visibility, and no
 meeting room or conference link. An empty title list disables these exemptions. A link in the copy’s description,
-including one behind linked text, can lead to a separate meeting. The checker keeps the copy busy on each
-walk it overlaps. Put supporting links in the dated private confirmation so the availability copy stays unambiguous.
+including one behind linked text, can lead to a separate meeting. A copy whose entire description reads
+“Event blocked with Notion Calendar” may link to the provider’s calendar product page, including its
+`?source=blockedEvent` address. The provider sometimes bolds the credit or ends it with a period.
+The copy still needs the dated confirmation and the other checks above. Additional text or a different link
+keeps the copy busy on each walk it overlaps. Put supporting links in the dated private confirmation.
 A missing or changed copy leaves a gap. An unlisted booking with identical times and title still holds time.
 
 A provider row with `eventType: workingLocation` describes where the person works. Keep that type in the saved
