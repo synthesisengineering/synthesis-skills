@@ -233,7 +233,7 @@ def _granted(tmp_path, reason):
     transcript = tmp_path / "t.jsonl"
     if not transcript.exists():
         _write(transcript, [])
-    assert approvals.grant_from_prompt(f"approve {_code(reason)}", str(transcript))
+    assert approvals.grant_from_prompt(f"approve {_code(reason)}", str(transcript), SID)
     with open(transcript, "a", encoding="utf-8") as out:
         out.write(json.dumps(claude(f"approve {_code(reason)}", time.time(), promptSource="sdk")) + "\n")
     return {"session_id": SID, "transcript_path": str(transcript), "cwd": str(tmp_path)}

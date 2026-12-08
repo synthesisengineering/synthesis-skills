@@ -236,6 +236,37 @@ def test_a_code_typed_into_the_principals_running_turn_counts(tmp_path):
     assert pre_tool_use(path) == ""
 
 
+def test_two_approvals_in_a_busy_chat_keep_their_previews_and_can_be_answered_together(tmp_path):
+    path = rollout(tmp_path, started(TURN, "queue"))
+    session = {"session_id": SID, "transcript_path": path}
+    second = {"channel_id": "C0SECOND", "message": "File the second receipt."}
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        hook.pre_tool_use({**session, "turn_id": TURN, "tool_name": SLACK, "tool_input": CALL})
+    assert "confirmation card with an empty answer field" in output.getvalue()
+    first_code, second_code = [guards.check(SLACK, call, {}, session=session).split("the code ")[1][:6]
+                               for call in (CALL, second)]
+    answer = f"approve {first_code} {second_code}"
+    note = prompt_hook(path, answer)
+    assert "one confirmation card" in note and "empty answer field" in note
+    assert first_code in note and second_code in note and "Approved by the principal" not in note
+    _append(path, *written(answer))
+    title = f"Send {CALL['message']} to {CALL['channel_id']} ({first_code}) and {second['message']} to {second['channel_id']} ({second_code})?"
+    ask = "call_two_receipts"
+    _append(path, {"timestamp": _iso(time.time()), "type": "response_item", "payload": {
+        "type": "function_call", "name": "request_user_input_async", "call_id": ask,
+        "arguments": json.dumps({"questions": [{"title": title}]}), "internal_chat_message_metadata_passthrough": {"turn_id": TURN}}})
+    card = (f"<{approvals.CARD}>" + json.dumps([{"questionItemId": json.dumps(["request_user_input_async", ask, 0]),
+                                                 "question": title, "answer": answer}]) + f"</{approvals.CARD}>")
+    result = prompt_hook(path, card)
+    assert result.count("Approved by the principal:") == 2 and all(f"(code {c})" in result for c in (first_code, second_code))
+    _append(path, *written(card, client=None))
+    assert guards.check(SLACK, {**second, "channel_id": "C0CHANGED"}, {}, session=session) is not None
+    assert guards.check(SLACK, CALL, {}, session=session) is None
+    assert guards.check(SLACK, second, {}, session=session) is None
+    assert guards.check(SLACK, second, {}, session=session) is not None
+
+
 def test_claude_code_is_told_no_turn_and_its_typed_approval_grants_as_before(tmp_path, principal):
     """Claude Code records no turn and hands its prompt hook none: a typed approval there is judged as before. Its record
     marks an automation's prompt (a task notification, another session's message) or wraps it whole in a tag, which

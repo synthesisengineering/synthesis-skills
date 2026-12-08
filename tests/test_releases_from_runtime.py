@@ -99,6 +99,7 @@ def test_the_release_launcher_on_the_canonical_checkout_needs_no_code(world):
     canon, launcher = world["canon"], world["launcher"]
     lines = [
         f"{launcher} --repo-root {canon} --dry-run",
+        f"{launcher} --repo-root {canon} --approved-tree {'a' * 40} --start-by 2030-01-01T12:00:00Z --dry-run",
         f"~/.synthesis/v5/bin/synthesis-release --repo-root ~/work/synthesis-skills",
         f"{launcher} --repo-root={canon} --clients claude,codex --session S-principal",
         f"{launcher}   --dry-run   --repo-root {canon}  --clients=muse",
