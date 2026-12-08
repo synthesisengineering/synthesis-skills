@@ -4,6 +4,17 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.51.0] - 2026-12-06
+
+### Added
+
+- Short correspondence can be checked from each recipient’s point of view before the sender sees a ready draft. Each reader gets the message and their own earlier conversation. When a revision must keep a fact from the original, the check asks for the words that still explain it. The Messages sender checks the current text or photo caption against these readings before requesting approval.
+- The Slack delivery verifier can check an uploaded file before it is shared. It compares the bytes, file name, title, destination, thread and comment with the reviewed copy. If sharing may already have happened, it asks for the conversation and file readback.
+
+### Fixed
+
+- Travel checks recognize the attribution link on a confirmed availability copy created by Notion Calendar. Independent meetings that overlap the outward or return walk stay visible.
+
 ## [5.50.0] - 2026-12-06
 
 ### Added

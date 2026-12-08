@@ -72,6 +72,8 @@ LINES = ("Paid by", "Leave", "Route", "Arrive", "Backup", "Fare", "Ticket")
 LABEL = re.compile(r"(?im)^\s*(For|Paid by|Leave|Route|Arrive|Backup|Fare|Ticket|Decision|Travel)\s*:[ \t]*(.*)$")
 EMPTY = re.compile(r"(?i)\s*(?:tbd|tbc|tba|tk|n/?a|unknown|to be (?:confirmed|decided|determined|announced)|\?+|-+)?\s*")
 BREAK = re.compile(r"(?i)<br\s*/?>|</(?:p|div|li|tr|h\d)>")  # a connector may return a description as HTML
+NOTION_CALENDAR_PRODUCT_LINK = re.compile(
+    r"""<a\s+href=(["'])https://www\.notion\.com/product/calendar(?:\?source=blockedEvent)?\1\s*>Notion Calendar</a>""")
 STREET = re.compile(r"(?i)(?:^|[,;(@]|\bat\s)\s*\d+[^\W\d_]?(?:[-–/]\d+)*(?:[ \t]+\d+)*[ \t]+(?:\d+(?:st|nd|rd|th)\b|[^\W\d_])")
 CLOCK = re.compile(r"(?i)\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?|\b\d{1,2}:\d{2}\b")
 UNIT = re.compile(r"(?i)\s*(?:room|rm|suite|ste|floor|fl|level|hall|gate|pier|studio|unit|apt|apartment|bldg|building|"
@@ -525,10 +527,12 @@ def judge(args, config: dict, read: dict) -> dict:
             return False
         raw = entries[copy.row - 1]
         description = html.unescape(str(raw.get("description") or ""))
+        footer = NOTION_CALENDAR_PRODUCT_LINK.sub("Notion Calendar", description, count=1).strip().removesuffix(".")
+        provider_footer = footer in ("Event blocked with Notion Calendar", "Event blocked with <b>Notion Calendar</b>")
         linked = re.search(r"<a\b[^>]*?\shref\s*=", description, re.IGNORECASE) or re.search(
             r"\b(?:https?://|www\.)", re.sub(r"<[^<>]+>", " ", description), re.IGNORECASE)
         return (copy.title.casefold() in mirror_titles and not tidy(raw.get("location"))
-                and not (raw.get("conferenceData") or raw.get("hangoutLink") or linked)
+                and not (raw.get("conferenceData") or raw.get("hangoutLink") or (linked and not provider_footer))
                 and raw.get("visibility", "default") in ("private", "default") and raw.get("eventType", "default") == "default")
 
     def apart(block, c):  # how far a block stands from a commitment

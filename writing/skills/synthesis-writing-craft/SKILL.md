@@ -5,7 +5,7 @@ license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: "2.2.0"
+  version: "2.2.1"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -31,7 +31,7 @@ The writer's own instructions and later edits govern the piece where they apply,
 9. **Trust the reader.** Say a thing once, and let the reader follow without being walked through every step or having nuance underlined. Most writing problems improve when the writer trusts the reader more; a sentence that restates the one before it adds no emphasis, only length.
 10. **In autonomous review, reject only for a stated requirement violation or concrete reader harm.** When reviewing prose without the writer present, quote the exact evidence for each rejection, label taste separately as optional, and accept a draft that meets its brief: unconventional syntax, dialect, accessible plain language and an unfamiliar voice are not defects by themselves. A reviewer who polishes away sound prose has failed.
 11. **Check a revision against its source, not only against the version before it.** For any edit, condensation, adaptation or review of someone's prose, and for a first draft against the author's brief, dictation or notes before it becomes the baseline: compare with the original or last approved text, the cumulative changes and every later instruction; show where each consequential noun, claim, example, causal link, attribution, qualification and distinctive turn of voice survives, and restore what is missing from the source. A revision that changes only spelling, punctuation or formatting says so instead. A loss in one revision is invisible in the next one's diff. Never fill a gap by guessing: where the source leaves a fact open, keep it open.
-12. **Introduce what this reader has not seen, where it first matters.** Before handing over any draft for a reader (an article, an internal email, a Slack message, approved prose adapted for a new audience), read it as that recipient and give each unfamiliar person, event, acronym, framework or proposal the smallest introduction the next sentence needs: [synthesis-reader-briefing](../synthesis-reader-briefing/SKILL.md) rule 6. The writer has seen the notes; the reader has only the page.
+12. **Introduce what this reader has not seen, where it first matters.** Before handing over any draft for a reader (an article, an internal email, a Slack message, approved prose adapted for a new audience), read it as that recipient and give each unfamiliar person, event, acronym, framework or proposal the smallest introduction the next sentence needs: [synthesis-reader-briefing](../synthesis-reader-briefing/SKILL.md) rule 6. The writer has seen the notes; the reader has only the page. For a short message, do the [recipient read](../synthesis-reader-briefing/references/first-use.md#short-messages) before the first preview and when bringing back a saved draft. Preserve the saved original and identify any proposed edit separately.
 
 ## Contents
 

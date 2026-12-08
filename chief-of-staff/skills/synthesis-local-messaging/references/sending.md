@@ -14,12 +14,14 @@ text is in [preserved.md](preserved.md).
   the exact recipient; a summary of the message is not approval.
 - Write the approved text to a file in UTF-8, exactly as approved. One extra
   space is a different message and needs its own approval.
+- Before displaying or filing the draft, run `synthesis sends reader-view CURRENT --reader HANDLE` separately for each recipient. Each reader gets the exact body, the visible attachment names and the earlier words visible to that person. Record what prompted the text, why that person received it, what action they would take and which events are established or conditional. Run `synthesis sends checked-draft CURRENT --readings READINGS` before showing the body.
+- Refresh the visible conversation before requesting approval and again before sending. If the reading uses earlier messages, record the Messages service in `channel`, the account ID in `account`, and the chat ID in `thread`. The sender checks those against the resolved conversation. The caller supplies the fresh thread text.
 - The recipient is a handle: `+<country code><number>` or an email address.
 
 ## The command and the approval
 
 ```bash
-python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --to +15551234567 --text-file reply.txt [--account ACCOUNT_ID]
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --to +15551234567 --text-file reply.txt --current-draft current.json --readings readings.json [--account ACCOUNT_ID]
 ```
 
 The sender names no session. When the guard lets a command that runs `messages_send.py` by name through, it files a
@@ -29,7 +31,7 @@ did not see as the sender's (a link, `runpy`) finds no ticket, and its send wait
 
 1. It refuses at once when an earlier attempt with this recipient and text
    exists, unless that attempt is known not to have reached the send call.
-2. It finds the one existing one-to-one iMessage chat with the handle through
+2. It checks the readings against the exact text, handles, visible attachment names and supplied history. Then it finds the one existing one-to-one iMessage chat with the handle through
    `scripts/messages_route.js`, which only reads accounts and chats. No chat, or
    only an SMS account or a group, refuses: start the conversation in Messages
    first. Two matching accounts refuse until `--account` names one.
@@ -52,7 +54,7 @@ fails closed.
 ## A group or an SMS chat, by its members (2026-10-20)
 
 ```bash
-python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --members +15551234567,+15557654321 --text-file post.txt [--service iMessage|SMS] [--account ACCOUNT_ID]
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --members +15551234567,+15557654321 --text-file post.txt --current-draft current.json --readings readings.json [--service iMessage|SMS] [--account ACCOUNT_ID]
 ```
 
 `--members` names an existing chat by exactly its members: the one iMessage or
@@ -83,7 +85,7 @@ in that chat as a note, not only the ones that name the principal.
 ## A photo, alone or with a caption (2026-10-22)
 
 ```bash
-python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --to +15551234567 --photo dinner.jpg --text-file caption.txt
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --to +15551234567 --photo dinner.jpg --text-file caption.txt --current-draft current.json --readings readings.json
 ```
 
 The principal's ruling on 2026-10-22: iMessage and SMS photos send directly, under the same approval. `--photo`
