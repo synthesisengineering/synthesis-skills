@@ -433,6 +433,40 @@ def test_a_release_names_its_checkout_and_an_install_names_its_tag(tmp_path):
                        (["--repo-root", str(tmp_path), "--dry"], "unrecognized arguments: --dry"),
                        (["--install-only"], "--install-only names --tag"),
                        (["--install-only", "--tag", "v5.1.0", "--repo-root", str(tmp_path)], "--install-only names --tag"),
-                       (["--install-only", "--tag", "main"], "a tag such as v5.23.1")):
+                       (["--install-only", "--tag", "main"], "a tag such as v5.23.1"),
+                       (["--repo-root", str(tmp_path), "--approved-tree", "1" * 40], "needs both"),
+                       (["--repo-root", str(tmp_path), "--start-by", "2030-01-01T12:00:00Z"], "needs both"),
+                       (["--install-only", "--tag", "v5.1.0", "--approved-tree", "1" * 40,
+                         "--start-by", "2030-01-01T12:00:00Z"], "needs both")):
         ran = subprocess.run([sys.executable, str(tool), *argv], capture_output=True, text=True, timeout=120, cwd=str(tmp_path))
         assert ran.returncode == 2 and said in ran.stderr, (argv, ran.stderr)
+
+
+def test_conditional_release_checks_the_tree_and_deadline_at_the_first_remote_write(tmp_path, monkeypatch):
+    repo = checkout(tmp_path / "local")
+    remote = _github(tmp_path, repo)
+    git(repo, "remote", "set-url", "origin", str(remote))
+    tree = git(repo, "rev-parse", "HEAD^{tree}")
+    deadline = "2030-01-01T12:00:00Z"
+    clock = [1893499190.0]  # ten seconds before the deadline
+    monkeypatch.setattr(release.time, "time", lambda: clock[0])
+    release.check_approved_start(repo, tree, deadline)
+    with pytest.raises(release.setup.SetupError, match="differs from the approved tree"):
+        release.check_approved_start(repo, "0" * 40, deadline)
+    with pytest.raises(release.setup.SetupError, match="UTC timestamp"):
+        release.check_approved_start(repo, tree, "2030-02-31T12:00:00Z")
+    build = release.collections
+
+    def slow_build(source, dry_run):
+        result = build(source, dry_run)
+        clock[0] += 11
+        return result
+
+    monkeypatch.setattr(release, "collections", slow_build)
+    original = git(remote, "show-ref")
+    with pytest.raises(release.setup.SetupError, match="approved last start"):
+        release.publish(repo, "5.1.0", condition=(tree, deadline))
+    assert git(remote, "show-ref") == original
+    clock[0] -= 30
+    release.publish(repo, "5.1.0", condition=(tree, deadline))
+    assert git(remote, "rev-parse", "refs/tags/v5.1.0^{tree}") == tree

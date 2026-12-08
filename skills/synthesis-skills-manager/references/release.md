@@ -71,6 +71,18 @@ compiled file in Apple's cache runs inside it (review round 1 of 5.23.1, P1, P3 
 
 Choose Claude Code, Codex and Muse with a comma-separated `--clients` list of `claude`, `codex` and `muse`. Each named app runs once. An unknown name or missing entry in a list stops the command before release preflight. The release tool accepts an explicitly empty list for zero client installations and reports a live run with no verified client as incomplete. Add `--dsh` to request the DeepSeek adapter. Its separate package approval covers the initialized profiles.
 
+### Conditional release
+
+When the person approves publication after CI, record the exact tree, destination,
+client list, required checks and latest UTC start in the preview. Carry that decision
+into the installed launcher with `--approved-tree <full-tree-id> --start-by <YYYY-MM-DDTHH:MM:SSZ>`.
+Use both options together for a release. The tool checks the tree in its fresh clone after
+main CI passes and rechecks it and the deadline immediately before the first remote push.
+Time spent building collections counts toward the deadline. A different tree or an
+elapsed deadline requires a new decision. A timely publication can finish its install
+and verification afterward. If the person cancels before dispatch, cancel the pending
+release. The flags record limits on a release the person already authorized.
+
 The guard lets exactly that launcher run with no code: alone on the line in plain words (no
 quote, variable, pipe, redirect or second command), by its absolute path, with only the options
 the tool documents (`--repo-root` by an absolute path for a release, or `--install-only --tag

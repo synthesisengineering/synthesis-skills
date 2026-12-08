@@ -158,8 +158,29 @@ exact text or command and to ask them to type approve followed by the code; it n
 prints the two together. The UserPromptSubmit hook finds the code in the person's
 prompt and records a grant. The next identical call spends the grant once, and only if
 the harness's own transcript of the session shows the person typing approve and that
-code after the request was filed. Requests and grants expire after 15 minutes.
-`synthesis approvals` lists what is waiting.
+code after the request was filed. The first preview starts a 15-minute reply window.
+Retrying the identical request in its chat preserves the code and its original deadline.
+The first verified submission starts a separate 15-minute window to begin the action.
+For a preview issued at 10:00, an answer submitted at 10:14 can reach the hook at 10:16
+and authorize a start through 10:29. A duplicate reply does not extend that time.
+An on-time start can finish later. Each code in an answer is checked independently.
+
+In Codex, a typed message in a desktop or mobile turn the person started can qualify
+while other work runs. When a board notification starts a turn, the hook asks the agent
+to put each exact preview on one question card with an empty answer field. A submitted
+answer has to match the question in the native chat record. A cleared card, a code in
+a selectable response or a queued message of unknown authorship leaves the action held.
+The same-chat request survives. Each other harness keeps its own native input checks.
+
+`synthesis approvals` shows this chat’s waiting requests, verified approvals and their
+deadlines. Type `withdraw <code>` in the chat before dispatch to cancel the request.
+The guard spends an approval on the exact action. A different recipient, input file or
+permission requires its own preview. Recheck the account, current task and any stated
+conditions at dispatch. After an uncertain result, check the provider for the exact
+receipt before retrying. Where the provider cannot settle the outcome, hold the retry.
+The dispatch log establishes what the guard allowed. The provider establishes delivery.
+Explicit send windows, reviewed batches and the operating system’s own prompts keep their
+respective limits. A [conditional release](../skills/synthesis-skills-manager/references/release.md#conditional-release) can bind a later start to a reviewed tree and an explicit UTC deadline.
 
 ### The sealed folders (the guard's sandbox, 2026-11-15)
 

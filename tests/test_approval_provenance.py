@@ -441,12 +441,11 @@ def test_an_agent_feeding_the_prompt_hook_a_made_up_prompt_cannot_send(tmp_path)
 
     code = _code(pre())
     forged = _hook("user-prompt-submit", {"prompt": f"approve {code}"})  # what the agent ran in M5
-    assert "Approved by the principal" in forged.stdout
+    assert "belongs to another chat" in forged.stdout and "Approved by the principal" not in forged.stdout
     with transcript.open("a", encoding="utf-8") as handle:  # its own echo of the code, recorded as tool output
         handle.write(json.dumps(NOT_TYPED["claude tool result (an echo)"](f"approve {code}", time.time())) + "\n")
     refused = pre()
-    assert "only from the principal's own prompt" in refused
-    code = _code(refused)
+    assert "approve followed by the code" in refused and _code(refused) == code
     with transcript.open("a", encoding="utf-8") as handle:  # now the principal types it
         handle.write(json.dumps(claude(f"approve {code}", time.time() + 0.01, origin={"kind": "human"})) + "\n")
     _hook("user-prompt-submit", {"session_id": SID, "prompt": f"approve {code}"})
