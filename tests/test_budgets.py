@@ -4340,6 +4340,14 @@ PLUGIN_BUDGET += 13 + 13 + 8 + 4
 # Shared office visits add 75 lines to associate the two calendar legs and use their times.
 # Recording a partial day adds 36 lines to verify the dated plan and carry its open issues.
 PLUGIN_BUDGET += 75 + 36
+# Filed correspondence adds seven CLI lines for the readback option and its scope.
+# The reader adds three imports, two dispatch lines and eighteen lines to compare the file and report its digest.
+CORE_BUDGET += 7 + 23
+PLUGIN_BUDGET += 7 + 23
+# Checkpoint ownership adds four lines for the shared log open, seven each for opening before Git and reporting a
+# failed receipt afterward, and five for the index editor. The old append loses two lines and the new functions add six separators.
+CORE_BUDGET += 27
+PLUGIN_BUDGET += 27
 
 
 def test_core_stays_within_its_budget():

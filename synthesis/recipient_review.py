@@ -1,6 +1,9 @@
 """Prepare a recipient's view and return a short draft only after its editorial reads pass."""
 
+import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 
 from synthesis import sends
@@ -76,7 +79,7 @@ class Draft:
         binding = sends.batch_digest({"draft_sha256": self.digest, "view": view})
         return {"draft_sha256": self.digest, "view_sha256": binding, "view": view}
 
-    def checked(self, evidence):
+    def checked(self, evidence, *, filed_body=None):
         if not isinstance(evidence, dict) or evidence.get("draft_sha256") != self.digest:
             raise ValueError("a current editorial read of this draft and its audience is required")
         readings = evidence.get("readings")
@@ -115,4 +118,24 @@ class Draft:
                     continue
                 if not _text(quote) or not any(quote in passage for passage in passages):
                     raise ValueError("support the finding with words this recipient can read")
+        if filed_body is not None:
+            return self._filed_body(filed_body)
         return {"body": self.body, "draft_sha256": self.digest, "recipients": sorted(self.recipients)}
+
+    def _filed_body(self, path):
+        """Read back a saved plain-text body and return a receipt for this review."""
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise ValueError("the filed body must be a regular text file")
+        expected = self.body.encode("utf-8")
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as saved:
+            before = os.fstat(saved.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("the filed body must be a regular text file")
+            if before.st_size != len(expected) or saved.read(len(expected) + 1) != expected:
+                raise ValueError("the filed body differs from the reviewed text")
+            after = os.stat(path)
+            if (not os.path.samestat(before, after) or before.st_size != after.st_size
+                    or before.st_mtime_ns != after.st_mtime_ns or before.st_ctime_ns != after.st_ctime_ns):
+                raise ValueError("the filed body changed during verification")
+        return {"draft_sha256": self.digest, "filed_body_sha256": hashlib.sha256(expected).hexdigest(),
+                "filed_body_bytes": len(expected)}
