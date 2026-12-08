@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.2.0"
+  version: "2.2.1"
   format: v5
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
@@ -25,7 +25,7 @@ This skill is foundation infrastructure. Other writing skills (`synthesis-articl
 3. **Let the answers set the structure,** not a template: the genre's shape (universal-frame-first, scene-first, claim-first, problem-first) follows from them.
 4. **Declare series dependency as exactly one state:** `standalone`, `standalone after compact context`, or `true prerequisite`. A true prerequisite needs a link and a one-sentence reason; no article owes a cross-link quota.
 5. **Audit each paragraph against the briefing while drafting, and read as a stranger before commit.** The writer is the insider, so judgment by feel will not catch insider context collapse.
-6. **Introduce what this reader has not seen, where it first matters, in any draft for a reader:** a public article, an internal email or Slack message, or approved prose adapted for a new audience, with or without a briefing file. Read it as the actual recipient with your notes closed, and give each person, event, acronym, framework or proposal they cannot place the smallest introduction the next sentence needs; a term they already use needs none. Sharing a team's vocabulary is not having seen a privately sent outline or a meeting someone missed. Read each independently opened item under its own heading. Say what its reader came to learn or do, and quote the words that make that possible. For continuous prose, credit the material along the reader’s path.
+6. **Introduce what this reader has not seen, where it first matters, in any draft for a reader:** a public article, an internal email or Slack message, or approved prose adapted for a new audience, with or without a briefing file. Read it as the actual recipient with your notes closed, and give each person, event, acronym, framework or proposal they cannot place the smallest introduction the next sentence needs; a term they already use needs none. Sharing a team's vocabulary is not having seen a privately sent outline or a meeting someone missed. Read each independently opened item under its own heading. Say what its reader came to learn or do, and quote the words that make that possible. For continuous prose, credit the material along the reader’s path. Before showing new or saved correspondence, check what prompted it, why it reached this recipient and what action they would infer. See [short messages](references/first-use.md#short-messages).
 
 ## Contents
 

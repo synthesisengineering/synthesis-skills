@@ -4298,9 +4298,10 @@ CORE_BUDGET = 34914
 # 29 to select the article, assignment and source, 13 to verify and return the pinned rubric, and 18 for the CLI.
 # Travel adds 15 net lines to identify the linked booking covering each walk and report other overlaps.
 # Travel adds five net lines to validate copies across both source lists and verify each against its named busy booking.
+# Four travel lines recognize the calendar product link (two) and check the complete credit (two).
 # The weekly profile review adds 121 lines: 35 for runtime discovery and inputs, 23 for tab dispositions,
 # 43 for the Friday schedule, full profile read and next action, and 20 for the command and its errors.
-PLUGIN_BUDGET = 72144
+PLUGIN_BUDGET = 72148
 
 
 def _lines(files):
@@ -4322,6 +4323,20 @@ PLUGIN_BUDGET += 177 + 20 + 9 + 1 + 23
 # Two installer lines load the hook from the compiled runtime on every event.
 CORE_BUDGET += 2
 PLUGIN_BUDGET += 2
+# Short correspondence adds 24 lines for imports, fields and private JSON reads, 33 for validating the current
+# draft and audience, seven for one recipient's visible copy and 28 for checking all readings. Its CLI adds 19.
+CORE_BUDGET += 92 + 19
+PLUGIN_BUDGET += 92 + 19
+# Messages adds 31 lines for reading the editorial evidence, matching text, route and audience, and passing the
+# two inputs through its CLI and both send paths. The repository's shared synthetic reading fixture adds 28.
+PLUGIN_BUDGET += 31 + 28
+# A source-grounded revision adds 14 lines to bind the original, requested edit and retained facts to supporting
+# phrases, and 12 to check that each reader cites the evidence for each fact in a passage they actually received.
+CORE_BUDGET += 26
+PLUGIN_BUDGET += 26
+# Slack staging adds 13 lines for the transport phase and inputs, 13 to match the slot, URL digest and
+# uploaded bytes, eight to form the observed share and four to select the proper provider readback.
+PLUGIN_BUDGET += 13 + 13 + 8 + 4
 
 
 def test_core_stays_within_its_budget():

@@ -1693,7 +1693,7 @@ def test_two_sessions_running_the_identical_command_in_one_folder_both_wait():
     assert held(guards.check_send("imessage_send", {"to": "+15550100", "text": REPLY}, CONFIG, run=_run(*TO_A)))
 
 
-def test_the_sender_hands_the_guard_its_own_run(monkeypatch):
+def test_the_sender_hands_the_guard_its_own_run(monkeypatch, recipient_check_files):
     import importlib.util
     spec = importlib.util.spec_from_file_location("messages_send_run", SENDER)
     module = importlib.util.module_from_spec(spec)
@@ -1702,11 +1702,12 @@ def test_the_sender_hands_the_guard_its_own_run(monkeypatch):
     monkeypatch.setattr(guards, "check_send", lambda tool, given, config, session=None, run=None: seen.update(run=run) or
                         "approve followed by the code abc123")
     result = module._send("+15550100", REPLY, "k" * 32, lambda: {"chat_id": "c"}, "imessage_send", lambda route: {"to": "+15550100",
-                          "text": REPLY}, run={"argv": list(TO_A)})
+                          "text": REPLY}, run={"argv": list(TO_A)}, editorial=recipient_check_files(["+15550100"], REPLY))
     assert result["status"] == "needs-approval"
     assert seen["run"] == {"program": str(SENDER.resolve()), "argv": list(TO_A), "cwd": str(Path.cwd().resolve())}
     captured = {}
-    monkeypatch.setattr(module, "send", lambda to, text, account=None, attachment=None, run=None: captured.update(run=run) or {"status": "refused"})
+    monkeypatch.setattr(module, "send", lambda to, text, account=None, attachment=None, run=None, editorial=None:
+                        captured.update(run=run) or {"status": "refused"})
     (FOLDER / "reply.txt").write_text(REPLY, encoding="utf-8")
     monkeypatch.chdir(FOLDER)
     module.main(list(TO_A))

@@ -152,6 +152,95 @@ def test_an_incomplete_search_never_establishes_delivery(fault):
         outcome(review, attempt, cap)
 
 
+def staged_upload():
+    review, attempt, delivered = fixture(PARENT)
+    attempt["phase"] = "before-dispatch"
+    slot_hash = hashlib.sha256(b"synthetic upload destination").hexdigest()
+    capture = {
+        "phase": "staged", "auth": delivered["auth"],
+        "allocation": {"request": {"filename": "route.pdf", "content_length": len(DATA)},
+                       "response": {"ok": True, "file_id": FILE, "upload_url_sha256": slot_hash}},
+        "upload": {"url_sha256": slot_hash, "status": 200, "content_base64": base64.b64encode(DATA).decode()},
+        "prepared_completion": {"file_id": FILE, "channel_id": ROOM, "thread_ts": PARENT,
+                                "initial_comment": review["text"], "title": "Route"},
+    }
+    return review, attempt, capture
+
+
+def test_cli_checks_the_uploaded_pdf_before_its_share(tmp_path):
+    review, attempt, capture = staged_upload()
+    paths = [tmp_path / f"{part}.json" for part in ("review", "attempt", "stage")]
+    for path, contents in zip(paths, (review, attempt, capture)):
+        path.write_text(json.dumps(contents), encoding="utf-8")
+    result = subprocess.run([sys.executable, str(Path(__file__).with_name("verify_delivery.py")), "--provider-readback",
+                             "--explain", *map(str, paths)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout
+    assert json.loads(result.stdout) == {"status": "STAGED_MATCH", "reasons": []}
+    assert not result.stderr
+
+
+@pytest.mark.parametrize("field,value", [
+    ("initial_comment", "Different note"), ("channel_id", "GOTHER"), ("thread_ts", ""), ("title", "Another title"),
+])
+def test_prepared_share_must_match_the_review(field, value):
+    review, attempt, capture = staged_upload()
+    capture["prepared_completion"][field] = value
+    assert outcome(review, attempt, capture) == "FRESH_REVIEW_REQUIRED"
+
+
+def test_uploaded_bytes_must_match_even_when_the_size_stays_the_same():
+    review, attempt, capture = staged_upload()
+    capture["upload"]["content_base64"] = base64.b64encode(DATA[:-1] + b"X").decode()
+    assert outcome(review, attempt, capture) == "FRESH_REVIEW_REQUIRED"
+
+
+def test_top_level_share_can_use_the_filename_and_omit_the_comment():
+    review, attempt, capture = staged_upload()
+    review["thread_ts"] = review["text"] = ""
+    review["files"][0]["title"] = review["files"][0]["name"]
+    attempt["review_sha256"] = delivery.fingerprint(review)
+    for key in ("thread_ts", "initial_comment", "title"):
+        del capture["prepared_completion"][key]
+    assert outcome(review, attempt, capture) == "STAGED_MATCH"
+
+
+def test_an_acknowledged_post_requires_its_delivery_readback():
+    review, attempt, capture = staged_upload()
+    attempt["ts"] = POST
+    assert outcome(review, attempt, capture) == "READBACK_REQUIRED"
+
+
+@pytest.mark.parametrize("phase", ["attempted", "uncertain"])
+def test_completed_upload_cannot_answer_whether_sharing_happened(phase):
+    review, attempt, capture = staged_upload()
+    attempt["phase"] = phase
+    assert outcome(review, attempt, capture) == "READBACK_REQUIRED"
+
+
+@pytest.mark.parametrize("fault", ["refused_slot", "expired_upload", "wrong_url", "wrong_file", "wrong_size",
+                                   "unrecorded_slot", "extra_argument", "raw_url"])
+def test_incomplete_staging_evidence_cannot_confirm_a_share_is_ready(fault):
+    review, attempt, capture = staged_upload()
+    if fault == "refused_slot":
+        capture["allocation"]["response"]["ok"] = False
+    elif fault == "expired_upload":
+        capture["upload"]["status"] = 401
+    elif fault == "wrong_url":
+        capture["upload"]["url_sha256"] = "a" * 64
+    elif fault == "wrong_file":
+        capture["prepared_completion"]["file_id"] = "FOTHER"
+    elif fault == "wrong_size":
+        capture["allocation"]["request"]["content_length"] += 1
+    elif fault == "unrecorded_slot":
+        attempt["allocated_file_ids"] = []
+    elif fault == "raw_url":
+        capture["allocation"]["response"]["upload_url"] = "https://upload.example.invalid/disposable"
+    else:
+        capture["prepared_completion"]["blocks"] = []
+    with pytest.raises(ValueError):
+        outcome(review, attempt, capture)
+
+
 @pytest.mark.parametrize("changed", ["actor", "team", "text", "slot", "bytes", "title", "share_removed", "file_order"])
 def test_readback_binds_the_captured_sender_message_and_files(changed):
     review, attempt, cap = fixture(acknowledged=True)

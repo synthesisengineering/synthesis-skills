@@ -85,10 +85,18 @@ try {
 class FakeMessages:
     """Stands in for /usr/bin/osascript and runs the real script source against synthetic accounts."""
 
-    def __init__(self, tmp_path: Path, route="one", transport="ok"):
+    def __init__(self, tmp_path: Path, editorial_files, route="one", transport="ok"):
         self.route, self.transport = route, transport
+        self.editorial_files = editorial_files
         self.calls_file = tmp_path / "send-calls.jsonl"
         self.invocations, self.packets = [], []
+
+    def send(self, to, text, account=None, attachment=None):
+        return ms.send(to, text, account=account, attachment=attachment, editorial=self.editorial_files([to], text, attachment))
+
+    def send_members(self, members, text, service=None, account=None, attachment=None):
+        return ms.send_members(members, text, service=service, account=account, attachment=attachment,
+                               editorial=self.editorial_files(members, text, attachment))
 
     def __call__(self, script: Path, args: list, fd=None):
         self.invocations.append((script.name, list(args)))
@@ -110,10 +118,10 @@ class FakeMessages:
 
 
 @pytest.fixture
-def messages(tmp_path, monkeypatch):
+def messages(tmp_path, monkeypatch, recipient_check_files):
     if not JS_RUNTIME:
         pytest.skip("Bun or Node is needed to run the fixed JXA programs under the Messages double")
-    fake = FakeMessages(tmp_path)
+    fake = FakeMessages(tmp_path, recipient_check_files)
     monkeypatch.setattr(ms, "osascript", fake)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))  # the session's transcript lives here
     monkeypatch.setenv("SYNTHESIS_SESSION", "S-imessage")
@@ -133,27 +141,27 @@ def pending_requests() -> list:
 
 
 def test_send_waits_for_exact_approval_then_sends_once(messages):
-    first = ms.send(DEST, TEXT)
+    first = messages.send(DEST, TEXT)
     assert messages.sends == [] and "approve" in first["reason"]
     approve(first)
-    result = ms.send(DEST, TEXT)
+    result = messages.send(DEST, TEXT)
     assert result == {"status": "dispatched", "parts": ["text"], "delivery": "unknown", "acknowledgement": "unknown"}
     assert messages.sends == [{"text": TEXT, "chat": "chat-1"}]
     with pytest.raises(ms.Refused, match="Never resend"):
-        ms.send(DEST, TEXT)
+        messages.send(DEST, TEXT)
     assert len(messages.sends) == 1
 
 
 def test_an_account_without_a_readable_service_type_is_skipped(messages):
     messages.route = messages.transport = "opaque"
-    approve(ms.send(DEST, TEXT))
-    assert ms.send(DEST, TEXT)["status"] == "dispatched"
+    approve(messages.send(DEST, TEXT))
+    assert messages.send(DEST, TEXT)["status"] == "dispatched"
     assert messages.sends == [{"text": TEXT, "chat": "chat-1"}]
 
 
 def test_approval_covers_only_the_exact_text_and_recipient(messages):
-    approve(ms.send(DEST, TEXT))
-    assert ms.send(DEST, TEXT + " ")["status"] == "needs-approval"  # one extra space is another message
+    approve(messages.send(DEST, TEXT))
+    assert messages.send(DEST, TEXT + " ")["status"] == "needs-approval"  # one extra space is another message
     assert messages.sends == []
 
 
@@ -164,7 +172,7 @@ def test_a_record_the_agent_wrote_never_releases_the_send(messages, tmp_path):
     import re
     import time
     from synthesis import approvals
-    first = ms.send(DEST, TEXT)
+    first = messages.send(DEST, TEXT)
     code = re.search(r"\bcode ([a-z0-9]{6})", first["reason"]).group(1)
     forged = tmp_path / "work" / "forged.jsonl"
     forged.parent.mkdir(parents=True)
@@ -174,15 +182,15 @@ def test_a_record_the_agent_wrote_never_releases_the_send(messages, tmp_path):
     approvals.remember(os.environ["SYNTHESIS_SESSION"], str(forged))  # what the agent's program does, then the grant
     approvals.grant_from_prompt(f"approve {code}")
     try:
-        assert ms.send(DEST, TEXT)["status"] == "needs-approval"
+        assert messages.send(DEST, TEXT)["status"] == "needs-approval"
     except approvals.Unverified:
         pass  # held all the same
     assert messages.sends == []
 
 
 def test_text_travels_by_private_descriptor_never_by_argv(messages):
-    approve(ms.send(DEST, TEXT))
-    ms.send(DEST, TEXT)
+    approve(messages.send(DEST, TEXT))
+    messages.send(DEST, TEXT)
     name, args = messages.invocations[-1]
     assert name == "messages_transport.js" and len(args) == 1 and args[0].isdigit()
     assert all(TEXT not in " ".join(a) for _, a in messages.invocations)
@@ -192,19 +200,19 @@ def test_text_travels_by_private_descriptor_never_by_argv(messages):
 @pytest.mark.parametrize("mode", ["lost", "process-loss", "timeout"])
 def test_e84_an_uncertain_outcome_is_never_resent(messages, mode):
     messages.transport = mode
-    approve(ms.send(DEST, TEXT))
-    result = ms.send(DEST, TEXT)
+    approve(messages.send(DEST, TEXT))
+    result = messages.send(DEST, TEXT)
     assert result["status"] == "uncertain"
     sent = len(messages.sends)
     with pytest.raises(ms.Refused, match="ended uncertain"):
-        ms.send(DEST, TEXT)  # refused before any approval is asked for or spent
+        messages.send(DEST, TEXT)  # refused before any approval is asked for or spent
     assert len(messages.sends) == sent and pending_requests() == []
 
 
 def test_e84_a_matching_outbound_row_does_not_turn_uncertain_into_sent(messages, tmp_path):
     messages.transport = "lost"
-    approve(ms.send(DEST, TEXT))
-    assert ms.send(DEST, TEXT)["status"] == "uncertain"
+    approve(messages.send(DEST, TEXT))
+    assert messages.send(DEST, TEXT)["status"] == "uncertain"
     # A row with the same text in the Messages database could be the principal's own send.
     db = sqlite3.connect(tmp_path / "chat.db")
     db.execute("create table message(text text, is_from_me integer, is_sent integer, error integer)")
@@ -212,7 +220,7 @@ def test_e84_a_matching_outbound_row_does_not_turn_uncertain_into_sent(messages,
     db.commit()
     db.close()
     with pytest.raises(ms.Refused, match="ended uncertain"):
-        ms.send(DEST, TEXT)
+        messages.send(DEST, TEXT)
     _, paths = ms.core()
     record = json.loads(next((paths.approvals() / "imessage-sends").glob("*.json")).read_text())
     assert record["status"] == "uncertain" and TEXT not in json.dumps(record)
@@ -220,14 +228,14 @@ def test_e84_a_matching_outbound_row_does_not_turn_uncertain_into_sent(messages,
 
 def test_a_refusal_before_the_send_call_is_not_sent_and_may_be_retried(messages):
     messages.transport = "offline"  # the account went offline between route and send
-    approve(ms.send(DEST, TEXT))
-    result = ms.send(DEST, TEXT)
+    approve(messages.send(DEST, TEXT))
+    result = messages.send(DEST, TEXT)
     assert result["status"] == "not-sent" and "account unavailable" in result["reason"]
     assert messages.sends == []
     messages.transport = "ok"
-    again = ms.send(DEST, TEXT)  # the spent approval does not carry over
+    again = messages.send(DEST, TEXT)  # the spent approval does not carry over
     approve(again)
-    assert ms.send(DEST, TEXT)["status"] == "dispatched"
+    assert messages.send(DEST, TEXT)["status"] == "dispatched"
 
 
 @pytest.mark.parametrize("route,reason", [("none", "no existing one-to-one"), ("sms", "no existing one-to-one"),
@@ -235,32 +243,32 @@ def test_a_refusal_before_the_send_call_is_not_sent_and_may_be_retried(messages)
 def test_no_unique_existing_chat_refuses_before_any_approval(messages, route, reason):
     messages.route = route
     with pytest.raises(ms.Refused, match=reason):
-        ms.send(DEST, TEXT)
+        messages.send(DEST, TEXT)
     assert pending_requests() == [] and messages.sends == []
 
 
 def test_account_flag_picks_one_of_two_accounts(messages):
     messages.route = "two-accounts"
-    approve(ms.send(DEST, TEXT, account="account-a"))
-    assert ms.send(DEST, TEXT, account="account-a")["status"] == "dispatched"
+    approve(messages.send(DEST, TEXT, account="account-a"))
+    assert messages.send(DEST, TEXT, account="account-a")["status"] == "dispatched"
 
 
 def test_forbidden_phrases_block_before_approval_and_bad_config_blocks_everything(messages, monkeypatch):
     _, paths = ms.core()
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     paths.config_file().write_text(json.dumps({"forbidden_phrases": [{"name": "no hype", "pattern": "game-changing"}]}))
-    result = ms.send(DEST, "This is game-changing.")
+    result = messages.send(DEST, "This is game-changing.")
     assert result["status"] == "refused" and "no hype" in result["reason"] and pending_requests() == []
     paths.config_file().write_text("{not json")
     with pytest.raises(ms.Refused, match="unreadable"):
-        ms.send(DEST, TEXT)
+        messages.send(DEST, TEXT)
     assert messages.sends == []
 
 
 @pytest.mark.parametrize("to,text", [("5551234567", TEXT), ("someone", TEXT), (DEST, "   "), (DEST, "a\0b")])
 def test_malformed_recipient_or_text_refuses(messages, to, text):
     with pytest.raises(ms.Refused):
-        ms.send(to, text)
+        messages.send(to, text)
     assert messages.invocations == []
 
 
@@ -270,67 +278,69 @@ P3 = "+15550000003"
 
 
 def test_members_reach_the_existing_group_once_and_the_approval_names_everyone(messages):
-    first = ms.send_members([P3, DEST], TEXT)
+    first = messages.send_members([P3, DEST], TEXT)
     assert messages.sends == [] and first["status"] == "needs-approval"
     summary = json.loads(pending_requests()[0].read_text())["summary"]
     assert DEST in summary and P3 in summary and "iMessage" in summary
     approve(first)
-    assert ms.send_members([DEST, P3], TEXT)["status"] == "dispatched"  # the order of members never matters
+    assert messages.send_members([DEST, P3], TEXT)["status"] == "dispatched"  # the order of members never matters
     assert messages.sends == [{"text": TEXT, "chat": "chat-group"}]
     with pytest.raises(ms.Refused, match="Never resend"):
-        ms.send_members([DEST, P3], TEXT)
+        messages.send_members([DEST, P3], TEXT)
 
 
 def test_members_reach_an_sms_chat_and_never_an_imessage_one(messages):
     messages.route = messages.transport = "sms"
-    approve(ms.send_members([DEST], TEXT))
-    assert ms.send_members([DEST], TEXT)["status"] == "dispatched"
+    approve(messages.send_members([DEST], TEXT))
+    assert messages.send_members([DEST], TEXT)["status"] == "dispatched"
     assert messages.sends == [{"text": TEXT, "chat": "chat-1"}]
     assert json.loads(messages.packets[-1])["payload"]["tool_input"]["route"]["service"] == "SMS"
 
 
 def test_an_approval_for_one_set_of_members_covers_no_other(messages):
-    approve(ms.send_members([DEST, P3], TEXT))
-    assert ms.send_members([DEST], TEXT)["status"] == "needs-approval"
+    approve(messages.send_members([DEST, P3], TEXT))
+    assert messages.send_members([DEST], TEXT)["status"] == "needs-approval"
     assert messages.sends == []
 
 
 def test_a_member_change_after_the_approval_stops_the_send(messages):
-    approve(ms.send_members([DEST, P3], TEXT))
+    approve(messages.send_members([DEST, P3], TEXT))
     messages.transport = "group-changed"
-    result = ms.send_members([DEST, P3], TEXT)
+    result = messages.send_members([DEST, P3], TEXT)
     assert result["status"] == "not-sent" and "participants changed" in result["reason"]
     assert messages.sends == []
 
 
 def test_no_chat_with_exactly_these_members_refuses_before_any_approval(messages):
     with pytest.raises(ms.Refused, match="no existing chat whose members are exactly"):
-        ms.send_members([DEST, "+15550000009"], TEXT)
+        messages.send_members([DEST, "+15550000009"], TEXT)
     assert pending_requests() == [] and messages.sends == []
 
 
 def test_chats_on_both_services_need_a_choice(messages):
     messages.route = messages.transport = "both-services"
     with pytest.raises(ms.Refused, match="--service"):
-        ms.send_members([DEST, P3], TEXT)
-    approve(ms.send_members([DEST, P3], TEXT, service="SMS"))
-    assert ms.send_members([DEST, P3], TEXT, service="SMS")["status"] == "dispatched"
+        messages.send_members([DEST, P3], TEXT)
+    approve(messages.send_members([DEST, P3], TEXT, service="SMS"))
+    assert messages.send_members([DEST, P3], TEXT, service="SMS")["status"] == "dispatched"
     assert messages.sends == [{"text": TEXT, "chat": "chat-sms-group"}]
 
 
 @pytest.mark.parametrize("members,service", [([], None), (["5551234567"], None), ([DEST], "RCS")])
 def test_malformed_members_or_service_refuse_before_messages_is_read(messages, members, service):
     with pytest.raises(ms.Refused):
-        ms.send_members(members, TEXT, service=service)
+        messages.send_members(members, TEXT, service=service)
     assert messages.invocations == []
 
 
 def test_members_command_line(messages, tmp_path, capsys):
     text_file = tmp_path / "text.txt"
     text_file.write_text(TEXT, encoding="utf-8")
-    assert ms.main(["--members", f"{DEST},{P3}", "--text-file", str(text_file)]) == 2
+    current, readings = messages.editorial_files([DEST, P3], TEXT)
+    files = ["--text-file", str(text_file), "--current-draft", current, "--readings", readings]
+    assert ms.main(["--members", f"{DEST},{P3}", *files]) == 2
     approve(json.loads(capsys.readouterr().out))
-    assert ms.main(["--members", f"{P3}, {DEST}", "--text-file", str(text_file)]) == 0
+    assert ms.main(["--members", f"{P3}, {DEST}", *files]) == 0
     assert ms.main(["--to", DEST, "--service", "SMS", "--text-file", str(text_file)]) == 2
     assert "--service goes with --members" in json.loads(capsys.readouterr().out.splitlines()[-1])["reason"]
 
@@ -338,11 +348,42 @@ def test_members_command_line(messages, tmp_path, capsys):
 def test_command_line_exit_codes(messages, tmp_path, capsys):
     text_file = tmp_path / "text.txt"
     text_file.write_text(TEXT, encoding="utf-8")
-    assert ms.main(["--to", DEST, "--text-file", str(text_file)]) == 2
+    current, readings = messages.editorial_files([DEST], TEXT)
+    args = ["--to", DEST, "--text-file", str(text_file), "--current-draft", current, "--readings", readings]
+    assert ms.main(args) == 2
     approve(json.loads(capsys.readouterr().out))
-    assert ms.main(["--to", DEST, "--text-file", str(text_file)]) == 0
+    assert ms.main(args) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "dispatched"
-    assert ms.main(["--to", DEST, "--text-file", str(text_file)]) == 2
+    assert ms.main(args) == 2
+
+
+@pytest.mark.parametrize("change", ["none", "no-review", "body", "recipient", "history", "revise", "wrong-chat", "unnamed-chat"])
+def test_sender_checks_the_current_recipient_view_before_asking_for_approval(messages, tmp_path, capsys, change):
+    text = "Our Thursday rehearsal moved to Friday. Please bring your score."
+    route = {"channel": "iMessage", "account": "account-a", "thread": "chat-1"}
+    if change == "wrong-chat":
+        route["thread"] = "another-chat"
+    if change == "unnamed-chat":
+        del route["thread"]
+    current, readings = messages.editorial_files([DEST], text, prior=["We both play in the ensemble."], routing=route)
+    if change == "history":
+        capture = json.loads(Path(current).read_text())
+        capture["recipients"][DEST].append("The rehearsal was cancelled.")
+        Path(current).write_text(json.dumps(capture))
+    if change == "revise":
+        capture = json.loads(Path(readings).read_text())
+        capture["readings"][DEST]["verdict"] = "revise"
+        Path(readings).write_text(json.dumps(capture))
+    body = tmp_path / "reply.txt"
+    body.write_text(text + " at noon" if change == "body" else text)
+    args = ["--to", P3 if change == "recipient" else DEST, "--text-file", str(body)]
+    if change != "no-review":
+        args += ["--current-draft", current, "--readings", readings]
+    assert ms.main(args) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == ("needs-approval" if change == "none" else "refused")
+    assert bool(pending_requests()) == (change == "none")
+    assert messages.sends == []
 
 
 # --- photos (2026-10-22, the principal's ruling: iMessage and SMS photos send directly) ----------------------------
@@ -356,36 +397,36 @@ def picture(tmp_path):
 
 def test_a_photo_and_its_caption_go_after_one_approval_photo_first(messages, picture):
     shot = ms.photo(str(picture))
-    approve(ms.send(DEST, TEXT, attachment=shot))
-    result = ms.send(DEST, TEXT, attachment=shot)
+    approve(messages.send(DEST, TEXT, attachment=shot))
+    result = messages.send(DEST, TEXT, attachment=shot)
     assert result["status"] == "dispatched" and result["parts"] == ["photo", "text"]
     assert messages.sends == [{"photo": str(picture.resolve()), "chat": "chat-1"}, {"text": TEXT, "chat": "chat-1"}]
     assert picture.read_bytes() not in messages.packets[-1].encode("utf-8", "surrogateescape")  # the path, never the bytes
     with pytest.raises(ms.Refused, match="Never resend"):
-        ms.send(DEST, TEXT, attachment=shot)
+        messages.send(DEST, TEXT, attachment=shot)
 
 
 def test_a_photo_alone_needs_no_text_and_text_alone_keeps_its_old_key(messages, picture):
     shot = ms.photo(str(picture))
-    approve(ms.send(DEST, "", attachment=shot))
-    assert ms.send(DEST, "", attachment=shot)["parts"] == ["photo"]
+    approve(messages.send(DEST, "", attachment=shot))
+    assert messages.send(DEST, "", attachment=shot)["parts"] == ["photo"]
     assert messages.sends == [{"photo": str(picture.resolve()), "chat": "chat-1"}]
     assert ms._key(DEST, TEXT) == __import__("hashlib").sha256(f"{DEST}\0{TEXT}".encode()).hexdigest()[:32]
 
 
 def test_the_approval_binds_the_photo_by_its_bytes(messages, picture, tmp_path):
-    approve(ms.send(DEST, TEXT, attachment=ms.photo(str(picture))))
+    approve(messages.send(DEST, TEXT, attachment=ms.photo(str(picture))))
     other = tmp_path / "other.jpg"
     other.write_bytes(b"\xff\xd8 a different photo \xff\xd9")
-    assert ms.send(DEST, TEXT, attachment=ms.photo(str(other)))["status"] == "needs-approval"
+    assert messages.send(DEST, TEXT, attachment=ms.photo(str(other)))["status"] == "needs-approval"
     assert messages.sends == []
 
 
 def test_a_photo_changed_after_it_was_read_is_not_sent(messages, picture):
     shot = ms.photo(str(picture))
-    approve(ms.send(DEST, TEXT, attachment=shot))
+    approve(messages.send(DEST, TEXT, attachment=shot))
     picture.write_bytes(b"\xff\xd8 edited after the approval, so a new size \xff\xd9")
-    result = ms.send(DEST, TEXT, attachment=shot)
+    result = messages.send(DEST, TEXT, attachment=shot)
     assert result["status"] == "not-sent" and "attachment changed" in result["reason"]
     assert messages.sends == []
 
@@ -393,19 +434,19 @@ def test_a_photo_changed_after_it_was_read_is_not_sent(messages, picture):
 def test_a_caption_that_fails_after_its_photo_is_uncertain_and_never_resent(messages, picture):
     messages.transport = "caption-fails"
     shot = ms.photo(str(picture))
-    approve(ms.send(DEST, TEXT, attachment=shot))
-    result = ms.send(DEST, TEXT, attachment=shot)
+    approve(messages.send(DEST, TEXT, attachment=shot))
+    result = messages.send(DEST, TEXT, attachment=shot)
     assert result["status"] == "uncertain" and "the text's failed" in result["reason"]
     assert [list(s) for s in messages.sends] == [["photo", "chat"], ["text", "chat"]]
     with pytest.raises(ms.Refused, match="Never resend"):
-        ms.send(DEST, TEXT, attachment=shot)
+        messages.send(DEST, TEXT, attachment=shot)
 
 
 def test_a_group_gets_the_photo_under_the_same_member_bound_approval(messages, picture):
     shot = ms.photo(str(picture))
     members = [DEST, "+15550000003"]
-    approve(ms.send_members(members, TEXT, attachment=shot))
-    assert ms.send_members(members, TEXT, attachment=shot)["parts"] == ["photo", "text"]
+    approve(messages.send_members(members, TEXT, attachment=shot))
+    assert messages.send_members(members, TEXT, attachment=shot)["parts"] == ["photo", "text"]
     assert {s["chat"] for s in messages.sends} == {"chat-group"}
 
 

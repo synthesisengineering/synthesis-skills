@@ -200,6 +200,23 @@ def cmd_sends(args) -> int:
     exactly it: this command files the request, which grants nothing, and the hook opens it once the session's own
     record shows him typing the code (the guard's sandbox: a shell writes nothing sealed). `close` ends both early."""
     from synthesis import sends
+    if args.action in ("reader-view", "checked-draft"):
+        from synthesis.recipient_review import Draft, load_capture
+        try:
+            if args.action == "reader-view" and (not args.reader or args.readings):
+                raise ValueError("reader-view requires --reader and the current draft")
+            if args.action == "checked-draft" and (not args.readings or args.reader):
+                raise ValueError("checked-draft requires --readings and the current draft")
+            draft = Draft(load_capture(args.file))
+            output = draft.reader_view(args.reader) if args.action == "reader-view" else draft.checked(load_capture(args.readings))
+            print(json.dumps(output, ensure_ascii=False))
+            return 0
+        except (OSError, ValueError, RecursionError) as exc:
+            print(f"reader check: {exc}", file=sys.stderr)
+            return 2
+    if args.reader or args.readings:
+        print("reader options require reader-view or checked-draft", file=sys.stderr)
+        return 2
     if args.file and args.action != "batch":  # the review of 5.23.0: `sends open -- -h` took -h as a file and opened
         print("a file goes only with `synthesis sends batch`", file=sys.stderr)
         return 2
@@ -658,8 +675,10 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("audio", help="whether spoken alerts may play now; audio on --until, off, busy --read", add_help=False)
     s.set_defaults(fn=cmd_inbox)
     s = sub.add_parser("sends", help="open, close or show the send window and batches; list the day's sends")
-    s.add_argument("action", choices=["open", "batch", "close", "status", "log", "composer-check", "script"])
-    s.add_argument("file", nargs="?", default="", help="batch: the batch file to show (--show) or open")
+    s.add_argument("action", choices=["open", "batch", "close", "status", "log", "composer-check", "script", "reader-view", "checked-draft"])
+    s.add_argument("file", nargs="?", default="", help="batch file, or the current short correspondence draft for a reader check")
+    s.add_argument("--reader", default="", help="reader-view: the recipient whose visible copy is reviewed")
+    s.add_argument("--readings", default="", help="checked-draft: the per-recipient findings for this exact draft")
     s.set_defaults(late="file")
     s.add_argument("--show", action="store_true", help="batch: also print every text in full, and open nothing")
     s.add_argument("--entry", default="", help="script: <digest prefix>:<entry number>, a Messenger entry of an open batch")

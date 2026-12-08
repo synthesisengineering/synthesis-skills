@@ -29,6 +29,34 @@ Before drafting any reply, or any message that continues an existing topic: read
 
 Load whatever voice/style skill governs the principal's correspondence register before writing a word — their own private voice rules, or the general-purpose public catalogs (`synthesis-content-quality` and `synthesis-writing-pitfalls`: AI-cadence patterns, disproportionate praise, apology overuse, aphorism-pivot closers). Grounding is necessary but not sufficient — a factually accurate draft that reads as slop still damages the relationship the message exists to serve. This gate matters most in the bot lane, where the agent's words carry the principal's name; in the assistant lane the principal's own authorship is the voice gate.
 
+### Recipient read
+
+Before the first review, start with exactly what the recipient can see in the addressed message and their own visible thread. Leave linked and attached material closed. Identify why the message is arriving, why it reached that person and what action the reader would infer. Check whether the draft makes a possible event sound like a present fact. Preserve a genuine invitation as optional and a heads-up as informational.
+
+Carry the result with the exact text and its audience through saving, filing and approval. Reread the stored draft on return. If the text, recipients or relevant thread have changed, repeat the read before presenting or submitting the new version. When a read is missing or exposes a problem, correct the proposed version before offering it as ready. Show an existing original verbatim and keep a proposed edit visibly separate. A successful editorial read needs no second confirmation from the principal. Their ordinary send approval and provider readback still apply.
+
+Run `synthesis sends reader-view CURRENT --reader RECIPIENT` for each addressed person. The result gives them the exact body and only their own relevant earlier conversation. After the individual readings, `synthesis sends checked-draft CURRENT --readings READINGS` returns the body for presentation, filing or submission for approval. It stops when a reading is missing, calls for revision or describes an earlier draft. Refresh CURRENT from the saved draft and thread before relying on a prior reading. Keep the writing check separate from the provider’s dispatch and delivery receipts.
+
+When revising a reply for timing, tone or brevity, compare the requested change with the saved original before showing it. Keep the source passages a recipient needs under `revision.retain`. Ask a fresh reader how the people, names and actions connect. A quoted line from the recipient's own earlier exchange can supply a relationship that the revised reply leaves implicit. Record the comparison under `retained_facts` for that person. If the relationship appears only in the original or sender's notes, restore it to the visible draft and repeat the read.
+
+### Prepare and check the exact draft
+
+Use the core command with a private working copy before returning a new or saved draft. Put the exact text in `body`. In `recipients`, map each addressed identifier to the earlier messages visible to that person in this thread. Use an empty list for a new thread. Optional fields are `subject`, `attachment_names`, `channel`, `account` and `thread`. Keep sender notes in the private brief.
+
+    synthesis sends reader-view current.json --reader sam@example.com
+
+Give one independent reader just the returned `view`. Ask what prompted the message (`trigger`), why this person received it (`recipient`), what they would do (`action`) and what is established or conditional (`event_status`). For each, record an `answer` and an exact `quote` from the body, subject or their visible conversation. For `action` and `event_status`, a null quote can accompany a finding such as “no action requested.” Compare the reading with the sender’s intent before marking it ready.
+
+Keep the returned `draft_sha256` at the top of a private JSON object. Its `readings` maps each addressed identifier to that reader’s `view_sha256`, four answers under `reading`, and a `verdict` of `ready` or `revise`. A saved draft can reuse a passing reading when the content, audience and relevant thread match. Refresh each recipient’s current view when bringing it back.
+
+    synthesis sends checked-draft current.json --readings readings.json
+
+For a revision with facts to retain, add `revision` to the private working copy. Store the earlier `original` and the author's `request`. Under `retain`, map a short exact passage from the original to the phrases that carry its meaning in the new text or the audience's prior conversation. An empty list records that a fact still needs an explanation. Choose phrases that establish the relationship. Two names or links alone leave that relationship open.
+
+Give the reader only their `view`. Ask what the people, tools and decisions in it have to do with each other and what action follows. Compare the reader's answer with the original. In that person's reading, `retained_facts` maps each source passage to the reader's `answer` and an exact `quote` they could see. The quotation must include one of the phrases that establishes the fact. If a reader knows two names mean the same thing but cites two web addresses, ask which visible sentence tells them that. When the answer comes from the recipient's own earlier exchange, the new message can stay short. The original, edit request and expected facts stay private to the editor.
+
+Use the returned body for presentation or filing. A failed check returns no body. Keep the saved original intact and prepare any proposed revision separately. The command validates the recorded findings against the supplied current view. The reader and editor still make the judgment about what the words mean. None of the commands transmits correspondence.
+
 ### 3. Pre-send relevance & grounding gate — at send time
 
 Approval of text is not approval of staleness. Immediately before transmitting: re-read the target thread or channel live — never from local transcripts alone — and check whether anyone has replied or moved the topic since composing. Re-verify every factual claim the message makes. A draft that has been sitting in an approval queue or drafts folder for more than about a day needs a full re-gate, not a glance. The verdict is always one of three: send, revise, or withdraw.
@@ -80,6 +108,24 @@ The output contains fixed labels and omits addresses, message text, identifiers 
   `search_complete`. A Slack delivery read supplies its team, actor, channel, thread, text, `ts` and each actual
   file's ID, name, title, size and digest verified from its bytes. If the post timestamp was lost, include
   `matching_post_ids` and `search_complete` from the exact conversation and allocated files.
+
+For one Slack file, the authenticated sender can check the uploaded bytes before it shares them.
+Use `--provider-readback` with a `phase: staged` capture and the sender's own record that it stopped
+before calling completion. Slack has already received the bytes at this point. The private capture
+ties the allocation and upload to the prepared share.
+
+- `auth` holds the successful `auth.test` result. In `allocation.request`, keep the connector's
+  `filename` and `content_length`. In `allocation.response`, keep `ok`, `file_id` and
+  `upload_url_sha256`, computed from the exact signed URL when the provider returned it.
+- In `upload`, record the HTTP `status`, the SHA-256 of the URL actually requested as `url_sha256`,
+  and the exact raw bytes posted as `content_base64`. Keep the signed URL itself out of saved records.
+- In `prepared_completion`, keep the connector arguments for the intended share. These are `file_id`,
+  `channel_id` and, where used, `thread_ts`, `title` and `initial_comment`. The attempt record carries
+  that same file ID in `allocated_file_ids`.
+- If completion was attempted or its result is uncertain, use the conversation and file readback
+  described above. An HTTP 200 on the byte upload establishes receipt by Slack. The separate completion
+  call shares the file and can be made only once. [Slack upload](https://docs.slack.dev/reference/methods/files.getUploadURLExternal/)
+  · [Slack completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/)
 
 `STAGED_MATCH` allows the workflow to return to the original, still-valid guarded send. A content or audience
 change needs a fresh review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPLETE` keep the send on hold.

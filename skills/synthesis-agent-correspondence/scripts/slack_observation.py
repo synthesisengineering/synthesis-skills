@@ -153,10 +153,48 @@ def _posts(pages, channel, thread, known_ts, allocated, created):
     return matches
 
 
+def _staged(attempt, capture, actor, team):
+    """Check one accepted byte upload and the exact unsent share prepared by its transport."""
+    if attempt.get("phase") != "before-dispatch" or attempt.get("ts") is not None:
+        return {"service": "slack", "phase": "unconfirmed"}
+    if set(capture) != {"phase", "auth", "allocation", "upload", "prepared_completion"}:
+        raise ValueError("incomplete or ambiguous pre-share capture")
+    allocation, upload, share = capture["allocation"], capture["upload"], capture["prepared_completion"]
+    request, receipt = allocation["request"], _ok(allocation["response"])
+    share_fields = {"file_id", "title", "channel_id", "thread_ts", "initial_comment"}
+    if set(request) != {"filename", "content_length"} or set(share) - share_fields:
+        raise ValueError("unsupported file or share fields")
+    if set(receipt) != {"ok", "file_id", "upload_url_sha256"} or set(upload) != {"url_sha256", "status", "content_base64"}:
+        raise ValueError("supply the upload evidence with signed URLs removed")
+    file_id = _text(receipt, "file_id")
+    if attempt.get("allocated_file_ids") != [file_id] or _text(share, "file_id") != file_id:
+        raise ValueError("prepared share uses a different allocation")
+    # Both digests are captured by the transport at the respective calls. The signed URL stays out of the record.
+    destination = _text(receipt, "upload_url_sha256")
+    if (not re.fullmatch("[0-9a-f]{64}", destination) or destination != _text(upload, "url_sha256")
+            or type(upload.get("status")) is not int or upload["status"] != 200):
+        raise ValueError("upload did not succeed at the allocated URL")
+    encoded = _text(upload, "content_base64")
+    body = base64.b64decode(encoded, validate=True)
+    size = request["content_length"]
+    if type(size) is not int or size <= 0 or size != len(body):
+        raise ValueError("uploaded bytes differ from the allocation length")
+    name = _text(request, "filename")
+    item = {"id": file_id, "name": name, "title": share.get("title", name), "size": size,
+            "sha256": hashlib.sha256(body).hexdigest(), "content_base64": encoded}
+    return {"service": "slack", "phase": "staged", "team": team, "actor": actor,
+            "channel": _text(share, "channel_id"), "thread_ts": share.get("thread_ts", ""),
+            "text": share.get("initial_comment", ""), "files": [item]}
+
+
 def observe(review, attempt, capture):
-    """Build a delivered observation for compare() from the authenticated transport's private capture."""
+    """Build a staged or delivered observation from the authenticated transport's private capture."""
     auth = _ok(capture["auth"])
     actor, team = _text(auth, "user_id"), _text(auth, "team_id")
+    if capture.get("phase") == "staged":
+        return _staged(attempt, capture, actor, team)
+    if capture.get("phase", "delivered") != "delivered":
+        raise ValueError("unknown provider observation phase")
     slots = [_text(_ok(result), "file_id") for result in capture["allocations"]]
     if not slots or len(set(slots)) != len(slots) or slots != attempt["allocated_file_ids"]:
         raise ValueError("allocation receipt differs")

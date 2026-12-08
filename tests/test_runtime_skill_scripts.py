@@ -260,16 +260,17 @@ def no_osascript(*args, **kwargs):
 ms.osascript = no_osascript
 ms.resolve_route = lambda to, account: {"account_id": "a", "service": "iMessage", "chat_id": "c", "participant_id": "p"}
 ms.transport = lambda *args, **kwargs: calls.append(1) or {"status": "dispatched", "delivery": "unknown"}
-result = ms.send(sys.argv[2], sys.argv[3])
+result = ms.send(sys.argv[2], sys.argv[3], editorial=(sys.argv[4], sys.argv[5]))
 print(json.dumps({"status": result.get("status"), "send_calls": len(calls), "decided_by": sys.modules["synthesis.guards"].__file__}))
 '''
 
 
-def test_a_send_through_the_runtimes_copy_files_a_request_and_sends_nothing(mac, tmp_path):
+def test_a_send_through_the_runtimes_copy_files_a_request_and_sends_nothing(mac, tmp_path, recipient_check_files):
     """The control: the runtime's copy decides with the runtime's own guard, inside the protected release."""
     harness = tmp_path / "send_harness.py"
     harness.write_text(SEND_HARNESS, encoding="utf-8")
-    done = subprocess.run([sys.executable, "-I", str(harness), str(mac.rt / SEND), "+15550100", "a line of text"], capture_output=True,
+    editorial = recipient_check_files(["+15550100"], "a line of text")
+    done = subprocess.run([sys.executable, "-I", str(harness), str(mac.rt / SEND), "+15550100", "a line of text", *editorial], capture_output=True,
                           text=True, env=mac.env, cwd=str(_work(tmp_path)), timeout=60)
     assert done.returncode == 0, done.stderr[-600:]
     report = json.loads(done.stdout)

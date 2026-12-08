@@ -10,10 +10,38 @@ A rituals state folder named in the shell that starts the run is the person's ow
 test reads it: the name is taken out before each test, and a test that needs one names its own (2026-11-13, a
 review: sixteen core tests failed under such a shell, and a skill's test read the config it found there).
 """
+import json
 import os
 import sys
 
 import pytest
+
+
+@pytest.fixture
+def recipient_check_files(tmp_path):
+    """Supply synthetic editorial readings to tests that exercise a later stage of a send."""
+    from synthesis.recipient_review import Draft
+
+    def capture(recipients, text, attachment=None, prior=None, routing=None):
+        if not recipients or not text.strip() or "\0" in text:
+            return (None, None)
+        current = {"body": text, "recipients": {who: list(prior or []) for who in recipients}, **(routing or {})}
+        if attachment:
+            current["attachment_names"] = [attachment["name"]]
+        draft = Draft(current)
+        reading = {"trigger": {"answer": "The supplied fixture message.", "quote": text},
+                   "recipient": {"answer": "The person addressed in the fixture.", "quote": text},
+                   "action": {"answer": "No separate action specified.", "quote": None},
+                   "event_status": {"answer": "No event specified.", "quote": None}}
+        evidence = {"draft_sha256": draft.digest, "readings": {
+            who: {"view_sha256": draft.reader_view(who)["view_sha256"], "verdict": "ready", "reading": reading}
+            for who in recipients}}
+        paths = (tmp_path / "current-draft.json", tmp_path / "recipient-readings.json")
+        for path, data in zip(paths, (current, evidence)):
+            path.write_text(json.dumps(data), encoding="utf-8")
+        return tuple(str(path) for path in paths)
+
+    return capture
 
 
 @pytest.fixture(autouse=True)
