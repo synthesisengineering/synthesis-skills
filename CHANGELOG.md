@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.51.1] - 2026-12-08
+
+### Fixed
+
+- Several meetings during one office visit can share its confirmed calendar travel blocks. The checker uses the return time for the whole visit and checks a moved meeting separately.
+- A day can open or close as partial after a completed travel check when its dated plan records every open issue and the next action.
+
 ## [5.51.0] - 2026-12-06
 
 ### Added

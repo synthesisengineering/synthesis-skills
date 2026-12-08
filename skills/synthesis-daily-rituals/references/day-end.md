@@ -164,6 +164,10 @@ reservation can cover the same outing. A dinner invitation can rely on the two p
 Keep the source and both legs in the saved result. An independent conflict still needs a decision. For an elapsed trip,
 record the plan and any missing facts. [Travel checks](../../synthesis-chief-of-staff/references/in-person-travel.md)
 
+Use the verified return block to tell when the whole office visit ended. If the check ran and a travel issue remains,
+record the close as partial. Copy each issue the registrar prints under `## Travel follow-up` in the dated plan and
+write the specific next action on a `Next action:` line. Retry when the evidence changes.
+
 ## 8. Skills Maintenance
 
 - [ ] If any installed skill copies changed, check whether those edits need to be synced back to the source repo. `synthesis doctor` reports installed files that differ from their source.

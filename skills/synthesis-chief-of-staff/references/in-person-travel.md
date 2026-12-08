@@ -365,6 +365,14 @@ sense of). `--json` gives the same per event, with `leave`, `arrive`, `home` and
 It plans nothing and reads no timetable: steps 2 to 4 are the agent's, from a live source. It cannot tell
 that a route is wrong, only that one is written down.
 
+## Several meetings during one office visit
+
+A meeting whose travel line specifies blocks around the whole visit can share those blocks with another meeting
+at the same listed site that day. The outward block identifies the street and departure from home. The return
+identifies the venue or street and the trip home. Each must be a unique, personally owned busy calendar occurrence.
+The result names both calendar IDs. A renamed meeting can use these blocks and keep its own local walking instructions.
+Recheck a meeting whose location changes. A missing or ambiguous leg stays visible.
+
 ## An elapsed day
 
 A close is often written the next morning, and a day-start after the morning's first outing. An event whose travel is
@@ -373,7 +381,8 @@ over by then can no longer be planned, and a past invitation or block is never w
 
 - **Over** means the way back has ended: its block's or the host's ride's end, the walk back's last minute, the end of
   an event whose line says `none`, or, where nothing gives a way back, the end of the event's last day. `--now` is a date
-  and time in the principal's zone; without it, the clock, or the start of `--today` where that is given, so a run with
+  and time in the principal's zone. A shared office visit requires its verified return to mark it elapsed. Without
+  `--now`, the check uses the clock, or the start of `--today` where that is given, so a run with
   `--today` alone takes only the days before it as over.
 - **What it registers**, in `--json` under the event's `elapsed`: `through`, the moment its travel was over; `planned`,
   each fact as planned with its evidence, `{"fact": "there: leave 08:20, arrive 08:45", "evidence": "the travel block
@@ -420,8 +429,9 @@ workspace or under `defaults`: `"travel_check": true`, or `{"days": N}` to look 
 right. Each ritual of that workspace then runs the check on a fresh calendar read, with `--inventory <store>` where
 the workspace keeps a forward inventory, and puts what it flags in
 the plan, and `ritual_state.py record` takes the result as `--travel <the --json output>`. It refuses with no
-result, with one whose first day is not the day being recorded, with one that covers too few days, and while
-the result holds an event that lacks its travel (synthesis-daily-rituals, binding rule 14). A result it is handed
+result, with one whose first day is not the day being recorded or with one that covers too few days. An open leg
+blocks a clean record. A day-start or day-end can record partial when its dated plan carries the issue lines under
+`## Travel follow-up` and a specific `Next action:`. Retry on demand. A result it is handed
 is judged even in a workspace that has not turned the check on, so the registrar never records a day over what the
 checker refused; the record keeps the travel facts (the result, its days, the in-person count and each arranged way's
 real day and times, never a name), whatever the outcome (2026-12-01). An elapsed day is registered as the check

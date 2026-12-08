@@ -215,6 +215,65 @@ def norm(title) -> str:
     return " ".join(str(title).lower().split())
 
 
+def associate_visits(timed, blocks, entries, owned, home):
+    """Associate the two outside legs of a declared visit with meetings at that site on that day.
+
+    A street address identifies the outward destination. The return names the street or a venue
+    preceding it in the meeting location. Cities, rooms, times and meeting titles cannot identify
+    a site by themselves. An ambiguous leg stays open.
+    """
+    def site_key(c):
+        parts = [plain(s) for s in c["location"].split(",") if plain(s)]
+        interior = r"(?:(?:conference )?room|suite|floor|level)\b|\d+(?:st|nd|rd|th) (?:floor|level)\b"
+        return c["start"].date(), tuple(part for part in parts if not re.match(interior, part))
+
+    visits = {site_key(c): c for c in timed if re.search(r"(?i)^blocks?\b.*\bvisit\b", c["said"].get("travel", ""))}
+    legs = {}
+    shared = Counter()
+    for key, ref in visits.items():
+        day, parts = key
+        streets = {plain(s) for s in ref["location"].split(",") if street(s)}
+        if not streets:
+            continue
+        venue = set()
+        for part in parts:
+            if part in streets:
+                break
+            if not UNIT.match(part):
+                venue.add(part)
+        names = {c["title"] for c in timed if site_key(c) == key}
+        legs[key] = {"there": [], "back": []}
+        for block in blocks:
+            if (block["entry"] not in owned or block["start"].date() != day or block["end"] <= block["start"]
+                    or any(n not in names and not re.search(r"\b(?:office|site|venue) (?:start|visit|arrival)$", n)
+                           for n in block["names"])):
+                continue
+            location = tidy(entries[block["entry"] - 1].get("location"))
+            source, to, destination = plain(location).rpartition(" to ")
+            if (streets.intersection(plain(s) for s in location.split(","))
+                    and re.search(rf"\bfrom {re.escape(home)}$", plain(block["said"].get("leave", "")))):
+                way = "there"
+            elif to and destination == home and source in streets | venue:
+                way = "back"
+            else:
+                continue
+            legs[key][way].append(block)
+            shared[block["entry"]] += 1
+    for c in timed:
+        options = legs.get(site_key(c))
+        if options is None:
+            continue
+        selected = {}
+        for way, candidates in options.items():
+            if len(candidates) == 1 and shared[candidates[0]["entry"]] == 1:
+                block = candidates[0]
+                distance = c["start"] - block["end"] if way == "there" else block["start"] - c["end"]
+                if timedelta(0) <= distance <= NEAR:
+                    selected[way] = block
+        c["visit"] = selected
+    return set(shared)
+
+
 def clock(text: str) -> list:
     """The times of day a clock time can be as written: one with am or pm, or past 12 (`8:45 pm`, `20:45`, `00:30`), and
     otherwise the morning's and the evening's (`6:45`: 06:45 or 18:45); none that is no time of day."""
@@ -541,7 +600,13 @@ def judge(args, config: dict, read: dict) -> dict:
     for target, pair in linked.items():
         for way in ("there", "back"):
             reserved.setdefault(occurrence_key(pair[way]), set()).add(target)
+    owned = {b["entry"] for b in blocks if b["occurrence"] not in reserved and all(b["occurrence"])
+             and personal(occurrences.get(b["occurrence"]))}
+    visit_rows = associate_visits(timed, blocks, entries, owned, plain(slot.part(policy, "home").get("label") or "home"))
     for block in blocks:  # a block serves each commitment it names; one that names none, the commitment nearest to it
+        if block["entry"] in visit_rows:
+            block["serves"] = [c for c in timed if any(b is block for b in c.get("visit", {}).values())]
+            continue
         if not block["names"] and block["occurrence"] in reserved:
             block["serves"] = [c for c in timed if c.get("linked") in reserved[block["occurrence"]]]
             continue
@@ -590,7 +655,7 @@ def judge(args, config: dict, read: dict) -> dict:
                 "evidence": f'the travel block "{block["summary"]}" from {slot.hm(block["start"])} to {slot.hm(block["end"])}'
                             + ", its Arrive line" * bool(arrival and arrival != block["end"])}
 
-    def close(c, found: dict, lacks: list, unplaced, through: datetime, planned: list, until=None) -> None:
+    def close(c, found: dict, lacks: list, unplaced, through: datetime | None, planned: list, until=None) -> None:
         """The event as judged. One whose travel is over by now is registered as planned (A60, 2026-12-02: an elapsed day
         could be registered only by writing past events again): each fact with the entry or record it was read from, what
         the check found missing named as not established, and no actual arrival or attendance, which no calendar read
@@ -601,7 +666,7 @@ def judge(args, config: dict, read: dict) -> dict:
         planned += ([{"fact": f"the address: {address['reads']}", "evidence": f'the travel block "{address["block"]}" at '
                       f'{address["at"][11:16]}, its {address["line"]} line'}] if address else
                     [] if unplaced else [{"fact": f"the address: {c['location']}", "evidence": "the event's location"}])
-        if through <= now and not (until and until > now):
+        if through is not None and through <= now and not (until and until > now):
             found["elapsed"], lacks = {"through": through.isoformat(), "planned": planned, "not_established": lacks, "actual": None}, []
         events.append({**found, "lacks": lacks})
     for c in sorted(commitments, key=lambda c: (c["days"][0], c["start"] or datetime.min.replace(tzinfo=zone))):
@@ -618,6 +683,9 @@ def judge(args, config: dict, read: dict) -> dict:
         travel = c["said"].get("travel", "").split("\n")[0]
         stands, bare = form(travel), re.match(r"(?i)local\b", travel)  # bare: it says local and gives no minutes
         pair = linked.get(c.get("linked"))
+        visit = c.get("visit") if not (hosted or walked or pair or (stands and stands[3])) else None
+        if visit:
+            found["visit_blocks"] = {way: dict(zip(("calendar", "id"), b["occurrence"])) for way, b in visit.items()}
         if pair:
             pair["used"] = True
             if hosted or walked or (travel and not (stands and stands[1])):
@@ -627,6 +695,8 @@ def judge(args, config: dict, read: dict) -> dict:
             lacks.append(f"its travel is said twice, by {twice} and by the principal's private walk: keep one")
         if hosted or walked or pair:
             pass  # the host's event carries no line of the principal's: the cross-reference stands for it
+        elif not travel and visit is not None:
+            pass  # another meeting at the same site declared the visit
         elif not travel:
             lacks.append("no travel line in the event: `Travel: blocks before and after`, or `Travel: local, N min walk`")
         elif not stands:
@@ -702,7 +772,7 @@ def judge(args, config: dict, read: dict) -> dict:
                               "confirmed": confirmed, "cross_reference": str(args.arranged), **verified}
             close(c, found, lacks, unplaced, returned, planned)
             continue
-        if not (hosted or pair) and (bare or (stands and not stands[1])):  # local or none: no blocks to check
+        if visit is None and not (hosted or pair) and (bare or (stands and not stands[1])):  # local or none
             close(c, found, lacks, unplaced, (c["end"] + timedelta(minutes=int(stands[2] or 0))) if stands and c["start"] else dusk,
                   [{"fact": f"there and back: {travel}", "evidence": "the event's own travel line"}] if stands else [])
             continue
@@ -713,6 +783,8 @@ def judge(args, config: dict, read: dict) -> dict:
         mine = [b for b in blocks if any(served is c for served in b["serves"])]
         before = max((b for b in mine if b["start"] < c["start"]), key=lambda b: b["start"], default=None)
         after = min((b for b in mine if b["start"] >= c["start"]), key=lambda b: b["start"], default=None)
+        if visit is not None:
+            before, after = visit.get("there"), visit.get("back")
         if pair:
             invite = occurrences.get(c["linked"])
             organizer = entries[invite.row - 1].get("organizer") if invite else None
@@ -825,11 +897,14 @@ def judge(args, config: dict, read: dict) -> dict:
                                   if x.get("arrive_buffer_minutes") is not None else None, "overnight": x.get("overnight"),
                                   "cross_reference": str(args.arranged)} for way, x in hosted.items() if x.get("used")]
         planned = ([leg("there", before, arrival)] if before else []) + ([leg("back", after, after["end"])] if after else [])
+        if visit is not None and stands and stands[2]:
+            planned.append({"fact": travel, "evidence": "the meeting's own local route during the visit"})
         if "private_blocks" in found:
             signed = found["private_blocks"]["confirmed"]
             planned.append({"fact": "the principal associated both travel blocks with this invitation",
                             "evidence": f'{signed["on"]}: {signed["source"]}'})
-        close(c, found, lacks, unplaced, after["end"] if after else dusk, planned, pending)
+        through = after["end"] if after else (None if visit is not None else dusk)
+        close(c, found, lacks, unplaced, through, planned, pending)
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,
             "verdict": "REFUSE" if flagged else "OK", "events": events, **({"not_in_person": remote} if args.inventory else {}),

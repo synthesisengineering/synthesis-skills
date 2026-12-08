@@ -217,6 +217,43 @@ def test_a_block_that_names_no_commitment_belongs_to_the_one_nearest_to_it(tmp_p
     assert "no travel block before it" in missing and "no travel block after it" in missing and "has no" not in missing
 
 
+def test_one_office_visit_carries_renamed_meetings_to_the_verified_return(tmp_path):
+    site = "Studio West, Harbor Tower, 86 Canal Road, floor 5"
+    first = event("Morning discussion", "08:00", "10:00", site, "Travel: blocks before and after the office visit")
+    second = event("Afternoon plans", "10:00", "11:45", site.replace("floor 5", "room 10"),
+                   "Travel: local, 10 min walk to the lobby")
+    other = event("At the library", "10:30", "11:00", "Library, 92 Canal Road", "Travel: blocks before and after")
+    def own(row, key):
+        return dict(row, id=key, calendar="work", organizer={"self": True})
+    outbound = own(event("Travel: reception", "06:40", "08:00", "86 Canal Road, Example City",
+                         "For: 8:00 AM office start\nLeave: 6:40 AM from home\nArrive: 7:40 AM at the building"), "walk-out")
+    back = own(event("Travel", "13:10", "14:20", "Harbor Tower to home",
+                     "Walk home after lunch. Includes time to leave the office."), "walk-back")
+    indoor = own(event("Travel", "11:50", "12:00", "Office to cafe"), "indoor")
+    clock = ("--from", DAY, "--days", "1", "--now", DAY + "T16:00:00-05:00")
+    def travel(rows):
+        _, report = check(tmp_path, rows, *clock)
+        return {entry["summary"]: entry for entry in report["events"]}
+    by_title = travel([outbound, first, second, indoor, back, other])
+    for meeting in (first, second):
+        record = by_title[meeting["summary"]]
+        assert record["visit_blocks"] == {"there": {"calendar": "work", "id": "walk-out"},
+                                           "back": {"calendar": "work", "id": "walk-back"}}
+        assert record["elapsed"]["through"] == DAY + "T14:20:00-05:00"
+        assert record["elapsed"]["actual"] is None
+        assert record["elapsed"]["not_established"]  # the blocks omit details a traveler would need
+    assert "visit_blocks" not in by_title[other["summary"]]
+    assert by_title[other["summary"]]["lacks"]
+    moved = travel([outbound, first, dict(second, location=other["location"]), back])[second["summary"]]
+    assert "visit_blocks" not in moved
+    missing = travel([outbound, first, second, indoor])[first["summary"]]
+    assert "elapsed" not in missing and any("no travel block after" in gap for gap in missing["lacks"])
+    foreign = travel([outbound, first, dict(back, organizer={"self": False})])[first["summary"]]
+    assert "elapsed" not in foreign and foreign["lacks"]
+    ambiguous = travel([outbound, first, back, dict(back, id="also-back")])[first["summary"]]
+    assert "elapsed" not in ambiguous and ambiguous["lacks"]
+
+
 def test_a_description_written_as_html_is_read_line_by_line(tmp_path):
     """Calendar connectors often return a description as HTML, where a line break is a tag."""
     html = lambda text: "<p>" + "<br>".join(f"<b>{row.split(':', 1)[0]}:</b>{row.split(':', 1)[1]}" for row in text.splitlines()) + "</p>"  # noqa: E731
