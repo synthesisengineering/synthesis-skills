@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.55.1] - 2026-12-09
+
+### Fixed
+
+- The travel and booking checks now compare each reserved journey with its door-to-door duration and the setup time required before the next meeting. A short reservation shows the time missing and the latest workable departure. A dated estimate is checked against the trip it describes. A duration quoted without a date is identified as unverified.
+
 ## [5.55.0] - 2026-12-09
 
 ### Added
