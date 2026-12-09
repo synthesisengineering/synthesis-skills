@@ -200,6 +200,9 @@ def cmd_sends(args) -> int:
     exactly it: this command files the request, which grants nothing, and the hook opens it once the session's own
     record shows him typing the code (the guard's sandbox: a shell writes nothing sealed). `close` ends both early."""
     from synthesis import sends
+    if args.filed_body is not None and args.action != "checked-draft":
+        print("--filed-body requires checked-draft and current recipient readings", file=sys.stderr)
+        return 2
     if args.action in ("reader-view", "checked-draft"):
         from synthesis.recipient_review import Draft, load_capture
         try:
@@ -208,7 +211,10 @@ def cmd_sends(args) -> int:
             if args.action == "checked-draft" and (not args.readings or args.reader):
                 raise ValueError("checked-draft requires --readings and the current draft")
             draft = Draft(load_capture(args.file))
-            output = draft.reader_view(args.reader) if args.action == "reader-view" else draft.checked(load_capture(args.readings))
+            if args.action == "reader-view":
+                output = draft.reader_view(args.reader)
+            else:
+                output = draft.checked(load_capture(args.readings), filed_body=args.filed_body)
             print(json.dumps(output, ensure_ascii=False))
             return 0
         except (OSError, ValueError, RecursionError) as exc:
@@ -679,6 +685,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("file", nargs="?", default="", help="batch file, or the current short correspondence draft for a reader check")
     s.add_argument("--reader", default="", help="reader-view: the recipient whose visible copy is reviewed")
     s.add_argument("--readings", default="", help="checked-draft: the per-recipient findings for this exact draft")
+    s.add_argument("--filed-body", help="checked-draft: compare a saved UTF-8 text body with the reviewed copy")
     s.set_defaults(late="file")
     s.add_argument("--show", action="store_true", help="batch: also print every text in full, and open nothing")
     s.add_argument("--entry", default="", help="script: <digest prefix>:<entry number>, a Messenger entry of an open batch")
