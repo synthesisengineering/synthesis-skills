@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.1"
+  version: "2.0.2"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -91,7 +91,7 @@ Pick the synthesis skill that owns a request and load it. Most synthesis skills 
 - Act as chief of staff: `../synthesis-chief-of-staff/SKILL.md`
 - Hand the principal what is left to approve, send and do after agents act: `../synthesis-action-sheet/SKILL.md`
 - Review an explicitly authorized local Messages or WhatsApp window: `../synthesis-local-messaging/SKILL.md`. Loading this route grants no discovery, collection, or send authority.
-- Compose or send agent correspondence: `../synthesis-agent-correspondence/SKILL.md`
+- Compose correspondence for another reader with `../synthesis-agent-correspondence/SKILL.md`, including a support form or the outgoing text in a private approval card. Run the recipient read before the first preview.
 - Enforce outbound-message safety: `../synthesis-message-guard/SKILL.md`
 - Learn the principal's voice from their answers to agent drafts (the send critic's evaluation set): `../synthesis-voice-learning/SKILL.md`
 - Govern disclosure: `../synthesis-disclosure-policy/SKILL.md`

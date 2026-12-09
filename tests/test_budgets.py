@@ -4365,6 +4365,10 @@ PLUGIN_BUDGET += APPROVAL_POLICY_LINES + 25
 SEND_REVIEW_LINES = 57 + 11 + 16 + 1 + 35
 CORE_BUDGET += SEND_REVIEW_LINES
 PLUGIN_BUDGET += SEND_REVIEW_LINES
+# One line selects the questions for a reader with no prior conversation. Two lines give the existing
+# synthetic sender fixture its first-contact reading when it exercises a later stage of delivery.
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 1 + 2
 
 
 def test_core_stays_within_its_budget():

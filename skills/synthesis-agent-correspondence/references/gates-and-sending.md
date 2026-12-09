@@ -31,6 +31,8 @@ Load whatever voice/style skill governs the principal's correspondence register 
 
 ### Recipient read
 
+The recipient of a support form, a direct message or a letter is the person who will receive the outgoing words. Even when a private approval card is the first place the principal sees them, prepare its message through the same recipient read. Put the returned body in the card verbatim. A card asking for an ordinary decision about the principal's own work has no outside recipient.
+
 Before the first review, start with exactly what the recipient can see in the addressed message and their own visible thread. Leave linked and attached material closed. Identify why the message is arriving, why it reached that person and what action the reader would infer. Check whether the draft makes a possible event sound like a present fact. Preserve a genuine invitation as optional and a heads-up as informational.
 
 Carry the result with the exact text and its audience through saving, filing and approval. Reread the stored draft on return. If the text, recipients or relevant thread have changed, repeat the read before presenting or submitting the new version. When a read is missing or exposes a problem, correct the proposed version before offering it as ready. Show an existing original verbatim and keep a proposed edit visibly separate. A successful editorial read needs no second confirmation from the principal. Their ordinary send approval and provider readback still apply.
@@ -47,7 +49,9 @@ Use the core command with a private working copy before returning a new or saved
 
 Give one independent reader just the returned `view`. Ask what prompted the message (`trigger`), why this person received it (`recipient`), what they would do (`action`) and what is established or conditional (`event_status`). For each, record an `answer` and an exact `quote` from the body, subject or their visible conversation. For `action` and `event_status`, a null quote can accompany a finding such as “no action requested.” Compare the reading with the sender’s intent before marking it ready.
 
-Keep the returned `draft_sha256` at the top of a private JSON object. Its `readings` maps each addressed identifier to that reader’s `view_sha256`, four answers under `reading`, and a `verdict` of `ready` or `revise`. A saved draft can reuse a passing reading when the content, audience and relevant thread match. Refresh each recipient’s current view when bringing it back.
+Use the returned `questions` for that recipient. When they have no earlier messages in this thread, `context` asks them to explain in their own words what the message concerns and how the things it names relate. Quote the wording that supports their reading. For a straightforward delivery notice, the quoted delivery detail can suffice. For a report involving two products, the reader should be able to say what each did and which team can act. If that requires the sender's private knowledge, record `revise` and supply the missing explanation in the message.
+
+Keep the returned `draft_sha256` at the top of a private JSON object. Its `readings` maps each addressed identifier to that reader’s `view_sha256`, answers under `reading`, and a `verdict` of `ready` or `revise`. A saved draft can reuse a passing reading when the content, audience and relevant thread match. Refresh each recipient’s current view when bringing it back.
 
     synthesis sends checked-draft current.json --readings readings.json
 
