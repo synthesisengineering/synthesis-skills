@@ -19,6 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 ### Fixed
 
 - Daily sweeps give each newly discovered mailbox or conversation its own read window. When a recent Slack reply belongs to an older thread, the sweep reads the thread and checks the replies individually. The daily plan can use a sent reply in another channel to identify which request it answered.
+- The next sweep now carries forward a plan’s open correspondence actions, including bold numbered tasks. Owner and deadline bullets stay with their task, and completed sections stay closed.
 - When a daily plan’s title names a different workday, the recorder asks for the date to be corrected before adding the opening, sweep or close to the workday’s history.
 
 ## [5.55.1] - 2026-12-09
