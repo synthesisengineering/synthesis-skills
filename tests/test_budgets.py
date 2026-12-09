@@ -4349,6 +4349,15 @@ PLUGIN_BUDGET += 7 + 23
 CORE_BUDGET += 27
 PLUGIN_BUDGET += 27
 
+# Approval decisions add 216 lines for first presentation, verified submission time, session ownership,
+# withdrawal, showing outstanding decisions, delayed native records and one atomic dispatch. The CLI adds five
+# for the status view, DeepSeek four for the earliest eligible answer, the guard four for the issuing chat and
+# constrained release arguments, and the hook twelve for the native confirmation and per-code acknowledgment.
+APPROVAL_POLICY_LINES = 216 + 5 + 4 + 4 + 12
+CORE_BUDGET += APPROVAL_POLICY_LINES
+# The release owner adds 25 lines to parse, display and enforce the approved tree and last start at the remote write.
+PLUGIN_BUDGET += APPROVAL_POLICY_LINES + 25
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

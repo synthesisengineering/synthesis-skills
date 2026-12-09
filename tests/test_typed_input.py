@@ -44,10 +44,11 @@ def codex(tmp_path, monkeypatch):
     (paths.approvals() / "grants").mkdir(parents=True)
     work = tmp_path / "work"
     work.mkdir()
-    rollout = home / ".codex" / "sessions" / "2026" / "11" / "15" / "rollout-2026-11-15T10-00-00-01a18a2b-0000-7000-8000-0000000000c1.jsonl"
+    thread_id = "01a18a2b-0000-7000-8000-0000000000c1"
+    rollout = home / ".codex" / "sessions" / "2026" / "11" / "15" / f"rollout-2026-11-15T10-00-00-{thread_id}.jsonl"
     rollout.parent.mkdir(parents=True)
     now = time.time()
-    rows = [{"type": "session_meta", "timestamp": _iso(now - 60), "payload": {"id": "c1", "cwd": str(work), "cli_version": "0.167.0"}}]
+    rows = [{"type": "session_meta", "timestamp": _iso(now - 60), "payload": {"id": thread_id, "cwd": str(work), "cli_version": "0.167.0"}}]
     rollout.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
     def add(*rows_):
@@ -91,9 +92,9 @@ def codex(tmp_path, monkeypatch):
             "turn_id": turn, "turn_trigger": "composer", "parent_turn_id": None, "initiating_agent_path": None, "root_turn_id": turn}}},
             {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": turn, "item": {"type": "UserMessage", "content": [
                 {"type": "text", "text": f"approve {code}"}]}}})
-        return approvals.grant_from_prompt(f"approve {code}", str(rollout))
+        return approvals.grant_from_prompt(f"approve {code}", str(rollout), thread_id, turn, codex=True)
 
-    session = {"session_id": "019a-codex-thread", "transcript_path": str(rollout), "tool_use_id": "call_current"}
+    session = {"session_id": thread_id, "transcript_path": str(rollout), "tool_use_id": "call_current"}
     return {"home": home, "v5": v5, "work": work, "rollout": rollout, "started": started, "typed_before": typed_before,
             "approve": approve, "session": session, "add": add}
 
@@ -231,7 +232,7 @@ def test_the_principals_code_lets_that_typed_line_through_once(codex):
     held = _typed(codex, line)
     assert _held(held, SETTINGS)
     codex["typed_before"](line)  # Codex records the held call too
-    codex["approve"](held)
+    assert codex["approve"](held)
     assert _typed(codex, line) is None  # that line, once
     assert _held(_typed(codex, line), SETTINGS)
 

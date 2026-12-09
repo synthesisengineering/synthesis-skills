@@ -564,12 +564,17 @@ def cmd_searches(args) -> int:
 
 
 def cmd_approvals(args) -> int:
-    """The requests waiting for the principal's code: the hook's, then those a shell filed, named as a shell's."""
+    """Show this chat's outstanding decisions without consuming them or contacting a provider."""
     from synthesis import approvals
-    for code in sorted(approvals.pending(), key=lambda c: (approvals._request_file(c).parent == paths.requests(), c)):
-        file = approvals._request_file(code)  # a file under another's code is none
-        data, shell = paths.read_json(file), approvals.SHELL if file.parent == paths.requests() else ""
-        print(f"{code}  {time.strftime('%H:%M', time.localtime(float(data.get('at') or 0)))}  {data.get('summary', '')}{shell}")
+    session = _shell(args)
+    rows = approvals.outstanding(session)
+    for code, state, deadline, summary in rows:
+        when = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(deadline)) if deadline else ""
+        print("  ".join(part for part in (code, state, when, summary) if part))
+    if rows:
+        print("To cancel before dispatch, type withdraw followed by the code in this chat. Use the provider receipt to confirm delivery.")
+    else:
+        print("No outstanding approvals in this chat.")
     return 0
 
 

@@ -261,6 +261,18 @@ def test_an_answer_that_began_its_own_turn_goes_through_end_to_end(tmp_path, cap
     assert _pre_tool_use(path) == ""
 
 
+def test_a_free_text_withdrawal_cancels_this_chats_pending_action_during_a_busy_turn(tmp_path, capsys):
+    path = record(tmp_path, started(TURN, "queue"))
+    session = {"session_id": SID, "turn_id": TURN, "transcript_path": path}
+    code = guards.check(SLACK, CALL, {}, session=session).split("the code ")[1][:6]
+    title = f"This chat is holding the reviewed note. Type withdraw {code} to cancel it."
+    _append(path, asked(title))
+    answer = reply(f"withdraw {code}", question=title)
+    hook.user_prompt_submit({**session, "prompt": answer})
+    assert f"Withdrew approval {code} before dispatch" in capsys.readouterr().out
+    assert code not in approvals.pending() and _pre_tool_use(path)
+
+
 @pytest.mark.parametrize("trigger", ["exec", "automation_heartbeat_scheduled", "app_tool_send_message", "queue", "composer", None])
 def test_an_answer_that_opens_a_turn_of_its_own_is_refused_at_both_hooks(tmp_path, capsys, trigger):
     """A fabricated answer: a card's block that a command line, an automation or an app's tool puts in the session as

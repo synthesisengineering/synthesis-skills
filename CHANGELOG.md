@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.53.0] - 2026-12-08
+
+### Added
+
+- `synthesis approvals` shows the requests and deadlines in the current chat. A person can withdraw an approval before the action starts. For a release that must wait for CI, the launcher can check the reviewed Git tree and a stated latest start time immediately before publication.
+
+### Fixed
+
+- A timely, verified approval can be processed while the chat is busy. Retrying the same request keeps its original deadline. When a board notification started the Codex turn, one free-text answer tied to the original previews can approve multiple actions. A change to one action requires a new approval for that action.
+
 ## [5.52.0] - 2026-12-07
 
 ### Added
