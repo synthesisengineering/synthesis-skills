@@ -1,7 +1,7 @@
 """Two Macs, end to end (BACKLOG D5; the plan's Q32): what the principal checks on a second Mac, run on two homes of one
 machine that share a bare remote for the workspace's knowledge repository and one for its sessions repository.
 
-Each Mac starts as an empty home and is brought up as his steps bring a new Mac up: `setup.py all --git-hooks --kb`
+Each Mac starts as an empty home and is brought up as his steps bring a new Mac up: `setup.py all --no-calendar-sync --git-hooks --kb`
 from the checkout (the runtime and its launchers, the commit check in git's global config, the workspace's
 repositories from its repos.yaml), with a stand-in Claude Code as the only harness; then the config his private layer
 copies in, the same file on both Macs. Every command after that runs as its own process through the launchers the
@@ -152,7 +152,8 @@ def macs(tmp_path, remotes):
     it, and given the principal's config; Mac A also holds the other workspace's sessions repo."""
     a, b = Mac("A", tmp_path / "mac-a"), Mac("B", tmp_path / "mac-b")
     for mac in (a, b):
-        mac.said = mac.setup("all", "--git-hooks", "--sessions-export", "--no-launchctl", "--kb", str(remotes["kb"]))
+        # This offline fixture exercises the workspace and its hourly job. The native installer has its own full-setup test.
+        mac.said = mac.setup("all", "--no-calendar-sync", "--git-hooks", "--sessions-export", "--no-launchctl", "--kb", str(remotes["kb"]))
         mac.private_layer(CONFIG, RITUALS)
     git("clone", "-q", str(remotes["other"]), str(a.home / "workspaces" / OTHER / f"ai-sessions-{OTHER}"), env=a.env())
     return a, b
