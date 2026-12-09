@@ -4358,6 +4358,10 @@ CORE_BUDGET += APPROVAL_POLICY_LINES
 # The release owner adds 25 lines to parse, display and enforce the approved tree and last start at the remote write.
 PLUGIN_BUDGET += APPROVAL_POLICY_LINES + 25
 
+# Full onboarding adds ten lines for the choice, normal install and uninstall.
+# The per-user app installer verifies pinned releases, owns only its files and recovers interrupted installs.
+PLUGIN_BUDGET += 10 + 449
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -332,7 +332,7 @@ def test_a_plugin_run_leaves_codexs_profile_unsealed_and_only_the_sandbox_comman
     monkeypatch.setattr(setup, "codex_hooks", lambda *a, **k: ["codex hooks: declared"])  # tested where it lives, with
     monkeypatch.setattr(setup, "guard_folder", lambda *a, **k: setup.REPO)                 # the listing it reads
     sealed, config = json.dumps(str(setup.paths.approvals())), setup.paths.codex_home() / "config.toml"
-    for command in (["plugin"], ["all"]):
+    for command in (["plugin"], ["all", "--no-calendar-sync"]):
         assert setup.main(command + ["--clients", "codex", "--no-input"]) == 0
         text = config.read_text(encoding="utf-8")
         assert sealed not in text and '= "read"' not in text, command
