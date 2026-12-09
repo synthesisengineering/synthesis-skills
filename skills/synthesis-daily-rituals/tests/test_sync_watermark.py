@@ -361,6 +361,21 @@ def test_target_window_falls_back_to_the_surface_watermark(tmp_path: Path) -> No
     assert "surface watermark" in got["source"]
 
 
+@pytest.mark.parametrize("surface,seen,new", [
+    ("slack", "C111", "D222"), ("gchat", "spaces/old", "spaces/new"),
+    ("email", "old@example.org", "new@example.org"),
+])
+def test_new_correspondence_target_starts_at_workspace_backfill(tmp_path, surface, seen, new):
+    MODULE.advance(WS, surface, MORNING, now=at(9, 16), home=tmp_path)
+    MODULE.advance(WS, surface, IN_RUN, targets=[seen], now=at(11, 46), home=tmp_path)
+    for target, expected in ((seen, IN_RUN), (new, None)):
+        result = run_cli(tmp_path, "window", "--workspace", WS, "--surface", surface, "--target", target, "--json")
+        assert result.returncode == 0, result.stderr
+        window = json.loads(result.stdout)
+        assert window["from"] == expected
+        assert window["bootstrap"] is (expected is None)
+
+
 # --- a surface that carries targets cannot be advanced wholesale (v2.34.0) --------------------
 
 

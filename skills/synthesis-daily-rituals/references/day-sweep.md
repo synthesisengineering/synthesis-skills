@@ -7,7 +7,7 @@ any hour of the workday and as often as asked.
 `<meeting-prep>` is the runtime's copy of synthesis-meeting-prep, `$HOME/.synthesis/v5/current/skills/synthesis-meeting-prep`.
 `<store>` is the workspace's readiness folder ([day-start.md](day-start.md), its header).
 
-Contents: What it is · The order · The report and the record · Beside other seats · What it never does · Why.
+What it is · The order · [Correspondence in the daily plan](#correspondence-in-the-daily-plan) · The report and the record · Beside other seats · What it never does · Why.
 
 ## What it is
 
@@ -28,6 +28,13 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
    within the day (an inbox that could not be reached: its window still opens at its last read, so nothing of it is
    lost), or `NEW` where it is declared and never read; then today and tomorrow, whether the inbox cleanup is in scope,
    the recordings provider, travel, and the repositories the sweep leaves alone (`SKIP`).
+
+   Follow each `DISCOVER` line on every sweep. Use the workspace's signed-in
+   account to enumerate conversations in its configured scope, including
+   direct and group messages. Read recent Slack replies even when their parent
+   thread predates the window. For a mailbox or conversation that has never
+   been read, use the workspace's backfill bound and report the earliest time
+   covered. Keep a partial enumeration visible as a gap in the plan.
 2. **Every declared source, from its last verified read.** Open the run:
    `python3 -s <rituals>/scripts/sync_watermark.py begin --workspace <W> --label day-sweep`. Read each source the plan
    lists the way the mid-day sync reads it, each `oldest` from `sync_watermark.py window` and each saved read recorded
@@ -105,6 +112,27 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
    Change the day's plan only where the sweep found something: an item closed with its evidence, a new one tagged with
    its Decays line, a decision added, a brief linked under `## 📋 Prep packs`. Nothing is rewritten to show that a sweep
    ran. Then record it (below).
+
+## Correspondence in the daily plan
+
+At day open, each sweep and day close, read the full conversation in the
+workspace's verified account. Include read and archived mail, forwards,
+introductions, sent mail and replies without a mention. A subject line or a
+single product watch can identify a thread to open. Neither establishes
+coverage of the mailbox. Keep the account, targets, time window and any
+remaining pages or inaccessible sources with the report.
+
+Record who owes what, the source message, and any stated deadline in the
+principal's plan. Include commitments the principal made. If a colleague
+introduces two people and asks for next steps, the request stays open while
+the reply is a saved draft. A thank-you alone creates no action.
+
+A reply may be in a different channel. Link the original ask and the actual
+sent reply, then read whether the reply answers that specific question. Mark
+only the part it answers as resolved. An unanswered cost or scheduling
+question keeps its owner and next action. Check the saved plan before
+reporting a clear day. If a source could only be read in part, say what was
+checked and what remains unknown.
 
 ## The report and the record
 

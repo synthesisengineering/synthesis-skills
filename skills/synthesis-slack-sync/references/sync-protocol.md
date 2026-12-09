@@ -40,6 +40,10 @@ Run `python3 -s ~/.synthesis/v5/current/skills/synthesis-slack-sync/scripts/pref
 
 ### Step 1: Read channels for new top-level messages
 
+For an ordinary day opening, full sweep or close, discover direct and group messages throughout the authorized Slack workspace. Keep a requested single-conversation watch within its stated scope. Use a private-capable search with the sweep's time bounds, all participants and no topic keywords. Include both one-to-one and group DMs. Use the connector's exact time bounds where supported. If it needs a calendar-date filter, cover both boundary days and compare each message's timestamp with the exact window. Keep the same bounds on every search page. An unavailable or incomplete private search leaves DM discovery incomplete, even if every configured conversation was read.
+
+For each newly discovered conversation, take a **message permalink** from a search match in that workspace. Supply it to the same preflight with `--dm-link <permalink>` for a direct conversation or `--group-dm-link <permalink>` when the provider identifies a group DM. Use the matched message's own link. Links quoted inside its text belong to the people who wrote it and do not identify the search result. Preflight verifies the configured workspace domain, keeps each conversation in the current target list once, and respects entries marked inactive. Pass its refreshed `--out` file to Step 4. The saved config continues to hold the user's standing choices. If the workspace domain or conversation type cannot be verified, name that gap in the report.
+
 For each channel in the preflight's resolved-target list:
 
 ```
@@ -65,7 +69,7 @@ slack_read_channel(resolved_channel_id, oldest=WINDOW_OLDEST, limit=30, detail="
 
 **This is the most important step. It is the step that gets skipped and causes missed messages.**
 
-Thread replies do NOT appear as channel-level messages. The only way to detect them — including the user's own replies — is to re-read threads. This step must cover three sources of active threads:
+Thread replies can be absent from channel history. Use these four sources to find active threads, including the user's own replies.
 
 **Source A: Threads in today's transcripts.** For every message in today's channels, DMs, and group-DMs transcript files that shows a thread (reply count > 0), re-read the full thread.
 
@@ -81,6 +85,7 @@ slack_read_thread(channel_id, message_ts=PARENT_TS)
 
 Rules:
 - **Never use the `oldest` parameter on thread reads.** It causes missed replies. Read the full thread every time.
+- Omit `latest` as well. Follow the thread to its last page using its conversation ID and parent timestamp. Compare **each reply's own timestamp** with the exact sweep window. Keep the older parent for context. Deduplicate replies by conversation ID and message timestamp, including replies already found by search. If a search hit is absent from the thread read or the last page is uncertain, report that conversation as incomplete and keep its watermark.
 - **Compare the reply count and latest reply timestamp** against what's in the local transcript.
 - **If new replies exist**, append them to the appropriate transcript file for today (channels, DMs, or group-DMs), even if the parent message is from a previous day.
 - **If the user sent a message** in a thread, it does NOT appear as a new channel-level message. The only way to detect it is to re-read the thread. If this step is skipped, the action plan shows drafts as "unsent" when the user already sent them.
@@ -101,7 +106,7 @@ For each 1:1 DM in the preflight's resolved-target list:
 slack_read_channel(channel_id=RESOLVED_CONVERSATION_ID, oldest=WINDOW_OLDEST, limit=20, detail="detailed")
 ```
 
-The resolved conversation id comes from preflight (Step 0), never from a config field chosen mid-sweep. Only check DMs the config marks active — preflight carries that scoping — and report any DM preflight marked unresolved instead of silently skipping it.
+Use the resolved conversation ID from preflight, including conversations discovered in this sweep. Report unresolved DMs. An empty history can coexist with new replies to a week-old thread. Reconcile the discovery hits with the complete thread reads before reporting a quiet window.
 
 ### Step 3b: Check Group DMs
 
@@ -111,7 +116,7 @@ For each group DM in the preflight's resolved-target list:
 slack_read_channel(channel_id=RESOLVED_GROUP_DM_ID, oldest=WINDOW_OLDEST, limit=20, detail="detailed")
 ```
 
-Group DMs (multi-party IMs) are separate from 1:1 DMs. They use channel IDs, not user IDs. Only check group DMs the preflight resolved from the config's declared list.
+Group DMs use channel IDs. Read the group conversations in preflight's refreshed list and follow their thread replies as in Step 2.
 
 ### Step 4: Save to local transcripts
 
@@ -134,6 +139,8 @@ For each file:
 Meeting transcripts are NOT part of Slack sync — they are handled by the daily-rituals skill and placed in `{transcripts_repo}/{transcripts_path}/meetings/YYYY-MM-DD-<slug>.md`.
 
 ### Step 5: Update action plan
+
+Discovery establishes coverage. A thank-you with no remaining request stays in the transcript as FYI. An unanswered request goes in the plan with its owner, source and any due date. Check any reported answer in another channel against the actual sent message and its substance before marking the request answered.
 
 - **Mark sent messages as SENT** with timestamps. Cross-reference messages the user sent against draft messages in the action plan.
 - **The user's own outbound is first-class sweep state (v3.8.0).** Every message the user sent that Steps 1-3b returned — in channels, threads, DMs, group DMs — is cross-referenced against every owed item, draft, and waiting-on entry, and each item it discharged is marked with the message time. A claim that something is unanswered or unsent must cite the read that established it, and that read must belong to this run: `status --since run` green for that target, or the claim is not made. Origin (2026-09-01): a question answered by the user at 09:27 was reported unanswered at 17:51, citing a 09:15 read.

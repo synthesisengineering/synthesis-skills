@@ -134,6 +134,55 @@ def test_inactive_entries_are_scoped_out(tmp_path: Path) -> None:
     assert [t.name for t in targets if t.kind == "dm"] == ["Jane Doe"]
 
 
+def test_sweep_includes_discovered_dms_once_and_keeps_inactive_ids_out(tmp_path: Path) -> None:
+    config = write_config(tmp_path, CONFIG.replace(
+        "principal_user_id:", "slack_workspace_domain: fixture.slack.com\nprincipal_user_id:"
+    ).replace("    dm_id: D0EXAMPLE02\n", "    dm_id: D0EXAMPLE02\n    active: false\n"))
+    before = config.read_bytes()
+    def link(conversation: str, number: int) -> str:
+        return f"https://fixture.slack.com/archives/{conversation}/p170000010000000{number}"
+    args = ["--dm-link", link("D0EXAMPLE01", 0), "--dm-link", link("D0EXAMPLE02", 0)]
+    for index in range(6):
+        args.extend(["--dm-link", link("D0FOUND01", index) + "?thread_ts=1699400000.000000"])
+    args.extend(["--dm-link", link("D0THANKS02", 0), "--group-dm-link", link("G0GROUP03", 0)])
+    result = run_cli("--config", str(config), "--json", *args)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["slack"] == [
+        "C0EXAMPLE01", "C0EXAMPLE02", "D0EXAMPLE01", "C0EXAMPLE03", "D0FOUND01", "D0THANKS02", "G0GROUP03"
+    ]
+    assert config.read_bytes() == before
+
+
+@pytest.mark.parametrize(("flag", "url"), [
+    ("--dm-link", "https://other.slack.com/archives/D0FOUND01/p1700000100000000"),
+    ("--dm-link", "https://fixture.slack.com/archives/U0MEMBER01/p1700000100000000"),
+    ("--dm-link", "https://fixture.slack.com/archives/C0CHANNEL01/p1700000100000000"),
+    ("--group-dm-link", "https://fixture.slack.com/archives/D0FOUND01/p1700000100000000"),
+    ("--dm-link", "https://fixture.slack.com/archives/D0FOUND01"),
+])
+def test_discovery_refuses_an_unverified_link_without_overwriting_targets(tmp_path: Path, flag: str, url: str) -> None:
+    config = write_config(tmp_path, CONFIG + "\nslack_workspace_domain: fixture.slack.com\n")
+    out = tmp_path / "targets.json"
+    out.write_text("previous")
+    result = run_cli("--config", str(config), "--out", str(out), flag, url)
+    assert result.returncode == 2 and "permalink" in result.stderr
+    assert out.read_text() == "previous"
+
+
+def test_discovery_requires_the_workspace_domain(tmp_path: Path) -> None:
+    result = run_cli("--config", str(write_config(tmp_path)), "--dm-link",
+                     "https://fixture.slack.com/archives/D0FOUND01/p1700000100000000")
+    assert result.returncode == 2 and "slack_workspace_domain" in result.stderr
+
+
+def test_unidentified_inactive_dm_holds_new_targets(tmp_path: Path) -> None:
+    config = write_config(tmp_path, CONFIG.replace("    dm_id: D0EXAMPLE02", "    active: false")
+                          + "\nslack_workspace_domain: fixture.slack.com\n")
+    result = run_cli("--config", str(config), "--dm-link",
+                     "https://fixture.slack.com/archives/D0FOUND01/p1700000100000000")
+    assert result.returncode == 2 and "inactive" in result.stderr
+
+
 # --- the CLI fails closed ------------------------------------------------------------------------
 
 

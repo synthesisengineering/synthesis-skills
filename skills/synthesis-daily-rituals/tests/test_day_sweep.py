@@ -107,6 +107,20 @@ def test_two_sweeps_the_same_day_each_read_only_what_came_after_the_last(tmp_pat
     assert WATERMARKS.window(WS, "slack", "C1")["from"] == earlier.isoformat()
 
 
+def test_existing_conversation_and_mailbox_reads_still_require_current_discovery(tmp_path, monkeypatch):
+    workspace(tmp_path, monkeypatch)
+    morning = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=4)
+    for surface, target in (("slack", "C1"), ("gchat", "spaces/known"), ("email", "pat@example.com")):
+        WATERMARKS.advance(WS, surface, morning.isoformat(), now=morning)
+        WATERMARKS.advance(WS, surface, morning.isoformat(), (target,), now=morning)
+    found = plan(tmp_path)
+    assert rows(found)["slack:C1"]["from"] == morning.isoformat()
+    assert rows(found)["email:pat@example.org"]["from"] is None
+    assert set(found["discover"]) == {"slack", "gchat"}
+    text = run(tmp_path, "plan", "--workspace", WS).stdout
+    assert "DISCOVER" in text and "older threads" in text and "direct and group" in text
+
+
 def test_an_unreachable_inbox_is_said_and_keeps_its_unread_window(tmp_path, monkeypatch):
     workspace(tmp_path, monkeypatch)
     before = datetime.now(TZ).replace(microsecond=0) - timedelta(days=1)

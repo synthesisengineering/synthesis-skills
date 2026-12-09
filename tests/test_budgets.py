@@ -4389,6 +4389,14 @@ PLUGIN_BUDGET += ASSIGNMENT_RECEIPT_LINES
 CORE_BUDGET += 42 + 17 - 11
 PLUGIN_BUDGET += 42 + 17 - 11
 
+# The sweep adds seven lines to plan conversation discovery and show it before targeted reads.
+# Ten shared watermark lines give a newly discovered mailbox or conversation its own backfill window.
+PLUGIN_BUDGET += 7 + 10
+
+# Slack discovery uses one URL import, seven lines for explicit exclusions, 22 to verify and
+# deduplicate workspace message links, and two options for direct and group conversations.
+PLUGIN_BUDGET += 1 + 7 + 22 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.56.0] - 2026-12-09
+
+### Added
+
+- `synthesis assignment` lets the sending chat check that the receiving project’s inbox contains the brief. The sender can distinguish delivery from acknowledgment and completion. A chat that prepares a brief and tries to finish without a matching receipt gets a notice about the missing handoff.
+
+### Fixed
+
+- Daily sweeps give each newly discovered mailbox or conversation its own read window. When a recent Slack reply belongs to an older thread, the sweep reads the thread and checks the replies individually. The daily plan can use a sent reply in another channel to identify which request it answered.
+
 ## [5.55.1] - 2026-12-09
 
 ### Fixed

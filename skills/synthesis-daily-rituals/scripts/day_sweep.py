@@ -42,6 +42,10 @@ import sync_watermark as watermarks  # noqa: E402
 rituals = decay_sweep.rituals
 DECLARED = (("slack-sync.yaml", "slack"), ("gchat-sync.yaml", "gchat"), ("meeting-transcripts.yaml", "meetings"),
             ("linkedin-sync.yaml", "linkedin"), ("messenger-sync.yaml", "messenger"))
+DISCOVERY = {
+    "slack": "List this account's in-scope conversations, including direct and group messages. Read recent replies under older threads.",
+    "gchat": "Enumerate this account's direct and group conversations and configured spaces. Report incomplete pages.",
+}
 SAID = {"accepted": "accepted", "declined": "declined", "tentative": "answered maybe", "needsaction": "invited, not answered",
         "both": "answered both ways", None: "not among its attendees"}
 ACTIONS = {"ready": "ready", "done": "ready", "processing": "keep", "running": "keep", "queued": "keep", "pending": "keep",
@@ -77,8 +81,8 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
     rows = {}
 
     def add(surface: str, target=None) -> None:
-        key, slot = watermarks._key(surface, target), watermarks._entry(store, surface, target)
-        through = watermarks._stored(slot.get("through") or (target and watermarks._entry(store, surface).get("through")))
+        key = watermarks._key(surface, target)
+        through, _ = watermarks.read_start(store, surface, target)
         deferral = store["deferrals"].get(key) or {}
         at = watermarks._stored(deferral.get("deferred_at"))
         held = at is not None and now - at <= watermarks.DEFERRAL_MAX_AGE
@@ -91,7 +95,8 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
                 add(surface, target)
         if not entry.get("targets") and entry.get("through"):
             add(surface)
-    for surface in sorted({s for name, s in DECLARED if (agents / name).is_file()} | ({"recordings"} if recorder else set())):
+    declared = {s for name, s in DECLARED if (agents / name).is_file()}
+    for surface in sorted(declared | ({"recordings"} if recorder else set())):
         if not (store["surfaces"].get(surface) or {}).get("targets"):
             add(surface)
     for address in due or []:
@@ -105,6 +110,7 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
              and r["date"] == today.isoformat()]
     travel = conf.get("travel_check")
     return {"workspace": workspace, "now": watermarks.stamp(now), "sweep": len(swept) + 1,
+            "discover": sorted(declared.intersection(DISCOVERY)),
             "last": max((str(r.get("ts")) for r in swept), default=None), "sources": sorted(rows.values(), key=lambda r: r["key"]),
             "days": [today.isoformat(), (today + timedelta(days=1)).isoformat()],
             "cleanup": (Path.home() / ".synthesis" / "inbox-cleanup" / "scopes.yaml").is_file(),
@@ -117,6 +123,7 @@ def plan_text(found: dict) -> list:
     when = datetime.fromisoformat(found["now"])
     lines = [f"day sweep {found['sweep']} today for {found['workspace']} at {when:%a %Y-%m-%d %H:%M}"
              + (f" (the last at {found['last'][11:16]})" if found["last"] else "")]
+    lines.extend(f"DISCOVER  {surface:<34} {DISCOVERY[surface]}" for surface in found["discover"])
     for row in found["sources"]:
         since = f"from {watermarks.human(datetime.fromisoformat(row['from']))}" if row["from"] else ""
         lines.append(f"{dict(read='READ', held='HELD').get(row['state'], 'NEW'):<9}{row['key']:<34}" + (
