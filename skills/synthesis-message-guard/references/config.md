@@ -591,14 +591,7 @@ Computer use and browser actions are covered below.
 **Windows.** Only the principal opens one, for a planned number of sends (`--sends`, 1 to 50) within at most 12
 hours: the last planned send closes it (2026-10-27: a window stayed open for hours after its planned sends, and
 later sends went out under it). A window without a planned count covers nothing, and the guard refuses to ask
-for a code to open a window the command would refuse. The command itself checks: whoever runs it, from any
-terminal, `synthesis sends open` opens only on the principal's granted code for exactly that window, read from the
-session's own transcript (`--session <id>` names it from a terminal of the principal's own), and otherwise refuses
-with a code to show them (2026-10-13: a global option before `sends` slipped past the guard alone; 5.22.1: a
-harness-free environment and a terminal on the command's input, which it once took for the principal's own
-terminal, are both an agent's to fake). The guard also asks for the code before the command
-runs, wherever its options sit, for every window request in a command line, each with its own code, and `--help`
-never needs one. A script that imports the approval or window code to open a window or make a grant is refused. A window names its hours (at most 12), its channels (or `all`) and optionally a project; it ends by
+for a code to open a window the command would refuse. Run `synthesis sends open` in the chat that will use the window. It prepares the requested scope and prints a review command. Run that line in the same chat within 15 minutes. The installed guard shows the channel list, optional project, hours and count. Each distinct scope needs its own confirmed approval in that chat. The terminal’s identity or input alone cannot confirm it. `--help` displays usage. A script that imports the approval or window code to open a window or make a grant is refused. A window names its hours (at most 12), its channels (or `all`) and optionally a project; it ends by
 itself, and `synthesis sends close` ends it at once with no code. Every session sees it at each prompt. Each
 send it covers still passes the register scan and format rules, must carry a `send_window_signatures`
 signature, and is written to the day's ledger with the sends approved by code; `synthesis sends log
@@ -660,18 +653,14 @@ apps connector, and outside a Claude Code or Codex session (a Muse session gets 
 entry is refused, since no hook's names are known there to check it by: run the command in the session that will send
 it. A spend still compares the name exactly, so no spelling spends an entry written with another.
 
-**Asking.** `synthesis sends batch <file>` prints the digest (SHA-256 of the batch's canonical JSON: sorted keys, no
-spaces, UTF-8), the count and each entry's channel, recipient and text, and files the request for its code; `--show`
-prints the same listing and files nothing, so it needs no code. Every listing quotes each text as JSON and prints as it
+**Reviewing a batch.** `synthesis sends batch <file>` prints the file path, count, digest and exact command to request review in the same chat within 15 minutes. The digest is the SHA-256 of the canonical UTF-8 JSON with sorted keys and compact separators. `--show` displays the listing without preparing a review. Run the printed review command for the guard’s preview of every recipient and text. Every listing quotes each text as JSON and prints as it
 is a letter, mark, digit, punctuation or symbol, a plain space and a line break; every other character (a control,
 format, separator, private or unassigned one, every other space) is written as its code, and so is any character of
 those kinds that is one of the listed fillers, blanks and variation selectors (U+1D159 and U+16FE4 among them, the
 third round) or whose name says it is a blank, filler, joiner, subjoiner, conjoiner or selector (U+13441, U+2D7F,
 U+1107F, U+11A47 and U+1BC9D among them, review round 4, #8). The
 file's path, the batch's name and its project are shown the same way (the review of 5.24.0), and a connector call's
-input prints one field to a line. The command only asks (the guard's sandbox): its request is for exactly that
-digest and carries the batch, and it prints the code with the whole listing, texts included, so the principal reads
-exactly what the code grants; a packet built from the same file is a convenience, never the record. The hook opens the
+input prints one field to a line. The guard verifies the prepared contents against the digest and holds its own copy with the approval request. The principal sees its code with the whole listing, texts included. A separate packet can help them read that listing. The guard’s copy determines what the code opens. The hook opens the
 batch once the record of the session the principal types the code in shows it typed (at that prompt, the session's next
 tool call or the turn's end), so no command runs again, and a file changed after the request changes nothing: the batch
 opens as it was shown. No terminal opens a batch without the code, the principal's own included: an agent could fake

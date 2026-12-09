@@ -200,6 +200,10 @@ def cmd_sends(args) -> int:
     exactly it: this command files the request, which grants nothing, and the hook opens it once the session's own
     record shows him typing the code (the guard's sandbox: a shell writes nothing sealed). `close` ends both early."""
     from synthesis import sends
+    if args.action == "review":
+        print("The installed guard presents this review before the command runs. Run the exact launcher line "
+              "printed by sends batch or sends open in the originating chat.", file=sys.stderr)
+        return 2
     if args.filed_body is not None and args.action != "checked-draft":
         print("--filed-body requires checked-draft and current recipient readings", file=sys.stderr)
         return 2
@@ -248,7 +252,9 @@ def cmd_sends(args) -> int:
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 2
-        print(sends.window_request(window))  # a window is the principal's setting: only his code, read by the hook, opens it
+        from synthesis import approvals
+        with approvals.issuing({"session_id": _session(args)}):
+            print(sends.window_request(window))
     elif args.action == "close":  # the principal's stop: the window and every open batch, by a mark beside the state
         was, ended = sends.window(), len(sends.batches())
         sends.close_mark()
@@ -275,7 +281,12 @@ def _batch(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"This batch can't open: {exc}", file=sys.stderr)
         return 2
-    print(sends.batch_listing(batch, show=True) if args.show else sends.batch_request(batch, args.file))
+    if args.show:
+        print(sends.batch_listing(batch, show=True))
+    else:
+        from synthesis import approvals
+        with approvals.issuing({"session_id": _session(args)}):
+            print(sends.batch_request(batch, args.file))
     return 0
 
 
@@ -686,7 +697,7 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("audio", help="whether spoken alerts may play now; audio on --until, off, busy --read", add_help=False)
     s.set_defaults(fn=cmd_inbox)
     s = sub.add_parser("sends", help="open, close or show the send window and batches; list the day's sends")
-    s.add_argument("action", choices=["open", "batch", "close", "status", "log", "composer-check", "script", "reader-view", "checked-draft"])
+    s.add_argument("action", choices=["open", "batch", "review", "close", "status", "log", "composer-check", "script", "reader-view", "checked-draft"])
     s.add_argument("file", nargs="?", default="", help="batch file, or the current short correspondence draft for a reader check")
     s.add_argument("--reader", default="", help="reader-view: the recipient whose visible copy is reviewed")
     s.add_argument("--readings", default="", help="checked-draft: the per-recipient findings for this exact draft")

@@ -4358,6 +4358,14 @@ CORE_BUDGET += APPROVAL_POLICY_LINES
 # The release owner adds 25 lines to parse, display and enforce the approved tree and last start at the remote write.
 PLUGIN_BUDGET += APPROVAL_POLICY_LINES + 25
 
+# Guard-owned send reviews add 57 approval-store lines for expiring draft inputs, binding them to the
+# chat and excluding old shell approvals. The CLI adds 11 to route the review and bind preparation.
+# The guard adds 16 for the installed launcher's preview, the state writer one for compact storage,
+# and sends adds 35 to validate the prepared scope and present the exact contents for approval.
+SEND_REVIEW_LINES = 57 + 11 + 16 + 1 + 35
+CORE_BUDGET += SEND_REVIEW_LINES
+PLUGIN_BUDGET += SEND_REVIEW_LINES
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
