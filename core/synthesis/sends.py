@@ -243,11 +243,13 @@ APPLIED = ("the hook opens it once the session's own record shows the code typed
 
 
 def window_request(window: dict) -> str:
-    """File the request for a window (a shell may: it grants nothing until the principal types its code, and the hook
-    opens the window then) and say what to show the principal."""
+    """Stage a window in the shell, or present its full scope from the hook."""
     from synthesis import approvals
-    scope = f"{window['sends']} sends in {window['hours']:g} h, {', '.join(window['channels']) or 'no channels'}" + (
-        f", project {window['project']}" if window["project"] else "")
+    if not approvals.IN_HOOK:
+        return _review_command(approvals.stage_send("send-window", window))
+    channels = ", ".join(c if re.fullmatch(r"[A-Za-z0-9_-]+", c) else _shown(c) for c in window["channels"])
+    scope = f"{window['sends']} sends in {window['hours']:g} h, {channels or 'no channels'}" + (
+        f", project {_shown(window['project'])}" if window["project"] else "")
     code = approvals.request("send-window", window, f"open a send window: {scope}")
     return (f"Opening a send window ({scope}) lets signed Ragbot sends go without a per-message code until it ends. "
             f"Show the principal that scope and ask them to type {approvals.how(code)}; {APPLIED}.")
@@ -262,6 +264,31 @@ def asked(hours, channels: str, project: str, count=0) -> dict:
     count = int(count) if str(count).isdigit() else 0
     return {"hours": hours, "channels": sorted({c.strip() for c in str(channels).split(",") if c.strip()}),
             "project": str(project), "sends": count}
+
+
+def _review_command(reference: str) -> str:
+    """A staging reference identifies input. Only the hook's subsequent preview asks the principal for a code."""
+    import shlex
+    command = shlex.join([str(paths.home() / "bin/synthesis"), "sends", "review", reference])
+    return "Request the guard's exact preview in this chat before asking the principal for consent:\n" + command
+
+
+def review_proposal(reference: str, session_id: str) -> str:
+    from synthesis import approvals
+    data = approvals.staged_send(reference, session_id)
+    if data["kind"] == "send-window":
+        window = data["subject"]
+        if (not isinstance(window, dict) or set(window) != {"hours", "sends", "channels", "project"}
+                or type(window["hours"]) not in (int, float) or type(window["sends"]) is not int
+                or not isinstance(window["channels"], list) or not all(isinstance(c, str) for c in window["channels"])
+                or not isinstance(window["project"], str)):
+            raise ValueError("the staged window has an invalid scope")
+        check_window(window["hours"], window["channels"], window["sends"])
+        return window_request(window)
+    batch = data.get("batch")
+    if batch_digest(batch) != data["subject"]:
+        raise ValueError("the staged batch differs from the prepared contents; prepare it again")
+    return batch_request(_reviewable(batch), "the staged batch")
 
 
 CAT = LazyPattern(r"\s*cat\s+(['\"]?)([^'\"\s]+)\1\s*")
@@ -544,15 +571,20 @@ def read_batch(file: str) -> dict:
     try:
         if len(text) > 1_048_576:
             raise ValueError("it is larger than 1 MB")
-        batch = checked(json.loads(text, object_pairs_hook=_unique, parse_constant=_no_number))
-        harness = sending_harness() if any("tool" in entry for entry in batch["entries"]) else ""
-        for n, entry in enumerate(batch["entries"], 1):  # as it is put to the principal; an opened one is not judged again
-            problem = _unseen(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"]) if "tool" in entry else ""
-            if problem:
-                raise ValueError(f"entry {n} {problem}")
-        return batch
+        return _reviewable(json.loads(text, object_pairs_hook=_unique, parse_constant=_no_number))
     except ValueError as exc:
         raise ValueError(f"{_shown(file)} is no batch: {exc}") from None
+
+
+def _reviewable(batch) -> dict:
+    batch = checked(batch)
+    harness = sending_harness() if any("tool" in entry for entry in batch["entries"]) else ""
+    for n, entry in enumerate(batch["entries"], 1):
+        if "tool" in entry:
+            problem = _unseen(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"])
+            if problem:
+                raise ValueError(f"entry {n} {problem}")
+    return batch
 
 
 def checked(batch) -> dict:
@@ -735,8 +767,11 @@ def batch_request(batch: dict, file: str) -> str:
     matters), and say what to show the principal."""
     from synthesis import approvals
     digest, count = batch_digest(batch), len(batch["entries"])
-    code = approvals.request("send-batch", digest, f"open batch {_shown(batch['batch'])}: {count} sends, digest {digest[:12]}, "
-                             f"project {_shown(batch['project'])}", carry={"batch": batch})
+    if not approvals.IN_HOOK:
+        reference = approvals.stage_send("send-batch", digest, batch)
+        return f"Prepared {count} sends from {_shown(file)}, digest {digest}.\n" + _review_command(reference)
+    summary = f"open batch {_shown(batch['batch'])}: {count} sends, digest {digest[:12]}, project {_shown(batch['project'])}"
+    code = approvals.request("send-batch", digest, summary, carry={"batch": batch})
     return (f"Opening batch {digest[:12]} ({count} send{'s' if count != 1 else ''} from {_shown(file)}) lets each entry below go once, "
             f"exactly as written, within {MAX_HOURS} hours, from the session the principal types the code in. Show the principal "
             f"this whole list as it stands (each text quoted, every hidden character as its code) and ask them to type "

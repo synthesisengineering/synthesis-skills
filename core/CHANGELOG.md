@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.54.0] - 2026-12-08
+
+### Added
+
+- `synthesis sends review` shows the proposed batch or send window from the guard’s own copy in the chat that prepared it. For a batch, the person reviews every recipient and message. For a window, they review the channels, any project restriction, duration and send count. An unchanged preview keeps its code within the original reply window. Changing a recipient or message requires fresh approval.
+
 ## [5.53.0] - 2026-12-08
 
 ### Added
