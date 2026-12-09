@@ -85,6 +85,29 @@ def test_an_event_that_lacks_its_travel_keeps_the_ritual_from_being_recorded(tmp
     assert "no exact address" in refusal and "no travel block before it" in refusal and "the principal" in refusal
 
 
+@pytest.mark.parametrize("direction", ["day-start", "day-end"])
+def test_checked_travel_gaps_can_be_recorded_partial_with_the_dated_plans_next_action(tmp_path, record, direction):
+    state = tmp_path / "state"
+    declare(state, desk={"plans_dirs": [], "travel_check": True})
+    plan = tmp_path / (DAY + ".md")
+    given = result(tmp_path, BARE)
+    args = ("--direction", direction, "--outcome", "partial", "--travel", given, "--pointer", str(plan))
+    code, _, reason = record(state, *args)
+    assert code and "Travel follow-up" in reason and "Next action" in reason and not history(state)
+    plan.write_text("## Travel follow-up\n\n" + "\n".join(
+        f"- {BARE['start'][:16]} {BARE['summary']}: {gap}" for gap in BARE["lacks"]) + "\n", encoding="utf-8")
+    assert record(state, *args)[0] and not history(state)
+    with plan.open("a", encoding="utf-8") as stream:
+        stream.write("Next action: Confirm the address with the organizer and check the outbound booking.\n")
+    code, receipt, reason = record(state, *args)
+    assert code == 0, reason
+    entry = json.loads(history(state))
+    assert entry["outcome"] == "partial" and entry["travel"]["unresolved"] == 2
+    assert entry["travel"]["follow_up_plan"] == str(plan)
+    assert "2 open travel issues" in receipt and "each with its travel" not in receipt
+    assert record(state, "--direction", direction, "--travel", given, "--pointer", str(plan))[0]  # clean stays held
+
+
 def test_when_every_event_has_its_travel_the_ritual_is_recorded_and_says_so(tmp_path, record):
     state = tmp_path / "state"
     declare(state, desk={"plans_dirs": [], "travel_check": True})
