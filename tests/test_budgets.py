@@ -4376,6 +4376,19 @@ PLUGIN_BUDGET += SEND_REVIEW_LINES
 CORE_BUDGET += 1
 PLUGIN_BUDGET += 1 + 2
 
+# Assignment delivery adds 184 lines for the sender's record, inbox readback and acknowledgment.
+# The board adds 12 for routing and the CLI 26 for registering a handoff and showing its receipt.
+# The common Stop hook adds 11 for unfinished deliveries and the writer inventory adds one.
+ASSIGNMENT_RECEIPT_LINES = 184 + 12 + 26 + 11 + 1
+CORE_BUDGET += ASSIGNMENT_RECEIPT_LINES
+PLUGIN_BUDGET += ASSIGNMENT_RECEIPT_LINES
+
+# Checking a saved brief against its named project and destination receipt adds 42 assignment
+# lines. Turn completion adds 17 lines for one revision and a visible unresolved status,
+# replacing the 11 lines that checked registered assignments only on the first reply.
+CORE_BUDGET += 42 + 17 - 11
+PLUGIN_BUDGET += 42 + 17 - 11
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

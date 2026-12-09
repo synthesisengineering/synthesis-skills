@@ -155,10 +155,11 @@ def cmd_msg(args) -> int:
     before = wait.live()  # who watches, read before sending: a watcher may take the message and go before we ask
     try:
         sent = board.message(args.to, me, args.text, durable=args.durable)
-    except board.AddressError as exc:
+    except (OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    reached, name = str(paths.read_json(sent).get("session") or ""), args.to.strip()[len("project:"):]
+    posted = paths.read_json(sent)
+    reached, name = str(posted.get("session") or ""), args.to.strip()[len("project:"):]
     target = board.load(reached) if reached else None
     how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target)}" if args.wake else "") if target
            else f"it is kept for every session that works on {name}" if args.durable
@@ -167,7 +168,25 @@ def cmd_msg(args) -> int:
         how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or wait.wake(s)}" for s in board.sessions()
                        if s.project == name and s.reachable and s.session != me)
     print(f"sent to {args.to}: {how}")
+    if posted.get("assignment"):
+        print(f"Assignment receipt {sent.name} in {args.to}.")
     return 0
+
+
+def cmd_assignment(args) -> int:
+    from synthesis import assignments
+    me = _session(args)
+    try:
+        if args.action == "expect":
+            assignments.expect(me, args.to, args.notice)
+        elif args.action == "hold":
+            assignments.hold(me, args.to, args.notice, args.reason or "")
+        result = assignments.status(me, args.to, args.notice)
+    except (OSError, ValueError) as exc:
+        print(f"assignment: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result))
+    return int(args.action == "status" and result["receipt"] is None)
 
 
 def cmd_worktree(args) -> int:
@@ -179,7 +198,8 @@ def cmd_inbox(args) -> int:
     session_id = _session(args)
     me = board.load(session_id)
     for m in board.inbox(session_id, me.project if me else "", mark_read=not args.peek, recent_hours=args.recent):
-        print(f"--- {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['at']))} from {m['from']} to {m['to']}\n{m['text']}")
+        receipt = f" (assignment receipt {m['id']})" if m.get("assignment") else ""
+        print(f"--- {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['at']))} from {m['from']} to {m['to']}{receipt}\n{m['text']}")
     folder = project.find(me.project) if me and me.project else None
     messages, unreadable = board.carried(me.project, folder) if folder else ([], [])
     for m in messages[:20]:  # another Mac's handoff carried these in the project's records: the file's own words, quoted,
@@ -687,6 +707,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--durable", action="store_true", help="reach every session that works on the project")
     s.add_argument("--wake", action="store_true", help="also nudge an idle recipient through its own harness, where a command can")
     s.set_defaults(fn=cmd_msg)
+    s = sub.add_parser("assignment", help="track an authorized project handoff and verify its destination receipt")
+    s.add_argument("action", choices=("expect", "status", "hold"))
+    s.add_argument("to", help="the exact project:<id> addressed by the assignment")
+    s.add_argument("notice", help="the exact board message, including its distinct brief reference")
+    s.add_argument("--reason", help="the concrete reason delivery is blocked, for hold")
+    s.set_defaults(fn=cmd_assignment)
     s = sub.add_parser("worktree", help="create, retire or land a worktree", add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_worktree)
