@@ -95,6 +95,32 @@ INDEX = """projects:
 """
 
 
+def test_index_set_checks_ownership_before_changing_the_branch_or_staging(tmp_path, write_config):
+    from synthesis import paths
+    root = tmp_path / "ai-knowledge-test"
+    directory = root / "projects"
+    directory.mkdir(parents=True)
+    index = directory / "index.yaml"
+    index.write_text(INDEX)
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "Start records")
+    write_config({"knowledge_roots": [str(root)]})
+    head = _git(root, "rev-parse", "HEAD")
+    index.write_text(INDEX + "# staged annotation\n")
+    _git(root, "add", "projects/index.yaml")
+    index.write_text(INDEX + "# working annotation\n")
+    staged = _git(root, "ls-files", "--stage")
+    log = paths.board() / "commits.jsonl"
+    log.parent.mkdir(exist_ok=True, parents=True)
+    log.mkdir()
+    with pytest.raises(ValueError, match="ownership log"):
+        checkout.index_set("alpha", "last_session", "2026-10-20", "S1")
+    assert _git(root, "rev-parse", "HEAD") == head
+    assert _git(root, "ls-files", "--stage") == staged
+    assert index.read_text() == INDEX + "# working annotation\n"
+
+
 def test_index_set_commits_its_own_change_and_keeps_another_sessions_edit(tmp_path, write_config):
     root = tmp_path / "ai-knowledge-test"
     (root / "projects").mkdir(parents=True)

@@ -74,7 +74,7 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
     """(the commit, "") or ("", why nothing was committed): `files`, paths in `repo`, committed as the working tree holds
     them and nothing anyone else staged beside them, every hook judging it as `session`'s, read back from git, never from
     a missing error line. It goes into the board's commits log as `session`'s, so its handoff publishes it, no other's."""
-    why = stopped(repo)
+    why = stopped(repo) or checkout.commit_log_error()
     if why:
         return "", why
     before = _out(repo, "rev-parse", "--verify", "--quiet", "HEAD")
@@ -90,8 +90,8 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
             _git(repo, "reset", "--quiet", "--", *new, env=LITERAL)  # nothing is left half-added
         return "", (f"{repo}: NOT committed (git log still shows {before[:12] or 'no commit'}; {len(left)} of {len(files)} "
                     f"file(s) still changed). Git said: {_said(done)}")
-    checkout._append("commits.jsonl", {"session": session, "repo": str(repo), "sha": after})
-    return after, ""
+    why = checkout.record_commit(repo, session, after)
+    return ("", why) if why else (after, "")
 
 
 def commits(repo, *spec) -> list | None:

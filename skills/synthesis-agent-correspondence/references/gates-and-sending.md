@@ -51,6 +51,14 @@ Keep the returned `draft_sha256` at the top of a private JSON object. Its `readi
 
     synthesis sends checked-draft current.json --readings readings.json
 
+After saving a plain-text body, read the actual file back against the current draft and its recipient readings.
+
+    synthesis sends checked-draft current.json --readings readings.json --filed-body saved-message.txt
+
+A match returns the draft fingerprint, the SHA-256 of the filed UTF-8 bytes and their length. A changed word or line
+ending requires checking which copy belongs in the file. A changed audience or conversation requires current readings.
+For a provider draft, verify its subject, recipients, thread and attachments in the provider as well.
+
 For a revision with facts to retain, add `revision` to the private working copy. Store the earlier `original` and the author's `request`. Under `retain`, map a short exact passage from the original to the phrases that carry its meaning in the new text or the audience's prior conversation. An empty list records that a fact still needs an explanation. Choose phrases that establish the relationship. Two names or links alone leave that relationship open.
 
 Give the reader only their `view`. Ask what the people, tools and decisions in it have to do with each other and what action follows. Compare the reader's answer with the original. In that person's reading, `retained_facts` maps each source passage to the reader's `answer` and an exact `quote` they could see. The quotation must include one of the phrases that establishes the fact. If a reader knows two names mean the same thing but cites two web addresses, ask which visible sentence tells them that. When the answer comes from the recipient's own earlier exchange, the new message can stay short. The original, edit request and expected facts stay private to the editor.

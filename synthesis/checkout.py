@@ -392,12 +392,34 @@ def snapshot_paths(targets: list[str], reason: str, session: str = "") -> list[s
     return [s for s in (snapshot(r, reason, session, first=first) for r in sorted({repo_of(t) for t in targets} - {""})) if s]
 
 
+def _open_log(name: str):
+    log = paths.board() / name
+    log.parent.mkdir(parents=True, exist_ok=True)
+    return log.open("a+", encoding="utf-8")
+
+
+def commit_log_error() -> str:
+    """Try the same open as the receipt writer before Git changes the branch or index."""
+    try:
+        with _open_log("commits.jsonl"):
+            return ""
+    except OSError as exc:
+        return f"Cannot open the commit ownership log. No Git commit was attempted ({exc})."
+
+
+def record_commit(repo, session: str, sha: str) -> str:
+    """Check current access again when recording the actual commit. Report its ID if recording fails."""
+    try:
+        _append("commits.jsonl", {"session": session, "repo": str(repo), "sha": sha})
+    except (OSError, ValueError) as exc:
+        return f"Git saved local commit {sha} in {repo}. Its owner could not be recorded ({exc}). Check it before retrying."
+    return ""
+
+
 def _append(name: str, entry: dict) -> None:
     """One line, under a lock; the journal drops the lines of snapshots older than KEEP_DAYS, whose refs are gone, and
     the commits log (integrate.py) the lines of commits as old."""
-    log = paths.board() / name
-    log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("a+", encoding="utf-8") as handle:
+    with _open_log(name) as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.seek(0)
         if name in ("journal.jsonl", "commits.jsonl") and json.loads(handle.readline() or "{}").get("at", time.time()) < time.time() - KEEP_DAYS * 86400:
@@ -504,6 +526,9 @@ def index_set(project: str, field: str, value: str, session: str = "") -> str:
     code, head, _ = _plain(repo, "show", f"HEAD:{rel}")
     committed = ""
     if code == 0 and f"- id: {project}\n" in head:  # commit this change alone, against HEAD, through the commit hooks
+        why = commit_log_error()
+        if why:
+            raise ValueError(why)
         new_head = _edit(head, project, field, value)
         blob, old_blob, staged = (_plain(repo, *args, text_in=given)[1] for args, given in (
             (("hash-object", "-w", "--stdin"), new_head), (("rev-parse", f"HEAD:{rel}"), None), (("ls-files", "-s", "--", rel), None)))
@@ -517,7 +542,9 @@ def index_set(project: str, field: str, value: str, session: str = "") -> str:
             raise ValueError("the commit was refused: " + (said or out).strip()[-400:])
         if old_blob.strip() and old_blob.strip() in staged:  # the real index held HEAD's version: move it along
             _plain(repo, "update-index", "--cacheinfo", f"100644,{blob.strip()},{rel}")
-        _append("commits.jsonl", {"session": session, "repo": repo, "sha": _plain(repo, "rev-parse", "HEAD")[1].strip()})  # its handoff publishes it
+        why = record_commit(repo, session, _plain(repo, "rev-parse", "HEAD")[1].strip())
+        if why:
+            raise ValueError(why)
         committed = _plain(repo, "rev-parse", "--short", "HEAD")[1].strip()
     if index.read_text(encoding="utf-8") != before:
         raise ValueError(f"{index} changed while this command ran; nothing in the working tree was written")
