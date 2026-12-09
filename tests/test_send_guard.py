@@ -365,8 +365,8 @@ def scratch(tmp_path, monkeypatch):
     return _put(tmp_path / "scratch").parent
 
 
-def _attached(file, tool: str = SEND, config: dict = CONFIG):
-    return guards.check(tool, {**MAIL, "attachments": [{"path": str(file)}]}, config)
+def _attached(file, tool: str = SEND, config: dict = CONFIG, *, session=None):
+    return guards.check(tool, {**MAIL, "attachments": [{"path": str(file)}]}, config, session=session)
 
 
 def _refused(given, *said: str) -> str:
@@ -550,13 +550,13 @@ def test_a_staged_file_that_has_gone_is_refused_again_and_its_code_is_kept_for_w
     assert "approval" in _attached(staged)  # and spent once
 
 
-def test_a_send_window_lets_no_unreadable_file_through_and_spends_no_send_on_it(scratch):
+def test_a_send_window_lets_no_unreadable_file_through_and_spends_no_send_on_it(scratch, sender_session):
     config = {**CONFIG, "send_window_signatures": ["The plan is attached"]}
     sends.open_window(1, ["email"], count=1)
-    assert "outside the folders" in _attached(scratch / "plan.pdf", config=config)
+    assert "outside the folders" in _attached(scratch / "plan.pdf", config=config, session=sender_session)
     assert "1 of 1 sends left" in sends.describe(sends.window())
     staged = shutil.copy(scratch / "plan.pdf", paths.outbox() / "plan.pdf")
-    assert _attached(staged, config=config) is None and sends.window() == {}
+    assert _attached(staged, config=config, session=sender_session) is None and sends.window() == {}
 
 
 def _route_png(brightness=180):

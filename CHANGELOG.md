@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.56.1] - 2026-12-09
+
+### Fixed
+
+- Before spending a message approval, the guard verifies which chat started the sender. When Claude Code or Codex moves that chat to a new transcript, the guard checks the transcript registered to the same chat. An unidentified sender leaves the approval available for its owner.
+
 ## [5.56.0] - 2026-12-09
 
 ### Added

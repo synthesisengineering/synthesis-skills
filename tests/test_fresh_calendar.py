@@ -35,11 +35,9 @@ def mail(body=OFFER, **more):
 
 
 @pytest.fixture(autouse=True)
-def _session(principal):
+def _session(principal, sender_session):
     global _approve, RECORD, SESSION
-    _approve, RECORD = principal, principal.transcript
-    RECORD.touch()
-    SESSION = {"transcript_path": str(RECORD), "session_id": "S-principal"}
+    _approve, RECORD, SESSION = principal, principal.transcript, sender_session
 
 
 def read_calendar(minutes_ago=1.0, tool="mcp__workspace__get_events", error=False, result=True, stamp=None, given=None):
@@ -1194,8 +1192,8 @@ def test_a_muse_sub_agent_whose_payload_names_its_own_id_is_told_its_own_reads_a
 
 def test_a_muse_sub_agent_whose_payload_names_its_parents_id_is_not_cleared_by_the_parents_read(in_muse):
     """The blocker: the payload names the parent's id and an agent type, as Claude Code's does, and the call is the
-    sub-agent's, committed in its own record. The parent's fresh read clears nothing, even inside an open send window,
-    which lets the parent's own call through."""
+    sub-agent's, committed in its own record. The parent needs its own fresh calendar read.
+    Its outgoing message still requires approval when a send window is open."""
     parent = muse_session(muse_read(minutes_ago=2), call=False)
     child = muse_session(session=CHILD, parent=MUSE)
     asked = {**parent, "agent_type": "general-purpose", "tool_use_id": child["tool_use_id"]}
@@ -1206,7 +1204,7 @@ def test_a_muse_sub_agent_whose_payload_names_its_parents_id_is_not_cleared_by_t
     try:
         assert stale(ask_muse(asked, body=body, config=config))
         own = muse_session(call=None)  # the parent's own call, committed on its own stream
-        assert ask_muse({**own, "agent_type": "general-purpose"}, body=body, config=config) is None
+        assert ordinary(ask_muse({**own, "agent_type": "general-purpose"}, body=body, config=config))
     finally:
         sends.close_window()
 
@@ -1301,3 +1299,35 @@ def test_many_muse_reads_that_failed_cost_one_look_at_the_record(in_muse, pace):
     begun = time.perf_counter()
     assert stale(ask_muse(session))
     assert time.perf_counter() - begun < 0.6 * pace
+
+
+@pytest.mark.parametrize("tool", ["messages_send", "imessage_send"])
+def test_local_calendar_attribution_is_used_only_for_the_calendar_check(monkeypatch, tool):
+    from synthesis import approvals
+
+    calendar = {"tool_name": "calendar fixture"}
+    seen = []
+
+    def check_calendar(texts, config, session):
+        seen.append(session)
+        return None
+
+    def cannot_spend(*args, **kwargs):
+        pytest.fail("Calendar metadata reached a spending path")
+
+    class RequestNeeded(Exception):
+        pass
+
+    def needs_request(kind, subject, summary):
+        assert kind == "send" and subject["tool"] == tool
+        raise RequestNeeded
+
+    monkeypatch.setattr(sends, "ticket", lambda run: calendar)
+    monkeypatch.setattr(guards, "_time_without_calendar", check_calendar)
+    monkeypatch.setattr(sends, "batch_spend", cannot_spend)
+    monkeypatch.setattr(sends, "covered", cannot_spend)
+    monkeypatch.setattr(approvals, "consume", cannot_spend)
+    monkeypatch.setattr(approvals, "request", needs_request)
+    with pytest.raises(RequestNeeded):
+        guards.check_send(tool, {"to": "reader@example.invalid", "text": "Book club at noon."}, {"send_tools": [tool]})
+    assert seen == [calendar]

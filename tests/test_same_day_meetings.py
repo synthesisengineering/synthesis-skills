@@ -368,12 +368,12 @@ def test_without_the_ledgers_reader_no_move_is_exempt(isolated_home, monkeypatch
     assert same_day(guards.check(MANAGE, {**MOVE, "event_id": "hold-1"}, CONFIG, cwd="/tmp"))
 
 
-def test_a_send_window_never_covers_a_meeting_today():
+def test_a_send_window_never_covers_a_meeting_today(sender_session):
     config = {**CONFIG, "send_window_signatures": ["Helperbot"]}
     sends.open_window(1, ["calendar"], count=5)
     signed = {"description": "Agenda attached. Helperbot, sent under standing direction"}
-    assert guards.check(CREATE, event(TOMORROW, **signed), config, cwd="/tmp") is None  # the window covers it
-    assert same_day(guards.check(CREATE, event(**signed), config, cwd="/tmp"))
+    assert guards.check(CREATE, event(TOMORROW, **signed), config, cwd="/tmp", session=sender_session) is None  # the window covers it
+    assert same_day(guards.check(CREATE, event(**signed), config, cwd="/tmp", session=sender_session))
 
 
 @pytest.mark.parametrize("broken", ["yes", {"exempt": "chief@example.com"}, {"exempt": [1]}, {"exempt": [], "own": "me@x.example"}])
@@ -652,14 +652,14 @@ def test_a_write_that_names_people_to_remove_or_replaces_the_list_waits_and_name
     assert takes_off(reason) and named in reason, tool
 
 
-def test_a_send_window_never_covers_a_removal():
+def test_a_send_window_never_covers_a_removal(sender_session):
     config = {**CONFIG, "send_window_signatures": ["Helperbot"]}
     sends.open_window(1, ["calendar"], count=5)
     signed = {"description": "Agenda attached. Helperbot, sent under standing direction"}
     added = {"eventId": "e1", "addedAttendees": [{"email": "a@example.com"}], "user_google_email": "me@example.com", **signed}
-    assert guards.check("mcp__gcal__update_event", added, config, cwd="/tmp") is None  # the window covers adding a guest
+    assert guards.check("mcp__gcal__update_event", added, config, cwd="/tmp", session=sender_session) is None  # the window covers adding a guest
     removed = {"eventId": "e1", "removedAttendeeEmails": ["a@example.com"], "user_google_email": "me@example.com", **signed}
-    assert takes_off(guards.check("mcp__gcal__update_event", removed, config, cwd="/tmp"))
+    assert takes_off(guards.check("mcp__gcal__update_event", removed, config, cwd="/tmp", session=sender_session))
 
 
 def test_adding_guests_making_an_event_and_a_null_field_take_no_one_off():
@@ -686,12 +686,12 @@ def test_a_guest_write_is_recorded_while_the_same_day_rule_is_unset(isolated_hom
     assert same_day(_moves("hold-1"))
 
 
-def test_a_guest_write_a_send_window_lets_through_is_recorded(isolated_home, monkeypatch):
+def test_a_guest_write_a_send_window_lets_through_is_recorded(isolated_home, monkeypatch, sender_session):
     """Finding 9: the record takes a guest-giving write whatever lets it through, a send window among them."""
     _ledger(isolated_home, monkeypatch, _places("hold-1"))
     sends.open_window(1, ["calendar"], count=5)
     signed = {**ADDED, "description": "Agenda attached. Helperbot, sent under standing direction"}
-    assert guards.check("mcp__gcal__update_event", signed, {**CONFIG, "send_window_signatures": ["Helperbot"]}, cwd="/tmp") is None
+    assert guards.check("mcp__gcal__update_event", signed, {**CONFIG, "send_window_signatures": ["Helperbot"]}, cwd="/tmp", session=sender_session) is None
     assert same_day(_moves("hold-1"))
 
 
@@ -851,9 +851,9 @@ def test_a_send_window_never_covers_a_zapier_calendar_write(call):
     assert calendar_write(guards.check(ZAPIER, call, WINDOWED, cwd="/tmp"))  # one code, one call
 
 
-def test_a_zapier_write_to_another_app_keeps_the_window():
+def test_a_zapier_write_to_another_app_keeps_the_window(sender_session):
     sends.open_window(1, ["all"], count=5)
-    assert guards.check(ZAPIER, zap("SlackCLIAPI", "channel_message", channel="C1", text=SIGNATURE), WINDOWED, cwd="/tmp") is None
+    assert guards.check(ZAPIER, zap("SlackCLIAPI", "channel_message", channel="C1", text=SIGNATURE), WINDOWED, cwd="/tmp", session=sender_session) is None
 
 
 CALENDAR_WEB = [
@@ -877,12 +877,12 @@ def test_a_send_window_never_covers_a_calendar_write_to_a_web_api(command):
     assert guards.check("Bash", web(command), WINDOWED, cwd="/tmp") is None
 
 
-def test_a_web_write_to_another_service_keeps_the_window_and_a_calendar_read_runs():
+def test_a_web_write_to_another_service_keeps_the_window_and_a_calendar_read_runs(sender_session):
     sends.open_window(1, ["all"], count=5)
     note = f"curl -X POST https://api.example.com/v1/notes -d '{{\"text\": \"{SIGNATURE}\"}}'"
-    assert guards.check("Bash", web(note), WINDOWED, cwd="/tmp") is None
+    assert guards.check("Bash", web(note), WINDOWED, cwd="/tmp", session=sender_session) is None
     read = "curl -s 'https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=2026-11-09T00:00:00Z'"
-    assert guards.check("Bash", web(read), CONFIG, cwd="/tmp") is None
+    assert guards.check("Bash", web(read), CONFIG, cwd="/tmp", session=sender_session) is None
 
 
 @pytest.mark.parametrize("tool, call", [
@@ -1024,9 +1024,9 @@ def test_a_write_to_this_machine_with_a_filled_in_port_or_path_runs(command):
     f"curl -X POST \"https://api.github.com/repos/$REPO/issues/$N/comments\" -d '{{\"body\": \"{SIGNATURE}\"}}'",
     f"curl -X POST -d '{{\"text\": \"{SIGNATURE}\"}}' --dump-header \"$TMPDIR/h\" https://api.example.com/v1/notes",
 ])
-def test_a_signed_post_to_a_readable_host_that_serves_no_calendar_keeps_its_window(command):
+def test_a_signed_post_to_a_readable_host_that_serves_no_calendar_keeps_its_window(command, sender_session):
     sends.open_window(1, ["all"], count=5)
-    assert guards.check("Bash", web(command), WINDOWED, cwd="/tmp") is None
+    assert guards.check("Bash", web(command), WINDOWED, cwd="/tmp", session=sender_session) is None
 
 
 def test_an_unreadable_path_on_a_host_that_serves_calendars_is_a_calendar_write():

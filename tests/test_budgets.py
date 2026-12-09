@@ -4404,6 +4404,12 @@ PLUGIN_BUDGET += 11 + 5 + 5
 # The daily recorder adds 16 lines to read the workday in a plan title and four to check it before writing history.
 PLUGIN_BUDGET += 16 + 4
 
+# Sender verification adds seven approval-store lines, five guard lines and 111 sender lines.
+# The prompt hook passes the native sender context with no net increase in its line count.
+SENDER_CONTEXT_LINES = 7 + 5 + 111
+CORE_BUDGET += SENDER_CONTEXT_LINES
+PLUGIN_BUDGET += SENDER_CONTEXT_LINES
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
