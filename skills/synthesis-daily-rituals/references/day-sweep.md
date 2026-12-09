@@ -124,10 +124,16 @@ single product watch can identify a thread to open. Neither establishes
 coverage of the mailbox. Keep the account, targets, time window and any
 remaining pages or inaccessible sources with the report.
 
-Record who owes what, the source message, and any stated deadline in the
-principal's plan. Include commitments the principal made. If a colleague
-introduces two people and asks for next steps, the request stays open while
-the reply is a saved draft. A thank-you alone creates no action.
+Date the plan for the workday selected by the ritual in the workspace time
+zone. Keep future deadlines on that plan. At each sweep or close, update the
+same entry for each obligation. Include commitments the principal made.
+
+For each entry, name who owes what, who expects the result, the source message
+and any stated deadline. For an introduction or a forward, read the addressing
+and the request itself. The person who passed it along and the people awaiting
+a reply may be different. If the conversation leaves the recipient unclear,
+record that question. A saved draft keeps the request open. A thank-you alone
+creates no action.
 
 A reply may be in a different channel. Link the original ask and the actual
 sent reply, then read whether the reply answers that specific question. Mark

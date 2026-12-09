@@ -4401,6 +4401,9 @@ PLUGIN_BUDGET += 1 + 7 + 22 + 2
 # Five lines in each browser reader expose the declaration already used by its own plan.
 PLUGIN_BUDGET += 11 + 5 + 5
 
+# The daily recorder adds 16 lines to read the workday in a plan title and four to check it before writing history.
+PLUGIN_BUDGET += 16 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
