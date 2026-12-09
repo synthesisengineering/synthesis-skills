@@ -219,7 +219,34 @@ def _past(e) -> bool:
                                  for p in x["planned"]) and all(isinstance(g, str) and g.strip() for g in x["not_established"]))
 
 
-def travel(workspace: str, day: str, given, outcome: str = "clean") -> tuple:
+def travel_follow_up(workspace, day, direction, pointer, issues):
+    """Return the dated plan that carries every open travel issue and its next action."""
+    plans, _ = _plans(workspace, day, direction, pointer)
+    for plan in plans:
+        try:
+            lines = _shown(plan.read_text(encoding="utf-8")).splitlines()
+        except (OSError, UnicodeError) as exc:
+            refuse(f"cannot read travel follow-up in {plan}: {exc}")
+        section, listed, action = False, set(), False
+        for line in lines + ["#"]:
+            if re.match(r"^#{1,2}(?:\s|$)", line):
+                if section and listed.issuperset(issues) and action:
+                    return str(plan.resolve())
+                section = line.rstrip().casefold() == "## travel follow-up"
+                listed, action = set(), False
+            elif section:
+                if line.startswith("- "):
+                    listed.add(line[2:].strip())
+                elif line.startswith("Next action:"):
+                    step = line.partition(":")[2].strip()
+                    action |= bool(step and not NOTHING.fullmatch(step) and not OPEN.fullmatch(step))
+    refuse("in-person events lack their travel, so this ritual is not recorded. To record partial, "
+           "add these lines under '## Travel follow-up' in its dated plan:\n"
+           + "\n".join("- " + issue for issue in issues)
+           + "\nAdd 'Next action:' with the specific step that will resolve them. Retry when the plan is ready.")
+
+
+def travel(workspace: str, day: str, given, outcome: str = "clean", direction=None, pointer=None) -> tuple:
     """The line `record` prints about travel and the facts the record keeps (the result it rests on, its days, the
     in-person count, each way a host arranges, by its real times and with no name, and how many events it registers as
     elapsed with how many facts not established), or a refusal: no result, one for other days, an event without its
@@ -240,7 +267,8 @@ def travel(workspace: str, day: str, given, outcome: str = "clean") -> tuple:
         first, through = (date.fromisoformat(found["window"][key]).isoformat() for key in ("from", "through"))
         events = found["events"]
         bare = [e for e in events if e["lacks"]]
-        sound = (isinstance(events, list) and all(isinstance(e["lacks"], list) for e in events) and
+        sound = (isinstance(events, list) and all(isinstance(e["lacks"], list) and
+                 all(isinstance(issue, str) and issue.strip() for issue in e["lacks"]) for e in events) and
                  (found["in_person"], found["flagged"], found["verdict"]) == (len(events), len(bare), "REFUSE" if bare else "OK")
                  and all(first <= _day(e["end"]) and _day(e["start"]) <= through and _when(e["start"]) <= _when(e["end"])
                          for e in events)  # each event within its days, and ending after it starts
@@ -255,7 +283,11 @@ def travel(workspace: str, day: str, given, outcome: str = "clean") -> tuple:
     if first != day or through < last:
         refuse(f"the travel result covers {first} through {through}, and this record needs {day} "
                f"through {last}. Run {again} for those days")
-    if bare:
+    issues = [f"{str(e['start'])[:16]} {e.get('summary')}: {gap}" for e in bare for gap in e["lacks"]]
+    follow_up = None
+    if bare and outcome == "partial" and direction in ("day-start", "day-end"):
+        follow_up = travel_follow_up(workspace, day, direction, pointer, issues)
+    elif bare:
         refuse(f"{len(bare)} in-person event(s) through {last} lack their travel, so this ritual is not recorded:\n"
                + "\n".join(f"  {str(e.get('start'))[:16]} {e.get('summary')}: " + "; ".join(map(str, e["lacks"])) for e in bare)
                + "\nWork each trip out from a live source and add its blocks, or put the event to the principal. Never "
@@ -284,7 +316,11 @@ def travel(workspace: str, day: str, given, outcome: str = "clean") -> tuple:
         {"start": e["start"], "way": a["way"], "leave": a["leave"], "arrive": a["arrive"],
          **({"buffer": a["buffer"]["minutes"]} if a["buffer"] else {}), **({"overnight": True} if a.get("overnight") else {})}
         for e, a in ways][:6]} if ways else {}), **({"elapsed": len(past), "not_established": len(gaps)} if past else {})}
-    return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, each{' ahead' * bool(gaps)} with its travel" + (
+    status = f"each{' ahead' * bool(gaps)} with its travel"
+    if follow_up:
+        facts.update(unresolved=len(issues), follow_up_plan=follow_up)
+        status = f"{len(issues)} open travel issue{'s' * (len(issues) != 1)} in {follow_up}"
+    return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, {status}" + (
         f"; {len(ways)} way{'s' * (len(ways) != 1)} arranged by {'its host' if len(ways) == 1 else 'their hosts'} and confirmed "
         "by the principal" + said if ways else "") + (
         f"; {len(past)} elapsed, registered as planned (no actual arrival or attendance established)"
@@ -666,7 +702,7 @@ def cmd_record(args) -> int:
                                                  max(today(), plan_day), args.workspace, plan_day)
         return made[plan_day]
     deadlines = critical_deadlines(args.workspace, args.outcome, sweep)
-    trip, facts = travel(args.workspace, args.date, args.travel, args.outcome)  # the facts are kept in the record, partial or clean
+    trip, facts = travel(args.workspace, args.date, args.travel, args.outcome, args.direction, args.pointer)
     critical = (deadlines + trip + choices(args.workspace, args.date, args.direction, args.pointer)
                 + conflicts(args.workspace, args.date, args.direction, args.outcome, args.pointer)
                 + commitments(args.workspace, args.date, args.outcome, sweep)

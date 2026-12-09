@@ -55,7 +55,7 @@ A writing review can draw on three methods. Use the craft principles to develop 
 - [`synthesis-article-writing`](../../synthesis-article-writing/SKILL.md) — End-to-end article workflow
 - [`synthesis-article-refresh`](../../synthesis-article-refresh/SKILL.md) — Revising older articles
 - [`synthesis-reader-briefing`](../../synthesis-reader-briefing/SKILL.md) — Pre-writing audience analysis
-- [`synthesis-concise-messaging`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.51.0/skills/synthesis-concise-messaging/SKILL.md) — Brevity-focused messaging methodology
+- [`synthesis-concise-messaging`](https://github.com/synthesisengineering/synthesis-skills/blob/v5.51.1/skills/synthesis-concise-messaging/SKILL.md) — Brevity-focused messaging methodology
 
 ---
 

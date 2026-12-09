@@ -175,6 +175,9 @@ Inbox cleanup is a chief-of-staff duty, and its reach follows the seat that invo
   If the principal reserved a host program on their own calendar, include both occurrence IDs and the source linking
   them in the private walk record. For an external invitation with two private travel blocks, supply the confirmed
   outbound and return IDs in the same file. Carry any independent meeting the checker finds into the morning plan.
+  Meetings at the same office can share the visit's verified outbound and return. Check a moved meeting against its new
+  location. If the calendar check ran and an issue remains, record the opening as partial. Under `## Travel follow-up`
+  in the dated plan, copy each issue line the registrar prints and add a `Next action:` line. Retry on demand.
 - [ ] **The forward inventory, the readiness records and the lead times** (R13, the principal's request of
   2026-11-30): save that calendar read, every owned calendar from today through the horizon the last lead-times plan
   named (at least the next seven days; a known dependency reaches further, and its `GAP` line says how far), as Step 1a
