@@ -4397,6 +4397,10 @@ PLUGIN_BUDGET += 7 + 10
 # deduplicate workspace message links, and two options for direct and group conversations.
 PLUGIN_BUDGET += 1 + 7 + 22 + 2
 
+# The sweep adds 11 lines to enumerate each configured inbox and verify its workspace.
+# Five lines in each browser reader expose the declaration already used by its own plan.
+PLUGIN_BUDGET += 11 + 5 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

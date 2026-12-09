@@ -61,6 +61,7 @@ DEFERRAL_MAX_AGE = timedelta(days=1)  # an indefinite silence is how a gap becom
 # LinkedIn's conversation list and Messenger's chat list are the same kind of source: each loads as it scrolls, so a
 # read covers only as far back as it was scrolled, and `linkedin_messages.py` and `messenger_messages.py` state that reach.
 LOCAL_STORES = frozenset({"messages", "imessage", "whatsapp", "sms", "linkedin", "messenger"})
+OWN_READ_SURFACES = LOCAL_STORES | {"slack", "gchat", "email"}
 _EPOCH = re.compile(r"\A([1-9]\d{9})(?:\.\d+)?\Z")  # ten digits, no leading zero
 _EPOCH_MS = re.compile(r"\A[1-9]\d{12}\Z")
 ACCEPTED = ("ISO-8601 such as 2026-09-14T09:15:00-04:00, YYYY-MM-DD for complete through the END of "
@@ -193,12 +194,11 @@ def read_start(data: dict, surface: str, target: str | None):
     through = _stored(_entry(data, surface, target).get("through"))
     if through:
         return through, "own watermark"
-    # A different mailbox or conversation can have older unread work. Only its own saved read covers it.
-    if target is not None and surface not in {"slack", "gchat", "email"}:
-        through = _stored(_entry(data, surface).get("through"))
-        if through:
-            return through, "surface watermark (target never read alone)"
-    return None, None
+    # An unread inbox or message store can contain work older than a whole-service read.
+    if target is None or surface in OWN_READ_SURFACES or target in LOCAL_STORES:
+        return None, None
+    through = _stored(_entry(data, surface).get("through"))
+    return (through, "surface watermark (target never read alone)") if through else (None, None)
 
 
 def _checked(target: str | None) -> str | None:

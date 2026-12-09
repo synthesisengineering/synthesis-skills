@@ -168,6 +168,32 @@ def test_a_manifest_that_cannot_be_read_stops_the_plan(tmp_path, monkeypatch):
     assert done.returncode == 2 and "mailbox manifest" in done.stderr and done.stdout == ""
 
 
+def test_sweep_lists_each_configured_social_inbox_including_its_first_read(tmp_path, monkeypatch):
+    root = workspace(tmp_path, monkeypatch)
+    agents = root / ".agents"
+    (agents / "linkedin-sync.yaml").write_text("workspace: desk\n", encoding="utf-8")
+    (agents / "messenger-sync.yaml").write_text("workspace: desk\ninboxes: [chats, requests]\n", encoding="utf-8")
+    previous = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=2)
+    for surface, inbox in (("linkedin", "focused"), ("messenger", "chats"), ("messenger", "archived")):
+        WATERMARKS.advance(WS, surface, previous.isoformat(), [inbox], now=previous,
+                           coverage={"inbox": inbox, "coverage": {"through": previous.isoformat()}})
+    sources = rows(plan(tmp_path))
+    for key in ("linkedin:focused", "messenger:chats"):
+        assert datetime.fromisoformat(sources[key]["from"]) == previous
+    for key in ("linkedin:other", "messenger:requests"):
+        assert sources[key]["state"] == "never read" and sources[key]["from"] is None
+    assert "messenger:archived" not in sources
+    assert WATERMARKS.window(WS, "messenger", "archived")["oldest"] == int(previous.timestamp())
+
+
+def test_sweep_holds_a_social_inbox_declaration_for_another_workspace(tmp_path, monkeypatch):
+    root = workspace(tmp_path, monkeypatch)
+    (root / ".agents" / "messenger-sync.yaml").write_text("workspace: other-desk\n", encoding="utf-8")
+    done = run(tmp_path, "plan", "--workspace", WS, "--json")
+    assert done.returncode == 2 and not done.stdout
+    assert "other-desk" in done.stderr and WS in done.stderr
+
+
 # --- the calendar and reminders of today and tomorrow ---------------------------------------------------------------
 
 DAY, NEXT = "2026-11-24", "2026-11-25"                                       # a Tuesday and a Wednesday

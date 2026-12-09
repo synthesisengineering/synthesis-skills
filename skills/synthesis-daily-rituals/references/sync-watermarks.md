@@ -63,8 +63,9 @@ python3 -s <rituals>/scripts/sync_watermark.py status  --workspace <W> --surface
 - **`window`** prints `<surface>: <from> → <to> (<span>)` and
   `oldest=<epoch> latest=<epoch>`. The `oldest` is what the read call takes;
   copy it, never derive it. With `--target`, the window follows that target's
-  own watermark. A mailbox, Slack conversation or Google Chat space begins
-  at the workspace's backfill bound on its first read. Other targets with
+  own watermark. On the first read of a mailbox, a Slack conversation, a Google
+  Chat space, a LinkedIn or Messenger inbox, or a local messaging app, read back
+  to the workspace's backfill bound. Other targets with
   no saved read can use the surface watermark, which the output identifies. A bootstrap
   window (nothing written yet) says to read to the workspace's backfill bound
   and to state that bound.
