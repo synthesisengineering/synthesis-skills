@@ -339,14 +339,15 @@ def test_handoff_commits_and_pushes_only_this_sessions_claims(tmp_path):
 def test_prompt_delivers_board_messages_and_grants_typed_approvals(tmp_path, write_config, principal):
     from synthesis import guards
     _knowledge(tmp_path, write_config)
-    board.touch("S3", project="alpha", briefed="alpha")
+    session = {"session_id": principal.transcript.stem, "transcript_path": str(principal.transcript)}
+    board.touch(session["session_id"], project="alpha", briefed="alpha")
     board.message("project:alpha", "S9", "please rebase on main")
-    reason = guards.check("mcp__slack__slack_send_message", {"message": "hi"}, {})
+    reason = guards.check("mcp__slack__slack_send_message", {"message": "hi"}, {}, session=session)
     code = principal(reason, grant=False)  # the harness records the principal's prompt; the hook grants it
-    out = _hook("user-prompt-submit", {"session_id": "S3", "prompt": f"approve {code}"})
+    out = _hook("user-prompt-submit", {**session, "prompt": f"approve {code}"})
     context = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "please rebase on main" in context and "Approved by the principal" in context
-    assert guards.check("mcp__slack__slack_send_message", {"message": "hi"}, {}) is None
+    assert guards.check("mcp__slack__slack_send_message", {"message": "hi"}, {}, session=session) is None
 
 
 def test_session_start_states_the_local_time_first(tmp_path, write_config):
