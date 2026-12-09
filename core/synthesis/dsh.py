@@ -223,17 +223,21 @@ def uncounted(session: dict) -> str:
     return refusal(header, [event for _, event in events], session)
 
 
-def showing(path: str, code: str, since: float, session: dict | None = None) -> tuple | None:
+def showing(path: str, code: str, since: float, session: dict | None = None, *, until: float | None = None) -> tuple | None:
     """(when, the SHA-256 of its line) of the newest prompt in a dsh log that shows the principal typing approve <code>
     after `since`; None for none. Uncounted where the session's prompts carry no approval (`refusal`)."""
     header, events = read(path)
     why = refusal(header, [event for _, event in events], session)
     if why:
         raise approvals.Uncounted(why)
+    first = None
     for when, texts, line in reversed(_typed(header, events)):
-        if when > since and any(code in approvals.typed_codes(text) for text in texts):
-            return when, line
-    return None
+        if when > since and (until is None or when <= until) and any(code in approvals.typed_codes(text) for text in texts):
+            if until is None:
+                return when, line
+            if first is None or when < first[0]:
+                first = when, line
+    return first
 
 
 def _key(text: str):

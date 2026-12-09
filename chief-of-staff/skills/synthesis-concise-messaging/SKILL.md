@@ -25,7 +25,7 @@ Condense messages to 5 sentences or less using the High-Five Habit framework. Mo
 5. **Keep the writer's voice.** Apply voice preferences from `CLAUDE.md` or `AGENTS.md` when present, match the recipient's tone, and be direct without being rude.
 6. **Break the limit when it should break:** legal or compliance messages, emotional support, first impressions, complex technical material, and personal notes where brevity reads as cold.
 7. **Deliver ready-to-use text** with no placeholders.
-8. **Condense the wording, never the point.** Check the condensed message against the original ([synthesis-writing-craft](https://github.com/synthesisengineering/synthesis-skills/blob/v5.52.0/skills/synthesis-writing-craft/SKILL.md) rule 11): the ask, the named deliverable, the decision, its owner, the deadline and any qualification survive, or the writer chose to cut them. Five sentences that drop the deliverable cost the reader more than a sixth sentence would.
+8. **Condense the wording, never the point.** Check the condensed message against the original ([synthesis-writing-craft](https://github.com/synthesisengineering/synthesis-skills/blob/v5.53.0/skills/synthesis-writing-craft/SKILL.md) rule 11): the ask, the named deliverable, the decision, its owner, the deadline and any qualification survive, or the writer chose to cut them. Five sentences that drop the deliverable cost the reader more than a sixth sentence would.
 
 ## Contents
 

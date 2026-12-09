@@ -66,6 +66,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[3]  # the runtime or plugin this copy runs from: its imports, never the repository
@@ -365,7 +366,20 @@ def collections_head(repo: Path, remote: str, branch: str, tree: str, version: s
     return made[head]
 
 
-def publish(repo: Path, version: str, dry_run: bool = False) -> list:
+def check_approved_start(repo: Path, tree: str, start_by: str) -> None:
+    """Check the person's two explicit conditions against the fresh clone and UTC clock."""
+    try:
+        deadline = datetime.strptime(start_by, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise setup.SetupError("start-by must be a UTC timestamp in YYYY-MM-DDTHH:MM:SSZ form") from None
+    if time.time() > deadline.timestamp():
+        raise setup.SetupError(f"the approved last start was {start_by}; a fresh release decision is required")
+    observed = git(repo, "rev-parse", "--verify", "HEAD^{tree}")
+    if observed.returncode or observed.stdout.strip() != tree:
+        raise setup.SetupError(f"the release tree differs from the approved tree {tree}; a fresh release decision is required")
+
+
+def publish(repo: Path, version: str, dry_run: bool = False, condition: tuple = ()) -> list:
     head, tag = git(repo, "rev-parse", "HEAD").stdout.strip(), f"v{version}"
     refspecs = ["HEAD:refs/heads/main", "HEAD:refs/heads/stable", f"refs/tags/{tag}:refs/tags/{tag}"]
     remotes = sorted({line.split()[0] for line in git(repo, "remote", "-v").stdout.splitlines()
@@ -383,6 +397,8 @@ def publish(repo: Path, version: str, dry_run: bool = False) -> list:
     lines, commits = [], {}  # the collections commit for each head the remotes hold: one for those that share one
     for remote in remotes:  # one atomic push per remote: main, stable, the tag and the collections move together or not
         moved = collections_head(repo, remote, branch, tree, version, commits)
+        if condition and not lines:  # building collections and reading remote state may have taken past the deadline
+            check_approved_start(repo, *condition)
         pushed = git(repo, "push", "--atomic", remote, *refspecs, f"{moved}:refs/heads/{branch}")
         seen = dict(reversed(line.split("\t")) for line in git(
             repo, "ls-remote", remote, "refs/heads/main", "refs/heads/stable", f"refs/heads/{branch}",
@@ -810,6 +826,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="release.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("--repo-root", type=Path, help="a release: the canonical checkout, never this copy's folder")
     parser.add_argument("--tag", default="", help="an install: the tag to install, as GitHub serves it")
+    parser.add_argument("--approved-tree", help="the exact Git tree in a conditional release decision")
+    parser.add_argument("--start-by", help="its agreed last start in UTC, YYYY-MM-DDTHH:MM:SSZ")
     parser.add_argument("--clients", type=setup.client_selection, default=list(doctor.HARNESSES),
                         help="comma-separated clients from claude, codex and muse. Add --dsh for DeepSeek Harness")
     parser.add_argument("--install-only", action="store_true", help="install and verify --tag from a fresh clone")
@@ -822,6 +840,10 @@ def main(argv=None) -> int:
         parser.error("a release names --repo-root; --install-only names --tag and no --repo-root")
     if args.tag and not TAG.fullmatch(args.tag):
         parser.error("--tag takes a tag such as v5.23.1")
+    condition = (args.approved_tree, args.start_by) if args.approved_tree is not None or args.start_by is not None else ()
+    if condition and (args.install_only or not re.fullmatch(r"[0-9a-f]{40}", args.approved_tree or "") or
+                      not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args.start_by or "")):
+        parser.error("a conditional release needs both --approved-tree (40 hex digits) and --start-by (UTC), with --repo-root")
     repo = args.repo_root.resolve() if args.repo_root else None
     own = PLUGIN.parent.parent  # the synthesis home whose runtime this copy is, when it runs from one
     if PLUGIN.parent.name == "releases" and os.path.realpath(paths.home()) != os.path.realpath(own):
@@ -838,6 +860,9 @@ def main(argv=None) -> int:
     lines, train, formula, clone, unfinished = [f"preflight: v{version} ready"], "", None, None, False
     try:
         clone = fresh_clone(sha)
+        if condition:
+            check_approved_start(clone, *condition)
+            lines.append(f"approved tree {args.approved_tree}, latest start {args.start_by}, CI passed for main at {sha}")
         if args.install_only and not on_main(clone, sha):
             raise setup.SetupError(f"{args.tag} is not on {CANONICAL} main; install only a release of what is merged there")
         if manifest_version(clone)[0] != version:
@@ -851,7 +876,7 @@ def main(argv=None) -> int:
             if args.dry_run and holders:
                 raise setup.SetupError(f"another release is under way: {holders[0].session} ({holders[0].goal})")
             train = "" if args.dry_run else hold_train(repo, session, version)
-            lines += retrying(publish, clone, version, args.dry_run)
+            lines += retrying(publish, clone, version, args.dry_run, **({"condition": condition} if condition else {}))
             lines += retrying(github_release, clone, version, args.dry_run)
             held_to(clone, sha, version, "gh")
             opened, formula = retrying(homebrew_formula, clone, version, args.dry_run)

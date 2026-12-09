@@ -108,13 +108,46 @@ def how(code: str) -> str:
     return f"approve followed by the code {code}"
 
 
+_ISSUER = _thread._local()
+
+
+@contextlib.contextmanager
+def issuing(session):
+    """A native hook carries its chat in the payload. A command normally gets it from its environment."""
+    previous = getattr(_ISSUER, "session", "")
+    _ISSUER.session = paths.session_id(session) or previous
+    try:
+        yield
+    finally:
+        _ISSUER.session = previous
+
+
+def _issuer() -> str:
+    return getattr(_ISSUER, "session", "") or paths.session_id()
+
+
+def _owned(data, session_id):
+    return not data.get("session") or data["session"] == session_id
+
+
+def _decision_file(folder, key, me):
+    """Two chats reviewing identical bytes have independent decisions. Old records carry their owner inside."""
+    old = _dir(folder) / f"{key}.json"
+    if not me:
+        return old
+    scoped = _dir(folder) / f"{key}.{hashlib.sha256(me.encode()).hexdigest()}.json"
+    if not scoped.exists() and old.exists() and _owned(paths.read_json(old), me):
+        return old
+    return scoped
+
+
 def pending() -> list[str]:
     """The codes of requests waiting for the principal, the hook's and the shells'."""
     return list(dict.fromkeys(p.stem for folder in _folders() for p in folder.glob("*.json") if _request_file(p.stem) == p))
 
 
 def request(kind: str, subject, summary: str, carry: dict | None = None) -> str:
-    """File (or refresh) a pending request; returns the code the principal types. A retry keeps the code the principal
+    """File a pending request and return the code the principal types. A retry keeps the code the principal
     was already shown. Inside `one_code` the request joins the call's, filed together under one code when it ends. A
     request of a kind in EFFECTS carries its subject, and `carry` what else the hook needs to apply it."""
     entry = {"kind": kind, "digest": digest(kind, subject), "summary": summary,
@@ -133,15 +166,30 @@ def _new_code() -> str:
 
 
 def _file(entries: list, code: str) -> str:
+    # Shells use their own request folder. Only the hook can write the sealed lock.
+    with alone() if IN_HOOK else contextlib.nullcontext():
+        return _file_request(entries, code)
+
+
+def _file_request(entries: list, code: str) -> str:
     """File these requests under the code a pending request of exactly these already has (a retry), else under `code`.
     Never a code that carries anything else: a code the principal was shown names exactly what it grants (the
     integration review of 5.24.1, finding 1: a later call's requests joined a code shown for fewer). The hook files in
     the sealed folder; any other process beside its state, marked as a shell's, under a code of a shell's shape."""
     _expire()
     folder, keys = _dir("requests") if IN_HOOK else paths.requests(), sorted(e["digest"] for e in entries)
-    code = next((p.stem for p in folder.glob("*.json") if hooks(p.stem) is IN_HOOK and sorted(_keys(p)) == keys and not
-                 (_dir("answered") / p.name).exists()), code)  # a code he has typed is never shown again
-    paths.write_json(folder / f"{code}.json", {**entries[0], "at": time.time(), **({"also": entries[1:]} if entries[1:] else {}),
+    now, me = time.time(), _issuer()
+    for path in folder.glob("*.json"):
+        data = paths.read_json(path)
+        if (hooks(path.stem) is IN_HOOK and _owned(data, me) and
+                0 <= now - float(data.get("at", 0)) <= TTL_SECONDS and
+                sorted(e["digest"] for e in _entries(data)) == keys and not (_dir("answered") / path.name).exists()):
+            if me and not data.get("session"):
+                paths.write_json(path, {**data, "session": me})  # an originally unbound preview is now shown in this chat
+            return path.stem  # an unchanged retry keeps the original presentation time and preview
+    while (folder / f"{code}.json").exists() or (_dir("answered") / f"{code}.json").exists():
+        code = _new_code()
+    paths.write_json(folder / f"{code}.json", {**entries[0], "at": now, "session": me, **({"also": entries[1:]} if entries[1:] else {}),
                                                **({} if IN_HOOK else {"by": "shell"})})
     return code
 
@@ -172,18 +220,22 @@ def _entries(data: dict) -> list:
     return [e for e in [data, *also] if isinstance(e, dict) and isinstance(e.get("digest"), str) and e.get("kind")]
 
 
-def _keys(path: Path) -> list:
-    return [e["digest"] for e in _entries(paths.read_json(path))]
-
-
 def _expire() -> None:
-    """Drop requests and grants older than the TTL, so state never grows (R8.3); a process that cannot write the sealed
+    """Remove records after their useful life (R8.3). A process that cannot write the sealed
     folder drops only the requests beside its state."""
-    cutoff = time.time() - TTL_SECONDS
+    now = time.time()
+    cutoff = now - TTL_SECONDS
     for path in (p for folder in (*_folders(), _dir("grants"), _dir("effects"), _dir("answered")) for p in folder.glob("*.json")):
         try:
-            if path.stat().st_mtime < cutoff:
-                path.unlink()
+            modified = path.stat().st_mtime
+            if modified >= cutoff:
+                continue
+            # Retain an elapsed preview long enough for an on-time native reply to reach the hook.
+            # Its original deadline still governs new answers. A spent code also stays reserved over this interval.
+            if modified >= cutoff - TTL_SECONDS and (path.parent == _dir("answered") or
+                    path.parent in _folders() and cutoff - TTL_SECONDS <= float(paths.read_json(path).get("at", 0)) <= cutoff):
+                continue
+            path.unlink()
         except (FileNotFoundError, PermissionError):
             pass
 
@@ -317,7 +369,7 @@ def card_answers(prompt: str) -> list:
             name, call, at = json.loads(item["questionItemId"])
         except (TypeError, KeyError, ValueError):
             return []
-        if not (str(name).startswith("request_user_input") and isinstance(call, str) and type(at) is int
+        if not (name in ("request_user_input", "request_user_input_async") and isinstance(call, str) and type(at) is int and at >= 0
                 and isinstance(item.get("answer"), str)):
             return []
         found.append((call, at, item["answer"]))
@@ -338,7 +390,7 @@ def _offered(transcript_path: str, call: str, at: int, turn: str) -> list | None
             if call in line and "request_user_input" in line:
                 body = json.loads(line).get("payload") or {}
                 if (body.get("type") == "function_call" and body.get("call_id") == call
-                        and str(body.get("name", "")).startswith("request_user_input")):
+                        and body.get("name") in ("request_user_input", "request_user_input_async")):
                     made = (body.get("internal_chat_message_metadata_passthrough") or {}).get("turn_id")
                     offered = json.loads(body.get("arguments") or "{}")["questions"][at].get("options") or []
                     return ([o if isinstance(o, str) else json.dumps(o) for o in offered] if isinstance(offered, list)
@@ -414,7 +466,46 @@ def mentioned(prompt: str) -> list[str]:
     return list(dict.fromkeys(code.lower() for code in re.findall(rf"\b{ONE}", prompt or "", re.IGNORECASE)))
 
 
-def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "", codex: bool = False) -> list[str]:
+def withdraw_from_prompt(prompt, record, me, turn, codex):
+    """Withdraw only an exact, affirmative instruction in this chat, before dispatch."""
+    if "withdraw" not in prompt.lower() or not me:
+        return []
+    match = re.fullmatch(rf"withdraw\s+({ONE})", prompt.strip(), re.IGNORECASE)
+    if match and codex and began(record, turn) not in TYPED_TURNS:
+        return ["The chat cannot identify who sent that withdrawal. Hold the action while the principal confirms it in a free-text card showing the original preview."]
+    if not match and record and turn:
+        answers = card_answers(prompt)
+        if len(answers) == 1:
+            call, at, text = answers[0]
+            match = re.fullmatch(rf"withdraw\s+({ONE})", text.strip(), re.IGNORECASE)
+            if match and _offered(record, call, at, turn) != []:
+                return []  # cancellation cards, like the preferred approval card, ask for free text
+    if not match:
+        return []
+    code = match[1].lower()
+    with alone():
+        marker = _dir("answered") / f"{code}.json"
+        request_file = _request_file(code)
+        pending_data, prior = paths.read_json(request_file), paths.read_json(marker)
+        files = [path for folder in ("grants", "effects") for path in _dir(folder).glob("*.json")
+                 if (data := paths.read_json(path)).get("code") == code and data.get("session") == me]
+        if pending_data.get("session") == me:
+            files.append(request_file)
+        if not files:
+            if prior.get("session") == me:
+                if prior.get("withdrawn"):
+                    return [f"Withdrawal of {code} was already recorded."]
+                # A guard can still return an unused reservation. A dispatched action may already have run.
+                paths.write_json(marker, {"session": me, "withdrawn": True, "check_dispatch": True, "left": []})
+            return [f"No action is waiting on {code} in this chat. Check the provider receipt if it already started."]
+        paths.write_json(marker, {"session": me, "withdrawn": True, "left": []})
+        for file in files:
+            file.unlink(missing_ok=True)
+        return [f"Withdrew approval {code} before dispatch."]
+
+
+def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "", codex: bool = False,
+                      held: list | None = None) -> list[str]:
     """Grant every pending request whose code the prompt carries, each with where the session's record ended when the
     principal typed, so that finding his prompt reads only from there, and the session it was typed in; a card's answer,
     and in Codex a typed code, by the turn the harness says it came in (`turn`, R12 and A39: `counted`). A request of a
@@ -424,17 +515,59 @@ def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = 
         ended = {"record_at": os.path.getsize(transcript_path)} if transcript_path and os.path.isfile(transcript_path) else {}
     except OSError:
         ended = {}
-    for code in counted(prompt, transcript_path, turn, codex):
-        pending_file = _request_file(code)
-        data, shell = paths.read_json(pending_file), pending_file.parent == paths.requests()
-        for entry in _entries(data) if data.get("digest") else []:  # every request the code carries (A5)
-            effect = entry["kind"] in EFFECTS and digest(entry["kind"], entry.get("subject")) == entry["digest"]
-            paths.write_json(_dir("effects" if effect else "grants") / f"{entry['digest']}.json", {
-                **(entry if effect else {}), "kind": entry["kind"], "digest": entry["digest"], "summary": entry.get("summary", ""),
-                "code": code, "asked": data.get("at", 0), "at": time.time(), "session": me, "shell": shell, **ended})
-            said.append(entry.get("summary", "") + SHELL * shell)
-        paths.write_json(_dir("answered") / f"{code}.json", {"left": []})  # nothing filed under it later counts (`answered`),
-        pending_file.unlink(missing_ok=True)  # as with a code that matched nothing when typed (review round 2 of 5.25.0)
+    codes = counted(prompt, transcript_path, turn, codex)
+    if not codes:
+        return []
+    with alone():
+        for code in codes:
+            said += _receive(code, me, transcript_path, ended, held)
+    return said
+
+
+def _receive(code, me, transcript_path, ended, held):
+    """Receive each reply independently. Only the harness record can authorize dispatch."""
+    now = time.time()
+    pending_file = _request_file(code)
+    data = paths.read_json(pending_file)
+    answered_file = _dir("answered") / f"{code}.json"
+    prior = paths.read_json(answered_file)
+    if (prior and (not prior.get("left") or not _owned(prior, me))) or not _owned(data, me):
+        if held is not None and data and not _owned(data, me):
+            held.append("That request belongs to another chat. Its original preview is still available there.")
+        return []
+    asked = float(data.get("at", 0))
+    if data and not 0 <= now - asked < 2 * TTL_SECONDS:
+        if held is not None:
+            held.append(f"Code {code} has expired. A new preview is required.")
+        return []
+    shell, said = pending_file.parent == paths.requests(), []
+    late = now >= asked + TTL_SECONDS
+    decision = {"code": code, "asked": asked, "at": now, "session": me, "shell": shell, **ended}
+    verified = not late
+    if data and late:
+        decision["delayed"] = True
+        shown, _, reason = _backing(decision, {"session_id": me, "transcript_path": transcript_path})
+        verified = bool(shown)
+        if not verified and held is not None:
+            held.append(f"Code {code}: {reason}. Only a recorded on-time submission can be used.")
+        if reason == EXPIRED:
+            paths.write_json(answered_file, {"session": me, "left": []})
+            pending_file.unlink(missing_ok=True)
+            return []
+    for entry in _entries(data):
+        if prior and entry["digest"] not in prior["left"]:
+            continue
+        effect = entry["kind"] in EFFECTS and digest(entry["kind"], entry.get("subject")) == entry["digest"]
+        target = _decision_file("effects" if effect else "grants", entry["digest"], me)
+        if target.exists() and (not verified or not _owned(paths.read_json(target), me)):
+            continue  # delayed evidence cannot replace another decision already waiting for this action
+        paths.write_json(target, {**(entry if effect else {}), "kind": entry["kind"], "digest": entry["digest"],
+                                  "summary": entry.get("summary", ""), **decision})
+        if verified:
+            label = f" (code {code})" if held is not None else ""
+            said.append(entry.get("summary", "") + SHELL * shell + label)
+    paths.write_json(answered_file, {"left": [], "session": me})
+    pending_file.unlink(missing_ok=True)
     return said
 
 
@@ -534,7 +667,8 @@ def _prompt(record: dict, session_id: str) -> tuple[float, list]:
     def machine(part: dict) -> bool:
         origin = part.get("origin")
         return any(part.get(k) for k in NOT_TYPED) or (isinstance(origin, dict) and origin.get("kind") != "human")
-    if machine(entry) or any(b.get("type") == "tool_result" for b in blocks):
+    if ((session_id and record.get("sessionId") and record["sessionId"] != session_id)
+            or machine(entry) or any(b.get("type") == "tool_result" for b in blocks)):
         return 0.0, []
     texts = [str(b.get("text") or "") for b in blocks if not machine(b)]
     stamp = record.get("timestamp") or record.get("recorded_at")
@@ -606,7 +740,7 @@ def typed(transcript_path: str, code: str, since: float, session_id: str = "", s
 
 
 def showing(transcript_path: str, code: str, since: float, session_id: str = "", start=None, why: list | None = None,
-            session: dict | None = None) -> tuple | None:
+            session: dict | None = None, until: float | None = None) -> tuple | None:
     """(when, the SHA-256 of its line) of the prompt in the harness's record that shows the principal typing approve
     <code> after `since`, in Codex in a turn he began (A39: what began each other turn it shows the code typed in goes
     into `why`); None for none. The record is read from its end:
@@ -619,10 +753,10 @@ def showing(transcript_path: str, code: str, since: float, session_id: str = "",
     if re.fullmatch(r"session(?:\.v\d+)?\.jsonl(?:\.zstd)?", os.path.basename(transcript_path)):
         from synthesis import dsh
         if dsh.owns(transcript_path):  # a DeepSeek Harness log: read whole, with the session it is judged in (C9)
-            return dsh.showing(transcript_path, code, since, session)
+            return dsh.showing(transcript_path, code, since, session, until=until)
     size = os.path.getsize(transcript_path)
     bounded = isinstance(start, int) and not isinstance(start, bool) and 0 <= start <= size
-    hit, old = re.compile(re.escape(code), re.IGNORECASE), 0
+    hit, old, first = re.compile(re.escape(code), re.IGNORECASE), 0, None
     for line in _lines_back(transcript_path, stop=max(0, start - MARGIN) if bounded else 0):
         if hit.search(line):
             try:
@@ -633,23 +767,28 @@ def showing(transcript_path: str, code: str, since: float, session_id: str = "",
                 codex = record.get("type") == "event_msg"  # a Codex message, which counts by its turn (A39)
             except (ValueError, TypeError, AttributeError):
                 when, texts, turn, codex = 0.0, [], "", False
-            for text in texts if when > since else []:
+            for text in texts if when > since and (until is None or when <= until) else []:
                 if code in counted(text, transcript_path, turn, codex):
-                    return when, hashlib.sha256(line.encode("utf-8", "replace")).hexdigest()
+                    if first is None or when < first[0]:
+                        first = when, hashlib.sha256(line.encode("utf-8", "replace")).hexdigest()
+                    if until is None:
+                        return first
                 if why is not None and codex and code in typed_codes(text):
                     why.append(began(transcript_path, turn))
         stamps = [] if bounded else _stamps(line)
         if stamps:
             old = old + 1 if max(stamps) < since - SLACK_SECONDS else 0
             if old >= OLD_RUN:
-                return None
-    return None
+                break
+    return first
 
 
-def grant(kind: str, subject) -> dict:
+def grant(kind: str, subject, session: dict | None = None) -> dict:
     """The live grant of exactly this subject as recorded (its code, and when it was asked for); {} for none. Spends
     nothing: a batch keeps its code, so each of its sends can find the principal typing it again."""
-    return paths.read_json(_dir("grants") / f"{digest(kind, subject)}.json")
+    me = paths.session_id(session) or _issuer()
+    data = paths.read_json(_decision_file("grants", digest(kind, subject), me))
+    return data if _owned(data, me) else {}
 
 
 def _muse(session: dict | None) -> bool:
@@ -663,7 +802,7 @@ def granted(kind: str, subject, session: dict | None = None, why: list | None = 
     it holds until it expires, for an approval of a thing (an address, an accepted loss, a review) that is the same
     whenever it is read, or that each call it lets through still waits on on its own. With `why`, a grant there that the
     record does not back adds the reason to it."""
-    data = paths.read_json(_dir("grants") / f"{digest(kind, subject)}.json")
+    data = grant(kind, subject, session)
     if data.get("kind") != kind or time.time() - float(data.get("at", 0)) > TTL_SECONDS or _muse(session):
         return False
     shown, _, problem = _backing(data, session)
@@ -679,20 +818,26 @@ def answered(kind: str, subject, session: dict | None = None) -> bool:
     request is spent. A typed code answers each request it carried when first answered, once: a shell writes the time a
     request of its own says it was filed, so one planted under the code again after he typed it would count his prompt
     again (review round 1 of 5.25.0, its note on finding 2). The sealed folder keeps what is left."""
-    key, record = digest(kind, subject), transcript(session)
+    key, record, me = digest(kind, subject), transcript(session), paths.session_id(session) or _issuer()
     for code in pending() if record and not _muse(session) else []:
         file, spent = _request_file(code), paths.read_json(_dir("answered") / f"{code}.json")
         data = paths.read_json(file)
-        if key not in [e["digest"] for e in _entries(data)] or time.time() - float(data.get("at", 0)) > TTL_SECONDS or (
-                spent and key not in spent.get("left", [])):
+        if not _owned(data, me) or key not in [e["digest"] for e in _entries(data)] or (
+                spent and (not _owned(spent, me) or key not in spent.get("left", []))):
             continue
         try:
-            if typed(record, code, float(data.get("at", 0)), paths.session_id(session), session=session):
+            decision = {"asked": data.get("at", 0), "code": code, "session": me}
+            shown, _, _ = _backing(decision, session)
+            if not shown:
+                continue
+            with alone():
+                if paths.read_json(file) != data or paths.read_json(_dir("answered") / f"{code}.json") != spent or time.time() > shown[0] + TTL_SECONDS:
+                    continue
                 rest = [e for e in _entries(data) if e["digest"] != key]  # the code's other requests stay for their own checks
-                paths.write_json(_dir("answered") / f"{code}.json", {"left": [e["digest"] for e in rest if not spent or
+                paths.write_json(_dir("answered") / f"{code}.json", {"session": me, "left": [e["digest"] for e in rest if not spent or
                                                                               e["digest"] in spent.get("left", [])]})
                 if rest:
-                    paths.write_json(file, {**rest[0], "at": data.get("at", 0), "also": rest[1:]})
+                    paths.write_json(file, {**rest[0], "at": data.get("at", 0), "session": me, "also": rest[1:]})
                 else:
                     file.unlink(missing_ok=True)
                 return True
@@ -710,7 +855,11 @@ def void(kind: str, subject) -> list:
     Returns what it removed, (file, bytes) each, for a call that is then held to put back. A request carried beside
     others takes its code with it: that code was shown granting it (the integration review of 5.24.1)."""
     key = digest(kind, subject)
-    files = [_dir("grants") / f"{key}.json"] + [p for folder in _folders() for p in folder.glob("*.json") if key in _keys(p)]
+    me = _issuer()
+    grant_file = _decision_file("grants", key, me)
+    files = [grant_file] if _owned(paths.read_json(grant_file), me) else []
+    files.extend(p for folder in _folders() for p in folder.glob("*.json") if _owned(data := paths.read_json(p), me)
+                 and any(e["digest"] == key for e in _entries(data)))
     removed = []
     for path in files:
         try:
@@ -806,7 +955,8 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
     grant is read before it is spent, so a deadline that ends the read leaves it for the identical retry (2026-11-15:
     two grants were spent, then the read ran past the hook's 4 s); a grant that does not hold, or that the record does
     not back, is spent all the same, and for the latter the request is filed again and this raises."""
-    path = _dir("grants") / f"{digest(kind, subject)}.json"
+    me = paths.session_id(session) or _issuer()
+    path = _decision_file("grants", digest(kind, subject), me)
     try:
         before = path.read_bytes()
     except FileNotFoundError:
@@ -818,31 +968,62 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
     except ValueError:
         data = {}
     data = data if isinstance(data, dict) else {}
-    if data.get("kind") != kind or time.time() - float(data.get("at", 0)) > TTL_SECONDS:
-        _spend(path)
+    if not _owned(data, me):
         return False
-    shown, record, problem = _backing(data, session)
-    if shown:
-        if _spend(path) != before:  # once; a grant put in place while the record was read was never checked
+    shown, record, problem = _backing(data, session) if data.get("kind") == kind else (None, "", EXPIRED)
+    with alone():
+        try:
+            if path.read_bytes() != before:
+                current = paths.read_json(path)
+                if not re.fullmatch(ONE, str(current.get("code") or "")):
+                    _spend(path)  # a malformed replacement cannot be a newer live decision
+                return False
+        except FileNotFoundError:
             return False
-        SPENT.append((path, before))
-        _ledger(data, record, shown)
-        return True
-    _spend(path)
+        if not shown and problem == AWAITING and not _withdrawn(data):
+            raise Unverified(f"Code {data['code']} is held while its native submission time is being recorded. The exact request is preserved.")
+        if _spend(path) != before or _withdrawn(data):
+            return False
+        if shown:
+            if time.time() > shown[0] + TTL_SECONDS:
+                return False
+            SPENT.append((path, before))
+            _ledger(data, record, shown)
+            return True
+        if problem == EXPIRED:
+            return False
     raise Unverified(unbacked(problem, request(kind, subject, str(data.get("summary", "")))))
+
+
+EXPIRED = "the reply or its last-start deadline expired"
+AWAITING = "awaiting the native submission record"
+
+
+def _withdrawn(data):
+    code = str(data.get("code") or "")
+    return not re.fullmatch(ONE, code) or paths.read_json(_dir("answered") / f"{code}.json").get("withdrawn") is True
 
 
 def _backing(data: dict, session: dict | None) -> tuple:
     """(where the session's own record shows the principal typing this grant's code since it was asked for, or None;
     the record; why it does not, or '')."""
-    record, since, turns = transcript(session), max(float(data.get("asked", 0)), time.time() - TTL_SECONDS), []
+    record, asked, now, turns = transcript(session), float(data.get("asked", 0)), time.time(), []
+    if (not _owned(data, paths.session_id(session) or _issuer()) or not 0 <= now - asked <= 2 * TTL_SECONDS
+            or not re.fullmatch(ONE, str(data.get("code") or "")) or _withdrawn(data)):
+        return None, record, EXPIRED
     try:
-        shown = showing(record, str(data.get("code", "")), since, paths.session_id(session), data.get("record_at"), turns,
-                        session) if record else None
+        shown = showing(record, str(data.get("code", "")), asked, paths.session_id(session), data.get("record_at"), turns,
+                        session, until=now + 1) if record else None
     except Uncounted as exc:
         return None, record, str(exc)
     except OSError as exc:
         return None, record, f"the session's transcript could not be read ({exc})"
+    # Native records can round their time to a whole second. Use the first qualifying record, including on retry.
+    now = time.time()
+    if not shown and data.get("delayed") and now <= asked + 2 * TTL_SECONDS:
+        return None, record, AWAITING
+    if (shown and (shown[0] > asked + TTL_SECONDS or not -1 <= now - shown[0] <= TTL_SECONDS)) or (not shown and now > asked + TTL_SECONDS):
+        return None, record, EXPIRED
     return shown, record, "" if shown else (f"{record} shows its code typed only in a turn begun by {begun_by(turns[0])}, and in "
                                             "Codex a typed approval counts only in a turn the principal began (A39)" if turns
                                             else f"{record} shows no prompt from the principal with its code since it was asked for"
@@ -855,11 +1036,46 @@ def unbacked(problem: str, code: str) -> str:
             f"so it was not used. Show them the exact call again and ask them to type {how(code)}.")
 
 
+def outstanding(session: dict) -> list:
+    """Current decisions visible in the issuing session. Every timestamp is a deadline, never a delivery receipt."""
+    me, now, rows = paths.session_id(session), time.time(), []
+    for code in sorted(pending()):
+        file = _request_file(code)
+        data = paths.read_json(file)
+        if data.get("session", "") != me:
+            continue
+        deadline = float(data.get("at") or 0) + TTL_SECONDS
+        state = "Reply by" if now <= deadline else "Reply deadline passed"
+        source = SHELL if file.parent == paths.requests() else ""
+        rows.extend((code, state, deadline, entry.get("summary", "") + source) for entry in _entries(data))
+    for folder in ("grants", "effects", "answered"):
+        for file in sorted(_dir(folder).glob("*.json")):
+            data = paths.read_json(file)
+            if data.get("session") != me:
+                continue
+            if folder == "answered":
+                if data.get("withdrawn"):
+                    state = "Withdrawal recorded · check provider receipt" if data.get("check_dispatch") else "Withdrawn before dispatch"
+                    rows.append((file.stem, state, None, ""))
+                continue
+            if _withdrawn(data):
+                continue
+            shown, _, reason = _backing(data, session) if not _muse(session) else (None, "", "")
+            if shown:
+                state, deadline = "Approved · start by", shown[0] + TTL_SECONDS
+            else:
+                state = "Approval expired" if reason == EXPIRED else "Awaiting native confirmation · reply by"
+                deadline = None if reason == EXPIRED else float(data.get("asked", 0)) + TTL_SECONDS
+            rows.append((data.get("code", ""), state, deadline, data.get("summary", "") + SHELL * bool(data.get("shell"))))
+    return rows
+
+
 def _ledger(data: dict, record: str, shown: tuple) -> None:
     """One line in granted.jsonl for each typed code the hook spends: the code, what it granted, when the principal typed
     it, and the record and line that showed it."""
     row = {"code": data.get("code"), "kind": data.get("kind"), "digest": data.get("digest"), "summary": data.get("summary"),
-           "typed": shown[0], "record": record, "line": shown[1], "at": time.time(), **({"shell": True} if data.get("shell") else {})}
+           "typed": shown[0], "record": record, "line": shown[1], "at": time.time(), "session": data.get("session", ""),
+           **({"shell": True} if data.get("shell") else {})}
     with open(_dir("granted.jsonl"), "a", encoding="utf-8") as log:
         log.write(json.dumps(row, ensure_ascii=False) + "\n")
 
@@ -873,13 +1089,10 @@ def ready(session: dict | None) -> list:
     for path in waiting if record else []:
         data = paths.read_json(path)
         if (data.get("session") != me or data.get("kind") not in EFFECTS or time.time() - float(data.get("at", 0)) > TTL_SECONDS
-                or digest(data["kind"], data.get("subject")) != path.stem):
+                or digest(data["kind"], data.get("subject")) != data.get("digest")
+                or path != _decision_file("effects", data["digest"], me)):
             continue
-        try:
-            shown = showing(record, str(data.get("code", "")), max(float(data.get("asked", 0)), time.time() - TTL_SECONDS), me,
-                            data.get("record_at"), session=session)
-        except OSError:
-            continue
+        shown, _, _ = _backing(data, session)
         found += [(path, data, shown)] if shown else []
     return found
 
@@ -887,11 +1100,14 @@ def ready(session: dict | None) -> list:
 def apply(path: Path, data: dict, shown: tuple, record: str, effect) -> str:
     """Spend one waiting effect grant and apply it (`effect(data)`, what it says it did); one another hook took first is
     left alone, and one whose effect fails is put back for the next hook event to try again."""
-    before = _spend(path)
-    if before is None:
-        return ""
+    with alone():
+        if paths.read_json(path) != data or _withdrawn(data) or time.time() > shown[0] + TTL_SECONDS:
+            return ""
+        before = _spend(path)
+        if before is None:
+            return ""
     try:
-        said = effect(data)
+        said = effect({**data, "at": min(data["at"], shown[0])})  # a scoped allowance uses the verified submission time
     except BaseException:  # a deadline too: the grant stays for the next hook event
         put_back([(path, before)])
         raise

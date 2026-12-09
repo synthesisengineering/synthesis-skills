@@ -6749,7 +6749,7 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _ledger _spend alone answered apply consume grant_from_prompt one_code put_back remember request void"),
+    ("approvals", "_expire _file _file_request _ledger _receive _spend alone answered apply consume grant_from_prompt one_code put_back remember request void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
@@ -7101,6 +7101,7 @@ RELEASE_REPOSITORY = "synthesisengineering/synthesis-skills"
 RELEASE_KIT = ("skills/synthesis-skills-manager/scripts/", "skills/synthesis-onboarding/scripts/")  # its imports with it
 GITHUB_REMOTE = _Pattern(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 RELEASE_OPTIONS = {"--repo-root": r"/.+", "--tag": r"v\d+\.\d+\.\d+", "--clients": r"(?:claude|codex|muse)(?:,(?:claude|codex|muse))*",
+                   "--approved-tree": r"[0-9a-f]{40}", "--start-by": r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ",
                    "--dsh": None,  # setup's dsh install from the release's clone, which waits for the principal's own code (C9)
                    "--session": r"[\w.:-]{1,128}", "--install-only": None, "--dry-run": None}
 RELEASE_CONFIG = _Pattern(  # a checkout's own config keys that run no program and send git nowhere
@@ -7226,6 +7227,8 @@ def _release_tool(command: str, cwd: str, session: dict | None = None) -> dict:
         given[name], at = place(value, not joined) if name == "--repo-root" else value, at + 1
     if "--session" in given and given["--session"] != paths.session_id(session):
         return {}  # another session's id would take or drop that session's hold on the release train
+    if ("--approved-tree" in given) != ("--start-by" in given) or ("--start-by" in given and "--install-only" in given):
+        return {}
     if "--install-only" in given:
         return given if "--tag" in given and "--repo-root" not in given else {}
     return given if "--tag" not in given and given.get("--repo-root") and not release_checkout(given["--repo-root"]) else {}
@@ -16479,7 +16482,8 @@ def check(tool: str, tool_input: dict, config: dict, cwd: str | None = None, ses
     """cwd is the session's working directory (the hook payload's `cwd`); defaults to this process's.
     session is the hook payload, which names the transcript an approval is checked against. The records the call's
     decisions make are written only if it is let through: here for a direct caller, by the hook when it answers."""
-    return _check(tool, tool_input, config, cwd, session)
+    with approvals.issuing(session):
+        return _check(tool, tool_input, config, cwd, session)
 
 
 def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: dict | None) -> str | None:

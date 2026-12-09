@@ -266,8 +266,12 @@ def user_prompt_submit(payload):
     waiting, harness, record = set(approvals.pending()), paths.harness(payload), approvals.transcript(payload)
     shut = MUSE if harness == "muse" else shut  # where a typed code grants nothing, and why
     codex = harness == "codex" or bool(turn)  # Codex alone names a turn, which a typed code counts by (A39)
-    notes = [] if shut else [f"Approved by the principal: {s}" for s in approvals.grant_from_prompt(
-        prompt, record, paths.session_id(payload), turn, codex)]
+    explanations = []
+    withdrawals = [] if shut else approvals.withdraw_from_prompt(prompt, record, paths.session_id(payload), turn, codex)
+    notes = list(withdrawals)
+    notes += [] if shut else [f"Approved by the principal: {s}" for s in approvals.grant_from_prompt(
+        prompt, record, paths.session_id(payload), turn, codex, held=explanations)]
+    notes += explanations
     notes += [f"Not granted: {shut}"] if shut and approvals.typed_codes(prompt) else []
     try:  # where the harness recorded the prompt before this hook ran; else at the turn's next tool call or its end
         notes += [f"Took effect: {s}" for s in apply_effects(payload)]
@@ -280,10 +284,13 @@ def user_prompt_submit(payload):
     # So is a pending code that is in the message and was not approved (2026-11-11: eight of nine were passed over)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
     turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
+    recovery = [c for c in sorted(turned & waiting) if approvals._owned(paths.read_json(approvals._request_file(c)), paths.session_id(payload))]
+    if recovery:
+        notes.append("Keep the pending previews in this chat. Present them together in one confirmation card with an "
+                     "empty answer field. Show the original full preview for each of these codes: " + ", ".join(recovery) +
+                     ". The principal can type the codes there while this turn continues. Omit selectable answers.")
     notes += [(f"Not granted: the pending code {c} was typed in a turn begun by {approvals.begun_by(approvals.began(record, turn))}. "
-               "In Codex a typed approval counts only in a turn the principal began, in the Codex app or its iPhone app or by "
-               "answering a card (A39): ask them to type the word and the code again as a new message there once this turn "
-               "has ended; one queued while a turn runs counts for nothing.") if c in turned else
+               "Codex did not identify the person who submitted this particular message (A39).") if c in turned else
               (f"Not granted: the pending code {c} is in the message, but not as a plain approval in the principal's own "
                "words: the word approve with the code right after it on its line, nothing before the word in its sentence "
                "but yes, ok or please, and in its paragraph no question, condition or change (if, unless, once, after, "
@@ -294,7 +301,8 @@ def user_prompt_submit(payload):
                     "of whose options carries the code (a picked option is the agent's words), given in the turn that asked "
                     "it or in one a card's answer began (R12). Ask them to type the word and the code in the card's answer "
                     "or the main chat.")
-              for c in ([] if shut else approvals.mentioned(prompt)) if c in waiting and c not in typed]
+              for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
+              if c in waiting and c not in typed]
     session_id = paths.session_id(payload)
     me = board.load(session_id) if session_id else None
     project_id = me.project if me else ""
@@ -372,8 +380,12 @@ def pre_tool_use(payload, began=None):
                     reason = str(exc)
                 except Exception as exc:  # a guard that can't decide must not wave the call through
                     reason = f"synthesis guard failed ({type(exc).__name__}: {exc}); blocked rather than allowed"
-                if reason and guards.ASKS_CODE.search(reason) and paths.harness(payload) == "muse":
-                    reason += f"\n\nThis is a Muse session: {MUSE}"
+                if reason and guards.ASKS_CODE.search(reason):
+                    harness, turn = paths.harness(payload), str(payload.get("turn_id") or "")
+                    if harness == "muse":
+                        reason += f"\n\nThis is a Muse session: {MUSE}"
+                    elif (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
+                        reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."
         except _Late:
             reason = late
         finally:
