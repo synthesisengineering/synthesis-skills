@@ -7577,6 +7577,7 @@ def _same_runtime_source(path: str, text: str) -> bool:
 # it loads into every Python run the guard lets through. A test runs each such script both ways in a home of its own and
 # holds it to its usage, writing and starting nothing. The modules below have no command line.
 NO_HELP = frozenset(f"skills/{name}.py" for name in (
+    "synthesis-chief-of-staff/scripts/route_timing",
     "synthesis-inbox-cleanup/scripts/_lib",
     "synthesis-local-messaging/scripts/os_sandbox", "synthesis-bitbucket/scripts/pr_queue",
     *(f"synthesis-voice-learning/scripts/{n}" for n in ("voice_codex", "voice_gmail"))))  # the harvester's modules

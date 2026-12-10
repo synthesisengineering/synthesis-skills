@@ -60,6 +60,35 @@ RSVP, an invitation the agent accepts, a decision in a plan.
 
 ## The travel block
 
+**Compare the reserved time with an independent route reading in each direction.**
+Use the slower credible door-to-door duration for the date, departure, place and mode.
+For transit, include both walks, a realistic wait, transfers and building access. For a car,
+include pickup, traffic at the planned hour and the walk from the curb. State what the
+source already counts. A separate arrival cushion or call setup belongs outside that total.
+
+The checker reads an explicit total such as `Route: rail and walk, 38–43 minutes door to door`.
+It also accepts `Route: rail; components: 8 min walk + 15 min wait and ride + 20 min walk and entry`.
+A stated total takes precedence over its components. Keep alternative modes on the Backup line.
+For a following appointment, record `Setup time required: 10 minutes` in its description.
+The result names the commitment, the gap and the latest departure that keeps the planned allowance.
+
+On the saved read, a travel block may carry its dated `route_estimate`, separate from provider fields.
+For example, a reading for the outbound block could contain:
+
+```json
+{"minutes": [38, 43], "mode": "rail and walk", "source": "Harbor Line weekday planner",
+ "checked_at": "2026-11-11T08:00-05:00", "valid_until": "2026-11-11T17:15-05:00",
+ "departure": "2026-11-11T17:05-05:00", "place": "The Grand Theatre, 149 Main St, Harbor Town",
+ "route": "rail and walk, 38–43 minutes door to door"}
+```
+
+Use the source's validity or the next time the planner must check it. A changed departure,
+event location or route, an expired reading, or a known service disruption (`"disrupted": true`)
+requires a fresh reading. The result gives the source, mode and check time for a dated estimate.
+Plain route text can establish a stated duration; its freshness is unverified. A timetable without
+a duration is labeled accordingly. Obtain current evidence before offering a consequential time.
+Only observed departure and arrival can establish what the trip actually took.
+
 One calendar event on each side, so the time is visibly taken. Its title starts with the policy's
 `block_title` (`Travel` unless set): the word alone, or followed by a colon, a dash or a direction
 (`Travel: to the theatre`, `Travel home`). An event whose title only begins with that word (`Travel

@@ -90,6 +90,10 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
      runs it ([in-person-travel.md](../../synthesis-chief-of-staff/references/in-person-travel.md)), with
      `--inventory <store>` so travel follows the principal's actual attendance; an event whose travel is already over
      is registered as planned, and a sweep over its gaps is recorded partial ("An elapsed day" there; A60).
+     At opening, sweep and close, compare both reserved legs with their current route readings. Carry a
+     shortfall, a stale reading or a setup conflict into the dated plan with the commitment it affects and
+     the latest workable departure. Recheck changed conditions before departure. Keep estimated and actual
+     arrival distinct.
    - **Quiet hours.** Keep the read's busy times for the alerts of the evening: `synthesis audio busy --read <this read>`
      (times only, never a title; [mid-day-and-modes.md](mid-day-and-modes.md), "Autonomous Work and Audio Alerts").
 4. **The inbox cleanup, dry run first,** where `~/.synthesis/inbox-cleanup/scopes.yaml` exists:
