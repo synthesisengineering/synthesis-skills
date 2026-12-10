@@ -5,7 +5,7 @@ license: CC0-1.0
 depends_on: []
 metadata:
   author: Rajiv Pant
-  version: 6.0.0
+  version: 6.0.1
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -24,6 +24,8 @@ Help a writer decide which words to change, what is worth keeping and what still
 4. **Verify observable defects and factual claims on their own evidence.** Confirm a literal placeholder, leaked formatting or a broken citation before proposing a repair. For factual questions, compare the claim with the original reporting and preserve its scope and uncertainty. Give the writer the exact conflicting or missing detail. Use [fact checking](../synthesis-fact-checking/SKILL.md) for source verification.
 5. **A model name, detector result, punctuation count or language background cannot supply an editorial finding.** Give an identical passage the same editorial treatment under human, assisted or unknown authorship. Ordinary repetition may help a reader follow directions. When authorship is the question, state the limit: `Authorship not established from prose cues.` A separate request for dated group evidence belongs to [model writing patterns](../synthesis-model-writing-patterns/SKILL.md).
 6. **Read a publishing batch across its articles.** Five or more texts sharing an author, site or window, or a claim-level defect found in one, call for a cross-document check. From this skill run `python3 scripts/corpus_repetition.py PATH [PATH ...]` or use `--titles-file FILE`. It prints repeated passages and title shapes for editorial judgment. Search for an unsupported claim in different words too. Credit a deliberate refrain, quotation or recurring service instruction.
+
+For correspondence destined for another person, the first approval preview is already a presentation of the draft. Apply the [short-message recipient read](../synthesis-reader-briefing/references/first-use.md#short-messages) to the exact wording. A support engineer may know their own product well and have no reason to recognize an integration or a term from the sender's workplace.
 
 ## Contents
 
