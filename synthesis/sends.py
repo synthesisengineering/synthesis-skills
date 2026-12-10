@@ -273,7 +273,7 @@ def _review_command(reference: str) -> str:
     return "Request the guard's exact preview in this chat before asking the principal for consent:\n" + command
 
 
-def review_proposal(reference: str, session_id: str) -> str:
+def review_proposal(reference: str, session_id: str, *, transcript_path: str = "") -> str:
     from synthesis import approvals
     data = approvals.staged_send(reference, session_id)
     if data["kind"] == "send-window":
@@ -288,7 +288,8 @@ def review_proposal(reference: str, session_id: str) -> str:
     batch = data.get("batch")
     if batch_digest(batch) != data["subject"]:
         raise ValueError("the staged batch differs from the prepared contents; prepare it again")
-    return batch_request(_reviewable(batch), "the staged batch")
+    origin = {"session_id": session_id, "transcript_path": transcript_path}
+    return batch_request(_reviewable(batch, origin), "the staged batch")
 
 
 CAT = LazyPattern(r"\s*cat\s+(['\"]?)([^'\"\s]+)\1\s*")
@@ -672,9 +673,9 @@ def read_batch(file: str) -> dict:
         raise ValueError(f"{_shown(file)} is no batch: {exc}") from None
 
 
-def _reviewable(batch) -> dict:
+def _reviewable(batch, origin: dict | None = None) -> dict:
     batch = checked(batch)
-    harness = sending_harness() if any("tool" in entry for entry in batch["entries"]) else ""
+    harness = sending_harness(origin) if any("tool" in entry for entry in batch["entries"]) else ""
     for n, entry in enumerate(batch["entries"], 1):
         if "tool" in entry:
             problem = _unseen(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"])
@@ -812,12 +813,11 @@ APPS = "mcp__codex_apps__"  # Codex's apps connector: each tool under its app's 
 HOOKS = {"claude-code": "Claude Code", "codex": "Codex"}  # the harnesses whose hooks' names for a call are known
 
 
-def sending_harness() -> str:
-    """The harness of the session this command runs in, whose hook will see the batch's calls: by where it keeps the
-    session's record (the path its prompt hook noted), else by the environment it gave the session's shell."""
+def sending_harness(origin: dict | None = None) -> str:
+    """Use the originating chat's record for a preview. Only shell preparation may fall back to its environment."""
     from synthesis import approvals
-    record = approvals.transcript({"session_id": paths.session_id()})
-    return paths.harness({"transcript_path": record} if record else None)
+    record = approvals.transcript(origin if origin is not None else {"session_id": paths.session_id()})
+    return paths.harness({"transcript_path": record}, use_environment=origin is None)
 
 
 def hook_names(tool: str, harness: str) -> list:

@@ -2353,6 +2353,30 @@ def test_a_claude_code_entry_is_named_as_its_session_is_given_and_never_as_codex
     assert done.returncode == 2 and "Claude Code" in done.stderr and approvals.pending() == []
 
 
+@pytest.mark.parametrize("inherited_claude_marker", [False, True])
+def test_codex_batch_preview_uses_the_originating_chat_in_the_hook(codex, isolated_home, monkeypatch, inherited_claude_marker):
+    from synthesis import install
+    install.refresh_launchers(isolated_home)
+    recipient, body = "reader@example.invalid", "The library closes at five."
+    entry = {"tool": "mcp__codex_apps__gmail__send_email",
+             "input": {"to": [recipient], "subject": "Library hours", "body": f"<p>{body}</p>", "body_format": "html"}}
+    prepared = _cli("sends", "batch", str(batch_file([entry])))
+    assert prepared.returncode == 0, prepared.stderr
+    command = {"command": prepared.stdout.strip().splitlines()[-1]}
+    payload = {**CODEX, "transcript_path": approvals.transcript(CODEX)}
+    monkeypatch.delenv("SYNTHESIS_SESSION")
+    if inherited_claude_marker:
+        monkeypatch.setenv("CLAUDECODE", "1")
+    assert paths.session_id() == ""
+    assert "could not be verified" in guards.check("Bash", command, CONFIG, session=SESSION)
+    assert "could not be verified" in guards.check("Bash", command, CONFIG, session={})
+    assert approvals.pending() == []
+    preview = guards.check("Bash", command, CONFIG, session=payload)
+    assert recipient in preview and body in preview, preview
+    assert "Library hours" in preview and entry["tool"] in preview
+    assert len(approvals.outstanding(CODEX)) == 1 and not sends.batches()
+
+
 def test_a_connector_entry_is_refused_outside_a_claude_code_or_codex_session(monkeypatch):
     """With no session, or a Muse one (where no code is ever granted), no hook's names are known to check an entry by:
     the batch is filed from the session that will send it, as the procedure says. A batch that names no tool files."""

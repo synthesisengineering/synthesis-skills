@@ -4413,6 +4413,10 @@ SENDER_CONTEXT_LINES = 7 + 5 + 111
 CORE_BUDGET += SENDER_CONTEXT_LINES
 PLUGIN_BUDGET += SENDER_CONTEXT_LINES
 
+# One guard line passes the originating hook context. Two path lines refuse shell fallback during preview.
+CORE_BUDGET += 1 + 2
+PLUGIN_BUDGET += 1 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

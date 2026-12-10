@@ -528,13 +528,15 @@ def desktop_agent_roots(unread: list | None = None) -> list:
     return found
 
 
-def harness(payload: dict | None = None) -> str:
+def harness(payload: dict | None = None, *, use_environment: bool = True) -> str:
     """The harness running this process: where its transcript lives, else its environment. Codex sets
     CODEX_THREAD_ID in its shell but not in hook processes, so a hook knows Codex by its rollout file."""
     where = str((payload or {}).get("transcript_path") or "")
     for name, root in transcript_roots().items():
-        if inside(where, str(root)) or (name == "codex" and os.path.basename(where).startswith("rollout-")):
+        if where and (inside(where, str(root)) or (name == "codex" and os.path.basename(where).startswith("rollout-"))):
             return name
+    if not use_environment:
+        return "unknown"
     if os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_SESSION_ID"):
         return "claude-code"
     if os.environ.get("CODEX_THREAD_ID"):

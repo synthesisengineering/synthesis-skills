@@ -15589,7 +15589,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if (len(words) == 4 and words[1:3] == ["sends", "review"]
                 and line == shlex.join(words) and _launcher(words[0], "synthesis")):
             try:
-                return sends.review_proposal(words[3], paths.session_id(session))
+                origin = session or {}
+                return sends.review_proposal(words[3], origin.get("session_id", ""), transcript_path=origin.get("transcript_path", ""))
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 return f"The send preview could not be verified: {exc}"
     posts, writes, feeds = [], [], []

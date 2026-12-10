@@ -9,6 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 ### Fixed
 
 - Before spending a message approval, the guard verifies which chat started the sender. When Claude Code or Codex moves that chat to a new transcript, the guard checks the transcript registered to the same chat. An unidentified sender leaves the approval available for its owner.
+- A Codex chat can review an email batch it prepared even when the approval hook runs without the chat's shell variables. The preview uses the originating chat's record, shows the recipient and full message, and waits for approval.
 
 ## [5.56.0] - 2026-12-09
 
