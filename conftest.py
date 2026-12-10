@@ -101,3 +101,20 @@ def compiled_code_stays_in_the_run(tmp_path_factory):
         os.environ.pop("PYTHONPYCACHEPREFIX", None)
     else:
         os.environ["PYTHONPYCACHEPREFIX"] = named
+
+
+@pytest.fixture
+def sender_process(monkeypatch, request):
+    """The in-process sender tests supply the process observations normally read from the OS.
+    The system-process tests keep the host process table. Each test owns its command line.
+    """
+    from synthesis import sends
+
+    shell, harness = 4300, 4200
+    table = {shell: (harness, "Tue Dec 1 09:00:01 2026", "zsh"), harness: (1, "Tue Dec 1 09:00:00 2026", "claude")}
+    process = {"line": ""}
+    monkeypatch.setattr(sends, "_own_line", lambda: process["line"])
+    if "system_processes" not in request.fixturenames:
+        monkeypatch.setattr(os, "getppid", lambda: shell)
+        monkeypatch.setattr(sends, "_table", lambda: dict(table))
+    return process
