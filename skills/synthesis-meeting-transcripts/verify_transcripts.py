@@ -201,6 +201,21 @@ def content_complete(content, min_markers=5, min_speakers=10):
     )
 
 
+def matches_short_passage(content, source, reviewed_portion):
+    """A short filed conversation must reproduce whole lines of the primary transcript."""
+    if not source:
+        return False
+    sections = re.split(r"(?im)^##[ \t]+Verbatim transcript(?:[ \t]+\([^\n]*\))?[ \t]*$", content)
+    if len(sections) != 2:
+        return False
+    passage = re.split(r"(?im)^##[ \t]+(?:Generated notes|Tool notes)\b", sections[1], maxsplit=1)[0]
+    passage = "\n".join(passage.strip("\r\n").splitlines())
+    primary = "\n".join(source.strip("\r\n").splitlines())
+    if not (count_timestamps(passage) and count_speaker_lines(passage)):
+        return False
+    return passage == primary or (reviewed_portion and "\n" + passage + "\n" in "\n" + primary + "\n")
+
+
 MAX_FILE_BYTES = 16 * 1024 * 1024
 
 
@@ -230,6 +245,23 @@ def read_exact(path: Path) -> bytes:
     return b"".join(chunks)
 
 
+def saved_file_hashes(manifest):
+    """Read the unique, absolute paths and digests recorded at filing."""
+    rows = json.loads(read_exact(Path(manifest)))
+    if not isinstance(rows, list) or not 0 < len(rows) <= 10000:
+        raise ValueError("saved manifest must be a nonempty bounded list")
+    expected = {}
+    for row in rows:
+        path, digest = row["path"], row["sha256"]
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise ValueError("saved manifest paths must be absolute")
+        path = os.path.abspath(path)
+        if path in expected or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("saved manifest needs one SHA-256 per unique path")
+        expected[path] = digest
+    return expected
+
+
 def audit_files(
     paths,
     min_markers=5,
@@ -238,6 +270,7 @@ def audit_files(
     *,
     strict=True,
     expected_hashes=None,
+    source_transcript=None,
 ):
     """Verify exactly this saved set; no glob, prefix skip, or stale neighbor can substitute."""
     results = []
@@ -300,7 +333,8 @@ def audit_files(
         # Undiarized case: enough standalone-timestamp lines (running transcript with no speaker labels).
         # A Details-SUMMARY passes neither — it has few speaker lines and ~0 standalone-timestamp lines,
         # even when it carries many inline timestamps and a misleading "Verbatim transcript" heading.
-        ok = content_complete(content, min_markers, min_speakers)
+        ok = content_complete(content, min_markers, min_speakers) or matches_short_passage(
+            content, source_transcript, expected_hashes is not None)
         results.append(
             {
                 "file": path.name,
@@ -368,6 +402,7 @@ def main(argv=None) -> int:
         "--saved-manifest",
         help="JSON list of exact absolute path and sha256 pairs from this save",
     )
+    parser.add_argument("--source-transcript", help="archived primary transcript to verify a short exact passage")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -391,20 +426,15 @@ def main(argv=None) -> int:
             expected = None
             paths = args.file
             if args.saved_manifest:
-                manifest = Path(args.saved_manifest)
-                entries = json.loads(read_exact(manifest))
-                if not isinstance(entries, list) or len(entries) > 10000:
-                    raise ValueError("saved manifest must be a bounded list")
-                paths = [e["path"] for e in entries]
-                if any(not Path(p).is_absolute() for p in paths):
-                    raise ValueError("saved manifest paths must be absolute")
-                expected = {
-                    str(Path(os.path.abspath(e["path"]))): e["sha256"] for e in entries
-                }
+                expected = saved_file_hashes(args.saved_manifest)
+                paths = list(expected)
+            source = read_exact(Path(args.source_transcript)).decode("utf-8") if args.source_transcript else None
             results = audit_files(
-                paths, args.min_markers, args.min_speakers, expected_hashes=expected
+                paths, args.min_markers, args.min_speakers, expected_hashes=expected, source_transcript=source
             )
         else:
+            if args.source_transcript:
+                raise ValueError("a source transcript requires exact saved files")
             if not meetings_dir.is_dir():
                 raise ValueError(f"not a directory: {meetings_dir}")
             results = audit_dir(

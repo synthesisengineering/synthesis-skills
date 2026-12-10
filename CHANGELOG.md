@@ -9,7 +9,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 ### Fixed
 
 - Restoring a workspace keeps partial clones and ignored local files. A completed clone moves into place only while its destination is free. If another process creates that folder, restore keeps both and reports where it saved the clone.
-- A repeat Google transcript import finds the saved meeting even when its header also names another recorder. When a document contributed to several meetings, the importer checks every filed portion. A changed source is flagged for reconciliation so the combined transcript stays intact.
+- A repeat Google transcript import checks the saved list of meetings and each file's digest. It flags a missing meeting, an edited transcript or a change in the source document. A short recorded conversation can be verified against the words, timestamps and speaker labels in the original.
 
 ## [5.56.1] - 2026-12-10
 

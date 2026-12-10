@@ -4,6 +4,7 @@ local stand-in server only; nothing reaches Google."""
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -427,6 +428,12 @@ def test_named_fetch_recognizes_both_filed_portions_and_a_changed_source(monkeyp
         path.write_text("# Two sources\n> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n"
                         + snapshot + "\n---\n## Verbatim transcript\n" + DIALOGUE)
     before = {p: p.read_bytes() for p in meetings.iterdir()}
+    assert run_main(monkeypatch, tmp_path, drive, *args) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["reason"] == "no reviewed filing record"
+    manifest = tmp_path / "saved.json"
+    manifest.write_text(json.dumps([{"path": str(p), "sha256": hashlib.sha256(data).hexdigest()}
+                                    for p, data in before.items()]))
+    assert run_main(monkeypatch, tmp_path, drive, *args, "--record-filing", str(manifest)) == 0
     assert run_main(monkeypatch, tmp_path, drive, *args) == 0
     report = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert report["verification"] == "already-filed" and report["canonical_files"] == [str(one), str(two)]
@@ -436,7 +443,95 @@ def test_named_fetch_recognizes_both_filed_portions_and_a_changed_source(monkeyp
     assert {p: p.read_bytes() for p in meetings.iterdir()} == before
     two.write_text(snapshot + "\n---\nOnly notes, no recorded turns.\n")
     assert run_main(monkeypatch, tmp_path, drive, *args) == 1
-    assert "INCOMPLETE" in json.loads(capsys.readouterr().out.splitlines()[-1])["file_verdicts"]
+    assert "digest mismatch" in json.loads(capsys.readouterr().out.splitlines()[-1])["reason"]
+
+
+def test_filed_set_survives_missing_and_edited_meetings(monkeypatch, tmp_path, capsys):
+    brief = "00:40:00\n**Ada:** Use the east gate.\n**Bo:** I have the key."
+    drive = FakeDrive(TABS, {**TEXTS, "t.k2": DIALOGUE + brief}, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    args = ("standup", "--date", "2026-10-05")
+    def fetch(*options):
+        rc = run_main(monkeypatch, tmp_path, drive, *args, *options)
+        return rc, json.loads(capsys.readouterr().out.splitlines()[-1])
+    def sweep():
+        rc = run_main(monkeypatch, tmp_path, drive, "--window", "2026-10-05", "2026-10-05")
+        return rc, json.loads(capsys.readouterr().out)["unsaved"]
+    assert fetch()[0] == 0
+    meetings = tmp_path / "repo/transcripts/meetings"
+    raw, = meetings.iterdir()
+    snapshot, = [line for line in raw.read_text().splitlines() if line.startswith("**Source snapshot:**")]
+    raw.rename(tmp_path / "original.md")
+    one, two = meetings / "first.md", meetings / "brief.md"
+    head = f"> Sources: Gemini doc `doc1`\n{snapshot}\n---\n## Verbatim transcript\n"
+    one.write_text(head + DIALOGUE)
+    two.write_text(head + brief)
+    manifest = tmp_path / "saved.json"
+    def record_expected(*paths):
+        manifest.write_text(json.dumps([{"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                                        for p in paths]))
+    record_expected(one, two)
+    assert sweep() == (1, ["doc1"])
+    rc, report = fetch("--record-filing", str(manifest))
+    assert rc == 0 and report["file_verdicts"] == ["OK", "OK"]
+    receipt = Path(report["filing_record"])
+    prior = receipt.read_bytes()
+    assert fetch()[0] == 0 and sweep() == (0, [])
+    one.write_text(one.read_text().replace("point 1.", "point X."))
+    assert fetch("--force")[0] == 1 and receipt.read_bytes() == prior
+    assert sweep() == (1, ["doc1"])
+    record_expected(one, two)
+    assert run_main(monkeypatch, tmp_path, drive, *args, "--record-filing", str(manifest)) == 1
+    assert "review the current receipt" in capsys.readouterr().err
+    assert receipt.read_bytes() == prior
+    one.write_text(head + DIALOGUE)
+    two.rename(tmp_path / "temporarily-absent.md")
+    rc, report = fetch()
+    assert rc == 1 and report["missing"] == ["brief.md"]
+    assert sweep() == (1, ["doc1"])
+    one.rename(tmp_path / "also-absent.md")
+    rc, report = fetch("--force")
+    assert rc == 1 and report["missing"] == ["brief.md", "first.md"]
+    assert list(meetings.iterdir()) == [] and receipt.read_bytes() == prior
+    (tmp_path / "also-absent.md").rename(one)
+    (tmp_path / "temporarily-absent.md").rename(two)
+    unexpected = meetings / "extra.md"
+    unexpected.write_text(head + DIALOGUE)
+    assert fetch()[1]["unexpected"] == ["extra.md"]
+    record_expected(one, two, unexpected)
+    rc, updated = fetch("--record-filing", str(manifest), "--replace-filing", hashlib.sha256(prior).hexdigest())
+    assert rc == 0 and updated["filing_sha256"] != hashlib.sha256(prior).hexdigest()
+    assert fetch()[1]["canonical_files"] == [str(two), str(unexpected), str(one)]
+
+
+def test_only_one_concurrent_filing_wins(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    path = tmp_path / "filing.json"
+    barrier = Barrier(2)
+    def publish(name):
+        barrier.wait()
+        try:
+            return FM.record_filing(path, {"files": {name: hashlib.sha256(name.encode()).hexdigest()}}, None)
+        except (FileExistsError, ValueError):
+            return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        written = list(pool.map(publish, ["first.md", "second.md"]))
+    assert [v for v in written if v] == [hashlib.sha256(path.read_bytes()).hexdigest()]
+    assert {p.name for p in tmp_path.iterdir()} == {"filing.json", ".filing.lock"}
+
+
+def test_an_interrupted_filing_preserves_the_previous_receipt(tmp_path):
+    from unittest.mock import patch
+    path = tmp_path / "source" / "filing.json"
+    old = {"files": {"one.md": "1" * 64}}
+    new = {"files": {"two.md": "2" * 64}}
+    revision = FM.record_filing(path, old, None)
+    with patch.object(FM.os, "replace", side_effect=OSError("interrupted")):
+        with pytest.raises(OSError, match="interrupted"):
+            FM.record_filing(path, new, revision)
+    assert FM.read_filing(path) == (old, revision)
+    assert set(p.name for p in path.parent.iterdir()) == {path.name, ".filing.lock"}
+    assert FM.record_filing(path, new, revision) != revision
 
 
 def test_window_does_not_count_a_retained_backup_as_the_filed_copy(tmp_path):

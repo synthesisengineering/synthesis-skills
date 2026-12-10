@@ -4435,6 +4435,11 @@ PLUGIN_BUDGET += 8 + 8 + 4
 # fetched source, and four return the readback before an ordinary fetch writes a file.
 PLUGIN_BUDGET += 9 + 24 + 4 + 4
 
+# The Google reader adds 103 net lines to register the reviewed set atomically, check each
+# member on a named fetch and hold the sweep at an incomplete filing. The shared verifier
+# adds 30 net lines for exact saved hashes and short passages checked against primary text.
+PLUGIN_BUDGET += 103 + 30
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

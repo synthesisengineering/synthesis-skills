@@ -35,6 +35,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -213,36 +214,128 @@ def filed_headers(meetings: Path):
         yield path, lines, ids
 
 
-def saved_ids(meetings: Path) -> dict:
-    found = {}
-    for path, _, ids in filed_headers(meetings):
+def saved_ids(meetings: Path, account=None, document_ids=None) -> dict:
+    indexed = {}
+    for path, lines, ids in filed_headers(meetings):
+        if document_ids is not None:
+            ids = ids.intersection(document_ids)
         for doc_id in ids:
-            found.setdefault(doc_id, path.name)
+            indexed.setdefault(doc_id, []).append((path, lines))
+    found = {}
+    for doc_id, members in indexed.items():
+        if account is not None:
+            note, _ = read_filing(filing_path(meetings, account, doc_id))
+            if note is not None:
+                if (note.get("account") != account or note.get("source") != doc_id
+                        or note["files"].keys() != {p.name for p, _ in members}):
+                    continue
+                if any(hashlib.sha256(verify_transcripts.read_exact(p)).hexdigest() != note["files"][p.name]
+                       for p, _ in members):
+                    continue
+            elif len(members) > 1 or any(any(line.startswith("**Source snapshot:**") for line in lines)
+                                          and not ordinary_export(lines, doc_id) for _, lines in members):
+                continue
+        found[doc_id] = members[0][0].name
     return found
 
 
-def filed_elsewhere(target, file_id, receipt):
-    """Only an ordinary single-document export at its own path may be replaced by a refetch."""
-    existing = [(path, lines) for path, lines, ids in filed_headers(target.parent)
-                if file_id in ids or path == target]
-    if not existing:
-        return None
-    if len(existing) == 1 and existing[0][0] == target:
-        fields = [line for line in existing[0][1] if line.strip() and not line.startswith("# ")]
-        ordinary = ["**Source:** Gemini meeting notes + full transcript",
-                    f"**Google Doc:** https://docs.google.com/document/d/{file_id}/edit",
-                    f"**Source ID:** google-drive:{file_id}"]
-        fields = [line for line in fields if not re.fullmatch(
-            rf"\*\*Source snapshot:\*\* google-drive:{re.escape(file_id)} sha256:[0-9a-f]{{64}}", line)]
-        if (len(fields) == 5 and fields[:3] == ordinary and fields[3].startswith("**Transcript tab ID:** ")
-                and fields[4].startswith("**Fetched via:** workspace-mcp (")):
+def ordinary_export(lines, file_id):
+    fields = [line for line in lines if line.strip() and not line.startswith("# ") and not re.fullmatch(
+        rf"\*\*Source snapshot:\*\* google-drive:{re.escape(file_id)} sha256:[0-9a-f]{{64}}", line)]
+    ordinary = ["**Source:** Gemini meeting notes + full transcript",
+                f"**Google Doc:** https://docs.google.com/document/d/{file_id}/edit",
+                f"**Source ID:** google-drive:{file_id}"]
+    return (len(fields) == 5 and fields[:3] == ordinary and fields[3].startswith("**Transcript tab ID:** ")
+            and fields[4].startswith("**Fetched via:** workspace-mcp ("))
+
+
+def filing_path(meetings, account, file_id):
+    key = hashlib.sha256(json.dumps([account, file_id]).encode()).hexdigest()
+    return meetings.parent / "source-filings" / "google-drive" / (key + ".json")
+
+
+def read_filing(path):
+    try:
+        data = verify_transcripts.read_exact(path)
+    except FileNotFoundError:
+        return None, None
+    note = json.loads(data)
+    if not isinstance(note, dict) or not isinstance(note.get("files"), dict) or not 0 < len(note["files"]) <= 10000:
+        raise ValueError("unreadable Google filing record; restore its reviewed copy")
+    return note, hashlib.sha256(data).hexdigest()
+
+
+def record_filing(path, note, replaces):
+    """Publish a complete reviewed set. Concurrent or stale amendments cannot replace it."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Keep one lock inode. The OS releases the lock even if the process dies during a save.
+    with (path.parent / ".filing.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        prior, revision = read_filing(path)
+        if prior == note:
+            return revision
+        if revision != replaces:
+            raise ValueError("filing changed; review the current receipt before replacing it")
+        data = (json.dumps(note, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        staged = tempfile.NamedTemporaryFile(prefix=".filing-", suffix=".tmp", dir=path.parent, delete=False)
+        try:
+            with staged:
+                staged.write(data)
+                staged.flush()
+                os.fsync(staged.fileno())
+            os.replace(staged.name, path)
+        finally:
+            Path(staged.name).unlink(missing_ok=True)
+        return hashlib.sha256(data).hexdigest()
+
+
+def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces):
+    paths = {str(path.absolute()): lines for path, lines, ids in filed_headers(target.parent)
+             if file_id in ids or path == target}
+    record = filing_path(target.parent, account, file_id)
+    prior, revision = read_filing(record)
+    if prior is None and not manifest:
+        if not paths or (list(paths) == [str(target.absolute())] and ordinary_export(next(iter(paths.values())), file_id)):
             return None
-    checked = verify_transcripts.audit_files([path for path, _ in existing])
-    matches = all(receipt in lines for _, lines in existing)
-    verified = all(row["status"] in ("OK", "OK (no-source-transcript)") for row in checked)
-    return {"canonical_files": [str(path) for path, _ in existing], "source_snapshot": receipt,
-            "verification": "already-filed" if matches and verified else "reconcile-source",
-            "file_verdicts": [row["status"] for row in checked]}
+    receipt = f"**Source snapshot:** google-drive:{file_id} sha256:{snapshot}"
+    report = {"verification": "reconcile-source", "canonical_files": list(paths), "source_snapshot": receipt,
+              "filing_record": str(record), "filing_sha256": revision, "file_verdicts": []}
+    if manifest:
+        expected = verify_transcripts.saved_file_hashes(manifest)
+        if set(expected) != set(paths):
+            return dict(report, reason="reviewed file list differs from the current meeting set")
+    else:
+        if prior is None:
+            return dict(report, reason="no reviewed filing record")
+        if prior.get("source") != file_id or prior.get("account") != account or prior.get("snapshot") != snapshot:
+            return dict(report, reason="source differs from the reviewed filing")
+        names = {Path(p).name for p in paths}
+        if set(prior["files"]) != names:
+            return dict(report, reason="filed meeting set changed", missing=sorted(prior["files"].keys() - names),
+                        unexpected=sorted(names - prior["files"].keys()))
+        expected = {p: prior["files"][Path(p).name] for p in paths}
+    if not all(receipt in lines for lines in paths.values()):
+        return dict(report, reason="a meeting lacks the current source snapshot")
+    try:
+        checked = verify_transcripts.audit_files([Path(p) for p in paths], expected_hashes=expected,
+                                                 source_transcript=source)
+    except (OSError, ValueError) as exc:
+        return dict(report, reason=str(exc))
+    report["file_verdicts"] = [row["status"] for row in checked]
+    accepted = {"OK"} if source else {"OK", "OK (no-source-transcript)"}
+    if not all(status in accepted for status in report["file_verdicts"]):
+        return dict(report, reason="a filed transcript needs source verification")
+    if manifest:
+        note = {"account": account, "source": file_id, "snapshot": snapshot,
+                "files": {Path(p).name: digest for p, digest in expected.items()}}
+        report["filing_sha256"] = record_filing(record, note, replaces)
+    return dict(report, verification="already-filed")
 
 
 def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, now: dt.datetime | None = None) -> dict:
@@ -250,7 +343,7 @@ def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, 
     now = (now or dt.datetime.now().astimezone()).replace(microsecond=0)
     generic = resolve_pattern(cfg, "Notes by Gemini")
     patterns = cfg.get("meeting_patterns") or {"(generic)": generic}
-    saved, docs, bounded = saved_ids(Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings"), {}, []
+    docs, bounded = {}, []
     for name, pattern in list(patterns.items()) + ([("(undeclared)", generic)] if "(generic)" not in patterns else []):
         text = call(url, account, "search_drive_files", query=f"{pattern} and {modified_in(start, through)}",
                     page_size=PAGE_SIZE, detailed=True)
@@ -259,7 +352,10 @@ def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, 
             bounded.append(name)  # more may exist: the listing cannot be called complete
         for row in rows:
             if row["type"] in (None, DOC_TYPE):
-                docs.setdefault(row["id"], {**row, "pattern": name, "saved": saved.get(row["id"])})
+                docs.setdefault(row["id"], {**row, "pattern": name})
+    saved = saved_ids(Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings", account, docs)
+    for doc_id, item in docs.items():
+        item["saved"] = saved.get(doc_id)
     listed = sorted(docs.values(), key=lambda d: d["modified"] or "")
     unsaved = [d for d in listed if not d["saved"] and d["pattern"] in patterns]
     holds = [(dt.datetime.combine(through, dt.time(23, 59, 59), dt.timezone.utc), "the window's end, in UTC as Drive reads it"),
@@ -297,8 +393,14 @@ def main(argv=None) -> int:
     p.add_argument("--transcript-tab-id", help="the document's own stable tab ID, never a title match")
     p.add_argument("--window", nargs=2, metavar=("FROM", "THROUGH"), help="list the window's docs, saved and unsaved")
     p.add_argument("--force", action="store_true", help="Replace a saved transcript (the old one is kept as .old-*.md)")
+    p.add_argument("--record-filing", metavar="MANIFEST", help="register the exact saved-manifest from the reviewed filing")
+    p.add_argument("--replace-filing", metavar="SHA256", help="expected digest of the filing being deliberately amended")
     p.add_argument("--port", type=int, default=int(os.environ.get("WORKSPACE_MCP_PORT", 8765)))
     args = p.parse_args(argv)
+    if args.replace_filing and (not args.record_filing or not re.fullmatch("[0-9a-f]{64}", args.replace_filing)):
+        p.error("--replace-filing requires --record-filing and the previous receipt's SHA-256")
+    if args.record_filing and (args.window or args.force):
+        p.error("--record-filing requires a named fetch without --force")
     try:
         cfg = load_config(find_config())
     except (FileNotFoundError, ValueError) as e:
@@ -314,7 +416,7 @@ def main(argv=None) -> int:
     if args.window:
         try:
             listing = window(mcp_url, cfg, account, dt.date.fromisoformat(args.window[0]), dt.date.fromisoformat(args.window[1]))
-        except ValueError as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             print(json.dumps({"coverage": "unknown", "reason": str(exc)}))
             return 1
         print(json.dumps(listing, indent=2))
@@ -362,15 +464,16 @@ def main(argv=None) -> int:
               f"**Fetched via:** workspace-mcp ({account}) — {dt.date.today().isoformat()}\n\n---\n\n")
     out_file = Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings" / f"{slugify(args.meeting)}-{target_date}.md"
     try:
-        filed = filed_elsewhere(out_file, file_id, receipt)
+        filed = filed_elsewhere(out_file, account, file_id, snapshot, selected["transcript"],
+                                args.record_filing, args.replace_filing)
         if filed is not None:
             print(json.dumps(filed))
             return 0 if filed["verification"] == "already-filed" else 1
         save(out_file, header + body, args.force)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    audit = verify_transcripts.audit_files([out_file])[0]
+    audit = verify_transcripts.audit_files([out_file], source_transcript=selected["transcript"])[0]
     print(json.dumps({"saved": str(out_file), "verification": audit["status"]}))
     return 0 if audit["status"] in ("OK", "OK (no-source-transcript)") else 1
 
