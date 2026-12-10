@@ -1,10 +1,11 @@
-# Release notes: 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.5.0 — verify the complete filing on a repeat import
 - 1.4.0: the connector's autostart runs the runtime's sealed copy
 - 1.3.0: the rewrite to the D8 standard; rule 9 covers the scanner's output only
 - 1.2.1: every script runs from the runtime's copy
@@ -21,6 +22,10 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.5.0 — verify the complete filing on a repeat import
+
+When a Google document contains more than one meeting, the named fetch records the reviewed files and their digests. On a repeat import it reports which file changed or which meeting is missing. A short conversation can pass when its timestamped speaker lines match the primary transcript. The [filing procedure](protocol-steps.md) explains how to register a filing and review a change.
 
 ## 1.4.0 — the connector's autostart runs the runtime's sealed copy
 
