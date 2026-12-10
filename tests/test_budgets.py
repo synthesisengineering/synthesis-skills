@@ -4407,6 +4407,10 @@ PLUGIN_BUDGET += 16 + 4
 # Sixteen sweep lines identify open and resolved correspondence sections and keep each bold numbered action with its details.
 PLUGIN_BUDGET += 16
 
+# Travel uses 37 lines to identify return copies, retain independent overlaps and honor an agreed overnight stop.
+# Five route-timing lines distinguish a missing setup duration from an explicitly immediate start.
+PLUGIN_BUDGET += 37 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

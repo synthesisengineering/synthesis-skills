@@ -71,6 +71,12 @@ It also accepts `Route: rail; components: 8 min walk + 15 min wait and ride + 20
 A stated total takes precedence over its components. Keep alternative modes on the Backup line.
 For a following appointment, record `Setup time required: 10 minutes` in its description.
 The result names the commitment, the gap and the latest departure that keeps the planned allowance.
+If the return ends when the next call begins, record the minutes needed to join. Write `Setup: 0 minutes`
+when the traveler confirms they can join immediately.
+
+A personal return can appear on another calendar as a Busy hold. The checker recognizes an availability
+copy by its exact times, organizer and provider footer, or its shared calendar UID. If another booking
+could be the source, only a copy with the return’s UID is excluded. Other bookings remain visible.
 
 On the saved read, a travel block may carry its dated `route_estimate`, separate from provider fields.
 For example, a reading for the outbound block could contain:
