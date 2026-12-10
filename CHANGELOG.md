@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.56.2] - 2026-12-10
+
+### Fixed
+
+- Restoring a workspace keeps partial clones and ignored local files. A completed clone moves into place only while its destination is free. If another process creates that folder, restore keeps both and reports where it saved the clone.
+- A repeat Google transcript import finds the saved meeting even when its header also names another recorder. When a document contributed to several meetings, the importer checks every filed portion. A changed source is flagged for reconciliation so the combined transcript stays intact.
+
 ## [5.56.1] - 2026-12-10
 
 ### Fixed

@@ -28,9 +28,11 @@ every declared doc is saved and `advance_through` is set, and 1 otherwise. A too
 `{"coverage": "unknown", ...}` and exits 1.
 
 With hosted connectors, run the same Drive search for each declared pattern with the window's `modifiedTime`
-bounds, follow every page, and compare each doc ID with the IDs the saved files name. A saved file names its
-doc in one of the three forms `--window` reads: a `**Source ID:**` header, a Google Doc link, or the first
-backticked ID on a `> Source:` line (`` > Source: Gemini doc `<id>` ``).
+bounds, follow every page, and compare each doc ID with the IDs the saved files name.
+Look in the meeting header for `google-drive:<id>`, a Google Docs link, or a Gemini
+document or Google Drive ID on a source line (`` > Source: Gemini doc `<id>` ``).
+In a combined record, match each source to its provider. A Plaud recording ID cannot
+establish that a Google document has been saved.
 
 Filter the inventory by nothing but the declared patterns: never by meeting title or perceived relevance.
 

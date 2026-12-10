@@ -104,6 +104,37 @@ When a file already exists at that path:
 - If it differs (Gemini sometimes regenerates its notes), save the newly fetched version and keep the old one as
   `{path}.old-{timestamp}.md`, so nothing is lost.
 
+#### When recordings overlap
+
+A recorder can keep running through a break and capture a second meeting. Compare the speakers, the time and
+the conversation itself. Use a passage present in both recordings to align their clocks. For consecutive
+portions, look for the exchange that connects them. Give a separate conversation its own meeting record,
+even if it fell inside the same booking. Where the evidence leaves the boundary uncertain, identify the
+unassigned interval and retain both originals.
+
+Keep the original exports in the meeting's private archive. Record each provider, its recording or document
+ID, its local timestamps and the digest of the archived bytes. Name the contributing sources in the canonical
+meeting header. For example, `` > Sources: Gemini doc `example-doc` and Plaud recording `example-recording` ``.
+If one original spans two meetings, cite the interval each meeting uses.
+
+When the Google importer supplies a source snapshot line, copy it into each meeting you have checked against
+that source. The digest covers the fetched notes, transcript and tab selection. A named fetch can then recognize
+the same source content across every filed portion. If the provider changes it or an existing meeting lacks
+the snapshot, read the changed material beside the canonical records and reconcile it before recording the new digest.
+
+Copy the spoken turns in order. An identical exchange can appear once with pointers into both sources.
+Preserve conflicting wording or speaker labels alongside their source pointers. Use a name when the recording
+establishes it and retain an unknown speaker otherwise. Mark a gap where neither recorder supplies words.
+A four-second recording with no speech accounts for an empty capture. It supplies no words for the gap.
+Give generated notes their own section.
+
+Before removing a redundant local copy, read back each canonical file under Step 4.5. Trace every source
+interval to its meeting or its documented gap. Recover each archived original and compare its digest. Update
+references to the old local file and open them at their intended meeting or passage. Repeat the import with
+the same provider IDs and verify that it resolves to the recorded meetings without creating another copy.
+An incomplete read, an unresolved interval or a missing original keeps cleanup open. Keep the upstream
+recordings and documents in place.
+
 ### Step 4.5: Verify that both halves landed
 
 A meeting counts as fetched only when the saved file holds both the notes summary and the verbatim transcript

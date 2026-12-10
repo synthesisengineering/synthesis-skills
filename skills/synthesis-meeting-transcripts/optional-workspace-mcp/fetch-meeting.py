@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -181,14 +182,67 @@ ROW = re.compile(r'Name: "(?P<name>[^"\n]*)" \(ID: (?P<id>[A-Za-z0-9_-]+)(?:, Ty
 MARGIN_HOURS = 2  # this check reads Drive, never a calendar; on 2026-10-08 it passed two meetings still under way
 
 
-def saved_ids(meetings: Path) -> dict:
-    """Doc ID to saved file: a `**Source ID:**` header, a Google Doc link, or a `> Source:` line's first backticked ID."""
-    found = {}
+GOOGLE_DOC_REFERENCE = re.compile(
+    r"(?<![\w./-])(?:google-drive:|(?:https?://docs\.google\.com)?/document/(?:u/\d+/)?d/)([A-Za-z0-9_-]+)", re.I)
+SOURCE_ROW = re.compile(r"^[ \t]*(?:>[ \t]*)?(?:\*\*)?Sources?:(?:\*\*)?[ \t]*", re.I)
+LABELED_GOOGLE_ID = re.compile(
+    r'\b(?:(?:Gemini(?: notes?)?|Google) doc(?:ument)?(?: "[^"\n]+",? (?:Google )?Drive)?(?: ID)?|Google Drive ID)'
+    r"[ \t]*:?[ \t]*`([A-Za-z0-9_-]+)`", re.I)
+
+
+def filed_headers(meetings: Path):
+    """Yield the active records, their source lines and every Google document they name."""
     for path in sorted(meetings.glob("*.md")) if meetings.is_dir() else []:
-        head = path.read_text(encoding="utf-8", errors="replace")[:4000]
-        for doc_id in re.findall(r"(?:google-drive:|/document/d/)([A-Za-z0-9_-]+)|^>[ \t]*Source:[^\n]*?`([A-Za-z0-9_-]+)`", head, re.M):
-            found.setdefault(doc_id[0] or doc_id[1], path.name)
+        if re.search(r"\.old-\d{14}\.md$", path.name):
+            continue  # a retained export is not the active meeting record
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            header = stream.read(4000)
+        if header.startswith("---\n"):
+            header = header.removeprefix("---").replace("\n---\n", "\n", 1)  # retain the metadata and following header
+        lines, ids = [], set()
+        for line in header.splitlines():
+            if line.strip() == "---":
+                break
+            heading = re.match(r"^#{2,6}[ \t]+(.+)", line)
+            if heading and heading[1].strip().casefold() not in {"source", "sources", "provenance", "metadata", "meeting details"}:
+                break
+            lines.append(line)
+            ids.update(GOOGLE_DOC_REFERENCE.findall(line))
+            if SOURCE_ROW.match(line):
+                ids.update(LABELED_GOOGLE_ID.findall(line))
+        yield path, lines, ids
+
+
+def saved_ids(meetings: Path) -> dict:
+    found = {}
+    for path, _, ids in filed_headers(meetings):
+        for doc_id in ids:
+            found.setdefault(doc_id, path.name)
     return found
+
+
+def filed_elsewhere(target, file_id, receipt):
+    """Only an ordinary single-document export at its own path may be replaced by a refetch."""
+    existing = [(path, lines) for path, lines, ids in filed_headers(target.parent)
+                if file_id in ids or path == target]
+    if not existing:
+        return None
+    if len(existing) == 1 and existing[0][0] == target:
+        fields = [line for line in existing[0][1] if line.strip() and not line.startswith("# ")]
+        ordinary = ["**Source:** Gemini meeting notes + full transcript",
+                    f"**Google Doc:** https://docs.google.com/document/d/{file_id}/edit",
+                    f"**Source ID:** google-drive:{file_id}"]
+        fields = [line for line in fields if not re.fullmatch(
+            rf"\*\*Source snapshot:\*\* google-drive:{re.escape(file_id)} sha256:[0-9a-f]{{64}}", line)]
+        if (len(fields) == 5 and fields[:3] == ordinary and fields[3].startswith("**Transcript tab ID:** ")
+                and fields[4].startswith("**Fetched via:** workspace-mcp (")):
+            return None
+    checked = verify_transcripts.audit_files([path for path, _ in existing])
+    matches = all(receipt in lines for _, lines in existing)
+    verified = all(row["status"] in ("OK", "OK (no-source-transcript)") for row in checked)
+    return {"canonical_files": [str(path) for path, _ in existing], "source_snapshot": receipt,
+            "verification": "already-filed" if matches and verified else "reconcile-source",
+            "file_verdicts": [row["status"] for row in checked]}
 
 
 def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, now: dt.datetime | None = None) -> dict:
@@ -297,16 +351,23 @@ def main(argv=None) -> int:
     else:
         body = f"## Tool notes — lossy derivative\n\n{selected['notes']}\n\n## Verbatim transcript\n\n{selected['transcript']}"
     human = f"{start.strftime('%A')}, {start.strftime('%B')} {start.day}, {start.year}"
+    snapshot = hashlib.sha256(json.dumps(selected, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    receipt = f"**Source snapshot:** google-drive:{file_id} sha256:{snapshot}"
     header = (f"# {args.meeting.title()} — {human}\n\n"
               f"**Source:** Gemini meeting notes + full transcript\n"
               f"**Google Doc:** https://docs.google.com/document/d/{file_id}/edit\n"
               f"**Source ID:** google-drive:{file_id}\n"
+              f"{receipt}\n"
               f"**Transcript tab ID:** {selected.get('transcript_tab_id') or 'none'}\n"
               f"**Fetched via:** workspace-mcp ({account}) — {dt.date.today().isoformat()}\n\n---\n\n")
     out_file = Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings" / f"{slugify(args.meeting)}-{target_date}.md"
     try:
+        filed = filed_elsewhere(out_file, file_id, receipt)
+        if filed is not None:
+            print(json.dumps(filed))
+            return 0 if filed["verification"] == "already-filed" else 1
         save(out_file, header + body, args.force)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     audit = verify_transcripts.audit_files([out_file])[0]

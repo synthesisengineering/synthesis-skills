@@ -202,6 +202,44 @@ def test_e22_a_blockquote_source_line_marks_its_doc_saved(monkeypatch, tmp_path)
     assert result["unsaved"] == ["docB"] and result["advance_through"] == "2026-10-02T10:59:59-04:00"
 
 
+@pytest.mark.parametrize("sources", [
+    "https://docs.google.com/document/d/docA/edit and Plaud `docB`",
+    "Plaud `docB` and https://docs.google.com/document/d/docA/edit",
+    "Plaud `docB` and Gemini doc `docA`",
+    'Gemini notes doc "Standup", Drive ID `docA` and Plaud `docB`',
+    "Plaud `docB`; Google Drive ID `docA`",
+])
+def test_mixed_sources_keep_the_google_document_and_leave_foreign_ids_unsaved(monkeypatch, tmp_path, sources):
+    cfg = config(tmp_path)
+    meetings = Path(cfg["transcripts_repo"]) / "transcripts" / "meetings"
+    meetings.mkdir(parents=True)
+    (meetings / "joined.md").write_text(f"# Standup\n\n> Source: {sources}\n", encoding="utf-8")
+    listing = row("docA", "2026-10-01T15:00:00Z") + row("docB", "2026-10-02T15:00:00Z")
+    result, _ = run_window(monkeypatch, cfg, listing, FM.dt.date(2026, 10, 1), FM.dt.date(2026, 10, 2), LATER)
+    assert {doc["id"]: doc["saved"] for doc in result["documents"]} == {"docA": "joined.md", "docB": None}
+    assert result["unsaved"] == ["docB"]
+    assert result["advance_through"] == "2026-10-02T10:59:59-04:00"
+
+
+@pytest.mark.parametrize("front_matter", ["---\n---\n", "---\nformat: meeting\n---\n"])
+def test_combined_meeting_retains_each_google_source_but_ignores_transcript_citations(tmp_path, front_matter):
+    note = tmp_path / "combined.md"
+    note.write_text(
+        "# Combined\n\n> Sources: Gemini doc `alpha`, Google Doc `beta` and Plaud `gamma`.\n"
+        "**Google Doc:** https://docs.google.com/document/u/1/d/delta/edit\n"
+        "> Source: https://calendar.example.invalid/document/d/unrelated/edit\n\n"
+        "## Verbatim transcript\n\nReader: https://docs.google.com/document/d/discussion/edit\n",
+        encoding="utf-8",
+    )
+    second = tmp_path / "second.md"
+    second.write_text(f"{front_matter}# Second\n\n## Meeting details\n"
+                      "**Google Doc:** /document/d/epsilon/edit\n\n---\n\n"
+                      "Speaker: https://docs.google.com/document/d/shared-in-conversation/edit\n", encoding="utf-8")
+    assert FM.saved_ids(tmp_path) == {
+        "alpha": note.name, "beta": note.name, "delta": note.name, "epsilon": second.name,
+    }
+
+
 def test_e22_a_full_search_page_is_bounded_and_never_advances(monkeypatch, tmp_path):
     cfg = config(tmp_path)
     listing = "".join(row(f"doc{i}", f"2026-10-01T{i % 24:02d}:00:00Z") for i in range(FM.PAGE_SIZE))
@@ -359,6 +397,52 @@ def test_a_changed_refetch_keeps_the_old_copy(monkeypatch, tmp_path):
     assert run_main(monkeypatch, tmp_path, changed, "standup", "--date", "2026-10-05") == 1  # exists, differs
     assert run_main(monkeypatch, tmp_path, changed, "standup", "--date", "2026-10-05", "--force") == 0
     assert len(list((tmp_path / "repo" / "transcripts" / "meetings").glob("standup-2026-10-05.old-*.md"))) == 1
+
+
+@pytest.mark.parametrize("filename", ["joined.md", "standup-2026-10-05.md"])
+@pytest.mark.parametrize("option", [[], ["--force"]])
+def test_named_fetch_keeps_an_existing_joined_record(monkeypatch, tmp_path, capsys, filename, option):
+    meetings = tmp_path / "repo/transcripts/meetings"
+    meetings.mkdir(parents=True)
+    joined = meetings / filename
+    original = "> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n---\n## Verbatim transcript\n" + DIALOGUE
+    joined.write_text(original)
+    drive = FakeDrive(TABS, TEXTS, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    assert run_main(monkeypatch, tmp_path, drive, "standup", "--date", "2026-10-05", *option) == 1
+    report = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert report["verification"] == "reconcile-source" and report["canonical_files"] == [str(joined)]
+    assert list(meetings.iterdir()) == [joined] and joined.read_text() == original
+
+
+def test_named_fetch_recognizes_both_filed_portions_and_a_changed_source(monkeypatch, tmp_path, capsys):
+    drive = FakeDrive(TABS, TEXTS, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    args = ("standup", "--date", "2026-10-05")
+    assert run_main(monkeypatch, tmp_path, drive, *args) == 0
+    meetings = tmp_path / "repo/transcripts/meetings"
+    initial, = meetings.iterdir()
+    snapshot, = [line for line in initial.read_text().splitlines() if line.startswith("**Source snapshot:**")]
+    one, two = meetings / "first.md", meetings / "second.md"
+    initial.rename(one)
+    for path in (one, two):
+        path.write_text("# Two sources\n> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n"
+                        + snapshot + "\n---\n## Verbatim transcript\n" + DIALOGUE)
+    before = {p: p.read_bytes() for p in meetings.iterdir()}
+    assert run_main(monkeypatch, tmp_path, drive, *args) == 0
+    report = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert report["verification"] == "already-filed" and report["canonical_files"] == [str(one), str(two)]
+    changed = FakeDrive(TABS, {**TEXTS, "t.notes": "A changed provider note."}, listing=drive.listing)
+    assert run_main(monkeypatch, tmp_path, changed, *args, "--force") == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["verification"] == "reconcile-source"
+    assert {p: p.read_bytes() for p in meetings.iterdir()} == before
+    two.write_text(snapshot + "\n---\nOnly notes, no recorded turns.\n")
+    assert run_main(monkeypatch, tmp_path, drive, *args) == 1
+    assert "INCOMPLETE" in json.loads(capsys.readouterr().out.splitlines()[-1])["file_verdicts"]
+
+
+def test_window_does_not_count_a_retained_backup_as_the_filed_copy(tmp_path):
+    (tmp_path / "meeting.old-20261005163300.md").write_text("**Source ID:** google-drive:prior\n")
+    (tmp_path / "active.md").write_text("**Source ID:** google-drive:active\n")
+    assert FM.saved_ids(tmp_path) == {"active": "active.md"}
 
 
 def test_config_reader_handles_the_documented_schema(tmp_path):

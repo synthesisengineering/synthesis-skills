@@ -4421,6 +4421,20 @@ PLUGIN_BUDGET += 1 + 2
 # Five route-timing lines distinguish a missing setup duration from an explicitly immediate start.
 PLUGIN_BUDGET += 37 + 5
 
+# Workspace restore adds one import, 19 lines for exclusive publication, two for symlink refusal,
+# three for checking working-tree status, and two net for private staging and reporting retained clones.
+PLUGIN_BUDGET += 1 + 19 + 2 + 3 + 2
+
+# The transcript reader adds eight lines for provider-qualified identifiers and eight net
+# lines to bound the header read, stop at the record body and keep every Google source.
+# Four lines distinguish front matter from the separator before the meeting body.
+PLUGIN_BUDGET += 8 + 8 + 4
+
+# Nine lines retain the active meeting headers and exclude dated backups. Twenty-four
+# identify a standalone export or read back every filed portion. Four fingerprint the
+# fetched source, and four return the readback before an ordinary fetch writes a file.
+PLUGIN_BUDGET += 9 + 24 + 4 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
