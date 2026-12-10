@@ -1,11 +1,11 @@
 ---
 name: synthesis-agent-correspondence
-description: "Compose and send agent messages on Slack and email: lanes, personas, disclosure signatures, send gates. Use to send on a principal's behalf."
+description: "Prepare email, chat, support forms and approval previews for a principal. Review the exact message as its recipient before showing or sending it."
 license: "Apache-2.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "4.5.2"
+  version: "4.6.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5

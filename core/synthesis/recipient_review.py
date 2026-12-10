@@ -77,7 +77,8 @@ class Draft:
             raise ValueError("the requested reader must be one of the addressed recipients")
         view = {**self.visible, "recipient": recipient, "prior_visible_messages": self.recipients[recipient]}
         binding = sends.batch_digest({"draft_sha256": self.digest, "view": view})
-        return {"draft_sha256": self.digest, "view_sha256": binding, "view": view}
+        questions = QUESTIONS if self.recipients[recipient] else QUESTIONS + ("context",)
+        return {"draft_sha256": self.digest, "view_sha256": binding, "questions": questions, "view": view}
 
     def checked(self, evidence, *, filed_body=None):
         if not isinstance(evidence, dict) or evidence.get("draft_sha256") != self.digest:
@@ -92,8 +93,8 @@ class Draft:
             if record.get("verdict") != "ready":
                 raise ValueError("an editorial read is unfinished or calls for a revision")
             reading = record.get("reading")
-            if not isinstance(reading, dict) or set(reading) != set(QUESTIONS):
-                raise ValueError("answer all four recipient questions before presenting the draft")
+            if not isinstance(reading, dict) or set(reading) != set(prepared["questions"]):
+                raise ValueError("before presenting the draft answer " + ", ".join(prepared["questions"]))
             # An address or attachment name alone cannot supply the reason for contacting someone.
             passages = [self.body, *self.recipients[who]]
             if "subject" in self.visible:

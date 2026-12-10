@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.55.0] - 2026-12-09
+
+### Added
+
+- When someone will receive a message without an earlier conversation, `synthesis sends reader-view` asks a reviewer to explain the subject and the people or systems involved using only what that recipient will see. `synthesis sends checked-draft` requires the reviewer to quote the words that supply that context. The correspondence guide applies this check before showing a support request or other outgoing text in an approval card.
+
 ## [5.54.0] - 2026-12-08
 
 ### Added
