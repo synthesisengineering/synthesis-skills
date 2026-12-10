@@ -429,6 +429,20 @@ def test_two_windows_verify_each_named_copy_and_retain_independent_bookings(tmp_
     assert any("walk back" in gap and '"Independent review"' in gap for gap in trip["lacks"])
 
 
+def test_booked_walk_back_ignores_its_own_availability_copy_only(tmp_path):
+    back = entry("walk-back", "Travel: walk back", "13:00", "13:04", own=True, day=NEXT,
+                 description="For: " + LUNCH["summary"])
+    copy = dict(back, calendar="work@example.test", id="other-calendar-block", summary="Busy",
+                visibility="private", description=BLOCKED_EVENT_CREDIT + ".")
+    booked = [PROGRAM_DAY, LUNCH, back, copy]
+    code, report = check_program_walk(tmp_path, AGENDA, booked)
+    assert code == 0 and not found(report, LUNCH)["lacks"], report
+    meeting = entry("call", "Independent call", "13:02", "13:10", "Zoom", day=NEXT)
+    code, report = check_program_walk(tmp_path, AGENDA, [meeting, *booked])
+    issues = found(report, LUNCH)["lacks"]
+    assert code == 1 and len(issues) == 1 and "Independent call" in issues[0], report
+
+
 def test_host_copy_uses_its_own_window_even_without_a_reservation(tmp_path):
     ref = dict(MIRROR_REF, source="The calendar owner confirmed this copy of the host program")
     program = dict(AGENDA, mirrors=[ref])

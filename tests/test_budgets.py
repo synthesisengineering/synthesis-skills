@@ -4417,6 +4417,10 @@ PLUGIN_BUDGET += SENDER_CONTEXT_LINES
 CORE_BUDGET += 1 + 2
 PLUGIN_BUDGET += 1 + 2
 
+# Travel uses 37 lines to identify return copies, retain independent overlaps and honor an agreed overnight stop.
+# Five route-timing lines distinguish a missing setup duration from an explicitly immediate start.
+PLUGIN_BUDGET += 37 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
