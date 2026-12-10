@@ -144,6 +144,8 @@ commitment written with no tag is carried for as long as someone copies it and n
   headings; `Sent to the team` is one, and `sent from my phone` says nothing). The nearest enclosing
   heading that says either way decides: a bucket under the task section is read unless its own words say
   finished, and the plan's own title places nothing. A heading that is all inline code is no heading to the sweep.
+  Correspondence sections named `Open Actions`, `Open Actions & Commitments`, `Replies owed`, `Actions owed`
+  or `Decisions owed` carry their entries. A subsection named `Resolved Actions / Confirmations` closes its group.
 - *Which entries.* Each top-level list entry there, and each row of a table that stands directly under such a
   heading, before any list. A table's first row is its header, so a block of piped lines with no header loses its
   first line. A row is named by its first cell that says what it is (not a number, not a time), and a row that is
@@ -151,6 +153,8 @@ commitment written with no tag is carried for as long as someone copies it and n
   heading whose own words place tasks (`Tasks`, `Priority Tasks`), and a schedule's line, passed over, under a
   heading that only stands in the task section (`Today's hours`): a day's schedule kept directly under a task
   heading is read as tasks, so give it a heading of its own.
+  A bold numbered title such as `**1. Send the notes**` also starts one entry. Its owner, recipient, source,
+  deadline and status bullets belong to that entry even when they start at the same margin.
 - *What is closed.* An entry is closed, and not read, where a mark stands as its status. At its start: a tick
   box, a tick (✅ ✓ ✔ ☑), DONE or SENT in capitals with no question mark after the word (whatever follows: what
   reopened it is a new entry), or its whole title struck, where what follows the strike is nothing or opens with

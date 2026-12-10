@@ -34,14 +34,19 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decay_sweep  # noqa: E402  (it finds the synthesis runtime, or says that it cannot)
+import linkedin_messages  # noqa: E402
 import mailboxes  # noqa: E402
 import meeting_briefs as briefs  # noqa: E402
+import messenger_messages  # noqa: E402
 import repo_state  # noqa: E402
 import sync_watermark as watermarks  # noqa: E402
 
 rituals = decay_sweep.rituals
-DECLARED = (("slack-sync.yaml", "slack"), ("gchat-sync.yaml", "gchat"), ("meeting-transcripts.yaml", "meetings"),
-            ("linkedin-sync.yaml", "linkedin"), ("messenger-sync.yaml", "messenger"))
+DECLARED = (("slack-sync.yaml", "slack"), ("gchat-sync.yaml", "gchat"), ("meeting-transcripts.yaml", "meetings"))
+DISCOVERY = {
+    "slack": "List this account's in-scope conversations, including direct and group messages. Read recent replies under older threads.",
+    "gchat": "Enumerate this account's direct and group conversations and configured spaces. Report incomplete pages.",
+}
 SAID = {"accepted": "accepted", "declined": "declined", "tentative": "answered maybe", "needsaction": "invited, not answered",
         "both": "answered both ways", None: "not among its attendees"}
 ACTIONS = {"ready": "ready", "done": "ready", "processing": "keep", "running": "keep", "queued": "keep", "pending": "keep",
@@ -77,25 +82,36 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
     rows = {}
 
     def add(surface: str, target=None) -> None:
-        key, slot = watermarks._key(surface, target), watermarks._entry(store, surface, target)
-        through = watermarks._stored(slot.get("through") or (target and watermarks._entry(store, surface).get("through")))
+        key = watermarks._key(surface, target)
+        through, _ = watermarks.read_start(store, surface, target)
         deferral = store["deferrals"].get(key) or {}
         at = watermarks._stored(deferral.get("deferred_at"))
         held = at is not None and now - at <= watermarks.DEFERRAL_MAX_AGE
         rows.setdefault(key, {"key": key, "surface": surface, "target": target, "from": through and watermarks.stamp(through),
                               "state": "held" if held else "read" if through else "never read",
                               "deferral": deferral.get("reason") if held else None, "sent_mail": surface == "email"})
+    configured = {"email": due} if due is not None else {}
+    for surface, reader in (("linkedin", linkedin_messages), ("messenger", messenger_messages)):
+        declaration = agents / f"{surface}-sync.yaml"
+        if declaration.is_file():
+            owner, inboxes = reader.declared_inboxes(declaration)
+            if owner != workspace:
+                stop(f"{declaration} names workspace {owner}, expected {workspace}")
+            configured[surface] = inboxes
+    for surface, targets in configured.items():
+        for target in targets:
+            add(surface, target)
     for surface, entry in sorted(store["surfaces"].items()):
+        if surface in configured:  # the workspace decides which inboxes are due in this sweep
+            continue
         for target in sorted(entry.get("targets") or {}):
-            if surface != "email" or due is None or target in due:  # a mailbox not due this sweep is not read
-                add(surface, target)
+            add(surface, target)
         if not entry.get("targets") and entry.get("through"):
             add(surface)
-    for surface in sorted({s for name, s in DECLARED if (agents / name).is_file()} | ({"recordings"} if recorder else set())):
+    declared = {s for name, s in DECLARED if (agents / name).is_file()}
+    for surface in sorted(declared | ({"recordings"} if recorder else set())):
         if not (store["surfaces"].get(surface) or {}).get("targets"):
             add(surface)
-    for address in due or []:
-        add("email", address)
     try:
         repos = sum(not r["excluded"] for r in repo_state.declared(root)) if (agents / "repos.yaml").is_file() else 0
     except ValueError:
@@ -105,6 +121,7 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
              and r["date"] == today.isoformat()]
     travel = conf.get("travel_check")
     return {"workspace": workspace, "now": watermarks.stamp(now), "sweep": len(swept) + 1,
+            "discover": sorted(declared.intersection(DISCOVERY)),
             "last": max((str(r.get("ts")) for r in swept), default=None), "sources": sorted(rows.values(), key=lambda r: r["key"]),
             "days": [today.isoformat(), (today + timedelta(days=1)).isoformat()],
             "cleanup": (Path.home() / ".synthesis" / "inbox-cleanup" / "scopes.yaml").is_file(),
@@ -117,6 +134,7 @@ def plan_text(found: dict) -> list:
     when = datetime.fromisoformat(found["now"])
     lines = [f"day sweep {found['sweep']} today for {found['workspace']} at {when:%a %Y-%m-%d %H:%M}"
              + (f" (the last at {found['last'][11:16]})" if found["last"] else "")]
+    lines.extend(f"DISCOVER  {surface:<34} {DISCOVERY[surface]}" for surface in found["discover"])
     for row in found["sources"]:
         since = f"from {watermarks.human(datetime.fromisoformat(row['from']))}" if row["from"] else ""
         lines.append(f"{dict(read='READ', held='HELD').get(row['state'], 'NEW'):<9}{row['key']:<34}" + (

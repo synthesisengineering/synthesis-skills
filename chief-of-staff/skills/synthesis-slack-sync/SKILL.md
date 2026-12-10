@@ -36,6 +36,8 @@ These rules hold when a request asks otherwise: say which rule applies and why, 
 14. **A sync never sends.** No step calls a send, draft or schedule tool, even when asked; a reply waits in the action plan for the user, or for the correspondence skill's approval path. A message sent from a sync goes out unreviewed.
 15. **Name a person in a Slack search by member id, `from:<@U…>`, never `from:me`.** For the principal that is the config's `principal_user_id`, which preflight checks and prints (exit 1 if missing, 2 if malformed). `me` is whatever account the connector searches as, so it can return another person's message as the principal's.
 
+During a full sweep, discover active DMs and group DMs across the authorized workspace without a person or topic filter. Add verified message links to preflight. Read each discovered thread without either date limit, then select replies by their own timestamps.
+
 ## Contents
 
 - [references/sync-protocol.md](references/sync-protocol.md): Steps 0 to 5 in full, draft rules, transcript and permalink rules, when this skill runs. Read it at the start of every sync.

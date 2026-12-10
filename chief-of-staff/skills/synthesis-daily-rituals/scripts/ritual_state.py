@@ -545,6 +545,22 @@ def _plans(workspace: str, day: str, direction: str, pointer) -> tuple:
     return list(plans.values()), bool(roots or given)
 
 
+def _titled_workday(text: str) -> str | None:
+    """Read a dated document title. Dates in tasks, examples and section headings can refer to other days."""
+    heading = re.match(r"(?:---[ \t]*\n.*?\n(?:---|\.\.\.)[ \t]*\n)?(?:[ \t]*\n)* {0,3}#[ \t]+([^\n]+)",
+                       text.lstrip("\ufeff\r\n"), re.DOTALL)
+    if not heading:
+        return None
+    title = re.sub(r"\s+#+\s*$", "", heading[1]).strip()
+    title = re.sub(r"^(?:daily (?:action )?plan|day plan)\s*[:–—-]\s*", "", title, flags=re.IGNORECASE)
+    for pattern in ("%Y-%m-%d", "%A, %B %d, %Y", "%B %d, %Y"):
+        try:
+            return datetime.strptime(title, pattern).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
 def choices(workspace: str, day: str, direction: str = "day-start", pointer: str | None = None) -> str:
     """The line `record` prints about the choices the day's plan puts to the principal, or a refusal: an open item
     that offers options with no recommendation, or, when it would commit their time (an accept or decline, or a
@@ -556,6 +572,10 @@ def choices(workspace: str, day: str, direction: str = "day-start", pointer: str
     open_items, bare = 0, []
     for plan in plans:
         text = plan.read_text(encoding="utf-8", errors="replace")
+        titled_day = _titled_workday(text) if direction != "weekly-review" else None
+        if titled_day and titled_day != day:
+            refuse(f"{plan.name} is headed {titled_day}, but this ritual is for {day}. Check which workday the plan "
+                   "describes and correct the plan or the selected date before recording it.")
         for title, item, options in open_choices(text):
             said = {"recommendation" if m[1].lower().startswith("recommend") else "consequences" if m[1].lower().startswith("consequence") else m[1].lower(): m[2]
                     for m in [*SAID.finditer(item), *TITLED.finditer(title)] if not NOTHING.fullmatch(m[2]) and not OPEN.match(m[2])}
