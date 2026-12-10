@@ -4357,6 +4357,12 @@ APPROVAL_POLICY_LINES = 216 + 5 + 4 + 4 + 12
 CORE_BUDGET += APPROVAL_POLICY_LINES
 # The release owner adds 25 lines to parse, display and enforce the approved tree and last start at the remote write.
 PLUGIN_BUDGET += APPROVAL_POLICY_LINES + 25
+# Travel planning adds 126 shared lines for sourced durations, trip validity, elapsed time and next-meeting setup.
+# The booking checker adds 47 net lines to read both routes and reserve preparation. The calendar checker adds
+# 41 net lines to apply them to scheduled blocks and walks, report their evidence and retain an outstanding conflict.
+# One core line registers the imported travel module among libraries without a command-line entry point.
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 126 + 47 + 41 + 1
 
 # Guard-owned send reviews add 57 approval-store lines for expiring draft inputs, binding them to the
 # chat and excluding old shell approvals. The CLI adds 11 to route the review and bind preparation.

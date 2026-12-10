@@ -790,6 +790,7 @@ def test_only_a_carried_script_that_answers_a_help_request_has_one_without_a_cod
     inbox = mac.rt / "skills/synthesis-inbox-cleanup/scripts"
     commands = [*sorted(inbox.glob("icloud_*.py")), inbox / "sanitize.py"]
     libraries = [inbox / "_lib.py", mac.rt / "skills/synthesis-local-messaging/scripts/os_sandbox.py",
+                 mac.rt / "skills/synthesis-chief-of-staff/scripts/route_timing.py",
                  mac.rt / "skills/synthesis-bitbucket/scripts/pr_queue.py",
                  mac.rt / "skills/synthesis-voice-learning/scripts/voice_codex.py",
                  mac.rt / "skills/synthesis-voice-learning/scripts/voice_gmail.py"]
