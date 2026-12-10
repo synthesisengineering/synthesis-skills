@@ -32,6 +32,8 @@ not cover. Find and repair concrete gaps, then make an acceptance decision.
 9. **Releases need executable acceptance (PR CI on the exact head), extracted values and boundary authority,** as the three sections below set out. A verifier is evidence; it never grants approval.
 10. **Nothing is handed to another person on test ground.** Before anyone but the principal is given something to use, pass the [handoff gate](references/handoff-gate.md): where it runs, a permanent address, state that survives a restart, a watched health check, a named owner, each with the evidence the gate names, read this session, and each recipient's own access proved. A miss blocks the handoff.
 
+11. **Verify delivery before ending an assigned handoff.** Register an authorized project assignment when you take it on. Read back the receipt from the intended project's inbox or report the concrete blocker. Track the owner's acknowledgment and check the result against the brief separately. A request to prepare a draft ends with the principal's review.
+
 ## Contents
 
 - [references/scope-and-report.md](references/scope-and-report.md): when to invoke, the scope and stopping rule, verification custody and autopilot methods, and the integrity report template with severities. Read it at the start of every verification and when recording the verdict.

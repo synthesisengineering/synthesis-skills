@@ -312,6 +312,12 @@ def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
         raise AddressError("a message must carry the sender's session id")
     if not text.strip():
         raise AddressError("the message is empty")
+    tracked = False
+    if (paths.board() / "assignments").is_dir():
+        from synthesis import assignments
+        tracked = assignments.matches(sender, to, text)
+        if tracked and not durable:
+            raise AddressError("use --durable to place this assignment in the addressed project's inbox")
     if durable:
         from synthesis import project  # imported here: project imports this module
 
@@ -320,11 +326,17 @@ def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
             raise AddressError("a durable message goes to project:<id>")
         if project.find(name) is None and not any(s.project == name for s in sessions()):
             raise AddressError(f"no project named {name!r} is on the board or in the knowledge roots; nothing was sent")
+        if tracked:
+            return assignments.deliver(sender, to, text)
         return _post(to, {"to": to, "from": sender, "text": text, "durable": True})
     name = to.strip()[len("project:"):] if to.strip().startswith("project:") else ""
     if name and not any(s.project == name and s.reachable for s in sessions() if s.session != sender):
         return message(to.strip(), sender, text, durable=True)  # nobody is on it now: its next session reads it (2026-10-20)
     target = resolve(to, exclude=sender)
+    acknowledgment = {}
+    if text.startswith("Acknowledged assignment "):
+        from synthesis import assignments
+        acknowledgment = assignments.acknowledgment(sender, target.session, text)
     digest = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:24]
     mark = paths.board() / "sent" / _session_file(sender).stem / digest
     earlier = paths.read_json(mark)
@@ -332,7 +344,7 @@ def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
         raise AddressError(f"the same text already went to {earlier['to']}; sending it to {target.session} "
                            "too is a broadcast. Address the project with a durable message instead.")
     paths.write_json(mark, {"to": target.session, "at": time.time()})
-    return _post(target.session, {"to": to, "session": target.session, "from": sender, "text": text})
+    return _post(target.session, {"to": to, "session": target.session, "from": sender, "text": text, **acknowledgment})
 
 
 def _held(session_id: str, box: str, read_too: bool = False):

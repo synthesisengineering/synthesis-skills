@@ -152,12 +152,36 @@ synthesis record, not the previous assistant's chat transcript.
 
 ## Work handed between agents
 
-The protocol above hands a project's *state* between tools. When two root
-sessions collaborate on one project, the *work item* itself also needs a
-transport that is not the principal's clipboard ("the principal is not the
-courier"). Write the brief as a file under `resources/artifacts/` and send its
-path with `synthesis msg <session or project:id> "<path and one line>"`. Two
-rules keep this supervised:
+When the principal asks for a draft to review, save it and show it to them.
+When they authorize assigning work to a project, the originating chat owns
+delivery. Use the same project address and exact notice in these steps.
+
+1. At the start, record the intended delivery with
+   `synthesis assignment expect project:<id> "<notice>"`. Include the brief's
+   path and revision in the notice so a later assignment has its own identity.
+   This creates a local reminder. It sends nothing.
+2. Save the brief in the shared project records and send the notice through
+   the ordinary approval path with `synthesis msg --durable project:<id> "<notice>"`.
+3. Run `synthesis assignment status project:<id> "<notice>"` and save the
+   receipt ID read from the addressed project's inbox. If delivery is
+   uncertain, check status before retrying. A retry of the same assignment
+   uses the original receipt. If delivery is blocked, record the reason with
+   `synthesis assignment hold project:<id> "<notice>" --reason "<blocker>"`
+   and tell the principal what prevented delivery.
+4. When the receiving chat accepts the work, it replies through
+   `synthesis msg` to the original sender. Use `Acknowledged assignment <receipt>`
+   as the first line, including the receipt's `.json` suffix. The sender's
+   status then shows which project and chat acknowledged it. Verify the work
+   itself against the brief before reporting completion.
+
+A standing instruction can authorize the assignment before this turn. When a
+reply says material was saved for a named project, check the addressed inbox
+even if the chat forgot to register the handoff. Read the existing receipt
+before retrying. Give the principal its ID, or identify the unsent assignment
+and the concrete blocker. On a second attempt to finish with no readback,
+the Stop hook issues a notice for the person and ends the revision loop.
+An explicit request to prepare a draft for the principal's review ends with
+that review. A project name in the reply never grants permission to send.
 
 - **Nothing self-triggers.** An agent picks up a brief when the principal, or a
   board message the principal's protocol allows, says the other side is done.

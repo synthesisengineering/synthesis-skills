@@ -107,6 +107,20 @@ def test_two_sweeps_the_same_day_each_read_only_what_came_after_the_last(tmp_pat
     assert WATERMARKS.window(WS, "slack", "C1")["from"] == earlier.isoformat()
 
 
+def test_existing_conversation_and_mailbox_reads_still_require_current_discovery(tmp_path, monkeypatch):
+    workspace(tmp_path, monkeypatch)
+    morning = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=4)
+    for surface, target in (("slack", "C1"), ("gchat", "spaces/known"), ("email", "pat@example.com")):
+        WATERMARKS.advance(WS, surface, morning.isoformat(), now=morning)
+        WATERMARKS.advance(WS, surface, morning.isoformat(), (target,), now=morning)
+    found = plan(tmp_path)
+    assert rows(found)["slack:C1"]["from"] == morning.isoformat()
+    assert rows(found)["email:pat@example.org"]["from"] is None
+    assert set(found["discover"]) == {"slack", "gchat"}
+    text = run(tmp_path, "plan", "--workspace", WS).stdout
+    assert "DISCOVER" in text and "older threads" in text and "direct and group" in text
+
+
 def test_an_unreachable_inbox_is_said_and_keeps_its_unread_window(tmp_path, monkeypatch):
     workspace(tmp_path, monkeypatch)
     before = datetime.now(TZ).replace(microsecond=0) - timedelta(days=1)
@@ -152,6 +166,32 @@ def test_a_manifest_that_cannot_be_read_stops_the_plan(tmp_path, monkeypatch):
     (root / ".agents" / "mailboxes.yaml").write_text("workspace: desk\naccounts: []\n", encoding="utf-8")
     done = run(tmp_path, "plan", "--workspace", WS)
     assert done.returncode == 2 and "mailbox manifest" in done.stderr and done.stdout == ""
+
+
+def test_sweep_lists_each_configured_social_inbox_including_its_first_read(tmp_path, monkeypatch):
+    root = workspace(tmp_path, monkeypatch)
+    agents = root / ".agents"
+    (agents / "linkedin-sync.yaml").write_text("workspace: desk\n", encoding="utf-8")
+    (agents / "messenger-sync.yaml").write_text("workspace: desk\ninboxes: [chats, requests]\n", encoding="utf-8")
+    previous = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=2)
+    for surface, inbox in (("linkedin", "focused"), ("messenger", "chats"), ("messenger", "archived")):
+        WATERMARKS.advance(WS, surface, previous.isoformat(), [inbox], now=previous,
+                           coverage={"inbox": inbox, "coverage": {"through": previous.isoformat()}})
+    sources = rows(plan(tmp_path))
+    for key in ("linkedin:focused", "messenger:chats"):
+        assert datetime.fromisoformat(sources[key]["from"]) == previous
+    for key in ("linkedin:other", "messenger:requests"):
+        assert sources[key]["state"] == "never read" and sources[key]["from"] is None
+    assert "messenger:archived" not in sources
+    assert WATERMARKS.window(WS, "messenger", "archived")["oldest"] == int(previous.timestamp())
+
+
+def test_sweep_holds_a_social_inbox_declaration_for_another_workspace(tmp_path, monkeypatch):
+    root = workspace(tmp_path, monkeypatch)
+    (root / ".agents" / "messenger-sync.yaml").write_text("workspace: other-desk\n", encoding="utf-8")
+    done = run(tmp_path, "plan", "--workspace", WS, "--json")
+    assert done.returncode == 2 and not done.stdout
+    assert "other-desk" in done.stderr and WS in done.stderr
 
 
 # --- the calendar and reminders of today and tomorrow ---------------------------------------------------------------

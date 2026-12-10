@@ -33,6 +33,8 @@ These rules keep records and outputs true, so they hold when a request asks othe
 11. **Validate the target of every destructive operation.** Move, verify the copy, then delete, archiving content before removing it from a durable file; use `git mv`/`git rm` in a tracked repository; kill by PID or port, never a loose `pkill -f`; read before any stream edit (`sed`, `awk`); validate a recursive delete's target independently: resolve it, compare it with the expected path and refuse `/`, home, the working directory, a source, repository or workspace root, an unexpected parent or a symlink; represent "no target" as `None`, never `Path()`, `""`, `"."` or any other valid path. A wrong target deletes a repository or kills bystanders.
 12. **Reconcile imported history with newer material before calling anything open.** Before reporting an item from an import (a backfilled channel, migrated tickets, an old task list) as currently open, unresolved or unanswered, check the newest material held elsewhere on it (other channels, mail, the live system), scope the claim to where you looked ("unanswered in this conversation through <date>"), and title such a list as where conversations stopped. Every imported item reads present-tense, and its newest message is not today.
 
+13. **Read the receiver's evidence for an assignment.** A saved brief establishes what was prepared. Report delivery from the addressed project's inbox receipt, acceptance from that project's explicit reply, and completion from the work checked against the brief.
+
 ## Contents
 
 - [references/catalog.md](references/catalog.md): each rule in full, with its failure and procedure. Read it on a rule's first use in a session, or when a case is unclear.

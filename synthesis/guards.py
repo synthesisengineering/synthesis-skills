@@ -6752,10 +6752,11 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("approvals", "_expire _file _file_request _ledger _receive _spend alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
+    ("assignments", "_post_once _transaction deliver expect hold"),
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
     ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
+    ("cli", "_batch _main cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("tab_use", "change command ledger"),
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),

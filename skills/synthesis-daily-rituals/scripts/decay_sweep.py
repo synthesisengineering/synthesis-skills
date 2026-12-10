@@ -44,6 +44,8 @@ MIDDAY_RUN = re.compile(rf"^({DATE})-midday-([2-9]|[1-9][0-9]{{1,2}})\.md$")  # 
 FIELD = re.compile(r"\*\*(Decays|Decay ID|Sent|Released|Resolved|Critical|Calendar|Evidence|Lapsed):\*\*\s*(.*)", re.I)
 HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+)")
 LIST = re.compile(r"^(\s*)(?:[-*+] |\d+[.)] )(.*)")
+BOLD_NUMBERED = re.compile(r"^(\s*)(\*\*|__)(\d+[.)] +)(.+?)\2\s*$")
+ACTION_DETAIL = re.compile(r"\s*(?:\*\*|__)?(?:who owes|who expects|owner|recipient|source|deadline|status)(?:\*\*|__)?:", re.I)
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 RUN_ORDER = {"day-start": 0, "midday": 1, "day-end": 2}
 LEAD_DAYS, ALERT_DAYS = 7, (3, 1, 0)  # a critical item leads from a week out; alerts three days and one day out and on its day
@@ -72,6 +74,9 @@ RELEASED = re.compile(rf"\*\*Decays:\*\*\s*~~{DATE}~~\s*\(?\s*\w")  # a struck d
 COMMIT = re.compile(r"(?i)\btasks?\b|action items?|\bto[- ]?dos?\b|follow-?ups?|priorities|still to do|pending (?:this|from)"
                     r"|waiting|delegated|carried|carry[- ](?:forward|over)|^\W*this week\W*$")
 OTHER = re.compile(r"(?i)\W*(?:calendar|drafts?|unsent|standup|decisions?|open ask|sync|things to know|what happened|what changed|prs?\b|bugs)")
+CORRESPONDENCE_HEADING = re.compile(
+    r"(?P<open_section>open (?:actions?(?:\s*(?:&|and|/)\s*commitments?)?|commitments?)|(?:actions?|repl(?:y|ies)|decisions?) owed)"
+    r"|(?:resolved (?:actions?|requests?|decisions?)|answered questions?)(?:\s*(?:&|and|/)\s*(?:confirmations?|notes))?", re.I)
 FINISHED = re.compile(r"(?i)\b(?:completed|done|closed|finished|shipped|sent(?!\s+from\b))\b")  # `sent from my phone` says nothing
 # What is still to come: a word that says so anywhere, or `to` or `get` before the finishing word (`Tasks to get
 # done`; `Sent to the team` is a heading of things sent).
@@ -133,7 +138,11 @@ def operative_lines(text: str, errors: list[str]):
 def item_blocks(text: str, errors: list[str]):
     block = []
     list_indent = None
+    bold_entry = False
     for number, line in operative_lines(text, errors):
+        # A numbered title can include its number inside the emphasis. Its detail bullets can stand flush beneath it.
+        original = line
+        line = BOLD_NUMBERED.sub(r"\1\3\2\4\2", original)
         heading = HEADING.match(line)
         listed = LIST.match(line)
         # A field written as a list entry, under any mark, is the field of the item it stands under: one directly
@@ -142,7 +151,10 @@ def item_blocks(text: str, errors: list[str]):
         # `- ` alone, a tag written `* **Decays:**` under its heading was an entry with no title; read under every
         # mark at any level, a sibling `* **Resolved:**` closed the open item above it).
         metadata = bool(listed and FIELD.match(listed[2]) and (list_indent is None or len(listed[1]) > list_indent))
-        boundary = heading or (listed and not metadata and (list_indent is None or len(listed[1]) <= list_indent))
+        detail = bold_entry and listed and len(listed[1]) == list_indent and ACTION_DETAIL.match(listed[2])
+        boundary = heading or (listed and not metadata and not detail and (list_indent is None or len(listed[1]) <= list_indent))
+        if boundary:
+            bold_entry = line != original
         if boundary and block:
             yield block
             block = []
@@ -259,6 +271,9 @@ def _holds(heading: str):
     """True where a heading's own words place commitments under it, False where they place finished things, None
     where they say neither: it opens with the name of another kind of section (a calendar, a draft to someone who
     is waiting), or has none of these words."""
+    correspondence = CORRESPONDENCE_HEADING.fullmatch(heading.strip(" \t*_:#"))
+    if correspondence:
+        return correspondence["open_section"] is not None
     if FINISHED.search(heading) and not UNFINISHED.search(heading):
         return False
     return True if COMMIT.search(heading) and not OTHER.match(heading) else None
@@ -321,7 +336,8 @@ def commitments(path: Path) -> list[dict]:
                     row(named[0], at, raw[at - 1], False, _closing_line(raw[at - 1]) or any(STATUS_CELL.match(cell) for cell in states if cell is not named[0]))
         elif LIST.match(first) and held() and not FIELD.match(LIST.match(first)[2]):  # a field's own entry is no commitment
             fields = {match[1].lower() for _, line in block for match in [FIELD.search(line)] if match}
-            row(re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", raw[number - 1]).strip(), number, "\n".join(line for _, line in block),
+            title = BOLD_NUMBERED.sub(r"\1\3\2\4\2", raw[number - 1])
+            row(re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", title).strip(), number, "\n".join(line for _, line in block),
                 "decays" in fields, any(_closing_line(line) for _, line in block))
     return rows
 

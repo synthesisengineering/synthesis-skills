@@ -361,6 +361,40 @@ def test_target_window_falls_back_to_the_surface_watermark(tmp_path: Path) -> No
     assert "surface watermark" in got["source"]
 
 
+@pytest.mark.parametrize("surface,seen,new", [
+    ("slack", "C111", "D222"), ("gchat", "spaces/old", "spaces/new"),
+    ("email", "old@example.org", "new@example.org"),
+])
+def test_new_correspondence_target_starts_at_workspace_backfill(tmp_path, surface, seen, new):
+    MODULE.advance(WS, surface, MORNING, now=at(9, 16), home=tmp_path)
+    MODULE.advance(WS, surface, IN_RUN, targets=[seen], now=at(11, 46), home=tmp_path)
+    for target, expected in ((seen, IN_RUN), (new, None)):
+        result = run_cli(tmp_path, "window", "--workspace", WS, "--surface", surface, "--target", target, "--json")
+        assert result.returncode == 0, result.stderr
+        window = json.loads(result.stdout)
+        assert window["from"] == expected
+        assert window["bootstrap"] is (expected is None)
+
+
+@pytest.mark.parametrize("surface,seen,new", [
+    ("messages", "imessage", "whatsapp"),
+    ("linkedin", "focused", "other"),
+    ("messenger", "chats", "requests"),
+])
+def test_first_message_store_or_inbox_read_covers_its_own_history(tmp_path, surface, seen, new):
+    # A migrated whole-service bookmark and a newer receipt for a sibling can both exist.
+    MODULE.advance(WS, surface, MORNING, now=NOW, home=tmp_path,
+                   coverage={"coverage": {"through": MORNING}})
+    MODULE.advance(WS, surface, IN_RUN, [seen], now=NOW, home=tmp_path,
+                   coverage={"inbox": seen, "coverage": {"through": IN_RUN}})
+    assert MODULE.window(WS, surface, now=NOW, home=tmp_path)["from"] == MORNING
+    assert MODULE.window(WS, surface, seen, now=NOW, home=tmp_path)["from"] == IN_RUN
+    result = run_cli(tmp_path, "window", "--workspace", WS, "--surface", surface, "--target", new, "--json")
+    assert result.returncode == 0, result.stderr
+    window = json.loads(result.stdout)
+    assert window["from"] is None and window["bootstrap"]
+
+
 # --- a surface that carries targets cannot be advanced wholesale (v2.34.0) --------------------
 
 

@@ -404,6 +404,7 @@ SPARED = [  # the same words in their ordinary senses: lines of method skills, a
     # A writer's hook and a React hook act too; a guard, git hooks and a commit check can be a project's own.
     "A strong hook lets the reader know what is at stake.",
     "Keep your browser tabs open while you review the draft.",
+    "synthesis assignments can draw on several sources.",
     "The best hook asks a question the reader wants answered.",
     "A good hook catches the reader in the first line.",
     "The useEffect hook runs after every render.",
@@ -527,6 +528,9 @@ def test_a_sound_checkout_has_no_problem(tmp_path):
      "skills/alpha/scripts/run.py:1: a runtime need: from synthesis import yamlish"),
     ({"alpha": {**skill("alpha"), "references/tabs.md": "List the tabs you use:\n\n```sh\nsynthesis tabs mine\n```\n"}},
      None, None, "skills/alpha/references/tabs.md:4: a runtime need: synthesis tabs mine"),
+    ({"alpha": {**skill("alpha"), "references/handoff.md":
+                "Check the receipt:\n\n```sh\nsynthesis assignment status project:layout 'Review the sketch'\n```\n"}},
+     None, None, "skills/alpha/references/handoff.md:4: a runtime need: synthesis assignment status"),
     ({"alpha": skill("alpha", body="Nothing reaches Slack until the send\nguard has the principal's code.\n")},
      None, None, "skills/alpha/SKILL.md:6: a guard claim: Nothing reaches Slack until the send"),
     ({"alpha": {**skill("alpha"), "references/setup.md": "First:\n\n```bash\nsynthesis doctor\n```\n"}}, None, None,

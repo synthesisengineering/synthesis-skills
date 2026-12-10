@@ -46,6 +46,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the plugin root, which holds synthesis/
@@ -104,9 +105,11 @@ def _load_config(path: Path) -> dict:
     return payload
 
 
-def resolve_targets(config: dict) -> list[Target]:
-    """One Target per declared entry, resolved or unresolved with a reason."""
+def resolve_targets(config: dict, *, dm_links=(), group_dm_links=()) -> list[Target]:
+    """Resolve configured targets and verified conversation links found in this sweep."""
     targets: list[Target] = []
+    excluded = set()
+    unidentified_exclusions = set()
     for key, kind, field, prefixes in CLASSES:
         entries = config.get(key) or []
         if not isinstance(entries, list):
@@ -116,6 +119,11 @@ def resolve_targets(config: dict) -> list[Target]:
                 raise ConfigError(f"{key}[{index}] must be a mapping, got {type(entry).__name__}")
             name = str(entry.get("name") or entry.get("id") or f"{key}[{index}]")
             if entry.get("active") is False:
+                inactive_id = str(entry.get(field) or "").strip()
+                if inactive_id.startswith(prefixes):
+                    excluded.add(inactive_id)
+                else:
+                    unidentified_exclusions.add(kind)
                 continue
             raw = entry.get(field)
             if raw is None or not str(raw).strip():
@@ -130,6 +138,28 @@ def resolve_targets(config: dict) -> list[Target]:
                                       f"{field} {read_id} has prefix {prefix}, expected {' or '.join(prefixes)}"))
             else:
                 targets.append(Target(kind, name, read_id))
+    if dm_links or group_dm_links:
+        domain = config.get("slack_workspace_domain")
+        if not isinstance(domain, str) or not domain.strip():
+            raise ConfigError("slack_workspace_domain is required to verify discovered DM permalinks")
+        seen = {target.read_id for target in targets} | excluded
+        for kind, links, prefixes in (("dm", dm_links, ("D",)), ("group-dm", group_dm_links, ("C", "G"))):
+            for link in links:
+                try:
+                    url = urlsplit(link)
+                except ValueError as exc:
+                    raise ConfigError("invalid Slack message permalink") from exc
+                match = re.fullmatch(r"/archives/([CDG][A-Z0-9]+)/p[0-9]{16}/?", url.path)
+                if (url.scheme != "https" or url.netloc.lower() != domain.strip().lower()
+                        or not match or not match[1].startswith(prefixes)):
+                    raise ConfigError(f"the {kind} permalink must be a message in the configured Slack workspace")
+                conversation = match[1]
+                if conversation in seen:
+                    continue
+                if kind in unidentified_exclusions:
+                    raise ConfigError(f"cannot verify a new {kind} while an inactive entry lacks its conversation ID")
+                seen.add(conversation)
+                targets.append(Target(kind, "discovered this sweep", conversation))
     return targets
 
 
@@ -177,11 +207,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", required=True, help="path to .agents/slack-sync.yaml")
     parser.add_argument("--json", action="store_true", help="print the declared set as JSON instead of the table")
     parser.add_argument("--out", help="also write the declared set JSON to this file (sync_watermark.py status --targets-from)")
+    parser.add_argument("--dm-link", action="append", default=[], help="message permalink from this workspace's direct-message discovery")
+    parser.add_argument("--group-dm-link", action="append", default=[], help="message permalink from a result identified as a group DM")
     args = parser.parse_args(argv)
 
     try:
         config = _load_config(Path(args.config).expanduser())
-        targets = resolve_targets(config)
+        targets = resolve_targets(config, dm_links=args.dm_link, group_dm_links=args.group_dm_link)
         who = principal(config)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
