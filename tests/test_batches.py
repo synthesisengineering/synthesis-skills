@@ -1839,11 +1839,6 @@ def test_a_script_after_a_move_onto_or_on_a_messenger_page_is_given_that_pages_r
 # whatever started the run, and a run started with `&` from a shell that then exited has no harness above it: seven
 # tests failed in such runs. A test of what a process reads of itself from the system asks for the system's own
 # (`system_processes`).
-PROCESS = {"line": ""}
-SHELL, HARNESS = 4300, 4200  # this run's parent and the harness above it; their rows as sends._table() reads `ps`:
-TREE = {SHELL: (HARNESS, "Tue Dec 1 09:00:01 2026", "zsh"), HARNESS: (1, "Tue Dec 1 09:00:00 2026", "claude")}
-
-
 @pytest.fixture
 def system_processes():
     """The system's own process table and this run's own parent, for a test of what a process reads of itself: such a
@@ -1851,12 +1846,10 @@ def system_processes():
 
 
 @pytest.fixture(autouse=True)
-def _sender_process(monkeypatch, request):
+def _sender_process(sender_process):
+    global PROCESS
+    PROCESS = sender_process
     PROCESS["line"] = f"/usr/bin/python3 -s {SENDER} {' '.join(TO_A)}"
-    monkeypatch.setattr(sends, "_own_line", lambda: PROCESS["line"], raising=False)
-    if "system_processes" not in request.fixturenames:
-        monkeypatch.setattr(os, "getppid", lambda: SHELL)
-        monkeypatch.setattr(sends, "_table", lambda: dict(TREE))
 
 
 def test_a_ticket_is_taken_only_by_the_process_whose_command_filed_it():
