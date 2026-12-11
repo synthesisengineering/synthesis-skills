@@ -443,6 +443,18 @@ def test_what_the_doctor_last_saw_of_a_harness_hook_approval_is_reported(machine
     assert paths.waits()["codex hook trust"]["version"] == __version__
 
 
+def test_muse_hook_plan_explains_what_running_the_command_approves(machine, monkeypatch):
+    monkeypatch.setattr(review, "_present", lambda harness: harness == "muse")
+    paths.note_wait("muse hook approval", lambda old: {"at": time.time(), "waiting": ["pre_tool_use"], "struck": {},
+                                                       "said": "hook awaiting approval", "untold": False})
+    report = review.review(run=machine.run, platform="darwin")
+    assert _rows(report) == [("fail", "installed", "muse hook approval")]
+    step, = report["plan"]
+    assert step["who"] == "principal"
+    assert "`muse plugins approve synthesis-skills` grants trust when you press Return" in step["do"]
+    assert "`muse plugins approve synthesis-skills-core`" in step["do"] and "new Muse session" in step["do"]
+
+
 def test_a_piece_that_cannot_run_is_unknown_and_never_fine(machine, monkeypatch, tmp_path):
     _break(machine)
     monkeypatch.setattr(review, "SKILLS", tmp_path / "no-skills-here")
