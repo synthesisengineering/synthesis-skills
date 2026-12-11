@@ -4444,6 +4444,10 @@ PLUGIN_BUDGET += 9 + 24 + 4 + 4
 # adds 30 net lines for exact saved hashes and short passages checked against primary text.
 PLUGIN_BUDGET += 103 + 30
 
+# Repository sync adds two lines to include the colliding paths from Git, five to handle a refused
+# fast-forward and protect branches held in other worktrees, and one to display the reason.
+PLUGIN_BUDGET += 2 + 5 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

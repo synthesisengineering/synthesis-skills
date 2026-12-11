@@ -233,7 +233,7 @@ def test_a_machine_with_one_of_each_problem_yields_its_findings_and_its_plan(mac
     who, do, fixes = steps[6]  # the live seat's own work: a message to it, nothing more
     assert (who, fixes) == ("agent", ["F7"]) and do.startswith("synthesis msg S-live ") and "&&" not in do
     assert steps[7:] == [
-        ("agent", "git -C ~/workspaces/acme/behind merge --ff-only origin/main", ["F8"]),
+        ("agent", "git -C ~/workspaces/acme/behind merge --ff-only --no-overwrite-ignore origin/main", ["F8"]),
         ("agent", "git -C ~/workspaces/acme/dirty add -- README.md && git -C ~/workspaces/acme/dirty commit -m 'Commit work left "
                   "uncommitted' -- README.md", ["F9"]),  # the files by name, never -A (round 1, finding 2)
         ("agent", "git -C ~/workspaces/acme/dirty push", ["F9"]),

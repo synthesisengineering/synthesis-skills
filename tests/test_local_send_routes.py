@@ -552,6 +552,14 @@ CONTEXT_DOCTOR = ROOT / "skills" / "synthesis-context-lifecycle" / "scripts" / "
 REPO_STATE = ROOT / "skills" / "synthesis-daily-rituals" / "scripts" / "repo_state.py"
 
 
+def test_the_repository_scanner_checks_fetch_for_a_cached_fast_forward(tmp_path):
+    words = ["python3", str(REPO_STATE), "--discover", str(tmp_path)]
+    _, read = guards._scanned_folders(words, str(tmp_path))
+    _, forward = guards._scanned_folders([*words, "--ff"], str(tmp_path))
+    assert "fetch" not in read
+    assert {"fetch", "merge-ff"} <= set(forward)
+
+
 def test_the_plugins_scanners_wait_when_a_repository_they_reach_names_a_program(tmp_path):
     corpus = repo(tmp_path, "corpus")
     (corpus / "projects" / "p").mkdir(parents=True)

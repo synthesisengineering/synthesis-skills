@@ -2,7 +2,7 @@
 
 Read before a git sync across Macs, a repo scan, or any change to a repo manifest.
 
-Contents: Push policy · Git repo sync in two or three bash calls · Per-workspace repo manifests ·
+Contents: Push policy · Fetch and fast-forward · Per-workspace repo manifests ·
 Git repository sync protocol · Git remote sync protocol · Manifest merge protocol · Automation
 policy · Summary format · Git repository manifest format.
 
@@ -22,34 +22,27 @@ For `owner-only` repos:
 - These repos exist per ADR-013 (workspace-private repos); the `-private` suffix is also a discovery protocol filter (ADR-014)
 
 
-### Git repo sync — TWO to THREE bash calls maximum
+### Fetch and fast-forward
 
-1. **Discovery + fetch all** (ONE call): `find` repos, then loop through all of them running `git fetch origin` in a single script.
-2. **Status + auto-actions** (ONE call): Loop through all repos checking branch, ahead/behind, uncommitted changes, stashes. In the SAME script, automatically `git pull` repos that are behind and `git push` repos that are ahead with clean working trees. Collect all output into a structured summary.
-3. **Follow-up actions** (ONE call, only if needed): Handle any repos that need individual attention (diverged, conflicts).
+For each subscribed active workspace, use the same scanner the daily ritual uses. Supply
+`--skip NAME` for each checkout another session is using. With `workspace` set to its root:
 
-Example pattern for step 2:
 ```bash
-REPOS=(
-  "/path/to/repo1"
-  "/path/to/repo2"
-  # ...
-)
-for repo in "${REPOS[@]}"; do
-  name=$(basename "$repo")
-  branch=$(git -C "$repo" branch --show-current 2>/dev/null)
-  if [ -z "$branch" ]; then echo "DETACHED: $name"; continue; fi
-  counts=$(git -C "$repo" rev-list --left-right --count "origin/$branch...$branch" 2>/dev/null)
-  behind=$(echo "$counts" | awk '{print $1}')
-  ahead=$(echo "$counts" | awk '{print $2}')
-  dirty=$(git -C "$repo" status --porcelain 2>/dev/null | head -5)
-  if [ "$behind" -gt 0 ]; then git -C "$repo" pull origin "$branch" 2>&1 | sed "s/^/PULLED $name: /"; fi
-  if [ "$ahead" -gt 0 ] && [ -z "$dirty" ]; then git -C "$repo" push origin "$branch" 2>&1 | sed "s/^/PUSHED $name: /"; fi
-  [ -n "$dirty" ] && echo "DIRTY $name: $(echo "$dirty" | wc -l | tr -d ' ') files"
-done
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/repo_state.py" \
+  --workspace-root "$workspace" --fetch --ff --json
 ```
 
-**Do NOT run individual tool calls per repo.** The whole point of mac-sync is automation without interaction.
+The report lists every declaration, including entries excluded from ritual sync. A requested
+full inventory also compares the subscribed manifest with the checkouts on disk. Use
+`--discover "$workspace" --fetch --json` to inspect their checked-out branches. Account for
+missing clones, extra checkouts and additional remotes separately. A count from the ritual
+alone cannot confirm that the full subscription is current.
+
+The scanner fast-forwards a checked-out branch only when the incoming files can be written
+without replacing local work. Git can hide a local file from `git status` because it is
+ignored. If an incoming commit would replace it, the report names the collision. If another
+worktree has the branch checked out, the report leaves the update for its owner. Both cases
+return `DECISION`. Keep their local files, branches and indexes in place.
 
 ## Per-Workspace Repo Manifests (v1.6.0) — the decentralized inventory
 
@@ -95,17 +88,10 @@ The scan's write target is each workspace manifest's fact fields (see Per-Worksp
 
 ### Per-Repo Sync Procedure
 
-**IMPORTANT:** All steps below must be executed as batched shell scripts, NOT individual tool calls per repo. See the **Performance — Minimize Tool Calls** section above.
-
-**Step 1: Fetch all** — loop through every discovered repo and `git fetch origin` in a single script.
-
-**Step 2: Status + auto-actions** — in a single script, loop through all repos:
-- Get current branch, ahead/behind counts, uncommitted changes, stashes
-- Pull if behind (automatic)
-- Push if ahead and clean working tree (check push policy first — `pr-required` repos are reported, not pushed)
-- If push fails (non-fast-forward), report but do not force push
-
-**Step 3: Handle repos with uncommitted changes** — show the user what's uncommitted (file list per repo) and ask whether to commit and push each dirty repo. Present a suggested commit message for each. Do NOT silently skip — uncommitted changes are unsynced state.
+Run the workspace scan above and read each branch result. Record stashes separately. For
+a clean, ahead-only branch, check its owner, destination and push policy before an authorized
+push. Report a refused push. For dirty files, identify the owning session and the paths that
+would need to be committed to reach another Mac. Diverged branches need a merge decision.
 
 ### Safety Rules
 
@@ -114,13 +100,13 @@ The scan's write target is each workspace manifest's fact fields (see Per-Worksp
 3. **Never sweep uncommitted work** — ordinary sync reports dirty files. When leaving a Mac or at day-end, commit only the paths inside this session's claims, through `synthesis handoff` for project records and by explicit path for source work. Paths you cannot attribute, paths inside another session's claim, or paths a policy gates keep the move blocked, and the report says so.
 4. **NEVER bypass hooks without explicit permission** — if a pre-commit hook blocks a commit, STOP and ask the user. Never use `--no-verify` on your own. If the user approves bypassing for a specific commit, that approval does not extend to other commits
 5. **Sanitize ALL commit messages** — never include people's names, company names, project codenames, article titles, or meeting topics in commit messages. Use generic descriptions like "Add meeting transcript", "Update context", "Add new blog post". Git history is persistent and can leak private information
-6. **Push automatically if ahead** — if working tree is clean and repo is ahead, push without asking
-7. **Pull automatically if behind** — pull new commits without asking
+6. **Check push policy and ownership** before pushing a clean branch that is ahead only.
+7. **Use the scanner's fast-forward** for behind-only branches. Read the branch reason when Git refuses it.
 8. **Skip repos with no remote** — report them but don't fail
 9. **Skip repos with conflicts** — report and let user resolve manually
 10. **Skip repos mid-rebase/merge** — report the state, don't interfere
-11. **One branch only** — only sync the current branch, don't switch branches
-12. **Prompt only for diverged repos** — when both ahead and behind, ask for merge strategy
+11. **Keep the current checkout** — declared mode can advance an unused branch without switching branches.
+12. **Route each decision** — a worktree in use belongs to its owner. Report a file collision or divergent history to the person who can decide it.
 
 ---
 
@@ -220,8 +206,8 @@ Mac-sync is designed to run fully automated. The assistant should complete the e
 - Config files identical → skip silently
 - Config file changed on one side only → copy the changed version
 - Git fetch → always do
-- Git pull when behind → always do (fast-forward only)
-- Git push when ahead, clean working tree → always do
+- A behind-only branch → use the scanner's protected fast-forward
+- An ahead-only branch with a clean checkout → push when permitted by its owner and push policy
 - Clean repos → skip silently
 - Repos with no remote → skip, note in summary
 - Workspace manifest fact refresh → always
@@ -232,7 +218,7 @@ Mac-sync is designed to run fully automated. The assistant should complete the e
 1. **Repos with uncommitted changes** → show file list per repo, suggest commit message, ask whether to commit+push. Uncommitted local changes won't reach the other Mac — treating them as informational breaks the sync guarantee
 2. **Config file conflict** — both sides changed, can't determine winner from timestamps
 3. **Git repo diverged** — both ahead of AND behind remote
-4. **Git merge conflict during pull** — automatic merge failed
+4. **Fast-forward refused** — report Git's reason and preserve the local files
 5. **Repo in unexpected state** — mid-rebase, mid-merge, or detached HEAD
 6. **Auth failure across multiple repos** — stop and alert
 7. **Destructive action needed** — force push, hard reset, or branch deletion
