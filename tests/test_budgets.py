@@ -4421,6 +4421,10 @@ PLUGIN_BUDGET += 1 + 2
 # Five route-timing lines distinguish a missing setup duration from an explicitly immediate start.
 PLUGIN_BUDGET += 37 + 5
 
+# Nine lines declare and document the shared Messages sender fixture, including its import and spacing.
+# Eight model the sender process and keep the real process table available to system tests.
+PLUGIN_BUDGET += 9 + 8
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
