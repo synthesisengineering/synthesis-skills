@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.56.3] - 2026-12-10
+
+### Fixed
+
+- A routine repository sync preserves an ignored local file when an incoming commit starts tracking its path. It also leaves a branch open in another worktree at its current commit, with its staged and unstaged edits intact. The report names the branch and why Git held the update.
+- The machine review shows the exact command that grants Muse hook trust and explains when it takes effect. The setup guide also explains how to inspect the hooks before approving them.
+
 ## [5.56.2] - 2026-12-10
 
 ### Fixed
