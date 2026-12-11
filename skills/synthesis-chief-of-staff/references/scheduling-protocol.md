@@ -105,7 +105,9 @@ slot Thu 2026-11-12 15:30-16:00: REVIEW
 **A meeting in person takes the trip as well.** Give the reserved door-to-door minutes on both sides with
 `--travel-before` and `--travel-after`. Pass the sourced route descriptions with `--route-before` and
 `--route-after`. The check reserves the configured early arrival separately and compares the return with each
-following commitment's stated setup time. For a dated reading, include `proposed_travel` in the saved read:
+following commitment's stated setup time. If the return and the next call meet at the same minute,
+confirm the setup needed. An explicit `Setup: 0 minutes` records that an immediate start works.
+For a dated reading, include `proposed_travel` in the saved read:
 its `place` is the invitation's current location and `there` and `back` each hold the corresponding
 `route_estimate` described in [travel for in-person commitments](in-person-travel.md). Supply `--now` when
 replaying a saved decision at its observation time. Carry each finding into the proposed slot before offering it.

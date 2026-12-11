@@ -273,7 +273,7 @@ def _review_command(reference: str) -> str:
     return "Request the guard's exact preview in this chat before asking the principal for consent:\n" + command
 
 
-def review_proposal(reference: str, session_id: str) -> str:
+def review_proposal(reference: str, session_id: str, *, transcript_path: str = "") -> str:
     from synthesis import approvals
     data = approvals.staged_send(reference, session_id)
     if data["kind"] == "send-window":
@@ -288,7 +288,8 @@ def review_proposal(reference: str, session_id: str) -> str:
     batch = data.get("batch")
     if batch_digest(batch) != data["subject"]:
         raise ValueError("the staged batch differs from the prepared contents; prepare it again")
-    return batch_request(_reviewable(batch), "the staged batch")
+    origin = {"session_id": session_id, "transcript_path": transcript_path}
+    return batch_request(_reviewable(batch, origin), "the staged batch")
 
 
 CAT = LazyPattern(r"\s*cat\s+(['\"]?)([^'\"\s]+)\1\s*")
@@ -447,10 +448,106 @@ def settle(mark: str = "") -> None:
         close_window()
 
 
-def covered(chan: str, texts: list, project: str, config: dict) -> str:
+class _SenderContext(dict):
+    """Session facts recovered from a matching, one-use ticket in the sealed folder."""
+
+
+def _send_context(session: dict | None) -> dict:
+    """The sending session when it is eligible for an existing approval. Unknown origins hold."""
+    from synthesis import approvals
+    if not isinstance(session, dict) or not (approvals.IN_HOOK or isinstance(session, _SenderContext)):
+        return {}
+    me = session.get("session_id")
+    if not isinstance(me, str) or not me or approvals._muse(session):
+        return {}
+    if "dsh" in session or os.environ.get("DSH_SESSION_ID") == me:
+        from synthesis import dsh
+        facts = session.get("dsh")
+        sandbox = facts.get("sandbox") if isinstance(facts, dict) else None
+        if (os.environ.get("DSH_SESSION_ID") != me or os.environ.get("DSH_PROFILE") not in dsh.PROFILES or
+                not isinstance(sandbox, dict) or sandbox.get("mode") not in ("read-only", "workspace-write")):
+            return {}
+        root, extra = sandbox.get("workspaceRoot"), sandbox.get("additionalWritableRoots")
+        if not isinstance(root, str) or not os.path.isabs(root) or not isinstance(extra, list) or any(
+                not isinstance(folder, str) or not os.path.isabs(folder) for folder in extra):
+            return {}
+        try:
+            record = dsh.record(me)
+            if not record:
+                return {}
+            header, events = dsh.read(record)
+            if dsh.refusal(header, [event for _, event in events], session):
+                return {}
+            if (header.get("isSeeded") or facts.get("parent_session")) and not dsh._typed(header, events):
+                return {}
+        except (OSError, ValueError):
+            return {}
+        return {"session_id": me, "transcript_path": record, "dsh": {"sandbox": sandbox, "parent_session": facts.get("parent_session", "")}}
+    note, registration = _session_registration(me)
+    if isinstance(session, _SenderContext):
+        origin, issued = session.get("origin"), session.get("issued_record")
+        if origin not in ("claude-code", "codex") or not isinstance(issued, str) or not os.path.isabs(issued):
+            return {}
+        # The issuing hook can already know a newer record than the last registered one. Only a
+        # registration replaced after this ticket was issued can supersede the hook's own path.
+        previous = session.get("issued_registration")
+        record = ""
+        if isinstance(previous, list) and registration is not None:
+            if registration == previous:
+                record = issued if _regular_record(issued) else ""
+            else:
+                candidate = note.get("path")
+                if _regular_record(candidate) and _native_origin(candidate, note.get("folders")) == origin:
+                    record = candidate
+        return {**session, "transcript_path": record}
+    record = approvals.transcript(session)
+    if not _regular_record(record):
+        return {}
+    roots = {**paths.transcript_roots(), "codex-archived": paths.codex_home() / "archived_sessions",
+             "desktop": paths.desktop_dir() / "local-agent-mode-sessions"}
+    if note.get("path") == record and isinstance(note.get("folders"), dict):
+        roots = note["folders"]
+    origin = _native_origin(record, roots)
+    return {"session_id": me, "transcript_path": record, "issued_record": record,
+            "issued_registration": registration, "origin": origin} if origin else {}
+
+
+def _session_registration(me: str) -> tuple:
+    """Read a native registration and its identity from the same atomic replacement."""
+    if not re.fullmatch(r"[\w.-]+", me):
+        return {}, None
+    try:
+        with (paths.approvals() / "records" / f"{me}.json").open(encoding="utf-8") as stream:
+            note = json.load(stream)
+            info = os.fstat(stream.fileno())
+    except FileNotFoundError:
+        return {}, []  # the first registration after issuance supersedes this known absence
+    except (OSError, ValueError):
+        return {}, None
+    if not isinstance(note, dict) or not isinstance(note.get("path"), str):
+        return {}, None
+    return note, [info.st_dev, info.st_ino, info.st_mtime_ns]
+
+
+def _regular_record(record) -> bool:
+    return isinstance(record, str) and os.path.isabs(record) and os.path.isfile(record) and not os.path.islink(record)
+
+
+def _native_origin(record: str, roots) -> str:
+    from synthesis import approvals
+    origins = set()
+    for name, folder in roots.items() if isinstance(roots, dict) else ():
+        if approvals._kept_by_a_harness(record, {name: folder}):
+            origins.add("claude-code" if name == "desktop" or name.startswith("claude-code ") else
+                        "codex" if name == "codex-archived" else name)
+    return origins.pop() if len(origins) == 1 and origins <= {"claude-code", "codex"} else ""
+
+
+def covered(chan: str, texts: list, project: str, config: dict, session: dict | None = None) -> str:
     """Why the open window covers this send, or "" when it does not (a window with no planned sends covers none)."""
     w = window()
-    w = w if w and spent(w) < w.get("sends", 0) else {}
+    if not w or not _send_context(session) or spent(w) >= w.get("sends", 0):
+        return ""
     marks = [m for m in config.get("send_window_signatures", []) if any(re.search(m, t) for t in texts)]
     if w and ("all" in w["channels"] or chan in w["channels"]) and (not w.get("project") or w["project"] == project) and marks:
         return f"the send window open until {time.strftime('%H:%M', time.localtime(w['until']))}"
@@ -576,9 +673,9 @@ def read_batch(file: str) -> dict:
         raise ValueError(f"{_shown(file)} is no batch: {exc}") from None
 
 
-def _reviewable(batch) -> dict:
+def _reviewable(batch, origin: dict | None = None) -> dict:
     batch = checked(batch)
-    harness = sending_harness() if any("tool" in entry for entry in batch["entries"]) else ""
+    harness = sending_harness(origin) if any("tool" in entry for entry in batch["entries"]) else ""
     for n, entry in enumerate(batch["entries"], 1):
         if "tool" in entry:
             problem = _unseen(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"])
@@ -716,12 +813,11 @@ APPS = "mcp__codex_apps__"  # Codex's apps connector: each tool under its app's 
 HOOKS = {"claude-code": "Claude Code", "codex": "Codex"}  # the harnesses whose hooks' names for a call are known
 
 
-def sending_harness() -> str:
-    """The harness of the session this command runs in, whose hook will see the batch's calls: by where it keeps the
-    session's record (the path its prompt hook noted), else by the environment it gave the session's shell."""
+def sending_harness(origin: dict | None = None) -> str:
+    """Use the originating chat's record for a preview. Only shell preparation may fall back to its environment."""
     from synthesis import approvals
-    record = approvals.transcript({"session_id": paths.session_id()})
-    return paths.harness({"transcript_path": record} if record else None)
+    record = approvals.transcript(origin if origin is not None else {"session_id": paths.session_id()})
+    return paths.harness({"transcript_path": record}, use_environment=origin is None)
 
 
 def hook_names(tool: str, harness: str) -> list:
@@ -866,7 +962,10 @@ def batch_spend(match, session: dict | None = None, spend: bool = True, after=No
     written at once, and `after` (the guard's `_after`) is given its undo, so a call then held gives the entry back
     (review round 7, #3); a call left with no answer keeps it."""
     me, ledger = str((session or {}).get("session_id") or ""), None  # the session the guard is told, never the environment's
-    for data in batches() if me else []:
+    live = batches() if me else []
+    if not live or not _send_context(session):
+        return ""
+    for data in live:
         for i, entry in enumerate(data["entries"] if data["session"] == me else []):
             if str(i) in data["spent"] or not match(entry):
                 continue
@@ -1006,17 +1105,23 @@ def _own_line() -> str:
         return ""
 
 
-def sender_ticket(session_id: str, run: dict, *, hook: dict | None = None) -> None:
+def sender_ticket(session: dict | None, run: dict) -> None:
     from synthesis import approvals
     key = _run_key(run)
-    if re.fullmatch(r"[\w.-]+", session_id or "") and key:
-        origin = {}
-        if (approvals.IN_HOOK and hook and hook.get("hook_event_name") == "PreToolUse"
-                and hook.get("session_id") == session_id and not hook.get("agent_id") and paths.harness(hook) == "muse"
-                and all(isinstance(hook.get(k), str) and hook[k] for k in ("tool_use_id", "tool_name"))):
-            origin = {k: hook[k] for k in ("tool_use_id", "tool_name")}
-        paths.write_json(_ticket_file(f"{key[:16]}-{os.urandom(6).hex()}"), {"at": time.time(), "session": session_id, "run": key,
-                                                                             "line": str(run.get("line") or ""), "harness": _harness(), **origin})
+    if key:
+        # An unverified run can share its program, arguments and process ancestor with a verified
+        # one. Leave its presence visible so neither run can take the other one's authority.
+        origin = _send_context(session)
+        me = session.get("session_id") if isinstance(session, dict) else ""
+        calendar = {}
+        if (approvals.IN_HOOK and isinstance(session, dict) and isinstance(me, str) and re.fullmatch(r"[\w.-]+", me)
+                and session.get("hook_event_name") == "PreToolUse"
+                and not session.get("agent_id") and paths.harness(session) == "muse"
+                and all(isinstance(session.get(k), str) and session[k] for k in ("tool_use_id", "tool_name"))):
+            calendar = {k: session[k] for k in ("tool_use_id", "tool_name")}
+        paths.write_json(_ticket_file(f"{key[:16]}-{os.urandom(6).hex()}"), {"at": time.time(), "context": origin,
+                         "session": str(me or ""), "run": key,
+                         "line": str(run.get("line") or ""), "harness": _harness(), **calendar})
 
 
 def ticket(run: dict | None) -> dict | None:
@@ -1029,21 +1134,27 @@ def ticket(run: dict | None) -> dict | None:
         data = paths.read_json(file)
         if time.time() - float(data.get("at") or 0) > TICKET_SECONDS:
             file.unlink(missing_ok=True)
-        elif key and data.get("run") == key and isinstance(data.get("session"), str):
+        elif key and data.get("run") == key:
             mine = mine or (_ancestors(), _own_line())
             if data.get("harness") and tuple(data["harness"]) in mine[0] and data.get("line") and mine[1].endswith(" " + str(data["line"])):
                 fresh.append((file, data))
-    if not fresh or len({data["session"] for _, data in fresh}) != 1:
+    if not fresh:
         return None
     file, first = fresh[0]
-    call, tool = first.get("tool_use_id"), first.get("tool_name")
-    if any((data.get("tool_use_id"), data.get("tool_name")) != (call, tool) for _, data in fresh):
-        return None  # Matching processes for different native calls cannot select each other's calendar reads.
-    session = {"session_id": first["session"]}
-    if isinstance(call, str) and call and isinstance(tool, str) and tool:
-        session.update(tool_use_id=call, tool_name=tool)
+    fields = ("session", "context", "tool_use_id", "tool_name")
+    if any(data.get(key) != first.get(key) for _, data in fresh for key in fields):
+        return None
+    me, origin = first.get("session"), first.get("context")
+    context = {}
+    if isinstance(me, str) and me and isinstance(origin, dict) and origin.get("session_id") == me:
+        context = _send_context(_SenderContext(origin))
     file.unlink(missing_ok=True)
-    return session
+    if context:
+        return _SenderContext(context)
+    call, tool = first.get("tool_use_id"), first.get("tool_name")
+    if isinstance(me, str) and me and isinstance(call, str) and call and isinstance(tool, str) and tool:
+        return {"session_id": me, "tool_use_id": call, "tool_name": tool}
+    return None
 
 
 def _backed(data: dict, session: dict | None) -> bool:
@@ -1060,9 +1171,9 @@ def _backed(data: dict, session: dict | None) -> bool:
         except (ValueError, KeyError, TypeError):
             continue
     try:
-        record = approvals.transcript(session)
+        record = session.get("transcript_path") if isinstance(session, _SenderContext) else approvals.transcript(session)
         return bool(filed and record) and approvals.typed(record, data["code"], max(min(filed), float(data["asked"]),
-                                                                                    time.time() - MAX_HOURS * 3600), data["session"])
+                                                                                    time.time() - MAX_HOURS * 3600), data["session"], session=session)
     except OSError:
         return False
 

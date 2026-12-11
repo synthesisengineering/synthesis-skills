@@ -87,13 +87,17 @@ def request(path, **kw):
     return value
 
 
+def session_record() -> Path:
+    return Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-work" / (os.environ["SYNTHESIS_SESSION"] + ".jsonl")
+
+
 def approve(reason: str, typed: bool = True) -> None:
     """The principal types the code shown in `reason`; the harness records that prompt in the session's
     transcript (unless typed=False) and the prompt hook grants it. Needs CLAUDE_CONFIG_DIR and
     SYNTHESIS_SESSION set to a test folder and session."""
     code = re.search(r"\bcode ([a-z0-9]{6})", reason).group(1)
     if typed:
-        record = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-work" / (os.environ["SYNTHESIS_SESSION"] + ".jsonl")
+        record = session_record()
         record.parent.mkdir(parents=True, exist_ok=True)
         when = (datetime.now(timezone.utc) + timedelta(milliseconds=1)).isoformat()
         with record.open("a", encoding="utf-8") as handle:

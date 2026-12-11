@@ -71,19 +71,21 @@ def test_a_posted_body_file_is_scanned_and_one_the_guard_cannot_read_is_refused(
     assert "cannot read" in missing
 
 
-def test_a_window_lets_signed_sends_in_its_channels_go_and_logs_each(tmp_path):
+def test_a_window_lets_signed_sends_in_its_channels_go_and_logs_each(tmp_path, sender_session):
     jira = ("mcp__85ff__addCommentToJiraIssue", {"issueIdOrKey": "AB-1", "commentBody": SIGNED})
     sends.open_window(2, ["jira", "bitbucket"], count=5)
-    assert guards.check(*jira, CONFIG) is None
-    assert guards.check("Bash", {"command": f'bkt pr comment 5 -m "{SIGNED}"'}, CONFIG, cwd=str(tmp_path)) is None
-    assert "approval" in guards.check(jira[0], {"issueIdOrKey": "AB-1", "commentBody": "Unsigned."}, CONFIG)
-    assert "approval" in guards.check("mcp__13d2__slack_send_message", {"channel_id": "C1", "message": SIGNED}, CONFIG)
+    assert "approval" in guards.check(*jira, CONFIG)  # No caller may spend this window anonymously.
+    assert sends.spent(sends.window()) == 0
+    assert guards.check(*jira, CONFIG, session=sender_session) is None
+    assert guards.check("Bash", {"command": f'bkt pr comment 5 -m "{SIGNED}"'}, CONFIG, cwd=str(tmp_path), session=sender_session) is None
+    assert "approval" in guards.check(jira[0], {"issueIdOrKey": "AB-1", "commentBody": "Unsigned."}, CONFIG, session=sender_session)
+    assert "approval" in guards.check("mcp__13d2__slack_send_message", {"channel_id": "C1", "message": SIGNED}, CONFIG, session=sender_session)
     assert [e["how"] for e in sends.ledger(time.strftime("%Y-%m-%d"))] == ["window", "window"]
     sends.close_window()
-    assert "approval" in guards.check(*jira, CONFIG)
+    assert "approval" in guards.check(*jira, CONFIG, session=sender_session)
 
 
-def test_a_window_is_capped_ends_by_itself_and_can_be_scoped_to_a_project():
+def test_a_window_is_capped_ends_by_itself_and_can_be_scoped_to_a_project(sender_session):
     with pytest.raises(ValueError, match="at most 12 hours"):
         sends.open_window(13, ["jira"], count=1)
     with pytest.raises(ValueError, match="name the channels"):
@@ -92,22 +94,22 @@ def test_a_window_is_capped_ends_by_itself_and_can_be_scoped_to_a_project():
         with pytest.raises(ValueError, match="name the sends"):
             sends.open_window(2, ["jira"], count=count)
     data = sends.open_window(1, ["all"], project="alpha", count=3)
-    assert sends.covered("jira", [SIGNED], "alpha", CONFIG) and not sends.covered("jira", [SIGNED], "beta", CONFIG)
+    assert sends.covered("jira", [SIGNED], "alpha", CONFIG, session=sender_session) and not sends.covered("jira", [SIGNED], "beta", CONFIG, session=sender_session)
     (sends._window_file()).write_text(json.dumps({**data, "until": time.time() - 1}), encoding="utf-8")
-    assert sends.window() == {} and not sends.covered("jira", [SIGNED], "alpha", CONFIG)
+    assert sends.window() == {} and not sends.covered("jira", [SIGNED], "alpha", CONFIG, session=sender_session)
 
 
-def test_a_window_closes_after_its_planned_sends_and_one_without_them_covers_none(tmp_path):
+def test_a_window_closes_after_its_planned_sends_and_one_without_them_covers_none(tmp_path, sender_session):
     """2026-10-27: a window stayed open for hours after its planned sends, and later sends went out under it."""
     jira = ("mcp__85ff__addCommentToJiraIssue", {"issueIdOrKey": "AB-1", "commentBody": SIGNED})
     sends.open_window(2, ["jira"], count=2)
     assert "2 of 2 sends left" in sends.describe(sends.window())
-    assert guards.check(*jira, CONFIG) is None and "1 of 2 sends left" in sends.describe(sends.window())
-    assert guards.check(*jira, CONFIG) is None and sends.window() == {}  # the last planned send closed it
-    assert "approval" in guards.check(*jira, CONFIG)
+    assert guards.check(*jira, CONFIG, session=sender_session) is None and "1 of 2 sends left" in sends.describe(sends.window())
+    assert guards.check(*jira, CONFIG, session=sender_session) is None and sends.window() == {}  # the last planned send closed it
+    assert "approval" in guards.check(*jira, CONFIG, session=sender_session)
     data = sends.open_window(2, ["jira"], count=1)
     sends._window_file().write_text(json.dumps({k: v for k, v in data.items() if k != "sends"}), encoding="utf-8")
-    assert sends.window() and "approval" in guards.check(*jira, CONFIG)  # opened before planned sends existed
+    assert sends.window() and "approval" in guards.check(*jira, CONFIG, session=sender_session)  # opened before planned sends existed
     sends.close_window()
     refused = _cli("sends", "open", "--hours", "2", "--channels", "jira")  # with no planned sends, nothing is put to the principal
     assert refused.returncode == 2 and "name the sends" in refused.stderr
@@ -280,15 +282,15 @@ def test_a_heredoc_message_is_read_without_the_code_around_it(tmp_path):
     assert "cannot read" in guards.check("Bash", {"command": unknown}, CONFIG, cwd=str(tmp_path))
 
 
-def test_an_escaped_emoji_in_json_is_the_emoji_and_a_body_rewritten_in_the_same_command_is_refused(tmp_path):
+def test_an_escaped_emoji_in_json_is_the_emoji_and_a_body_rewritten_in_the_same_command_is_refused(tmp_path, sender_session):
     body = tmp_path / "comment.json"
     body.write_text(json.dumps({"content": {"raw": SIGNED}}, ensure_ascii=True), encoding="utf-8")
     assert "\\ud83e" in body.read_text(encoding="utf-8")
     sends.open_window(1, ["bitbucket"], count=2)
     post = f"bkt api /repositories/team/app/pullrequests/5/comments -X POST -d @{body}"
-    assert guards.check("Bash", {"command": post}, CONFIG, cwd=str(tmp_path)) is None  # the window sees the signature
+    assert guards.check("Bash", {"command": post}, CONFIG, cwd=str(tmp_path), session=sender_session) is None  # the window sees the signature
     rewrite = f"python3 make_body.py > {body} && {post}"
-    assert "write the file in one command" in guards.check("Bash", {"command": rewrite}, CONFIG, cwd=str(tmp_path))
+    assert "write the file in one command" in guards.check("Bash", {"command": rewrite}, CONFIG, cwd=str(tmp_path), session=sender_session)
     sends.close_window()
 
 
