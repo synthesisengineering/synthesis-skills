@@ -264,7 +264,7 @@ def user_prompt_submit(payload):
         prompt, shut = dsh.typed_text(payload.get("messages")), dsh.uncounted(payload)
     approvals.remember(paths.session_id(payload), str(payload.get("transcript_path") or ""))  # where the CLI finds it later
     waiting, harness, record = set(approvals.pending()), paths.harness(payload), approvals.transcript(payload)
-    shut = MUSE if harness == "muse" else shut  # where a typed code grants nothing, and why
+    shut = MUSE if approvals._muse(payload) else shut  # where a typed code grants nothing, and why
     codex = harness == "codex" or bool(turn)  # Codex alone names a turn, which a typed code counts by (A39)
     explanations = []
     withdrawals = [] if shut else approvals.withdraw_from_prompt(prompt, record, paths.session_id(payload), turn, codex)
@@ -382,7 +382,7 @@ def pre_tool_use(payload, began=None):
                     reason = f"synthesis guard failed ({type(exc).__name__}: {exc}); blocked rather than allowed"
                 if reason and guards.ASKS_CODE.search(reason):
                     harness, turn = paths.harness(payload), str(payload.get("turn_id") or "")
-                    if harness == "muse":
+                    if approvals._muse(payload):
                         reason += f"\n\nThis is a Muse session: {MUSE}"
                     elif (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
                         reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."

@@ -30,6 +30,10 @@ one-use ticket for the session its hook names, and only on the granting session'
 a send spend an entry of a reviewed batch (synthesis-message-guard, references/config.md, "Batches"). A run the guard
 did not see as the sender's (a link, `runpy`) finds no ticket, and its send waits for its own code as before.
 
+A Claude Code or Codex session can switch transcripts after the guard issues its ticket. The guard checks
+the replacement for approval once it verifies that the same client registered it for that session.
+If the guard cannot tell which session started the sender, the send waits for its own code.
+
 1. It refuses at once when an earlier attempt with this recipient and text
    exists, unless that attempt is known not to have reached the send call.
 2. It checks the readings against the exact text, handles, visible attachment names and supplied history. Then it finds the one existing one-to-one iMessage chat with the handle through

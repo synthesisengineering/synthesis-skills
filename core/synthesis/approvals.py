@@ -846,7 +846,14 @@ def grant(kind: str, subject, session: dict | None = None) -> dict:
 def _muse(session: dict | None) -> bool:
     """A Muse session gets no approval until Muse's sandbox is shown to keep its shells out of the sealed folders (the
     principal's ruling of 2026-11-15): a grant typed elsewhere, or there, lets nothing through in one."""
-    return paths.harness(session) == "muse"
+    if paths.harness(session) == "muse":
+        return True
+    # A nested harness may inherit another's variables. A matching Muse session id is decisive;
+    # the plugin marker with no record and no Muse id leaves the origin ambiguous.
+    muse, payload = os.environ.get("MUSE_SESSION_ID"), session or {}
+    if muse:
+        return paths.session_id(session) == muse or not (payload.get("session_id") or payload.get("transcript_path"))
+    return bool(os.environ.get("MUSE_PLUGIN_ROOT") and not payload.get("transcript_path"))
 
 
 def granted(kind: str, subject, session: dict | None = None, why: list | None = None) -> bool:
