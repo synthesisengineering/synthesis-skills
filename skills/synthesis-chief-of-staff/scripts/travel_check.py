@@ -559,15 +559,20 @@ def judge(args, config: dict, read: dict) -> dict:
         if span and not a and place(spot, policy) and found not in untimed:  # all day at a place, the principal's own included: it holds a morning and gives no hour
             untimed.append(found)
     timed = [c for c in commitments if c["start"]]
-    occurrences = {}
+    occurrences, busy_by_interval = {}, {}
     for span in spans:
+        if span.busy:
+            busy_by_interval.setdefault((span.start.timestamp(), span.end.timestamp()), []).append(span)
         key = (span.calendar, span.occurrence)
         occurrences[key] = None if key in occurrences else span  # a repeated provider row is ambiguous
     blocks_at = {b["entry"]: b for b in blocks}
 
     def return_setup(c, departure, arrival, minutes, exclude=(), *, walks_checked=False):
-        following = ((s.start, s.title, entries[s.row - 1]) for s in spans
-                     if s.busy and s.row not in exclude and s.row not in blocks_at and s.start >= c["end"])
+        end = c["end"].timestamp()
+        overlap_from = max(departure.timestamp(), end)
+        following = ((s.start, s.title, entries[s.row - 1]) for s in spans if s.busy and s.row not in exclude
+                     and ((s.row not in blocks_at and s.start.timestamp() >= end)
+                          or (s.start.timestamp() < arrival.timestamp() and s.end.timestamp() > overlap_from)))
         return timing.setup_issues(departure, arrival, minutes, following, overlaps_already_checked=walks_checked)
 
     def personal(span):
@@ -585,20 +590,42 @@ def judge(args, config: dict, read: dict) -> dict:
             stop(f"calendar coverage is incomplete: read {booking.calendar} for the host program and its reservation")
         return booking
 
-    def matches_mirror(copy, original):
+    def same_uid(copy, original):
+        uid = entries[original.row - 1].get("iCalUID")
+        return isinstance(uid, str) and bool(uid.strip()) and uid == entries[copy.row - 1].get("iCalUID")
+
+    def matches_mirror(copy, original, *, infer=False):
         if not personal(copy) or not original.busy or not {copy.calendar, original.calendar} <= sources:
             return False
-        if (copy.start, copy.end) != (original.start, original.end):
+        if (copy.start.timestamp(), copy.end.timestamp()) != (original.start.timestamp(), original.end.timestamp()):
             return False
         raw = entries[copy.row - 1]
         description = html.unescape(str(raw.get("description") or ""))
         footer = NOTION_CALENDAR_PRODUCT_LINK.sub("Notion Calendar", description, count=1).strip().removesuffix(".")
         provider_footer = footer in ("Event blocked with Notion Calendar", "Event blocked with <b>Notion Calendar</b>")
+        if infer:
+            if copy.calendar == original.calendar or not copy.occurrence or occurrences.get((copy.calendar, copy.occurrence)) != copy:
+                return False
+            if not (provider_footer or (same_uid(copy, original) and not description.strip())):
+                return False
         linked = re.search(r"<a\b[^>]*?\shref\s*=", description, re.IGNORECASE) or re.search(
             r"\b(?:https?://|www\.)", re.sub(r"<[^<>]+>", " ", description), re.IGNORECASE)
         return (copy.title.casefold() in mirror_titles and not tidy(raw.get("location"))
                 and not (raw.get("conferenceData") or raw.get("hangoutLink") or (linked and not provider_footer))
                 and raw.get("visibility", "default") in ("private", "default") and raw.get("eventType", "default") == "default")
+
+    def return_copies(block):
+        """Suppress identified availability copies only for this reserved leg. A coincident booking can be another original."""
+        if not block or not all(block["occurrence"]):
+            return set()
+        original = occurrences.get(block["occurrence"])
+        if not personal(original):
+            return set()
+        peers = busy_by_interval[(original.start.timestamp(), original.end.timestamp())]
+        copies = [p for p in peers if matches_mirror(p, original, infer=True)]
+        if len(peers) == 1 + len(copies):
+            return {p.row for p in copies}
+        return {p.row for p in copies if same_uid(p, original)}
 
     def apart(block, c):  # how far a block stands from a commitment
         return min(abs(c["start"] - block["end"]), abs(block["start"] - c["end"]))
@@ -719,6 +746,10 @@ def judge(args, config: dict, read: dict) -> dict:
                         f"minutes from {walked['measured']}, confirmed on {confirmed['on']}: {confirmed['source']}"}
                        for way, w, end in (("there", there, "from"), ("back", back, "to"))]
             leave, returned = c["start"] - timedelta(minutes=there["minutes"]), c["end"] + timedelta(minutes=back["minutes"])
+            for row in tuple(ours):
+                block = blocks_at[row]
+                if (block["start"].timestamp(), block["end"].timestamp()) == (c["end"].timestamp(), returned.timestamp()):
+                    ours.update(return_copies(block))
             require_days(leave.date(), (returned - timedelta.resolution).date())  # neither walk occupies its right endpoint
             program, verified = walked.get("program"), {}
             bookings, coverage, program_rows = {}, {}, set()
@@ -900,6 +931,7 @@ def judge(args, config: dict, read: dict) -> dict:
             if late and not decided:
                 lacks.append(f"home at {slot.hm(after['end'])}, after {latest:%H:%M}: {ask}")
             apart_from = {b["entry"] for b in (before, after) if b}  # the outing's own way there and back is no commitment of the next morning
+            apart_from.update(return_copies(blocks_at.get(after["entry"])))
             duration = None
             if not after.get("host"):
                 evidence = entries[after["entry"] - 1].get("route_estimate")
@@ -912,12 +944,17 @@ def judge(args, config: dict, read: dict) -> dict:
                 if shortfall:
                     lacks.append(shortfall)
             projected_return = max(after["end"], timing.shift(after["start"], duration or 0), key=lambda t: t.timestamp())
-            setup = return_setup(c, after["start"], after["end"], duration, apart_from)
-            lacks.extend(message for _, message in setup)
-            pending = max((at for at, _ in setup), default=None)
             since = after["start"] if night else c["start"]  # after a night away, the trip home is the outing the morning follows
             short = slot.morning_after(after["end"], [(a, s) for a, s, entry in others if entry not in apart_from],
                                        policy.get("sleep_hours"), slot.hour(policy, "morning_starts"), since)
+            if decided and duration is None and short and short[0].timestamp() < after["end"].timestamp():
+                # The traveler already accepted this next-morning booking during the unmeasured overnight return.
+                on_the_way = [s for s in spans if s.busy and (s.start, s.title) == short[:2] and s.row not in apart_from]
+                if len(on_the_way) == 1 and timing.setup_minutes(entries[on_the_way[0].row - 1])[0] == 0:
+                    apart_from.add(on_the_way[0].row)
+            setup = return_setup(c, after["start"], after["end"], duration, apart_from)
+            lacks.extend(message for _, message in setup)
+            pending = max((at for at, _ in setup), default=None)
             morning = slot.morning_day(after["end"], slot.hour(policy, "morning_starts"), since)
             blank = next((u["summary"] for u in untimed if u is not c and u["days"][0] <= morning <= u["days"][1]), None)
             if short and not decided:

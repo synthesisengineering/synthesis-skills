@@ -273,23 +273,20 @@ def test_a_send_held_after_its_grant_was_used_is_not_in_the_ledger_as_sent(tmp_p
     assert len(sends.ledger(time.strftime("%Y-%m-%d"))) == 1
 
 
-def test_a_window_send_held_after_the_window_let_it_through_leaves_the_window_its_send(tmp_path, monkeypatch, capsys):
+def test_a_window_send_held_after_the_window_let_it_through_leaves_the_window_its_send(monkeypatch, capsys, sender_session):
     from synthesis import hook, paths, sends
     paths.config_file().parent.mkdir(parents=True, exist_ok=True)
     config = {"send_window_signatures": ["signed probe"]}
     paths.config_file().write_text(json.dumps(config), encoding="utf-8")
     sends.open_window(1.0, ["all"], "", 1)
     call = {"channel_id": "C0PROBE", "message": "A planned note, signed probe."}
-    transcript = tmp_path / "t.jsonl"
-    _write(transcript, [])
-    session = {"session_id": SID, "transcript_path": str(transcript)}
     real = guards.check
     _late_after(monkeypatch, real)
-    hook.pre_tool_use({"tool_name": SLACK, "tool_input": call, **session})
+    hook.pre_tool_use({"tool_name": SLACK, "tool_input": call, **sender_session})
     assert "did not answer within" in capsys.readouterr().out
     monkeypatch.setattr(guards, "check", real)
     assert sends.window() and sends.spent(sends.window()) == 0  # the window still has its one send
-    assert guards.check(SLACK, call, config, session=session) is None
+    assert guards.check(SLACK, call, config, session=sender_session) is None
 
 
 def test_a_grant_given_back_is_never_seen_half_written(tmp_path, monkeypatch):
@@ -410,11 +407,11 @@ def test_a_send_the_local_messaging_sender_lets_through_is_recorded(tmp_path):
     assert len(sends.ledger(time.strftime("%Y-%m-%d"))) == 1
 
 
-def test_a_window_s_last_send_let_through_by_a_direct_check_closes_it():
+def test_a_window_s_last_send_let_through_by_a_direct_check_closes_it(sender_session):
     from synthesis import sends
     sends.open_window(1.0, ["all"], "", 1)
     call = {"channel_id": "C0PROBE", "message": "A planned note, signed probe."}
-    assert guards.check_send(SLACK, call, {"send_window_signatures": ["signed probe"]}) is None
+    assert guards.check_send(SLACK, call, {"send_window_signatures": ["signed probe"]}, session=sender_session) is None
     assert sends.window() == {} and len(sends.ledger(time.strftime("%Y-%m-%d"))) == 1
 
 
@@ -457,7 +454,7 @@ def test_one_record_that_fails_does_not_stop_the_others(monkeypatch):
     assert ran == ["third", "first"] and given == [[]] and guards.EFFECTS == []
 
 
-def test_a_window_s_send_held_after_another_went_is_left_to_the_window(monkeypatch):
+def test_a_window_s_send_held_after_another_went_is_left_to_the_window(monkeypatch, sender_session):
     """Round 3, finding 4: two window sends were counted at once; the first went and closed the window, then the second
     was held, and its planned send was lost."""
     from synthesis import sends
@@ -467,14 +464,14 @@ def test_a_window_s_send_held_after_another_went_is_left_to_the_window(monkeypat
     import _thread
     me = _thread.get_ident()
     guards.hook_answers()  # as two hook processes: each decides, then answers
-    assert guards.check(SLACK, first, config) is None
+    assert guards.check(SLACK, first, config, session=sender_session) is None
     went = guards._PENDING.pop(me)
-    assert guards.check(SLACK, second, config) is None
+    assert guards.check(SLACK, second, config, session=sender_session) is None
     held = guards._PENDING.pop(me)
     guards.settle(True, *went)
     guards.settle(False, *held)
     guards.answered(True)  # nothing left for it to settle
-    assert sends.window() and guards.check(SLACK, third, config) is None
+    assert sends.window() and guards.check(SLACK, third, config, session=sender_session) is None
     assert sends.window() == {}  # its last planned send, gone, closes it
 
 

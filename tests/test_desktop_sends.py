@@ -618,17 +618,17 @@ def test_the_config_can_name_more_messaging_apps_and_a_malformed_list_fails_clos
         check(BATCH, {"actions": ["left_click"]})
 
 
-def test_a_signed_send_in_an_open_window_goes_when_typed_in_the_same_call():
+def test_a_signed_send_in_an_open_window_goes_when_typed_in_the_same_call(sender_session):
     sends.open_window(1, ["slack"], count=2)
     config = {**CONFIG, "send_window_signatures": [r"helperbot\.example"]}
     call = {"app": "com.tinyspeck.slackmacgap", "actions": [
         {"action": "type", "text": "Deploy is done. 🤖 Helperbot (helperbot.example)", "action_summary": "Types the update"},
         {"action": "key", "combo": "return", "action_summary": "Sends the update"}]}
-    assert check("mcp__computer-use__app_batch", call, config) is None
-    assert "approve" in check("mcp__computer-use__app_batch", {**call, "app": WHATSAPP}, config)
+    assert guards.check("mcp__computer-use__app_batch", call, config, session=sender_session) is None
+    assert "approve" in guards.check("mcp__computer-use__app_batch", {**call, "app": WHATSAPP}, config, session=sender_session)
 
 
-def test_a_window_send_from_the_desktop_is_judged_under_the_send_lock(monkeypatch):
+def test_a_window_send_from_the_desktop_is_judged_under_the_send_lock(monkeypatch, sender_session):
     """Review round 3 of the spend order, its note: two desktop window sends at once could both take the last planned
     send, since this path alone took no lock; it now takes the one the other send paths take."""
     import contextlib
@@ -653,7 +653,7 @@ def test_a_window_send_from_the_desktop_is_judged_under_the_send_lock(monkeypatc
     call = {"app": "com.tinyspeck.slackmacgap", "actions": [
         {"action": "type", "text": "Deploy is done. 🤖 Helperbot (helperbot.example)", "action_summary": "Types the update"},
         {"action": "key", "combo": "return", "action_summary": "Sends the update"}]}
-    assert check("mcp__computer-use__app_batch", call, config) is None
+    assert guards.check("mcp__computer-use__app_batch", call, config, session=sender_session) is None
     assert logged == [True]
 
 

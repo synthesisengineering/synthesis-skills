@@ -1839,11 +1839,6 @@ def test_a_script_after_a_move_onto_or_on_a_messenger_page_is_given_that_pages_r
 # whatever started the run, and a run started with `&` from a shell that then exited has no harness above it: seven
 # tests failed in such runs. A test of what a process reads of itself from the system asks for the system's own
 # (`system_processes`).
-PROCESS = {"line": ""}
-SHELL, HARNESS = 4300, 4200  # this run's parent and the harness above it; their rows as sends._table() reads `ps`:
-TREE = {SHELL: (HARNESS, "Tue Dec 1 09:00:01 2026", "zsh"), HARNESS: (1, "Tue Dec 1 09:00:00 2026", "claude")}
-
-
 @pytest.fixture
 def system_processes():
     """The system's own process table and this run's own parent, for a test of what a process reads of itself: such a
@@ -1851,12 +1846,10 @@ def system_processes():
 
 
 @pytest.fixture(autouse=True)
-def _sender_process(monkeypatch, request):
+def _sender_process(sender_process):
+    global PROCESS
+    PROCESS = sender_process
     PROCESS["line"] = f"/usr/bin/python3 -s {SENDER} {' '.join(TO_A)}"
-    monkeypatch.setattr(sends, "_own_line", lambda: PROCESS["line"], raising=False)
-    if "system_processes" not in request.fixturenames:
-        monkeypatch.setattr(os, "getppid", lambda: SHELL)
-        monkeypatch.setattr(sends, "_table", lambda: dict(TREE))
 
 
 def test_a_ticket_is_taken_only_by_the_process_whose_command_filed_it():
@@ -2351,6 +2344,30 @@ def test_a_claude_code_entry_is_named_as_its_session_is_given_and_never_as_codex
         sends.read_batch(str(file))
     done = _cli("sends", "batch", str(file))
     assert done.returncode == 2 and "Claude Code" in done.stderr and approvals.pending() == []
+
+
+@pytest.mark.parametrize("inherited_claude_marker", [False, True])
+def test_codex_batch_preview_uses_the_originating_chat_in_the_hook(codex, isolated_home, monkeypatch, inherited_claude_marker):
+    from synthesis import install
+    install.refresh_launchers(isolated_home)
+    recipient, body = "reader@example.invalid", "The library closes at five."
+    entry = {"tool": "mcp__codex_apps__gmail__send_email",
+             "input": {"to": [recipient], "subject": "Library hours", "body": f"<p>{body}</p>", "body_format": "html"}}
+    prepared = _cli("sends", "batch", str(batch_file([entry])))
+    assert prepared.returncode == 0, prepared.stderr
+    command = {"command": prepared.stdout.strip().splitlines()[-1]}
+    payload = {**CODEX, "transcript_path": approvals.transcript(CODEX)}
+    monkeypatch.delenv("SYNTHESIS_SESSION")
+    if inherited_claude_marker:
+        monkeypatch.setenv("CLAUDECODE", "1")
+    assert paths.session_id() == ""
+    assert "could not be verified" in guards.check("Bash", command, CONFIG, session=SESSION)
+    assert "could not be verified" in guards.check("Bash", command, CONFIG, session={})
+    assert approvals.pending() == []
+    preview = guards.check("Bash", command, CONFIG, session=payload)
+    assert recipient in preview and body in preview, preview
+    assert "Library hours" in preview and entry["tool"] in preview
+    assert len(approvals.outstanding(CODEX)) == 1 and not sends.batches()
 
 
 def test_a_connector_entry_is_refused_outside_a_claude_code_or_codex_session(monkeypatch):

@@ -52,12 +52,14 @@ GOING = event("Travel: to the Grand Theatre", "17:05", "18:30", "", OUT)
 RETURNING = event("Travel: home from the Grand Theatre", "22:13", "23:20", "", BACK)
 
 
-def check(tmp_path, events, *args, config=CONFIG, window=("2026-11-11", "2026-11-18"), today="2026-11-11"):
+def check(tmp_path, events, *args, config=CONFIG, window=("2026-11-11", "2026-11-18"), today="2026-11-11", calendars=()):
     prefs, read = tmp_path / "preferences.json", tmp_path / "events.json"
     if config is not None:
         prefs.write_text(json.dumps(config), encoding="utf-8")
-    read.write_text(json.dumps({"window": {"from": window[0], "through": window[1]}, "events": list(events)} if window else list(events)),
-                    encoding="utf-8")
+    saved = {"window": {"from": window[0], "through": window[1]}, "events": list(events)} if window else list(events)
+    if calendars:
+        saved["calendars"] = [{"id": name, "read": True} for name in calendars]
+    read.write_text(json.dumps(saved), encoding="utf-8")
     done = subprocess.run([sys.executable, str(SCRIPT), "--events", str(read), "--config", str(prefs), "--today", today, "--json", *args],
                           capture_output=True, text=True)
     return done.returncode, (json.loads(done.stdout) if done.stdout.strip().startswith("{") else done.stdout + done.stderr)
@@ -141,6 +143,68 @@ def test_short_local_walk_keeps_the_next_calls_setup_and_ignores_a_free_copy(tmp
     for next_event in (dict(call, start=DAY + "T13:14"), dict(call, transparency="transparent")):
         code, result = check(tmp_path, [walk, next_event])
         assert code == 0, result
+
+
+RETURN_FOOTER = 'Event blocked with <b><a href="https://www.notion.com/product/calendar?source=blockedEvent">Notion Calendar</a></b>.'
+RETURN_SOURCE = dict(RETURNING, calendar="home", id="return", iCalUID="ride@travel.example", organizer={"self": True},
+                     description=BACK.replace("the 22:13 Harbor line train to Central Station, Line 1 home", "rail, 60 minutes door to door"))
+RETURN_COPY = dict(event("Busy", "22:13", "23:20", description=RETURN_FOOTER), calendar="work", id="block",
+                   visibility="private", organizer={"self": True})
+
+
+def check_calendar_return(tmp_path, *following, source=RETURN_SOURCE):
+    return check(tmp_path, [RESOLVED, GOING, *following, source], calendars=("home", "work", "team", "other"))
+
+
+def test_own_return_copies_leave_the_adjacent_call_visible(tmp_path):
+    copies = [dict(RETURN_COPY, calendar=cal, id=f"copy-{i}") for i, cal in
+              enumerate(("work", "team", "other", "work", "team", "other", "work"))]
+    code, report = check_calendar_return(tmp_path, *copies)
+    assert code == 0 and not lacks(report), report
+    call = event("Design call", "23:20", "23:45", "Zoom")
+    code, report = check_calendar_return(tmp_path, *reversed(copies), call)
+    issues = lacks(report)
+    assert code == 1 and len(issues) == 1 and "Design call" in issues[0] and "no setup time" in issues[0], report
+    assert "leave by" not in issues[0]
+    code, report = check_calendar_return(tmp_path, *copies, dict(call, description="Setup: 5 minutes"))
+    assert code == 1 and len(lacks(report)) == 1 and "0 minutes" in lacks(report)[0] and "22:08" in lacks(report)[0]
+    for ready_call in (dict(call, description="Setup: 0 minutes"), dict(call, start=DAY + "T23:25"),
+                       dict(call, start=DAY + "T23:25", description="Setup: 5 minutes"), dict(call, transparency="transparent")):
+        code, report = check_calendar_return(tmp_path, *copies, ready_call)
+        assert code == 0 and not lacks(report), report
+
+
+@pytest.mark.parametrize("change", [
+    {"description": ""}, {"calendar": "home"}, {"calendar": "unread"}, {"id": ""}, {"organizer": {}},
+    {"attendees": [{"email": "guest@example.test"}]}, {"attendeesOmitted": True}, {"location": "Zoom"},
+    {"conferenceData": {"conferenceId": "room"}}, {"end": DAY + "T23:19"}, {"visibility": "public"},
+    {"description": RETURN_FOOTER + " Bring the agenda."},
+])
+def test_an_unverified_busy_booking_remains_a_conflict(tmp_path, change):
+    code, report = check_calendar_return(tmp_path, {**RETURN_COPY, **change})
+    assert code == 1 and any('"Busy"' in issue for issue in lacks(report)), report
+
+
+@pytest.mark.parametrize("uid,expected", [("ride@travel.example", 0), ("", 1), (" ", 1), (["invalid"], 1)])
+def test_a_shared_occurrence_uid_can_identify_a_copy_without_a_footer(tmp_path, uid, expected):
+    copy = dict(RETURN_COPY, description="", iCalUID=uid)
+    code, report = check_calendar_return(tmp_path, copy, source=dict(RETURN_SOURCE, iCalUID=uid))
+    assert code == expected and len(lacks(report)) == expected, report
+
+
+def test_independent_bookings_and_ambiguous_copies_survive(tmp_path):
+    own_copy = dict(RETURN_COPY, iCalUID=RETURN_SOURCE["iCalUID"])
+    same_time = dict(event("Independent meeting", "22:13", "23:20", "Zoom"), calendar="team", id="meeting")
+    early = event("Ongoing call", "21:55", "22:22", "Zoom")
+    code, report = check_calendar_return(tmp_path, same_time, own_copy, early)
+    issues = lacks(report)
+    assert code == 1 and len(issues) == 2, report
+    assert all(any(name in issue for issue in issues) for name in ("Independent meeting", "Ongoing call"))
+    code, report = check_calendar_return(tmp_path, same_time, RETURN_COPY)
+    assert code == 1 and len(lacks(report)) == 2 and any('"Busy"' in i for i in lacks(report)), report
+    for extra in (dict(own_copy), dict(RETURN_SOURCE)):
+        code, report = check_calendar_return(tmp_path, own_copy, extra)
+        assert code == 1 and any('"Busy"' in i for i in lacks(report)), report
 
 
 def test_that_evening_is_flagged_for_its_address_and_both_blocks(tmp_path):
@@ -624,6 +688,11 @@ def test_a_commitment_begun_before_the_return_ends_leaves_no_night(tmp_path):
     decided = dict(slow, description=slow["description"] + '\nDecision: "the first train home, and the session is on the way"')
     assert check(tmp_path, [RESOLVED, GOING, decided, early], config=rested)[0] == 0
     assert check(tmp_path, [RESOLVED, GOING, slow], config=rested)[0] == 0                    # its own way home is no commitment
+    second = event("Separate call", "07:10", "07:40", "Zoom", day="2026-11-12")
+    code, report = check(tmp_path, [RESOLVED, GOING, decided, early, second], config=rested)
+    assert code == 1 and any("Separate call" in issue for issue in lacks(report)), report
+    code, report = check(tmp_path, [RESOLVED, GOING, decided, dict(early, description="Setup: 5 minutes")], config=rested)
+    assert code == 1 and any("5 minutes of setup" in issue for issue in lacks(report)), report
 
 
 def test_a_mornings_outing_is_not_a_night_out(tmp_path):
