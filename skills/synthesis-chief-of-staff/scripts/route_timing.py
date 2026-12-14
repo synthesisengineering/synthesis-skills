@@ -96,15 +96,16 @@ def reserved_issue(side, departure, arrival, minutes, due):
 
 
 def setup_minutes(entry):
+    """Return the minutes and whether the booking declared them. A malformed label has no usable duration."""
     raw = str(entry.get("description") or "")
     text = html.unescape(re.sub(r"<[^<>]*>", "", re.sub(r"(?i)<br\s*/?>|</(?:p|div)>", "\n", raw)))
     labels = SETUP.findall(text)
     if not labels:
-        return 0
+        return 0, False
     matches = [COMPONENT.match(label.strip()) for label in labels]
     if any(m is None for m in matches):
-        return None
-    return max(int(n) for m in matches for n in m.groups() if n)
+        return None, True
+    return max(int(n) for m in matches for n in m.groups() if n), True
 
 
 def setup_issues(departure, arrival, minutes, bookings, *, overlaps_already_checked=False):
@@ -113,14 +114,18 @@ def setup_issues(departure, arrival, minutes, bookings, *, overlaps_already_chec
     ready = shift(departure, allowance)
     issues = []
     for start, title, entry in bookings:
-        setup = setup_minutes(entry)
+        setup, stated = setup_minutes(entry)
         if setup is None:
             if start.date() in (departure.date(), ready.date()):
                 issues.append((start, f'give the setup time for "{title}" in whole minutes before checking the return'))
-        elif (setup or (minutes is not None and not overlaps_already_checked)) and ready.timestamp() > shift(start, -setup).timestamp():
+        elif allowance > 0 and not stated and ready.timestamp() == start.timestamp():
+            issues.append((start, f'the return leaves no setup time before "{title}" at {clock(start, departure)}; '
+                           'record the setup it needs or confirm that zero minutes is enough'))
+        elif (setup or not overlaps_already_checked) and ready.timestamp() > shift(start, -setup).timestamp():
             gap = int((start.timestamp() - ready.timestamp()) // 60)
             latest = clock(shift(start, -setup - allowance), start)
-            available = f"{gap} minutes before it" if gap >= 0 else f"an arrival {-gap} minutes after it starts"
-            issues.append((start, f'"{title}" at {clock(start, departure)} needs {setup} minutes of setup; '
-                           f'the return leaves {available}; leave by {latest} to keep the planned allowance'))
+            available = f"the return leaves {gap} minutes before it" if gap >= 0 else f"the return arrives {-gap} minutes after it starts"
+            appointment = f'"{title}" at {clock(start, departure)}'
+            issue = f"{appointment} needs {setup} minutes of setup" if setup else f"the return overlaps {appointment}"
+            issues.append((start, f"{issue}; {available}; leave by {latest} to keep the planned allowance"))
     return list(dict.fromkeys(issues))

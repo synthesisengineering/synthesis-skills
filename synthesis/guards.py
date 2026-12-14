@@ -773,8 +773,13 @@ def _upload_description(tool_input: dict, bound: dict) -> str:
 
 def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None, run: dict | None = None) -> str | None:
     from synthesis import sends
-    if tool in ("imessage_send", "messages_send"):  # the messages sender's: the session whose guard let it run, never one it names
-        session = sends.ticket(run)
+    local_sender = tool in ("imessage_send", "messages_send")
+    calendar_session = session
+    if local_sender:
+        calendar_session = sends.ticket(run)
+        # A native calendar call identifies a read. Only a verified sender context can use an approval.
+        session = calendar_session if isinstance(calendar_session, sends._SenderContext) else None
+    can_approve = not local_sender or bool((session or {}).get("transcript_path"))
     files: dict = {}  # each file the connector will read, with the hash of its bytes: an approval of a path alone let
     # a copy replaced in the outbox after the principal's code go out in its place (as the iMessage sender binds a photo)
     inline_pngs = set()
@@ -795,13 +800,13 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     zap = _zapier_calendar(tool, tool_input)  # and a calendar written through Zapier, which the guard cannot judge (A61)
     kind = ("send-same-day" if others else "send-deletes-event" if gone else "send-removes-guests" if taken else
             "send-calendar" if zap else "send")  # its own
-    timed = _time_without_calendar([t for _, t in _strings(tool_input)], config, session) if to_a_person(tool, tool_input, config) else None
+    timed = _time_without_calendar([t for _, t in _strings(tool_input)], config, calendar_session) if to_a_person(tool, tool_input, config) else None
     if timed and timed.startswith("fresh_calendar"):
         return timed
     # What a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a
     # path or a url holds then), no meeting on today, nothing that takes people off a meeting and no delete.
     entry = None if files or others or taken or gone or zap or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
-    if timed is not None and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
+    if timed is not None and can_approve and approvals.consume("send-time", subject, session):  # released as it is, by the code that says so
         _void("send", subject)  # one message, one release: a second copy asks again
         if entry:  # and a batch's entry for it is spent with it, given back if the call is held
             sends.batch_spend(entry, session, after=_after)
@@ -810,19 +815,19 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     if timed:  # asked before any other code, and again when the approved call comes
         code = approvals.request("send-time", subject, f"{tool}, a time in its words and no calendar read: {summary[len(tool) + 2:][:100]}")
         return timed.replace("{code}", approvals.how(code))
-    how = sends.batch_spend(entry, session, after=_after) if entry else ""  # after every check above, before the window
+    how = sends.batch_spend(entry, session, after=_after) if can_approve and entry else ""  # after every check above, before the window
     if how:  # its records, as the other sends', stand only if the call is let through (review round 7, #3)
         _logged(chan, tool, summary, how, session)
         _void("send", subject)
         _void("send-time", subject)
         return None
-    if not (others or taken or gone or zap or inline_pngs) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config):
+    if can_approve and not (others or taken or gone or zap or inline_pngs) and sends.covered(chan, [t for _, t in _strings(tool_input)], _project(session), config, session):
         mark = sends.log(chan, tool, summary, "window", session)  # counted at once, so no other call takes the same send
         _after(lambda: sends.settle(mark), lambda: sends.undo(mark))
         if timed is not None:
             _void("send-time", subject)
         return None
-    if approvals.consume(kind, subject, session):
+    if can_approve and approvals.consume(kind, subject, session):
         _logged(chan, tool, summary, "approval", session)
         if timed is not None:
             _void("send-time", subject)
@@ -12757,7 +12762,7 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
     subject = {**subject, "earlier": words} if earlier else subject
     summary = f"{tool} in {where}: {what}" + (f"; typed words not stored ({sum(map(len, typed + words))} characters)" if typed or words else "")
     with approvals.alone():  # one send judged at a time, as on the other send paths (review round 3 of the spend order)
-        if not rules and set(kinds) == {"send"} and sends.covered(chan, typed, _project(session), config):  # a window never covers
+        if not rules and set(kinds) == {"send"} and sends.covered(chan, typed, _project(session), config, session):  # a window never covers
             # words a rule stopped, nor an upload, an edit or a save (A14)
             mark = sends.log(chan, tool, summary, "window", session)  # counted at once, so no other call takes the same send
             _after(lambda: sends.settle(mark), lambda: sends.undo(mark))
@@ -15584,7 +15589,8 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
         if (len(words) == 4 and words[1:3] == ["sends", "review"]
                 and line == shlex.join(words) and _launcher(words[0], "synthesis")):
             try:
-                return sends.review_proposal(words[3], paths.session_id(session))
+                origin = session or {}
+                return sends.review_proposal(words[3], origin.get("session_id", ""), transcript_path=origin.get("transcript_path", ""))
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 return f"The send preview could not be verified: {exc}"
     posts, writes, feeds = [], [], []
@@ -15638,7 +15644,7 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
             code = approvals.request("send-time", subject, f"a time in its words and no calendar read: {summary[:120]}")
             return timed.replace("make this identical call", "run the identical command").replace("{code}", approvals.how(code)) + (
                 f" This command also {'; '.join(dict.fromkeys(acts))}." if "calendar" in chans else "")
-        if "calendar" not in chans and all(sends.covered(c, [text], _project(session), config) for c in chans):
+        if "calendar" not in chans and all(sends.covered(c, [text], _project(session), config, session) for c in chans):
             marks = [sends.log(c, "shell", summary, "window", session) for c in chans]  # counted at once, under the lock
             _after(lambda: [sends.settle(m) for m in marks], lambda: [sends.undo(m) for m in marks])
             if timed is not None:
@@ -16552,7 +16558,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
         if verdict is None and senders:  # it runs messages_send.py: each run's sends spend this session's entries alone
             from synthesis import sends
             for run in senders:
-                sends.sender_ticket(paths.session_id(session), run, hook=session)
+                sends.sender_ticket(session, run)
         return verdict
     if file_tool(tool):
         return _file_checks(tool, tool_input, cwd, config, session)

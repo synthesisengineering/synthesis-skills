@@ -66,6 +66,19 @@ def test_before_offering_a_slot_travel_covers_the_route_and_setup_for_the_next_c
     assert "13 minutes short" in details and "Design call" in details and "13:50" in details
 
 
+@pytest.mark.parametrize("label,expected", [("", "no setup time"), ("Setup: 0 minutes", None),
+                                             ("Setup: 5 minutes", "13:55"), ("Setup: undecided", "whole minutes")])
+def test_a_proposed_return_at_the_next_calls_start(tmp_path, label, expected):
+    call = dict(meeting(THURSDAY, "14:45", "15:15", "Design call"), description=label)
+    _, report = check(tmp_path, "13:00", "14:00", [call], "--in-person", "--travel-before", "45", "--travel-after", "45",
+                      "--route-before", "43 minutes door to door by rail", "--route-after", "43 minutes door to door by rail")
+    details = [item["detail"] for item in report["checks"] if item["check"] == "return setup"]
+    if expected:
+        assert len(details) == 1 and expected in details[0] and "Design call" in details[0], report
+    else:
+        assert not details, report
+
+
 def test_proposed_route_readings_bind_each_leg_and_separate_the_arrival_margin(tmp_path):
     route = {"mode": "rail", "source": "weekday timetable", "checked_at": "2026-11-10T07:00-05:00",
              "valid_until": THURSDAY + "T15:00-05:00", "place": "61 River Road", "route": "train and walk", "minutes": [30, 43]}

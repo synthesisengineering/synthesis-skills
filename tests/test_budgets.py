@@ -4407,6 +4407,24 @@ PLUGIN_BUDGET += 16 + 4
 # Sixteen sweep lines identify open and resolved correspondence sections and keep each bold numbered action with its details.
 PLUGIN_BUDGET += 16
 
+# Sender verification adds seven approval-store lines, five guard lines and 111 sender lines.
+# The prompt hook passes the native sender context with no net increase in its line count.
+SENDER_CONTEXT_LINES = 7 + 5 + 111
+CORE_BUDGET += SENDER_CONTEXT_LINES
+PLUGIN_BUDGET += SENDER_CONTEXT_LINES
+
+# One guard line passes the originating hook context. Two path lines refuse shell fallback during preview.
+CORE_BUDGET += 1 + 2
+PLUGIN_BUDGET += 1 + 2
+
+# Travel uses 37 lines to identify return copies, retain independent overlaps and honor an agreed overnight stop.
+# Five route-timing lines distinguish a missing setup duration from an explicitly immediate start.
+PLUGIN_BUDGET += 37 + 5
+
+# Nine lines declare and document the shared Messages sender fixture, including its import and spacing.
+# Eight model the sender process and keep the real process table available to system tests.
+PLUGIN_BUDGET += 9 + 8
+
 # Full onboarding adds ten lines for the choice, normal install and uninstall.
 # The per-user app installer verifies pinned releases, owns only its files and recovers interrupted installs.
 PLUGIN_BUDGET += 10 + 449

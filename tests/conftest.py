@@ -214,3 +214,10 @@ def principal(tmp_path, monkeypatch):
 
     approve.transcript = record
     return approve
+
+
+@pytest.fixture
+def sender_session(principal):
+    """The existing test client's session, before it has approved any individual send."""
+    principal.transcript.touch()
+    return {"session_id": principal.transcript.stem, "transcript_path": str(principal.transcript)}

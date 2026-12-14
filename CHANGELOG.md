@@ -10,6 +10,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - Full onboarding installs the Synthesis Calendar Sync desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
 
+## [5.56.1] - 2026-12-10
+
+### Fixed
+
+- Before spending a message approval, the guard verifies which chat started the sender. When Claude Code or Codex moves that chat to a new transcript, the guard checks the transcript registered to the same chat. An unidentified sender leaves the approval available for its owner.
+- A Codex chat can review an email batch it prepared even when the approval hook runs without the chat's shell variables. The preview uses the originating chat's record, shows the recipient and full message, and waits for approval.
+- The travel check recognizes a return trip’s own Busy copy and reports independent bookings that overlap it. If the next call starts at arrival, the check warns about setup time. A stated setup duration moves the latest departure earlier.
+
 ## [5.56.0] - 2026-12-09
 
 ### Added
