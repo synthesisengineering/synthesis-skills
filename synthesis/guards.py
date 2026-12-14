@@ -6749,13 +6749,14 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _file_request _ledger _receive _spend alone answered apply consume grant_from_prompt one_code put_back remember request void withdraw_from_prompt"),
+    ("approvals", "_expire _file _file_request _ledger _receive _spend alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
+    ("assignments", "_post_once _transaction deliver expect hold"),
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
     ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("cli", "_batch _main cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
+    ("cli", "_batch _main cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("tab_use", "change command ledger"),
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
@@ -6767,8 +6768,8 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("judge", "_ask_local _cloud _judged _locked _log _post _remember _spend _subscription ask notice probe"),
     ("reply_check", "check misrouted_accounts shortcut_problem shortcut_verdict unarmed_wait unwatched_sends"),
     ("sandbox", "_append _broker _create _delete _hook _remove _rename probes"),  # the seal check's probes (doctor --seal)
-    ("sends", "_note _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
-              "sender_ticket settle ticket undo window_request"),
+    ("sends", "_note _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
+              "review_proposal sender_ticket settle ticket undo window_request"),
     ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
     ("wait", "_watch live main record unread watching"), ("worktree", "create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
@@ -7577,6 +7578,7 @@ def _same_runtime_source(path: str, text: str) -> bool:
 # it loads into every Python run the guard lets through. A test runs each such script both ways in a home of its own and
 # holds it to its usage, writing and starting nothing. The modules below have no command line.
 NO_HELP = frozenset(f"skills/{name}.py" for name in (
+    "synthesis-chief-of-staff/scripts/route_timing",
     "synthesis-inbox-cleanup/scripts/_lib",
     "synthesis-local-messaging/scripts/os_sandbox", "synthesis-bitbucket/scripts/pr_queue",
     *(f"synthesis-voice-learning/scripts/{n}" for n in ("voice_codex", "voice_gmail"))))  # the harvester's modules
@@ -15569,6 +15571,22 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
     post is a batch's entry (the local messages sender asks check_send itself)."""
     import hashlib
     from synthesis import sends
+    if "sends review" in command:
+        line = command.strip()
+        try:
+            words = shlex.split(line)
+            if (len(words) == 3 and os.path.basename(words[0]) in ("bash", "zsh", "sh")
+                    and words[1] in ("-lc", "-c") and _system_shell(words[0], cwd)):
+                line = words[2].strip()
+                words = shlex.split(line)
+        except ValueError:
+            words = []
+        if (len(words) == 4 and words[1:3] == ["sends", "review"]
+                and line == shlex.join(words) and _launcher(words[0], "synthesis")):
+            try:
+                return sends.review_proposal(words[3], paths.session_id(session))
+            except (OSError, ValueError, TypeError, RecursionError) as exc:
+                return f"The send preview could not be verified: {exc}"
     posts, writes, feeds = [], [], []
     # Read the command and its redirects together so a body file it rewrites before posting is judged as written.
     commands, readable = _parse(command, cwd, feeds=feeds, writes=writes)

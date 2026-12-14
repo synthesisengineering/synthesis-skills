@@ -27,6 +27,14 @@ def test_e02_replies_to_older_threads_are_found_by_search():
     assert "`from:<@principal_user_id>`" in STEP2 and "never `from:me`" in STEP2  # A21
 
 
+def test_open_sweep_and_close_discover_dms_and_select_replies_by_their_own_times():
+    assert "all participants and no topic keywords" in STEP1
+    assert "--dm-link <permalink>" in STEP1 and "--group-dm-link <permalink>" in STEP1
+    assert "each reply's own timestamp" in STEP2 and "Omit `latest`" in STEP2
+    assert "last page" in STEP2 and "keep its watermark" in STEP2
+    assert "thank-you" in STEP5 and "actual sent message" in STEP5
+
+
 def test_e04_quiet_needs_a_positive_control_else_unknown():
     assert "positive control" in STEP1 and "predates the window" in STEP1 and "**unknown**" in STEP1
     assert "positive control" in BRIEF

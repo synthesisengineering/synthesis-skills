@@ -73,6 +73,7 @@ SHELL = " (a request a shell command filed, in its own words)"  # how a grant of
 # What a typed code approves whose effect is a sealed record: the hook applies it once the session's record shows the
 # code typed (hook.apply_effects), since a shell can no longer write the record itself (design 2.3).
 EFFECTS = frozenset({"disclosure-line", "send-window", "send-batch"})
+SEALED_SENDS = frozenset({"send-window", "send-batch"})
 
 
 def digest(kind: str, subject) -> str:
@@ -130,6 +131,53 @@ def _owned(data, session_id):
     return not data.get("session") or data["session"] == session_id
 
 
+def stage_send(kind: str, subject, batch=None) -> str:
+    """Save input for a review. Only the installed hook issues a decision code."""
+    me = _issuer()
+    if not me or kind not in SEALED_SENDS:
+        raise ValueError("prepare a send batch or window in its originating chat")
+    folder = paths.requests()
+    now = time.time()
+    for old in folder.glob("*.send-draft"):
+        try:
+            if old.lstat().st_mtime < now - TTL_SECONDS:
+                old.unlink()
+        except FileNotFoundError:
+            pass
+    reference = digest(kind, [me, subject])
+    data = {"at": now, "kind": kind, "session": me, "subject": subject}
+    if batch is not None:
+        data["batch"] = batch
+    paths.write_json(folder / (reference + ".send-draft"), data, compact=True)
+    return reference
+
+
+def staged_send(reference: str, session_id: str) -> dict:
+    """Read one short-lived shell proposal for the hook. Only its exact contents can be offered for human approval."""
+    import stat
+    if not IN_HOOK or not session_id or not re.fullmatch(r"[0-9a-f]{64}", reference):
+        raise ValueError("a review needs its original chat and the reference from the preparation command")
+    file = paths.requests() / (reference + ".send-draft")
+    try:
+        with os.fdopen(os.open(file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as source:
+            info = os.fstat(source.fileno())
+            # A batch permits one Mi of characters. Each can take up to twelve bytes of JSON Unicode escapes.
+            limit = 16 * 1024 * 1024
+            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                raise ValueError
+            raw = source.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError
+        data = json.loads(raw)
+        if (not isinstance(data, dict) or data.get("kind") not in SEALED_SENDS or data.get("session") != session_id
+                or not 0 <= time.time() - float(data["at"]) < TTL_SECONDS
+                or digest(data["kind"], [session_id, data["subject"]]) != reference):
+            raise ValueError
+    except (KeyError, OSError, TypeError, ValueError, RecursionError):
+        raise ValueError("the staged send scope could not be verified; prepare it again in this chat") from None
+    return data
+
+
 def _decision_file(folder, key, me):
     """Two chats reviewing identical bytes have independent decisions. Old records carry their owner inside."""
     old = _dir(folder) / f"{key}.json"
@@ -185,7 +233,7 @@ def _file_request(entries: list, code: str) -> str:
                 0 <= now - float(data.get("at", 0)) <= TTL_SECONDS and
                 sorted(e["digest"] for e in _entries(data)) == keys and not (_dir("answered") / path.name).exists()):
             if me and not data.get("session"):
-                paths.write_json(path, {**data, "session": me})  # an originally unbound preview is now shown in this chat
+                paths.write_json(path, {**data, "session": me})
             return path.stem  # an unchanged retry keeps the original presentation time and preview
     while (folder / f"{code}.json").exists() or (_dir("answered") / f"{code}.json").exists():
         code = _new_code()
@@ -556,6 +604,10 @@ def _receive(code, me, transcript_path, ended, held):
             return []
     for entry in _entries(data):
         if prior and entry["digest"] not in prior["left"]:
+            continue
+        if shell and entry["kind"] in SEALED_SENDS:
+            if held is not None:
+                held.append("This send scope needs a preview from the installed guard. Prepare it again in this chat.")
             continue
         effect = entry["kind"] in EFFECTS and digest(entry["kind"], entry.get("subject")) == entry["digest"]
         target = _decision_file("effects" if effect else "grants", entry["digest"], me)
@@ -1047,7 +1099,8 @@ def outstanding(session: dict) -> list:
         deadline = float(data.get("at") or 0) + TTL_SECONDS
         state = "Reply by" if now <= deadline else "Reply deadline passed"
         source = SHELL if file.parent == paths.requests() else ""
-        rows.extend((code, state, deadline, entry.get("summary", "") + source) for entry in _entries(data))
+        rows.extend((code, state, deadline, entry.get("summary", "") + source) for entry in _entries(data)
+                    if not (source and entry["kind"] in SEALED_SENDS))
     for folder in ("grants", "effects", "answered"):
         for file in sorted(_dir(folder).glob("*.json")):
             data = paths.read_json(file)
@@ -1059,6 +1112,9 @@ def outstanding(session: dict) -> list:
                     rows.append((file.stem, state, None, ""))
                 continue
             if _withdrawn(data):
+                continue
+            if folder == "effects" and data.get("kind") in SEALED_SENDS and data.get("shell") is not False:
+                rows.append((str(data.get("code", file.stem)), "Needs a fresh guard preview", None, ""))
                 continue
             shown, _, reason = _backing(data, session) if not _muse(session) else (None, "", "")
             if shown:
@@ -1089,6 +1145,7 @@ def ready(session: dict | None) -> list:
     for path in waiting if record else []:
         data = paths.read_json(path)
         if (data.get("session") != me or data.get("kind") not in EFFECTS or time.time() - float(data.get("at", 0)) > TTL_SECONDS
+                or (data["kind"] in SEALED_SENDS and data.get("shell") is not False)
                 or digest(data["kind"], data.get("subject")) != data.get("digest")
                 or path != _decision_file("effects", data["digest"], me)):
             continue

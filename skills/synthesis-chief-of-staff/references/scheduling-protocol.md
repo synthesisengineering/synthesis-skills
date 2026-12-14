@@ -102,9 +102,13 @@ slot Thu 2026-11-12 15:30-16:00: REVIEW
 | existing touchpoint | | a meeting with one of the same people is already on the calendar within the look-ahead | `.touchpoint_days` (7) |
 | deadline | the requester's timing binds and the slot is after their date | | |
 
-**A meeting in person takes the trip as well.** Give the minutes door to door on each side with `--travel-before` and
-`--travel-after`; `--in-person` with neither is refused (exit 2) until the trip is worked out. The trip itself is planned
-and recorded as [in-person-travel.md](in-person-travel.md) says.
+**A meeting in person takes the trip as well.** Give the reserved door-to-door minutes on both sides with
+`--travel-before` and `--travel-after`. Pass the sourced route descriptions with `--route-before` and
+`--route-after`. The check reserves the configured early arrival separately and compares the return with each
+following commitment's stated setup time. For a dated reading, include `proposed_travel` in the saved read:
+its `place` is the invitation's current location and `there` and `back` each hold the corresponding
+`route_estimate` described in [travel for in-person commitments](in-person-travel.md). Supply `--now` when
+replaying a saved decision at its observation time. Carry each finding into the proposed slot before offering it.
 
 Whose timing binds: the addresses and patterns (`*@board.example.com`) in `tiers.priority`. A
 tier entry that is a name, or protected hours written as prose, cannot be matched; the report

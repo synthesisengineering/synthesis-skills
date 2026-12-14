@@ -36,11 +36,13 @@ def meeting(day, start, end, summary="Sync", attendees=()):
     return {"start": f"{day}T{start}", "end": f"{day}T{end}", "summary": summary, "attendees": list(attendees)}
 
 
-def check(tmp_path, start, end, events=(), *args, day=THURSDAY, today="2026-11-10", window=("2026-11-10", "2026-11-18"), config=CONFIG):
+def check(tmp_path, start, end, events=(), *args, day=THURSDAY, today="2026-11-10", window=("2026-11-10", "2026-11-18"),
+          config=CONFIG, proposal=None):
     prefs, read = tmp_path / "preferences.json", tmp_path / "events.json"
     if config is not None:
         prefs.write_text(json.dumps(config), encoding="utf-8")
-    read.write_text(json.dumps({"window": {"from": window[0], "through": window[1]}, "events": list(events)} if window else list(events)),
+    read.write_text(json.dumps({"window": {"from": window[0], "through": window[1]}, "events": list(events),
+                                **({"proposed_travel": proposal} if proposal is not None else {})} if window else list(events)),
                     encoding="utf-8")
     done = subprocess.run([sys.executable, str(SCRIPT), "--start", f"{day}T{start}", "--end", f"{day}T{end}", "--events", str(read),
                            "--config", str(prefs), "--today", today, "--json", *args], capture_output=True, text=True)
@@ -53,6 +55,33 @@ def levels(report) -> dict:
 
 def detail(report, name) -> str:
     return next(c["detail"] for c in report["checks"] if c["check"] == name)
+
+
+def test_before_offering_a_slot_travel_covers_the_route_and_setup_for_the_next_call(tmp_path):
+    call = dict(meeting(THURSDAY, "14:45", "15:15", "Design call"), description="Setup time required: 10 minutes.")
+    code, got = check(tmp_path, "13:00", "14:00", [call], "--in-person", "--travel-before", "30", "--travel-after", "45",
+                      "--route-before", "43 minutes door to door by rail", "--route-after", "43 minutes door to door by rail")
+    assert code == 1 and got["verdict"] == "REFUSE", got
+    details = " ".join(item["detail"] for item in got["checks"] if item["level"] == "REFUSE")
+    assert "13 minutes short" in details and "Design call" in details and "13:50" in details
+
+
+def test_proposed_route_readings_bind_each_leg_and_separate_the_arrival_margin(tmp_path):
+    route = {"mode": "rail", "source": "weekday timetable", "checked_at": "2026-11-10T07:00-05:00",
+             "valid_until": THURSDAY + "T15:00-05:00", "place": "61 River Road", "route": "train and walk", "minutes": [30, 43]}
+    proposal = {"place": "61 River Road", "there": dict(route, departure=THURSDAY + "T12:00-05:00"),
+                "back": dict(route, departure=THURSDAY + "T14:00-05:00")}
+    args = ("--in-person", "--travel-before", "45", "--travel-after", "45", "--now", "2026-11-10T08:00-05:00")
+    config = {**CONFIG, "protected_hours": [], "travel_policy": {"arrive_early_minutes": 15}}
+    call = dict(meeting(THURSDAY, "14:55", "15:25", "Design call"), description="Setup: 10 minutes")
+    for delta, level in [({}, None), ({"back": {**proposal["back"], "disrupted": True}}, "refresh"),
+                         ({"back": None}, "no route reading")]:
+        code, got = check(tmp_path, "13:00", "14:00", [call], *args, config=config, proposal={**proposal, **delta})
+        assert code == int(bool(level)), got
+        if level:
+            assert any(level in check["detail"] for check in got["checks"])
+        else:
+            assert "12:00" in detail(got, "travel") and "return setup" not in levels(got)
 
 
 QUIET_DAY = [meeting(THURSDAY, "13:00", "14:00", "Staff meeting")]

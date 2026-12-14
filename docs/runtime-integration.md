@@ -206,11 +206,15 @@ may write stays in `state/`: the requests it files (`state/requests/`, named as 
 when granted, and never granted under a code the hook filed), the close mark of
 `synthesis sends close`, the doctor's notes and the autopilot's pointers.
 
-- **A shell asks; the hook applies.** `synthesis sends open` and `sends batch` file the
-  request (the batch carried in it) and open nothing; the commit check files the line's
-  request and never writes the store. Once the session's record shows the principal
-  typing the code, the hook applies it at that prompt, the turn's next tool call or its
-  end: it opens the window or the batch, or keeps the line. `synthesis sends close`
+- **Review a send window or batch.** Run `synthesis sends open` or `synthesis sends batch`
+  in the chat that will use it. The command prepares that scope and prints a
+  `synthesis sends review` command with the full launcher path. Run that exact line
+  in the same chat within 15 minutes. The installed guard checks the prepared contents
+  and presents the window’s channels, project, duration and send count, or every batch
+  recipient and message. Its preview carries one approval code. A change to the
+  destination or contents requires a new preview. Once the chat’s record confirms
+  the principal’s approval, the hook opens the reviewed scope. The commit check also
+  files its line for the hook to keep on confirmed approval. `synthesis sends close`
   writes a close mark beside the state, which ends what opened before it and never
   extends anything. The lost-session and gap-review commands read a live, typed grant
   and spend nothing.

@@ -67,6 +67,82 @@ def lacks(report, summary="Book launch at the Grand Theatre") -> list:
     return next(e["lacks"] for e in report["events"] if e["summary"] == summary)
 
 
+@pytest.mark.parametrize("out_start,back_end,call_at,expected", [
+    ("11:45", "14:30", "15:15", "13 minutes short"),
+    ("11:45", "14:45", "14:45", "Design call"),
+    ("11:45", "15:00", "15:15", None),
+    ("11:45", None, "15:15", "no travel block after"),
+    ("12:15", "15:00", "15:15", "13 minutes short"),
+])
+def test_reserved_travel_compared_with_route_and_call_setup(tmp_path, out_start, back_end, call_at, expected):
+    title = "Studio appointment"
+    trip = event(title, "13:00", "14:00", "Studio, 61 River Road, Example City", "Travel: blocks before and after")
+    call = event("Design call", call_at, "16:00", "Zoom", "Setup time required: 10 minutes to join from home.")
+
+    def leg(way, start, end):
+        description = (f"For: {title}\nPaid by: business\nLeave: {start}\n"
+                       "Route: transit and walking, 43 minutes door to door according to today's timetable.\n"
+                       f"Arrive: {end}\nBackup: next service\nFare: three dollars\nTicket: transit card")
+        return event("Travel: " + way, start, end, description=description)
+
+    rows = [trip, call, leg("out", out_start, "12:45")]
+    if back_end:
+        rows.append(leg("home", "14:00", back_end))
+    code, report = check(tmp_path, rows, "--now", DAY + "T09:00")
+    issues = " ".join(lacks(report, title))
+    assert (code, report["verdict"]) == ((1, "REFUSE") if expected else (0, "OK")), report
+    if expected:
+        assert expected in issues
+    if expected == "Design call":
+        assert "10 minutes" in issues and "0 minutes" in issues and "13:50" in issues
+    if out_start == "12:15":
+        assert "12:02" in issues
+
+
+@pytest.mark.parametrize("change,outcome", [
+    ({}, None), ({"minutes": [35, 78]}, "11 minutes short"),
+    ({"valid_until": DAY + "T08:59-05:00"}, "refresh"), ({"checked_at": DAY + "T09:01-05:00"}, "refresh"),
+    ({"departure": DAY + "T22:00-05:00"}, "refresh"), ({"place": "another venue"}, "refresh"),
+    ({"route": "a different service"}, "refresh"), ({"disrupted": True}, "refresh"),
+    ({"minutes": [78, 35]}, "ordered range"), ({"source": ""}, "source"),
+])
+def test_reading_matches_the_trip_check_instant_and_service(tmp_path, change, outcome):
+    route = "Harbor line, door to door: 38–43 minutes including the station walks"
+    estimate = {"route": route, "mode": "rail", "source": "operator timetable", "minutes": [38, 43],
+                "checked_at": DAY + "T08:30-05:00", "valid_until": DAY + "T22:30-05:00",
+                "departure": RETURNING["start"] + "-05:00", "place": RESOLVED["location"], **change}
+    back = dict(RETURNING, description=BACK.replace("the 22:13 Harbor line train to Central Station, Line 1 home", route),
+                route_estimate=estimate)
+    code, result = check(tmp_path, [RESOLVED, GOING, back], "--now", DAY + "T09:00")
+    assert code == (1 if outcome else 0), result
+    if outcome:
+        assert any(outcome in s for s in lacks(result))
+
+
+@pytest.mark.parametrize("route,expected", [
+    ("Transit; components: 8 min walk + 15 min waiting and riding + 20 min walk and entry", "13 minutes short"),
+    ("Transit, components: 8 min walk + 15 min ride + 20 min walk; 43 minutes door to door", "13 minutes short"),
+    ("Transit: 35–48 minutes door to door", "18 minutes short"),
+    ("Rail: 1 hour and 15 minutes door to door", "45 minutes short"),
+    ("Rail: 15 min on board; total unknown", "door-to-door total"),
+])
+def test_timed_route_uses_the_full_journey_once(tmp_path, route, expected):
+    back = dict(RETURNING, end=DAY + "T22:43",
+                description=BACK.replace("the 22:13 Harbor line train to Central Station, Line 1 home", route))
+    code, result = check(tmp_path, [RESOLVED, GOING, back])
+    assert code == 1 and any(expected in s for s in lacks(result)), result
+
+
+def test_short_local_walk_keeps_the_next_calls_setup_and_ignores_a_free_copy(tmp_path):
+    walk = event("Studio visit", "12:00", "13:00", "61 River Road", "Travel: local, 4 min walk")
+    call = event("Design call", "13:04", "13:34", "Zoom", "<p>Setup: 10 minutes</p>")
+    code, result = check(tmp_path, [walk, call])
+    assert code == 1 and any("Design call" in x and "12:50" in x for x in lacks(result, "Studio visit"))
+    for next_event in (dict(call, start=DAY + "T13:14"), dict(call, transparency="transparent")):
+        code, result = check(tmp_path, [walk, next_event])
+        assert code == 0, result
+
+
 def test_that_evening_is_flagged_for_its_address_and_both_blocks(tmp_path):
     code, report = check(tmp_path, [LAUNCH])
     assert code == 1 and report["verdict"] == "REFUSE"

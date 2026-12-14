@@ -241,8 +241,7 @@ def parse(data: dict, read: datetime, since: str = "", opened: int = 0, inbox: s
             "line": line}
 
 
-def plan(config: Path, today: date) -> list:
-    """What a read opens and how far back it scrolls, from the workspace's declaration and each inbox's own watermark."""
+def declared_inboxes(config: Path) -> tuple[str, list]:
     from synthesis.yamlish import load
     try:
         declared = load(config.read_text(encoding="utf-8"))
@@ -256,6 +255,12 @@ def plan(config: Path, today: date) -> list:
         stop(f"{config}: inboxes is a list of the inboxes to read, for example [chats, requests, archived]")
     if set(inboxes) - set(GRIDS):
         stop(f"{config}: inboxes names {', '.join(sorted(set(inboxes) - set(GRIDS)))}; this reads {', '.join(GRIDS)}")
+    return workspace, inboxes
+
+
+def plan(config: Path, today: date) -> list:
+    """What a read opens and how far back it scrolls, from the workspace's declaration and each inbox's own watermark."""
+    workspace, inboxes = declared_inboxes(config)
     lines = []
     for inbox in inboxes:
         window = watermarks.window(workspace, "messenger", inbox)

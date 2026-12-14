@@ -353,13 +353,24 @@ def _terminal_cli(world, *args):
         os.close(leader)
 
 
+def _window_preview(world, *request):
+    prepared = _terminal_cli(world, "--session", world["session"]["session_id"], *request)
+    assert prepared.returncode == 0, prepared.stderr
+    command = shlex.split(prepared.stdout.strip().splitlines()[-1])
+    assert len(command) == 4 and command[1:3] == ["sends", "review"]
+    assert HELD not in prepared.stdout and sends.window() == {}
+    preview = sends.review_proposal(command[3], world["session"]["session_id"])
+    assert preview and HELD in preview and sends.window() == {}
+    return preview
+
+
 def test_a_faked_terminal_opens_no_window_without_the_principals_code(world):
-    """Since the guard's sandbox no terminal opens one: the command files the request, and the hook opens the window on
-    the principal's code in the session's own record."""
-    asked = _terminal_cli(world, "--session", "S-principal", *WINDOW)
-    assert asked.returncode == 0 and HELD in asked.stdout and sends.window() == {}
-    assert _terminal_cli(world, *WINDOW).returncode == 0 and sends.window() == {}  # asking again opens nothing
-    world["approve"](asked.stdout)
+    """Preparing or reviewing a window leaves it closed until the principal approves the displayed scope."""
+    without_chat = _terminal_cli(world, *WINDOW)
+    assert without_chat.returncode != 0 and sends.window() == {}
+    preview = _window_preview(world, *WINDOW)
+    assert "3 sends in 2 h, jira" in preview and _window_preview(world, *WINDOW) == preview
+    world["approve"](preview)
     assert sends.window() == {} and hook.apply_effects(world["session"]) and sends.window()
 
 
@@ -369,9 +380,10 @@ def test_the_guard_lets_a_window_request_run_under_env_i_and_script(world):
 
 
 def test_every_window_request_needs_its_own_code(world):
-    first = _terminal_cli(world, "sends", "open", "--hours", "1", "--sends", "2", "--channels", "jira").stdout
-    second = _terminal_cli(world, "sends", "open", "--hours", "12", "--sends", "50", "--channels", "all").stdout
-    assert HELD in first and HELD in second and first.split("the code ")[1][:6] != second.split("the code ")[1][:6]
+    first = _window_preview(world, "sends", "open", "--hours", "1", "--sends", "2", "--channels", "jira")
+    second = _window_preview(world, "sends", "open", "--hours", "12", "--sends", "50", "--channels", "all")
+    assert "2 sends in 1 h, jira" in first and "50 sends in 12 h, all" in second
+    assert first.split("the code ")[1][:6] != second.split("the code ")[1][:6]
     world["approve"](first)
     hook.apply_effects(world["session"])
     assert sends.window()["channels"] == ["jira"] and sends.window()["sends"] == 2

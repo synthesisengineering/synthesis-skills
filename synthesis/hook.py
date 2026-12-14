@@ -431,9 +431,24 @@ def stop(payload):
         config = paths.config()
         safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in paths.session_id(payload))
         marker = paths.approvals() / "stop" / f"{safe}.json" if safe else None
-        last = paths.read_json(marker).get("by", "") if marker is not None and payload.get("stop_hook_active") else ""
+        previous = paths.read_json(marker) if marker is not None and payload.get("stop_hook_active") else {}
+        last = previous.get("by", "")
+        watched = previous.get("handoff", {})
+        handoff, watch = "", {}
+        reply = str(payload.get("last_assistant_message") or "")
+        if safe and (watched or (paths.board() / "assignments").is_dir() or "for " in reply.lower()):
+            from synthesis import assignments
+            try:
+                handoff, watch = assignments.turn_notice(paths.session_id(payload), reply, watched)
+            except (OSError, ValueError) as exc:
+                handoff, watch = f"The assignment receipt could not be verified ({exc}).", {"unverified": True}
         reason, note, by = None, None, ""
-        if last != "reply":  # the reply this check already sent back is never sent back twice
+        if handoff and not watched:
+            reason = (handoff + " Check the request and standing routing instructions. If assignment was authorized, "
+                      "use the ordinary durable send and cite its verified receipt. Identify any delivery blocker in "
+                      "the reply. For a review-only draft, say it is for the principal's review.")
+            by = "handoff"
+        elif last != "reply":  # the reply this check already sent back is never sent back twice
             reason = reply_check.check({**payload, "stop_hook_active": False}, config)
             by = "reply" if reason else ""
         if not reason:
@@ -441,13 +456,15 @@ def stop(payload):
             by = "autopilot" if reason else ""
         if marker is not None and (by or marker.exists()):
             marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_text(json.dumps({"by": by}), encoding="utf-8")
+            marker.write_text(json.dumps({"by": by, "handoff": watch}), encoding="utf-8")
     except Exception:
         return 0  # fail open: a turn-end check that fails closed loops forever
-    if reason:
-        print(json.dumps({"decision": "block", "reason": _defuse(reason)}))
-    elif note:
-        print(json.dumps({"systemMessage": _defuse(note)}))
+    result = {"decision": "block", "reason": _defuse(reason)} if reason else {}
+    visible = "\n".join(message for message in (handoff if watched else "", note) if message)
+    if visible:
+        result["systemMessage"] = _defuse(visible)
+    if result:
+        print(json.dumps(result))
     return 0
 
 

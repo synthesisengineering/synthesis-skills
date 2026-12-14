@@ -10,6 +10,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - Full onboarding installs the Synthesis Calendar Sync desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
 
+## [5.56.0] - 2026-12-09
+
+### Added
+
+- `synthesis assignment` lets the sending chat check that the receiving project’s inbox contains the brief. The sender can distinguish delivery from acknowledgment and completion. A chat that prepares a brief and tries to finish without a matching receipt gets a notice about the missing handoff.
+
+### Fixed
+
+- Daily sweeps give each newly discovered mailbox or conversation its own read window. When a recent Slack reply belongs to an older thread, the sweep reads the thread and checks the replies individually. The daily plan can use a sent reply in another channel to identify which request it answered.
+- The next sweep now carries forward a plan’s open correspondence actions, including bold numbered tasks. Owner and deadline bullets stay with their task, and completed sections stay closed.
+- When a daily plan’s title names a different workday, the recorder asks for the date to be corrected before adding the opening, sweep or close to the workday’s history.
+
+## [5.55.1] - 2026-12-09
+
+### Fixed
+
+- The travel and booking checks now compare each reserved journey with its door-to-door duration and the setup time required before the next meeting. A short reservation shows the time missing and the latest workable departure. A dated estimate is checked against the trip it describes. A duration quoted without a date is identified as unverified.
+
+## [5.55.0] - 2026-12-09
+
+### Added
+
+- When someone will receive a message without an earlier conversation, `synthesis sends reader-view` asks a reviewer to explain the subject and the people or systems involved using only what that recipient will see. `synthesis sends checked-draft` requires the reviewer to quote the words that supply that context. The correspondence guide applies this check before showing a support request or other outgoing text in an approval card.
+
+## [5.54.0] - 2026-12-08
+
+### Added
+
+- `synthesis sends review` shows the proposed batch or send window from the guard’s own copy in the chat that prepared it. For a batch, the person reviews every recipient and message. For a window, they review the channels, any project restriction, duration and send count. An unchanged preview keeps its code within the original reply window. Changing a recipient or message requires fresh approval.
+
 ## [5.53.0] - 2026-12-08
 
 ### Added

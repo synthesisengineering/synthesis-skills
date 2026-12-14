@@ -1,0 +1,174 @@
+"""A77: the originating chat needs evidence in the addressed project's inbox."""
+
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from synthesis import assignments, board, paths
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "project:layout"
+NOTICE = "Please review brief layout-17, revision 3, in the shared project records."
+
+
+def command(session, *args):
+    return subprocess.run([sys.executable, "-B", "-m", "synthesis", *args], cwd=ROOT,
+                          env={**os.environ, "SYNTHESIS_SESSION": session}, capture_output=True, text=True, timeout=15)
+
+
+def stop(session, harness, reply, repeated=False, *, cwd=ROOT):
+    identity = {"CODEX_THREAD_ID": session} if harness == "codex" else {"CLAUDE_CODE_SESSION_ID": session, "CLAUDECODE": "1"}
+    payload = {"hook_event_name": "Stop", "session_id": session, "cwd": str(cwd),
+               "last_assistant_message": reply, "stop_hook_active": repeated}
+    result = subprocess.run([sys.executable, "-BS", str(ROOT / "synthesis" / "hook.py"), "stop"],
+                            input=json.dumps(payload), env={**os.environ, **identity},
+                            cwd=cwd, capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout) if result.stdout.strip() else {}
+
+
+@pytest.fixture
+def seats(tmp_path):
+    for session, project in (("issue", "editing"), ("accept", "layout"), ("unrelated", "indexing")):
+        board.touch(session, project=project)
+    paths.write_json(paths.config_file(), {"knowledge_roots": [str(tmp_path / "knowledge")]})
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_saving_a_brief_requires_delivery_only_for_an_authorized_assignment(seats, tmp_path, harness):
+    (tmp_path / "layout.md").write_text("Review the spacing.", encoding="utf-8")
+    assert stop("issue", harness, "The draft is ready for your review.").get("decision") is None
+    expected = command("issue", "assignment", "expect", TARGET, NOTICE)
+    assert expected.returncode == 0, expected.stderr
+    assert command("accept", "inbox", "--peek").stdout == ""
+    held = stop("issue", harness, "I saved the brief.")
+    assert held["decision"] == "block" and TARGET in held["reason"]
+    second = stop("issue", harness, "I saved the brief.", repeated=True)
+    assert second.get("decision") is None and TARGET in second["systemMessage"]
+    assert "receipt" in second["systemMessage"]
+    assert stop("unrelated", harness, "The review is complete.").get("decision") is None
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_saved_for_project_without_registering_or_sending(seats, tmp_path, harness):
+    project = tmp_path / "knowledge" / "projects" / "layout"
+    project.mkdir(parents=True)
+    (tmp_path / "AGENTS.md").write_text("Report spacing defects to the Layout project.")
+    (tmp_path / "brief.md").write_text("The four spacing examples are ready.")
+    first = stop("issue", harness, "I saved the four examples for the Layout project.", cwd=tmp_path)
+    assert first["decision"] == "block" and TARGET in first["reason"]
+    second = stop("issue", harness, "I saved the examples.", repeated=True, cwd=tmp_path)
+    assert second.get("decision") is None and TARGET in second["systemMessage"]
+    assert "receipt" in second["systemMessage"]
+    assert not board.inbox("accept", "layout")
+    assert not assignments._file("issue").exists()
+    assert stop("issue", harness, "I saved the draft for the Layout project for your review.", cwd=tmp_path) == {}
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_real_readback_after_unsent_warning_clears_it(seats, tmp_path, harness):
+    (tmp_path / "knowledge" / "projects" / "layout").mkdir(parents=True)
+    assert stop("issue", harness, "I prepared the brief for project:layout.")["decision"] == "block"
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    receipt = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
+    assert stop("issue", harness, f"Delivered to {TARGET}. Its receipt is {receipt}.", repeated=True) == {}
+    assert len(board.inbox("accept", "layout")) == 1
+
+
+def test_old_receipt_for_the_same_project_cannot_clear_a_new_unsent_brief(seats, tmp_path):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    old = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
+    assert stop("issue", "codex", "I saved a new brief for project:layout.")["decision"] == "block"
+    second = stop("issue", "codex", f"The receipt is {old}.", repeated=True)
+    assert TARGET in second["systemMessage"] and len(board.inbox("accept", "layout")) == 1
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_wrong_destination_and_refused_delivery_remain_open(seats, harness):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    refused = command("issue", "msg", "--durable", "project:indexing", NOTICE)
+    assert refused.returncode != 0 and command("unrelated", "inbox", "--peek").stdout == ""
+    assert command("issue", "msg", TARGET, NOTICE).returncode != 0
+    assert TARGET in stop("issue", harness, "The handoff is ready.")["reason"]
+    assert command("issue", "assignment", "status", TARGET, NOTICE).returncode == 1
+    missing = "project:absent"
+    assert command("issue", "assignment", "expect", missing, "Separate task 18.").returncode == 0
+    assert command("issue", "msg", "--durable", missing, "Separate task 18.").returncode != 0
+    hold = command("issue", "assignment", "hold", missing, "Separate task 18.", "--reason", "Recipient project is unavailable.")
+    assert hold.returncode == 0 and "Recipient project is unavailable." in hold.stdout
+    status = command("issue", "assignment", "status", missing, "Separate task 18.")
+    assert status.returncode == 1 and json.loads(status.stdout)["stage"] == "blocked"
+    assert missing not in stop("issue", harness, "Recipient project is unavailable.")["reason"]
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_receipt_and_later_owner_acknowledgment_are_distinct(seats, harness):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    sent = command("issue", "msg", "--durable", TARGET, NOTICE)
+    assert sent.returncode == 0, sent.stderr
+    status = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)
+    receipt = status["receipt"]
+    assert status["stage"] == "delivered" and receipt in sent.stdout and status["acknowledgment"] is None
+    assert stop("issue", harness, "The project has the assignment.").get("decision") is None
+    assert receipt in command("accept", "inbox").stdout
+    assert json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["acknowledgment"] is None
+    response = "Acknowledged assignment " + receipt + "\nI will check the spacing."
+    assert command("unrelated", "msg", "issue", response).returncode != 0
+    assert command("accept", "msg", "issue", response).returncode == 0
+    status = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)
+    assert status["stage"] == "acknowledged" and status["acknowledgment"]["from"] == "accept"
+    assert status["acknowledgment"]["project"] == "layout" and "verified" not in status
+
+
+def test_simultaneous_retries_create_one_receipt_and_one_exact_message(seats):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sends = list(pool.map(lambda _: command("issue", "msg", "--durable", TARGET, NOTICE), range(2)))
+    assert all(item.returncode == 0 for item in sends), [item.stderr for item in sends]
+    inbox = board.inbox("accept", "layout")
+    assert len(inbox) == 1 and inbox[0]["text"] == NOTICE
+    assert all(inbox[0]["id"] in item.stdout for item in sends)
+    assert command("issue", "assignment", "status", TARGET, NOTICE + " Changed.").returncode != 0
+    assert command("unrelated", "assignment", "status", TARGET, NOTICE).returncode != 0
+
+
+def test_retry_recovers_a_delivery_interrupted_before_the_sender_saved_its_receipt(seats, monkeypatch):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    publish = assignments._post_once
+
+    def interrupted(file, message):
+        publish(file, message)
+        raise OSError("interrupted after the destination write")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(assignments, "_post_once", interrupted)
+        with pytest.raises(OSError, match="interrupted"):
+            board.message(TARGET, "issue", NOTICE, durable=True)
+    receipt = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
+    assert receipt in command("issue", "msg", "--durable", TARGET, NOTICE).stdout
+    assert [message["id"] for message in board.inbox("accept", "layout")] == [receipt]
+
+
+def test_missing_or_changed_delivered_evidence_holds_a_retry(seats, tmp_path):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    record, = (paths.board() / "messages" / "project__layout").glob("*.json")
+    saved = tmp_path / "retained-message.json"
+    record.rename(saved)
+    for replacement in (None, {"from": "issue", "to": TARGET, "text": "another notice", "durable": True}):
+        if replacement:
+            paths.write_json(record, replacement)
+        assert command("issue", "assignment", "status", TARGET, NOTICE).returncode != 0
+        assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode != 0
+        if replacement is None:
+            assert not record.exists()
+        else:
+            assert paths.read_json(record) == replacement

@@ -33,6 +33,8 @@ def recipient_check_files(tmp_path):
                    "recipient": {"answer": "The person addressed in the fixture.", "quote": text},
                    "action": {"answer": "No separate action specified.", "quote": None},
                    "event_status": {"answer": "No event specified.", "quote": None}}
+        if not prior:
+            reading["context"] = {"answer": "The fixture addresses this subject in its body.", "quote": text}
         evidence = {"draft_sha256": draft.digest, "readings": {
             who: {"view_sha256": draft.reader_view(who)["view_sha256"], "verdict": "ready", "reading": reading}
             for who in recipients}}

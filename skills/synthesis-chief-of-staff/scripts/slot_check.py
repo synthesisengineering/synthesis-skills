@@ -33,6 +33,10 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import route_timing as timing  # noqa: E402
+
 ORDER = {"OK": 0, "NOTE": 0, "REVIEW": 1, "REFUSE": 2}
 BESIDE = timedelta(minutes=15)  # a gap this short still counts as next to a meeting
 ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -173,7 +177,9 @@ def judge(args, config: dict, read: dict) -> dict:
         stop("--start and --end need clock times, the end after the start")
     today = date.fromisoformat(args.today) if args.today else datetime.now(zone).date()
     out, back = timedelta(minutes=args.travel_before), timedelta(minutes=args.travel_after)
-    if args.in_person and not (out or back):
+    if out < timedelta(0) or back < timedelta(0):
+        stop("travel reservations must be nonnegative minutes")
+    if args.in_person and not (out and back):
         stop("an in-person slot needs its travel minutes on each side (--travel-before, --travel-after): work out the trip first")
     window = read.get("window") if isinstance(read, dict) else None
     if not isinstance(window, dict) or not window.get("from") or not window.get("through"):
@@ -181,6 +187,13 @@ def judge(args, config: dict, read: dict) -> dict:
     if not window["from"] <= start.date().isoformat() <= window["through"]:
         stop(f"the calendar read does not cover {start.date()} (it covers {window['from']} through {window['through']}); "
              "read the calendar for that day first")
+    proposal = read.get("proposed_travel", {})
+    if not isinstance(proposal, dict):
+        stop("proposed_travel must give the place and the route estimates for this slot")
+    margin = int(part(config, "travel_policy").get("arrive_early_minutes", 0)) if args.in_person and out else 0
+    if margin < 0:
+        stop("the arrival margin must be nonnegative")
+    out += timedelta(minutes=margin)
     guardian, tiers = part(config, "calendar_guardian"), part(config, "tiers")
     limits, hold = part(guardian, "thresholds"), str(part(guardian, "holds").get("title") or "Hold").lower()
     senior = [str(e).lower() for name in ("priority", "above") for e in tiers.get(name) or [] if "@" in str(e)]
@@ -197,6 +210,7 @@ def judge(args, config: dict, read: dict) -> dict:
         stop(f"calendar_guardian.personal_markers holds {worded[0]!r}, a plain word a meeting's title might carry: a marker is a "
              "tag the principal puts on their own blocks, such as #reserved")
     events, joined, marked, whole, untimed, focused = [], set(), set(), [], [], set()
+    following = []
     for entry in read.get("events") or []:
         a, b = moment(entry.get("start"), zone), moment(entry.get("end"), zone)
         title = str(entry.get("summary") or "a meeting")
@@ -211,6 +225,12 @@ def judge(args, config: dict, read: dict) -> dict:
             who = {x.lower() for x in ADDRESS.findall(json.dumps(guests))}
             me = {x.lower() for g in guests if isinstance(g, dict) and g.get("self") for x in ADDRESS.findall(json.dumps(g))}
             events.append((a, b, title, who))
+            declined = [g for g in guests if isinstance(g, dict) and (g.get("self") or any(
+                fnmatch.fnmatchcase(str(g.get("email", "")).lower(), pattern) for pattern in own))]
+            if (a >= end and entry.get("eventType") != "workingLocation" and entry.get("status") != "cancelled"
+                    and entry.get("transparency") != "transparent" and not (declined and all(
+                        g.get("responseStatus") == "declined" for g in declined))):
+                following.append((a, title, entry))
             joined |= {(a, b, title)} if any(not any(fnmatch.fnmatchcase(p, e) for e in own) for p in who - me) else set()
             marked |= {(a, b, title)} if any(re.search(rf"(?<!\w){re.escape(mark)}(?!\w)", title.lower()) for mark in marks) else set()
             focused |= {(a, b)} if re.sub(r"[\s_-]", "", str(entry.get("eventType") or "")).lower() == "focustime" else set()
@@ -284,6 +304,30 @@ def judge(args, config: dict, read: dict) -> dict:
             f"the trip there ({hm(start - out)}-{hm(start)}) overlaps {there}" if there
             else f"the trip back ({hm(end)}-{hm(end + back)}) overlaps {home}" if home
             else f"{hm(start - out)}-{hm(start)} there, {hm(end)}-{hm(end + back)} back, clear of other events")
+        when = getattr(args, "now", None)
+        now = moment(when, zone, precise=True) if when else datetime.now(zone)
+        if now is None:
+            stop("--now must give the observation date and time")
+        for way, route, departure, arrival in (
+                ("there", getattr(args, "route_before", ""), start - out, timing.shift(start, -margin)),
+                ("back", getattr(args, "route_after", ""), end, end + back)):
+            evidence = proposal.get(way)
+            if "proposed_travel" in read and not evidence:
+                add("route " + way, "REFUSE", f"the proposed trip has no route reading for the way {way}")
+            if not route and isinstance(evidence, dict):
+                route = evidence.get("route")
+            minutes, issue = timing.route_reading(route if isinstance(route, str) else "", evidence, departure,
+                                                  str(proposal.get("place", "")), now)
+            if route and minutes is None and not issue:
+                issue = "give the route's door-to-door minutes or its disjoint components"
+            issue = issue or timing.reserved_issue(way, departure, arrival, minutes, arrival)
+            if issue:
+                add("route " + way, "REFUSE", issue)
+            elif args.in_person:
+                add("route " + way, "NOTE", timing.describe(minutes, evidence, "")["status"])
+            if way == "back" and back:
+                for _, issue in timing.setup_issues(departure, arrival, minutes, following):
+                    add("return setup", "REFUSE", issue)
     if back:  # what the evening costs is seen before the yes: when the principal is home, and what the night leaves
         policy, home = part(config, "travel_policy"), end + back
         latest, keeps = hour(policy, "latest_return"), policy.get("sleep_hours")
@@ -365,6 +409,9 @@ def main(argv=None) -> int:
     parser.add_argument("--in-person", action="store_true", help="the meeting is at a place: the travel minutes are required")
     parser.add_argument("--travel-before", type=int, default=0, help="minutes door to door to get there")
     parser.add_argument("--travel-after", type=int, default=0, help="minutes door to door to get back")
+    parser.add_argument("--route-before", default="", help="outbound route as read, including its door-to-door minutes")
+    parser.add_argument("--route-after", default="", help="return route as read, including its door-to-door minutes")
+    parser.add_argument("--now", help="observation time for a dated route estimate (defaults to now)")
     parser.add_argument("--today", help="YYYY-MM-DD; defaults to today in the principal's zone")
     parser.add_argument("--config", type=Path, default=Path.home() / ".synthesis" / "chief-of-staff" / "preferences.json")
     parser.add_argument("--json", action="store_true")

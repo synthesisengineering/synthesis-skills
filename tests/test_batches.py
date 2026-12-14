@@ -247,9 +247,11 @@ def test_a_page_address_is_read_as_its_site_and_path(address, place):
 # --- asking: `synthesis sends batch <file>` ----------------------------------------------------------------------
 
 
-def test_only_the_principals_code_for_that_digest_opens_a_batch_and_the_request_shows_every_entry():
+def test_only_the_principals_code_for_that_digest_opens_a_batch_and_the_request_shows_every_entry(isolated_home):
     """Review #12: what the principal types his code against carries every recipient and text, escaped. Since the guard's
     sandbox the command only files that request, which grants nothing, and the hook opens the batch on his code."""
+    from synthesis import install
+    install.refresh_launchers(isolated_home)
     file = batch_file([CALL, CHAT])
     digest = sends.batch_digest(sends.read_batch(str(file)))
     for free in (f"synthesis sends batch {file}", f"synthesis sends batch {file} --show", "synthesis sends batch --help",
@@ -259,10 +261,14 @@ def test_only_the_principals_code_for_that_digest_opens_a_batch_and_the_request_
     shown = _cli("sends", "batch", str(file), "--show")
     assert shown.returncode == 0 and json.dumps(REPLY) in shown.stdout and digest in shown.stdout and approvals.pending() == []
     asked = _cli("--session", "S-principal", "sends", "batch", str(file))
-    assert asked.returncode == 0 and held(asked.stdout) and digest in asked.stdout and "2 sends" in asked.stdout
-    assert str(file) in asked.stdout and "D0123" in asked.stdout and json.dumps(REPLY) in asked.stdout
-    assert "facebook.com/messages/e2ee/t/1000000001" in asked.stdout and sends.batches() == []
-    APPROVE(held_in_record(asked.stdout))
+    assert asked.returncode == 0 and str(file) in asked.stdout and digest in asked.stdout and "2 sends" in asked.stdout
+    command = asked.stdout.strip().splitlines()[-1]
+    reason = guards.check("Bash", {"command": command}, CONFIG, cwd=str(FOLDER), session=SESSION)
+    assert held(reason) and digest in reason and "2 sends" in reason
+    assert "D0123" in reason and json.dumps(REPLY) in reason
+    assert "facebook.com/messages/e2ee/t/1000000001" in reason and sends.batches() == []
+    assert guards.check("Bash", {"command": command}, CONFIG, cwd=str(FOLDER), session=SESSION) == reason
+    APPROVE(held_in_record(reason))
     assert sends.batches() == [] and "2 of 2 entries left" in applied()[0]
     assert [b["digest"] for b in sends.batches()] == [digest] and applied() == []  # the code opened it once
 
@@ -270,9 +276,10 @@ def test_only_the_principals_code_for_that_digest_opens_a_batch_and_the_request_
 def test_no_terminal_opens_a_batch_without_the_code(monkeypatch, capsys):
     """Review #7: the own-terminal shortcut opened a batch when `env -i` and `script` made a terminal."""
     file = batch_file([CALL])
+    monkeypatch.setattr(approvals, "IN_HOOK", False)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     assert cli.main(["--session", "S-principal", "sends", "batch", str(file)]) == 0 and sends.batches() == []
-    assert "type approve" in capsys.readouterr().out and applied() == [] and sends.batches() == []
+    assert "sends review" in capsys.readouterr().out and applied() == [] and sends.batches() == []
 
 
 def test_a_file_changed_after_the_request_opens_the_batch_as_it_was_shown():
@@ -282,6 +289,24 @@ def test_a_file_changed_after_the_request_opens_the_batch_as_it_was_shown():
     APPROVE(held_in_record(reason))
     applied()
     assert [b["entries"] for b in sends.batches()] == [[CALL]]
+
+
+def test_a_changed_recipient_gets_a_distinct_guard_preview():
+    def prepare(entry):
+        file = batch_file([entry])
+        prepared = _cli("sends", "batch", str(file))
+        assert prepared.returncode == 0
+        return prepared.stdout.strip().rsplit(maxsplit=1)[-1]
+
+    first = prepare(CALL)
+    second = prepare({"tool": SLACK, "input": {**SAID, "channel_id": "D0456"}})
+    assert first != second and approvals.outstanding(SESSION) == []
+    before = sends.review_proposal(first, SESSION["session_id"])
+    after = sends.review_proposal(second, SESSION["session_id"])
+    assert "D0123" in before and "D0456" not in before
+    assert "D0456" in after and "D0123" not in after
+    pending = approvals.outstanding(SESSION)
+    assert len(pending) == 2 and pending[0][0] != pending[1][0] and sends.batches() == []
 
 
 def test_a_batch_the_command_would_refuse_is_never_put_to_the_principal():

@@ -36,6 +36,17 @@ def _payload(principal, **more) -> dict:
     return {"session_id": "S-principal", "transcript_path": str(principal.transcript), **more}
 
 
+def _send_preview(principal, prepared, tool, key):
+    install.refresh_launchers(paths.home())
+    command = prepared.stdout.strip().splitlines()[-1]
+    payload = _payload(principal, tool_name=tool, tool_input={key: command}, cwd=str(principal.transcript.parent))
+    result = subprocess.run([sys.executable, "-m", "synthesis.hook", "pre-tool-use"],
+                            input=json.dumps(payload), capture_output=True, text=True, cwd=ROOT, check=True)
+    verdict = json.loads(result.stdout)["hookSpecificOutput"]
+    assert verdict["permissionDecision"] == "deny"
+    return verdict["permissionDecisionReason"]
+
+
 class _Seal:
     """The approvals folder as a harness's sandbox leaves it for a shell: there, and nothing in it writable."""
 
@@ -363,9 +374,11 @@ def test_the_next_tool_call_or_turn_end_applies_what_a_code_approved(principal, 
 def test_a_send_window_opens_on_the_principals_code_by_the_hook(principal, sealed):
     sealed.close()  # the command runs in the agent's shell
     asked = _cli("sends", "open", "--hours", "3", "--sends", "4", "--channels", "jira,bitbucket")
-    assert asked.returncode == 0 and "type approve followed by the code" in asked.stdout and sends.window() == {}
+    assert asked.returncode == 0 and "sends review" in asked.stdout and sends.window() == {}
     sealed.open()
-    principal(asked.stdout)
+    reason = _send_preview(principal, asked, "Bash", "command")
+    assert "4 sends in 3 h, bitbucket, jira" in reason
+    principal(reason)
     assert sends.window() == {}
     took = hook.apply_effects(_payload(principal))
     assert sends.window()["channels"] == ["bitbucket", "jira"] and sends.window()["sends"] == 4 and "send window" in took[0]
@@ -394,9 +407,11 @@ def test_a_batch_opens_on_the_principals_code_by_the_hook(principal, sealed, tmp
     file.write_text(json.dumps({"batch": "replies", "project": "inbox", "entries": [entry]}), encoding="utf-8")
     sealed.close()
     asked = _cli("--session", "S-principal", "sends", "batch", str(file))
-    assert asked.returncode == 0 and "type approve followed by the code" in asked.stdout and sends.batches() == []
+    assert asked.returncode == 0 and "sends review" in asked.stdout and sends.batches() == []
     sealed.open()
-    principal(asked.stdout)
+    reason = _send_preview(principal, asked, "exec_command", "cmd")
+    assert "D0123" in reason and "Tuesday works." in reason
+    principal(reason)
     file.write_text("{}", encoding="utf-8")  # the request carries the batch: the file no longer matters
     took = hook.apply_effects(_payload(principal))
     assert [b["batch"] for b in sends.batches()] == ["replies"] and "batch" in took[0]

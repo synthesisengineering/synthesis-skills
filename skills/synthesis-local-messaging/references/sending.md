@@ -16,6 +16,7 @@ text is in [preserved.md](preserved.md).
   space is a different message and needs its own approval.
 - Before displaying or filing the draft, run `synthesis sends reader-view CURRENT --reader HANDLE` separately for each recipient. Each reader gets the exact body, the visible attachment names and the earlier words visible to that person. Record what prompted the text, why that person received it, what action they would take and which events are established or conditional. Run `synthesis sends checked-draft CURRENT --readings READINGS` before showing the body.
 - Refresh the visible conversation before requesting approval and again before sending. If the reading uses earlier messages, record the Messages service in `channel`, the account ID in `account`, and the chat ID in `thread`. The sender checks those against the resolved conversation. The caller supplies the fresh thread text.
+- With no earlier messages visible to this recipient, answer the additional `context` question from `reader-view`. Quote the words that let them understand the subject on their first reading.
 - The recipient is a handle: `+<country code><number>` or an email address.
 
 ## The command and the approval

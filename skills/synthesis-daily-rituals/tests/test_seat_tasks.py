@@ -385,6 +385,29 @@ def test_which_headings_hold_commitments(tmp_path):
     assert titles(sweep(tmp_path)[1]) == [f"a{n}" for n in range(1, 17)]
 
 
+@pytest.mark.parametrize("heading", ["Open Actions", "**Open Actions & Commitments**", "Replies owed", "Decisions owed", "Actions owed"])
+def test_the_next_sweep_carries_open_correspondence_and_leaves_answered_items_closed(tmp_path, heading):
+    plan = write(tmp_path / "plans", f"{DAY}.md", f"# Afternoon correspondence sweep\n\n## {heading}\n"
+                 "- Choose a room\n  - **Owner:** Coordinator\n  - **Source:** Message 15\n\n"
+                 "### Resolved Actions / Confirmations\n- The arrival time was confirmed\n\n"
+                 "## Draft about open actions\n- A proposed invitation\n\n## Open Actions API\n- An example request\n")
+    code, report = sweep(tmp_path)
+    assert code == 0 and report["status"] == "REVIEW"
+    assert [(row["title"], row["path"], row["line"]) for row in report["untagged"]] == [("Choose a room", str(plan), 4)]
+
+
+def test_bold_numbered_actions_keep_their_details_and_do_not_swallow_the_next_task(tmp_path):
+    plan = write(tmp_path / "plans", f"{DAY}.md", "# Plan\n\n### **Open Actions & Commitments**\n\n"
+                 "**1. Send the notes**\n*   **Who owes:** Coordinator\n*   **Who expects:** Recipient to confirm\n"
+                 "*   **Deadline:** Thursday at 10:00 UTC\n\n**2. Bring the signs**\n*   **Source:** Message 21\n"
+                 "*   **Status:** Promised\n- Send the room number\n\n### **Resolved Actions & Notes**\n"
+                 "**3. Confirm the entrance**\n*   **Status:** Answered\n")
+    _, report = sweep(tmp_path)
+    assert [(r["title"], r["line"]) for r in report["untagged"]] == [
+        ("**Send the notes**", 5), ("**Bring the signs**", 10), ("Send the room number", 13)]
+    assert all(r["path"] == str(plan) for r in report["untagged"])
+
+
 def test_a_tables_rows_under_such_a_heading_are_commitments_too(tmp_path):
     """The first review, finding 4: the day-start asks for what is waited on, and a seat that kept it as a table had
     no row read. A row can carry a park and no date, so each is listed until it is parked or written as an entry."""

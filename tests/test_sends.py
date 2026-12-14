@@ -148,20 +148,45 @@ def _cli(*args):
     return subprocess.run([sys.executable, "-m", "synthesis.cli", *args], capture_output=True, text=True, cwd=ROOT)
 
 
-def test_the_command_opens_no_window_and_the_hook_opens_exactly_the_one_approved(principal):
+def test_the_command_opens_no_window_and_the_hook_opens_exactly_the_one_approved(principal, compiled_runtime):
     """The gate rests on the principal's code, read by the hook in the session's own record (a project session,
     2026-10-13; the guard's sandbox, 2026-11-15): the command files the request and opens nothing."""
     from synthesis import hook
     ask = ("--session", "S-principal", "sends", "open", "--hours", "3", "--sends", "4", "--channels", "jira,bitbucket")
     asked = _cli(*ask)
-    assert asked.returncode == 0 and "type approve" in asked.stdout and sends.window() == {}
+    assert asked.returncode == 0 and "sends review" in asked.stdout and sends.window() == {}
     other = _cli("sends", "open", "--hours", "3", "--sends", "4", "--channels", "jira")
-    principal(asked.stdout)
+    session = {"session_id": "S-principal", "transcript_path": str(principal.transcript)}
+    def preview(prepared):
+        return guards.check("Bash", {"command": prepared.stdout.strip().splitlines()[-1]}, CONFIG, session=session)
+    shown, other_shown = preview(asked), preview(other)
+    assert "4 sends in 3 h, bitbucket, jira" in shown and "4 sends in 3 h, jira" in other_shown
+    principal(shown)
     assert sends.window() == {}
     hook.apply_effects({"session_id": "S-principal", "transcript_path": str(principal.transcript)})
     assert sends.window()["channels"] == ["bitbucket", "jira"]  # exactly that scope; the other request still waits
-    assert other.stdout.split("the code ")[1][:6] in __import__("synthesis").approvals.pending()
+    assert other_shown.split("the code ")[1][:6] in __import__("synthesis").approvals.pending()
     assert _cli("sends", "open", "--help").returncode == 0
+
+
+def test_a_shell_prepares_a_window_before_the_guard_requests_consent(principal, monkeypatch):
+    import shlex
+    from synthesis import approvals
+    staged = _cli("--session", "S-principal", "sends", "open", "--hours", "2",
+                  "--sends", "3", "--channels", "jira")
+    assert staged.returncode == 0
+    words = shlex.split(staged.stdout.strip().splitlines()[-1])
+    assert words[1:3] == ["sends", "review"]
+    assert not approvals.outstanding({"session_id": "S-principal"})
+    with pytest.raises(ValueError, match="could not be verified"):
+        sends.review_proposal(words[3], "S-another")
+    shown = sends.review_proposal(words[3], "S-principal")
+    assert "3 sends in 2 h, jira" in shown and sends.window() == {}
+    assert sends.review_proposal(words[3], "S-principal") == shown
+    expired = time.time() + approvals.TTL_SECONDS + 1
+    monkeypatch.setattr(time, "time", lambda: expired)
+    with pytest.raises(ValueError, match="could not be verified"):
+        sends.review_proposal(words[3], "S-principal")
 
 
 def test_the_command_line_and_the_prompt_hook_show_an_open_window():

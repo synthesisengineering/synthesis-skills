@@ -61,6 +61,7 @@ DEFERRAL_MAX_AGE = timedelta(days=1)  # an indefinite silence is how a gap becom
 # LinkedIn's conversation list and Messenger's chat list are the same kind of source: each loads as it scrolls, so a
 # read covers only as far back as it was scrolled, and `linkedin_messages.py` and `messenger_messages.py` state that reach.
 LOCAL_STORES = frozenset({"messages", "imessage", "whatsapp", "sms", "linkedin", "messenger"})
+OWN_READ_SURFACES = LOCAL_STORES | {"slack", "gchat", "email"}
 _EPOCH = re.compile(r"\A([1-9]\d{9})(?:\.\d+)?\Z")  # ten digits, no leading zero
 _EPOCH_MS = re.compile(r"\A[1-9]\d{12}\Z")
 ACCEPTED = ("ISO-8601 such as 2026-09-14T09:15:00-04:00, YYYY-MM-DD for complete through the END of "
@@ -189,6 +190,17 @@ def _key(surface: str, target: str | None = None) -> str:
     return surface if target is None else f"{surface}:{target}"
 
 
+def read_start(data: dict, surface: str, target: str | None):
+    through = _stored(_entry(data, surface, target).get("through"))
+    if through:
+        return through, "own watermark"
+    # An unread inbox or message store can contain work older than a whole-service read.
+    if target is None or surface in OWN_READ_SURFACES or target in LOCAL_STORES:
+        return None, None
+    through = _stored(_entry(data, surface).get("through"))
+    return (through, "surface watermark (target never read alone)") if through else (None, None)
+
+
 def _checked(target: str | None) -> str | None:
     """One target is one id. Whitespace or a comma means several ids joined into one string (2026-10-21:
     six Slack channel ids joined by spaces were stored as one target, with exit 0 and no warning)."""
@@ -223,9 +235,7 @@ def window(workspace: str, surface: str, target: str | None = None, now: datetim
     cutoff = _stored((data.get("run") or {}).get("cutoff"))
     clock = now or now_local()
     moment = min(clock, cutoff) if cutoff else clock  # a run for a logical day reads to its cutoff
-    through, source = _stored(_entry(data, surface, _checked(target)).get("through")), "own watermark"
-    if target is not None and through is None and _stored(_entry(data, surface).get("through")):
-        through, source = _stored(_entry(data, surface).get("through")), "surface watermark (target never read alone)"
+    through, source = read_start(data, surface, _checked(target))
     label = surface if target is None else f"{surface} (target {target})"
     oldest = int(through.timestamp()) if through else None
     said = (f"{label}: read through {human(through)}, past the logical day's cutoff {human(moment)}: nothing of that day "

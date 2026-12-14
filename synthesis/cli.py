@@ -155,10 +155,11 @@ def cmd_msg(args) -> int:
     before = wait.live()  # who watches, read before sending: a watcher may take the message and go before we ask
     try:
         sent = board.message(args.to, me, args.text, durable=args.durable)
-    except board.AddressError as exc:
+    except (OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    reached, name = str(paths.read_json(sent).get("session") or ""), args.to.strip()[len("project:"):]
+    posted = paths.read_json(sent)
+    reached, name = str(posted.get("session") or ""), args.to.strip()[len("project:"):]
     target = board.load(reached) if reached else None
     how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target)}" if args.wake else "") if target
            else f"it is kept for every session that works on {name}" if args.durable
@@ -167,7 +168,25 @@ def cmd_msg(args) -> int:
         how += "".join(f"; {s.short}: {wait.watching(s.session, me, before) or wait.wake(s)}" for s in board.sessions()
                        if s.project == name and s.reachable and s.session != me)
     print(f"sent to {args.to}: {how}")
+    if posted.get("assignment"):
+        print(f"Assignment receipt {sent.name} in {args.to}.")
     return 0
+
+
+def cmd_assignment(args) -> int:
+    from synthesis import assignments
+    me = _session(args)
+    try:
+        if args.action == "expect":
+            assignments.expect(me, args.to, args.notice)
+        elif args.action == "hold":
+            assignments.hold(me, args.to, args.notice, args.reason or "")
+        result = assignments.status(me, args.to, args.notice)
+    except (OSError, ValueError) as exc:
+        print(f"assignment: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result))
+    return int(args.action == "status" and result["receipt"] is None)
 
 
 def cmd_worktree(args) -> int:
@@ -179,7 +198,8 @@ def cmd_inbox(args) -> int:
     session_id = _session(args)
     me = board.load(session_id)
     for m in board.inbox(session_id, me.project if me else "", mark_read=not args.peek, recent_hours=args.recent):
-        print(f"--- {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['at']))} from {m['from']} to {m['to']}\n{m['text']}")
+        receipt = f" (assignment receipt {m['id']})" if m.get("assignment") else ""
+        print(f"--- {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['at']))} from {m['from']} to {m['to']}{receipt}\n{m['text']}")
     folder = project.find(me.project) if me and me.project else None
     messages, unreadable = board.carried(me.project, folder) if folder else ([], [])
     for m in messages[:20]:  # another Mac's handoff carried these in the project's records: the file's own words, quoted,
@@ -200,6 +220,10 @@ def cmd_sends(args) -> int:
     exactly it: this command files the request, which grants nothing, and the hook opens it once the session's own
     record shows him typing the code (the guard's sandbox: a shell writes nothing sealed). `close` ends both early."""
     from synthesis import sends
+    if args.action == "review":
+        print("The installed guard presents this review before the command runs. Run the exact launcher line "
+              "printed by sends batch or sends open in the originating chat.", file=sys.stderr)
+        return 2
     if args.filed_body is not None and args.action != "checked-draft":
         print("--filed-body requires checked-draft and current recipient readings", file=sys.stderr)
         return 2
@@ -248,7 +272,9 @@ def cmd_sends(args) -> int:
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 2
-        print(sends.window_request(window))  # a window is the principal's setting: only his code, read by the hook, opens it
+        from synthesis import approvals
+        with approvals.issuing({"session_id": _session(args)}):
+            print(sends.window_request(window))
     elif args.action == "close":  # the principal's stop: the window and every open batch, by a mark beside the state
         was, ended = sends.window(), len(sends.batches())
         sends.close_mark()
@@ -275,7 +301,12 @@ def _batch(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"This batch can't open: {exc}", file=sys.stderr)
         return 2
-    print(sends.batch_listing(batch, show=True) if args.show else sends.batch_request(batch, args.file))
+    if args.show:
+        print(sends.batch_listing(batch, show=True))
+    else:
+        from synthesis import approvals
+        with approvals.issuing({"session_id": _session(args)}):
+            print(sends.batch_request(batch, args.file))
     return 0
 
 
@@ -676,6 +707,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--durable", action="store_true", help="reach every session that works on the project")
     s.add_argument("--wake", action="store_true", help="also nudge an idle recipient through its own harness, where a command can")
     s.set_defaults(fn=cmd_msg)
+    s = sub.add_parser("assignment", help="track an authorized project handoff and verify its destination receipt")
+    s.add_argument("action", choices=("expect", "status", "hold"))
+    s.add_argument("to", help="the exact project:<id> addressed by the assignment")
+    s.add_argument("notice", help="the exact board message, including its distinct brief reference")
+    s.add_argument("--reason", help="the concrete reason delivery is blocked, for hold")
+    s.set_defaults(fn=cmd_assignment)
     s = sub.add_parser("worktree", help="create, retire or land a worktree", add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_worktree)
@@ -686,7 +723,7 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("audio", help="whether spoken alerts may play now; audio on --until, off, busy --read", add_help=False)
     s.set_defaults(fn=cmd_inbox)
     s = sub.add_parser("sends", help="open, close or show the send window and batches; list the day's sends")
-    s.add_argument("action", choices=["open", "batch", "close", "status", "log", "composer-check", "script", "reader-view", "checked-draft"])
+    s.add_argument("action", choices=["open", "batch", "review", "close", "status", "log", "composer-check", "script", "reader-view", "checked-draft"])
     s.add_argument("file", nargs="?", default="", help="batch file, or the current short correspondence draft for a reader check")
     s.add_argument("--reader", default="", help="reader-view: the recipient whose visible copy is reviewed")
     s.add_argument("--readings", default="", help="checked-draft: the per-recipient findings for this exact draft")

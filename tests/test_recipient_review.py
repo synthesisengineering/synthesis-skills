@@ -219,6 +219,28 @@ def test_a_missing_check_returns_no_preview(tmp_path, draft):
     assert result.returncode != 0 and not result.stdout
 
 
+def test_first_contact_needs_a_visible_explanation_for_this_reader(tmp_path, draft):
+    draft["recipients"][A] = []
+    introduction = "Our catalog extension gives each delivery a pickup gate."
+    draft["body"] = introduction + " " + draft["body"]
+    checks = ready(tmp_path, draft)
+    missing = call(tmp_path, "checked-draft", draft, readings=checks)
+    assert missing.returncode == 2 and not missing.stdout and "context" in missing.stderr
+    for who in (A, B):
+        view = call(tmp_path, "reader-view", draft, recipient=who)
+        assert view.returncode == 0, view.stderr
+        assert ("context" in json.loads(view.stdout)["questions"]) == (who == A)
+
+    context = {"answer": "The extension assigns a gate to each delivery.", "quote": "Only in the sender's notes."}
+    checks["readings"][A]["reading"]["context"] = context
+    unsupported = call(tmp_path, "checked-draft", draft, readings=checks)
+    assert unsupported.returncode == 2 and not unsupported.stdout
+    context["quote"] = introduction
+    checked = call(tmp_path, "checked-draft", draft, readings=checks)
+    assert checked.returncode == 0, checked.stderr
+    assert json.loads(checked.stdout)["body"] == draft["body"]
+
+
 def test_new_history_changes_only_that_persons_view(tmp_path, draft):
     checks = ready(tmp_path, draft)
     draft["recipients"][B].append("Please arrive at the usual time.")

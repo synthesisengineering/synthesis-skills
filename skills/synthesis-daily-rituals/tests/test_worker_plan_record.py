@@ -70,6 +70,35 @@ def test_a_workers_day_start_plan_is_read_for_the_choices_it_puts(tmp_path, reco
     assert "choices: 1 open in today's plan, each with a recommendation" in out
 
 
+@pytest.mark.parametrize(("title", "direction"), [
+    ("# Daily Plan: 2026-11-26", "day-start"),
+    ("# Daily Action Plan — Thursday, November 26, 2026", "day-sweep"),
+    ("# Thursday, November 26, 2026", "day-end"),
+    ("---\nauthor: desk\n---\n\n# November 26, 2026", "midday"),
+])
+def test_record_refuses_a_plan_headed_for_another_workday(tmp_path, record, title, direction):
+    plans = tmp_path / "plans"
+    state = seat(tmp_path, plans_dirs=[str(plans)])
+    write(plans, f"{DAY}.md", title + "\n\nThe agenda is due on 2026-11-26.\n")
+    code, _, refusal = record(state, direction=direction)
+    assert code and DAY in refusal and "2026-11-26" in refusal
+    assert not (state / "history.jsonl").exists()
+
+
+@pytest.mark.parametrize("title", [
+    "# Daily Plan: 2026-11-25", "# Daily Action Plan — Wednesday, November 25, 2026",
+    "# Wednesday, November 25, 2026", "# Handoff for the 2026-11-26 workshop", "# Wednesday",
+    "```markdown\n# Daily Plan: 2026-11-26\n```", "> # Daily Plan: 2026-11-26",
+])
+def test_a_future_deadline_in_a_daily_plan_does_not_redate_it(tmp_path, record, title):
+    plans = tmp_path / "plans"
+    state = seat(tmp_path, plans_dirs=[str(plans)])
+    write(plans, f"{DAY}.md", title + "\n\n## 2026-11-26\n\nSend the agenda by then.\n")
+    code, _, refusal = record(state)
+    assert code == 0, refusal
+    assert json.loads((state / "history.jsonl").read_text())["date"] == DAY
+
+
 def test_each_run_reads_its_own_plan_and_a_later_mid_day_run_reads_the_newest(tmp_path, record):
     workers = tmp_path / "ritual-workers"
     state = seat(tmp_path, plans_dirs=[], artifacts_dirs=[str(workers)])

@@ -4357,6 +4357,55 @@ APPROVAL_POLICY_LINES = 216 + 5 + 4 + 4 + 12
 CORE_BUDGET += APPROVAL_POLICY_LINES
 # The release owner adds 25 lines to parse, display and enforce the approved tree and last start at the remote write.
 PLUGIN_BUDGET += APPROVAL_POLICY_LINES + 25
+# Travel planning adds 126 shared lines for sourced durations, trip validity, elapsed time and next-meeting setup.
+# The booking checker adds 47 net lines to read both routes and reserve preparation. The calendar checker adds
+# 41 net lines to apply them to scheduled blocks and walks, report their evidence and retain an outstanding conflict.
+# One core line registers the imported travel module among libraries without a command-line entry point.
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 126 + 47 + 41 + 1
+
+# Guard-owned send reviews add 57 approval-store lines for expiring draft inputs, binding them to the
+# chat and excluding old shell approvals. The CLI adds 11 to route the review and bind preparation.
+# The guard adds 16 for the installed launcher's preview, the state writer one for compact storage,
+# and sends adds 35 to validate the prepared scope and present the exact contents for approval.
+SEND_REVIEW_LINES = 57 + 11 + 16 + 1 + 35
+CORE_BUDGET += SEND_REVIEW_LINES
+PLUGIN_BUDGET += SEND_REVIEW_LINES
+# One line selects the questions for a reader with no prior conversation. Two lines give the existing
+# synthetic sender fixture its first-contact reading when it exercises a later stage of delivery.
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 1 + 2
+
+# Assignment delivery adds 184 lines for the sender's record, inbox readback and acknowledgment.
+# The board adds 12 for routing and the CLI 26 for registering a handoff and showing its receipt.
+# The common Stop hook adds 11 for unfinished deliveries and the writer inventory adds one.
+ASSIGNMENT_RECEIPT_LINES = 184 + 12 + 26 + 11 + 1
+CORE_BUDGET += ASSIGNMENT_RECEIPT_LINES
+PLUGIN_BUDGET += ASSIGNMENT_RECEIPT_LINES
+
+# Checking a saved brief against its named project and destination receipt adds 42 assignment
+# lines. Turn completion adds 17 lines for one revision and a visible unresolved status,
+# replacing the 11 lines that checked registered assignments only on the first reply.
+CORE_BUDGET += 42 + 17 - 11
+PLUGIN_BUDGET += 42 + 17 - 11
+
+# The sweep adds seven lines to plan conversation discovery and show it before targeted reads.
+# Ten shared watermark lines give a newly discovered mailbox or conversation its own backfill window.
+PLUGIN_BUDGET += 7 + 10
+
+# Slack discovery uses one URL import, seven lines for explicit exclusions, 22 to verify and
+# deduplicate workspace message links, and two options for direct and group conversations.
+PLUGIN_BUDGET += 1 + 7 + 22 + 2
+
+# The sweep adds 11 lines to enumerate each configured inbox and verify its workspace.
+# Five lines in each browser reader expose the declaration already used by its own plan.
+PLUGIN_BUDGET += 11 + 5 + 5
+
+# The daily recorder adds 16 lines to read the workday in a plan title and four to check it before writing history.
+PLUGIN_BUDGET += 16 + 4
+
+# Sixteen sweep lines identify open and resolved correspondence sections and keep each bold numbered action with its details.
+PLUGIN_BUDGET += 16
 
 # Full onboarding adds ten lines for the choice, normal install and uninstall.
 # The per-user app installer verifies pinned releases, owns only its files and recovers interrupted installs.

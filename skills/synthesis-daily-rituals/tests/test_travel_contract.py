@@ -73,6 +73,19 @@ def registrar(tmp_path, monkeypatch, capsys):
 OPENING = ("record", "--direction", "day-start", "--workspace", "desk", "--date", DAY, "--outcome", "partial")
 
 
+@pytest.mark.parametrize("direction", ["day-start", "midday", "day-end"])
+def test_each_ritual_reports_the_named_call_and_latest_departure(tmp_path, registrar, direction):
+    route = HOME["description"].replace("the 22:15 Harbor line train, Line 1 home", "rail, 45 minutes door to door")
+    back = {**HOME, "start": f"{DAY}T21:30", "end": f"{DAY}T22:15", "description": route}
+    call = {"summary": "Design call", "start": f"{DAY}T22:15", "end": f"{DAY}T22:45", "description": "Setup: 10 minutes"}
+    code, path = checked(tmp_path, True, rows=[DINNER, RIDE, back, call], now=f"{DAY}T09:00")
+    assert code == 1
+    status, _, reason = registrar({"travel_check": True}, "record", "--direction", direction, "--workspace", "desk",
+                                  "--date", DAY, "--outcome", "clean", "--travel", str(path))
+    assert status != 0 and "Design call" in reason and "21:20" in reason
+    assert not (tmp_path / "state" / "history.jsonl").exists()
+
+
 @pytest.mark.parametrize("settings", [{"travel_check": True}, {}])
 def test_the_checker_accepts_the_hosts_ride_and_the_registrar_records_the_opening_it_judged(tmp_path, registrar, settings):
     code, result = checked(tmp_path, cross=True)

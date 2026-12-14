@@ -67,6 +67,7 @@ from zoneinfo import ZoneInfo
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slot_check as slot  # noqa: E402  the same calendar read, read the same way
+import route_timing as timing  # noqa: E402
 
 LINES = ("Paid by", "Leave", "Route", "Arrive", "Backup", "Fare", "Ticket")
 LABEL = re.compile(r"(?im)^\s*(For|Paid by|Leave|Route|Arrive|Backup|Fare|Ticket|Decision|Travel)\s*:[ \t]*(.*)$")
@@ -564,6 +565,11 @@ def judge(args, config: dict, read: dict) -> dict:
         occurrences[key] = None if key in occurrences else span  # a repeated provider row is ambiguous
     blocks_at = {b["entry"]: b for b in blocks}
 
+    def return_setup(c, departure, arrival, minutes, exclude=(), *, walks_checked=False):
+        following = ((s.start, s.title, entries[s.row - 1]) for s in spans
+                     if s.busy and s.row not in exclude and s.row not in blocks_at and s.start >= c["end"])
+        return timing.setup_issues(departure, arrival, minutes, following, overlaps_already_checked=walks_checked)
+
     def personal(span):
         if not span or not span.busy:
             return False
@@ -770,11 +776,17 @@ def judge(args, config: dict, read: dict) -> dict:
                     verified["program"] = program_record
             found["local"] = {"place": walked["place"], "there": there, "back": back, "measured": walked["measured"],
                               "confirmed": confirmed, "cross_reference": str(args.arranged), **verified}
-            close(c, found, lacks, unplaced, returned, planned)
+            setup = return_setup(c, c["end"], returned, back["minutes"], exempt, walks_checked=True)
+            lacks.extend(message for _, message in setup)
+            close(c, found, lacks, unplaced, returned, planned, max((at for at, _ in setup), default=None))
             continue
         if visit is None and not (hosted or pair) and (bare or (stands and not stands[1])):  # local or none
-            close(c, found, lacks, unplaced, (c["end"] + timedelta(minutes=int(stands[2] or 0))) if stands and c["start"] else dusk,
-                  [{"fact": f"there and back: {travel}", "evidence": "the event's own travel line"}] if stands else [])
+            returned = timing.shift(c["end"], int(stands[2] or 0)) if stands and c["start"] else dusk
+            setup = return_setup(c, c["end"], returned, int(stands[2])) if stands and stands[2] and c["start"] else []
+            lacks.extend(message for _, message in setup)
+            close(c, found, lacks, unplaced, returned,
+                  [{"fact": f"there and back: {travel}", "evidence": "the event's own travel line"}] if stands else [],
+                  max((at for at, _ in setup), default=None))
             continue
         if not c["start"]:
             lacks += ["the event holds no clock times, so its blocks cannot be checked: give it times"] if travel else []
@@ -848,13 +860,24 @@ def judge(args, config: dict, read: dict) -> dict:
             if (CAR.search(block["said"].get("route", "")) and "personal" in block["said"].get("paid by", "").lower()
                     and not block["said"].get("decision")):
                 lacks.append(f"a car on a personal trip (the block {side}): {ASK}")
-        arrival = pending = None  # pending: the next morning a finding of this event is about, while it can still be settled
+        arrival = pending = projected_return = None
         if before:
             host = before.get("host") or {}
             arrival, unread = (before["end"], "") if host else arrives(before, c["start"])  # a line that cannot be held gives none
             lacks += [unread] if unread else []
             gap = arrival and int((c["start"] - arrival).total_seconds() // 60)
             what, need = ("the host's ride", host.get("arrive_buffer_minutes", early)) if host else ("the block before", early)
+            if not host:
+                evidence = entries[before["entry"] - 1].get("route_estimate")
+                duration, issue = timing.route_reading(before["said"].get("route", ""), evidence,
+                                                      before["start"], c["location"], now)
+                found.setdefault("route_readings", {})["there"] = timing.describe(duration, evidence, issue)
+                if issue:
+                    lacks.append(f"outbound: {issue}")
+                if arrival:
+                    shortfall = timing.reserved_issue("outbound", before["start"], arrival, duration, timing.shift(c["start"], -need))
+                    if shortfall:
+                        lacks.append(shortfall)
             if arrival and gap < 0:
                 lacks.append(f"{what} arrives {slot.hm(arrival)}, after the {slot.hm(c['start'])} start")
             elif arrival and gap < need:
@@ -877,6 +900,21 @@ def judge(args, config: dict, read: dict) -> dict:
             if late and not decided:
                 lacks.append(f"home at {slot.hm(after['end'])}, after {latest:%H:%M}: {ask}")
             apart_from = {b["entry"] for b in (before, after) if b}  # the outing's own way there and back is no commitment of the next morning
+            duration = None
+            if not after.get("host"):
+                evidence = entries[after["entry"] - 1].get("route_estimate")
+                duration, issue = timing.route_reading(after["said"].get("route", ""), evidence,
+                                                      after["start"], c["location"], now)
+                found.setdefault("route_readings", {})["back"] = timing.describe(duration, evidence, issue)
+                if issue:
+                    lacks.append(f"return: {issue}")
+                shortfall = timing.reserved_issue("return", after["start"], after["end"], duration, after["end"])
+                if shortfall:
+                    lacks.append(shortfall)
+            projected_return = max(after["end"], timing.shift(after["start"], duration or 0), key=lambda t: t.timestamp())
+            setup = return_setup(c, after["start"], after["end"], duration, apart_from)
+            lacks.extend(message for _, message in setup)
+            pending = max((at for at, _ in setup), default=None)
             since = after["start"] if night else c["start"]  # after a night away, the trip home is the outing the morning follows
             short = slot.morning_after(after["end"], [(a, s) for a, s, entry in others if entry not in apart_from],
                                        policy.get("sleep_hours"), slot.hour(policy, "morning_starts"), since)
@@ -903,7 +941,7 @@ def judge(args, config: dict, read: dict) -> dict:
             signed = found["private_blocks"]["confirmed"]
             planned.append({"fact": "the principal associated both travel blocks with this invitation",
                             "evidence": f'{signed["on"]}: {signed["source"]}'})
-        through = after["end"] if after else (None if visit is not None else dusk)
+        through = projected_return if after else (None if visit is not None else dusk)
         close(c, found, lacks, unplaced, through, planned, pending)
     flagged = sum(bool(e["lacks"]) for e in events)
     return {"window": {"from": first.isoformat(), "through": last.isoformat()}, "in_person": len(events), "flagged": flagged,
@@ -950,6 +988,9 @@ def main(argv=None) -> int:
         when = at.strftime("%a %Y-%m-%d %H:%M") if isinstance(at, datetime) else at.strftime("%a %Y-%m-%d") + " all day"
         print(f"  {'REFUSE' if e['lacks'] else 'ELAPSED' if e.get('elapsed') else 'OK':<7} {when} {e['summary']}"
               + (f" (leave {e['leave']}, home {e['home']})" if e.get("leave") and e.get("home") and not e["lacks"] else ""))
+        for way, reading in e.get("route_readings", {}).items():
+            duration = f", {reading['minutes']} minutes" if "minutes" in reading else ""
+            print(f"          {way}: {reading['status']}{duration}")
         for item in e["lacks"] + [f"not established: {gap}" for gap in (e.get("elapsed") or {}).get("not_established", [])]:
             print(f"          - {item}")
     for x in result.get("unmatched", []):
