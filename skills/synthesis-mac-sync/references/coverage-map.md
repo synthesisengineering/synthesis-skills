@@ -60,11 +60,11 @@ there is no cycle); version 3.0.0; `format: v5`.
 | Git Remote Sync Protocol | [repo-sync.md](repo-sync.md) | Verbatim |
 | Manifest Merge Protocol | [repo-sync.md](repo-sync.md); Binding rule 6 | Verbatim |
 | Automation Policy | [repo-sync.md](repo-sync.md) | Verbatim |
-| Machine Inventory | [machines-and-symlinks.md](machines-and-symlinks.md) | Verbatim |
+| Machine Inventory | [machines-and-symlinks.md](machines-and-symlinks.md#machine-inventory) | One record per host in `machines.yaml` |
 | One-Time Actions | [machines-and-symlinks.md](machines-and-symlinks.md); Procedure step 6 | Verbatim |
 | Workspace Config Symlinks (v1.4.0) | [machines-and-symlinks.md](machines-and-symlinks.md); Procedure step 4 | Verbatim |
 | Summary Format | [repo-sync.md](repo-sync.md); Procedure | Verbatim |
-| Config File Format | [icloud-config-sync.md](icloud-config-sync.md) (sync manifests), [repo-sync.md](repo-sync.md) (git-repos.yaml), [machines-and-symlinks.md](machines-and-symlinks.md) (inventory, one-time actions) | Verbatim |
+| Config File Format | [icloud-config-sync.md](icloud-config-sync.md) (sync manifests), [repo-sync.md](repo-sync.md) (workspace manifests), [machines-and-symlinks.md](machines-and-symlinks.md) (inventory, one-time actions) | The guide links to the inventory |
 | Adding New Files to Sync | [icloud-config-sync.md](icloud-config-sync.md) | Verbatim |
 
 ## Scripts and tests

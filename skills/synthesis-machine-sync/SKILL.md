@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-mac-sync", "synthesis-daily-rituals"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.2"
+  version: "2.0.3"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -61,7 +61,7 @@ sessions and its own claims.
 1. `python3 <synthesis-onboarding>/scripts/setup.py`. It installs the plugin in each harness, the runtime, its hooks and the global git hooks, and clones the workspace repositories `repos.yaml` declares. Rerun it after any interruption; existing clones are fast-forwarded, and dirty or diverged ones are skipped and named.
 2. Pull the synced config and credentials with `synthesis-mac-sync`, then install the private layer.
 3. `synthesis doctor`; the first line must say healthy before the first commit.
-4. Add the Mac to the machine inventory (`scutil --get LocalHostName`) in the sync folder's config file.
+4. Use the sync folder’s [machine inventory](../synthesis-mac-sync/references/machines-and-symlinks.md#machine-inventory) in `machines.yaml`. Verify `scutil --get LocalHostName` locally. Add the friendly label, model and account to that host’s record. Keep the guide as a pointer.
 
 **Retire a Mac.**
 

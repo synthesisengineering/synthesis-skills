@@ -162,6 +162,11 @@ If you maintain a `setup-git-remotes.sh` bootstrap script, it serves as a fallba
 
 ## Manifest Merge Protocol
 
+Read [the machine record](machines-and-symlinks.md#machine-inventory) before choosing
+a subscription. Resolve any requested label to the verified host key. Preserve labels
+and descriptors when changing subscriptions, and preserve subscriptions when changing
+a label.
+
 **Scope:** this protocol applies to `machines.yaml`, the one central file left; per-workspace manifests merge through git in their context repos, and their scans follow the same additive rules.
 
 **CRITICAL SAFETY RULE: a shared manifest must NEVER be generated from scratch and overwritten.** It is shared across multiple machines. Each machine may have repos, remotes, or metadata that other machines don't. A destructive overwrite from one machine's scan silently destroys data contributed by other machines.

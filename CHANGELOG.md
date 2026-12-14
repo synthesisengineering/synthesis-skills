@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Fixed
 
+- Mac setup and sync now share one inventory for friendly names, hostnames, machine details and workspace subscriptions. The guide explains how to verify the selected Mac before a sync.
 - A routine repository sync preserves an ignored local file when an incoming commit starts tracking its path. It also leaves a branch open in another worktree at its current commit, with its staged and unstaged edits intact. The report names the branch and why Git held the update.
 - The machine review shows the exact command that grants Muse hook trust and explains when it takes effect. The setup guide also explains how to inspect the hooks before approving them.
 
