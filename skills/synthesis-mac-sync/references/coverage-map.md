@@ -58,7 +58,7 @@ there is no cycle); version 3.0.0; `format: v5`.
 | Per-Workspace Repo Manifests (v1.6.0) | [repo-sync.md](repo-sync.md); Binding rule 6 | Verbatim except the consumers line |
 | Git Repository Sync Protocol (discovery, per-repo procedure, safety rules 1 to 12) | [repo-sync.md](repo-sync.md); Binding rules 3, 4 | Verbatim except safety rule 3 |
 | Git Remote Sync Protocol | [repo-sync.md](repo-sync.md) | Verbatim |
-| Manifest Merge Protocol | [repo-sync.md](repo-sync.md); Binding rule 6 | Verbatim |
+| Manifest Merge Protocol | [repo-sync.md](repo-sync.md); Binding rule 6 | Separates changes to machine records from per-workspace repository scans |
 | Automation Policy | [repo-sync.md](repo-sync.md) | Verbatim |
 | Machine Inventory | [machines-and-symlinks.md](machines-and-symlinks.md#machine-inventory) | One record per host in `machines.yaml` |
 | One-Time Actions | [machines-and-symlinks.md](machines-and-symlinks.md); Procedure step 6 | Verbatim |

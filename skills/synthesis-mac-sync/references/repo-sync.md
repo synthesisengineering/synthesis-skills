@@ -167,27 +167,30 @@ a subscription. Resolve any requested label to the verified host key. Preserve l
 and descriptors when changing subscriptions, and preserve subscriptions when changing
 a label.
 
-**Scope:** this protocol applies to `machines.yaml`, the one central file left; per-workspace manifests merge through git in their context repos, and their scans follow the same additive rules.
+**Choose the file by what changed.** A confirmed change to a machine or its
+subscriptions belongs in the existing host record in `machines.yaml`. Keep all other
+hosts, exclusions, settings and workspace mappings. A repository scan never writes
+to this file. It updates only the corresponding workspace’s `repos.yaml` through Git.
 
 **CRITICAL SAFETY RULE: a shared manifest must NEVER be generated from scratch and overwritten.** It is shared across multiple machines. Each machine may have repos, remotes, or metadata that other machines don't. A destructive overwrite from one machine's scan silently destroys data contributed by other machines.
 
 ### The merge procedure
 
-When refreshing a shared manifest on any machine:
+When refreshing a workspace’s `repos.yaml` on any machine:
 
 1. **Read the existing yaml first.** Parse all entries, their paths, categories, notes, remotes, and any other fields.
 
 2. **Scan the local machine** for repos (`find ~/workspaces -maxdepth 3 -name ".git"`). For each discovered repo, capture its remotes.
 
 3. **Merge — additive updates only:**
-   - **Repo exists in yaml AND locally:** Update remotes from local scan (add new remotes, update changed URLs). Preserve all existing fields (category, notes, etc.) unless the local scan has a reason to change them.
-   - **Repo exists locally but NOT in yaml:** Add it as a new entry.
+   - **Repo exists in yaml AND locally:** Refresh the verified path, remotes and default branches. Keep all policy fields, including category and notes.
+   - **Repo exists locally but NOT in yaml:** Propose a new entry with its facts. Wait for the user to confirm the policy fields before adding it.
    - **Repo exists in yaml but NOT locally:** **Keep it.** This machine may not have it cloned. Do NOT remove it.
    - **Remote exists in yaml but NOT locally:** **Keep it.** Another machine may have added it. Do NOT remove it.
 
-4. **Update metadata:** Refresh the header comment (date, machine name). Recount total_repos as the number of entries in the merged yaml (not the local scan count).
+4. **Update metadata:** If the workspace records a scan date and host, use the verified host key. If it records a total, count every entry in the merged file.
 
-5. **Write the merged result.**
+5. **Write the merged result** to that workspace’s manifest. Read it back and check the changed facts and retained entries before reporting completion.
 
 ### What this prevents
 
