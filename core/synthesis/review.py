@@ -40,8 +40,8 @@ COMMIT = "Commit work left uncommitted"
 NAMED = 100  # the most paths one commit in the plan names; past it, what is work there is the principal's to decide
 LIVE = "Your claim covers {}, which holds uncommitted or unpushed work: commit and push it, or reply with what it is."
 APPROVE = {"codex": "approve the synthesis hooks inside Codex: in its Settings > Hooks (`/hooks` in its terminal), trust each one",
-           "muse": f"run `muse plugins approve {doctor.PLUGIN}` (`{doctor.CORE}` where collections are installed), then "
-                   "approve each hook Muse names"}
+           "muse": f"`muse plugins approve {doctor.PLUGIN}` grants trust when you press Return. For a collections install, "
+                   f"use `muse plugins approve {doctor.CORE}`. Open a new Muse session to use the approved hooks."}
 AGENT_FIXES = {"instruction adapters": "give each folder one set of instructions, `AGENTS.md` with a `CLAUDE.md` of the one "
                "line `@AGENTS.md`: ", "decision packets": "rebuild each page with its own generator (build_packet.py or "
                "build_sheet.py): ", "teardown": "", "prompt check": "mend the rituals' config as the line says: "}
@@ -544,7 +544,7 @@ def _repository(report, scan, row: dict, found, live: list, quiet: list, fetch: 
         steps += [("principal", f"rebase onto {upstream} (`git -C {where} pull --rebase`) or merge it (`git -C {where} pull --no-rebase`), "
                    f"then `git -C {where} push`")] if ahead and behind else [("agent", f"git -C {where} push")] if ahead else [
             ("agent", f"synthesis worktree land {where}" if item.get("published") else  # its commits are on it as copies (R15)
-             f"git -C {where} merge --ff-only {shlex.quote(upstream)}")] if behind else []
+             f"git -C {where} merge --ff-only --no-overwrite-ignore {shlex.quote(upstream)}")] if behind else []
     said += [f"live session {s.short} claims " + (f"{len(mine)} of them" if mine != [""] else "it") for s, mine in asked] + [
         f"under the claim of session {s.short}, quiet {int((time.time() - s.seen) / 3600)} h" for s, claims in quiet if _covered(claims, real, files)]
     if asked:

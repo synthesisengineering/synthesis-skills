@@ -14,8 +14,8 @@ Every repository lands in exactly one state, worst first:
   BLIND        a branch with no upstream, or a detached HEAD (our defect; it once
                hid seven repos and 39 commits for weeks)
   DIRTY        uncommitted changes (listed; never pulled over)
-  DECISION     ahead of its upstream, or diverged: push, rebase or merge is a decision
-  BEHIND       behind only: a fast-forward is safe (`--ff` takes it when the tree is clean). Counted
+  DECISION     ahead, diverged, or Git refused a requested fast-forward; the branch records why
+  BEHIND       behind only: `--ff` preserves ignored files and branches in other worktrees. Counted
                by content: a commit whose copy a handoff published from a clean checkout is
                `published`, never ahead, and `synthesis worktree land` lands such a branch
   CURRENT      level with an upstream fetched this run (CACHED without --fetch)
@@ -51,6 +51,8 @@ def git(repo: Path, *args: str, timeout: int = 60) -> str:
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})  # rewrites an index
     if done.returncode:
         lines = (done.stderr or done.stdout).strip().splitlines()
+        if args[0] == "merge" and lines:  # Git ends a file collision with just "Aborting"; include the affected paths.
+            raise RuntimeError(" ".join(line.strip() for line in lines[:8]))
         raise RuntimeError(lines[-1] if lines else f"git {args[0]} failed")
     return done.stdout.rstrip("\n")
 
@@ -100,11 +102,16 @@ def check(row: dict, fetch: bool, ff: bool) -> dict:
             item.update(upstream=upstream, ahead=ahead, behind=behind, **({"published": published} if published else {}),
                         state="DECISION" if ahead else "BEHIND" if behind else ("CURRENT" if fetch else "CACHED"))
             if ff and item["state"] == "BEHIND" and not published and not (branch == current and dirty):
-                if branch == current:
-                    git(row["path"], "merge", "--ff-only", "--quiet", remote)
-                else:  # compare-and-swap: refused if the branch moved since it was read
-                    git(row["path"], "update-ref", f"refs/heads/{branch}", remote, local)
-                item.update(state="CURRENT", forwarded=behind)
+                try:
+                    if branch == current:
+                        git(row["path"], "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", remote)
+                    else:  # Fetch from this clone. Git refuses a non-fast-forward or a branch checked out elsewhere.
+                        git(row["path"], "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
+                            ".", f"{remote}:refs/heads/{branch}")
+                except RuntimeError as exc:
+                    item.update(state="DECISION", reason=f"fast-forward refused: {exc}")
+                else:
+                    item.update(state="CURRENT", forwarded=behind)
         except (RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
             item.update(state="BLIND", reason=f"no upstream or unreadable: {exc}")
         out["branches"].append(item)
@@ -137,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         for r in sorted(report, key=lambda r: ORDER.index(r["state"])):
             detail = ", ".join(f"{b['branch']} {b['state'].lower()}" + (f" +{b['ahead']}/-{b['behind']}" if "ahead" in b else "")
-                               + (f" (forwarded {b['forwarded']})" if "forwarded" in b else "") for b in r["branches"])
+                               + (f" (forwarded {b['forwarded']})" if "forwarded" in b else "")
+                               + (f" ({b['reason']})" if "reason" in b else "") for b in r["branches"])
             print(f"  {r['state']:11} {r['name']:36} {detail}{'  ' + r['reason'] if 'reason' in r else ''}")
             for line in r.get("dirty", []):
                 print(f"      {line}")
