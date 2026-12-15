@@ -357,12 +357,20 @@ block until it is fixed; setup names the file and says the send guard blocks.
 
 ## Hook trust stays with the person
 
-Codex runs a hook only after the person approves its exact definition in its Settings >
-Hooks (`/hooks` in its terminal); Muse holds hooks until `muse plugins approve
-synthesis-skills`. Setup never approves either. `synthesis doctor` names every hook still
-waiting. Codex ties its approval of a plugin's own hooks to the plugin's files, so every
-release would leave those copies waiting again; the next section is how synthesis runs no
-such copy in Codex.
+Run `synthesis doctor` on the Mac you installed to see which hooks need your approval.
+
+**Codex.** Open Settings > Hooks (`/hooks` in the terminal) and approve each Synthesis
+hook. Codex remembers the four user-level hook definitions across ordinary Synthesis
+updates. A change to a definition or to how Codex computes its hash can require fresh
+approval. The next section explains why setup declares the hooks in Codex's own file.
+
+**Muse.** Running `muse plugins approve synthesis-skills` in Terminal grants trust to the
+plugin's current runtime capabilities as soon as you press Return. For a collections
+install, use `muse plugins approve synthesis-skills-core`. To review individual capabilities
+before deciding, open `/plugins` in Muse. Start a new Muse session to use the approved hooks.
+Muse includes the installed package's contents in its trust decision. Even a skills-only
+edit can make it ask again on the next plugin update. Setup leaves that decision to you.
+[Muse's approval command](https://meta-models.github.io/muse-code-sdk/1.4/guides/plugins/reference/cli/#approve-and-reject)
 
 ## Codex runs the guard from its own hooks file
 

@@ -120,6 +120,58 @@ def test_uncommitted_changes_are_listed_and_never_pulled_over(tmp_path: Path) ->
     assert (clone / "first").read_text(encoding="utf-8") == "local edit"
 
 
+@pytest.mark.parametrize("collision", [True, False])
+def test_an_ignored_local_file_survives_the_fast_forward(tmp_path: Path, collision: bool) -> None:
+    origin, clone = origin_and_clone(tmp_path, "one")
+    local = clone / "notes.txt"
+    with (clone / ".git/info/exclude").open("a", encoding="utf-8") as stream:
+        stream.write("\n/notes.txt\n")
+    local.write_bytes(b"notes saved only here\n")
+    assert git(clone, "status", "--porcelain") == ""
+    commit(origin, local.name if collision else "other")
+    head = git(clone, "rev-parse", "HEAD")
+    root = manifest(tmp_path, "repos:\n  - name: one\n    ritual_sync: yes\n")
+
+    code, repos = run("--workspace-root", str(root), "--fetch", "--ff")
+    assert local.read_bytes() == b"notes saved only here\n"
+    branch, = repos["one"]["branches"]
+    if collision:
+        assert code == 1 and branch["state"] == repos["one"]["state"] == "DECISION"
+        assert local.name in branch["reason"] and "forwarded" not in branch
+        assert git(clone, "rev-parse", "HEAD") == head
+        text = subprocess.run([sys.executable, str(SCRIPT), "--workspace-root", str(root), "--ff"],
+                              capture_output=True, text=True)
+        assert text.returncode == 1 and local.name in text.stdout
+    else:
+        assert code == 0 and branch["forwarded"] == 1
+        assert git(clone, "rev-parse", "HEAD") == git(origin, "rev-parse", "HEAD")
+
+
+def test_sync_preserves_the_index_and_edits_of_another_worktree(tmp_path: Path) -> None:
+    origin, clone = origin_and_clone(tmp_path, "one")
+    linked = tmp_path / "second checkout"
+    git(clone, "worktree", "add", "-q", str(linked), "develop")
+    head = git(linked, "rev-parse", "HEAD")
+    (linked / "first").write_bytes(b"staged here\n")
+    git(linked, "add", "first")
+    (linked / "first").write_bytes(b"also edited after staging\n")
+    staged = git(linked, "diff", "--cached", "--binary")
+    assert staged
+    git(origin, "checkout", "-q", "develop")
+    commit(origin, "incoming")
+    root = manifest(tmp_path, "repos:\n  - name: one\n    ritual_sync: yes\n    default_branches: [main, develop]\n")
+
+    code, repos = run("--workspace-root", str(root), "--fetch", "--ff")
+    main, develop = repos["one"]["branches"]
+    assert code == 1 and repos["one"]["state"] == develop["state"] == "DECISION"
+    assert main["state"] == "CURRENT" and "forwarded" not in develop
+    assert "develop" in develop["reason"]
+    assert git(linked, "rev-parse", "HEAD") == head
+    assert git(linked, "diff", "--cached", "--binary") == staged
+    assert (linked / "first").read_bytes() == b"also edited after staging\n"
+    assert not (linked / "incoming").exists()
+
+
 def test_ahead_or_diverged_is_a_decision_and_skip_leaves_a_repo_alone(tmp_path: Path) -> None:
     origin, clone = origin_and_clone(tmp_path, "one")
     commit(clone, "local-only")

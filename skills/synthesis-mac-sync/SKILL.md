@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-daily-rituals"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.1.2"
+  version: "3.1.3"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -16,8 +16,9 @@ metadata:
 
 A methodology for keeping multiple Macs in sync using iCloud for configuration files and Git for
 repositories, run end to end by the agent: the user says "run my mac-sync" and the agent does it
-with as few approval prompts as possible. This skill is the protocol; the user's config file in
-the iCloud sync folder is the specifics (which files, which machines, which repos). Moving work
+with as few approval prompts as possible. The iCloud sync folder holds the file list in
+`README.md` and the [Mac inventory](references/machines-and-symlinks.md#machine-inventory)
+in `machines.yaml`. Each workspace lists its own repositories in `repos.yaml`. Moving work
 from one Mac to another uses `synthesis handoff` and the steps in
 [leaving-and-arriving.md](references/leaving-and-arriving.md), shared with `synthesis-machine-sync`.
 
@@ -34,6 +35,7 @@ from one Mac to another uses `synthesis handoff` and the steps in
 9. **Sensitive files get `chmod 600`;** quote every path (iCloud paths contain spaces). No secret value goes into any git repo, board message or log.
 10. **Leave and arrive by the protocol:** `synthesis handoff` per project, then the strand scan; arriving, pull without overwriting local changes, then `synthesis brief`.
 11. **Alerts carry counts and a pointer only,** never repo, workspace or client names, and honor `~/.synthesis/quiet-audio`.
+12. **Keep one Mac inventory.** Store a friendly label and the machine details together under the exact `LocalHostName` in `machines.yaml`. Before acting on a named Mac, resolve one unique host and verify its local identity. A label alone grants no access.
 
 ## Contents
 

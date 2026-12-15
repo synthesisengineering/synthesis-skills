@@ -16,7 +16,7 @@ These values are user-specific. Update them for your environment.
 | `icloud_sync_folder` | `~/Library/Mobile Documents/com~apple~CloudDocs/workspaces/[username]/mac-sync/` | iCloud Drive folder for synced config files |
 | `git_scan_root` | `~/workspaces/` | Root directory for git repository discovery |
 | `git_scan_max_depth` | `3` | Maximum depth for recursive `.git` directory search |
-| `machines_router` | `machines.yaml` | Machine subscriptions and the workspace bootstrap map, in the iCloud sync folder |
+| `machines_router` | `machines.yaml` | Machine names, descriptors, subscriptions and workspace bootstrap map in the iCloud sync folder |
 | `workspace_repo_manifest` | `<workspace>/.agents/repos.yaml` | Per-workspace repo manifest (v1.6.0; canonical for repo entries) |
 
 ---
@@ -27,11 +27,12 @@ These values are user-specific. Update them for your environment.
 synthesis-mac-sync (this skill)
   = the HOW — sync protocol, safety rules, conflict resolution, manifest format
 
-Your config file (in your iCloud sync folder)
-  = the WHAT — your specific file list, machine inventory, repo paths
+Your iCloud sync folder
+  README.md lists files and one-time actions
+  machines.yaml holds the Mac inventory and workspace subscriptions
 ```
 
-The skill is invoked by the AI assistant. The assistant reads both this skill (for methodology) and your config file (for specifics), then executes the sync.
+Read this skill and the sync folder’s guide and inventory before syncing.
 
 ---
 
@@ -66,7 +67,7 @@ Create a folder in iCloud Drive to hold your synced configuration files. Example
 Your config file lives in the sync folder. It contains:
 
 - **Sync manifest** — which files to sync and where they map locally
-- **Machine inventory** — your Mac hostnames and details
+- **Machine inventory** — a link to `machines.yaml` in the same folder
 - **Git repo configuration** — optional repo sync settings
 - **One-time actions** — machine-specific tasks to run once
 
@@ -274,7 +275,8 @@ Your config file (README.md in the sync folder) should include these sections. A
 
 ### Machine Inventory
 
-Document your machines with the table format above.
+Use the [machine record](machines-and-symlinks.md#machine-inventory) in `machines.yaml`.
+The guide links to that file so a name change needs one edit.
 
 ### One-Time Actions
 
