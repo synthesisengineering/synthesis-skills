@@ -226,7 +226,7 @@ def saved_ids(meetings: Path, account=None, document_ids=None) -> dict:
         if account is not None:
             note, _ = read_filing(filing_path(meetings, account, doc_id))
             if note is not None:
-                if (note.get("account") != account or note.get("source") != doc_id
+                if (note.get("coverage") != "full-v1" or note.get("account") != account or note.get("source") != doc_id
                         or note["files"].keys() != {p.name for p, _ in members}):
                     continue
                 if any(hashlib.sha256(verify_transcripts.read_exact(p)).hexdigest() != note["files"][p.name]
@@ -307,12 +307,14 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
     report = {"verification": "reconcile-source", "canonical_files": list(paths), "source_snapshot": receipt,
               "filing_record": str(record), "filing_sha256": revision, "file_verdicts": []}
     if manifest:
-        expected = verify_transcripts.saved_file_hashes(manifest)
+        expected, ranges = verify_transcripts.saved_file_hashes(manifest)
         if set(expected) != set(paths):
             return dict(report, reason="reviewed file list differs from the current meeting set")
     else:
         if prior is None:
             return dict(report, reason="no reviewed filing record")
+        if prior.get("coverage") != "full-v1":
+            return dict(report, reason="verify all source lines before renewing this earlier filing")
         if prior.get("source") != file_id or prior.get("account") != account or prior.get("snapshot") != snapshot:
             return dict(report, reason="source differs from the reviewed filing")
         names = {Path(p).name for p in paths}
@@ -320,11 +322,15 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
             return dict(report, reason="filed meeting set changed", missing=sorted(prior["files"].keys() - names),
                         unexpected=sorted(names - prior["files"].keys()))
         expected = {p: prior["files"][Path(p).name] for p in paths}
+        spans = prior.get("source_ranges", {})
+        if not isinstance(spans, dict) or spans.keys() - names:
+            return dict(report, reason="invalid source ranges in the filing")
+        ranges = {p: spans[Path(p).name] for p in paths if Path(p).name in spans}
     if not all(receipt in lines for lines in paths.values()):
         return dict(report, reason="a meeting lacks the current source snapshot")
     try:
         checked = verify_transcripts.audit_files([Path(p) for p in paths], expected_hashes=expected,
-                                                 source_transcript=source)
+                                                 source_transcript=source or None, source_ranges=ranges)
     except (OSError, ValueError) as exc:
         return dict(report, reason=str(exc))
     report["file_verdicts"] = [row["status"] for row in checked]
@@ -332,7 +338,8 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
     if not all(status in accepted for status in report["file_verdicts"]):
         return dict(report, reason="a filed transcript needs source verification")
     if manifest:
-        note = {"account": account, "source": file_id, "snapshot": snapshot,
+        note = {"account": account, "source": file_id, "snapshot": snapshot, "coverage": "full-v1",
+                "source_ranges": {Path(p).name: r for p, r in ranges.items()},
                 "files": {Path(p).name: digest for p, digest in expected.items()}}
         report["filing_sha256"] = record_filing(record, note, replaces)
     return dict(report, verification="already-filed")
@@ -473,7 +480,7 @@ def main(argv=None) -> int:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    audit = verify_transcripts.audit_files([out_file], source_transcript=selected["transcript"])[0]
+    audit = verify_transcripts.audit_files([out_file], source_transcript=selected["transcript"] or None)[0]
     print(json.dumps({"saved": str(out_file), "verification": audit["status"]}))
     return 0 if audit["status"] in ("OK", "OK (no-source-transcript)") else 1
 

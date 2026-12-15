@@ -424,9 +424,10 @@ def test_named_fetch_recognizes_both_filed_portions_and_a_changed_source(monkeyp
     snapshot, = [line for line in initial.read_text().splitlines() if line.startswith("**Source snapshot:**")]
     one, two = meetings / "first.md", meetings / "second.md"
     initial.rename(one)
-    for path in (one, two):
+    middle = DIALOGUE.index("00:06:00")
+    for path, part in ((one, DIALOGUE[:middle]), (two, DIALOGUE[middle:])):
         path.write_text("# Two sources\n> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n"
-                        + snapshot + "\n---\n## Verbatim transcript\n" + DIALOGUE)
+                        + snapshot + "\n---\n## Verbatim transcript\n" + part)
     before = {p: p.read_bytes() for p in meetings.iterdir()}
     assert run_main(monkeypatch, tmp_path, drive, *args) == 1
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["reason"] == "no reviewed filing record"
@@ -444,6 +445,50 @@ def test_named_fetch_recognizes_both_filed_portions_and_a_changed_source(monkeyp
     two.write_text(snapshot + "\n---\nOnly notes, no recorded turns.\n")
     assert run_main(monkeypatch, tmp_path, drive, *args) == 1
     assert "digest mismatch" in json.loads(capsys.readouterr().out.splitlines()[-1])["reason"]
+
+
+def test_first_filing_needs_every_source_line_once_and_retains_reviewed_intervals(tmp_path):
+    meetings = tmp_path / "meetings"
+    meetings.mkdir()
+    target = meetings / "ordinary.md"
+    snapshot = "a" * 64
+    source = DIALOGUE + "00:40:00\n**Pia:** Use the east gate.\n**Bo:** I have the key."
+    other = "00:39:00\n**Pia:** A recorder supplied this exchange.\n"
+    head = f"> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n**Source snapshot:** google-drive:doc1 sha256:{snapshot}\n---\n## Verbatim transcript\n"
+    manifest = tmp_path / "set.json"
+    paths = [meetings / "morning.md", meetings / "brief.md"]
+    def check(*parts, ranges=None):
+        rows = []
+        for path, body in zip(paths, parts):
+            path.write_text(head + body + "\n## Generated notes\nA summary.\n")
+            rows.append({"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+        if ranges is not None:
+            rows[-1]["source_ranges"] = ranges
+        manifest.write_text(json.dumps(rows))
+        return get(manifest)
+    def get(review=None, replaces=None):
+        return FM.filed_elsewhere(target, "sample", "doc1", snapshot, source, review, replaces)
+    path = FM.filing_path(meetings, "sample", "doc1")
+    short = source[len(DIALOGUE):]
+    for parts in ((DIALOGUE,), (DIALOGUE, DIALOGUE), (DIALOGUE.replace("point", "claim", 1), short),
+                  (DIALOGUE, other + short)):
+        assert check(*parts)["verification"] == "reconcile-source"
+        assert not path.exists()
+    for ranges in ([], [[37, 39, 1]], [[37, 38, 3]], [[37, 39, 3], [37, 39, 3]],
+                   [[37, 39, True]], [[37, 39, 0]], [[37, 39, 5000]], [[39, 37, 3]], [[37, 40, 3]]):
+        assert check(DIALOGUE, other + short, ranges=ranges)["verification"] == "reconcile-source"
+        assert not path.exists()
+    result = check(DIALOGUE, other + short, ranges=[[37, 39, 3]])
+    assert result["verification"] == "already-filed"
+    before = path.read_bytes()
+    assert get()["verification"] == "already-filed" and path.read_bytes() == before
+    assert FM.saved_ids(meetings, "sample")["doc1"] in {p.name for p in paths}
+    prior = json.loads(before)
+    prior.pop("coverage")
+    path.write_text(json.dumps(prior))
+    assert "doc1" not in FM.saved_ids(meetings, "sample")
+    assert get()["verification"] == "reconcile-source"
+    assert get(manifest, hashlib.sha256(path.read_bytes()).hexdigest())["verification"] == "already-filed"
 
 
 def test_filed_set_survives_missing_and_edited_meetings(monkeypatch, tmp_path, capsys):
@@ -480,6 +525,11 @@ def test_filed_set_survives_missing_and_edited_meetings(monkeypatch, tmp_path, c
     assert fetch("--force")[0] == 1 and receipt.read_bytes() == prior
     assert sweep() == (1, ["doc1"])
     record_expected(one, two)
+    # Recomputing a manifest, even with the right receipt, cannot approve changed speech.
+    assert fetch("--record-filing", str(manifest), "--replace-filing", hashlib.sha256(prior).hexdigest())[0] == 1
+    assert receipt.read_bytes() == prior
+    one.write_text(head + DIALOGUE + "## Generated notes\nReviewed after the meeting.\n")
+    record_expected(one, two)
     assert run_main(monkeypatch, tmp_path, drive, *args, "--record-filing", str(manifest)) == 1
     assert "review the current receipt" in capsys.readouterr().err
     assert receipt.read_bytes() == prior
@@ -497,6 +547,12 @@ def test_filed_set_survives_missing_and_edited_meetings(monkeypatch, tmp_path, c
     unexpected = meetings / "extra.md"
     unexpected.write_text(head + DIALOGUE)
     assert fetch()[1]["unexpected"] == ["extra.md"]
+    record_expected(one, two, unexpected)
+    assert fetch("--record-filing", str(manifest), "--replace-filing", hashlib.sha256(prior).hexdigest())[0] == 1
+    assert receipt.read_bytes() == prior
+    middle = DIALOGUE.index("00:06:00")
+    one.write_text(head + DIALOGUE[:middle])
+    unexpected.write_text(head + DIALOGUE[middle:])
     record_expected(one, two, unexpected)
     rc, updated = fetch("--record-filing", str(manifest), "--replace-filing", hashlib.sha256(prior).hexdigest())
     assert rc == 0 and updated["filing_sha256"] != hashlib.sha256(prior).hexdigest()

@@ -4463,6 +4463,11 @@ DELIVERY_LINES = 30 + 12 + 2
 CORE_BUDGET += DELIVERY_LINES
 PLUGIN_BUDGET += DELIVERY_LINES + 4 + 1
 
+# Transcript coverage. Verify nonblank lines and intervals (26 net), read the
+# mapping (2), validate coverage and the selected files (14), pass the CLI inputs
+# (1). The importer checks previous receipts (2), restores ranges (4) and records them (1).
+PLUGIN_BUDGET += 26 + 2 + 14 + 1 + 2 + 4 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

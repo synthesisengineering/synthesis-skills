@@ -396,6 +396,52 @@ def test_a_short_saved_meeting_can_be_checked_against_its_primary_source(tmp_pat
     assert v.main([str(tmp_path), "--source-transcript", str(source)]) == 2
 
 
+def test_primary_check_covers_all_speech_even_when_the_counts_already_pass(tmp_path):
+    import hashlib
+    import json
+    words = "".join(f"00:{i:02d}:00\n**Ada:** Use door {i}.\n**Bo:** Confirmed.\n" for i in range(6))
+    short = "00:15:00\n**Pia:** Water the plants.\n**Ash:** I will."
+    primary = _write(tmp_path, "primary.txt", words + short)
+    first = _write(tmp_path, "z.md", "## Verbatim transcript\n" + words)
+    last = _write(tmp_path, "a.md", "## Verbatim transcript\n" + short)
+    def check(*files):
+        rows = [{"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in files]
+        manifest = _write(tmp_path, "set.json", json.dumps(rows))
+        return v.main(["--saved-manifest", str(manifest), "--source-transcript", str(primary), "--json"])
+    assert check(first, last) == 0  # chronological order differs from filename order
+    assert check(first) == 1
+    assert v.main(["--file", str(first), "--source-transcript", str(primary)]) == 1
+    for edited in (words.replace("door", "gate", 1), words + short, words + words, words + v.NO_SOURCE_TRANSCRIPT_MARKER):
+        first.write_text("## Verbatim transcript\n" + edited)
+        assert check(first, last) == 1
+    first.write_text("## Verbatim transcript\n" + words + short)
+    assert check(first) == 0
+    primary.write_text("")
+    assert check(first) == 1
+
+
+def test_a_meeting_that_resumes_after_a_second_conversation_needs_exact_source_ranges(tmp_path):
+    import hashlib
+    import json
+    start = "00:00:00\n**Ada:** Check the first chart."
+    middle = "00:01:00\n**Tom:** Has the bus arrived?\n**Sue:** It is here."
+    resumed = "00:12:00\n**Bo:** Check the second chart."
+    extra = "00:00:30\n**Ada:** I have the printout."
+    source = _write(tmp_path, "primary.txt", "\r\n\r\n".join([start, middle, resumed]))
+    first = _write(tmp_path, "charts.md", "## Verbatim transcript\n" + "\n".join([start, extra, resumed]))
+    second = _write(tmp_path, "bus.md", "## Verbatim transcript\n" + middle)
+    rows = [{"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in [first, second]]
+    def check(ranges):
+        rows[0]["source_ranges"] = ranges
+        manifest = _write(tmp_path, "set.json", json.dumps(rows))
+        return v.main(["--saved-manifest", str(manifest), "--source-transcript", str(source)])
+    assert check([[1, 2, 1], [6, 7, 5]]) == 0
+    assert check([[6, 7, 5], [1, 2, 1]]) == 1
+    assert check([[1, 2, 1], [6, 7, 3]]) == 1
+    assert check([[1, 2, 1]]) == 1
+    assert check(None) == 1
+
+
 def test_the_remainder_points_only_at_files_this_skill_ships(tmp_path, capsys):
     """It told readers to run transcript_primary.py, which v5 cut (references/preserved.md: the need is a
     reading rule). Every script or reference the run names must exist in this skill, in both output modes."""
