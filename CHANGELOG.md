@@ -4,11 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.56.4] - 2026-12-14
+## [5.56.4] - 2026-12-15
 
 ### Fixed
 
 - A Day Sweep can record completed reads as partial while a trip remains unresolved. The dated plan must list every travel issue and a next action. The receipt shows the warnings, and a clean record still requires the travel check to pass.
+- When you restore a workspace from a repository URL, the preview and the restore use the published repository list. Setup can find newly added repositories even when local edits or unpublished commits keep the knowledge checkout on an older list. Pass a local checkout path to use its list instead.
 
 ## [5.56.3] - 2026-12-10
 
