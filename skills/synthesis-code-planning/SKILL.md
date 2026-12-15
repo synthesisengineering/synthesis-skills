@@ -3,10 +3,10 @@ name: synthesis-code-planning
 description: "Plan and implement code: apply constraints, weigh only viable options, decide delegated choices. Use to write code or implement a feature."
 license: "CC0-1.0"
 user-invocable: false
-depends_on: []
+depends_on: ["synthesis-thinking-framework"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.2.0"
+  version: "2.3.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -29,6 +29,7 @@ A checkpoint, decision or grant the user gives governs within its scope; these r
 6. **Select between close technical options yourself when the design is delegated to you.** Choose one, give the reasons and what it gives up, and proceed, since a close tradeoff is not a new approval gate; when another agent owns the delegated decision, it selects. Ask only for an open outcome choice (rule 1) or an approval the action still lacks (rule 3).
 7. **Run the consumer checks after every change, delegated or not.** Run the tests of the code that uses what changed (its callers and the programs that read its output) and any audit the work requires, and treat evidence the change made stale, such as earlier test runs, snapshots and approved outputs, as void until redone. A unit's own tests show only that it does what you changed it to do; delegation changes how often you ask, not what you verify.
 8. **Fix the root cause, not its surface, with the least code that does the job.** In code you write or review, the fix for a defect goes where the defect starts; prefer a built-in feature to custom code and follow the codebase's conventions: a patched symptom returns elsewhere, and a one-line config change beats 50 lines of custom code.
+9. **Plan the delivery before choosing the next patch.** For a software backlog, sprint or release, apply [software delivery](../synthesis-thinking-framework/references/delivery.md) across the whole authorized scope. Group changes that can safely share checks and rollout. Explain each necessary split. Keep a separate acceptance result for each request so a shipped package cannot hide unfinished work.
 
 ## Contents
 
@@ -40,6 +41,8 @@ A checkpoint, decision or grant the user gives governs within its scope; these r
 - [references/preserved.md](references/preserved.md): the 2.0.0 text replaced in 2.1.0, word for word, with reasons. Read it only to review a rewrite.
 
 ## Which path
+
+- **Several changes or a release:** apply rule 9 before selecting work, then the paths below to each change. This applies in supervised sessions too.
 
 - **A trivial change** (a rename, a typo, a one-line edit): make it directly, with no comparison and no plan.
 - **An approach the request, conventions or constraints determine:** implement it by rule 4, and record a consequential predetermined choice and its source without reopening it.

@@ -1,5 +1,26 @@
 # Preserved: what v5 autopilot does not carry, and why
 
+## Delivery planning
+
+The first unchecked row can depend on an external event. Version 4.4.0
+identifies ready work across the plan and checks integrated software at its
+required gates. The previous 4.3.0 wording from plan-file.md and
+turn-end-check.md follows.
+
+```text
+- **Checklist**: the deliverables in order, numbered. The check names the first
+  open one in its continuation request, so write each as the next action. Each
+  item carries its origin and, when the count needs them, its times (see
+  [Origins and the count](#origins-and-the-count)).
+
+| `verify-before-done` | Verification before any completion claim: focused tests per change, full suites per phase. |
+
+| `running` | A background task the harness reports (`background_tasks`) will wake the session | "Continue with the next one now: <first open item> (N more open after it)", with how to block or wait honestly. If every item is checked: verify and close. On an overnight or longer horizon it also names a missing continuation or backstop |
+
+Autopilot wake for the plan at <plan>. Read that plan before anything else. If its Status is done, incomplete or cancelled, do no work: delete this scheduled job, read the deletion back, and stop. If another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise verify the plan's state against git and the files on disk, record this wake in the cycle ledger, and continue the next open checklist item, unless `cycle` says the count stops the run: then start nothing new until the principal answers.
+```
+
+
 Ruling D8: a rewritten skill loses nothing. This file says what the v5 rewrite
 of synthesis-autopilot did not carry from autopilot 2.4.0 (commit `ca5c6bb`,
 the design behind 41 real runs) and 3.6.7 (the version it replaces), and why.

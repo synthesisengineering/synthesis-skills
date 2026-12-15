@@ -4456,6 +4456,13 @@ PLUGIN_BUDGET += 2
 # (including the context import), refuse a linked manifest 2.
 PLUGIN_BUDGET += 15 + 7 + 2
 
+# Delivery planning. autopilot.py adds group selection and the held-state check (30),
+# wait and turn-end guidance (12 net), and the startup hold (2 net). The CLI adds
+# the cycle's ready work reminder (4) and one line to the wake instruction.
+DELIVERY_LINES = 30 + 12 + 2
+CORE_BUDGET += DELIVERY_LINES
+PLUGIN_BUDGET += DELIVERY_LINES + 4 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

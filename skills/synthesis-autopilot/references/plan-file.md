@@ -14,6 +14,7 @@ spellings, described here.
 - [Header lines](#header-lines): the lines before the first `##` heading, which the check reads
 - [Status values](#status-values): what each status asks of the agent
 - [Sections](#sections): the checklists and how evidence is written
+- [Ready work](#ready-work) covers software groups, independent work and waits.
 - [Origins and the count](#origins-and-the-count): each item's origin and times, what `cycle` counts, when it stops the run, and the principal's answer
 - [Default standing checklist](#default-standing-checklist)
 - [Template](#template): copy this to start a run
@@ -93,10 +94,9 @@ carry guidance.
 Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
 ` — ` (an em or en dash, or `--`) after the item text.
 
-- **Checklist**: the deliverables in order, numbered. The check names the first
-  open one in its continuation request, so write each as the next action. Each
-  item carries its origin and, when the count needs them, its times (see
-  [Origins and the count](#origins-and-the-count)).
+- **Checklist** holds the deliverables in priority order. Give each a stable
+  number, its [origin and times](#origins-and-the-count) and a next action.
+  For a software backlog use [ready work](#ready-work).
 - **Completion criteria**: what "done" means, each checked as
   `- [x] <criterion> — <command or observation and its result>`. A criterion
   checked without evidence is not met: missing evidence stays unknown, never a pass.
@@ -124,6 +124,36 @@ Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
   already made, Coordination, Proportionality, Cross-agent orchestration and
   round-trip budget, Budget, Decisions log, Sufficiency checkpoint**: as in the
   template; nothing reads them mechanically.
+
+## Ready work
+
+For a software backlog, use the existing checklist. After applying
+[software delivery](../../synthesis-thinking-framework/references/delivery.md),
+mark each open row immediately after the checkbox. Use `[ready: group]` for
+work that can proceed under current authority or `[wait: reason]` for a real
+dependency, including a check already running. Use a short name without brackets.
+Only group work that can be tackled together. Give a field check its own group
+if its owner, access or timing differs. Keep the stable number after the marker.
+
+```text
+- [ ] [wait: CI run 27] 1. Verify the frozen release (origin: principal)
+- [ ] [ready: import] 2. Resume an interrupted upload (origin: principal)
+- [ ] [wait: operator] 3. Confirm the install on the device (origin: principal)
+- [ ] [ready: import] 4. Prevent duplicates on retry (origin: principal)
+```
+
+The next action names row 2 and lists rows 2 and 4 together. Rows count checkbox
+positions starting at one, including completed rows. Group names match exactly.
+Reconcile any unmarked or malformed open row before proceeding. Plans without
+these markers follow checklist order. Update marks at a real change, keeping
+origins, timestamps, evidence and all open promises. The marks guide attention.
+Recheck access and all required approvals at the action itself.
+
+Review dependencies on a wake. If every row waits, name the event and arrange
+a verified continuation, or record and alert on the blocker. A whole-run stop
+or pause takes precedence. The checklist count and close test include waiting
+items. Keep release choices and reasons for separating work in the decisions
+log. No second list is needed.
 
 ## Origins and the count
 
@@ -219,7 +249,7 @@ nobody retypes standing instructions for each run:
 | `framework-decisions` | Open important decisions go through the thinking framework, recorded with rationale. |
 | `plan-current` | Plan re-read after any suspected compaction or wake, and updated at every phase boundary. |
 | `project-files-current` | Project files (CONTEXT.md, session log) current at every phase boundary and at close. |
-| `verify-before-done` | Verification before any completion claim: focused tests per change, full suites per phase. |
+| `verify-before-done` | Check affected consumers per change. Run full suites on the integrated candidate at every required gate. |
 | `lessons-filed` | Durable lessons filed as work proceeds, not at the end. |
 | `completion-report` | Completion report plus batched questions (a decision packet when complex) ready at close. |
 | `others-rely-on` | At every wake, check the health of everything a person other than the principal relies on (relied_on.py --all), and lead the reply with any failure, or with not checked when the check never started, exited 2 or printed none of the lines it documents; that is never read as healthy. |
@@ -265,6 +295,7 @@ post-compaction re-read restores the mode, not just the task.
 Everything the user has decided; never re-litigate these.
 
 ## Checklist
+<!-- For software backlogs prefix each open task with [ready: group] or [wait: reason] as in Ready work. -->
 <!-- each item's origin: principal (the principal's request, their backlog, or a build their ruling ordered; another
 session's request counts) or self (it only fixes, reviews or re-reviews what this run produced). An item added after
 engagement also carries "added <time>", and a checked one "closed <time>": see Origins and the count. -->

@@ -4,7 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.56.4] - 2026-12-15
+## [5.57.0] - 2026-12-15
+
+### Added
+
+- Software planning starts with the outstanding requests and the evidence each user needs. Code Planning 2.3.0 and Autopilot 4.4.0 use the same delivery guide in Thinking Framework 3.3.0. Skill Router 2.1.0 and Implementation Integrity 2.2.0 point to that guide when choosing a release and checking the result.
+- An Autopilot checklist can mark work that is ready together and work waiting for a decision, a device or a test. Startup, status and the turn-end check surface a ready group even when the first row is waiting. Each request keeps its own completion check. The project’s required tests and approvals still apply.
 
 ### Fixed
 
