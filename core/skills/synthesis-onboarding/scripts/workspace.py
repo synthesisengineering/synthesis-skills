@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -60,14 +61,38 @@ def _git(args: list, cwd=None, env=None, timeout: float = 600):
 
 # ---- one repository: clone, or fast-forward when that is safe ---------------------
 
+def _publish_clone(staging: Path, target: Path) -> None:
+    """Move a complete clone into an absent path, even if another process just created an empty directory there."""
+    if os.name == "nt":  # On Windows os.rename always refuses an existing destination.
+        os.rename(staging, target)
+        return
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, dest = os.fsencode(staging), os.fsencode(target)
+    if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        result = libc.renamex_np(source, dest, 4)  # RENAME_EXCL
+    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        result = libc.renameat2(-100, source, -100, dest, 1)  # AT_FDCWD, RENAME_NOREPLACE
+    else:
+        raise OSError("this platform cannot publish a directory without replacing its destination")
+    if result != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), target)
+
+
 def clone_or_update(remote: str, target: Path, branch: str = "", extra_remotes=None, env=None, dry_run=False) -> str:
     """'cloned', 'updated', 'current' or 'skipped: <reason>' ('would ...' in a dry run). Raises on a wrong origin."""
+    if target.is_symlink():
+        raise setup.SetupError(f"{target} is a symbolic link; refusing to update its destination")
     if (target / ".git").exists():
         origin = _git(["config", "--get", "remote.origin.url"], target, env).stdout.strip()
         if normalize(origin) != normalize(remote):
             raise setup.SetupError(f"{target}: origin is {origin or 'missing'}, not {remote}; "
                                    "refusing to repoint it (move it aside or fix its origin, then rerun)")
-        if _git(["--no-optional-locks", "status", "--porcelain"], target, env).stdout.strip():  # no index refresh
+        status = _git(["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"], target, env)
+        if status.returncode:
+            return ("would skip" if dry_run else "skipped") + f": cannot read checkout status: {setup._tail(status)}"
+        if status.stdout.strip():
             return ("would skip" if dry_run else "skipped") + ": uncommitted changes"
         if dry_run:  # fetches and writes nothing: judged against the upstream as last fetched
             ahead = _git(["rev-list", "--count", "@{upstream}..HEAD"], target, env)
@@ -83,23 +108,25 @@ def clone_or_update(remote: str, target: Path, branch: str = "", extra_remotes=N
             return "skipped: diverged from its upstream" if behind else "skipped: has unpushed commits"
         if not behind:
             return "current"
-        merged = _git(["merge", "--ff-only", "--quiet", "@{upstream}"], target, env)
+        merged = _git(["merge", "--ff-only", "--no-overwrite-ignore", "--quiet", "@{upstream}"], target, env)
         return "updated" if merged.returncode == 0 else f"skipped: {setup._tail(merged)}"
     if os.path.lexists(target):
         raise setup.SetupError(f"{target} exists and is not a git checkout; refusing to overwrite it")
     if dry_run:
         return "would clone"
     target.parent.mkdir(parents=True, exist_ok=True)
-    staging = target.with_name(f"{target.name}.partial-{os.getpid()}")
-    for leftover in target.parent.glob(f"{target.name}.partial-*"):  # an interrupted earlier clone
-        shutil.rmtree(leftover, ignore_errors=True)
+    staging = Path(tempfile.mkdtemp(prefix=f"{target.name}.partial-", dir=target.parent))
     proc = _git(["clone", "--quiet", *(["--branch", branch] if branch else []), remote, str(staging)], env=env)
     if proc.returncode:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise setup.SetupError(f"{target.name}: clone failed: {setup._tail(proc)}")
+        raise setup.SetupError(f"{target.name}: clone failed in {staging}: {setup._tail(proc)}")
     for name, url in (extra_remotes or {}).items():
-        _git(["remote", "add", name, url], staging, env)
-    os.rename(staging, target)  # only a complete clone ever appears at the target
+        added = _git(["remote", "add", name, url], staging, env)
+        if added.returncode:
+            raise setup.SetupError(f"{target.name}: could not add remote {name} in {staging}: {setup._tail(added)}")
+    try:
+        _publish_clone(staging, target)
+    except OSError as exc:
+        raise setup.SetupError(f"{target}: clone retained at {staging}: {exc}") from exc
     return "cloned"
 
 

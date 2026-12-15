@@ -104,6 +104,46 @@ When a file already exists at that path:
 - If it differs (Gemini sometimes regenerates its notes), save the newly fetched version and keep the old one as
   `{path}.old-{timestamp}.md`, so nothing is lost.
 
+#### When recordings overlap
+
+A recorder can keep running through a break and capture a second meeting. Compare the speakers, the time and
+the conversation itself. Use a passage present in both recordings to align their clocks. For consecutive
+portions, look for the exchange that connects them. Give a separate conversation its own meeting record,
+even if it fell inside the same booking. Where the evidence leaves the boundary uncertain, identify the
+unassigned interval and retain both originals.
+
+Keep the original exports in the meeting's private archive. Record each provider, its recording or document
+ID, its local timestamps and the digest of the archived bytes. Name the contributing sources in the canonical
+meeting header. For example, `` > Sources: Gemini doc `example-doc` and Plaud recording `example-recording` ``.
+If one original spans two meetings, cite the interval each meeting uses.
+
+When one Google document contributes to several meetings, copy its source snapshot line into each file you
+checked against that document. The digest covers the provider's notes, transcript and tab selection.
+Keep the saved manifest from filing, with the absolute path and SHA-256 of each finished meeting. Run the
+original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
+and the source snapshot. Commit the private filing record it returns together with the meeting files.
+The record uses filenames relative to the meetings folder, so it can move with the archive to another Mac.
+
+A repeat fetch checks that private record. A changed word, a missing meeting or an extra meeting that names
+the source requires reconciliation. A window sweep keeps a registered source on its unsaved list if a
+file is missing or its bytes changed. For older combined files without a record, recover the originals and
+verify all their intervals before registering the set. To amend an established filing, keep its history,
+review the new bytes against the originals, and run the named fetch with the new saved manifest and
+`--replace-filing <previous-filing-sha256>`. The previous digest appears in the fetch report.
+
+Copy the spoken turns in order. An identical exchange can appear once with pointers into both sources.
+Preserve conflicting wording or speaker labels alongside their source pointers. Use a name when the recording
+establishes it and retain an unknown speaker otherwise. Mark a gap where neither recorder supplies words.
+A four-second recording with no speech accounts for an empty capture. It supplies no words for the gap.
+Give generated notes their own section.
+
+Before removing a redundant local copy, read back each canonical file under Step 4.5. Trace every source
+interval to its meeting or its documented gap. Recover each archived original and compare its digest. Update
+references to the old local file and open them at their intended meeting or passage. Repeat the import with
+the same provider IDs and verify that it resolves to the recorded meetings without creating another copy.
+An incomplete read, an unresolved interval or a missing original keeps cleanup open. Keep the upstream
+recordings and documents in place.
+
 ### Step 4.5: Verify that both halves landed
 
 A meeting counts as fetched only when the saved file holds both the notes summary and the verbatim transcript
@@ -122,9 +162,12 @@ absolute paths and SHA-256 digests this save produced. A missing, changed, alias
 refuses verification. A directory scan is a separate diagnostic of the whole corpus and never stands in for
 verifying the exact set.
 
-The verifier counts timestamp markers (`00:01:31`-style) and speaker lines in each file. A real Gemini transcript has
-about 5 to 50 timestamps; a summary-only save has 0 to 2. When the file just saved shows `INCOMPLETE`, fetch the
-Drive doc again and re-save it: the earlier extraction missed the Transcript tab.
+The verifier counts timestamps and speaker lines. A short conversation can fall below both thresholds.
+For an exact file check, `--source-transcript <primary-export.txt>` compares the entire verbatim section
+with the archived primary transcript, including its timestamps and speaker labels. A split meeting can
+match a consecutive passage when the saved manifest supplies the digest of the reviewed portion.
+The named Google fetch makes that comparison against the selected transcript tab. If a file still reads
+`INCOMPLETE`, inspect the source tab and the saved file. Recover any missing speech before marking it filed.
 
 **Reading the summary line.** `--only-incomplete` narrows the listed rows, never the counts: the `Total:` line
 always describes the whole audited corpus and adds `(listing filtered to incomplete only)`. A clean run reports the
