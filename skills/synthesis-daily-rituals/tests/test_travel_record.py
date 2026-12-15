@@ -10,6 +10,7 @@ change to the script.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -85,7 +86,7 @@ def test_an_event_that_lacks_its_travel_keeps_the_ritual_from_being_recorded(tmp
     assert "no exact address" in refusal and "no travel block before it" in refusal and "the principal" in refusal
 
 
-@pytest.mark.parametrize("direction", ["day-start", "day-end"])
+@pytest.mark.parametrize("direction", ["day-start", "day-sweep", "day-end"])
 def test_checked_travel_gaps_can_be_recorded_partial_with_the_dated_plans_next_action(tmp_path, record, direction):
     state = tmp_path / "state"
     declare(state, desk={"plans_dirs": [], "travel_check": True})
@@ -106,6 +107,67 @@ def test_checked_travel_gaps_can_be_recorded_partial_with_the_dated_plans_next_a
     assert entry["travel"]["follow_up_plan"] == str(plan)
     assert "2 open travel issues" in receipt and "each with its travel" not in receipt
     assert record(state, "--direction", direction, "--travel", given, "--pointer", str(plan))[0]  # clean stays held
+
+
+@pytest.mark.parametrize("when,reply", [("2026-12-20", "tentative"), ("2026-12-14", "accepted")])
+def test_sweep_keeps_unsettled_travel_visible_across_reads(tmp_path, record, when, reply):
+    day, through = "2026-12-14", "2026-12-20"
+    state, plans = tmp_path / "state", tmp_path / "plans"
+    plans.mkdir()
+    declare(state, desk={"plans_dirs": [str(plans)], "travel_check": True})
+    plan, log = plans / f"{day}.md", tmp_path / "session.md"
+    log.write_text("The sweep read all fifteen sources.\n", encoding="utf-8")
+    checker = SCRIPTS.parents[1] / "synthesis-chief-of-staff" / "scripts" / "travel_check.py"
+    prefs, events, saved = (tmp_path / name for name in ("policy.json", "read.json", "result.json"))
+    prefs.write_text(json.dumps({"timezone": "America/New_York", "travel_policy": {
+        "home": {"label": "Home", "address": "10 River St, Example City"}, "car": False, "local_minutes": 20,
+        "arrive_early_minutes": 15, "latest_return": "23:30", "block_title": "Travel", "online": ["zoom"]}}), encoding="utf-8")
+    event = {"summary": "Studio visit", "start": f"{when}T10:00", "end": f"{when}T11:00",
+             "location": "Studio, 12 West St, Example City", "recurringEventId": "series",
+             "attendees": [{"self": True, "responseStatus": reply}]}
+    rows = [event, {"summary": "Travel: outbound", "start": f"{when}T09:00", "end": f"{when}T09:45"},
+            {"summary": "Travel: return", "start": f"{when}T11:00", "end": f"{when}T11:45"}]
+    events.write_text(json.dumps({"window": {"from": day, "through": through}, "events": rows}), encoding="utf-8")
+    check = subprocess.run([sys.executable, "-B", str(checker), "--config", str(prefs), "--events", str(events),
+                            "--today", day, "--now", f"{day}T08:55", "--json"], capture_output=True, text=True)
+    assert check.returncode == 1, check.stderr
+    saved.write_text(check.stdout, encoding="utf-8")
+    report = json.loads(check.stdout)
+    assert report["flagged"] == 1 and report["verdict"] == "REFUSE"
+    gaps = report["events"][0]["lacks"]
+    assert any("no travel line" in gap for gap in gaps)
+    assert all(any(f"block {leg} has no `Route:`" in gap for gap in gaps) for leg in ("before", "after"))
+    args = ("--direction", "day-sweep", "--mode", "day-sweep", "--pointer", str(log), "--count", "read=15")
+    proof = ("--travel", str(saved))
+    partial = (*args, "--outcome", "partial")
+    assert record(state, *partial, day=day)[0]
+    assert record(state, *partial, *proof, day=day)[0]
+    issues = [f"{when}T10:00 Studio visit: {gap}" for gap in gaps]
+    action = "Next action: Verify attendance and both routes before the outward trip.\n"
+
+    def document(lines):
+        plan.write_text("## Travel follow-up\n" + "".join(f"- {issue}\n" for issue in lines) + action, encoding="utf-8")
+
+    document(issues[:-1])
+    assert record(state, *partial, *proof, day=day)[0]
+    document(issues)
+    for outcome in ("clean", "complete", "completed", "success"):
+        code, _, error = record(state, *args, "--outcome", outcome, *proof, day=day)
+        assert code and "Studio visit" in error
+    assert not history(state)
+    for run in ("morning", "second"):
+        code, receipt, error = record(state, *partial, *proof, "--session", run, day=day)
+        assert not code, error
+        assert all(issue in receipt for issue in issues)
+    records = [json.loads(line) for line in history(state).splitlines()]
+    assert [entry["session"] for entry in records] == ["morning", "second"]
+    for entry in records:
+        assert (entry["date"], entry["direction"], entry["outcome"]) == (day, "day-sweep", "partial")
+        assert entry["pointer"] == str(log) and entry["counts"]["read"] == 15
+        assert entry["travel"] == {"result": str(saved), "through": through, "in_person": 1,
+                                   "unresolved": len(issues), "follow_up_plan": str(plan)}
+    assert "Studio visit" not in history(state)
+    assert saved.read_text(encoding="utf-8") == check.stdout
 
 
 def test_when_every_event_has_its_travel_the_ritual_is_recorded_and_says_so(tmp_path, record):

@@ -4448,6 +4448,9 @@ PLUGIN_BUDGET += 103 + 30
 # fast-forward and protect branches held in other worktrees, and one to display the reason.
 PLUGIN_BUDGET += 2 + 5 + 1
 
+# The Day Sweep receipt lists each warning after a partial record. The ledger keeps only counts and paths for these gaps.
+PLUGIN_BUDGET += 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
