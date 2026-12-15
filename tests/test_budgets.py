@@ -4451,6 +4451,11 @@ PLUGIN_BUDGET += 2 + 5 + 1
 # The Day Sweep receipt lists each warning after a partial record. The ledger keeps only counts and paths for these gaps.
 PLUGIN_BUDGET += 2
 
+# Workspace restore reads the published inventory even if local work keeps the knowledge checkout behind.
+# workspace.py: obtain only the published configuration 15, manage the temporary read and its source 7
+# (including the context import), refuse a linked manifest 2.
+PLUGIN_BUDGET += 15 + 7 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
