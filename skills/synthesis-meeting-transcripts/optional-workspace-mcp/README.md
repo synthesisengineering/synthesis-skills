@@ -35,6 +35,12 @@ the verdict. A tool error, an unreadable or incomplete tab list, or two matching
 saves nothing and exits 1. A complete tab list with no transcript tab saves the notes
 with the no-source marker.
 
+A named fetch also looks up the document ID in the archive. When that document has been joined with another
+recording or filed under a different name, the command lists the canonical files. An unchanged source snapshot
+and passing file checks return `already-filed`. A missing snapshot, changed provider content or incomplete
+file returns `reconcile-source` and exit 1. Both outcomes preserve the canonical files, including with
+`--force`. Retained backups are excluded from the lookup.
+
 The second lists every doc the declared patterns find in the window, saved or
 unsaved, and `advance_through`: the moment the meetings watermark may move to. It is
 the earliest of three moments, and `advance_reason` names the one that applied:
@@ -55,11 +61,12 @@ The value is written in the run's local time with its offset, because
 `sync_watermark.py` reads a time without an offset as local time, and Python 3.9
 cannot read a trailing `Z`.
 
-A doc counts as saved when the
-first 4,000 characters of a file in the archive's `meetings/` folder name its ID in
-one of three forms: the `**Source ID:** google-drive:<id>` header this script
-writes, a Google Doc link (`/document/d/<id>`), or a blockquote provenance line
-whose first backticked ID is the doc's (`` > Source: Gemini doc `<id>` — ... ``).
+A document counts as saved when the meeting record names its Google source in the
+first 4,000 characters of the header. The reader recognizes `google-drive:<id>`,
+a Google Docs link, or a source line that labels a backticked ID as a Gemini
+document or Google Drive ID. A combined record can name several Google documents
+and a Plaud recording in either order. Each Google document counts separately.
+Links in the transcript and identifiers belonging to other recorders do not count.
 Drive's listing cannot prove itself complete. A full page, a `nextPageToken` line or
 Drive's `incompleteSearch` warning on a declared pattern's search names that pattern
 in `bounded_patterns` and leaves `advance_through` empty. The listing is what Drive

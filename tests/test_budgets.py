@@ -4425,6 +4425,25 @@ PLUGIN_BUDGET += 37 + 5
 # Eight model the sender process and keep the real process table available to system tests.
 PLUGIN_BUDGET += 9 + 8
 
+# Workspace restore adds one import, 19 lines for exclusive publication, two for symlink refusal,
+# three for checking working-tree status, and two net for private staging and reporting retained clones.
+PLUGIN_BUDGET += 1 + 19 + 2 + 3 + 2
+
+# The transcript reader adds eight lines for provider-qualified identifiers and eight net
+# lines to bound the header read, stop at the record body and keep every Google source.
+# Four lines distinguish front matter from the separator before the meeting body.
+PLUGIN_BUDGET += 8 + 8 + 4
+
+# Nine lines retain the active meeting headers and exclude dated backups. Twenty-four
+# identify a standalone export or read back every filed portion. Four fingerprint the
+# fetched source, and four return the readback before an ordinary fetch writes a file.
+PLUGIN_BUDGET += 9 + 24 + 4 + 4
+
+# The Google reader adds 103 net lines to register the reviewed set atomically, check each
+# member on a named fetch and hold the sweep at an incomplete filing. The shared verifier
+# adds 30 net lines for exact saved hashes and short passages checked against primary text.
+PLUGIN_BUDGET += 103 + 30
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
