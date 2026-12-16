@@ -4471,6 +4471,14 @@ PLUGIN_BUDGET += 26 + 2 + 14 + 1 + 2 + 4 + 1
 # decay_sweep.py recognizes follow-through headings when checking undated commitments (1).
 PLUGIN_BUDGET += 1
 
+# Parallel checkpoints. project.py derives the writer and note (13), reads and explains the role (23),
+# checks claim scope (34), verifies ownership and transfers on immutable commits (34) and shows it on resume (5).
+# board.py checks before moving claims (2), cli.py offers the key (5), integrate.py verifies the complete
+# postimage (10), pins the local tip (2 net) and checks the writer on each push attempt (4).
+PARALLEL_RECORDS = 13 + 23 + 34 + 34 + 5 + 2 + 5 + 10 + 2 + 4
+CORE_BUDGET += PARALLEL_RECORDS
+PLUGIN_BUDGET += PARALLEL_RECORDS
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

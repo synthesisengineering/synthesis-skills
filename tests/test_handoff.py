@@ -251,6 +251,102 @@ def records(tmp_path, write_config):
     return root
 
 
+def test_parallel_writer_identity_is_local_to_a_session_and_machine(records, monkeypatch, capsys):
+    from synthesis import cli, rituals
+    here = records / "projects/alpha"
+    monkeypatch.setattr(rituals, "_machine", lambda: os.environ["SYNTHESIS_HOST"])
+    monkeypatch.setenv("SYNTHESIS_HOST", "first")
+    monkeypatch.setenv("SYNTHESIS_SESSION", "A")
+    assert cli.main(["handoff", "--writer-id"]) == 0
+    key = capsys.readouterr().out.strip()
+    assert key == project.writer_id("A") != project.writer_id("B") and "first" not in key
+    (here / "CONTEXT.md").write_text(f"# alpha\n**Record writer:** {key}\n")
+    assert "Record writer on this machine" in project.resume("alpha", "A", refresh=True)
+    monkeypatch.setenv("SYNTHESIS_HOST", "second")
+    assert project.writer_id("A") != key
+    note = project.contribution("A")
+    assert note in project.resume("alpha", "A")
+    with pytest.raises(board.ClaimConflict, match="contribution"):
+        board.claim("A", [str(here / "sessions/2026-03.md")], project="alpha")
+    board.claim("A", [str(here / note)], project="alpha")
+    assert _git(records, "status", "--porcelain") == "M projects/alpha/CONTEXT.md"
+
+
+@pytest.mark.parametrize("selected", [False, True])
+def test_writer_on_another_mac_appears_after_the_local_claim(records, tmp_path, selected):
+    """A fresh read must stop the stale client even if the two edited paths don't overlap."""
+    remote = tmp_path / "records.git"
+    here = records / "projects/alpha"
+    board.claim("A", [str(here / "REFERENCE.md")], project="alpha")
+    (here / "REFERENCE.md").write_text("still local")
+    peer = tmp_path / "peer"
+    _git(tmp_path, "clone", "-q", str(remote), str(peer))
+    (peer / "projects/alpha/CONTEXT.md").write_text(f"# alpha\n**Record writer:** {project.writer_id('B')}\n")
+    _git(peer, "commit", "-qam", "Update records")
+    _git(peer, "push", "-q", "origin", "main")
+    published = _git(remote, "rev-parse", "main")
+    if selected:
+        ok, lines = project.publish_records("A", ["REFERENCE.md"], "Update records")
+        assert not ok
+    else:
+        lines = project.handoff("A")
+        assert lines[-1].startswith("NOT READY")
+    assert project.contribution("A") in " ".join(lines)
+    assert _git(remote, "rev-parse", "main") == published
+    assert (here / "REFERENCE.md").read_text() == "still local"
+    note = project.contribution("A")
+    board.claim("A", [str(here / note)], project="alpha")
+    (here / note).parent.mkdir(parents=True)
+    (here / note).write_text("observations")
+    ok, lines = project.publish_records("A", [note], "Update records")
+    assert ok, lines
+    assert _git(remote, "show", f"main:projects/alpha/{note}") == "observations"
+    assert _git(remote, "diff", "--name-only", published, "main") == f"projects/alpha/{note}"
+
+
+@pytest.mark.parametrize("wrong", ["", "**Record writer:** broken\n", "**Record writer:** {key}\n**Record writer:** released\n"])
+def test_an_active_writer_cannot_disappear_by_accident(records, tmp_path, wrong):
+    remote = tmp_path / "records.git"
+    context = records / "projects/alpha/CONTEXT.md"
+    board.claim("A", [str(context)], project="alpha")
+    key = project.writer_id("A")
+    context.write_text(f"# Alpha\n**Record writer:** {key}\n")
+    assert project.publish_records("A", ["CONTEXT.md"], "Update records")[0]
+    before = _git(remote, "rev-parse", "main")
+    context.write_text("# Alpha\n" + wrong.format(key=key))
+    ok, lines = project.publish_records("A", ["CONTEXT.md"], "Update records")
+    assert not ok and "Record writer" in " ".join(lines)
+    assert _git(remote, "rev-parse", "main") == before
+
+
+def test_only_the_writer_can_transfer_or_end_a_parallel_checkpoint(records, tmp_path):
+    remote = tmp_path / "records.git"
+    here = records / "projects/alpha"
+    context = here / "CONTEXT.md"
+    board.claim("A", [str(context)], project="alpha")
+    for key in (project.writer_id("A"), project.writer_id("B")):
+        context.write_text(f"# Alpha\n**Record writer:** {key}\n")
+        ok, lines = project.publish_records("A", ["CONTEXT.md"], "Update records")
+        assert ok, lines
+    board.release("A")
+    with pytest.raises(board.ClaimConflict):
+        board.claim("A", [str(here)], project="alpha")
+    with pytest.raises(board.ClaimConflict):
+        board.claim("B", [str(here / project.contribution("A"))], project="alpha")
+    board.claim("B", [str(context)], project="alpha")
+    context.write_text("# Alpha\n**Record writer:** released\n")
+    assert project.publish_records("B", ["CONTEXT.md"], "Update records")[0]
+    assert _git(remote, "show", "main:projects/alpha/CONTEXT.md") == context.read_text().strip()
+    board.claim("A", [str(here / "REFERENCE.md")], project="alpha")
+
+
+def test_examples_do_not_reserve_a_project(records):
+    here = records / "projects/alpha"
+    (here / "CONTEXT.md").write_text("# Alpha\n~~~\n**Record writer:** example\n~~~\n")
+    board.claim("A", [str(here)], project="alpha")
+    assert "Contributor" not in project.brief(here, "A")
+
+
 def test_records_only_publishes_from_the_bound_project_without_moving_the_workspace(records, tmp_path, monkeypatch, capsys):
     from synthesis import cli
     here = records / "projects/alpha"
