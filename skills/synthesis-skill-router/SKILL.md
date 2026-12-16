@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "2.0.2"
+  version: "2.1.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -51,6 +51,7 @@ Pick the synthesis skill that owns a request and load it. Most synthesis skills 
 
 - AGENT HEURISTIC — Conduct a bounded adversarial review, rotate differently shaped
   reviewers, or maintain a finding ledger: `../synthesis-adversarial-review/SKILL.md`
+- Plan a software backlog, sprint or release together in supervised or delegated work with [software delivery](../synthesis-thinking-framework/references/delivery.md).
 - Plan implementation: `../synthesis-code-planning/SKILL.md`; for material unresolved architecture choices also load `../synthesis-preplan/SKILL.md`. Determine the decision owner before requesting review; delegated technical choices can be evaluated and executed by the agent.
 - Audit code or a codebase: `../synthesis-code-audit/SKILL.md`, `../synthesis-codebase-review/SKILL.md`
 - Integrate multi-contributor work: `../synthesis-code-integration/SKILL.md`

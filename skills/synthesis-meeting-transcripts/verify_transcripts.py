@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.5.0"
+SCRIPT_VERSION = "1.6.0"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -201,19 +201,45 @@ def content_complete(content, min_markers=5, min_speakers=10):
     )
 
 
-def matches_short_passage(content, source, reviewed_portion):
-    """A short filed conversation must reproduce whole lines of the primary transcript."""
-    if not source:
-        return False
-    sections = re.split(r"(?im)^##[ \t]+Verbatim transcript(?:[ \t]+\([^\n]*\))?[ \t]*$", content)
-    if len(sections) != 2:
+def _lines(text):
+    """One-based ranges count nonblank lines. Preserve wording, speaker and time exactly."""
+    return [line for line in text.splitlines() if line.strip()]
+
+
+def _match_source(content, primary, covered, ranges):
+    """Check this file's part of a filing. Only verbatim lines can discharge source lines."""
+    sections = re.split(r"(?im)^##[ \t]+Verbatim transcript(?:[ \t]+\([^\n]*\))?[ \t]*\r?$", content)
+    if len(sections) != 2 or not primary:
         return False
     passage = re.split(r"(?im)^##[ \t]+(?:Generated notes|Tool notes)\b", sections[1], maxsplit=1)[0]
-    passage = "\n".join(passage.strip("\r\n").splitlines())
-    primary = "\n".join(source.strip("\r\n").splitlines())
-    if not (count_timestamps(passage) and count_speaker_lines(passage)):
+    saved = _lines(passage)
+    if not saved:
         return False
-    return passage == primary or (reviewed_portion and "\n" + passage + "\n" in "\n" + primary + "\n")
+    if ranges is None:
+        # A single, unambiguous contiguous portion needs no manual line numbers.
+        text = "\n" + "\n".join(primary) + "\n"
+        piece = "\n" + "\n".join(saved) + "\n"
+        pos = text.find(piece)
+        if pos < 0 or pos != text.rfind(piece):
+            return False
+        start = text.count("\n", 0, pos) + 1
+        ranges = [[start, start + len(saved) - 1, 1]]
+    if not isinstance(ranges, list) or not ranges or len(ranges) > len(saved):
+        return False
+    last_source = last_saved = 0
+    for span in ranges:
+        if not isinstance(span, list) or len(span) != 3 or not all(type(n) is int for n in span):
+            return False
+        first, last, at = span
+        end = at + last - first
+        if not (last_source < first <= last <= len(primary) and last_saved < at <= end <= len(saved)):
+            return False
+        if any(covered[first-1:last]) or primary[first-1:last] != saved[at-1:end]:
+            return False
+        covered[first-1:last] = b"\x01" * (last - first + 1)
+        last_source, last_saved = last, end
+    return bool(count_timestamps(passage) and count_speaker_lines(passage)
+                or count_standalone_timestamp_lines(passage) >= DENSE_STANDALONE_TS_LINES)
 
 
 MAX_FILE_BYTES = 16 * 1024 * 1024
@@ -250,7 +276,7 @@ def saved_file_hashes(manifest):
     rows = json.loads(read_exact(Path(manifest)))
     if not isinstance(rows, list) or not 0 < len(rows) <= 10000:
         raise ValueError("saved manifest must be a nonempty bounded list")
-    expected = {}
+    expected, ranges = {}, {}
     for row in rows:
         path, digest = row["path"], row["sha256"]
         if not isinstance(path, str) or not Path(path).is_absolute():
@@ -259,7 +285,9 @@ def saved_file_hashes(manifest):
         if path in expected or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("saved manifest needs one SHA-256 per unique path")
         expected[path] = digest
-    return expected
+        if "source_ranges" in row:
+            ranges[path] = row["source_ranges"]
+    return expected, ranges
 
 
 def audit_files(
@@ -271,6 +299,7 @@ def audit_files(
     strict=True,
     expected_hashes=None,
     source_transcript=None,
+    source_ranges=None,
 ):
     """Verify exactly this saved set; no glob, prefix skip, or stale neighbor can substitute."""
     results = []
@@ -281,6 +310,11 @@ def audit_files(
         or len(set(normalized)) != len(normalized)
     ):
         raise ValueError("exact saved files must be a nonempty bounded unique list")
+    primary = _lines(redact_image_keys(source_transcript)) if source_transcript is not None else None
+    covered = bytearray(len(primary or []))
+    ranges = {} if source_ranges is None else source_ranges
+    if not isinstance(ranges, dict) or ranges.keys() - {str(p) for p in normalized}:
+        raise ValueError("source ranges must belong to the reviewed files")
     for path in sorted(normalized):
         size_kb = round(path.stat().st_size / 1024, 1)
         # Skip prefix-based exclusions unless --no-skip
@@ -312,7 +346,7 @@ def audit_files(
                 content = ""
 
         # Explicit marker for source-Doc-has-no-transcript meetings
-        if NO_SOURCE_TRANSCRIPT_MARKER in content:
+        if NO_SOURCE_TRANSCRIPT_MARKER in content and primary is None:
             results.append(
                 {
                     "file": path.name,
@@ -333,8 +367,13 @@ def audit_files(
         # Undiarized case: enough standalone-timestamp lines (running transcript with no speaker labels).
         # A Details-SUMMARY passes neither — it has few speaker lines and ~0 standalone-timestamp lines,
         # even when it carries many inline timestamps and a misleading "Verbatim transcript" heading.
-        ok = content_complete(content, min_markers, min_speakers) or matches_short_passage(
-            content, source_transcript, expected_hashes is not None)
+        if primary is None:
+            ok = content_complete(content, min_markers, min_speakers)
+        else:
+            spans = (ranges[str(path)] or []) if str(path) in ranges else None
+            ok = (NO_SOURCE_TRANSCRIPT_MARKER not in content and
+                  (expected_hashes is not None or len(normalized) == 1) and
+                  _match_source(content, primary, covered, spans))
         results.append(
             {
                 "file": path.name,
@@ -347,6 +386,9 @@ def audit_files(
                 "keyed_image_links": len(KEYED_IMAGE.findall(content)),
             }
         )
+    if primary is not None and (not covered or not all(covered)):
+        for result in results:
+            result.update(status="INCOMPLETE", reason="saved set does not cover the full source transcript")
     return results
 
 
@@ -402,7 +444,7 @@ def main(argv=None) -> int:
         "--saved-manifest",
         help="JSON list of exact absolute path and sha256 pairs from this save",
     )
-    parser.add_argument("--source-transcript", help="archived primary transcript to verify a short exact passage")
+    parser.add_argument("--source-transcript", help="match all spoken lines in the archived primary transcript exactly once")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -423,14 +465,15 @@ def main(argv=None) -> int:
         if exact:
             if meetings_dir is not None or (args.file and args.saved_manifest):
                 raise ValueError("choose a directory, exact files, or saved manifest")
-            expected = None
+            expected, ranges = None, {}
             paths = args.file
             if args.saved_manifest:
-                expected = saved_file_hashes(args.saved_manifest)
+                expected, ranges = saved_file_hashes(args.saved_manifest)
                 paths = list(expected)
             source = read_exact(Path(args.source_transcript)).decode("utf-8") if args.source_transcript else None
             results = audit_files(
-                paths, args.min_markers, args.min_speakers, expected_hashes=expected, source_transcript=source
+                paths, args.min_markers, args.min_speakers, expected_hashes=expected,
+                source_transcript=source, source_ranges=ranges
             )
         else:
             if args.source_transcript:

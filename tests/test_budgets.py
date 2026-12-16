@@ -4448,6 +4448,26 @@ PLUGIN_BUDGET += 103 + 30
 # fast-forward and protect branches held in other worktrees, and one to display the reason.
 PLUGIN_BUDGET += 2 + 5 + 1
 
+# The Day Sweep receipt lists each warning after a partial record. The ledger keeps only counts and paths for these gaps.
+PLUGIN_BUDGET += 2
+
+# Workspace restore reads the published inventory even if local work keeps the knowledge checkout behind.
+# workspace.py: obtain only the published configuration 15, manage the temporary read and its source 7
+# (including the context import), refuse a linked manifest 2.
+PLUGIN_BUDGET += 15 + 7 + 2
+
+# Delivery planning. autopilot.py adds group selection and the held-state check (30),
+# wait and turn-end guidance (12 net), and the startup hold (2 net). The CLI adds
+# the cycle's ready work reminder (4) and one line to the wake instruction.
+DELIVERY_LINES = 30 + 12 + 2
+CORE_BUDGET += DELIVERY_LINES
+PLUGIN_BUDGET += DELIVERY_LINES + 4 + 1
+
+# Transcript coverage. Verify nonblank lines and intervals (26 net), read the
+# mapping (2), validate coverage and the selected files (14), pass the CLI inputs
+# (1). The importer checks previous receipts (2), restores ranges (4) and records them (1).
+PLUGIN_BUDGET += 26 + 2 + 14 + 1 + 2 + 4 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

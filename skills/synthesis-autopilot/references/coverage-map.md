@@ -1,5 +1,14 @@
 # Coverage map: autopilot 2.4.0 and 3.6.7 to 4.0.0 (v5)
 
+## Delivery planning in 4.4.0
+
+Rules 1 through 14 and the six procedure steps remain in place. Rule 15 adds
+the shared software delivery method. The checklist convention and running
+prompt now distinguish explicitly ready groups from waits. The standing
+verification item names integrated gates. The wake retains the count stop and
+selects ready work. [Previous wording](preserved.md#delivery-planning) records
+the changed passages. Existing origins, evidence and closure rules still apply.
+
 Ruling D8: every rule of the old text has a new home, or sits in a preserved
 file with the reason. "Verbatim" means the old lines appear unchanged in the
 named file. "Reworded" means the rule is kept in plain words there, and the

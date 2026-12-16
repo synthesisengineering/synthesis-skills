@@ -116,6 +116,36 @@ class Plan:
     def open_items(self) -> list[str]:
         return [text for done, text in self.items("checklist") if not done]
 
+    def delivery(self) -> tuple[str, str]:
+        """An explicitly marked plan groups ready rows by name. Never infer authority from prose or order."""
+        rows = self.items("checklist")
+        if not any(text.lower().startswith(("[ready:", "[wait:")) for _, text in rows):
+            return "", ""
+        group, first, peers = "", "", []
+        for position, (done, text) in enumerate(rows, 1):
+            if done:
+                continue
+            mark, sep, task = text.partition("] ")
+            kind, _, value = mark.partition(":")
+            if not (sep and value.strip() and "]" not in value and task.strip() and kind.lower() in ("[wait", "[ready")):
+                return "review", f"Classify checklist row {position} as [ready: group] or [wait: reason] first."
+            if kind.lower() == "[ready":
+                if not group:
+                    group, first = value.strip(), text
+                if value.strip() == group:
+                    peers.append(str(position))
+        if peers:
+            return "ready", f"{first} (review together, checklist rows {_names(peers)})"
+        return "wait", "Recheck the dependencies before choosing work."
+
+    def next_item(self) -> str:
+        if self.status not in ("running", "waiting"):
+            return ""
+        items = self.open_items()
+        if not items or tally(self)["stop"]:
+            return ""
+        return self.delivery()[1] or items[0]
+
     @property
     def long_horizon(self) -> bool:
         word = re.match(r"[a-z-]+", self.field("horizon").lower())
@@ -389,18 +419,30 @@ def turn_end_reason(plan: Plan, payload: dict, settings: dict) -> str | None:
         return (f"Your autopilot plan {where} says blocked, but " + "; ".join(problems) + ". Alert the principal "
                 "(autopilot_cli.py alert), note 'alerted <time> (<outcome>)' on each blocker, and record "
                 "'probe: <command> -> <output>' for any missing capability.") if problems else None
+    items = plan.open_items()
+    kind, advice = plan.delivery() if items else ("", "")
     if status == "waiting":
         problems = [] if plan.field("waiting on") else ["no 'Waiting on:' line names the external event"]
+        if kind in ("ready", "review") and not tally(plan)["stop"]:
+            problems.append("reconcile the open checklist with this wait before proceeding: " + advice)
         problems += _continuation_problems(plan, payload, float(settings.get("first_wake_grace_seconds", FIRST_WAKE_GRACE)))
         return (f"Your autopilot plan {where} says waiting, but " + "; ".join(problems) + ". Set up the "
                 "continuation, or set Status: running and do the work that does not depend on the wait.") if problems else None
-    if status != "running" or payload.get("background_tasks"):
+    if status != "running" or (payload.get("background_tasks") and kind not in ("ready", "review")):
         return None  # paused by the principal, unknown, or a running task will wake this session
-    items = plan.open_items()
-    if items:
+    if kind:
+        message = f"Your autopilot plan {where} has {len(items)} open. "
+        if kind == "ready":
+            message += "Verify scope and prerequisites, then continue the ready group: "
+        message += advice
+        if kind == "wait":
+            message += (" If all still wait, record Status: waiting with Waiting on: and a continuation, "
+                        "or document the blocker, alert the principal and set Status: blocked.")
+    elif items:
         more = f" ({len(items) - 1} more open after it)" if len(items) > 1 else ""
         message = (f"Your autopilot plan {where} still has open items. Continue with the next one now: {items[0]}"
-                   f"{more}. If it is blocked, record the blocker under ## Blockers, alert the principal and set "
+                   f"{more}. If it is held, first do any independent work elsewhere in the plan. Only if none can "
+                   f"proceed, record the blocker under ## Blockers, alert the principal and set "
                    f"Status: blocked. If it waits on something external, set Status: waiting with a 'Waiting on:' "
                    f"line and a continuation that will wake this session.")
     elif plan.items("checklist"):
@@ -475,7 +517,9 @@ def brief(payload: dict) -> str:
                     f"{plan.status}). Read the plan before anything else and start nothing new until the principal "
                     f"answers. The one line: {stop_line(plan, counted)} Their answer goes on the Principal answer: "
                     f"line, their reply quoted, with where and when they gave it.")
-        return (f"Autopilot run in progress: {plan.path} (Status: {plan.status}). Read the plan before anything "
-                f"else. Next open item: {items[0] if items else 'none; verify and close'}.")
+        lead = f"Autopilot run in progress: {plan.path} (Status: {plan.status}). Read the plan before anything else."
+        if plan.status in ("paused", "blocked"):
+            return lead + " Respect the hold until resolved."
+        return lead + f" Next open item: {plan.next_item() if items else 'none; verify and close'}."
     except Exception:
         return ""

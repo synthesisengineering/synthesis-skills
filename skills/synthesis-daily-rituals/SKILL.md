@@ -9,7 +9,7 @@ depends_on:
   - synthesis-checkpoint
 metadata:
   author: "Rajiv Pant"
-  version: "3.27.0"
+  version: "3.27.1"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -33,7 +33,7 @@ metadata:
 11. **Native memory stays on.** Durable entries move into synthesis records archive-first; raw memory files are never deleted or edited.
 12. **A critical deadline is never one item among many.** Tag a deadline whose miss cannot be undone `**Critical:** <class>` the day it is first seen. From seven days out it opens every plan and brief in its own section; it never lapses and closes only on evidence or the principal's own words; `ritual_state.py record` refuses while one is past due.
 13. **LinkedIn's conversation list is read from the new-message view, never the bare messaging page,** which opens the newest conversation and marks it read. Scroll back to the day the plan names and stop there. Open a thread only when its preview cannot show whether something is owed, and name each one opened.
-14. **An in-person event needs its travel.** Where travel checks apply, run `travel_check.py` for the days ahead. An open leg blocks a clean record. Day-start or day-end may record partial with each issue and next action in the dated plan. Take departure and return times in plans and drafts from the blocks.
+14. **An in-person event needs its travel.** Where travel checks apply, run `travel_check.py` for the days ahead. An open leg blocks a clean record. Day-start, Day Sweep or day-end may record partial with each issue and next action in the dated plan. Take departure and return times in plans and drafts from the blocks.
 15. **A choice in the plan is put with a recommendation, and with what it costs when it would commit the principal's time.** `ritual_state.py record` refuses while an open item that offers options lacks either (2026-11-11).
 16. **What another person relies on is checked first, at every ritual:** run `relied_on.py`. A `DOWN` line opens the plan and the reply before anything else. It is an incident: the principal is told first, the people affected only on the principal's approval. A `NOT CHECKED` line is said first too, never read as all clear.
 17. **Messenger's chat list is read at its own address, beside "No chats selected"; the daily read opens no chat,** since opening one marks it read. Scroll back to the day the plan names and stop there.

@@ -20,9 +20,9 @@ unset shell variable) is refused rather than read as "all workspaces".
 and refuses a clean outcome over plans it could not read whole (2026-11-06: an enrollment window
 closed unanswered and the day was recorded clean). A workspace that declares neither key is refused.
 A workspace that turns the travel check on (`"travel_check": true`, or `{"days": N}`) must also pass
-`--travel`, the output of `travel_check.py --json` for that day and the days ahead: no result, or one
-that holds an in-person event without its travel, and the ritual is not recorded (2026-11-11: an evening
-28 miles from home had been carried through three plans and a day-start with no way to get there). An event
+`--travel`, the output of `travel_check.py --json` for that day and the days ahead. Missing or wrong-day
+results prevent registration. If travel is unresolved, a day-start, day-sweep or day-end can record only
+partial, with every issue and a next action in the dated plan. An event
 whose travel was over when the check ran is registered as planned: a clean outcome over its facts not
 established is refused, and a result that claims what happened or calls a trip still ahead elapsed is
 refused (A60, 2026-12-02: an elapsed day could pass only by writing past events again).
@@ -285,7 +285,7 @@ def travel(workspace: str, day: str, given, outcome: str = "clean", direction=No
                f"through {last}. Run {again} for those days")
     issues = [f"{str(e['start'])[:16]} {e.get('summary')}: {gap}" for e in bare for gap in e["lacks"]]
     follow_up = None
-    if bare and outcome == "partial" and direction in ("day-start", "day-end"):
+    if bare and outcome == "partial" and direction in ("day-start", "day-sweep", "day-end"):
         follow_up = travel_follow_up(workspace, day, direction, pointer, issues)
     elif bare:
         refuse(f"{len(bare)} in-person event(s) through {last} lack their travel, so this ritual is not recorded:\n"
@@ -320,6 +320,8 @@ def travel(workspace: str, day: str, given, outcome: str = "clean", direction=No
     if follow_up:
         facts.update(unresolved=len(issues), follow_up_plan=follow_up)
         status = f"{len(issues)} open travel issue{'s' * (len(issues) != 1)} in {follow_up}"
+        if direction == "day-sweep":
+            status += "\nTravel needs attention\n" + "\n".join(f"  {issue}" for issue in issues)
     return (f"\ntravel: {len(events)} in-person event{'s' * (len(events) != 1)} through {last}, {status}" + (
         f"; {len(ways)} way{'s' * (len(ways) != 1)} arranged by {'its host' if len(ways) == 1 else 'their hosts'} and confirmed "
         "by the principal" + said if ways else "") + (

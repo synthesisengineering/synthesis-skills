@@ -235,6 +235,70 @@ def test_the_procedures_six_steps_moved_word_for_word_to_their_own_page():
     assert "[references/procedure.md](references/procedure.md)" in procedure and 'AP="$HOME/.synthesis/v5' in procedure
 
 
+# A wait on one delivery leaves the rest of the plan actionable (R6).
+
+def test_delivery_selects_ready_peers_across_a_wait_after_compaction(tmp_path, capsys):
+    path = write_plan(tmp_path, checklist=(
+        "- [ ] [wait: hosted checks] Publish the approved tree (origin: principal)",
+        "- [ ] [ready: import] Recover interrupted uploads (origin: principal)",
+        "- [ ] [ready: guides] Check the help page (origin: principal)",
+        "- [x] [ready: import] Restore the staging area (origin: principal, closed " + ago(10) + ")",
+        "- [ ] [ready: import] Reject duplicate uploads (origin: principal)",
+        "- [ ] [wait: user's choice] Choose a region (origin: principal)"))
+    engage("S1", path)
+    first = capsys.readouterr().out
+    brief = autopilot.brief({"session_id": "S1", "source": "compact"})
+    reminder = stop("S1", background_tasks=["CI-7"])
+    assert run("--session", "S1", "status", "--json") == 0
+    [row] = json.loads(capsys.readouterr().out)
+    assert (row["open"], row["total"]) == (5, 6)
+    for surface in (first, brief, reminder, row["next"]):
+        assert surface and "Recover interrupted uploads" in surface and "2, 5" in surface
+        assert "Publish the approved tree" not in surface and "Choose a region" not in surface
+    assert autopilot.tally(autopilot.load(path))["open"] == 5
+    assert run("--session", "S1", "cycle", "--plan", path, "--waiting-on", "CI-7") == 0
+    assert "Recover interrupted uploads" in capsys.readouterr().out
+    edit(path, "[wait: hosted checks]", "[ready: publish]")
+    assert "Publish the approved tree" in stop("S1")
+    assert "Recover interrupted uploads" not in autopilot.brief({"session_id": "S1"})
+
+
+def test_delivery_waits_remain_open_and_require_a_real_continuation(tmp_path):
+    path = write_plan(tmp_path, checklist=("- [ ] [wait: CI] Release (origin: principal)",))
+    engage("S1", path)
+    reason = stop("S1")
+    assert "Status: waiting" in reason and "Continue with the next one now" not in reason
+    assert "verify and close" not in autopilot.brief({"session_id": "S1"})
+    assert autopilot.close_problems(autopilot.load(path), "done")
+    edit(path, "Status: running", "Status: waiting\nWaiting on: CI run 9")
+    assert "continuation" in stop("S1")
+    assert stop("S1", session_crons=[{"id": "c1"}]) is None
+    edit(path, "[wait: CI]", "[ready: verified]")
+    assert "Status: running" in stop("S1", session_crons=[{"id": "c1"}])
+
+
+def test_delivery_does_not_infer_readiness_or_restart_a_pause(tmp_path):
+    path = write_plan(tmp_path, checklist=("- [ ] [wait: review] Submit", "- [ ] Deploy [ready: demo]"))
+    engage("S1", path)
+    assert "classify" in stop("S1").lower()
+    edit(path, "Deploy [ready: demo]", "[ready: demo] Exercise the offline example")
+    edit(path, "Status: running", "Status: paused — operator request")
+    assert stop("S1") is None
+    assert "Exercise the offline example" not in autopilot.brief({"session_id": "S1"})
+    edit(path, "Status: paused — operator request", "Status: blocked")
+    assert "no open blocker" in stop("S1")
+    assert stop("S2") is None
+
+
+def test_delivery_respects_a_whole_run_stop(tmp_path):
+    path = write_plan(tmp_path, checklist=(
+        "- [ ] [ready: import] Recheck the same patch (origin: self, added " + ago(5) + ")",
+        "- [ ] [ready: import] Accept a sample (origin: principal)"))
+    engage("S1", path)
+    assert "start nothing new" in stop("S1", background_tasks=["CI-7"])
+    assert "Recheck" not in autopilot.brief({"session_id": "S1"})
+
+
 # ---- scenarios 1 to 5: when the turn-end check asks, and when it stays out ----
 
 def test_1_running_plan_asks_once_for_the_next_open_item(tmp_path):
@@ -703,7 +767,7 @@ def test_the_wake_prompt_the_re_entry_protocol_rule_8_and_the_decision_protocol_
     """Review round 1, finding 1: the hourly wake said to continue the next open item, and rule 8 and the decision
     protocol said never to block the whole run on one question. The count's stop is the one exception."""
     assert cli.wake_prompt("<plan>").endswith(
-        "continue the next open checklist item, unless `cycle` says the count stops the run: then start nothing new until "
+        "Continue only ready work, unless `cycle` says the count stops the run: then start nothing new until "
         "the principal answers.")
     reentry = (SKILL / "references" / "continuation.md").read_text(encoding="utf-8").split("\n## Re-entry protocol\n")[1]
     assert "start nothing new until the principal answers" in " ".join(reentry.split("\n## ")[0].split())
