@@ -119,7 +119,23 @@ If one original spans two meetings, cite the interval each meeting uses.
 
 When one Google document contributes to several meetings, copy its source snapshot line into each file you
 checked against that document. The digest covers the provider's notes, transcript and tab selection.
-Keep the saved manifest from filing, with the absolute path and SHA-256 of each finished meeting. Run the
+Keep the saved manifest from filing, with the absolute path and SHA-256 of each finished meeting.
+For a single exchange or a split, keep the exact passage under `## Verbatim transcript` in each file.
+The fetcher matches each passage to the source regardless of the order of the filenames.
+
+When a meeting combines sources, the same exchange repeats, or another meeting interrupts this one,
+identify which lines of the primary source each file preserves. Supply `source_ranges` on that file's
+manifest entry for the source being verified. Each triple gives the first and last source lines inclusive
+and the first matching line in the saved verbatim section. Count nonblank lines starting at 1 on each
+side. For example, `"source_ranges": [[1, 6, 1], [10, 12, 9]]` means the first six lines agree. The
+recorder supplied lines 7 and 8 in the saved file. Source lines 10 through 12 resume at saved line 9.
+In that example a second meeting file accounts for source lines 7 through 9. Inspect each boundary
+and check additional material against its own primary export. The check establishes coverage of the
+selected source alone. Keep ambiguous passages open. Neither an added sentence in the notes nor
+a new digest of a shortened file can supply missing speech.
+
+An earlier filing receipt without this check stays open in a sweep. Review the original export and
+the saved files before replacing that receipt using the previous digest as described below. Run the
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
 and the source snapshot. Commit the private filing record it returns together with the meeting files.
 The record uses filenames relative to the meetings folder, so it can move with the archive to another Mac.
@@ -164,8 +180,13 @@ verifying the exact set.
 
 The verifier counts timestamps and speaker lines. A short conversation can fall below both thresholds.
 For an exact file check, `--source-transcript <primary-export.txt>` compares the entire verbatim section
-with the archived primary transcript, including its timestamps and speaker labels. A split meeting can
-match a consecutive passage when the saved manifest supplies the digest of the reviewed portion.
+with the archived primary transcript, including its timestamps and speaker labels.
+Do not use a count of speakers or timestamps to conclude that all the words survived.
+A saved manifest lets the check cover several files in one pass. Each can hold a distinct passage.
+The verifier compares all nonblank lines in order within each passage, including timestamps and
+speaker labels. It requires each line of the selected export exactly once across the set. The
+ordinary redaction of image access keys applies before comparison. A run without primary text
+can check file integrity and structure only.
 The named Google fetch makes that comparison against the selected transcript tab. If a file still reads
 `INCOMPLETE`, inspect the source tab and the saved file. Recover any missing speech before marking it filed.
 

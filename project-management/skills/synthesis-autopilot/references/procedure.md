@@ -11,6 +11,8 @@ in 4.2.0, to make room there for binding rule 14. Helpers run as
 5. **Verify.** Run synthesis-implementation-integrity or the domain's equivalent and fix what it finds.
 6. **Close.** Delete every scheduled job and read the deletion back; `close --done`, or `--incomplete "<reason>"`; release claims; write the completion report; `alert --kind done`.
 
+For software, use [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.57.0/skills/synthesis-thinking-framework/references/delivery.md) before step 2 and at each cut. Step 3 refreshes the [ready groups](plan-file.md#ready-work) against the board, live candidate and acceptance results. At step 5 check each result against its own promise.
+
 ## When the count stops the run
 
 `cycle --advanced` refuses to record an advance when the run's own items outran

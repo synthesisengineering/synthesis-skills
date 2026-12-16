@@ -23,11 +23,17 @@ session, or when it cannot read either.
 
 | Plan status | The turn may end when | Otherwise the check asks |
 |---|---|---|
-| `running` | A background task the harness reports (`background_tasks`) will wake the session | "Continue with the next one now: <first open item> (N more open after it)", with how to block or wait honestly. If every item is checked: verify and close. On an overnight or longer horizon it also names a missing continuation or backstop |
+| `running` | A background task will wake the session and the plan has no explicitly ready or unclassified work | Continue the ready group or reconcile dependencies. Unmarked plans name the first open item. With every item checked, verify and close. The check also names a missing continuation or backstop for a long run. |
 | `waiting` | `Waiting on:` names the event, and a continuation will wake the session: `session_crons` or `background_tasks` in the payload, or a `Continuation:` with an observed `First wake:` or still inside 60 minutes of `Engaged:`; plus a backstop with `stop:` for overnight or longer | Names what is missing, or says to set `Status: running` and do the work that does not depend on the wait |
 | `blocked` | Every open blocker carries `alerted`, and any blocker claiming a missing capability carries `probe:` | Names each blocker with no alert or no probe |
 | `paused` | Always (the principal asked to pause) | Nothing |
 | `done`, `incomplete`, `cancelled` | The close is honest (see [plan-file.md](plan-file.md#status-values)) | Lists what stands between the plan and that close, or says to close as incomplete with the reason |
+
+[Ready work](plan-file.md#ready-work) applies at engagement, takeover, status,
+session start and turn end. A cycle recording a wait also surfaces independent
+work. A waiting plan with an explicitly ready group or a missing classification
+asks for reconciliation even with a scheduled wake. A pause, a recorded whole-run
+blocker or the count's stop takes precedence. All open items remain in the count.
 
 The request is written as a short user message naming the open work, because a
 model that ends a turn with a summary responds best to being told exactly what
@@ -214,7 +220,7 @@ delivered one; the written report in the plan is always required.
 
 ```text
 $ python3 -S "$AP" wake-prompt --plan <plan>
-Autopilot wake for the plan at <plan>. Read that plan before anything else. If its Status is done, incomplete or cancelled, do no work: delete this scheduled job, read the deletion back, and stop. If another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise verify the plan's state against git and the files on disk, record this wake in the cycle ledger, and continue the next open checklist item, unless `cycle` says the count stops the run: then start nothing new until the principal answers.
+Autopilot wake for the plan at <plan>. Read that plan before anything else. If its Status is done, incomplete or cancelled, do no work: delete this scheduled job, read the deletion back, and stop. If another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise respect any pause, verify the plan against its sources and record this wake. For marked plans check status for the ready group, recheck dependencies and permissions and keep waits open. Continue only ready work, unless `cycle` says the count stops the run: then start nothing new until the principal answers.
 ```
 
 **Takeover** of a plan whose owner has gone silent past `Silent after:`:

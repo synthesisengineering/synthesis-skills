@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "3.2.0"
+  version: "3.3.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -32,6 +32,8 @@ The user's own decisions, scope, checkpoints and grants govern where they apply;
 10. **Decide what the goals already decide.** When a recommendation follows from the principal's goals, guidelines and wish for the best-quality work, decide it, act, and report it in one line. Bring the principal only what needs their own authority (money, sends, deploys, their accounts and settings, their voice, an approval only they can give, a checkpoint they reserved, whose answer is never written from the agent's own judgement), or a real conflict between their goals that their rulings don't settle. "Recommendation: X. Your call?" on such a question hands back work the principal already did.
 
 ## Contents
+
+- [Software delivery](references/delivery.md) covers planning a backlog and verifying each promised result. Read before choosing a release and at acceptance.
 
 - [references/protocol.md](references/protocol.md): the pre-response checks, depth table and decision-execution section in full. Read it for an ambiguous or multi-layered question, or to see which modes a kind of question needs.
 - [references/five-modes.md](references/five-modes.md): each mode in full: when to apply it, its discipline, practice and anti-pattern. Read it for a strategic, unfamiliar or cross-domain problem, or when unsure which mode a question needs.

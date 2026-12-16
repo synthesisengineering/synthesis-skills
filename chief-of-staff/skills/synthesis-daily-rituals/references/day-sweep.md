@@ -102,7 +102,11 @@ script the mid-day sync already runs ([scripts.md](scripts.md)).
      At opening, sweep and close, compare both reserved legs with their current route readings. Carry a
      shortfall, a stale reading or a setup conflict into the dated plan with the commitment it affects and
      the latest workable departure. Recheck changed conditions before departure. Keep estimated and actual
-     arrival distinct.
+     arrival distinct. If a trip is imminent, lead with its warnings and the last safe time to act.
+     A tentative event can remain undecided. When travel is unresolved, save the checker's complete
+     result and record the sweep as partial. In the dated plan under `## Travel follow-up`, list each
+     issue exactly as the registrar prints it, one per bullet. Add `Next action:` with a specific
+     step and when to take it. Keep the reservations and the reported gaps until verified.
    - **Quiet hours.** Keep the read's busy times for the alerts of the evening: `synthesis audio busy --read <this read>`
      (times only, never a title; [mid-day-and-modes.md](mid-day-and-modes.md), "Autonomous Work and Audio Alerts").
 4. **The inbox cleanup, dry run first,** where `~/.synthesis/inbox-cleanup/scopes.yaml` exists:
@@ -156,9 +160,15 @@ never a quiet one.
 Each sweep is its own record, as many in a day as were run, and none opens or closes a workday:
 `python3 -s <rituals>/scripts/ritual_state.py record --direction day-sweep --workspace <W> --date <today> --mode
 day-sweep [--outcome partial] --count read=<sources read> --count gaps=<n> --count cleanup=<accounts cleaned>
---pointer <the session log>`. The record holds the counts; the per-account detail lives in the session log it points
+--pointer <the session log> [--travel <saved result>]`. Pass the result wherever travel checks apply.
+The record holds the counts. The per-account detail lives in the session log it points
 to. A source not read makes the outcome partial. The record is held to the critical deadlines, the travel, the day's
 choices, its calendar conflicts and its commitments, as a mid-day sync's is.
+
+If registration failed, check the history for that workspace, date and sweep before retrying.
+When there is no entry and the saved evidence is complete, retry only registration with the original
+workday, counts, session log and saved result. The registrar stamps the actual recording time. Keep
+the original read times and watermarks. A new sweep gets its own evidence and record.
 
 ## Beside other seats
 
