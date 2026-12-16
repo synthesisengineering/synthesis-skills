@@ -157,7 +157,9 @@ above. Claim it and publish that file alone. Keep the writer's context,
 reference, session log, plan and index entry with the writer. Keep the original
 notes when recording which contributions went into the checkpoint.
 
-Local claims check the writer in the checkout. A handoff also checks the
+Local claims check the writer in the checkout. The Synthesis commit hook
+compares the committed writer to the staged files. An unstaged change to
+the writer has no effect on that check. A handoff also checks the
 published writer after each fetch, including a retry if another machine wins
 the push. Even without an assigned writer, a full handoff stops if combining
 edits would change the project files the session meant to publish. Keep both
@@ -171,7 +173,8 @@ To end parallel work, the writer publishes `**Record writer:** released`.
 If the writer is unreachable, keep working in separate notes and have the
 project owner reconcile unpublished edits before authorizing a replacement.
 No timeout transfers ownership. Use Synthesis handoff on both machines.
-An older client or direct Git push cannot enforce these checks.
+Older clients lack the role check. A direct Git push skips the comparison
+with the latest published checkpoint.
 
 The contribution artifact records the claimed scope and branch or worktree;
 files changed and commits created; tests and checks that actually ran;

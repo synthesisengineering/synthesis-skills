@@ -157,6 +157,8 @@ def _restricted(owner: str, names: set[str], session_id: str) -> str:
         return ""
     if owner == "invalid":
         return "Invalid or duplicate Record writer field."
+    if not session_id:
+        return "A record writer is assigned. Commit from the session that owns the records or its contribution."
     note = contribution(session_id)
     if owner != Path(note).stem:
         return "" if names == {note} else f"Another session writes these records. Use your contribution at {note}."
@@ -186,36 +188,38 @@ def check_claims(claims: list[str], session_id: str) -> None:
             raise board.ClaimConflict(f"Cannot check the writer of {folder}: {exc}") from exc
 
 
-def _published_writer(repo: Path, revision: str, context: str) -> str:
-    if not revision:
+def _writer_at(read, revision, context: str) -> str:
+    """Read one immutable blob. None means the commit's actual index, including git commit --only."""
+    if revision == "":
         return ""
-    item = _git(repo, "ls-tree", "-z", revision, "--", context, env=LITERAL)
-    if item.returncode or (item.stdout and not item.stdout.startswith("100")):
+    source = ["ls-files", "-z", "--stage"] if revision is None else ["ls-tree", "-z", revision]
+    row = read(["--literal-pathspecs", *source, "--", context])
+    if row == "":
+        return ""
+    if not row or row.count("\0") != 1 or not row.startswith("100") or not row.endswith("\t" + context + "\0"):
         return "invalid"
-    if not item.stdout:
-        return ""
-    blob = _git(repo, "cat-file", "blob", f"{revision}:{context}")
-    return "invalid" if blob.returncode else _writer(blob.stdout)
+    oid = row.split("\t", 1)[0].split()[1 if revision is None else 2]
+    blob = read(["cat-file", "blob", oid])
+    return "invalid" if blob is None else _writer(blob)
 
 
-def writer_conflict(repo: Path, base: str, head: str, mine: list, session_id: str) -> str:
+def writer_conflict(changed, session_id: str, base: str, head: str | None, read) -> str:
     projects = {}
-    for commit in mine:
-        for path in commit["files"]:
-            parts = path.split("/", 2)
-            if len(parts) == 3 and parts[0] == "projects":
-                projects.setdefault(parts[1], set()).add(parts[2])
+    for path in changed:
+        parts = path.split("/", 2)
+        if len(parts) == 3 and parts[0] == "projects":
+            projects.setdefault(parts[1], set()).add(parts[2])
     for name, files in projects.items():
         context = f"projects/{name}/CONTEXT.md"
-        current = _published_writer(repo, base, context)
+        current = _writer_at(read, base, context)
         why = _restricted(current, files, session_id)
         if why:
             return f"{name}: {why}"
         if "CONTEXT.md" in files:
-            proposed = _published_writer(repo, head, context)
+            proposed = _writer_at(read, head, context)
             if proposed == "invalid" or (current and current != "released" and not proposed):
                 return f"{name}: keep one valid Record writer field. Only the writer can explicitly mark it released."
-            if current in ("", "released") and proposed not in ("", "released") and proposed != writer_id(session_id):
+            if current in ("", "released") and proposed not in ("", "released") and (not session_id or proposed != writer_id(session_id)):
                 return f"{name}: the first writer must publish its own key."
     return ""
 

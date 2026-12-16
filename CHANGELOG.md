@@ -4,6 +4,17 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.58.0] - 2026-12-16
+
+### Added
+
+- Two sessions on different computers can share a project and designate one writer for its records. Each contributor gets a separate note. The startup brief shows the role, local claims and Git commits check it, and Synthesis handoff checks the published writer again on each attempt. The writer can transfer the role in a checkpoint. Both computers need the updated tools. See [working on both Macs](skills/synthesis-mac-sync/references/leaving-and-arriving.md#working-on-both-macs).
+
+### Fixed
+
+- Two edits can merge cleanly and still pair a new decision with an obsolete next action. A full Synthesis handoff now stops before publishing if integration would change the project files the sender meant to save. It identifies the records to reconcile and keeps both commits.
+- Daily review finds open actions under personal, team and work follow-through headings. Answered questions stay closed.
+
 ## [5.57.0] - 2026-12-15
 
 ### Added

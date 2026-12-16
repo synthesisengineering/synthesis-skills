@@ -4479,6 +4479,12 @@ PARALLEL_RECORDS = 13 + 23 + 34 + 34 + 5 + 2 + 5 + 10 + 2 + 4
 CORE_BUDGET += PARALLEL_RECORDS
 PLUGIN_BUDGET += PARALLEL_RECORDS
 
+# Apply the same project writer rule to ordinary git commits. commit_check.py bounds the reads of
+# HEAD and the proposed index (7 net), project.py checks identity (2) and parses either Git source
+# (2 net including the shared path loop), integrate.py supplies its pinned revision reader (4).
+CORE_BUDGET += 7 + 2 + 2 + 4
+PLUGIN_BUDGET += 7 + 2 + 2 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

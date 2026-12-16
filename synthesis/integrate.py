@@ -214,6 +214,10 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
     upstream, is pushed as it is; else they are applied in a clean checkout of the upstream (`_integrate`). Only a
     fast-forward is pushed, and nothing is forced: an upstream that moved meanwhile is fetched and tried again, TRIES
     times in all."""
+    def read(args):
+        result = _git(repo, *args)
+        return None if result.returncode else result.stdout
+
     tracking = f"refs/remotes/{remote}/{target}"
     head = expected or _out(repo, "rev-parse", "--verify", "HEAD")
     if not head:
@@ -250,7 +254,7 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
                 return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."
             return True, 0, True, ""
         from synthesis import project
-        problem = project.writer_conflict(repo, base, head, mine, session)
+        problem = project.writer_conflict((p for c in mine for p in c["files"]), session, base, head, read)
         if problem:
             return False, 0, False, f"{repo}: {problem} Nothing pushed."
         alone = len(mine) == len(found) and (not base or _out(repo, "rev-list", "--count", f"{head}..{base}") == "0")

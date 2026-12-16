@@ -100,6 +100,67 @@ def test_own_claim_does_not_block_own_commit(repo):
     assert _commit(repo, "projects/alpha/a.md", "x\n", {"SYNTHESIS_SESSION": "ME"}).returncode == 0
 
 
+def test_direct_commit_checks_committed_writer_even_without_a_local_claim(repo):
+    from synthesis import project
+    owner = project.writer_id("owner")
+    context = "projects/alpha/CONTEXT.md"
+    assert _commit(repo, context, f"**Record writer:** {owner}\n", {"SYNTHESIS_SESSION": "owner"}).returncode == 0
+    # The other computer's working copy has an unstaged handover. Only the committed writer counts.
+    (repo / context).write_text("**Record writer:** released\n")
+    blocked = _commit(repo, "projects/alpha/REFERENCE.md", "keep my work\n", {"SYNTHESIS_SESSION": "peer"})
+    assert blocked.returncode != 0 and project.contribution("peer") in blocked.stderr
+    assert (repo / "projects/alpha/REFERENCE.md").read_text() == "keep my work\n"
+    assert subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=repo, text=True).splitlines() == ["projects/alpha/REFERENCE.md"]
+
+
+def test_direct_commit_allows_the_contribution_and_the_writers_staged_transfer(repo):
+    from synthesis import project
+    a, b = project.writer_id("A"), project.writer_id("B")
+    context = "projects/alpha/CONTEXT.md"
+    for session, path, text in [("A", context, f"**Record writer:** {a}"),
+                                ("B", "projects/alpha/" + project.contribution("B"), "second result"),
+                                ("A", context, f"**Record writer:** {b}"),
+                                ("B", "projects/alpha/REFERENCE.md", "verified")]:
+        result = _commit(repo, path, text + "\n", {"SYNTHESIS_SESSION": session})
+        assert result.returncode == 0, result.stderr
+    assert _commit(repo, "projects/alpha/plan.md", "obsolete\n", {"SYNTHESIS_SESSION": "A"}).returncode != 0
+
+
+def test_index_keeps_the_writer_even_if_the_working_copy_was_repaired(repo):
+    from synthesis import project
+    context = "projects/alpha/CONTEXT.md"
+    env = {"SYNTHESIS_SESSION": "A"}
+    text = f"**Record writer:** {project.writer_id('A')}\n"
+    assert _commit(repo, context, text, env).returncode == 0
+    (repo / context).write_text("accidentally erased\n")
+    subprocess.run(["git", "add", context], cwd=repo, check=True)
+    (repo / context).write_text(text)
+    result = subprocess.run(["git", "commit", "-qm", "test"], cwd=repo, capture_output=True, text=True, env={**os.environ, **env})
+    assert result.returncode and "Record writer" in result.stderr
+
+
+def test_path_only_commit_leaves_the_staged_handover_and_unrelated_edits_intact(repo):
+    from synthesis import project
+    ctx = "projects/alpha/CONTEXT.md"
+    first, second = [f"**Record writer:** {project.writer_id(s)}\n" for s in ("A", "B")]
+    assert _commit(repo, ctx, first, {"SYNTHESIS_SESSION": "A"}).returncode == 0
+    (repo / ctx).write_text(second)
+    (repo / "other.md").write_text("in progress\n")
+    subprocess.run(["git", "add", ctx, "other.md"], cwd=repo, check=True)
+
+    def commit(session=""):
+        env = {**os.environ, "SYNTHESIS_SESSION": session} if session else os.environ
+        return subprocess.run(["git", "commit", "--only", "-qm", "test", "--", ctx], cwd=repo, capture_output=True, text=True,
+                              env=env)
+
+    anonymous = commit()
+    assert anonymous.returncode and "record writer" in anonymous.stderr
+    assert commit("B").returncode
+    assert commit("A").returncode == 0
+    assert subprocess.check_output(["git", "show", "HEAD:" + ctx], cwd=repo, text=True) == second
+    assert subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=repo, text=True) == "other.md\n"
+
+
 def test_disclosure_patterns_apply_only_where_outsiders_read(repo, tmp_path, write_config):
     policy = tmp_path / "policy.yaml"
     policy.write_text("config_version: 2\npersonal_remote_patterns:\n  - '[:/]example-person/'\n"

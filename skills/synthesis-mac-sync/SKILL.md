@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-daily-rituals"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.1.3"
+  version: "3.2.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -36,6 +36,7 @@ from one Mac to another uses `synthesis handoff` and the steps in
 10. **Leave and arrive by the protocol:** `synthesis handoff` per project, then the strand scan; arriving, pull without overwriting local changes, then `synthesis brief`.
 11. **Alerts carry counts and a pointer only,** never repo, workspace or client names, and honor `~/.synthesis/quiet-audio`.
 12. **Keep one Mac inventory.** Store a friendly label and the machine details together under the exact `LocalHostName` in `machines.yaml`. Before acting on a named Mac, resolve one unique host and verify its local identity. A label alone grants no access.
+13. **Agree on one writer before parallel edits.** Even the same chat has distinct working copies on two Macs. On the writer's Mac, use `synthesis handoff --writer-id` and publish the key in the project context. Verify that both Macs see the published key. Give each contributor its own note and each independent source change its own branch. Use Synthesis handoff for project records so it checks the published writer again. A direct Git push skips that check. See [Working on both Macs](references/leaving-and-arriving.md#working-on-both-macs).
 
 ## Contents
 
