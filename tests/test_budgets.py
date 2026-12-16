@@ -4489,6 +4489,10 @@ PLUGIN_BUDGET += 7 + 2 + 2 + 4
 CORE_BUDGET += 3
 PLUGIN_BUDGET += 3
 
+# integrate.py resolves the claims once per handoff attempt (3) and each candidate file once per comparison (4).
+CORE_BUDGET += 3 + 4
+PLUGIN_BUDGET += 3 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

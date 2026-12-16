@@ -497,6 +497,39 @@ def test_a_commit_is_this_sessions_by_the_commits_log_else_by_its_claims_and_its
     assert [c["sha"] for c in integrate.owned(w.records, found, "A", claims, "main", base)] == [own]
 
 
+def test_handoff_resolves_claims_once_per_ownership_check_and_refreshes_them_on_retry(world, monkeypatch):
+    """The same files can occur in many unpublished commits. Never walk the filesystem for every claim/file pair."""
+    from synthesis import integrate
+    w = world
+    base = git(w.remote, "rev-parse", "main")
+    alias = w.root / "checkout-link"
+    alias.symlink_to(w.records / "projects/alpha", target_is_directory=True)
+    claims = [str(w.root / "elsewhere" / str(i)) for i in range(40)] + [str(alias / "notes-*" / "**")]
+    expected = []
+    for folder in ("alpha", "beta", "alpha"):
+        file = f"projects/{folder}/notes-one/entry.md"
+        write(w.records / file, folder + str(len(expected)))
+        git(w.records, "add", file)
+        git(w.records, "commit", "-qm", "Update records")
+        expected.append(git(w.records, "rev-parse", "HEAD"))
+    found = integrate.commits(w.records, f"{base}..HEAD")
+    normalize, calls = board.normalize, []
+
+    def traced(path):
+        calls.append(path)
+        return normalize(path)
+
+    monkeypatch.setattr(board, "normalize", traced)
+    for owner in ("alpha", "beta"):
+        if owner == "beta":
+            alias.rename(w.root / "first-link")
+            alias.symlink_to(w.records / "projects/beta", target_is_directory=True)
+        calls.clear()
+        kept = integrate.owned(w.records, found, "A", claims, "main", base)
+        assert [c["sha"] for c in kept] == (expected[::2] if owner == "alpha" else [expected[1]])
+        assert len(calls) <= len(claims) + len(found)
+
+
 def test_resume_reads_records_published_from_a_clean_checkout_as_published(world, capsys, write_config):
     """A's commit in the shared checkout and its published copy hold one change: resume names what the checkout
     still lacks and how to land it, and calls nothing of A's unpushed or a conflict."""

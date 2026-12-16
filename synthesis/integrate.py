@@ -134,11 +134,18 @@ def owned(repo, found: list, session: str, claims: list, branch: str, base: str)
     commits that are not this session's. A merge is no one's to publish: what it brings arrives with what it merged."""
     recorded, mine = _recorded(), []
     own = set(_out(repo, "rev-list", "HEAD", "--not", *([base] if base else ["--remotes"]), f"--exclude={branch}", "--branches").split())
+    # Resolve each claim once for this attempt. A retry must see the current paths and links.
+    held = [board._parts(c) for c in claims]
+
+    def claimed(relative: str) -> bool:
+        path = board._parts(os.path.join(str(repo), relative))
+        return any(board.split_overlap(c, path) for c in held)
+
     for c in (c for c in found if not c["merge"]):
         by = recorded.get(c["sha"], "")
         seat = board.load(by) if by and by != session else None
-        inside = bool(c["files"]) and all(any(board.overlaps(cl, os.path.join(str(repo), f)) for cl in claims) for f in c["files"])
-        if by == session or (inside and (seat is None or seat.stale) and c["sha"] in own):
+        if by == session or (c["sha"] in own and (seat is None or seat.stale)
+                             and c["files"] and all(claimed(f) for f in c["files"])):
             mine.append(c)
     return mine
 

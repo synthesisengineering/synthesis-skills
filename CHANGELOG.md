@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 ### Fixed
 
 - Two edits can merge cleanly and still pair a new decision with an obsolete next action. A full Synthesis handoff now stops before publishing if integration would change the project files the sender meant to save. It identifies the records to reconcile and keeps both commits.
+- Handoff checks ownership faster when a shared checkout holds many unpublished commits. It resolves each claim once per attempt and reads the paths again on a retry.
 - Daily review finds open actions under personal, team and work follow-through headings. Answered questions stay closed.
 
 ## [5.57.0] - 2026-12-15
