@@ -4468,6 +4468,9 @@ PLUGIN_BUDGET += DELIVERY_LINES + 4 + 1
 # (1). The importer checks previous receipts (2), restores ranges (4) and records them (1).
 PLUGIN_BUDGET += 26 + 2 + 14 + 1 + 2 + 4 + 1
 
+# decay_sweep.py recognizes follow-through headings when checking undated commitments (1).
+PLUGIN_BUDGET += 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
