@@ -126,6 +126,22 @@ def test_direct_commit_allows_the_contribution_and_the_writers_staged_transfer(r
     assert _commit(repo, "projects/alpha/plan.md", "obsolete\n", {"SYNTHESIS_SESSION": "A"}).returncode != 0
 
 
+@pytest.mark.parametrize("established", [False, True])
+def test_writer_preserves_a_contribution_that_predates_the_writer_assignment(repo, established):
+    from synthesis import project
+    ctx = "projects/alpha/CONTEXT.md"
+    note = "projects/alpha/resources/artifacts/contributions/aa12bb.md"
+    assert _commit(repo, note, "peer result\n", {"SYNTHESIS_SESSION": "B"}).returncode == 0
+    key = f"**Record writer:** {project.writer_id('A')}\n"
+    if established:
+        assert _commit(repo, ctx, key, {"SYNTHESIS_SESSION": "A"}).returncode == 0
+    (repo / ctx).write_text(key)
+    subprocess.run(["git", "add", ctx], cwd=repo, check=True)
+    result = _commit(repo, note, "wrong copy\n", {"SYNTHESIS_SESSION": "A"})
+    assert result.returncode and "contribution" in result.stderr
+    assert subprocess.check_output(["git", "show", "HEAD:" + note], cwd=repo, text=True) == "peer result\n"
+
+
 def test_index_keeps_the_writer_even_if_the_working_copy_was_repaired(repo):
     from synthesis import project
     context = "projects/alpha/CONTEXT.md"

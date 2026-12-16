@@ -162,7 +162,8 @@ def _restricted(owner: str, names: set[str], session_id: str) -> str:
     note = contribution(session_id)
     if owner != Path(note).stem:
         return "" if names == {note} else f"Another session writes these records. Use your contribution at {note}."
-    if any(re.fullmatch(r"resources/artifacts/contributions/[a-f0-9]{24}\.md", n) and n != note for n in names):
+    folder = Path(note).parent.as_posix()
+    if any(n != note and (n == folder or n.startswith(folder + "/")) for n in names):
         return "Keep the other session's contribution intact. Record the result in the shared checkpoint."
     return ""
 
@@ -212,15 +213,17 @@ def writer_conflict(changed, session_id: str, base: str, head: str | None, read)
     for name, files in projects.items():
         context = f"projects/{name}/CONTEXT.md"
         current = _writer_at(read, base, context)
-        why = _restricted(current, files, session_id)
-        if why:
-            return f"{name}: {why}"
         if "CONTEXT.md" in files:
             proposed = _writer_at(read, head, context)
             if proposed == "invalid" or (current and current != "released" and not proposed):
                 return f"{name}: keep one valid Record writer field. Only the writer can explicitly mark it released."
-            if current in ("", "released") and proposed not in ("", "released") and (not session_id or proposed != writer_id(session_id)):
-                return f"{name}: the first writer must publish its own key."
+            if current in ("", "released") and proposed not in ("", "released"):
+                if not session_id or proposed != writer_id(session_id):
+                    return f"{name}: the first writer must publish its own key."
+                current = proposed
+        why = _restricted(current, files, session_id)
+        if why:
+            return f"{name}: {why}"
     return ""
 
 

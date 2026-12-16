@@ -4485,6 +4485,10 @@ PLUGIN_BUDGET += PARALLEL_RECORDS
 CORE_BUDGET += 7 + 2 + 2 + 4
 PLUGIN_BUDGET += 7 + 2 + 2 + 4
 
+# project.py covers all existing contribution names (1) and protects them on first assignment (2).
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

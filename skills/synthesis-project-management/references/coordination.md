@@ -155,7 +155,9 @@ resumes the project. The brief gives the contributor its own note path under
 `resources/artifacts/contributions/`. Use that path in place of the short ID
 above. Claim it and publish that file alone. Keep the writer's context,
 reference, session log, plan and index entry with the writer. Keep the original
-notes when recording which contributions went into the checkpoint.
+notes when recording which contributions went into the checkpoint. This
+includes notes saved under a short ID or a chat ID before the writer was
+assigned. Leave those files in place and put new work in the assigned note.
 
 Local claims check the writer in the checkout. The Synthesis commit hook
 compares the committed writer to the staged files. An unstaged change to

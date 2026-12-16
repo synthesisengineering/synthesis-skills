@@ -333,6 +333,9 @@ def test_only_the_writer_can_transfer_or_end_a_parallel_checkpoint(records, tmp_
         board.claim("A", [str(here)], project="alpha")
     with pytest.raises(board.ClaimConflict):
         board.claim("B", [str(here / project.contribution("A"))], project="alpha")
+    old = here / "resources/artifacts/contributions/12345678-1234-1234-1234-123456789abc.md"
+    with pytest.raises(board.ClaimConflict, match="contribution"):
+        board.claim("B", [str(old)], project="alpha")
     board.claim("B", [str(context)], project="alpha")
     context.write_text("# Alpha\n**Record writer:** released\n")
     assert project.publish_records("B", ["CONTEXT.md"], "Update records")[0]
