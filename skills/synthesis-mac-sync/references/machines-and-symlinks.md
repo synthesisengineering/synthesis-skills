@@ -20,7 +20,8 @@ Ordering rationale: a fresh machine is exactly where the old failure mode lived 
 
 ## Machine Inventory
 
-Use `LocalHostName` as the unique machine identifier:
+Keep the inventory in the sync folder’s `machines.yaml`. Each key under `machines` is
+the exact `LocalHostName` reported by that Mac. Check it on the target Mac with
 
 ```bash
 scutil --get LocalHostName
@@ -32,14 +33,40 @@ Why LocalHostName:
 - Persists across OS updates
 - Easy to check
 
-### Machine Inventory Table Format
+### A machine record
 
-```markdown
-| LocalHostName | Model | Username | Notes |
-|---------------|-------|----------|-------|
-| my-mac-mini | Mac mini M2 Pro | alice | Primary development |
-| my-macbook | MacBook Pro M4 | alice | Secondary laptop |
+This example shows one machine inside a larger file. Keep the existing workspace map,
+other machines, subscriptions and exclusions when adding details.
+
+```yaml
+machines:
+  studio-notebook:
+    label: Studio
+    model: MacBook Pro
+    username: alex
+    home_directory: /Users/alex
+    notes: Editing laptop
+    workspaces: [personal]
+    auto_clone: false
 ```
+
+Use the optional `label` in conversation. A requested name must match exactly one
+host key or label after trimming surrounding whitespace and comparing without case.
+Count distinct hosts. Reject duplicate YAML keys and ambiguous matches, including a
+label that matches another Mac’s hostname. Never guess from a model, year, IP address
+or the active project. A Mac without a label keeps its hostname.
+
+Verify the selected key against the local hostname before an action. Check any
+recorded account and home directory on that Mac. Expand `~` there. If a value
+disagrees, stop and reconcile the identity before syncing. Keep permissions, login
+grants and subscriptions independent of labels. Use the verified host key for
+one-time actions and receipts.
+
+If a sync guide contains an older table, compare it with the current inventory and
+the Macs’ own records. Preserve the original before merging verified fields by host.
+Resolve conflicts before replacing the table with a link. For a confirmed hostname
+change, move the existing record and update pending targets together. Keep completed
+receipts as recorded. Changing a friendly name only updates the one label.
 
 ---
 
@@ -213,7 +240,7 @@ When a workspace-scoped config moves from iCloud-based sync to workspace-private
 
 ### Machine Inventory
 
-Document your machines with the table format above.
+Link the sync guide to the [single inventory](#machine-inventory) in `machines.yaml`.
 
 ### One-Time Actions
 

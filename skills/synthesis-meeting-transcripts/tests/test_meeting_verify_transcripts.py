@@ -378,6 +378,24 @@ def test_exact_files_refuse_a_symlink_alias_and_a_digest_mismatch(tmp_path):
     assert v.main(["--saved-manifest", str(good)]) == 0
 
 
+def test_a_short_saved_meeting_can_be_checked_against_its_primary_source(tmp_path):
+    words = "00:08:15\n**Ada:** Use the east gate.\n**Bo:** I have the key."
+    source = _write(tmp_path, "primary.txt", words)
+    record = _write(tmp_path, "brief.md", "## Verbatim transcript\n" + words + "\n## Generated notes\nA recap.")
+    assert v.main(["--file", str(record)]) == 1
+    args = ["--file", str(record), "--source-transcript", str(source)]
+    assert v.main(args) == 0
+    source.write_text(words + "\n**Ada:** One last thing.")
+    assert v.main(args) == 1
+    source.write_text(words)
+    for bad in (words.replace("east", "west"), words.replace("Ada", "Bo"), "I have the key.", "00:08:15"):
+        record.write_text("## Verbatim transcript\n" + bad)
+        assert v.main(args) == 1
+    record.write_text("## Generated notes\n" + words)
+    assert v.main(args) == 1
+    assert v.main([str(tmp_path), "--source-transcript", str(source)]) == 2
+
+
 def test_the_remainder_points_only_at_files_this_skill_ships(tmp_path, capsys):
     """It told readers to run transcript_primary.py, which v5 cut (references/preserved.md: the need is a
     reading rule). Every script or reference the run names must exist in this skill, in both output modes."""

@@ -15930,7 +15930,7 @@ def _scanned_folders(words: list, where: str, config: dict | None = None) -> tup
         import glob
         base = os.path.join(where, _home(top))
         folders += sorted({os.path.dirname(g) for depth in ("*", "*/*") for g in glob.glob(os.path.join(base, depth, ".git")) if os.path.isdir(g)})
-    runs = GIT_SCANNERS[name] + (("fetch",) if "--fetch" in flags else ()) + (("merge-ff", "update-ref") if "--ff" in flags else ())  # a fast-forward makes no commit
+    runs = GIT_SCANNERS[name] + (("fetch",) if "--fetch" in flags or "--ff" in flags else ()) + (("merge-ff",) if "--ff" in flags else ())
     return folders[:64], runs
 
 

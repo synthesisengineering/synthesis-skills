@@ -233,7 +233,7 @@ def test_a_machine_with_one_of_each_problem_yields_its_findings_and_its_plan(mac
     who, do, fixes = steps[6]  # the live seat's own work: a message to it, nothing more
     assert (who, fixes) == ("agent", ["F7"]) and do.startswith("synthesis msg S-live ") and "&&" not in do
     assert steps[7:] == [
-        ("agent", "git -C ~/workspaces/acme/behind merge --ff-only origin/main", ["F8"]),
+        ("agent", "git -C ~/workspaces/acme/behind merge --ff-only --no-overwrite-ignore origin/main", ["F8"]),
         ("agent", "git -C ~/workspaces/acme/dirty add -- README.md && git -C ~/workspaces/acme/dirty commit -m 'Commit work left "
                   "uncommitted' -- README.md", ["F9"]),  # the files by name, never -A (round 1, finding 2)
         ("agent", "git -C ~/workspaces/acme/dirty push", ["F9"]),
@@ -441,6 +441,18 @@ def test_what_the_doctor_last_saw_of_a_harness_hook_approval_is_reported(machine
     assert _rows(report) == [("fail", "installed", "codex hook trust")] and "pre_tool_use" in report["findings"][0]["detail"]
     assert report["plan"][0]["who"] == "principal" and "/hooks" in report["plan"][0]["do"]
     assert paths.waits()["codex hook trust"]["version"] == __version__
+
+
+def test_muse_hook_plan_explains_what_running_the_command_approves(machine, monkeypatch):
+    monkeypatch.setattr(review, "_present", lambda harness: harness == "muse")
+    paths.note_wait("muse hook approval", lambda old: {"at": time.time(), "waiting": ["pre_tool_use"], "struck": {},
+                                                       "said": "hook awaiting approval", "untold": False})
+    report = review.review(run=machine.run, platform="darwin")
+    assert _rows(report) == [("fail", "installed", "muse hook approval")]
+    step, = report["plan"]
+    assert step["who"] == "principal"
+    assert "`muse plugins approve synthesis-skills` grants trust when you press Return" in step["do"]
+    assert "`muse plugins approve synthesis-skills-core`" in step["do"] and "new Muse session" in step["do"]
 
 
 def test_a_piece_that_cannot_run_is_unknown_and_never_fine(machine, monkeypatch, tmp_path):

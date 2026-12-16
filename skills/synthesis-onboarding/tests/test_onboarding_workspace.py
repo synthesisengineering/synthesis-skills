@@ -74,14 +74,93 @@ def test_a_checkout_with_another_origin_is_refused_and_not_repointed(tmp_path):
     assert git("-C", str(target), "remote", "get-url", "origin") == other
 
 
-def test_an_interrupted_clone_leaves_nothing_at_the_target_and_a_rerun_finishes(tmp_path):
+def test_a_new_clone_preserves_existing_partial_checkouts(tmp_path):
     bare, _ = remote(tmp_path, "tool")
     target = tmp_path / "ws" / "tool"
     leftover = target.with_name("tool.partial-99999")
     leftover.mkdir(parents=True)
     (leftover / "half").write_text("x")
     assert workspace.clone_or_update(bare, target) == "cloned"
-    assert not leftover.exists() and (target / "README.md").is_file()
+    assert (leftover / "half").read_text() == "x"
+    assert (target / "README.md").is_file()
+    assert list(target.parent.glob("tool.partial-*")) == [leftover]
+
+
+def test_a_directory_created_during_clone_keeps_its_identity(tmp_path, monkeypatch):
+    bare, _ = remote(tmp_path, "tool")
+    target = tmp_path / "ws" / "tool"
+    original = workspace._git
+    occupied = []
+
+    def create_destination_after_clone(args, *a, **kw):
+        result = original(args, *a, **kw)
+        if args[0] == "clone":
+            target.mkdir()
+            occupied.append(target.stat().st_ino)
+        return result
+
+    monkeypatch.setattr(workspace, "_git", create_destination_after_clone)
+    with pytest.raises(setup.SetupError, match="clone retained at"):
+        workspace.clone_or_update(bare, target)
+    assert [target.stat().st_ino] == occupied and list(target.iterdir()) == []
+    retained, = target.parent.glob("tool.partial-*")
+    assert (retained / "README.md").read_text() == "tool"
+    assert git("rev-parse", "HEAD", cwd=retained) == git("rev-parse", "HEAD", cwd=bare)
+
+
+@pytest.mark.parametrize("collision", ["note", "folder/note", "folder"])
+def test_fast_forward_preserves_ignored_files_and_other_local_state(tmp_path, collision):
+    bare, source = remote(tmp_path, "tool", {"README.md": "tool", ".gitignore": "local/\n"})
+    target = tmp_path / "ws" / "tool"
+    assert workspace.clone_or_update(bare, target) == "cloned"
+    start = git("rev-parse", "HEAD", cwd=target)
+    (target / "README.md").write_text("stashed")
+    git("stash", "push", "-qm", "fixture", cwd=target)
+    git("branch", "retained", cwd=target)
+    linked = tmp_path / "linked"
+    git("worktree", "add", "-q", str(linked), "retained", cwd=target)
+    (linked / "README.md").write_text("other worktree")
+    stash = git("rev-parse", "refs/stash", cwd=target)
+    local = target / "local" / ("folder/note" if collision == "folder" else collision)
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b"local only")
+    incoming = source / "local" / collision
+    incoming.parent.mkdir(parents=True)
+    incoming.write_text("upstream")
+    git("add", "-f", str(incoming), cwd=source)
+    git("commit", "-qm", "update", cwd=source)
+    git("push", "-q", bare, "HEAD:main", cwd=source)
+    assert git("status", "--porcelain", cwd=target) == ""
+    assert workspace.clone_or_update(bare, target).startswith("skipped:")
+    assert local.read_bytes() == b"local only"
+    assert git("rev-parse", "HEAD", cwd=target) == start
+    assert git("diff", "--cached", "--name-only", cwd=target) == ""
+    assert git("rev-parse", "refs/stash", cwd=target) == stash
+    assert git("rev-parse", "retained", cwd=target) == start
+    assert (linked / "README.md").read_text() == "other worktree"
+
+
+def test_unrelated_ignored_file_survives_an_ordinary_update(tmp_path):
+    bare, source = remote(tmp_path, "tool", {".gitignore": "private-note\n"})
+    target = tmp_path / "tool"
+    workspace.clone_or_update(bare, target)
+    (target / "private-note").write_text("only here")
+    push_change(source, bare)
+    assert workspace.clone_or_update(bare, target) == "updated"
+    assert (target / "private-note").read_text() == "only here"
+
+
+def test_restore_refuses_a_link_to_another_checkout(tmp_path):
+    bare, source = remote(tmp_path, "tool")
+    other = tmp_path / "existing"
+    workspace.clone_or_update(bare, other)
+    initial = git("rev-parse", "HEAD", cwd=other)
+    link = tmp_path / "tool"
+    link.symlink_to(other, target_is_directory=True)
+    push_change(source, bare)
+    with pytest.raises(setup.SetupError, match="symbolic link"):
+        workspace.clone_or_update(bare, link)
+    assert link.is_symlink() and git("rev-parse", "HEAD", cwd=other) == initial
 
 
 def test_a_plain_folder_in_the_way_is_never_overwritten(tmp_path):

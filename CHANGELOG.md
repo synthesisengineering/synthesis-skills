@@ -4,11 +4,26 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.57.0] - 2026-12-09
+## [5.57.0] - 2026-12-16
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar Sync desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.56.3] - 2026-12-10
+
+### Fixed
+
+- Mac setup and sync now share one inventory for friendly names, hostnames, machine details and workspace subscriptions. The guide explains how to verify the selected Mac before a sync.
+- A routine repository sync preserves an ignored local file when an incoming commit starts tracking its path. It also leaves a branch open in another worktree at its current commit, with its staged and unstaged edits intact. The report names the branch and why Git held the update.
+- The machine review shows the exact command that grants Muse hook trust and explains when it takes effect. The setup guide also explains how to inspect the hooks before approving them.
+
+## [5.56.2] - 2026-12-10
+
+### Fixed
+
+- Restoring a workspace keeps partial clones and ignored local files. A completed clone moves into place only while its destination is free. If another process creates that folder, restore keeps both and reports where it saved the clone.
+- A repeat Google transcript import checks the saved list of meetings and each file's digest. It flags a missing meeting, an edited transcript or a change in the source document. A short recorded conversation can be verified against the words, timestamps and speaker labels in the original.
 
 ## [5.56.1] - 2026-12-10
 
