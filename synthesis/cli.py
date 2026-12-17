@@ -671,8 +671,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--session", default="", help="session id (default: the harness's own)")
     sub = p.add_subparsers(dest="command", required=True)
     s = sub.add_parser("tabs", help="coordinate a browser tab across chats")
-    s.add_argument("action", choices=("opened", "hold", "finish", "keep", "status", "reserve", "cancel", "closed", "mine", "instance"),
-                   help="finish releases one task. keep also hands the exact tab to the person and prevents automatic closure")
+    s.add_argument("action", choices=("opened", "hold", "finish", "keep", "status", "reserve", "cancel", "closed", "mine", "instance", "retire"),
+                   help="finish releases a task. keep hands the tab to the person. retire ends a pending review or close after restart")
     s.add_argument("--browser", choices=("chrome", "safari"))
     s.add_argument("--profile", help="the verified common browser profile identifier")
     s.add_argument("--instance", help="the verified lifetime of this browser process")

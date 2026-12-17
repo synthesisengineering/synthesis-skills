@@ -12,6 +12,8 @@ import sys
 
 from synthesis import board, paths, rituals
 
+RETIRED = 2  # The browser restarted. The page's fate is unknown.
+
 
 def browser_instance(browser):
     """Identify a single local Mac browser process without opening it or reading its windows."""
@@ -85,9 +87,15 @@ def ledger(write=False):
 def owned(db, me):
     if db is None:
         return []
-    rows = db.execute("SELECT scope, tab, task FROM use WHERE session=? UNION ALL "
-                      "SELECT scope, tab, NULL FROM tabs WHERE closer=? ORDER BY 1, 2, 3", (me, me))
-    return [dict(scope=scope, tab=tab, task=task, action="using" if task else "closing") for scope, tab, task in rows]
+    # A reader may finish after the opener has left. Recover that review from the
+    # same snapshot as the holds, without taking a reservation or exposing the reader.
+    rows = db.execute("SELECT scope, tab, task, 'using' FROM use WHERE session=? UNION ALL "
+                      "SELECT scope, tab, NULL, 'closing' FROM tabs WHERE closer=? UNION ALL "
+                      "SELECT scope, tab, NULL, 'review' FROM tabs AS t "
+                      "WHERE opener=? AND tab<>'' AND closer='' AND closed=0 AND NOT EXISTS "
+                      "(SELECT 1 FROM use AS u WHERE u.scope=t.scope AND u.tab IN ('',t.tab)) "
+                      "ORDER BY 1, 2, 3", (me, me, me))
+    return [dict(scope=scope, tab=tab, task=task, action=action) for scope, tab, task, action in rows]
 
 
 def other_profile(db, scope, tab):
@@ -117,6 +125,8 @@ def status(db, scope, tab):
         return {"state": "kept"}
     if closer:
         return {"state": "closing", "owners": [board.short_name(closer)]}
+    if closed == RETIRED:
+        return {"state": "retired"}
     return {"state": "closed" if closed else "released" if opener else "borrowed"}
 
 
@@ -155,6 +165,10 @@ def change(db, action, scope, tab, me, task):
         if not row or (row[1] != me and status(db, *key)["state"] != "released"):
             raise ValueError("only an agent-opened tab released by every holder can be reserved")
         db.execute("UPDATE tabs SET closer=? WHERE scope=? AND tab=?", (me, *key))
+    elif action == "retire":
+        if not row or (row[1] or row[0]) != me or status(db, *key)["state"] not in ("released", "closing"):
+            raise ValueError("only your pending review or close can be retired after a restart")
+        db.execute("UPDATE tabs SET closer='', closed=? WHERE scope=? AND tab=?", (RETIRED, *key))
     elif action in ("cancel", "closed"):
         if not row or row[1] != me:
             raise ValueError("only the session that reserved this close can finish it")
@@ -177,6 +191,8 @@ def command(args):
     if args.tab is not None and args.action in ("opened", "hold", "keep", "reserve"):
         if browser_instance(args.browser) != args.instance:
             raise ValueError("the browser lifetime changed; read the tab again or hold the profile")
+    if args.action == "retire" and browser_instance(args.browser) == args.instance:
+        raise ValueError("the recorded browser is still running; verify the actual tab")
     with ledger(args.action not in ("mine", "status")) as db:
         if args.action == "mine":
             return owned(db, me)

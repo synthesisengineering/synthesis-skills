@@ -4506,6 +4506,12 @@ PLUGIN_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5 + 6 + 5 + 1 + 6
 CORE_BUDGET += 4 + 6 + 1
 PLUGIN_BUDGET += 4 + 6 + 1 + 4
 
+# tab_use.py recovers reviews for the opener when the last reader leaves (6),
+# distinguishes retired identities from verified closes (4), checks ownership
+# before retirement (4) and verifies that the original browser lifetime ended (2).
+CORE_BUDGET += 6 + 4 + 4 + 2
+PLUGIN_BUDGET += 6 + 4 + 4 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

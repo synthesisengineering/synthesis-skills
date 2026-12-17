@@ -78,6 +78,73 @@ def test_borrowed_and_unknown_tabs_and_other_profiles(call):
     assert call(dsh, "status")["state"] == "borrowed"
 
 
+@pytest.mark.parametrize("borrow", [TAB, PROFILE])
+def test_opener_recovers_review_after_another_chats_last_use(call, borrow):
+    opener, reader, closer = IDS
+    call(opener, "opened", task="sample")
+    call(reader, "hold", borrow, "research")
+    call(opener, "finish", task="sample")
+    assert call(opener, "mine", []) == []
+    call(reader, "finish", borrow, "research")
+    assert call(reader, "mine", []) == []
+    pending, = call(opener, "mine", [])
+    assert pending == dict(scope=tab_use.scope_id("chrome", "test-profile"), tab="browser-run/81",
+                           task=None, action="review")
+    assert call(opener, "status")["state"] == "released"
+    call(closer, "reserve")
+    assert call(opener, "mine", []) == []
+    assert call(closer, "mine", [])[0]["action"] == "closing"
+    call(closer, "cancel")
+    assert call(opener, "mine", []) == [pending]
+    call(reader, "hold", task="read-again")
+    assert call(opener, "mine", []) == []
+    call(reader, "finish", task="read-again")
+    call(opener, "reserve")
+    call(opener, "closed")
+    assert call(opener, "mine", []) == []
+
+
+@pytest.mark.parametrize("closing", [False, True])
+def test_retiring_a_previous_lifetime_never_claims_or_closes_a_restored_tab(call, monkeypatch, closing):
+    opener, reader, other = IDS
+    call(opener, "opened", task="original")
+    call(reader, "hold", task="share")
+    call(opener, "finish", task="original")
+    monkeypatch.setattr(tab_use, "browser_instance", lambda browser: "restarted")
+    assert "pending" in call(opener, "retire", error=True)
+    call(reader, "finish", task="share")
+    monkeypatch.setattr(tab_use, "browser_instance", lambda browser: "browser-run")
+    owner = reader if closing else opener
+    if closing:
+        call(reader, "reserve")
+    assert "still running" in call(owner, "retire", error=True)
+    monkeypatch.setattr(tab_use, "browser_instance", lambda browser: "restarted")
+    restored = PROFILE + ["--instance", "restarted", "--tab", "81"]
+    assert call(other, "status", restored)["state"] == "unknown"
+    call(other, "hold", restored, "restored")
+    assert "pending" in call(other, "retire", error=True)
+    assert call(owner, "retire") == {"state": "retired"}
+    assert call(owner, "mine", []) == call(opener, "mine", []) == []
+    assert call(other, "status", restored)["state"] == "held"
+    assert call(other, "finish", restored, "restored")["state"] == "borrowed"
+    call(owner, "reserve", restored, error=True)
+
+
+def test_no_review_for_other_chats_borrowed_or_deliberately_kept_tabs(call):
+    owner, peer, other = IDS
+    call(owner, "hold", task="existing")
+    call(owner, "finish", task="existing")
+    assert call(owner, "mine", []) == []
+    tab = TAB[:-1] + ["82"]
+    call(peer, "opened", tab, "own")
+    call(peer, "finish", tab, "own")
+    assert call(owner, "mine", []) == call(other, "mine", []) == []
+    assert call(peer, "mine", [])[0]["tab"] == "browser-run/82"
+    call(peer, "hold", tab, "handoff")
+    call(peer, "keep", tab, "handoff")
+    assert call(peer, "mine", []) == []
+
+
 def test_hand_to_person_survives_last_reader_and_interrupted_chat(call):
     owner, reader, outsider = IDS
     call(owner, "opened", task="deliver")
