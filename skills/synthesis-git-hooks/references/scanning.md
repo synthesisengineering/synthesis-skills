@@ -383,10 +383,19 @@ holder, its project and goal. The committer is the harness session the shell bel
 (`SYNTHESIS_SESSION`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `MUSE_SESSION_ID`),
 never an id copied from text. A thread a Codex agent spawned commits with the session it
 works in, which its rollout's first line names: a claim held by that session or by any
-of its threads is the committer's own (R5, R11). With no session identity, unclaimed paths pass and a
-claimed path is refused with how to identify. No board on the machine: the commit passes
-with a note. A board entry that can't be read: the commit blocks
-(`tests/test_commit_check.py`).
+of its threads is the committer's own (R5, R11). Without a session identity
+the local claim check allows unclaimed paths and explains a refused claim.
+An absent board produces a note. An unreadable board blocks the commit.
+
+For a project with a declared record writer, the commit hook reads that
+assignment from HEAD even if the other machine has no local claim here.
+It checks the proposed assignment in the actual Git index, including the
+temporary index used by a path-only commit. A contributor can commit its
+own note. Only the designated writer can change the shared records, transfer
+the role or explicitly release it. An unidentified session cannot commit
+those records. The check runs locally. Publish with Synthesis handoff for
+the additional check against the current upstream (`tests/test_commit_check.py`
+and `tests/test_shared_checkout.py`).
 
 ## Repository hooks
 

@@ -9,11 +9,18 @@ one more thing, and each thing found becomes an item.
 
 A project keeps one ordered list: the checklist of the plan its CONTEXT.md names
 on `**Plan:**` (`resources/artifacts/<date>-<slug>-plan.md`; an autopilot run's
-plan file is that plan). Order is priority: the top open item is the next one
-worked. CONTEXT.md's next actions name the top of that list; they are not a
-second list. Findings files, decision packets, action sheets, peer messages and
+plan file is that plan). For software, order by urgent harm and dependencies.
+Scan the entire list for outcomes that can ship together, regardless of when
+they arrived. CONTEXT.md names that work and the independent acceptance checks.
+Findings files, decision packets, action sheets, peer messages and
 chat feed the list: what they ask for becomes an item at its place, or is
 declined, and none of them holds open work of its own.
+
+An explicit project resume summarizes open groups in the project's
+`BACKLOG.md` or, when it has none, its declared local Markdown plan with
+marked delivery rows. This includes an already bound chat. Review any missing
+classification before choosing a release. The summary reports local evidence.
+Check the board, changed work and hosted runs before acting.
 
 ## Two kinds of item
 
@@ -68,8 +75,14 @@ principal chooses what waits.
 
 ## Finish, ship and install before anything new
 
-Work the list from the top: finish, ship and install each item before starting
-anything new. An item is finished when it is shipped and in place where it is
+For software, finish, ship and install the widest compatible set together.
+Before each build, use the [delivery method](../../synthesis-thinking-framework/references/delivery.md)
+and the [candidate check](../../synthesis-autopilot/references/plan-file.md#ready-work)
+on the whole list. Bring the board, open work and installed results into the
+same decision. Advance independent acceptance during waits. Account for new
+requests and reopenings alongside verified closures. When the list stays flat
+or grows, identify the constraint and change the next cut or operator visit.
+Keep the previous stop rules. An item is finished when it is shipped and in place where it is
 used: merged and released, published, or delivered by the project's own route,
 then installed in every harness for a skill, deployed for a site, read back for a
 record. Done on a branch, or waiting on another review round, is not finished.

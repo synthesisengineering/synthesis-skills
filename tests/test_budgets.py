@@ -4468,6 +4468,38 @@ PLUGIN_BUDGET += DELIVERY_LINES + 4 + 1
 # (1). The importer checks previous receipts (2), restores ranges (4) and records them (1).
 PLUGIN_BUDGET += 26 + 2 + 14 + 1 + 2 + 4 + 1
 
+# decay_sweep.py recognizes follow-through headings when checking undated commitments (1).
+PLUGIN_BUDGET += 1
+
+# Parallel checkpoints. project.py derives the writer and note (13), reads and explains the role (23),
+# checks claim scope (34), verifies ownership and transfers on immutable commits (34) and shows it on resume (5).
+# board.py checks before moving claims (2), cli.py offers the key (5), integrate.py verifies the complete
+# postimage (10), pins the local tip (2 net) and checks the writer on each push attempt (4).
+PARALLEL_RECORDS = 13 + 23 + 34 + 34 + 5 + 2 + 5 + 10 + 2 + 4
+CORE_BUDGET += PARALLEL_RECORDS
+PLUGIN_BUDGET += PARALLEL_RECORDS
+
+# Apply the same project writer rule to ordinary git commits. commit_check.py bounds the reads of
+# HEAD and the proposed index (7 net), project.py checks identity (2) and parses either Git source
+# (2 net including the shared path loop), integrate.py supplies its pinned revision reader (4).
+CORE_BUDGET += 7 + 2 + 2 + 4
+PLUGIN_BUDGET += 7 + 2 + 2 + 4
+
+# project.py covers all existing contribution names (1) and protects them on first assignment (2).
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3
+
+# integrate.py resolves the claims once per handoff attempt (3) and each candidate file once per comparison (4).
+CORE_BUDGET += 3 + 4
+PLUGIN_BUDGET += 3 + 4
+
+# autopilot.py shares group and priority recognition (18), replaces the first-group walk (-1), counts
+# incoming requests (6), reads active rows and distinct trees (35) and compares scope and capacity (37).
+# project.py summarizes a bounded local backlog (33) on either explicit resume path (5), outside the hook.
+CORE_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5
+# autopilot_cli.py reads the decision (6), reports intake (5), updates wake instructions (1) and adds options (6).
+PLUGIN_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5 + 6 + 5 + 1 + 6
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

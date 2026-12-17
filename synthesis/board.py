@@ -210,6 +210,8 @@ def claim(session_id: str, claims: list[str], *, take_stale: bool = False, **upd
 def _claim(session_id: str, claims: list[str], *, take_stale: bool = False, **updates) -> Session:
     normalized = [as_claim(c) for c in claims]
     ceding, root = [], updates.get("root") or getattr(load(session_id), "root", "")
+    from synthesis import project
+    project.check_claims(normalized, root or session_id)
     for other in sessions():  # decide everything before changing anything
         if mine(other, session_id, root):  # its own, its session's and its session's other threads' (R5, R11)
             continue

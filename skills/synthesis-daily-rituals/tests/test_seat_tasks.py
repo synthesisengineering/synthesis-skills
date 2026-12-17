@@ -275,8 +275,9 @@ def record(monkeypatch, capsys):
 BARE = "# Friday\n\n## Priority Tasks\n\n1. **Call the landlord**\n\n## Waiting On Others\n- The vendor's quote\n"
 
 
-def test_a_clean_record_is_refused_while_a_commitment_has_no_date_and_no_park(tmp_path, record):
-    code, _, refusal = record(workspace(tmp_path, BARE, check=True))
+@pytest.mark.parametrize("heading", ["Priority Tasks", "Personal follow-through"])
+def test_a_clean_record_is_refused_while_a_commitment_has_no_date_and_no_park(tmp_path, record, heading):
+    code, _, refusal = record(workspace(tmp_path, BARE.replace("Priority Tasks", heading), check=True))
     assert code != 0 and not (tmp_path / "state" / "history.jsonl").exists()
     assert "2 commitment(s) in the newest plan carry no date and no park" in refusal
     assert "Call the landlord" in refusal and "The vendor's quote" in refusal
@@ -284,8 +285,9 @@ def test_a_clean_record_is_refused_while_a_commitment_has_no_date_and_no_park(tm
     assert "**Decays:** YYYY-MM-DD" in refusal and "parked (" in refusal and "**Decay ID:**" in refusal
 
 
-def test_a_partial_record_goes_through_and_says_how_many(tmp_path, record):
-    code, out, refusal = record(workspace(tmp_path, BARE, check=True), outcome="partial")
+@pytest.mark.parametrize("heading", ["Priority Tasks", "Work follow-through"])
+def test_a_partial_record_goes_through_and_says_how_many(tmp_path, record, heading):
+    code, out, refusal = record(workspace(tmp_path, BARE.replace("Priority Tasks", heading), check=True), outcome="partial")
     assert code == 0, refusal
     assert "commitments: 2 in the newest plan carry no date and no park" in out
 
@@ -394,6 +396,23 @@ def test_the_next_sweep_carries_open_correspondence_and_leaves_answered_items_cl
     code, report = sweep(tmp_path)
     assert code == 0 and report["status"] == "REVIEW"
     assert [(row["title"], row["path"], row["line"]) for row in report["untagged"]] == [("Choose a room", str(plan), 4)]
+
+
+@pytest.mark.parametrize("heading", ["Open Actions", "Personal follow-through", "Follow through", "Team follow‑through"])
+def test_follow_through_surfaces_undated_work_beside_dated_and_finished_work(tmp_path, heading):
+    plan = write(tmp_path / "plans", f"{DAY}.md", f"# Monday\n\n## {heading}\n"
+                 "- Check whether the call happened\n"
+                 "- Confirm the booking" + TAG.format("booking") +
+                 "- Ask about the room, parked (until the floor plan arrives)\n"
+                 "- Check the address\n  **Resolved:** 2026-11-12\n"
+                 "### Completed follow-through\n- Return the keys\n"
+                 "## Draft about personal follow-through\n- A suggested question\n")
+    code, report = sweep(tmp_path)
+    assert code == 0 and report["status"] == "REVIEW"
+    assert report["commitments"] == 3
+    assert [(r["title"], r["path"], r["line"]) for r in report["untagged"]] == [
+        ("Check whether the call happened", str(plan), 4)]
+    assert [r["identity"] for r in report["ahead"]] == ["id:booking"]
 
 
 def test_bold_numbered_actions_keep_their_details_and_do_not_swallow_the_next_task(tmp_path):

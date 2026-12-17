@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.11.0"
+  version: "3.12.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -24,7 +24,7 @@ board (one small file per session).
 
 1. **Records live in one place.** Write project records only in the canonical knowledge checkout, never a worktree copy; `synthesis resume` names any newer or diverged copy. Chat, native memory and compaction summaries are not records.
 2. **Read the board, then claim before writing.** `synthesis who`, then `synthesis claim` on the smallest coherent area. A refused claim stops that write and everything depending on it.
-3. **One context owner per project.** Only one live session writes CONTEXT.md, REFERENCE.md, sessions/, the plan and the index entry; others write `resources/artifacts/contributions/<short id>.md` for the owner to reconcile.
+3. **One context owner per project.** Only one live session writes CONTEXT.md, REFERENCE.md, sessions/, the plan and the index entry; others write `resources/artifacts/contributions/<short id or key>.md` for the owner to reconcile.
 4. **`projects/index.yaml` has many writers.** Set a field with `synthesis index set <project> <field> <value>`, which edits atomically and commits only that change; other edits claim the file, re-read it, commit only it, then release.
 13. **Leave no uncommitted work unowned.** `synthesis release` commits the completed work under released paths, every hook running, or `--hand-to` gives work in progress to a session or project. A claim names who left changes there; `synthesis journal <path>` restores an overwritten edit from snapshots.
 5. **Autonomous claims keep priority** over interactive ones unless the principal reorders them.
@@ -37,7 +37,7 @@ board (one small file per session).
 12. **Dispatch Codex only through `scripts/codex_dispatch.py`;** never call Codex unavailable without `--doctor`.
 14. **One ordered backlog per project.** One checklist, in the plan CONTEXT.md names on `**Plan:**`, each item marked `origin: principal` (the principal's request or backlog, a build their ruling ordered, or another session's request) or `origin: self` (it only fixes, reviews or re-reviews what the work produced).
 15. **The backlog must shrink.** Write its count of open principal items at each day's first session; when it rises two days running, stop and re-plan with the principal. At every checkpoint count principal items closed and self items added since the last checkpoint; when, over a day, the second outnumbers the first, stop new work and ask the principal one line: continue, narrow or stop.
-16. **Finish before starting.** Work the list top-down: finish, ship and install an item before starting anything new. A side quest is fine only when it serves the principal's goals; anything else goes on the list at its place.
+16. **Finish together.** Prioritize critical fixes and prerequisites. Group all compatible software across the list, then finish, ship and install it. A side quest is fine only when it serves the principal's goals.
 17. **Integrate from a clean checkout.** Another session's work in a checkout blocks a merge, rebase or pull there, or is swept in; `synthesis handoff` publishes your own commits from a clean worktree of the upstream (2026-12-01).
 
 ## Contents

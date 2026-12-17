@@ -4,7 +4,19 @@ Read before moving work to another Mac, and on the Mac that receives it. Same-Ma
 between Claude Code, Codex and Muse needs none of this: on one Mac the files on disk are the
 handoff, and nothing needs committing.
 
-Contents: Leaving a Mac · Arriving on a Mac · What never moves between Macs · Why.
+Contents: Working on both Macs · Leaving a Mac · Arriving on a Mac · What never moves between Macs · Why.
+
+## Working on both Macs
+
+Keep one writer for the shared project records while both chats continue.
+Follow [Two machines working at once](../../synthesis-project-management/references/coordination.md#two-machines-working-at-once)
+to publish the writer's key and verify the contributor's note path. Each
+machine must see the same published writer before parallel editing begins.
+Keep one branch per independent source change. When a Mac is offline, save
+its work locally and compare the fresh upstream before publishing. The
+writer reads back each contributor's published note before integrating it.
+An idle chat, an empty local board or a successful fetch alone cannot tell
+you that work on the other Mac has ended.
 
 ## Leaving a Mac
 

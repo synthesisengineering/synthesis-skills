@@ -929,7 +929,14 @@ def problems(config: dict, session_id: str, repo_root: str, message: str | None 
     names = git_bytes(["diff", "--cached", "--name-only", "-z", "--diff-filter=ACR"], deadline).split(b"\0")
     found += [f"{os.fsdecode(n)}: a credential file name; keep secrets out of git (a public certificate can be .crt)"
               for n in names if n and SECRET_FILE.search(os.fsdecode(n))]
-    held, note = claims(repo_root, session_id, changed_paths(deadline))
+    changed = changed_paths(deadline)
+    held, note = claims(repo_root, session_id, changed)
+    if any(path.startswith("projects/") for path in changed):
+        from synthesis import project
+        head = git_bytes(["rev-parse", "--quiet", "--verify", "HEAD"], deadline, ok=(0, 1)).decode().strip()
+        problem = project.writer_conflict(changed, session_id, head, None, lambda args: git_bytes(args, deadline).decode("utf-8"))
+        if problem:
+            held.append(problem)
     return found + held, noted + ([note] if note else []), cls
 
 

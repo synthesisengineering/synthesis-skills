@@ -67,6 +67,42 @@ def _other_machine(kb, tmp_path):
 
 # --- R1.1: what a fresh session gets ------------------------------------------------------------
 
+def test_supervised_resume_accounts_for_every_group_even_when_already_bound(kb):
+    backlog = kb / "projects/alpha/BACKLOG.md"
+    backlog.write_text("## API\n- [ ] K [ready: parser] Read\n- [ ] L [wait: CI] Release\n"
+                       "## Docs\n- [ ] M [ready: guide] [unblocks] Explain\n- [ ] P [field: laptop] Check\n"
+                       "## Parked\n- [ ] J Private example\n")
+    for _ in range(2):
+        out = project.resume("alpha", "S1")
+        assert "4 open" in out and "2 across 2 groups" in out and "1 field" in out and "1 waiting" in out
+        assert "unblocks M" in out and "Private example" not in out
+    backlog.write_text("- [ ] X No classification\n- [ ] Y [ready: new] Ship")
+    assert "1 unclassified" in project.resume("alpha", "S1")
+
+
+def test_resume_never_reads_a_linked_backlog_or_treats_an_oversize_read_as_complete(kb, tmp_path):
+    backlog = kb / "projects/alpha/BACKLOG.md"
+    elsewhere = tmp_path / "other"
+    elsewhere.write_text("- [ ] SECRET [ready: guide] [critical] Explain\n")
+    backlog.symlink_to(elsewhere)
+    assert "SECRET" not in project.resume("alpha", "S1")
+    backlog.unlink()
+    backlog.write_bytes(b" " * ((4 << 20) + 1))
+    assert "Backlog unread" in project.resume("alpha", "S1")
+
+
+def test_resume_uses_a_declared_local_software_plan_without_creating_a_second_list(kb):
+    project_dir = kb / "projects/alpha"
+    plan = project_dir / "resources/plan.md"
+    plan.write_text("# Release\n## Work\n1. [ ] [ready: app] Fix\n2. [ ] [ready: help] Explain\n")
+    assert "2 across 2 groups" in project.resume("alpha", "S1")
+    assert not (project_dir / "BACKLOG.md").exists()
+    plan.unlink()
+    foreign = kb / "projects/alpha-site/plan.md"
+    foreign.write_text("## Work\n- [ ] OTHER [field: test] [critical] Check")
+    plan.symlink_to(foreign)
+    assert "OTHER" not in project.resume("alpha", "S1")
+
 def test_a_fresh_resume_states_the_directive_phase_and_next_action_from_the_files_alone(kb):
     out = project.resume("alpha", "S1")
     assert "Ship the core first." in out

@@ -379,6 +379,24 @@ def test_work_that_conflicts_with_the_remote_is_refused_whole_and_nothing_is_lef
     assert git(w.records, "worktree", "list", "--porcelain").count("worktree ") == 1
 
 
+def test_two_macs_cannot_publish_an_unreviewed_combination_of_one_project_record(world, capsys):
+    """Disjoint lines can be inconsistent. One Mac changes the decision, the other its next step."""
+    w = world
+    name = "projects/alpha/CONTEXT.md"
+    start = "# alpha\nDecision: pending\n\n## Checks\nAll checks passed.\n\nNext: wait\n"
+    publish_elsewhere(w, {name: start})
+    git(w.records, "pull", "--ff-only", "origin", "main")
+    board.claim("A", [str(w.records / name)], project="alpha")
+    proposed = start.replace("Next: wait", "Next: deploy")
+    write(w.records / name, proposed)
+    remote_head = publish_elsewhere(w, {name: start.replace("pending", "declined")})
+    result = cli.main(["--session", "A", "handoff"])
+    report = capsys.readouterr().out
+    assert git(w.remote, "rev-parse", "main") == remote_head, blob(w.remote, "main", name)
+    assert result == 1 and "NOT READY" in report and name in report
+    assert blob(w.records, "HEAD", name) == (w.records / name).read_text() == proposed
+
+
 def test_a_remote_that_moves_while_the_work_is_published_is_read_again_and_the_work_goes_on_top(world, capsys):
     w = world
     board.claim("A", [f"{w.records}/projects/alpha/**"], project="alpha")
@@ -396,6 +414,25 @@ def test_a_remote_that_moves_while_the_work_is_published_is_read_again_and_the_w
     assert raced.exists() and blob(w.remote, "main", "projects/index.yaml") == "late\n"
     for rel, text in A_WORK.items():
         assert blob(w.remote, "main", rel) == text
+
+
+def test_a_writer_published_during_push_stops_the_retry_even_for_different_files(world, capsys):
+    w = world
+    rel = "projects/alpha/REFERENCE.md"
+    board.claim("A", [str(w.records / rel)], project="alpha")
+    write(w.records / rel, "keep this locally\n")
+    other = f"**Record writer:** {project.writer_id('B')}\n"
+    write(w.elsewhere / "projects/alpha/CONTEXT.md", other)
+    git(w.elsewhere, "commit", "-qam", "Update records")
+    hook = w.records / ".git/hooks/pre-push"
+    hook.write_text("#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR\n"
+                    f"git -C '{w.elsewhere}' push -q origin main\n")
+    hook.chmod(0o755)
+    assert cli.main(["--session", "A", "handoff"]) == 1
+    assert project.contribution("A") in capsys.readouterr().out
+    assert blob(w.remote, "main", rel) == SEED[rel]
+    assert blob(w.remote, "main", "projects/alpha/CONTEXT.md") == other
+    assert blob(w.records, "HEAD", rel) == "keep this locally\n"
 
 
 def test_every_hook_runs_for_the_commit_made_in_the_clean_checkout(world, capsys):
@@ -458,6 +495,39 @@ def test_a_commit_is_this_sessions_by_the_commits_log_else_by_its_claims_and_its
     assert [c["sha"] for c in integrate.owned(w.records, found, "A", claims, "main", base)] == [by_hand, of_gone, own]
     git(w.records, "branch", "-q", "side")  # another local branch now holds them all
     assert [c["sha"] for c in integrate.owned(w.records, found, "A", claims, "main", base)] == [own]
+
+
+def test_handoff_resolves_claims_once_per_ownership_check_and_refreshes_them_on_retry(world, monkeypatch):
+    """The same files can occur in many unpublished commits. Never walk the filesystem for every claim/file pair."""
+    from synthesis import integrate
+    w = world
+    base = git(w.remote, "rev-parse", "main")
+    alias = w.root / "checkout-link"
+    alias.symlink_to(w.records / "projects/alpha", target_is_directory=True)
+    claims = [str(w.root / "elsewhere" / str(i)) for i in range(40)] + [str(alias / "notes-*" / "**")]
+    expected = []
+    for folder in ("alpha", "beta", "alpha"):
+        file = f"projects/{folder}/notes-one/entry.md"
+        write(w.records / file, folder + str(len(expected)))
+        git(w.records, "add", file)
+        git(w.records, "commit", "-qm", "Update records")
+        expected.append(git(w.records, "rev-parse", "HEAD"))
+    found = integrate.commits(w.records, f"{base}..HEAD")
+    normalize, calls = board.normalize, []
+
+    def traced(path):
+        calls.append(path)
+        return normalize(path)
+
+    monkeypatch.setattr(board, "normalize", traced)
+    for owner in ("alpha", "beta"):
+        if owner == "beta":
+            alias.rename(w.root / "first-link")
+            alias.symlink_to(w.records / "projects/beta", target_is_directory=True)
+        calls.clear()
+        kept = integrate.owned(w.records, found, "A", claims, "main", base)
+        assert [c["sha"] for c in kept] == (expected[::2] if owner == "alpha" else [expected[1]])
+        assert len(calls) <= len(claims) + len(found)
 
 
 def test_resume_reads_records_published_from_a_clean_checkout_as_published(world, capsys, write_config):

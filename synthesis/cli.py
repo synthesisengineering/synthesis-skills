@@ -326,7 +326,7 @@ def cmd_brief(args) -> int:
     if project_dir is None:
         print("no active project; run `synthesis use <project>`", file=sys.stderr)
         return 1
-    print(project.brief(project_dir))
+    print(project.brief(project_dir, paths.session_id()))
     problems = project.check(project_dir)
     if problems:
         print("\nRecord problems:\n- " + "\n- ".join(problems))
@@ -340,6 +340,9 @@ def cmd_resume(args) -> int:
 
 
 def cmd_handoff(args) -> int:
+    if args.writer_id:
+        print(project.writer_id(_session(args)))
+        return 0
     if args.records:
         ok, lines = project.publish_records(_session(args), args.records, args.message)
         print("\n".join(lines))
@@ -752,7 +755,9 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_resume)
     s = sub.add_parser("handoff", help="commit and push changes inside this session's claims")
     s.add_argument("-m", "--message", default="Update project records")
-    s.add_argument("--records-only", dest="records", nargs="+", metavar="FILE", help="publish selected files of the bound project and keep working here")
+    mode = s.add_mutually_exclusive_group()
+    mode.add_argument("--writer-id", action="store_true", help="print this chat's local project writer key without publishing")
+    mode.add_argument("--records-only", dest="records", nargs="+", metavar="FILE", help="publish selected files of the bound project and keep working here")
     s.set_defaults(fn=cmd_handoff)
     s = sub.add_parser("sessions", help="export, sync, list, show, search agent session transcripts from every harness")
     s.add_argument("action", choices=("export", "sync", "list", "show", "workspace", "recent", "search", "prompts"))
