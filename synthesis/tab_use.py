@@ -104,11 +104,17 @@ def status(db, scope, tab):
     row = db.execute("SELECT opener, closer, closed FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone()
     holders = db.execute("SELECT DISTINCT session FROM use WHERE scope=? AND tab IN ('', ?) ORDER BY session",
                          (scope, tab)).fetchall()
+    # An empty opener is a borrowed tab. NULL means a holder handed the page to the person.
     if holders:
-        return {"state": "held", "owners": [board.short_name(owner) for owner, in holders]}
+        result = {"state": "held", "owners": [board.short_name(owner) for owner, in holders]}
+        if row and row[0] is None:
+            result["kept"] = True
+        return result
     if row is None:
         return {"state": "unknown"}
     opener, closer, closed = row
+    if opener is None:
+        return {"state": "kept"}
     if closer:
         return {"state": "closing", "owners": [board.short_name(closer)]}
     return {"state": "closed" if closed else "released" if opener else "borrowed"}
@@ -119,11 +125,11 @@ def change(db, action, scope, tab, me, task):
         raise ValueError("an owning harness session is required")
     if not tab and action not in ("hold", "finish"):
         raise ValueError("this operation needs the exact tab")
-    if action in ("opened", "hold", "finish"):
+    if action in ("opened", "hold", "finish", "keep"):
         if not isinstance(task, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", task):
             raise ValueError("give the task's opaque reference; keep its description in the project")
     elif task is not None:
-        raise ValueError("only a task use or finish takes a task reference")
+        raise ValueError("only opened, hold, finish and keep take a task reference")
     key = (scope, tab)
     if other_profile(db, *key):
         raise ValueError("this native tab is recorded under a different profile; verify its scope")
@@ -137,10 +143,14 @@ def change(db, action, scope, tab, me, task):
             raise ValueError("an existing or borrowed tab cannot be claimed as newly opened")
         db.execute("INSERT OR IGNORE INTO tabs(scope,tab,opener) VALUES(?,?,?)", (*key, me if action == "opened" else ""))
         db.execute("INSERT OR IGNORE INTO use VALUES(?,?,?,?)", (*key, me, task))
-    elif action == "finish":
+    elif action in ("finish", "keep"):
+        if action == "keep" and (not row or row[1] or row[2]):
+            raise ValueError("a handoff requires an open tab with an active task")
         changed = db.execute("DELETE FROM use WHERE scope=? AND tab=? AND session=? AND task=?", (*key, me, task))
         if not changed.rowcount:
             raise ValueError("this session has no such active task on this tab or profile")
+        if action == "keep":
+            db.execute("UPDATE tabs SET opener=NULL WHERE scope=? AND tab=?", key)
     elif action == "reserve":
         if not row or (row[1] != me and status(db, *key)["state"] != "released"):
             raise ValueError("only an agent-opened tab released by every holder can be reserved")
@@ -164,7 +174,7 @@ def command(args):
         raise ValueError("tab coordination needs one unambiguous native chat identity")
     if os.environ.get("CODEX_THREAD_ID") == me:
         me = paths.codex_root(me) or me  # the parent chat can answer when its helper exits
-    if args.tab is not None and args.action in ("opened", "hold", "reserve"):
+    if args.tab is not None and args.action in ("opened", "hold", "keep", "reserve"):
         if browser_instance(args.browser) != args.instance:
             raise ValueError("the browser lifetime changed; read the tab again or hold the profile")
     with ledger(args.action not in ("mine", "status")) as db:

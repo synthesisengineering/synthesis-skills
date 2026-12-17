@@ -4500,6 +4500,12 @@ CORE_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5
 # autopilot_cli.py reads the decision (6), reports intake (5), updates wake instructions (1) and adds options (6).
 PLUGIN_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5 + 6 + 5 + 1 + 6
 
+# tab_use.py records a handoff in the task release transaction (4) and reports protected pages
+# with or without other readers (6). cli.py adds the action (1). weekly_tabs.py checks handoffs
+# and live protection flags before considering a close (4).
+CORE_BUDGET += 4 + 6 + 1
+PLUGIN_BUDGET += 4 + 6 + 1 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

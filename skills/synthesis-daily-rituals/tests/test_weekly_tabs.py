@@ -160,6 +160,30 @@ def test_an_old_completed_task_can_still_have_a_tab_in_use(tmp_path, browser):
     assert step() == "close"
 
 
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_explicit_handoff_is_kept_when_another_workspace_finishes(tmp_path, browser):
+    scope = output(browser=browser, workspace="elsewhere")["scope"]
+    profile = tab_use.scope_id(browser, "Work")
+    key = tab_use.target("fixture-run", 101)
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, key, "original-chat", "review")
+        tab_use.change(db, "hold", profile, key, "second-chat", "verify")
+        tab_use.change(db, "keep", profile, key, "original-chat", "review")
+        tab_use.change(db, "finish", profile, key, "second-chat", "verify")
+    # Same page in two tabs. Only the disposable copy is eligible.
+    path = write(tmp_path / "read", read_for(scope, [tab("w1/1"), tab("w1/2")]))
+    result = output(browser=browser, workspace="elsewhere", read=path)
+    assert (result["action"], result["tab"]) == ("close", "w1/2")
+
+
+@pytest.mark.parametrize("field", ["active", "pinned", "audible", "unsaved", "sensitive", "handed_off"])
+def test_live_protection_wins_over_stale_completion(tmp_path, field):
+    scope = output()["scope"]
+    item = tab("w1/1", **{field: True})
+    path = write(tmp_path / "read", read_for(scope, [item]))
+    assert output(read=path)["action"] == "verify-profile"
+
+
 def test_owner_answer_drives_review_across_workspaces_and_provider_id_changes(tmp_path):
     scope = output(workspace="second-project")["scope"]
     item = tab("w1/1")  # same browser profile, another project

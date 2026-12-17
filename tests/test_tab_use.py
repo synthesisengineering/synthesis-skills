@@ -78,6 +78,27 @@ def test_borrowed_and_unknown_tabs_and_other_profiles(call):
     assert call(dsh, "status")["state"] == "borrowed"
 
 
+def test_hand_to_person_survives_last_reader_and_interrupted_chat(call):
+    owner, reader, outsider = IDS
+    call(owner, "opened", task="deliver")
+    call(reader, "hold", task="check")
+    call(outsider, "keep", task="deliver", error=True)
+    call(owner, "keep", task="wrong-task", error=True)
+    call(owner, "keep", PROFILE, "deliver", error=True)
+    assert call(reader, "status").get("kept") is None
+    result = call(owner, "keep", task="deliver")
+    assert result["state"] == "held" and result["kept"] and len(result["owners"]) == 1
+    assert call(owner, "mine", []) == []
+    assert call(reader, "finish", task="check") == {"state": "kept"}
+    assert call(outsider, "status") == {"state": "kept"}
+    call(owner, "opened", task="retry", error=True)
+    call(owner, "reserve", error=True)
+    call(outsider, "hold", task="inspect")
+    assert call(outsider, "finish", task="inspect") == {"state": "kept"}
+    call(outsider, "reserve", error=True)
+    assert call(owner, "status", PROFILE + ["--instance", "new-run", "--tab", "81"])["state"] == "unknown"
+
+
 def test_helper_holds_are_answerable_by_its_native_parent(call, monkeypatch):
     monkeypatch.setattr(paths, "codex_root", lambda thread: "actual-parent")
     call("CODEX_THREAD_ID", "opened", task="helper-task")

@@ -38,6 +38,10 @@ def next_step(tab, scope, use):
     status = tab.get("status")
     if status in ("keep", "active", "draft") or tab.get("protected") is True:
         return "keep"
+    if use["state"] == "kept" or use.get("kept"):
+        return "keep"
+    if any(tab.get(flag, False) is not False for flag in ("active", "pinned", "audible", "unsaved", "sensitive", "handed_off")):
+        return "keep"
     if use["state"] in ("held", "closing"):
         if tab.get("in_use") is True and text(tab.get("current_use_evidence")):
             return "keep"
