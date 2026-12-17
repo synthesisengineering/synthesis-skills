@@ -46,6 +46,119 @@ def run(tmp_path: Path, *argv: str, env=None) -> subprocess.CompletedProcess:
                           env={**os.environ, "HOME": str(tmp_path / "home"), **(env or {})})
 
 
+# A link in the plan can stand in for five requests. Counting plan entries alone misses lost requests.
+ACTION_DAY = "2026-11-13"
+
+
+def action_plan(tmp_path):
+    plan, review = tmp_path / f"{ACTION_DAY}.md", tmp_path / "review.md"
+    review.write_text("# Review\n## Priority replies\n1. Time\n2. Price\n3. Door\n4. Route\n5. Call\n\n"
+                      "> 6. Quoted example\n\n## Other\n- Unrelated\n", encoding="utf-8")
+    plan.write_text("## Personal follow-through\n- See the [review](review.md#priority-replies)\n"
+                    "  **Decay ID:** group\n  **Decays:** 2026-11-15\n"
+                    "- Confirm the time\n  **Decay ID:** time\n  **Decays:** 2026-11-15\n"
+                    "- Confirm the price\n  **Decay ID:** cost\n  **Decays:** 2026-11-15\n"
+                    "## Answered questions\n- Which door?\n  **Decay ID:** door\n"
+                    "  **Resolved:** 2026-11-12\n  **Evidence:** Sent message 7, east door\n", encoding="utf-8")
+    return plan, review, ["actions", "--day", ACTION_DAY, "--plan", str(plan), "--review-list", str(review),
+                          "Priority replies", "time,cost,door,route,call"]
+
+
+def test_actions_look_from_the_linked_review_into_the_saved_plan_and_split_a_later_question(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    # The older answer concerns the door. The same thread now asks about access.
+    args.extend(["--ask", "access"])
+    before = plan.read_bytes(), review.read_bytes()
+    dated = subprocess.run([sys.executable, str(SCRIPTS / "decay_sweep.py"), "--as-of", ACTION_DAY,
+                            "--plans-dir", str(tmp_path), "--json"], capture_output=True, text=True,
+                           env={**os.environ, "SYNTHESIS_HOME": str(tmp_path / "empty")}, check=True)
+    assert json.loads(dated.stdout)["status"] == "CLEAR"  # every recorded action already has a date or a resolution
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1, result.stderr
+    assert json.loads(result.stdout) == {"expected": 6, "open": ["time", "cost"], "resolved": ["door"],
+                                         "missing": ["route", "call", "access"], "unclear": []}
+    assert before == (plan.read_bytes(), review.read_bytes())
+    plan.write_text(plan.read_text() + "## Open Actions\n" + "".join(
+        f"- Check {key}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-16\n" for key in ("route", "call", "access")))
+    result = run(tmp_path, *args)
+    assert result.returncode == 0 and "5 open" in result.stdout and "1 resolved" in result.stdout
+
+
+def test_actions_keep_two_asks_from_one_source_row_and_a_separate_reply_visible(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text(review.read_text().replace("1. Time", "1. Time and place"))
+    args[-1] = "time+place,cost,door,route,call"
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["missing"] == ["place", "route", "call"]
+    result = run(tmp_path, *args[:5], "--ask", "time", "--ask", "new-question", "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["missing"] == ["new-question"]
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "quote", "fence", "heading", "nested", "section",
+                                    "empty", "date", "alias", "same", "table", "no-input"])
+def test_actions_refuse_uncertain_source_coverage(tmp_path, change):
+    plan, review, args = action_plan(tmp_path)
+    if change == "missing":
+        args[-1] = "time,cost,door"
+    elif change == "duplicate":
+        args.extend(["--ask", "door"])
+    elif change == "heading":
+        review.write_text(review.read_text() + "\n## Priority replies\n1. New\n")
+    elif change == "nested":
+        review.write_text(review.read_text().replace("4. Route", "4. Route\n   - Another question"))
+    elif change in ("section", "table"):
+        review.write_text(review.read_text().replace("## Other", "### Other" if change == "section" else "| Ask |"))
+    elif change == "same":
+        args[-3:] = [str(plan), "Personal follow-through", "time,cost,door"]
+    elif change == "no-input":
+        args = args[:5]
+    elif change == "date":
+        args[2] = "2026-11-12"
+    elif change == "alias":
+        alias = tmp_path / "alias.md"
+        alias.symlink_to(review)
+        args[-3] = str(alias)
+    else:
+        content = review.read_text()
+        review.write_text({"quote": "> " + content.replace("\n", "\n> "), "fence": "~~~\n" + content + "~~~\n",
+                           "empty": "## Priority replies\n"}[change])
+    result = run(tmp_path, *args)
+    assert result.returncode == 2 and "day_sweep:" in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("extra", ["", "  **Sent:** 2026-11-12\n", "  **Resolved:** 2026-11-12\n",
+                                   "  **Resolved:** 2026-11-14\n  **Evidence:** Message 6\n"])
+def test_actions_require_a_dated_resolution_with_evidence_and_never_use_a_draft(tmp_path, extra):
+    plan, _, args = action_plan(tmp_path)
+    plan.write_text(plan.read_text() + "- Return the call\n  **Decay ID:** call\n" + extra +
+                    "## Draft\n- Send directions\n  **Decay ID:** route\n  **Decays:** 2026-11-14\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1
+    report = json.loads(result.stdout)
+    assert report["resolved"] == ["door"] and report["unclear"] == ["call"] and report["missing"] == ["route"]
+
+
+def test_actions_a_reused_id_cannot_hide_a_second_request(tmp_path):
+    plan, _, args = action_plan(tmp_path)
+    plan.write_text(plan.read_text() + "## Open Actions\n- New question\n  **Decay ID:** door\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["unclear"] == ["door"]
+
+
+def test_actions_refuse_a_source_that_changed_while_reading_the_plan(tmp_path, monkeypatch):
+    _, review, args = action_plan(tmp_path)
+    module = _load("day_sweep")
+    original = module.decay_sweep.commitments
+
+    def changed(*a, **kw):
+        review.write_text(review.read_text() + "\nMore text\n")
+        return original(*a, **kw)
+
+    monkeypatch.setattr(module.decay_sweep, "commitments", changed)
+    with pytest.raises(SystemExit, match="changed during the comparison"):
+        module.main(args)
+
+
 # --- the plan: every declared source from its last verified read --------------------------------------------------
 
 MANIFEST = ("workspace: desk\naccounts:\n  - address: pat@example.com\n    transport: gmail\n    role: primary\n"

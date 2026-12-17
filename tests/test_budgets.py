@@ -4538,6 +4538,11 @@ PLUGIN_BUDGET += 6 + 3 + 17 + 4 + 10 + 20
 CORE_BUDGET += 8 + 7 + 8 + 3
 PLUGIN_BUDGET += 8 + 7 + 8 + 3
 
+# day_sweep.py documents the action check (1), counts the original list (25), compares
+# request IDs with the plan and verifies unchanged inputs (48), and exposes the command
+# and outcomes (15 net). decay_sweep.py shares action blocks and parsing errors (8 net).
+PLUGIN_BUDGET += 1 + 25 + 48 + 15 + 8
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

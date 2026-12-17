@@ -9,6 +9,7 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--review-list FILE HEADING IDS] [--ask ID ...] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -154,6 +155,79 @@ def plan_text(found: dict) -> list:
     states = [row["state"] for row in found["sources"]]
     return lines + [f"sources: {len(states)} ({states.count('read')} to read, {states.count('held')} held, "
                     f"{states.count('never read')} never read)"]
+
+
+def review_ids(path: Path, section: str, ids: str) -> list[str]:
+    """Give every item in one named source list its own ID(s), before looking at the plan."""
+    errors, found, level, indents = [], 0, 0, []
+    for _, line in decay_sweep.operative_lines(path.read_text(encoding="utf-8"), errors):
+        heading = decay_sweep.HEADING.match(line)
+        if heading:
+            depth = len(line.lstrip()) - len(line.lstrip().lstrip("#"))
+            if depth > level > 0:
+                raise ValueError("select a flat source list without subsections")
+            level = depth if heading[1].strip() == section else 0
+            found += int(bool(level))
+        elif level:
+            listed = decay_sweep.LIST.match(decay_sweep.BOLD_NUMBERED.sub(r"\1\3\2\4\2", line))
+            if listed:
+                indents.append(len(listed[1]))
+            elif line.lstrip().startswith("|"):
+                raise ValueError("use a flat list for the source comparison")
+    groups = ids.split(",")
+    if errors or found != 1 or len(set(indents)) != 1:
+        raise ValueError("name one unambiguous section containing a flat list")
+    if len(indents) != len(groups):
+        raise ValueError(f"{len(indents)} source entries, {len(groups)} ID groups. Give one per entry in order.")
+    return [key for group in groups for key in group.split("+")]
+
+
+def actions(args) -> dict:
+    """The source supplies the denominator. A thread can contain several requests and several answers."""
+    day = decay_sweep.iso_day(args.day)
+    if not decay_sweep.named_plan(args.plan, args.day):
+        raise ValueError("use the dated plan or worker plan for the selected day")
+    files = [args.plan, *(Path(path) for path, _, _ in args.review_list)]
+    versions = {}
+    for path in files:
+        if not path.is_file() or path.suffix != ".md" or path.is_symlink():
+            raise ValueError("name a regular Markdown file directly")
+        stat = path.stat()
+        versions[path] = stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+    if any(args.plan.samefile(path) for path in files[1:]):
+        raise ValueError("use the original source list, not a copy of the plan being checked")
+    expected = [key for path, title, ids in args.review_list for key in review_ids(Path(path), title, ids)] + args.ask
+    if not expected or len(set(expected)) != len(expected) or not all(map(decay_sweep.ID.fullmatch, expected)):
+        raise ValueError("give each request a distinct Decay ID, including a later question in the same conversation")
+
+    blocks, matches = [], {key: [] for key in expected}
+    open_lines = {r["line"] for r in decay_sweep.commitments(args.plan, action_blocks=blocks)}
+    for block, held in blocks:
+        fields = {}
+        for _, line in block:
+            field = decay_sweep.FIELD.search(line)
+            if field:
+                fields.setdefault(field[1].lower(), []).append(field[2].strip())
+        keys = fields.get("decay id", [])
+        for key in keys:
+            if key not in matches:
+                continue
+            status = "unclear"
+            if len(keys) == 1 and held and block[0][0] in open_lines and not fields.get("resolved"):
+                status = "open"
+            elif len(keys) == 1 and len(fields.get("resolved", [])) == 1 and any(fields.get("evidence", [])):
+                stamp = fields["resolved"][0].removeprefix("✅").strip().split()
+                if stamp and datetime.fromisoformat(stamp[0].replace("Z", "+00:00")).date() <= day:
+                    status = "resolved"
+            matches[key].append(status)
+    for path, before in versions.items():
+        stat = path.stat()
+        if before != (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns):
+            raise ValueError("a review or plan changed during the comparison")
+    result = {"open": [], "resolved": [], "missing": [], "unclear": []}
+    for key, states in matches.items():
+        result[states[0] if len(states) == 1 else "unclear" if states else "missing"].append(key)
+    return dict(result, expected=len(expected))
 
 
 def calendar(args) -> dict:
@@ -303,9 +377,24 @@ def main(argv=None) -> int:
     r.add_argument("--workspace", required=True)
     for flag in ("--since", "--holds", "--custody"):
         r.add_argument(flag, type=Path)
-    for each in (p, c, r):
+    a = sub.add_parser("actions", help="check each source request against the saved plan")
+    a.add_argument("--day", required=True)
+    a.add_argument("--plan", type=Path, required=True)
+    a.add_argument("--review-list", nargs=3, action="append", default=[], metavar=("FILE", "HEADING", "IDS"),
+                   help="one comma-separated ID group per source row, joining separate asks in one row with +")
+    a.add_argument("--ask", action="append", default=[], help="a separate request's Decay ID, repeat for each")
+    for each in (p, c, r, a):
         each.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "actions":
+        try:
+            result = actions(args)
+        except (ValueError, OSError) as exc:
+            stop(str(exc))
+        print(json.dumps(result) if args.json else "\n".join(
+            [f"{result['expected']} requests, {len(result['open'])} open, {len(result['resolved'])} resolved"]
+            + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]))
+        return int(bool(result["missing"] or result["unclear"]))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

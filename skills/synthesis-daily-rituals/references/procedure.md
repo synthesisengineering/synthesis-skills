@@ -34,6 +34,8 @@ its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's 
 
 **Browser tabs** at Friday’s close or the first weekend ritual with a pending pass: follow the [profile-by-profile review](weekly-and-longer.md#friday-browser-tab-review) in Chrome and Safari. A weekly review already recorded for the workspace can still have a browser profile outstanding.
 
+**Correspondence at opening, mid-day, every sweep and close.** Identify [each request in the original conversations and linked lists](day-sweep.md#check-each-request-against-the-saved-plan) before reading the plan. After saving, run `day_sweep.py actions` against that set. Keep a new question separate from any earlier answer. An incomplete comparison leaves the ritual partial.
+
 **Desk** (only with a workers registry): `python3 -s <rituals>/scripts/ritual_workers.py coverage` prints the coverage line that opens every brief.
 
 Every script's exact command line, what it prints and its exit codes: [scripts.md](scripts.md).
