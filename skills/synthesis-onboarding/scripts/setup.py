@@ -2,6 +2,7 @@
 and optionally a workspace's repositories or an organization's configuration.
 
     python3 setup.py                     # interactive: everything, asking what it cannot detect
+    python3 setup.py all --no-calendar-sync   # remember a choice to skip the desktop calendar app and CLI
     python3 setup.py plugin [--clients claude,codex,muse] [--ref stable|main|vX.Y.Z]
     python3 setup.py plugin --collections writing[,engineering]   # those collections, the core and its guard; again adds
     python3 setup.py workspace [--kb URL|PATH] [--workspace NAME]   # new Mac: clone repos.yaml
@@ -1841,6 +1842,8 @@ def main(argv=None) -> int:
                              "set; run again naming another to add it")
     parser.add_argument("--no-launchctl", action="store_true", help="--day-end, --sessions-export: write the schedule without loading it")
     parser.add_argument("--no-input", action="store_true", help="never ask; fail naming the flag instead")
+    parser.add_argument("--calendar-sync", action=argparse.BooleanOptionalAction, default=None,
+                        help="all: install the Calendar Sync desktop app and CLI (default); remember --no-calendar-sync to skip")
     parser.add_argument("--compact-brief", action="store_true",
                         help="add the compaction brief to each synthesis workspace's instructions without asking")
     parser.add_argument("--session", default="", help="the session the principal types an install's or an uninstall's code in, "
@@ -1849,6 +1852,8 @@ def main(argv=None) -> int:
     parser.add_argument("--plugin-root", default="", help="codex-hooks: the Codex plugin folder whose hooks/hooks.json it declares")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.calendar_sync is not None and args.command != "all":
+        parser.error("--calendar-sync and --no-calendar-sync apply to full onboarding")
     if args.clients == []:
         parser.error("setup requires at least one app when --clients is given")
     if args.command == "dsh" and args.clients is not None:
@@ -1929,6 +1934,9 @@ def main(argv=None) -> int:
                     say(register_day_end(args.day_end, load=not args.no_launchctl))
                 if args.sessions_export:
                     say(register_sessions_export(load=not args.no_launchctl))
+            if args.command == "all":
+                import calendar_sync_install
+                say([calendar_sync_install.ensure(paths.install_dir() / "calendar-sync.json", args.calendar_sync, args.dry_run)])
         if args.command in ("workspace", "org") or (args.command == "all" and (args.kb or args.org_repo or args.new or (
                 interactive and confirm("Bring a workspace's repositories onto this Mac?", "--kb", default=False)))):
             import workspace
@@ -2033,6 +2041,8 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
     except install.InUse as exc:  # one declared meanwhile
         print("\n".join(lines + [f"stopped: {exc}"]))
         return 1
+    import calendar_sync_install
+    lines.append(calendar_sync_install.remove(paths.install_dir() / "calendar-sync.json", dry_run))
     print("\n".join(lines))
     return 0
 

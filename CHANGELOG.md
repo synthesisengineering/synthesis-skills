@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.59.0] - 2026-12-17
+
+### Added
+
+- Full onboarding installs the Synthesis Calendar Sync desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
 ## [5.57.0] - 2026-12-15
 
 ### Added

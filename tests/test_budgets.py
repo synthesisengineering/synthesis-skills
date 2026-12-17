@@ -4468,6 +4468,10 @@ PLUGIN_BUDGET += DELIVERY_LINES + 4 + 1
 # (1). The importer checks previous receipts (2), restores ranges (4) and records them (1).
 PLUGIN_BUDGET += 26 + 2 + 14 + 1 + 2 + 4 + 1
 
+# Full onboarding adds ten lines for the choice, normal install and uninstall.
+# The per-user app installer verifies pinned releases, owns only its files and recovers interrupted installs.
+PLUGIN_BUDGET += 10 + 449
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
