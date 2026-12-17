@@ -134,11 +134,18 @@ def owned(repo, found: list, session: str, claims: list, branch: str, base: str)
     commits that are not this session's. A merge is no one's to publish: what it brings arrives with what it merged."""
     recorded, mine = _recorded(), []
     own = set(_out(repo, "rev-list", "HEAD", "--not", *([base] if base else ["--remotes"]), f"--exclude={branch}", "--branches").split())
+    # Resolve each claim once for this attempt. A retry must see the current paths and links.
+    held = [board._parts(c) for c in claims]
+
+    def claimed(relative: str) -> bool:
+        path = board._parts(os.path.join(str(repo), relative))
+        return any(board.split_overlap(c, path) for c in held)
+
     for c in (c for c in found if not c["merge"]):
         by = recorded.get(c["sha"], "")
         seat = board.load(by) if by and by != session else None
-        inside = bool(c["files"]) and all(any(board.overlaps(cl, os.path.join(str(repo), f)) for cl in claims) for f in c["files"])
-        if by == session or (inside and (seat is None or seat.stale) and c["sha"] in own):
+        if by == session or (c["sha"] in own and (seat is None or seat.stale)
+                             and c["files"] and all(claimed(f) for f in c["files"])):
             mine.append(c)
     return mine
 
@@ -171,6 +178,16 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, records
             applied += 1
         if records and _git(temp, "diff", "--quiet", expected, "HEAD", "--", *records, env=LITERAL).returncode:
             return "refused", f"{repo}: the integrated records differ from the selected checkpoint; nothing pushed.", 0
+        # A clean merge of independent lines can pair one Mac's decision with the other Mac's obsolete next action.
+        if not records:
+            touched = {path for c in mine for path in c["files"] if path.startswith("projects/")}
+            if touched:
+                changed = _git(temp, "diff", "--name-only", "--no-renames", "-z", expected, "HEAD", "--", "projects", env=LITERAL)
+                conflicts = touched.intersection(changed.stdout.split("\0"))
+                if changed.returncode or conflicts:
+                    why = ", ".join(sorted(conflicts)[:10]) or "unable to compare project files"
+                    return "refused", (f"{repo}: project record conflict with {remote}/{target} at {base[:12]}: {why}. "
+                                       "Nothing pushed. Compare both checkpoints and reconcile with the context owner."), 0
         if not applied:
             return "nothing", "", 0
         pushed = _git(temp, "push", "--quiet", remote, f"HEAD:refs/heads/{target}")
@@ -204,13 +221,19 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
     upstream, is pushed as it is; else they are applied in a clean checkout of the upstream (`_integrate`). Only a
     fast-forward is pushed, and nothing is forced: an upstream that moved meanwhile is fetched and tried again, TRIES
     times in all."""
+    def read(args):
+        result = _git(repo, *args)
+        return None if result.returncode else result.stdout
+
     tracking = f"refs/remotes/{remote}/{target}"
+    head = expected or _out(repo, "rev-parse", "--verify", "HEAD")
+    if not head:
+        return False, 0, True, f"{repo}: no local checkpoint to verify; nothing pushed."
     for _ in range(TRIES):
         fetched = _git(repo, "fetch", "--quiet", remote)
         if fetched.returncode:
             return False, 0, True, f"{repo}: fetch from {remote} failed ({fetched.stderr.strip()[:200]}); commits are safe locally, nothing pushed."
         base = _out(repo, "rev-parse", "--verify", "--quiet", f"{tracking}^{{commit}}")
-        head = expected or "HEAD"
         if records and not base:
             return False, 0, True, f"{repo}: no fetched upstream for this checkpoint; nothing pushed."
         if records and expected and _git(repo, "diff", "--quiet", expected, base, "--", *records, env=LITERAL).returncode == 0:
@@ -237,6 +260,10 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
             if records and _git(repo, "diff", "--quiet", head, base, "--", *records, env=LITERAL).returncode:
                 return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."
             return True, 0, True, ""
+        from synthesis import project
+        problem = project.writer_conflict((p for c in mine for p in c["files"]), session, base, head, read)
+        if problem:
+            return False, 0, False, f"{repo}: {problem} Nothing pushed."
         alone = len(mine) == len(found) and (not base or _out(repo, "rev-list", "--count", f"{head}..{base}") == "0")
         if not alone and not base:
             return False, 0, True, (f"{repo}: {remote}/{target} does not exist yet, and {branch} holds commits that are not this "
@@ -245,7 +272,7 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
             pushed = _git(repo, "push", "--quiet", remote, f"{head}:refs/heads/{target}")
             how, said, count = ("pushed", _out(repo, "rev-parse", head), len(mine)) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
         else:
-            how, said, count = _integrate(repo, base, mine, remote, target, records=records, expected=expected)
+            how, said, count = _integrate(repo, base, mine, remote, target, records=records, expected=head)
         if how in ("refused", "nothing"):
             return how == "nothing", 0, alone, said
         _git(repo, "fetch", "--quiet", remote)

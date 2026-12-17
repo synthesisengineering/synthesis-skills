@@ -128,22 +128,36 @@ Checklists use `- [ ]` (open) and `- [x]` (done). Evidence or a waiver follows
 ## Ready work
 
 For a software backlog, use the existing checklist. After applying
-[software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.57.0/skills/synthesis-thinking-framework/references/delivery.md),
-mark each open row immediately after the checkbox. Use `[ready: group]` for
-work that can proceed under current authority or `[wait: reason]` for a real
-dependency, including a check already running. Use a short name without brackets.
-Only group work that can be tackled together. Give a field check its own group
-if its owner, access or timing differs. Keep the stable number after the marker.
+[software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.58.0/skills/synthesis-thinking-framework/references/delivery.md),
+mark each open row immediately after the checkbox. Keep the stable number
+after the marker. Use a short name without brackets.
+
+- `[ready: group]` means eligible for this candidate. Include **all** such groups.
+  A label names related work within the build. It never requires another build.
+- `[field: owner]` means a check or other action can advance without a build.
+- `[separate: reason]` means proceed independently because a specific boundary
+  prevents integration. Identify that boundary and the next check in the row.
+- `[wait: reason]` requires a real dependency, including a frozen tree under test.
+  Separate an independent check from the wait when one can run.
+
+After the marker, put `[critical]` on work needed to prevent harm or meet a
+hard deadline, or `[unblocks]` on a prerequisite. Name what it unblocks in
+the task. Prioritize those actions in that order, even on a device or another
+release. No priority tag clears a wait or grants permission.
 
 ```text
 - [ ] [wait: CI run 27] 1. Verify the frozen release (origin: principal)
 - [ ] [ready: import] 2. Resume an interrupted upload (origin: principal)
 - [ ] [wait: operator] 3. Confirm the install on the device (origin: principal)
 - [ ] [ready: import] 4. Prevent duplicates on retry (origin: principal)
+- [ ] [ready: guides] 5. Show how to recover the upload (origin: principal)
+- [ ] [field: device] [unblocks] 6. Verify the installed reader before rollout (origin: principal)
+- [ ] [separate: private repository] 7. Prepare its internal policy (origin: principal)
 ```
 
-The next action names row 2 and lists rows 2 and 4 together. Rows count checkbox
-positions starting at one, including completed rows. Group names match exactly.
+The next action highlights row 6 and proposes rows 2, 4 and 5 together. Row 7
+can advance separately. Hook rows count checkbox positions starting at one,
+including completed rows. Group names match exactly.
 Reconcile any unmarked or malformed open row before proceeding. Plans without
 these markers follow checklist order. Update marks at a real change, keeping
 origins, timestamps, evidence and all open promises. The marks guide attention.
@@ -154,6 +168,41 @@ a verified continuation, or record and alert on the blocker. A whole-run stop
 or pause takes precedence. The checklist count and close test include waiting
 items. Keep release choices and reasons for separating work in the decisions
 log. No second list is needed.
+
+### Check a proposed build in any session
+
+The same read-only check works on a supervised project's existing backlog.
+In a multi-section backlog keep the ID first, for example
+`- [ ] D2. [ready: import] [unblocks] Restore uploads before testing retries`.
+Use a unique ID per open item. For a marker before the ID, use `D2.` before
+the task description. A missing ID there gives the checkbox position prefixed
+with `#`. Only the Checklist counts in a file headed
+`# Autopilot plan:`. In a backlog, all sections except Parked and Moved out
+count. Fenced examples and HTML comments are ignored.
+
+Run `python3 -S "$AP" candidate --backlog <path>` from the installed helper
+in the skill's procedure. It neither engages a run nor changes a file. Compare
+the groups with actual changes and their consumers. Before submitting, add
+`--tree <full Git tree ID> --include D2 D5 ...` with every ID the diff covers.
+The IDs describe the proposed scope. The command cannot verify the diff or
+contact a provider. An omitted ready ID, an outside ID, an ambiguous record or
+an unclassified row returns `review` and a nonzero exit. Reconcile the record.
+Keep unrelated work and each approval boundary intact.
+
+Record each full candidate's first submission under `## Build history` in
+that same file as `- YYYY-MM-DD <full Git tree ID> <evidence or reason>`.
+Use one project day and the same timezone on every machine. Reconcile with
+live runs first. Only recorded trees count. A history with no entries proves
+nothing about hosted usage. Record mandatory gates and retries with the
+original entry. The same tree gives `reuse`: inspect the existing result and
+its inputs before spending again. Run every required gate.
+
+`combine` proposes one candidate. Target one or two new candidates per day.
+The third needs `--reason` explaining the specific harm of waiting. A fourth
+returns `hold` even with a reason. Work locally or on field checks and reconcile
+priorities with the owner before any emergency exception. A paused, stopped or
+blocked run holds regardless of count. `independent`, `wait` and `empty` have
+no combined build. The result guides planning and never authorizes a release.
 
 ## Origins and the count
 
@@ -295,7 +344,7 @@ post-compaction re-read restores the mode, not just the task.
 Everything the user has decided; never re-litigate these.
 
 ## Checklist
-<!-- For software backlogs prefix each open task with [ready: group] or [wait: reason] as in Ready work. -->
+<!-- For software, classify every task as ready, field, separate or wait as in Ready work. -->
 <!-- each item's origin: principal (the principal's request, their backlog, or a build their ruling ordered; another
 session's request counts) or self (it only fixes, reviews or re-reviews what this run produced). An item added after
 engagement also carries "added <time>", and a checked one "closed <time>": see Origins and the count. -->

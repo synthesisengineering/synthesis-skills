@@ -205,10 +205,11 @@ refuses an advance or records a wait, the wake does no work: start nothing new
 until the principal answers, and bring them the line it printed if they have not
 been asked yet ([procedure.md](procedure.md#when-the-count-stops-the-run)).
 
-In a [marked plan](plan-file.md#ready-work) the next open item belongs to the
-first ready group. Recheck waits and permissions before using the group. With
-no ready group, reconcile dependencies and the continuation. Respect a pause
-or count stop before selecting anything.
+In a [marked plan](plan-file.md#ready-work) read every ready group together.
+Put critical fixes and work that unblocks other results first. Advance independent
+checks while builds run. Recheck waits and permissions before acting. With no
+ready work, reconcile dependencies and the continuation. Respect a pause or
+count stop before selecting anything.
 
 Before the next open item, every wake checks what other people rely on:
 

@@ -75,7 +75,8 @@ COMMIT = re.compile(r"(?i)\btasks?\b|action items?|\bto[- ]?dos?\b|follow-?ups?|
                     r"|waiting|delegated|carried|carry[- ](?:forward|over)|^\W*this week\W*$")
 OTHER = re.compile(r"(?i)\W*(?:calendar|drafts?|unsent|standup|decisions?|open ask|sync|things to know|what happened|what changed|prs?\b|bugs)")
 CORRESPONDENCE_HEADING = re.compile(
-    r"(?P<open_section>open (?:actions?(?:\s*(?:&|and|/)\s*commitments?)?|commitments?)|(?:actions?|repl(?:y|ies)|decisions?) owed)"
+    r"(?P<open_section>open (?:actions?(?:\s*(?:&|and|/)\s*commitments?)?|commitments?)|(?:actions?|repl(?:y|ies)|decisions?) owed"
+    r"|(?:(?:personal|team|work)\s+)?follow[-\u2010\u2011 ]through)"
     r"|(?:resolved (?:actions?|requests?|decisions?)|answered questions?)(?:\s*(?:&|and|/)\s*(?:confirmations?|notes))?", re.I)
 FINISHED = re.compile(r"(?i)\b(?:completed|done|closed|finished|shipped|sent(?!\s+from\b))\b")  # `sent from my phone` says nothing
 # What is still to come: a word that says so anywhere, or `to` or `get` before the finishing word (`Tasks to get

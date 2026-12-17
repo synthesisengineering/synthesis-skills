@@ -116,7 +116,118 @@ def newest_session(project_dir: Path) -> tuple[str, str] | None:
     return max(found) if found else None
 
 
-def brief(project_dir: Path) -> str:
+def writer_id(session_id: str) -> str:
+    """A coordination key, never a credential. A roaming chat still has two independent working copies."""
+    import hashlib
+    from synthesis import rituals
+    root = getattr(board.load(session_id), "root", "") or session_id
+    machine = rituals._machine() or rituals.host()
+    return hashlib.sha256(f"{machine}\0{root}".encode()).hexdigest()[:24]
+
+
+def contribution(session_id: str) -> str:
+    return f"resources/artifacts/contributions/{writer_id(session_id)}.md"
+
+
+def _writer(text: str) -> str:
+    if "record writer" not in text.lower():
+        return ""
+    rows = re.findall(r"^[ \t]*(?:\*\*)?record writer\b.*$", _visible(text), re.I | re.M)
+    if not rows:
+        return ""
+    valid = re.fullmatch(r"\*\*Record writer:\*\*[ \t]+([a-f0-9]{24}|released)[ \t]*", rows[0])
+    return valid[1] if len(rows) == 1 and valid else "invalid"
+
+
+def _role(text: str, session_id: str) -> str:
+    owner = _writer(text)
+    if owner in ("", "released"):
+        return ""
+    if owner == "invalid":
+        return "Invalid or duplicate Record writer field. Stop and reconcile the project checkpoint."
+    if not session_id:
+        return "This project has a record writer. Resume in a bound session to check your role."
+    if owner == writer_id(session_id):
+        return "Record writer on this machine. Reconcile contributions before publishing shared records."
+    return f"Contributor. Keep shared records with their writer. Claim only your contribution at {contribution(session_id)}."
+
+
+def _restricted(owner: str, names: set[str], session_id: str) -> str:
+    if owner in ("", "released"):
+        return ""
+    if owner == "invalid":
+        return "Invalid or duplicate Record writer field."
+    if not session_id:
+        return "A record writer is assigned. Commit from the session that owns the records or its contribution."
+    note = contribution(session_id)
+    if owner != Path(note).stem:
+        return "" if names == {note} else f"Another session writes these records. Use your contribution at {note}."
+    folder = Path(note).parent.as_posix()
+    if any(n != note and (n == folder or n.startswith(folder + "/")) for n in names):
+        return "Keep the other session's contribution intact. Record the result in the shared checkpoint."
+    return ""
+
+
+def check_claims(claims: list[str], session_id: str) -> None:
+    """Local advice at claim time. Publication also checks the fresh upstream, including after a race."""
+    projects = {}
+    for name in claims:
+        path = Path(name.removesuffix("/**"))
+        for folder in (path, *path.parents):
+            if folder.parent.name == "projects":
+                projects.setdefault(folder, set()).add(str(path.relative_to(folder)))
+    for folder, names in projects.items():
+        context = folder / "CONTEXT.md"
+        try:
+            if context.is_symlink():
+                raise board.ClaimConflict(f"{context}: cannot verify writer through a link.")
+            if context.is_file():
+                why = _restricted(_writer(context.read_text(encoding="utf-8")), names, session_id)
+                if why:
+                    raise board.ClaimConflict(f"{folder}: {why}")
+        except (OSError, UnicodeError) as exc:
+            raise board.ClaimConflict(f"Cannot check the writer of {folder}: {exc}") from exc
+
+
+def _writer_at(read, revision, context: str) -> str:
+    """Read one immutable blob. None means the commit's actual index, including git commit --only."""
+    if revision == "":
+        return ""
+    source = ["ls-files", "-z", "--stage"] if revision is None else ["ls-tree", "-z", revision]
+    row = read(["--literal-pathspecs", *source, "--", context])
+    if row == "":
+        return ""
+    if not row or row.count("\0") != 1 or not row.startswith("100") or not row.endswith("\t" + context + "\0"):
+        return "invalid"
+    oid = row.split("\t", 1)[0].split()[1 if revision is None else 2]
+    blob = read(["cat-file", "blob", oid])
+    return "invalid" if blob is None else _writer(blob)
+
+
+def writer_conflict(changed, session_id: str, base: str, head: str | None, read) -> str:
+    projects = {}
+    for path in changed:
+        parts = path.split("/", 2)
+        if len(parts) == 3 and parts[0] == "projects":
+            projects.setdefault(parts[1], set()).add(parts[2])
+    for name, files in projects.items():
+        context = f"projects/{name}/CONTEXT.md"
+        current = _writer_at(read, base, context)
+        if "CONTEXT.md" in files:
+            proposed = _writer_at(read, head, context)
+            if proposed == "invalid" or (current and current != "released" and not proposed):
+                return f"{name}: keep one valid Record writer field. Only the writer can explicitly mark it released."
+            if current in ("", "released") and proposed not in ("", "released"):
+                if not session_id or proposed != writer_id(session_id):
+                    return f"{name}: the first writer must publish its own key."
+                current = proposed
+        why = _restricted(current, files, session_id)
+        if why:
+            return f"{name}: {why}"
+    return ""
+
+
+def brief(project_dir: Path, session_id: str = "") -> str:
     """What a session must have in context to continue: the directive, then current state."""
     parts = []
     directive = project_dir / "PRIME-DIRECTIVE.md"
@@ -125,6 +236,9 @@ def brief(project_dir: Path) -> str:
     context = project_dir / "CONTEXT.md"
     if context.is_file():
         text = context.read_text(encoding="utf-8")
+        role = _role(text, session_id)
+        if role:
+            parts.insert(0, role)
         block = STATE_BLOCK.search(text)
         parts.append("Current state (CONTEXT.md):\n" + (block.group(1).strip() if block else "\n".join(text.splitlines()[:60])))
         parts.append(plan(project_dir, text)[1])
@@ -281,6 +395,39 @@ def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, st
     return notes
 
 
+def _backlog(project_dir: Path, context: str) -> str:
+    """Explicit resume only. The latency-sensitive startup hook reads the compact project brief."""
+    from synthesis.autopilot import candidate
+
+    path = project_dir / "BACKLOG.md"
+    if path.is_symlink():
+        return "Backlog unread: check the linked file before selecting work."
+    declared = not path.exists()
+    if declared:
+        target, _ = plan(project_dir, context)
+        if not target or not target.endswith(".md") or Path(target).is_absolute() or ".." in Path(target).parts:
+            return ""
+        path = project_dir / target
+        if path.is_symlink() or path.resolve().parent != project_dir.resolve().joinpath(Path(target).parent):
+            return ""
+    if not path.is_file():
+        return ""
+    result = candidate(path)
+    if "error" in result:
+        return "Backlog unread: " + result["error"]
+    if not result["open"] or (declared and result["open"] == result["unclassified"]):
+        return ""
+
+    def count(group):
+        return sum(map(len, result[group].values()))
+
+    priority = [f"{kind} {', '.join(result[kind])}" for kind in ("critical", "unblocks") if result[kind]]
+    return (f"Backlog: {result['open']} open. Review the whole list before a build. "
+            f"Ready together: {count('ready')} across {len(result['ready'])} groups, {count('field')} field, "
+            f"{count('separate')} separate, {count('wait')} waiting, {result['unclassified']} unclassified. "
+            f"Build planning: {result['decision']}. " + " ".join(priority)[:180]).strip()
+
+
 def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bool = False) -> str:
     """The text a session needs to pick up a project, or the question it must ask first."""
     me = board.load(session_id) if session_id else None
@@ -297,14 +444,21 @@ def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bo
     if me and me.project and me.project != pid and not switch:
         return (f"This session is working project {me.project}; you asked to resume {pid}. Switch this session "
                 f"to {pid}, or stay on {me.project}? Nothing was switched (after a yes: synthesis resume {pid} --switch).")
+    text = (project_dir / "CONTEXT.md").read_text(encoding="utf-8") if (project_dir / "CONTEXT.md").is_file() else ""
+    backlog = _backlog(project_dir, text)
     if me and me.project == pid and not (switch or refresh):
         peers = [f"- {w}" for w in _peers(pid, project_dir, session_id) + carried_note(pid, project_dir)]
+        if backlog:
+            peers.append(backlog)
+        if role := _role(text, session_id):
+            peers.insert(0, f"- {role}")
         return "\n".join([f"Already working {pid} in this session; continuing without reloading."] + ["", "Before working:"] * bool(peers) + peers)
-    text = (project_dir / "CONTEXT.md").read_text(encoding="utf-8") if (project_dir / "CONTEXT.md").is_file() else ""
     newest = newest_session(project_dir)
-    lines = [brief(project_dir), "",
+    lines = [brief(project_dir, session_id), "",
              " | ".join(f"{k}: {field(text, k) or 'not stated'}" for k in ("Phase", "Status", "Last session"))
              + (f" | newest session entry: {newest[0]} in sessions/{newest[1]}" if newest else " | no dated session entry")]
+    if backlog:
+        lines.append(backlog)
     lines += [f"Next: {a}" for a in next_actions(text, 3)] or ["Next: none listed in CONTEXT.md"]
     warnings = []
     top = _out(project_dir, "rev-parse", "--show-toplevel")

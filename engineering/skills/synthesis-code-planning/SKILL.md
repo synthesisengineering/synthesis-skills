@@ -6,7 +6,7 @@ user-invocable: false
 depends_on: ["synthesis-thinking-framework"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.3.0"
+  version: "2.4.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -29,14 +29,15 @@ A checkpoint, decision or grant the user gives governs within its scope; these r
 6. **Select between close technical options yourself when the design is delegated to you.** Choose one, give the reasons and what it gives up, and proceed, since a close tradeoff is not a new approval gate; when another agent owns the delegated decision, it selects. Ask only for an open outcome choice (rule 1) or an approval the action still lacks (rule 3).
 7. **Run the consumer checks after every change, delegated or not.** Run the tests of the code that uses what changed (its callers and the programs that read its output) and any audit the work requires, and treat evidence the change made stale, such as earlier test runs, snapshots and approved outputs, as void until redone. A unit's own tests show only that it does what you changed it to do; delegation changes how often you ask, not what you verify.
 8. **Fix the root cause, not its surface, with the least code that does the job.** In code you write or review, the fix for a defect goes where the defect starts; prefer a built-in feature to custom code and follow the codebase's conventions: a patched symptom returns elsewhere, and a one-line config change beats 50 lines of custom code.
-9. **Plan the delivery before choosing the next patch.** For a software backlog, sprint or release, apply [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.57.0/skills/synthesis-thinking-framework/references/delivery.md) across the whole authorized scope. Group changes that can safely share checks and rollout. Explain each necessary split. Keep a separate acceptance result for each request so a shipped package cannot hide unfinished work.
+9. **Plan the delivery before choosing the next patch.** For a software backlog, sprint or release, apply [software delivery](https://github.com/synthesisengineering/synthesis-skills/blob/v5.58.0/skills/synthesis-thinking-framework/references/delivery.md) across the whole authorized scope. Group changes that can safely share checks and rollout. Explain each necessary split. Keep a separate acceptance result for each request so a shipped package cannot hide unfinished work.
+10. **Optimize for completion.** Give critical fixes and prerequisites priority. Ignore arrival order when composing the widest safe candidate. Account for scarce runners, retries and operator time. Compare verified closures with incoming requests. Check the proposed scope against every ready item before submitting a build.
 
 ## Contents
 
 - Which path: below. Read it first.
 - [Automation runtimes](#automation-runtimes): choosing an interpreter for a script or launcher.
 - [references/process.md](references/process.md): Inputs and Steps 1 to 4 (analyze, generate approaches in a template, evaluate and select, implement), with the diagnosis method. Read it for a real choice between approaches or a defect.
-- [Decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.57.0/skills/synthesis-thinking-framework/references/decision-ownership.md), in synthesis-thinking-framework: the whole contract rule 1 applies, of which rules 1 to 3 and 6 state the rows code work meets; it adds decision records and reopened premises. Read it when writing a decision record or reopening a settled choice.
+- [Decision ownership contract](https://github.com/synthesisengineering/synthesis-skills/blob/v5.58.0/skills/synthesis-thinking-framework/references/decision-ownership.md), in synthesis-thinking-framework: the whole contract rule 1 applies, of which rules 1 to 3 and 6 state the rows code work meets; it adds decision records and reopened premises. Read it when writing a decision record or reopening a settled choice.
 - [references/coverage-map.md](references/coverage-map.md): where each rule of 2.0.0, and of 1.1.1, lives now. Read it to check a rewrite.
 - [references/preserved.md](references/preserved.md): the 2.0.0 text replaced in 2.1.0, word for word, with reasons. Read it only to review a rewrite.
 

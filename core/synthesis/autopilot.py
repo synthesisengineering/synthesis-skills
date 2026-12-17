@@ -34,7 +34,7 @@ FIRST_WAKE_GRACE = 3600
 MAX_PLAN_BYTES = 4 << 20
 
 FIELD = re.compile(r"^\**([A-Za-z][A-Za-z ]{1,30}?)\**\s*:\**\s*(.*?)\s*$")
-ITEM = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s+(.*?)\s*$")
+ITEM = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+\[([ xX])\]\s+(.*?)\s*$")
 LIST = re.compile(r"^\s*[-*+]\s+(?:\[([ xX])\]\s+)?(.*?)\s*$")
 EVIDENCE = re.compile(r"\s(?:[—–]|--)\s+\S")
 STOPPED = re.compile(r"\b(deleted|stopped|ended|cancelled|canceled|removed)\b", re.I)
@@ -67,6 +67,24 @@ def _visible_lines(text: str) -> list[str]:
         if not fence:
             lines.append(line)
     return lines
+
+
+def delivery_groups(rows):
+    """One classification for the checklist at a wake and the project backlog before a build."""
+    groups = {key: {} for key in ("ready", "field", "separate", "wait")}
+    priority = {"critical": [], "unblocks": []}
+    missing, seen = [], set()
+    for key, text in rows:
+        mark = re.fullmatch(r"\[(ready|field|separate|wait):\s*([^\[\]]+)\]\s+(\S.*)", text, re.I)
+        if not key or key in seen or not mark or not mark[2].strip():
+            missing.append(key)
+        else:
+            groups[mark[1].lower()].setdefault(mark[2].strip(), []).append(key)
+            for tag in priority:
+                if mark[1].lower() != "wait" and mark[3].startswith(f"[{tag}] "):
+                    priority[tag].append(key)
+        seen.add(key)
+    return groups, priority, missing
 
 
 class Plan:
@@ -117,25 +135,24 @@ class Plan:
         return [text for done, text in self.items("checklist") if not done]
 
     def delivery(self) -> tuple[str, str]:
-        """An explicitly marked plan groups ready rows by name. Never infer authority from prose or order."""
+        """Show the whole cut, including independent work during CI. Labels do not grant authority."""
         rows = self.items("checklist")
-        if not any(text.lower().startswith(("[ready:", "[wait:")) for _, text in rows):
+        if not any(text.lower().startswith(("[ready:", "[field:", "[separate:", "[wait:")) for _, text in rows):
             return "", ""
-        group, first, peers = "", "", []
-        for position, (done, text) in enumerate(rows, 1):
-            if done:
-                continue
-            mark, sep, task = text.partition("] ")
-            kind, _, value = mark.partition(":")
-            if not (sep and value.strip() and "]" not in value and task.strip() and kind.lower() in ("[wait", "[ready")):
-                return "review", f"Classify checklist row {position} as [ready: group] or [wait: reason] first."
-            if kind.lower() == "[ready":
-                if not group:
-                    group, first = value.strip(), text
-                if value.strip() == group:
-                    peers.append(str(position))
-        if peers:
-            return "ready", f"{first} (review together, checklist rows {_names(peers)})"
+        groups, priority, missing = delivery_groups((str(i), text) for i, (done, text) in enumerate(rows, 1) if not done)
+        if missing:
+            return "review", f"Classify checklist rows {_names(missing)} as ready, field, separate or wait first."
+        parts = [f"{tag} {', '.join(ids)}" for tag, ids in priority.items() if ids]
+        first = next((ids[0] for ids in priority.values() if ids), "")
+        for kind, label in (("ready", "one candidate"), ("field", "field"), ("separate", "separate")):
+            if groups[kind]:
+                first = first or next(iter(groups[kind].values()))[0]
+                parts.append(label + ": " + " / ".join(f"{name} {', '.join(ids)}" for name, ids in groups[kind].items()))
+        if first:
+            summary = " | ".join(parts)
+            if len(summary) > 768:
+                return "review", "Read all checklist groups before selecting the combined candidate and independent checks."
+            return "ready", f"{rows[int(first)-1][1][:180]} ({summary})"
         return "wait", "Recheck the dependencies before choosing work."
 
     def next_item(self) -> str:
@@ -156,6 +173,78 @@ def load(path) -> Plan:
     path = Path(path)
     with open(path, "rb") as handle:
         return Plan(path, handle.read(MAX_PLAN_BYTES).decode("utf-8", "replace"))
+
+
+TREE = r"[a-f0-9]{40}(?:[a-f0-9]{24})?"
+
+
+def _candidate_rows(lines, plan):
+    """Respect the checklist boundary of a run. A project backlog can span several sections."""
+    rows, errors, seen, today = [], [], set(), set()
+    section, day, position = "", datetime.now().date(), 0
+    for number, line in enumerate(lines, 1):
+        if line.startswith("## "):
+            section = re.sub(r"\s*\(.*$", "", line[3:]).strip().lower()
+        elif section == "build history" and line.strip():
+            parts = line.split()
+            try:
+                stamp = datetime.strptime(parts[1], "%Y-%m-%d").date()
+                if parts[0] != "-" or stamp > day or not re.fullmatch(TREE, parts[2]):
+                    raise ValueError
+                seen.add(parts[2])
+                if stamp == day:
+                    today.add(parts[2])
+            except (IndexError, ValueError):
+                errors.append(f"build history row {number}")
+        elif (section == "checklist" if plan else not re.match(r"^(parked|moved out)\b", section)):
+            item = ITEM.match(line)
+            if item:
+                position += 1
+            if item and item[1] == " ":
+                if item[2].startswith("["):
+                    label = re.match(r"\[[^\]]+\]\s+(?:\[(?:critical|unblocks)\]\s+)?([\w-]+)\.\s", item[2])
+                    rows.append((label[1] if label else f"#{position}", item[2]))
+                else:
+                    key, _, task = item[2].partition(" ")
+                    rows.append((key.rstrip("."), task.lstrip()))
+    return rows, errors, seen, today
+
+
+def candidate(path: Path, tree="", include=None, reason="") -> dict:
+    """Read the project's own open rows. No engagement, repository writes or implicit approval."""
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(MAX_PLAN_BYTES + 1)
+        if len(data) > MAX_PLAN_BYTES:
+            raise ValueError("backlog exceeds the plan reader limit")
+        text = data.decode("utf-8")
+        lines = _visible_lines(text)
+    except (OSError, ValueError) as exc:
+        return {"decision": "review", "error": str(exc)}
+    plan = Plan(path, text) if any(line.lower().startswith("# autopilot plan:") for line in lines) else None
+    rows, errors, seen, today = _candidate_rows(lines, plan)
+    groups, priority, missing = delivery_groups(rows)
+    ready = {key for ids in groups["ready"].values() for key in ids}
+    included = set(include) if include else ready
+    if tree and not re.fullmatch(TREE, tree):
+        errors.append("use the full source tree ID")
+    if plan and (plan.status not in ("running", "waiting") or tally(plan)["stop"]):
+        decision = "hold"
+    elif missing or errors or ready != included:
+        decision = "review"
+    elif not ready:
+        decision = "independent" if groups["field"] or groups["separate"] else ("wait" if rows else "empty")
+    elif tree in seen:
+        decision = "reuse"
+    elif len(today) >= 3:
+        decision = "hold"
+    elif len(today) == 2 and not reason.strip():
+        decision = "explain third"
+    else:
+        decision = "combine"
+    return dict(decision=decision, open=len(rows), today=len(today), review=missing + errors, unclassified=len(missing),
+                omitted=sorted(ready - included), outside=sorted(included - ready), tree=tree,
+                reason=reason.strip(), **priority, **groups)
 
 
 def _moment(value: str) -> float | None:
@@ -300,11 +389,17 @@ def tally(plan: Plan) -> dict:
     no principal answer counts. An item with no origin, or no time the
     count can read (one more than five minutes ahead is rejected), is named in `unplaced` and left out, except that
     one of the run's own whose time was written but rejected counts as added now. A plan with no origins counts nothing."""
-    now, counted = time.time(), {"principal": 0, "self": 0, "open": 0, "unplaced": [], "tracked": False}
+    now, counted = time.time(), {"principal": 0, "added": 0, "self": 0, "open": 0, "unplaced": [], "tracked": False}
     for position, (done, text) in enumerate(plan.items("checklist"), 1):
         origin = ORIGIN.search(text)
         kind = origin.group(1).lower() if origin else ""
         counted["tracked"] = counted["tracked"] or bool(kind)
+        if kind == "principal" and (added := ADDED_AT.search(text)):
+            when = _moment(added[1])
+            if when is not None and -AHEAD <= now - when <= WINDOW:
+                counted["added"] += 1
+            elif when is None or when > now + AHEAD:
+                counted["unplaced"].append(_label(text, position))
         if kind == "principal" and not done:
             counted["open"] += 1
             continue
@@ -433,7 +528,7 @@ def turn_end_reason(plan: Plan, payload: dict, settings: dict) -> str | None:
     if kind:
         message = f"Your autopilot plan {where} has {len(items)} open. "
         if kind == "ready":
-            message += "Verify scope and prerequisites, then continue the ready group: "
+            message += "Verify scope and prerequisites. Combine compatible work and advance independent checks. "
         message += advice
         if kind == "wait":
             message += (" If all still wait, record Status: waiting with Waiting on: and a continuation, "

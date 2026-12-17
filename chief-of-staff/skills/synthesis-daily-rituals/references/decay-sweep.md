@@ -145,7 +145,9 @@ commitment written with no tag is carried for as long as someone copies it and n
   heading that says either way decides: a bucket under the task section is read unless its own words say
   finished, and the plan's own title places nothing. A heading that is all inline code is no heading to the sweep.
   Correspondence sections named `Open Actions`, `Open Actions & Commitments`, `Replies owed`, `Actions owed`
-  or `Decisions owed` carry their entries. A subsection named `Resolved Actions / Confirmations` closes its group.
+  or `Decisions owed` carry their entries. So do `Follow-through`, `Personal follow-through`, `Team follow-through`
+  and `Work follow-through`, with a space or hyphen between the words. An item without a date or a reason
+  to park it needs review. A subsection named `Resolved Actions / Confirmations` closes its group.
 - *Which entries.* Each top-level list entry there, and each row of a table that stands directly under such a
   heading, before any list. A table's first row is its header, so a block of piped lines with no header loses its
   first line. A row is named by its first cell that says what it is (not a number, not a time), and a row that is

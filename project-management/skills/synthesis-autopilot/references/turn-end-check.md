@@ -23,7 +23,7 @@ session, or when it cannot read either.
 
 | Plan status | The turn may end when | Otherwise the check asks |
 |---|---|---|
-| `running` | A background task will wake the session and the plan has no explicitly ready or unclassified work | Continue the ready group or reconcile dependencies. Unmarked plans name the first open item. With every item checked, verify and close. The check also names a missing continuation or backstop for a long run. |
+| `running` | A background task will wake the session and the plan has no explicitly ready or unclassified work | Review all ready groups and independent checks or reconcile dependencies. Unmarked plans name the first open item. With every item checked, verify and close. The check also names a missing continuation or backstop for a long run. |
 | `waiting` | `Waiting on:` names the event, and a continuation will wake the session: `session_crons` or `background_tasks` in the payload, or a `Continuation:` with an observed `First wake:` or still inside 60 minutes of `Engaged:`; plus a backstop with `stop:` for overnight or longer | Names what is missing, or says to set `Status: running` and do the work that does not depend on the wait |
 | `blocked` | Every open blocker carries `alerted`, and any blocker claiming a missing capability carries `probe:` | Names each blocker with no alert or no probe |
 | `paused` | Always (the principal asked to pause) | Nothing |
@@ -220,7 +220,7 @@ delivered one; the written report in the plan is always required.
 
 ```text
 $ python3 -S "$AP" wake-prompt --plan <plan>
-Autopilot wake for the plan at <plan>. Read that plan before anything else. If its Status is done, incomplete or cancelled, do no work: delete this scheduled job, read the deletion back, and stop. If another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise respect any pause, verify the plan against its sources and record this wake. For marked plans check status for the ready group, recheck dependencies and permissions and keep waits open. Continue only ready work, unless `cycle` says the count stops the run: then start nothing new until the principal answers.
+Autopilot wake for the plan at <plan>. Read that plan before anything else. If its Status is done, incomplete or cancelled, do no work: delete this scheduled job, read the deletion back, and stop. If another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise respect any pause, verify the plan against its sources and record this wake. For marked plans check status for all ready groups. Combine compatible work, advance field checks, recheck dependencies and permissions and keep waits open. Continue only ready work, unless `cycle` says the count stops the run: then start nothing new until the principal answers.
 ```
 
 **Takeover** of a plan whose owner has gone silent past `Silent after:`:
