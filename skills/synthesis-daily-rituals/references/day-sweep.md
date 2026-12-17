@@ -165,7 +165,8 @@ later asks about access in the same thread.
 
 ```sh
 python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-11-13 --plan 2026-11-13.md \
-  --review-list review.md 'Priority replies' time+place,door --ask access --json
+  --review-list review.md 'Priority replies' time+place,door --ask access \
+  --expect door resolved --expect access open --json
 ```
 
 Use the original Markdown file and exact heading of a flat list. Each comma
@@ -173,6 +174,14 @@ starts the next list item. A plus joins separate requests in that item.
 Repeat `--review-list` for another list and `--ask` for each other request.
 For a mixed or nested source, enumerate each request from the full read
 with `--ask` and account separately for any items that need no action.
+
+Check the latest evidence for each request, including replies in other channels.
+Record each answer separately. Keep a promise to do something open until it is fulfilled.
+When a later request replaces an offer, close the offer with the reply as evidence
+and give the new request its own entry with the current owner. Supply
+`--expect ID open` or `--expect ID resolved` for each state you established from
+the source. A plan can include every ID and still be wrong. A mismatch names the
+ID and both states and makes the comparison fail.
 
 Give each request a separate entry under the corresponding action heading
 with its own `**Decay ID:**` line. To record an answer, keep the ID and add

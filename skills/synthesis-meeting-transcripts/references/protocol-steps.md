@@ -140,6 +140,16 @@ original named fetch with `--record-filing <saved-manifest.json>`. It checks the
 and the source snapshot. Commit the private filing record it returns together with the meeting files.
 The record uses filenames relative to the meetings folder, so it can move with the archive to another Mac.
 
+**An older filing may name the Google document and lack a source snapshot line.** Leave its bytes intact.
+Run the named fetch and inspect the returned document ID, `canonical_files` and `source_snapshot`.
+Compare the selected tab and notes against the archived originals. Confirm that each file names this
+document in its source header. Review all the saved hashes, passages and ranges before registering.
+With `--record-filing`, add `--reviewed-snapshot` followed by the 64 hexadecimal digits after `sha256:`
+from the reviewed snapshot. The private filing record can then hold that snapshot for these files.
+Registration requires the same source on the new read and full transcript coverage. A conflicting
+snapshot, missing transcript, changed source or missing provider ID keeps the filing open.
+The normal rule for replacing a previous receipt still applies. Repeat reads need no extra options.
+
 A repeat fetch checks that private record. A changed word, a missing meeting or an extra meeting that names
 the source requires reconciliation. A window sweep keeps a registered source on its unsaved list if a
 file is missing or its bytes changed. For older combined files without a record, recover the originals and
@@ -181,6 +191,10 @@ verifying the exact set.
 The verifier counts timestamps and speaker lines. A short conversation can fall below both thresholds.
 For an exact file check, `--source-transcript <primary-export.txt>` compares the entire verbatim section
 with the archived primary transcript, including its timestamps and speaker labels.
+The check recognizes earlier headings such as `## Full transcript` and `## Transcript (verbatim)`
+and stops before a separate notes or summary section. Two transcript headings are ambiguous.
+Keep new filings under `## Verbatim transcript`. A low count alone calls for a comparison with
+the original before adding anything to a short file.
 Do not use a count of speakers or timestamps to conclude that all the words survived.
 A saved manifest lets the check cover several files in one pass. Each can hold a distinct passage.
 The verifier compares all nonblank lines in order within each passage, including timestamps and

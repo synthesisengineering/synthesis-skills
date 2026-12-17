@@ -9,7 +9,7 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
-    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--review-list FILE HEADING IDS] [--ask ID ...] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -200,6 +200,10 @@ def actions(args) -> dict:
     if not expected or len(set(expected)) != len(expected) or not all(map(decay_sweep.ID.fullmatch, expected)):
         raise ValueError("give each request a distinct Decay ID, including a later question in the same conversation")
 
+    wanted = dict(args.expect)
+    if (len(wanted) != len(args.expect) or wanted.keys() - set(expected)
+            or any(value not in ("open", "resolved") for value in wanted.values())):
+        raise ValueError("use --expect once per reviewed ID with its open or resolved state")
     blocks, matches = [], {key: [] for key in expected}
     open_lines = {r["line"] for r in decay_sweep.commitments(args.plan, action_blocks=blocks)}
     for block, held in blocks:
@@ -226,7 +230,10 @@ def actions(args) -> dict:
             raise ValueError("a review or plan changed during the comparison")
     result = {"open": [], "resolved": [], "missing": [], "unclear": []}
     for key, states in matches.items():
-        result[states[0] if len(states) == 1 else "unclear" if states else "missing"].append(key)
+        status = states[0] if len(states) == 1 else "unclear" if states else "missing"
+        if status in ("open", "resolved") and key in wanted and status != wanted[key]:
+            result.setdefault("mismatches", []).append({"id": key, "expected": wanted[key], "found": status})
+        result[status].append(key)
     return dict(result, expected=len(expected))
 
 
@@ -383,6 +390,8 @@ def main(argv=None) -> int:
     a.add_argument("--review-list", nargs=3, action="append", default=[], metavar=("FILE", "HEADING", "IDS"),
                    help="one comma-separated ID group per source row, joining separate asks in one row with +")
     a.add_argument("--ask", action="append", default=[], help="a separate request's Decay ID, repeat for each")
+    a.add_argument("--expect", nargs=2, action="append", default=[], metavar=("ID", "STATE"),
+                   help="expected open or resolved state from the latest evidence for a reviewed request")
     for each in (p, c, r, a):
         each.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -393,8 +402,9 @@ def main(argv=None) -> int:
             stop(str(exc))
         print(json.dumps(result) if args.json else "\n".join(
             [f"{result['expected']} requests, {len(result['open'])} open, {len(result['resolved'])} resolved"]
-            + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]))
-        return int(bool(result["missing"] or result["unclear"]))
+            + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
+            + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]))
+        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches")))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

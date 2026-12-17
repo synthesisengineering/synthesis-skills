@@ -4550,6 +4550,15 @@ PLUGIN_BUDGET += 1 + 25 + 48 + 15 + 8
 CORE_BUDGET += 21 + 26 + 3 + 3 + 1
 PLUGIN_BUDGET += 21 + 26 + 3 + 3 + 1 - 15
 
+# day_sweep.py checks request expectations (4), compares states (3) and exposes both (3).
+# Slack preflight.py indexes conversation metadata (17), checks Enterprise host, type
+# and workspace (14) and accepts the context file (2 net). verify_transcripts.py separates
+# earlier speech and notes headings (10) and explains exact vs structural reads (4 net).
+# fetch-meeting.py tracks provider IDs (4), checks the reviewed digest on registration and
+# repeat reads (4), checks identity and conflicting headers (8 net), records the binding (2) and
+# exposes the reviewed digest (3).
+PLUGIN_BUDGET += 4 + 3 + 3 + 17 + 14 + 2 + 10 + 4 + 4 + 4 + 8 + 2 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

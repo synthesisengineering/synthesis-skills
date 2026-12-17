@@ -44,6 +44,9 @@ Create `.agents/slack-sync.yaml` in each project that uses this skill. Existing 
 workspace: example-workspace
 principal_user_id: U0EXAMPLE00
 slack_workspace_domain: example-workspace.slack.com
+# Optional for shared Enterprise links. Verify both against the authorized installation.
+# slack_workspace_id: T0EXAMPLE01
+# slack_enterprise_domain: example.enterprise.slack.com
 
 transcripts_repo: ~/workspaces/example-workspace/ai-knowledge-example-workspace-<person>-private
 transcripts_path: transcripts

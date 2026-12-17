@@ -415,6 +415,52 @@ def test_named_fetch_keeps_an_existing_joined_record(monkeypatch, tmp_path, caps
     assert list(meetings.iterdir()) == [joined] and joined.read_text() == original
 
 
+def test_older_meeting_can_register_the_reviewed_snapshot_without_rewriting_it(monkeypatch, tmp_path, capsys):
+    words = "00:04:00\nAda: What time?\nRay: At noon.\nAda: See you then."
+    drive = FakeDrive(TABS, {**TEXTS, "t.k2": words}, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    meetings = tmp_path / "repo/transcripts/meetings"
+    meetings.mkdir(parents=True)
+    record = meetings / "short.md"
+    manifest = tmp_path / "saved.json"
+    original = ("> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n---\n"
+                "## Verbatim transcript — primary source\n" + words + "\n## Generated notes\nA short exchange.\n")
+
+    def review(text):
+        record.write_text(text)
+        manifest.write_text(json.dumps([{"path": str(record), "sha256": hashlib.sha256(record.read_bytes()).hexdigest()}]))
+
+    def fetch(*options):
+        rc = run_main(monkeypatch, tmp_path, drive, "standup", "--date", "2026-10-05", *options)
+        return rc, json.loads(capsys.readouterr().out.splitlines()[-1])
+
+    review(original)
+    rc, report = fetch()
+    assert rc == 1 and report["reason"] == "no reviewed filing record"
+    receipt = Path(report["filing_record"])
+    digest = report["source_snapshot"].split("sha256:")[-1]
+    register = ("--record-filing", str(manifest), "--reviewed-snapshot")
+    assert fetch(*register[:-1])[0] == 1 and fetch(*register, "0" * 64)[0] == 1
+    # A matching filename cannot stand in for the provider identity on an older file.
+    record = record.rename(meetings / "standup-2026-10-05.md")
+    review(original.replace("doc1", "another"))
+    assert fetch(*register, digest)[0] == 1 and not receipt.exists()
+    record = record.rename(meetings / "short.md")
+    for bad in (original.replace("noon", "midnight"), original.replace("Ray: At noon.\n", ""),
+                original.replace("---", "**Source snapshot:** google-drive:doc1 sha256:" + "0" * 64 + "\n---")):
+        review(bad)
+        assert fetch(*register, digest)[0] == 1 and not receipt.exists()
+    review(original)
+    assert fetch(*register, digest)[0] == 0
+    before = receipt.read_bytes()
+    assert fetch()[1]["verification"] == "already-filed"
+    assert record.read_text() == original and receipt.read_bytes() == before
+    record.write_text(original.replace("noon", "midnight"))
+    assert fetch()[0] == 1 and receipt.read_bytes() == before
+    record.write_text(original)
+    drive = FakeDrive(TABS, {**TEXTS, "t.k2": words, "t.notes": "Revised."}, listing=drive.listing)
+    assert fetch()[0] == 1 and receipt.read_bytes() == before
+
+
 def test_named_fetch_recognizes_both_filed_portions_and_a_changed_source(monkeypatch, tmp_path, capsys):
     drive = FakeDrive(TABS, TEXTS, listing=row("doc1", "2026-10-05T15:00:00Z"))
     args = ("standup", "--date", "2026-10-05")

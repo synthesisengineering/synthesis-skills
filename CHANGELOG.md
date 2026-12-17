@@ -10,7 +10,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - Chats can [review a finished browser task](skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) before the weekly cleanup. The chat that opened a temporary tab sees it again after the last reader finishes. A draft, a page handed to a person or an uncertain identity keeps the tab open. Confirming a close requires a fresh inventory showing the target is gone and a second known tab is present.
 - Claude Code can register Chrome tabs and readers automatically on a [verified local profile](skills/synthesis-project-management/references/coordination.md#browser-tabs-shared-by-chats). Other clients and unverified profiles use explicit registration. The review command leaves browser actions to the user or the authorized chat.
-- The [daily sweep](skills/synthesis-daily-rituals/references/day-sweep.md#check-each-request-against-the-saved-plan) can compare individual requests in a linked review with the saved plan. One list item can contain several requests. A later question in an answered conversation gets its own entry.
+- The [daily sweep](skills/synthesis-daily-rituals/references/day-sweep.md#check-each-request-against-the-saved-plan) can compare individual requests in a linked review with the saved plan. One list item can contain several requests. A later question in an answered conversation gets its own entry. The reviewer can also flag an open item that was already answered or a promise that is still due.
+- For [Slack Enterprise links](skills/synthesis-slack-sync/references/sync-protocol.md), the checker matches the configured host, workspace ID, conversation ID and type against the supplied conversation metadata.
+- The [meeting reader](skills/synthesis-meeting-transcripts/references/protocol-steps.md#when-recordings-overlap) recognizes earlier transcript headings. A reviewed filing can bind a Google source snapshot to the exact saved files without rewriting them. Every source line still needs to match.
 
 ### Fixed
 

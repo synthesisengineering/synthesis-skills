@@ -396,6 +396,32 @@ def test_a_short_saved_meeting_can_be_checked_against_its_primary_source(tmp_pat
     assert v.main([str(tmp_path), "--source-transcript", str(source)]) == 2
 
 
+def test_three_turn_archive_checks_the_speech_with_earlier_headings(tmp_path, capsys):
+    words = "00:04:00\nAda: What time?\nRay: At noon.\nAda: See you then."
+    source = _write(tmp_path, "primary.txt", words)
+    record = tmp_path / "saved.md"
+    args = ["--file", str(record), "--source-transcript", str(source), "--json"]
+    for heading, notes in (("## 📖 Verbatim transcript", "## Generated notes"),
+                           ("## Transcript (verbatim)", "## Gemini notes — summary"),
+                           ("### Verbatim transcript — primary source", "### AI-generated notes"),
+                           ("## Full transcript", "## Notes (generated)")):
+        def saved(passage):
+            return f"# Review\n{heading}\n{passage}\n{notes}\n{words}\n"
+        record.write_text(saved(words))
+        before = record.read_bytes()
+        assert v.main(args[:2] + ["--json"]) == 1
+        assert "--source-transcript" in json.loads(capsys.readouterr().out)["results"][0]["reason"]
+        assert v.main(args) == 0 and record.read_bytes() == before
+        for edit in (words.replace("noon", "midnight"), words.rsplit("\n", 1)[0], "",
+                     words + "\n" + heading + "\n" + words, words.replace("Ray:", "Sam:")):
+            record.write_text(saved(edit))
+            assert v.main(args) == 1
+        capsys.readouterr()
+    for label in ("Transcript summary", "Generated notes", "Notes on the transcript"):
+        record.write_text(f"## {label}\n{words}\n")
+        assert v.main(args) == 1
+
+
 def test_primary_check_covers_all_speech_even_when_the_counts_already_pass(tmp_path):
     import hashlib
     import json

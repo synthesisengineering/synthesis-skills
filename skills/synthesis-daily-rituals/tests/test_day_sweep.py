@@ -145,6 +145,24 @@ def test_actions_a_reused_id_cannot_hide_a_second_request(tmp_path):
     assert result.returncode == 1 and json.loads(result.stdout)["unclear"] == ["door"]
 
 
+def test_actions_compare_later_evidence_even_when_every_request_has_an_entry(tmp_path):
+    plan, _, args = action_plan(tmp_path)
+    args = args[:5] + ["--ask", "time", "--ask", "door", "--expect", "time", "resolved", "--expect", "door", "open"]
+    before = plan.read_bytes()
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["mismatches"] == [
+        {"id": "time", "expected": "resolved", "found": "open"},
+        {"id": "door", "expected": "open", "found": "resolved"},
+    ]
+    assert "time: expected resolved, found open" in run(tmp_path, *args).stdout
+    assert plan.read_bytes() == before
+    assert run(tmp_path, *args[:-6], "--expect", "time", "open", "--expect", "door", "resolved").returncode == 0
+    for key, state in [("offer", "open"), ("time", "open"), ("time", "maybe")]:
+        bad = args if state == "open" else args[:-6]
+        assert run(tmp_path, *bad, "--expect", key, state).returncode != 0
+
+
 def test_actions_refuse_a_source_that_changed_while_reading_the_plan(tmp_path, monkeypatch):
     _, review, args = action_plan(tmp_path)
     module = _load("day_sweep")
