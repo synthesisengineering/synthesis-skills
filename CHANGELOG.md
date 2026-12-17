@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Added
 
+- Software planning groups compatible changes across the whole backlog and highlights critical fixes and prerequisites. Autopilot shows the same work after a wait or compaction. A read-only check lists omissions before a build, distinguishes a retry from a new candidate and keeps work on installed software visible while CI runs.
 - Two sessions on different computers can share a project and designate one writer for its records. Each contributor gets a separate note. The startup brief shows the role, local claims and Git commits check it, and Synthesis handoff checks the published writer again on each attempt. The writer can transfer the role in a checkpoint. Both computers need the updated tools. See [working on both Macs](skills/synthesis-mac-sync/references/leaving-and-arriving.md#working-on-both-macs).
 
 ### Fixed

@@ -37,7 +37,7 @@ board (one small file per session).
 12. **Dispatch Codex only through `scripts/codex_dispatch.py`;** never call Codex unavailable without `--doctor`.
 14. **One ordered backlog per project.** One checklist, in the plan CONTEXT.md names on `**Plan:**`, each item marked `origin: principal` (the principal's request or backlog, a build their ruling ordered, or another session's request) or `origin: self` (it only fixes, reviews or re-reviews what the work produced).
 15. **The backlog must shrink.** Write its count of open principal items at each day's first session; when it rises two days running, stop and re-plan with the principal. At every checkpoint count principal items closed and self items added since the last checkpoint; when, over a day, the second outnumbers the first, stop new work and ask the principal one line: continue, narrow or stop.
-16. **Finish before starting.** Work the list top-down: finish, ship and install an item before starting anything new. A side quest is fine only when it serves the principal's goals; anything else goes on the list at its place.
+16. **Finish together.** Prioritize critical fixes and prerequisites. Group all compatible software across the list, then finish, ship and install it. A side quest is fine only when it serves the principal's goals.
 17. **Integrate from a clean checkout.** Another session's work in a checkout blocks a merge, rebase or pull there, or is swept in; `synthesis handoff` publishes your own commits from a clean worktree of the upstream (2026-12-01).
 
 ## Contents

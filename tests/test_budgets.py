@@ -4493,6 +4493,13 @@ PLUGIN_BUDGET += 3
 CORE_BUDGET += 3 + 4
 PLUGIN_BUDGET += 3 + 4
 
+# autopilot.py shares group and priority recognition (18), replaces the first-group walk (-1), counts
+# incoming requests (6), reads active rows and distinct trees (35) and compares scope and capacity (37).
+# project.py summarizes a bounded local backlog (33) on either explicit resume path (5), outside the hook.
+CORE_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5
+# autopilot_cli.py reads the decision (6), reports intake (5), updates wake instructions (1) and adds options (6).
+PLUGIN_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5 + 6 + 5 + 1 + 6
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

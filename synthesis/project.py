@@ -395,6 +395,39 @@ def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, st
     return notes
 
 
+def _backlog(project_dir: Path, context: str) -> str:
+    """Explicit resume only. The latency-sensitive startup hook reads the compact project brief."""
+    from synthesis.autopilot import candidate
+
+    path = project_dir / "BACKLOG.md"
+    if path.is_symlink():
+        return "Backlog unread: check the linked file before selecting work."
+    declared = not path.exists()
+    if declared:
+        target, _ = plan(project_dir, context)
+        if not target or not target.endswith(".md") or Path(target).is_absolute() or ".." in Path(target).parts:
+            return ""
+        path = project_dir / target
+        if path.is_symlink() or path.resolve().parent != project_dir.resolve().joinpath(Path(target).parent):
+            return ""
+    if not path.is_file():
+        return ""
+    result = candidate(path)
+    if "error" in result:
+        return "Backlog unread: " + result["error"]
+    if not result["open"] or (declared and result["open"] == result["unclassified"]):
+        return ""
+
+    def count(group):
+        return sum(map(len, result[group].values()))
+
+    priority = [f"{kind} {', '.join(result[kind])}" for kind in ("critical", "unblocks") if result[kind]]
+    return (f"Backlog: {result['open']} open. Review the whole list before a build. "
+            f"Ready together: {count('ready')} across {len(result['ready'])} groups, {count('field')} field, "
+            f"{count('separate')} separate, {count('wait')} waiting, {result['unclassified']} unclassified. "
+            f"Build planning: {result['decision']}. " + " ".join(priority)[:180]).strip()
+
+
 def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bool = False) -> str:
     """The text a session needs to pick up a project, or the question it must ask first."""
     me = board.load(session_id) if session_id else None
@@ -412,8 +445,11 @@ def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bo
         return (f"This session is working project {me.project}; you asked to resume {pid}. Switch this session "
                 f"to {pid}, or stay on {me.project}? Nothing was switched (after a yes: synthesis resume {pid} --switch).")
     text = (project_dir / "CONTEXT.md").read_text(encoding="utf-8") if (project_dir / "CONTEXT.md").is_file() else ""
+    backlog = _backlog(project_dir, text)
     if me and me.project == pid and not (switch or refresh):
         peers = [f"- {w}" for w in _peers(pid, project_dir, session_id) + carried_note(pid, project_dir)]
+        if backlog:
+            peers.append(backlog)
         if role := _role(text, session_id):
             peers.insert(0, f"- {role}")
         return "\n".join([f"Already working {pid} in this session; continuing without reloading."] + ["", "Before working:"] * bool(peers) + peers)
@@ -421,6 +457,8 @@ def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bo
     lines = [brief(project_dir, session_id), "",
              " | ".join(f"{k}: {field(text, k) or 'not stated'}" for k in ("Phase", "Status", "Last session"))
              + (f" | newest session entry: {newest[0]} in sessions/{newest[1]}" if newest else " | no dated session entry")]
+    if backlog:
+        lines.append(backlog)
     lines += [f"Next: {a}" for a in next_actions(text, 3)] or ["Next: none listed in CONTEXT.md"]
     warnings = []
     top = _out(project_dir, "rev-parse", "--show-toplevel")
