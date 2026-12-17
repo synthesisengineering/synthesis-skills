@@ -4512,6 +4512,12 @@ PLUGIN_BUDGET += 4 + 6 + 1 + 4
 CORE_BUDGET += 6 + 4 + 4 + 2
 PLUGIN_BUDGET += 6 + 4 + 4 + 2
 
+# tab_use.py keeps pending calls (2), defines outcomes (5), pairs native results in one scan (33),
+# checks the selected local profile and agent (36) and applies receipts in one transaction (50).
+# hook.py reconciles at startup (3), isolates reader failures (12) and observes permitted calls (4).
+CORE_BUDGET += 2 + 5 + 33 + 36 + 50 + 3 + 12 + 4
+PLUGIN_BUDGET += 2 + 5 + 33 + 36 + 50 + 3 + 12 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

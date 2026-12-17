@@ -443,6 +443,10 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
 
 ## Browser tabs shared by chats
 
+Claude Code can record a new Chrome tab automatically when its verified workspace device has a [local tab profile](../../synthesis-agent-guardrails/references/config.md#keys). A create request alone leaves the tab unclaimed. At the next browser call, a shell check of `synthesis tabs mine`, turn end or resume, Synthesis matches the extension's success to the same call, chat, agent, profile, selection and browser lifetime. Look for the new task in `synthesis tabs mine`. Finish that task once. A recorded hold survives a turn ending. It gives no permission to close the page.
+
+For a missing or uncertain result, verify the native identity before manual registration. Use the manual steps below for other clients, popups without their own verified creation result and borrowed pages. A browser may close temporary tabs at turn end. Use its own handoff control as well as a hold for any unfinished work. A changed number or a restored page needs fresh evidence.
+
 A chat answers for the work it does in a tab. Use the same local Synthesis board from Codex, Claude Code or DeepSeek Harness. At the first browser action, verify the ordinary browser profile and record a short opaque task reference in the project's private checkpoint. Keep page titles, addresses and the reason the tab matters in that project. Use the same identifier for the physical browser profile in every project that uses it. If the connector cannot establish that profile or the chat cannot record its hold, keep the affected tab open and record the gap in the task. Never infer a free tab from an unavailable board.
 
 - When an authorized browser opens a new tab for your task, confirm the returned tab and record `synthesis tabs opened --browser chrome --profile PROFILE --instance RUN --tab ID --task REF`. For an existing tab, use `hold` before working in it. A borrowed tab stays under its original owner's control. Multiple chats or tasks can hold the same tab. On handoff, the recipient takes its hold before the sender finishes its own.

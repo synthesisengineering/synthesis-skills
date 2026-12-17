@@ -392,3 +392,149 @@ def test_normal_browser_actions_read_one_current_shared_tab_list(tmp_path, monke
                  "action_summary": "Opens the documentation index"}
         assert guards.check_desktop("browser", guards.BROWSER + "computer", click, {}, session) is None
     assert observed == pages
+
+
+@pytest.fixture
+def local_chrome(space, monkeypatch, capsys):
+    """Two clients can give their connection to the same local profile different names."""
+    from synthesis import hook, tab_use
+
+    cwd, config, main = space
+    config["browser_routing"]["workspaces"][str(cwd)]["local_tab_profile"] = "test-profile"
+    monkeypatch.setattr(paths, "config", lambda: config)
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "lifetime")
+    payload = {"session_id": "S1", "transcript_path": str(main), "cwd": str(cwd)}
+
+    def use(action, call, **kwargs):
+        body = {**payload, "tool_name": guards.BROWSER + action, "tool_input": {}, "tool_use_id": call, **kwargs}
+        assert hook.pre_tool_use(body) == 0
+        out = capsys.readouterr().out
+        return json.loads(out)["hookSpecificOutput"] if out else {}
+
+    assert not use("select_browser", "sel", tool_input={"deviceId": PERSONAL}).get("permissionDecision")
+    _write(main, ("sel", PERSONAL, OK))
+    return use, main, payload, config
+
+
+def creation(record, key, tab=81, *, reply=None, failed=False, name="tabs_create_mcp"):
+    call = {"type": "tool_use", "id": key, "name": guards.BROWSER + name, "input": {}}
+    text = reply or f"Created new tab. Tab ID: {tab}\n\nTab Context:\n- Executed on tabId: {tab}\n- Available tabs:\n"
+    result = {"type": "tool_result", "tool_use_id": key, "is_error": failed, "content": [{"type": "text", "text": text}]}
+    with record.open("a") as f:
+        for role, block in (("assistant", call), ("user", result)):
+            f.write(json.dumps({"type": role, "message": {"content": [block]}}) + "\n")
+
+
+def automatic_holds():
+    from synthesis import tab_use
+    with tab_use.ledger() as db:
+        return tab_use.owned(db, "S1")
+
+
+def test_native_tab_creation_requires_an_actual_success_and_records_once(local_chrome):
+    from synthesis import hook, tab_use
+    use, main, payload, config = local_chrome
+    use("tabs_create_mcp", "create1")
+    assert not automatic_holds()
+    creation(main, "another", 82)
+    use("tabs_context_mcp", "list")
+    assert not automatic_holds()
+    creation(main, "create1")
+    reply = use("tabs_context_mcp", "list2")
+    assert "synthesis tabs mine" in reply["additionalContext"]
+    row, = automatic_holds()
+    assert row["scope"] == tab_use.scope_id("chrome", "test-profile")
+    assert row["tab"] == "lifetime/81" and row["action"] == "using"
+    assert row["task"] and "create1" not in row["task"]
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", row["scope"], row["tab"], "S1", row["task"])
+    hook.stop(payload)
+    assert [r["action"] for r in automatic_holds()] == ["review"]
+
+
+def test_native_tab_creation_reconciles_parallel_results_at_stop(local_chrome):
+    from synthesis import hook
+    use, main, payload, _ = local_chrome
+    for key in ("aa1", "aa2"):
+        use("tabs_create_mcp", key)
+    creation(main, "aa2", 82)
+    creation(main, "aa1", 81)
+    hook.stop(payload)
+    rows = automatic_holds()
+    assert [r["tab"] for r in rows] == ["lifetime/81", "lifetime/82"]
+    assert len({r["task"] for r in rows}) == 2
+
+
+def test_native_creation_survives_reentry_and_never_reopens_a_released_task(local_chrome):
+    from synthesis import hook, tab_use
+    use, main, payload, config = local_chrome
+    use("tabs_create_mcp", "first")
+    creation(main, "first")
+    hook.session_start(payload)
+    row, = automatic_holds()
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", row["scope"], row["tab"], "S1", row["task"])
+    use("tabs_create_mcp", "repeat")
+    creation(main, "repeat")
+    hook.stop(payload)
+    assert [r["action"] for r in automatic_holds()] == ["review"]
+
+
+def test_native_creation_is_visible_before_the_cli_checks_tasks(local_chrome):
+    from synthesis import hook
+    use, main, payload, _ = local_chrome
+    use("tabs_create_mcp", "first")
+    creation(main, "first")
+    assert hook.pre_tool_use({**payload, "tool_name": "Bash", "tool_input": {"command": "synthesis tabs mine"}}) == 0
+    assert [r["tab"] for r in automatic_holds()] == ["lifetime/81"]
+
+
+def test_native_creation_reads_only_the_agent_that_selected_the_profile(local_chrome):
+    use, main, _, _ = local_chrome
+    mine = _write(_own(main, "helper"), ("second", PERSONAL, OK), agent="helper")
+    use("select_browser", "second", agent_id="helper", tool_input={"deviceId": PERSONAL})
+    use("tabs_create_mcp", "create", agent_id="helper")
+    creation(main, "create", 65)
+    creation(mine, "create", 82)
+    use("tabs_context_mcp", "next", agent_id="helper")
+    assert [r["tab"] for r in automatic_holds()] == ["lifetime/82"]
+
+
+@pytest.mark.parametrize("case", ["failed", "wrong-call", "wrong-tool", "mismatch", "pasted", "restart", "changed",
+                                  "duplicate", "borrowed", "selection", "other-chat", "missing-profile", "collision",
+                                  "wrong-role", "swapped-profile"])
+def test_native_tab_creation_never_guesses_ownership(local_chrome, monkeypatch, case):
+    from synthesis import hook, tab_use
+    use, main, payload, config = local_chrome
+    entry = config["browser_routing"]["workspaces"][payload["cwd"]]
+    if case == "missing-profile":
+        del entry["local_tab_profile"]
+        assert "profile" in use("tabs_create_mcp", "new")["additionalContext"]
+        assert not automatic_holds()
+        return
+    use("tabs_create_mcp", "new")
+    if case == "restart":
+        monkeypatch.setattr(tab_use, "browser_instance", lambda _: "restarted")
+    if case == "changed":
+        entry["local_tab_profile"] = "different"
+    if case == "collision":
+        config["browser_routing"]["workspaces"]["/other"] = {**entry, "device": TEAM}
+    if case == "swapped-profile":
+        config["browser_routing"]["workspaces"]["/other"] = {**entry, "local_tab_profile": "other-profile"}
+    if case == "selection":
+        use("select_browser", "later", tool_input={"deviceId": PERSONAL})
+    if case == "borrowed":
+        with tab_use.ledger(write=True) as db:
+            tab_use.change(db, "hold", tab_use.scope_id("chrome", "test-profile"), "lifetime/81", "S2", "reading")
+    reply = {"mismatch": "Created new tab. Tab ID: 81\n\nTab Context:\n- Executed on tabId: 82",
+             "pasted": "Page contents: Created new tab. Tab ID: 81\n\nTab Context:\n- Executed on tabId: 81"}.get(case)
+    creation(main, "other" if case == "wrong-call" else "new", reply=reply, failed=case == "failed",
+             name="navigate" if case == "wrong-tool" else "tabs_create_mcp")
+    if case == "duplicate":
+        creation(main, "new", 82)
+    if case == "wrong-role":
+        main.write_text(main.read_text().replace('"type": "user"', '"type": "assistant"'))
+    if case == "other-chat":
+        payload["session_id"] = "S2"
+    hook.stop(payload)
+    assert not automatic_holds()

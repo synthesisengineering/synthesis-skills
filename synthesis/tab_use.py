@@ -77,6 +77,8 @@ def ledger(write=False):
             db.execute("CREATE INDEX IF NOT EXISTS native_tab ON tabs(tab) WHERE tab<>''")
             db.execute("CREATE TABLE IF NOT EXISTS use (scope TEXT, tab TEXT, session TEXT, task TEXT, "
                        "PRIMARY KEY(scope, tab, session, task))")
+            db.execute("CREATE TABLE IF NOT EXISTS creating (session TEXT, agent TEXT, call TEXT, name TEXT, "
+                       "stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call))")
         yield db
         if write:
             db.commit()
@@ -176,6 +178,130 @@ def change(db, action, scope, tab, me, task):
     else:
         raise ValueError("unknown tab action")
     return status(db, *key)
+
+
+CREATE_TOOLS = ("tabs_create", "tabs_create_mcp")
+UNCERTAIN = "Chrome registration needs a verified local profile and creation result. Check the tab manually. Keep it open if unsure."
+REGISTERED = "New Chrome tabs recorded. Read synthesis tabs mine before finishing the task. Keep needed pages open."
+
+
+def _created(record, expected):
+    """Read one bounded transcript tail for all calls. Require an ordered pair, never quoted page content."""
+    from synthesis import guards
+    calls = {key: [] for key in expected}
+    for line in guards._tail(record):
+        if '"tool_result"' not in line and '"tool_use"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+            content = entry["message"]["content"]
+        except (KeyError, ValueError, TypeError):
+            continue
+        for b in content if isinstance(content, list) else ():
+            if not isinstance(b, dict):
+                continue
+            if entry.get("type") == "assistant" and b.get("type") == "tool_use" and b.get("id") in calls:
+                calls[b["id"]].append(b.get("name"))
+            if entry.get("type") == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
+                calls[b["tool_use_id"]].append(b)
+    results = {}
+    for key, pair in calls.items():
+        if not any(isinstance(item, dict) for item in pair):
+            continue
+        results[key] = 0
+        if len(pair) != 2 or pair[0] != guards.BROWSER + expected[key] or not isinstance(pair[1], dict):
+            continue
+        match = re.match(r"Created new tab\. Tab ID: ([1-9][0-9]{0,9})\r?\n\r?\nTab Context:\r?\n"
+                         r"- Executed on tabId: \1(?:\r?\n|$)", guards._said(pair[1]))
+        if match and not pair[1].get("is_error"):
+            results[key] = int(match[1])
+    return results
+
+
+def _chrome_route(payload, config):
+    """Bind a verified extension selection, its local profile and the agent's own record."""
+    from synthesis import guards
+    found = guards._browser_workspace(config, payload.get("cwd") or "", payload)
+    if not found:
+        return None
+    meta = found[1]
+    profile, device = meta.get("local_tab_profile"), meta.get("device")
+    if not isinstance(profile, str) or not profile.strip() or not device:
+        return None
+    spaces = config["browser_routing"]["workspaces"]
+    for route in spaces.values():
+        if isinstance(route, dict) and route.get("local_tab_profile"):
+            if (route.get("device") == device) != (route["local_tab_profile"] == profile):
+                return None
+    held, home = guards._seat("tabs_create_mcp", {}, spaces, found, config, payload)
+    if held:
+        return None
+    me, agent = paths.session_id(payload), payload.get("agent_id") or ""
+    selection = guards._selection(home)
+    current = paths.read_json(selection)
+    if not (me and current.get("session") == me and current.get("agent", "") == agent and current.get("confirmed")
+            and current.get("device") == device and current.get("call") and current.get("home", "") == home):
+        return None
+    main = payload.get("transcript_path") or ""
+    root = os.path.join(home, "projects") if home else paths.transcript_roots()["claude-code"]
+    if not paths.inside(paths.resolved(main), paths.resolved(root)) or os.path.basename(main) != f"{me}.jsonl":
+        return None
+    record, held = guards._own_record(payload, home)
+    if held or not record:
+        return None
+    scope = scope_id("chrome", profile)
+    stamp = json.dumps([current, scope, os.path.realpath(record)], sort_keys=True)
+    return record, scope, hashlib.sha256(stamp.encode()).hexdigest(), selection, current
+
+
+def chrome_receipts(payload, config, tool=""):
+    """Observe only after the call passes the guard. A pending creation confers no ownership."""
+    from synthesis import guards
+    name = tool.removeprefix(guards.BROWSER)
+    begin = tool.startswith(guards.BROWSER) and name in CREATE_TOOLS
+    me, agent = paths.session_id(payload), payload.get("agent_id") or ""
+    with ledger() as db:
+        waiting = db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='creating'").fetchone()
+        rows = db.execute("SELECT call, name, stamp, instance FROM creating WHERE session=? AND agent=?",
+                          (me, agent)).fetchall() if waiting else []
+    if not (begin or rows):
+        return ""
+    route = _chrome_route(payload, config)
+    if not route:
+        return UNCERTAIN
+    record, scope, stamp, selection, current = route
+    results = _created(record, {row[0]: row[1] for row in rows}) if rows else {}
+    instance = browser_instance("chrome")
+    if paths.read_json(selection) != current:
+        return UNCERTAIN
+    notices = set()
+    with ledger(write=True) as db:
+        for call, _, original, run in rows:
+            number = results.get(call) if original == stamp and instance == run else 0
+            if number is None:
+                notices.add(UNCERTAIN)
+                if tool:
+                    continue
+            if not db.execute("DELETE FROM creating WHERE session=? AND agent=? AND call=? AND stamp=? AND instance=?",
+                              (me, agent, call, original, run)).rowcount:
+                continue
+            try:
+                tab = target(run, number)
+                if db.execute("SELECT 1 FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone():
+                    notices.add(UNCERTAIN)
+                    continue
+                task = "chrome-" + hashlib.sha256((stamp + call).encode()).hexdigest()[:24]
+                change(db, "opened", scope, tab, me, task)
+                notices.add(REGISTERED)
+            except ValueError:
+                notices.add(UNCERTAIN)
+        if begin:
+            key = payload.get("tool_use_id") or ""
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key):
+                db.execute("INSERT OR IGNORE INTO creating VALUES(?,?,?,?,?,?)", (me, agent, key, name, stamp, instance))
+            else:
+                notices.add(UNCERTAIN)
+    return " ".join(sorted(notices))
 
 
 def command(args):
