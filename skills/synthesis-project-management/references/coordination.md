@@ -461,11 +461,25 @@ A chat answers for the work it does in a tab. Use the same local Synthesis board
 - Before a close, check `status` for that exact tab. An owner attached to a completed-looking task gets one question through the normal board, grouped by task. Wait for its actual answer. A missing answer leaves the tab open. For a retired or unreachable chat, take the specific question and task evidence to the principal. An old untracked tab needs its own decision. The board stores no browsing history and cannot observe a person's unsaved work.
 
 At the first review after installation, have each identified chat reconcile its outstanding browser tasks from its own checkpoint. For an older tab, use a saved task record or an actual browser-tool receipt to find its likely owner. Ask once about the related tabs. The original chat can record an untracked tab as opened if its successful creation receipt and a fresh read identify the same native tab and browser lifetime. It can then release finished work in that pass. A matching URL or timestamp cannot establish who opened a tab. When all contacted owners are unreachable, record that observation as `owner_unreachable` in the private weekly inventory so the next review brings the principal one concrete decision.
-- A close recommendation precedes an exclusive `reserve` on the same tab. A new hold and that reservation cannot both succeed. Re-read the actual tab, profile, browser lifetime, human use, drafts and saved link in the ordinary browser immediately before acting. Cancel the reservation if anything changed. After closing that one tab, verify its absence in that same browser lifetime and use `closed`; on an uncertain outcome keep the reservation and inspect before any further action. An interrupted close appears in the reserving chat's `mine`. All browser permissions and confirmation dialogs apply.
+- A close recommendation precedes an exclusive `reserve` on the same tab. A new hold and that reservation cannot both succeed. Re-read the actual tab, profile, browser lifetime, human use, drafts and saved link in the ordinary browser immediately before acting. Cancel the reservation if anything changed. After closing that one tab, verify its absence in that same browser lifetime and use `closed --read FILE` as described below; on an uncertain outcome keep the reservation and inspect before any further action. An interrupted close appears in the reserving chat's `mine`. All browser permissions and confirmation dialogs apply.
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
 On any day the opening chat can use the [single-tab review](../../synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close. The identifier returned with a reservation belongs only to that check.
+
+**Confirm one disappearance.** Identify another ordinary tab in the verified profile before closing. If the browser already closed the temporary tab, skip the click. Take a fresh inventory of every ordinary window in that profile. Keep the read private. Run `synthesis tabs closed --browser BROWSER --profile PROFILE --instance RUN --tab ID --read FILE` for the reserved identity. Use the profile review format with today's date, the latest reservation's `read_id` and the other known tab's native number as `control_id` at the top level. For example, if 81 was reserved and 93 remains, the caller supplies a record like this with the actual values.
+
+```json
+{
+  "scope": {"workspace":"sample","host":"HOST","browser":"chrome","profile":"PROFILE"},
+  "verified_profile":"PROFILE", "observed_on":"YYYY-MM-DD", "all_normal_windows":true,
+  "final_read":true, "read_id":"READ_ID", "control_id":93, "tab_count":1,
+  "tabs":[{"id":"w1-t93","profile":"PROFILE","private":false,
+           "native":{"kind":"browser.tabs","instance":"RUN","id":93}}]
+}
+```
+
+The board checks the supplied observations. It cannot see the windows itself. Omit addresses, page content and titles. If the view is incomplete, lacks a control, or still shows the reserved identity, leave the close pending. Inspect again before acting. A replacement ID carries no authority to close it.
 
 When the browser has restarted, finish only your own completed tasks against their original identities. To retire your pending review or interrupted close, use `synthesis tabs retire --browser BROWSER --profile PROFILE --instance OLD_RUN --tab OLD_ID`. This checks that the running browser has a different lifetime. It leaves other holds in place and records no successful close. A restored page has its own identity, even if its address or number matches. Treat it as borrowed. If the lifetime cannot be verified, keep the review pending.
 

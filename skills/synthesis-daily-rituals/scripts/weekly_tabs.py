@@ -121,30 +121,15 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
     if (data.get("scope") != scope or data.get("verified_profile") != profile
             or data.get("observed_on") != day.isoformat() or (not single and data.get("all_normal_windows") is not True)):
         raise ValueError("a current complete read of this verified profile's ordinary windows is required")
-    tabs = data.get("tabs")
-    if not isinstance(tabs, list) or type(data.get("tab_count")) is not int or len(tabs) != data["tab_count"]:
-        raise ValueError("tab count does not match the profile inventory")
+    tabs = list(tab_use.inventory(data, profile))
     if single and len(tabs) != 1:
         raise ValueError("task completion reviews exactly one tab")
-    ids = set()
     choices = []
     profile_key = tab_use.scope_id(browser, profile)
-    native_ids = set()
     with tab_use.ledger() as db:
-        for tab in tabs:
-            if (not isinstance(tab, dict) or not text(tab.get("id")) or tab["id"] in ids
-                    or tab.get("profile") != profile or tab.get("private") is not False):
-                raise ValueError("every ordinary tab needs a unique window/tab identity in the verified profile")
-            ids.add(tab["id"])
-            native = tab.get("native") or {}
-            if not isinstance(native, dict):
-                raise ValueError("expected a browser tab identity object")
-            key = tab_use.target(native.get("instance"), native.get("id")) if native.get("kind") == "browser.tabs" else ""
+        for tab, key in tabs:
             if single:
                 return dict(out, action=task_step(db, tab, scope, profile_key, key), tab=tab["id"])
-            if key and key in native_ids:
-                raise ValueError("two inventory entries identify the same physical tab")
-            native_ids.add(key)
             use = tab_use.status(db, profile_key, key)
             action = next_step(tab, scope, use)
             if action != "keep":

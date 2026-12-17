@@ -681,6 +681,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--instance", help="the verified lifetime of this browser process")
     s.add_argument("--tab", type=int, help="native browser.tabs ID; omit both tab and instance for a profile hold")
     s.add_argument("--task", help="opaque task reference from the owning project's private record")
+    s.add_argument("--read", type=Path, help="closed requires a fresh inventory of the verified profile after reservation")
     s.set_defaults(fn=cmd_tabs)
     s = sub.add_parser("claim", help="claim paths for this session")
     s.add_argument("paths", nargs="+")

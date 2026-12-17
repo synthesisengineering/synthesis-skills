@@ -1,5 +1,6 @@
 """Cross-chat tab use in an isolated board, through the ordinary CLI."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 import json
 import sqlite3
 import threading
@@ -38,7 +39,19 @@ def test_a_refusal_on_an_empty_board_leaves_a_readable_empty_ledger(call):
     assert call(IDS[1], "status") == {"state": "unknown"}
 
 
-def test_three_harnesses_share_one_tab_and_only_its_last_task_releases_it(call):
+def final_read(tmp_path, reservation, *, browser="chrome", numbers=(93,), **changes):
+    scope = dict(workspace="sample", host=tab_use.rituals.host(), profile="test-profile", browser=browser)
+    tabs = [dict(id=f"window/{i}", profile=scope["profile"], private=False,
+                 native=dict(kind="browser.tabs", instance="browser-run", id=n)) for i, n in enumerate(numbers)]
+    data = dict(scope=scope, verified_profile=scope["profile"], observed_on=date.today().isoformat(),
+                all_normal_windows=True, final_read=True, read_id=reservation["read_id"],
+                control_id=93, tab_count=len(tabs), tabs=tabs)
+    path = tmp_path / "browser-read.json"
+    path.write_text(json.dumps({**data, **changes}), encoding="utf-8")
+    return ["--read", str(path)]
+
+
+def test_three_harnesses_share_one_tab_and_only_its_last_task_releases_it(call, tmp_path):
     codex, claude, dsh = IDS
     assert call(codex, "opened", task="r1")["state"] == "held"
     call(claude, "hold", task="r2")
@@ -59,8 +72,8 @@ def test_three_harnesses_share_one_tab_and_only_its_last_task_releases_it(call):
     call(dsh, "cancel")
     call(codex, "hold", task="next")
     call(codex, "finish", task="next")
-    call(dsh, "reserve")
-    assert call(dsh, "closed")["state"] == "closed"
+    reserved = call(dsh, "reserve")
+    assert call(dsh, "closed", TAB + final_read(tmp_path, reserved))["state"] == "closed"
     call(claude, "opened", task="reused", error=True)
     assert call(claude, "status", PROFILE + ["--instance", "new-run", "--tab", "81"])["state"] == "unknown"
     assert "lifetime changed" in call(claude, "opened", PROFILE + ["--instance", "old-run", "--tab", "81"],
@@ -85,7 +98,7 @@ def test_borrowed_and_unknown_tabs_and_other_profiles(call):
 
 
 @pytest.mark.parametrize("borrow", [TAB, PROFILE])
-def test_opener_recovers_review_after_another_chats_last_use(call, borrow):
+def test_opener_recovers_review_after_another_chats_last_use(call, borrow, tmp_path):
     opener, reader, closer = IDS
     call(opener, "opened", task="sample")
     call(reader, "hold", borrow, "research")
@@ -105,9 +118,58 @@ def test_opener_recovers_review_after_another_chats_last_use(call, borrow):
     call(reader, "hold", task="read-again")
     assert call(opener, "mine", []) == []
     call(reader, "finish", task="read-again")
-    call(opener, "reserve")
-    call(opener, "closed")
+    reserved = call(opener, "reserve")
+    call(opener, "closed", TAB + final_read(tmp_path, reserved))
     assert call(opener, "mine", []) == []
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_close_needs_a_complete_new_read_after_the_last_reservation(call, browser, tmp_path, monkeypatch):
+    owner, reader, other = IDS
+    args = ["--browser", browser, *TAB[2:]]
+    call(owner, "opened", args, "temporary")
+    call(owner, "finish", args, "temporary")
+    old = call(owner, "reserve", args)
+    call(owner, "closed", args, error=True)
+    fresh = call(owner, "reserve", args)
+    call(owner, "closed", args + final_read(tmp_path, old, browser=browser), error=True)
+    for changes in (dict(numbers=(81, 93)), dict(numbers=()), dict(numbers=(92,)),
+                    dict(numbers=(93, 93)), dict(numbers=(93, True)), dict(tab_count=True), dict(tab_count=3),
+                    dict(all_normal_windows=False), dict(final_read=False), dict(verified_profile="another"),
+                    dict(observed_on="2001-01-01"), dict(scope={}), dict(control_id=True)):
+        call(owner, "closed", args + final_read(tmp_path, fresh, browser=browser, **changes), error=True)
+    for change in ({"private": True}, {"profile": "different"}, {"native": {"kind": "ui"}},
+                   {"native": {"kind": "browser.tabs", "instance": "other", "id": 92}}):
+        read = final_read(tmp_path, fresh, browser=browser, numbers=(93, 92))
+        record = json.loads((tmp_path / "browser-read.json").read_text(encoding="utf-8"))
+        record["tabs"][1].update(change)
+        (tmp_path / "browser-read.json").write_text(json.dumps(record), encoding="utf-8")
+        call(owner, "closed", args + read, error=True)
+    valid = args + final_read(tmp_path, fresh, browser=browser)
+    call(other, "closed", valid, error=True)
+    call(reader, "hold", args, "other", error=True)
+    assert call(owner, "mine", [])[0]["action"] == "closing"
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "new-run")
+    call(owner, "closed", valid, error=True)
+    assert call(owner, "retire", args)["state"] == "retired"
+
+
+def test_already_gone_never_transfers_authority_to_a_replacement(call, tmp_path):
+    owner, reader, other = IDS
+    replacement = TAB[:-1] + ["93"]
+    call(owner, "opened", task="sample")
+    call(reader, "hold", TAB, "in-use")
+    call(owner, "finish", task="sample")
+    call(owner, "reserve", error=True)
+    call(reader, "finish", TAB, "in-use")
+    reservation = call(owner, "reserve")
+    call(other, "hold", replacement, "reader")
+    args = TAB + final_read(tmp_path, reservation)
+    assert call(owner, "closed", args) == {"state": "closed"}
+    call(owner, "closed", args, error=True)
+    assert call(owner, "mine", []) == []
+    assert call(other, "finish", replacement, "reader")["state"] == "borrowed"
+    call(owner, "reserve", replacement, error=True)
 
 
 @pytest.mark.parametrize("closing", [False, True])

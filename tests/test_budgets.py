@@ -4543,6 +4543,13 @@ PLUGIN_BUDGET += 8 + 7 + 8 + 3
 # and outcomes (15 net). decay_sweep.py shares action blocks and parsing errors (8 net).
 PLUGIN_BUDGET += 1 + 25 + 48 + 15 + 8
 
+# tab_use.py shares inventory identity checks (21), verifies disappearance in
+# the same profile and browser lifetime (26), checks the reservation under lock
+# (3) and routes the final read (3 net). cli.py accepts that read (1).
+# weekly_tabs.py replaces its own inventory parser with the shared one (-15 net).
+CORE_BUDGET += 21 + 26 + 3 + 3 + 1
+PLUGIN_BUDGET += 21 + 26 + 3 + 3 + 1 - 15
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

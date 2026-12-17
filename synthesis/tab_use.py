@@ -135,7 +135,7 @@ def status(db, scope, tab):
     return {"state": "closed" if closed else "released" if opener else "borrowed"}
 
 
-def change(db, action, scope, tab, me, task):
+def change(db, action, scope, tab, me, task, *, read_id=None):
     if not me:
         raise ValueError("an owning harness session is required")
     if not tab and action not in ("hold", "finish"):
@@ -180,6 +180,9 @@ def change(db, action, scope, tab, me, task):
     elif action in ("cancel", "closed"):
         if not row or row[1] != me:
             raise ValueError("only the session that reserved this close can finish it")
+        if action == "closed" and not (isinstance(read_id, str) and db.execute(
+                "SELECT 1 FROM reservations WHERE scope=? AND tab=? AND read_id=?", (*key, read_id)).fetchone()):
+            raise ValueError("the reservation changed or is missing; reserve again and take a fresh read")
         db.execute("UPDATE tabs SET closer='', closed=? WHERE scope=? AND tab=?", (int(action == "closed"), *key))
     else:
         raise ValueError("unknown tab action")
@@ -385,7 +388,56 @@ def opener_review(db, scope, tab):
     return "cancel", None  # interrupted reservation predating the independent read
 
 
+def inventory(data, profile):
+    """Share the identity checks between ritual review and close confirmation."""
+    tabs = data.get("tabs")
+    if not isinstance(tabs, list) or type(data.get("tab_count")) is not int or len(tabs) != data["tab_count"]:
+        raise ValueError("tab count does not match the profile inventory")
+    ids, keys = set(), set()
+    for tab in tabs:
+        if (not isinstance(tab, dict) or not isinstance(tab.get("id"), str) or not tab["id"].strip()
+                or tab["id"] in ids or tab.get("profile") != profile or tab.get("private") is not False):
+            raise ValueError("every ordinary tab needs a unique window/tab identity in the verified profile")
+        ids.add(tab["id"])
+        native = tab.get("native", {})
+        if not isinstance(native, dict):
+            raise ValueError("expected a browser tab identity object")
+        key = target(native.get("instance"), native.get("id")) if native.get("kind") == "browser.tabs" else ""
+        if key and key in keys:
+            raise ValueError("two inventory entries identify the same physical tab")
+        keys.add(key)
+        yield tab, key
+
+
+def _absence(args):
+    """Check the final read outside the write lock. The transaction checks the reservation again."""
+    from datetime import date
+    from synthesis import sends
+    if not args.read:
+        raise ValueError("closed needs --read with a new inventory after the close")
+    with args.read.open(encoding="utf-8") as stream:
+        data = json.load(stream, object_pairs_hook=sends._unique, parse_constant=sends._no_number)
+    scope = data.get("scope") if isinstance(data, dict) else None
+    if (not isinstance(scope, dict) or scope.get("host") != rituals.host() or scope.get("browser") != args.browser
+            or scope.get("profile") != args.profile or data.get("verified_profile") != args.profile
+            or data.get("observed_on") != date.today().isoformat() or data.get("all_normal_windows") is not True
+            or data.get("final_read") is not True):
+        raise ValueError("a complete final read of this machine's verified profile is required")
+    live = {key for _, key in inventory(data, args.profile)}
+    if not all(key.partition("/")[0] == args.instance for key in live):
+        raise ValueError("every remaining tab needs a native identity in this browser lifetime")
+    if target(args.instance, args.tab) in live:
+        raise ValueError("the reserved tab is still present; inspect it before taking further action")
+    if target(args.instance, data.get("control_id")) not in live:
+        raise ValueError("the final read must show a different known tab in the same profile")
+    if browser_instance(args.browser) != args.instance:
+        raise ValueError("the browser restarted; retire the old identity instead")
+    return data.get("read_id")
+
+
 def command(args):
+    if args.read and args.action != "closed":
+        raise ValueError("only closed uses a final inventory")
     if args.action == "instance":
         return {"instance": browser_instance(args.browser)}
     me = native_session(args.session)
@@ -394,6 +446,7 @@ def command(args):
             raise ValueError("the browser lifetime changed; read the tab again or hold the profile")
     if args.action == "retire" and browser_instance(args.browser) == args.instance:
         raise ValueError("the recorded browser is still running; verify the actual tab")
+    read_id = _absence(args) if args.action == "closed" else None
     with ledger(args.action not in ("mine", "status")) as db:
         if args.action == "mine":
             return owned(db, me)
@@ -401,4 +454,4 @@ def command(args):
         tab = target(args.instance, args.tab)
         if args.action == "status":
             return status(db, scope, tab)
-        return change(db, args.action, scope, tab, me, args.task)
+        return change(db, args.action, scope, tab, me, args.task, read_id=read_id)
