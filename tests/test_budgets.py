@@ -4525,6 +4525,19 @@ PLUGIN_BUDGET += 2 + 5 + 33 + 36 + 50 + 3 + 12 + 4
 CORE_BUDGET += 2 + 23 + 8 - 1 + 4 + 13 + 6 + 3
 PLUGIN_BUDGET += 2 + 23 + 8 - 1 + 4 + 13 + 6 + 3
 
+# tab_use.py binds a fresh read to a reservation (6), shares the native caller check (3)
+# and identifies the opening chat and its pending reservation (17). weekly_tabs.py shares
+# protection flags and timeout handling (4), selects a single task and validates its
+# evidence (10), then checks the live browser and chooses the next action (20).
+CORE_BUDGET += 6 + 3 + 17
+PLUGIN_BUDGET += 6 + 3 + 17 + 4 + 10 + 20
+
+# board.py checks the stored sender, body and message identity (8), distinguishes project
+# and session inboxes (7), and verifies the current recipient (8). cli.py stops before a
+# wake and identifies the uncertain receipt instead of reporting success (3 net).
+CORE_BUDGET += 8 + 7 + 8 + 3
+PLUGIN_BUDGET += 8 + 7 + 8 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -465,6 +465,8 @@ At the first review after installation, have each identified chat reconcile its 
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
+On any day the opening chat can use the [single-tab review](../../synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close. The identifier returned with a reservation belongs only to that check.
+
 When the browser has restarted, finish only your own completed tasks against their original identities. To retire your pending review or interrupted close, use `synthesis tabs retire --browser BROWSER --profile PROFILE --instance OLD_RUN --tab OLD_ID`. This checks that the running browser has a different lifetime. It leaves other holds in place and records no successful close. A restored page has its own identity, even if its address or number matches. Treat it as borrowed. If the lifetime cannot be verified, keep the review pending.
 
 ## Addressing a peer session
@@ -476,6 +478,11 @@ display name at the moment of sending. The protocol removes that moment.
 - An address is a session id, its short name, or `project:<id>`.
   `synthesis msg <address> "<text>"` delivers to exactly one live session, which
   sees it at its next prompt; `synthesis inbox` lists unread messages.
+- The sender checks the exact text and destination in the inbox before reporting
+  delivery or waking the recipient. A short address stays in `to`. The separate
+  `session` field identifies the resolved chat. If verification fails, check the
+  reported message ID in the destination before retrying. A write may have
+  succeeded. Delivery, a wake, acceptance and a verified result are separate.
 - A project with two live sessions refuses and lists both; nothing is
   broadcast or guessed. Display names, chat titles and `[ref]` labels are never
   addresses.

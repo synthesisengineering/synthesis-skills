@@ -158,9 +158,12 @@ def cmd_msg(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    posted = paths.read_json(sent)
-    reached, name = str(posted.get("session") or ""), args.to.strip()[len("project:"):]
-    target = board.load(reached) if reached else None
+    try:
+        posted, target = board.delivery(sent, args.to, me, args.text, durable=args.durable)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"Delivery unverified ({sent.name}). Check the destination inbox before retrying. {exc}", file=sys.stderr)
+        return 1
+    reached, name = posted.get("session"), args.to.strip()[len("project:"):]
     how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target)}" if args.wake else "") if target
            else f"it is kept for every session that works on {name}" if args.durable
            else f"no session is bound to {name} now: it is kept for the next one that runs `synthesis resume {name}`")

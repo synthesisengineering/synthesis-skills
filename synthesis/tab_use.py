@@ -71,7 +71,7 @@ def ledger(write=False):
         db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
     try:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if write and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='creating'").fetchone():
+        if write and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
             db.execute("CREATE TABLE IF NOT EXISTS tabs (scope TEXT, tab TEXT, opener TEXT, closer TEXT DEFAULT '', "
                        "closed INTEGER DEFAULT 0, PRIMARY KEY(scope, tab))")
             db.execute("CREATE INDEX IF NOT EXISTS native_tab ON tabs(tab) WHERE tab<>''")
@@ -79,6 +79,7 @@ def ledger(write=False):
                        "PRIMARY KEY(scope, tab, session, task))")
             db.execute("CREATE TABLE IF NOT EXISTS creating (session TEXT, agent TEXT, call TEXT, name TEXT, "
                        "stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call))")
+            db.execute("CREATE TABLE IF NOT EXISTS reservations (scope TEXT, tab TEXT, read_id TEXT, PRIMARY KEY(scope, tab))")
             db.commit()  # rejecting the first operation must not roll back the schema
             db.execute("BEGIN IMMEDIATE")
         yield db
@@ -169,6 +170,9 @@ def change(db, action, scope, tab, me, task):
         if not row or (row[1] != me and status(db, *key)["state"] != "released"):
             raise ValueError("only an agent-opened tab released by every holder can be reserved")
         db.execute("UPDATE tabs SET closer=? WHERE scope=? AND tab=?", (me, *key))
+        read_id = os.urandom(16).hex()
+        db.execute("INSERT OR REPLACE INTO reservations VALUES(?,?,?)", (*key, read_id))
+        return dict(status(db, *key), read_id=read_id)
     elif action == "retire":
         if not row or (row[1] or row[0]) != me or status(db, *key)["state"] not in ("released", "closing"):
             raise ValueError("only your pending review or close can be retired after a restart")
@@ -179,6 +183,8 @@ def change(db, action, scope, tab, me, task):
         db.execute("UPDATE tabs SET closer='', closed=? WHERE scope=? AND tab=?", (int(action == "closed"), *key))
     else:
         raise ValueError("unknown tab action")
+    if action in ("cancel", "closed", "retire"):
+        db.execute("DELETE FROM reservations WHERE scope=? AND tab=?", key)
     return status(db, *key)
 
 
@@ -353,16 +359,36 @@ def chrome_receipts(payload, config, tool="", uses=None):
     return " ".join(sorted(notices))
 
 
-def command(args):
-    if args.action == "instance":
-        return {"instance": browser_instance(args.browser)}
+def native_session(session=""):
     me = paths.session_id()
     native = {os.environ[name] for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "DSH_SESSION_ID", "MUSE_SESSION_ID")
               if os.environ.get(name)}
-    if native != {me} or not me or (args.session and args.session != me):
+    if native != {me} or not me or (session and session != me):
         raise ValueError("tab coordination needs one unambiguous native chat identity")
     if os.environ.get("CODEX_THREAD_ID") == me:
         me = paths.codex_root(me) or me  # the parent chat can answer when its helper exits
+    return me
+
+
+def opener_review(db, scope, tab):
+    """Check the opener of a released or reserved page in the same read transaction."""
+    me = native_session()
+    opener, closer = db.execute("SELECT opener, closer FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone()
+    if opener != me or closer and closer != me:
+        return "keep", None
+    if not closer:
+        return "review", None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
+        row = db.execute("SELECT read_id FROM reservations WHERE scope=? AND tab=?", (scope, tab)).fetchone()
+        if row:
+            return "closing", row[0]
+    return "cancel", None  # interrupted reservation predating the independent read
+
+
+def command(args):
+    if args.action == "instance":
+        return {"instance": browser_instance(args.browser)}
+    me = native_session(args.session)
     if args.tab is not None and args.action in ("opened", "hold", "keep", "reserve"):
         if browser_instance(args.browser) != args.instance:
             raise ValueError("the browser lifetime changed; read the tab again or hold the profile")
