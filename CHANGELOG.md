@@ -4,6 +4,18 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.59.0] - 2026-12-17
+
+### Added
+
+- Chats can [review a finished browser task](skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) before the weekly cleanup. The chat that opened a temporary tab sees it again after the last reader finishes. A draft, a page handed to a person or an uncertain identity keeps the tab open. Confirming a close requires a fresh inventory showing the target is gone and a second known tab is present.
+- Claude Code can register Chrome tabs and readers automatically on a [verified local profile](skills/synthesis-project-management/references/coordination.md#browser-tabs-shared-by-chats). Other clients and unverified profiles use explicit registration. The review command leaves browser actions to the user or the authorized chat.
+- The [daily sweep](skills/synthesis-daily-rituals/references/day-sweep.md#check-each-request-against-the-saved-plan) can compare individual requests in a linked review with the saved plan. One list item can contain several requests. A later question in an answered conversation gets its own entry.
+
+### Fixed
+
+- The board reads a message back from the destination before reporting delivery or requesting a wake. If the intended chat no longer owns that address, the sender gets the receipt to check before retrying. Reading a message and accepting an assignment remain separate steps.
+
 ## [5.58.0] - 2026-12-16
 
 ### Added
