@@ -4518,6 +4518,13 @@ PLUGIN_BUDGET += 6 + 4 + 4 + 2
 CORE_BUDGET += 2 + 5 + 33 + 36 + 50 + 3 + 12 + 4
 PLUGIN_BUDGET += 2 + 5 + 33 + 36 + 50 + 3 + 12 + 4
 
+# tab_use.py persists an empty ledger on first refusal (2), selects local page actions (23),
+# identifies each active reader (8 minus one replaced line), rechecks the route (4) and
+# takes the whole batch's holds under the reservation lock (13). hook.py passes the targets
+# and blocks a failed hold (6), explaining a conflict before tool use (3).
+CORE_BUDGET += 2 + 23 + 8 - 1 + 4 + 13 + 6 + 3
+PLUGIN_BUDGET += 2 + 23 + 8 - 1 + 4 + 13 + 6 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -538,3 +538,136 @@ def test_native_tab_creation_never_guesses_ownership(local_chrome, monkeypatch, 
         payload["session_id"] = "S2"
     hook.stop(payload)
     assert not automatic_holds()
+
+
+def test_another_chats_page_is_protected_before_the_first_read(local_chrome):
+    from synthesis import tab_use
+    use, _, _, _ = local_chrome
+    key = tab_use.scope_id("chrome", "test-profile"), "lifetime/81"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "opened", *key, "S2", "edit")
+    assert not use("tabs_context_mcp", "discover").get("permissionDecision")
+    assert not automatic_holds()  # discovery alone borrows nothing
+    assert "synthesis tabs mine" in use("read_page", "read", tool_input={"tabId": 81})["additionalContext"]
+    row, = automatic_holds()
+    use("get_page_text", "more", tool_input={"tabId": 81})
+    assert automatic_holds() == [row]
+    with tab_use.ledger(write=True) as db:
+        assert tab_use.change(db, "finish", *key, "S2", "edit")["state"] == "held"
+        with pytest.raises(ValueError, match="released"):
+            tab_use.change(db, "reserve", *key, "S2", None)
+        tab_use.change(db, "finish", *key, "S1", row["task"])
+        assert tab_use.owned(db, "S2")[0]["action"] == "review"
+    assert not automatic_holds()
+
+
+def test_a_close_reservation_prevents_partial_batch_registration(local_chrome):
+    from synthesis import tab_use
+    use, _, _, _ = local_chrome
+    key = tab_use.scope_id("chrome", "test-profile"), "lifetime/82"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "opened", *key, "S2", "read")
+        tab_use.change(db, "finish", *key, "S2", "read")
+        tab_use.change(db, "reserve", *key, "S2", None)
+    batch = {"actions": [{"name": "read_page", "input": {"tabId": t}} for t in [81, 82]]}
+    blocked = use("browser_batch", "both", tool_input=batch)
+    assert blocked.get("permissionDecision") == "deny" and "reserved" in blocked["permissionDecisionReason"]
+    assert not automatic_holds()
+    with tab_use.ledger(write=True) as db:
+        assert tab_use.status(db, key[0], "lifetime/81")["state"] == "unknown"
+        tab_use.change(db, "cancel", *key, "S2", None)
+    assert not use("browser_batch", "free", tool_input=batch).get("permissionDecision")
+    assert [r["tab"] for r in automatic_holds()] == ["lifetime/81", "lifetime/82"]
+
+
+def test_reading_the_new_tab_reuses_its_creation_hold(local_chrome):
+    use, main, _, _ = local_chrome
+    use("tabs_create_mcp", "first")
+    creation(main, "first")
+    use("read_page", "read", tool_input={"tabId": 81})
+    row, = automatic_holds()
+    use("computer", "view", tool_input={"tabId": 81, "action": "screenshot"})
+    assert automatic_holds() == [row] and row["tab"] == "lifetime/81"
+
+
+@pytest.mark.parametrize("key", [None, True, "81", 0, -1, 2**31])
+def test_uncertain_tab_borrows_the_profile_and_never_claims_a_page(local_chrome, key):
+    from synthesis import tab_use
+    use, _, _, _ = local_chrome
+    result = use("read_page", "read", tool_input={} if key is None else {"tabId": key})
+    assert "profile" in result["additionalContext"]
+    row, = automatic_holds()
+    assert row["tab"] == ""
+    with tab_use.ledger(write=True) as db:
+        assert tab_use.status(db, row["scope"], "lifetime/81")["state"] == "held"
+        tab_use.change(db, "finish", row["scope"], "", "S1", row["task"])
+        assert tab_use.status(db, row["scope"], "lifetime/81")["state"] == "unknown"
+
+
+def test_borrowing_a_human_page_cannot_qualify_it_for_cleanup(local_chrome):
+    from synthesis import tab_use
+    use, _, _, _ = local_chrome
+    use("get_page_text", "read", tool_input={"tabId": 81})
+    row, = automatic_holds()
+    with tab_use.ledger(write=True) as db:
+        key = row["scope"], row["tab"]
+        assert tab_use.change(db, "finish", *key, "S1", row["task"])["state"] == "borrowed"
+        with pytest.raises(ValueError, match="released"):
+            tab_use.change(db, "reserve", *key, "S1", None)
+    use("read_page", "again", tool_input={"tabId": 81})
+    next_visit, = automatic_holds()
+    assert next_visit["task"] != row["task"]
+    with tab_use.ledger(write=True) as db:
+        with pytest.raises(ValueError, match="no such active task"):
+            tab_use.change(db, "finish", *key, "S1", row["task"])
+        assert tab_use.status(db, *key)["state"] == "held"
+
+
+def test_only_the_reserving_chat_can_inspect_its_tab_before_closing(local_chrome):
+    from synthesis import tab_use
+    use, _, _, _ = local_chrome
+    key = tab_use.scope_id("chrome", "test-profile"), "lifetime/81"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "opened", *key, "S1", "review")
+        tab_use.change(db, "finish", *key, "S1", "review")
+        tab_use.change(db, "reserve", *key, "S1", None)
+    assert "final check" in use("read_page", "check", tool_input={"tabId": 81})["additionalContext"]
+    assert use("navigate", "go", tool_input={**PAGE, "tabId": 81})["permissionDecision"] == "deny"
+    assert [row["action"] for row in automatic_holds()] == ["closing"]
+
+
+def test_shared_profile_keeps_parent_and_helper_uses_separate(local_chrome):
+    from synthesis import tab_use
+    use, main, _, _ = local_chrome
+    use("read_page", "main", tool_input={"tabId": 81})
+    parent, = automatic_holds()
+    _write(_own(main, "helper"), ("second", PERSONAL, OK), agent="helper")
+    use("select_browser", "second", agent_id="helper", tool_input={"deviceId": PERSONAL})
+    use("read_page", "more", agent_id="helper", tool_input={"tabId": 81})
+    assert len(automatic_holds()) == 2
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", parent["scope"], parent["tab"], "S1", parent["task"])
+    helper, = automatic_holds()
+    assert helper["task"] != parent["task"] and parent["tab"] == helper["tab"]
+
+
+@pytest.mark.parametrize("problem", ["unmapped", "conflict", "unverifiable", "guard"])
+def test_borrowing_respects_the_existing_selection_and_approval_checks(local_chrome, monkeypatch, problem):
+    from synthesis import tab_use
+    use, _, payload, config = local_chrome
+    spaces = config["browser_routing"]["workspaces"]
+    if problem == "unmapped":
+        del spaces[payload["cwd"]]["local_tab_profile"]
+    elif problem == "conflict":
+        spaces["/other"] = {**spaces[payload["cwd"]], "device": TEAM}
+    elif problem == "unverifiable":
+        def offline(browser):
+            raise ValueError("could not identify the browser")
+        monkeypatch.setattr(tab_use, "browser_instance", offline)
+    else:
+        monkeypatch.setattr(guards, "check", lambda *a, **kw: "Existing decision")
+    result = use("read_page", "read", tool_input={"tabId": 81})
+    if problem == "guard":
+        assert result["permissionDecisionReason"] == "Existing decision"
+    assert (result.get("permissionDecision") == "deny") == (problem != "unmapped")
+    assert not automatic_holds()

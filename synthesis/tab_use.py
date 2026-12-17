@@ -71,7 +71,7 @@ def ledger(write=False):
         db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
     try:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if write:
+        if write and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='creating'").fetchone():
             db.execute("CREATE TABLE IF NOT EXISTS tabs (scope TEXT, tab TEXT, opener TEXT, closer TEXT DEFAULT '', "
                        "closed INTEGER DEFAULT 0, PRIMARY KEY(scope, tab))")
             db.execute("CREATE INDEX IF NOT EXISTS native_tab ON tabs(tab) WHERE tab<>''")
@@ -79,6 +79,8 @@ def ledger(write=False):
                        "PRIMARY KEY(scope, tab, session, task))")
             db.execute("CREATE TABLE IF NOT EXISTS creating (session TEXT, agent TEXT, call TEXT, name TEXT, "
                        "stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call))")
+            db.commit()  # rejecting the first operation must not roll back the schema
+            db.execute("BEGIN IMMEDIATE")
         yield db
         if write:
             db.commit()
@@ -254,7 +256,38 @@ def _chrome_route(payload, config):
     return record, scope, hashlib.sha256(stamp.encode()).hexdigest(), selection, current
 
 
-def chrome_receipts(payload, config, tool=""):
+def chrome_uses(payload, config, tool):
+    """Protect page calls on verified local devices. Listing tabs never borrows the list."""
+    from synthesis import guards
+    if not tool.startswith(guards.BROWSER):
+        return {}
+    steps = guards._browser_inputs(tool[len(guards.BROWSER):], payload.get("tool_input") or {})
+    uses = {}
+    for name, given in steps:
+        reading = name in guards.READS or name == "computer" and given.get("action") == "screenshot"
+        if not (reading or name in guards.PUTS or name in ("computer", "navigate", "resize_window",
+                                                           "read_network_requests", "read_console_messages", "gif_creator")):
+            continue
+        number = given.get("tabId")
+        if type(number) is not int or not 0 < number < 2**31:
+            number = None
+        uses[number] = reading and uses.get(number, True)
+    if uses:
+        found = guards._browser_workspace(config, payload.get("cwd") or "", payload)
+        if not found or not found[1].get("local_tab_profile"):
+            return {}
+    return uses
+
+
+def _task(db, me, agent, scope, tab):
+    """One hold per active reader. A late finish cannot release the same reader's next visit."""
+    prefix = "chrome-" + hashlib.sha256(json.dumps([me, agent]).encode()).hexdigest()[:24] + "-"
+    active = db.execute("SELECT task FROM use WHERE session=? AND scope=? AND tab=? AND task GLOB ?",
+                        (me, scope, tab, prefix + "*")).fetchone()
+    return active[0] if active else prefix + os.urandom(12).hex()
+
+
+def chrome_receipts(payload, config, tool="", uses=None):
     """Observe only after the call passes the guard. A pending creation confers no ownership."""
     from synthesis import guards
     name = tool.removeprefix(guards.BROWSER)
@@ -264,18 +297,22 @@ def chrome_receipts(payload, config, tool=""):
         waiting = db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='creating'").fetchone()
         rows = db.execute("SELECT call, name, stamp, instance FROM creating WHERE session=? AND agent=?",
                           (me, agent)).fetchall() if waiting else []
-    if not (begin or rows):
+    if not (begin or rows or uses):
         return ""
     route = _chrome_route(payload, config)
     if not route:
+        if uses:
+            raise ValueError("Verify the selected local Chrome profile before using the page")
         return UNCERTAIN
     record, scope, stamp, selection, current = route
     results = _created(record, {row[0]: row[1] for row in rows}) if rows else {}
     instance = browser_instance("chrome")
-    if paths.read_json(selection) != current:
-        return UNCERTAIN
     notices = set()
     with ledger(write=True) as db:
+        if paths.read_json(selection) != current:
+            if uses:
+                raise ValueError("Chrome selection changed before registration. Select the profile again")
+            return UNCERTAIN
         for call, _, original, run in rows:
             number = results.get(call) if original == stamp and instance == run else 0
             if number is None:
@@ -290,11 +327,23 @@ def chrome_receipts(payload, config, tool=""):
                 if db.execute("SELECT 1 FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone():
                     notices.add(UNCERTAIN)
                     continue
-                task = "chrome-" + hashlib.sha256((stamp + call).encode()).hexdigest()[:24]
-                change(db, "opened", scope, tab, me, task)
+                change(db, "opened", scope, tab, me, _task(db, me, agent, scope, tab))
                 notices.add(REGISTERED)
             except ValueError:
                 notices.add(UNCERTAIN)
+        for number, reading in (uses or {}).items():
+            tab = target(instance, number) if number else ""
+            # The reserving chat must still inspect this exact page before closing it.
+            if tab and reading and not agent and db.execute(
+                    "SELECT 1 FROM tabs WHERE scope=? AND tab=? AND closer=?", (scope, tab, me)).fetchone():
+                notices.add("This tab is reserved for your final check. Cancel the reservation to resume work.")
+                continue
+            before = db.total_changes
+            change(db, "hold", scope, tab, me, _task(db, me, agent, scope, tab))
+            if db.total_changes > before and REGISTERED not in notices:
+                notices.add("Chrome use recorded. Check synthesis tabs mine when finished.")
+            if not tab:
+                notices.add("The hold covers the whole profile because the page could not be identified.")
         if begin:
             key = payload.get("tool_use_id") or ""
             if re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key):

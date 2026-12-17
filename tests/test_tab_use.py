@@ -32,6 +32,12 @@ def call(monkeypatch, capsys):
     return run
 
 
+def test_a_refusal_on_an_empty_board_leaves_a_readable_empty_ledger(call):
+    call(IDS[0], "reserve", error=True)
+    assert call(IDS[0], "mine", []) == []
+    assert call(IDS[1], "status") == {"state": "unknown"}
+
+
 def test_three_harnesses_share_one_tab_and_only_its_last_task_releases_it(call):
     codex, claude, dsh = IDS
     assert call(codex, "opened", task="r1")["state"] == "held"

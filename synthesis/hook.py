@@ -345,12 +345,18 @@ def _late(signum, frame):
 def _chrome_tabs(payload, config=None, tool=""):
     """Registration never grants permission to use a browser or close a tab."""
     from synthesis import paths
+    uses = None
+    if tool:
+        from synthesis import tab_use
+        uses = tab_use.chrome_uses(payload, config, tool)
     try:
         if not tool and (not (paths.board() / "browser-tabs").is_dir() or paths.harness(payload) != "claude-code"):
             return ""
         from synthesis import tab_use
-        return tab_use.chrome_receipts(payload, paths.config() if config is None else config, tool)
+        return tab_use.chrome_receipts(payload, paths.config() if config is None else config, tool, uses)
     except Exception:
+        if uses:
+            raise  # a reader must acquire a hold before a competing close can proceed
         return "Browser registration unavailable. Keep uncertain tabs open and check synthesis tabs mine."
 
 
@@ -394,7 +400,10 @@ def pre_tool_use(payload, began=None):
                     reason = guards.check(tool, tool_input, config, cwd=str(payload.get("cwd") or "") or None, session=payload)
                     if not reason and (tool.startswith(guards.BROWSER) or
                                        tool == "Bash" and "synthesis tabs" in str(tool_input.get("command", ""))):
-                        tab_note = _chrome_tabs(payload, config, tool)
+                        try:
+                            tab_note = _chrome_tabs(payload, config, tool)
+                        except ValueError as exc:
+                            reason = f"Chrome could not protect this page before use. {exc}"
                 except approvals.Unverified as exc:
                     reason = str(exc)
                 except Exception as exc:  # a guard that can't decide must not wave the call through
