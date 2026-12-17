@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -192,32 +193,55 @@ def workspace_entries(kb_dir: Path, ws_root: Path) -> tuple:
     return entries, notes
 
 
+def _published_config(url: str, dest: Path) -> None:
+    """Read the default branch's configuration without checking out the knowledge archive."""
+    cloned = _git(["clone", "--quiet", "--no-local", "--depth=1", "--filter=blob:none", "--no-checkout", "--",
+                   url, str(dest)])
+    if cloned.returncode:
+        raise setup.SetupError(f"cannot read the published workspace: {setup._tail(cloned)}")
+    agents = _git(["ls-tree", "HEAD", "--", ".agents"], dest)
+    if agents.returncode or (agents.stdout and not agents.stdout.startswith("040000 tree ")):
+        raise setup.SetupError("cannot verify the published .agents directory")
+    if agents.stdout:
+        restored = _git(["restore", "--source=HEAD", "--worktree", "--", ".agents"], dest)
+        if restored.returncode:
+            raise setup.SetupError(f"cannot read the published configuration: {setup._tail(restored)}")
+
+
 def bring_workspace(kb: str, workspace: str, progress, adopt: bool = False, interactive: bool = False,
                     scratch: Path = None) -> list:
-    """A dry run passes `scratch`, its temporary folder: repos.yaml is read from a clone there, nothing else is written."""
+    """A URL selects the published list even if local commits prevent the knowledge checkout from advancing."""
     kb, dry = kb or discover_kb(interactive, sign_in=scratch is None), scratch is not None
     local = Path(os.path.expanduser(kb))
     is_remote = "://" in kb or kb.startswith("git@") or kb.rstrip("/").endswith(".git")
     if not is_remote:
         if not (local / ".git").exists():
             raise setup.SetupError(f"{kb} is neither a git checkout nor a repository URL")
-        kb_dir = read = local.resolve()
+        kb_dir = local.resolve()
         workspace = workspace or kb_dir.parent.name
         lines = [f"{kb_dir.name}: using this checkout"]
+        snapshot = False
     else:
         workspace = workspace or workspace_from(kb) or (interactive and setup.ask("Workspace name", "--workspace"))
         if not workspace or not SAFE_ID.fullmatch(workspace):
             raise setup.SetupError("cannot derive a safe workspace name from the repository; pass --workspace NAME")
         kb_dir = Path.home() / "workspaces" / workspace / normalize(kb).rsplit("/", 1)[-1]
         progress(f"{kb_dir.name} ...")  # a wrong origin or a failed clone stops here: nothing else to read
-        lines = [f"{kb_dir.name}: {clone_or_update(kb, kb_dir, dry_run=dry)}"]
-        read = scratch / kb_dir.name if dry else kb_dir
-        if dry:
-            clone_or_update(kb, read)
+        status = clone_or_update(kb, kb_dir, dry_run=dry)
+        lines = [f"{kb_dir.name}: {status}"]
+        snapshot = status != "cloned"  # Even a clean checkout may be on a different branch.
     ws_root = kb_dir.parent
-    entries, notes = workspace_entries(read, ws_root)
-    lines += notes + clone_all([e for e in entries if e[1] != kb_dir], progress, dry_run=dry)
-    return lines + link_workspace(ws_root, read, adopt, dry)
+    with tempfile.TemporaryDirectory(dir=scratch) if snapshot else nullcontext() as folder:
+        read = kb_dir
+        if folder:
+            read = Path(folder) / kb_dir.name
+            _published_config(kb, read)
+            lines.append("Using the published repository list. Workspace links use the local knowledge checkout.")
+        if is_remote and ((read / ".agents").is_symlink() or (read / ".agents/repos.yaml").is_symlink()):
+            raise setup.SetupError("the published repository list cannot be a symbolic link")
+        entries, notes = workspace_entries(read, ws_root)
+        lines += notes + clone_all([e for e in entries if e[1] != kb_dir], progress, dry_run=dry)
+        return lines + link_workspace(ws_root, read if dry else kb_dir, adopt, dry)
 
 
 def new_workspace(name: str, remote: str = "", dry_run: bool = False) -> list:

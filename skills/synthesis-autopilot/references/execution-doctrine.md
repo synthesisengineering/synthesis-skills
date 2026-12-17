@@ -53,6 +53,11 @@ the preserved reference files; [coverage-map.md](coverage-map.md) shows which
 
 ## Keep ready work moving
 
+Use [software delivery](../../synthesis-thinking-framework/references/delivery.md)
+before selecting a group. Treat work on an integrated candidate as one software
+phase when setting the verification schedule. Keep every test or approval the
+project or user requires sooner.
+
 - When one item waits, look over the whole remaining plan for work that does
   not depend on it, and keep doing it within the existing authority and budget.
   Only dependent work waits. If nothing else can proceed, name the actual

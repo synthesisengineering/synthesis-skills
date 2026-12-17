@@ -31,8 +31,12 @@ Mac?").
    numbered choice; none means one question, with a hint of what the URL looks like.
 2. **Derives the workspace** from the repository name (`ai-knowledge-<name>`), or asks.
 3. **Clones the knowledge repository** to `~/workspaces/<name>/ai-knowledge-<name>`.
-4. **Reads `.agents/repos.yaml`** from it (the workspace's repository manifest) with the
-   YAML subset reader, and for each listed repository at `~/workspaces/<name>/<path>`:
+4. **Reads the repository list in `.agents/repos.yaml`.** With a URL, preview and restore
+   both use the published default branch. If local work prevents the knowledge checkout
+   from advancing, setup can still find newly listed repositories. The workspace links
+   keep pointing to the local checkout. Reconcile the two lists before relying on routine
+   sync. To restore from a local list instead, pass the checkout's path to `--kb`.
+   For each listed repository at `~/workspaces/<name>/<path>`:
    - absent: clones it beside the target and renames it into place, so an interrupted
      clone never leaves half a checkout; adds its other remotes (`upstream`, …);
    - present and clean: fetches and fast-forwards to its upstream;

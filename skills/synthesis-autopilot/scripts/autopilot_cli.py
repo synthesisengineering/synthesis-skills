@@ -44,7 +44,7 @@ DEFAULT_STANDING = (
     ("framework-decisions", "Open important decisions go through the thinking framework, recorded with rationale."),
     ("plan-current", "Plan re-read after any suspected compaction or wake, and updated at every phase boundary."),
     ("project-files-current", "Project files (CONTEXT.md, session log) current at every phase boundary and at close."),
-    ("verify-before-done", "Verification before any completion claim: focused tests per change, full suites per phase."),
+    ("verify-before-done", "Check affected consumers per change. Run full suites on the integrated candidate at every required gate."),
     ("lessons-filed", "Durable lessons filed as work proceeds, not at the end."),
     ("completion-report", "Completion report plus batched questions (a decision packet when complex) ready at close."),
     ("others-rely-on", "At every wake, check the health of everything a person other than the principal relies on (relied_on.py --all), and lead the reply with any failure, or with not checked when the check never started, exited 2 or printed none of the lines it documents; that is never read as healthy."),
@@ -153,7 +153,7 @@ def cmd_engage(args) -> int:
     _write_pointer(session, {"plan": str(path), "streak": 0, "digest": "", "at": time.time()})
     plan = Plan(path, text)
     print(f"engaged: {path}\nowner session: {session}  status: {plan.status}  horizon: {plan.field('horizon')}")
-    print(f"next item: {(plan.open_items() or ['none'])[0]}")
+    print(f"next item: {plan.next_item() or 'none'}")
     for warning in _continuation_problems(plan, {}, FIRST_WAKE_GRACE) if plan.long_horizon else []:
         print(f"before this turn ends: {warning}")
     return 0
@@ -178,7 +178,7 @@ def cmd_status(args) -> int:
         items, owner = plan.open_items(), plan.field("owner session")
         runs.append({"plan": str(plan.path), "status": plan.field("status") or "?", "owner": owner,
                      "this_session": owner == session, "edited_min": int((time.time() - plan.path.stat().st_mtime) / 60),
-                     "next": items[0] if items else "", "open": len(items), "total": len(plan.items("checklist")),
+                     "next": plan.next_item(), "open": len(items), "total": len(plan.items("checklist")),
                      **{name.replace(" ", "_"): plan.field(name) for name in ("waiting on", "continuation", "first wake", "backstop")},
                      "blockers": [t for done, t in plan.items("blockers") if not done], "questions": _questions(plan)})
     if args.json:  # the Console and other tools read this instead of re-parsing plan files
@@ -246,6 +246,10 @@ def cmd_cycle(args) -> int:
     elif new:
         print("note: no checklist item carries an origin, so the count counts nothing (references/plan-file.md, "
               "Origins and the count)")
+    if waiting and not line and plan.status in ("running", "waiting") and plan.open_items():
+        kind, advice = plan.delivery()
+        if kind in ("ready", "review"):
+            print("Check the rest of the plan before waiting: " + advice)
     return 0
 
 def cmd_close(args) -> int:
@@ -327,8 +331,9 @@ def wake_prompt(path) -> str:
             f"incomplete or cancelled, do no work: delete this scheduled job, read the deletion back, and stop. If "
             f"another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been "
             f"silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise "
-            f"verify the plan's state against git and the files on disk, record this wake in the cycle ledger, and "
-            f"continue the next open checklist item, unless `cycle` says the count stops the run: then start "
+            f"respect any pause, verify the plan against its sources and record this wake. For marked plans check "
+            f"status for the ready group, recheck dependencies and permissions and keep waits open. "
+            f"Continue only ready work, unless `cycle` says the count stops the run: then start "
             f"nothing new until the principal answers.")
 
 
@@ -365,7 +370,7 @@ def cmd_takeover(args) -> int:
     text = append_to_section(text, "Cycle ledger", [f"- {_now()} taken over from {owner or '(none)'} by {session}"])
     _write(path, text)
     _write_pointer(session, {"plan": str(path), "streak": 0, "digest": "", "at": time.time()})
-    print(f"took over: {path}\nnext item: {(load(path).open_items() or ['none'])[0]}")
+    print(f"took over: {path}\nnext item: {load(path).next_item() or 'none'}")
     return 0
 
 

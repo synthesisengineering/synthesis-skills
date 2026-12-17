@@ -4,11 +4,24 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.57.0] - 2026-12-16
+## [5.59.0] - 2026-12-17
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar Sync desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.57.0] - 2026-12-15
+
+### Added
+
+- Software planning starts with the outstanding requests and the evidence each user needs. Code Planning 2.3.0 and Autopilot 4.4.0 use the same delivery guide in Thinking Framework 3.3.0. Skill Router 2.1.0 and Implementation Integrity 2.2.0 point to that guide when choosing a release and checking the result.
+- An Autopilot checklist can mark work that is ready together and work waiting for a decision, a device or a test. Startup, status and the turn-end check surface a ready group even when the first row is waiting. Each request keeps its own completion check. The project’s required tests and approvals still apply.
+
+### Fixed
+
+- Meeting Transcripts 1.6.0 verifies that a first filing accounts for every line of the source transcript. A short conversation missing from a longer recording, a duplicate passage or a changed word leaves the filing open. Review earlier registrations against the original before renewing them.
+- A Day Sweep can record completed reads as partial while a trip remains unresolved. The dated plan must list every travel issue and a next action. The receipt shows the warnings, and a clean record still requires the travel check to pass.
+- When you restore a workspace from a repository URL, the preview and the restore use the published repository list. Setup can find newly added repositories even when local edits or unpublished commits keep the knowledge checkout on an older list. Pass a local checkout path to use its list instead.
 
 ## [5.56.3] - 2026-12-10
 

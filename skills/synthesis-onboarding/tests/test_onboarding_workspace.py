@@ -206,6 +206,79 @@ repos:
     assert "tool: current" in again and any("already links" in line for line in again)
 
 
+@pytest.mark.parametrize("state", ["diverged", "dirty", "other-branch"])
+def test_remote_restore_uses_the_published_list_even_when_the_local_list_is_older(tmp_path, state, temp_root, capsys):
+    def entry(name):
+        url, _ = remote(tmp_path, name)
+        return f"  - name: {name}\n    remotes:\n      origin: {url}\n"
+
+    initial = "repos:\n" + entry("first")
+    kb, source = knowledge_repo(tmp_path, initial)
+    ws = Path.home() / "workspaces" / "demo"
+    local = ws / "ai-knowledge-demo"
+    workspace.bring_workspace(kb, "demo", lambda line: None)
+    if state == "diverged":
+        for text in ("first", "second"):
+            (local / "note").write_text(text)
+            git("add", "note", cwd=local)
+            git("commit", "-qm", "update", cwd=local)
+    elif state == "dirty":
+        (local / "note").write_text("pending")
+    else:
+        git("switch", "-c", "topic", cwd=local)
+        git("push", "-qu", "origin", "topic", cwd=local)
+    head = git("rev-parse", "HEAD", cwd=local)
+    (source / ".agents/repos.yaml").write_text(initial + entry("later") + entry("last"))
+    push_change(source, kb)
+    before = snapshot(Path.home())
+    preview = dry_run(["workspace", "--kb", kb, "--workspace", "demo"], capsys)
+    assert snapshot(Path.home()) == before
+    for name in ("later", "last"):
+        assert f"{name}: would clone" in conditional(preview)
+    result = workspace.bring_workspace(kb, "demo", lambda line: None)
+    for name in ("later", "last"):
+        assert f"{name}: cloned" in result
+        assert (ws / name / "README.md").read_text() == name
+    assert git("rev-parse", "HEAD", cwd=local) == head
+    assert (local / ".agents/repos.yaml").read_text() == initial
+    assert (ws / ".agents/repos.yaml").resolve() == local / ".agents/repos.yaml"
+    if state != "other-branch":
+        assert (local / "note").read_text() == ("second" if state == "diverged" else "pending")
+    again = workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert "later: current" in again and "last: current" in again
+    explicit = workspace.bring_workspace(str(local), "demo", lambda line: None)
+    assert not any(line.startswith(("later:", "last:")) for line in explicit)
+    assert list(temp_root.iterdir()) == []
+
+
+def test_unreadable_publication_never_uses_a_local_only_repository(tmp_path, temp_root):
+    kb, _ = knowledge_repo(tmp_path, "repos: []\n")
+    workspace.bring_workspace(kb, "demo", lambda line: None)
+    ws = Path.home() / "workspaces" / "demo"
+    local = ws / "ai-knowledge-demo"
+    tool, _ = remote(tmp_path, "local-only")
+    (local / ".agents/repos.yaml").write_text(f"repos:\n  - name: local-only\n    remotes:\n      origin: {tool}\n")
+    Path(kb).rename(tmp_path / "offline.git")
+    with pytest.raises(setup.SetupError, match="cannot read the published workspace"):
+        workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert not (ws / "local-only").exists() and not list(temp_root.iterdir())
+    workspace.bring_workspace(str(local), "demo", lambda line: None)
+    assert (ws / "local-only" / "README.md").read_text() == "local-only"
+
+
+def test_a_published_repository_list_cannot_point_outside_its_checkout(tmp_path):
+    kb, source = knowledge_repo(tmp_path, "repos: []\n")
+    workspace.bring_workspace(kb, "demo", lambda line: None)
+    target = tmp_path / "another-list"
+    target.write_text("repos: []\n")
+    manifest = source / ".agents/repos.yaml"
+    manifest.rename(source / "previous-list")
+    manifest.symlink_to(target)
+    push_change(source, kb)
+    with pytest.raises(setup.SetupError, match="symbolic link"):
+        workspace.bring_workspace(kb, "demo", lambda line: None, scratch=tmp_path)
+
+
 def test_every_config_file_of_the_knowledge_repository_is_linked_into_the_workspace(tmp_path):
     """2026-11-19: a new machine got only repos.yaml, so a workspace's mailboxes and ritual settings came only with the
     Mac-only mac-sync. Every *.yaml and *.json in the repository's .agents/ is linked; other files and a file already
