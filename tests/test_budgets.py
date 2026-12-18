@@ -4565,6 +4565,12 @@ PLUGIN_BUDGET += 4 + 3 + 3 + 17 + 14 + 2 + 10 + 4 + 4 + 4 + 8 + 2 + 3
 CORE_BUDGET += 11 + 5 + 5
 PLUGIN_BUDGET += 11 + 5 + 5
 
+# Board and repository review share one claim comparison and reject unreadable claims on checkout updates (3 net).
+# integrate.py checks the Git operation (3), branch (3), affected paths (4), peer claims (10),
+# and the final branch and tip with ignored-file protection on fast-forward (3).
+CORE_BUDGET += 3 + 3 + 3 + 4 + 10 + 3
+PLUGIN_BUDGET += 3 + 3 + 3 + 4 + 10 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

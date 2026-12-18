@@ -407,7 +407,9 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   modified, staged, untracked or ignored, lies at a path the move writes: by a fast-forward, or by
   `git reset --keep`, whose old tip stays in the reflog. Another project's uncommitted work elsewhere in the
   checkout never blocks it. git would write over an ignored file at such a path without a word; landing stops
-  there instead. A checkout in the middle of a merge, rebase, cherry-pick or revert someone began is left as it
+  there instead. A live claim by another session protects even a clean file the update would change. The
+  update stops if it cannot check the file list, local changes, Git operation or claims, or if the branch
+  or commit changes during inspection. A checkout in the middle of a merge, rebase, cherry-pick or revert someone began is left as it
   is, since moving it would end that for them.
 - **Waiting work is surfaced to its owner, never moved.** When a commit no remote holds, or uncommitted work where
   the upstream changed, keeps a checkout from landing, the line names each piece and whose it is (`id (project ·

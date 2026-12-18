@@ -66,7 +66,10 @@ def stopped(repo) -> str:
 
 def operation(repo) -> str:
     """The unfinished Git operation a publisher or landing must leave to its owner."""
-    states = _out(repo, "rev-parse", *(w for name in BEGUN for w in ("--git-path", name))).splitlines()
+    done = _git(repo, "rev-parse", *(w for name in BEGUN for w in ("--git-path", name)))
+    states = done.stdout.splitlines()
+    if done.returncode or len(states) != len(BEGUN):
+        return f"an unknown Git operation (inspection failed: {_said(done)})"
     return next((BEGUN[n] for n, path in zip(BEGUN, states) if os.path.exists(os.path.join(str(repo), path))), "")
 
 
@@ -290,11 +293,11 @@ def _contained(repo, head: str, up: str) -> bool:
     return done.returncode == 0 and done.stdout.split()[:1] == [_out(repo, "rev-parse", f"{up}^{{tree}}")]
 
 
-def _blocking(repo, head: str, up: str) -> list:
+def _blocking(repo, changed: set) -> list:
     """(path, what it is) for each uncommitted file, modified, staged, untracked or ignored, at a path the move from
     `head` to `up` writes or removes, in a folder above one, or below one (a file the move makes a folder of, or the
     reverse). git writes over an ignored file there without a word. A status git cannot read blocks everything."""
-    changed, folders = {p for p in _git(repo, "diff", "--name-only", "-z", "--no-renames", head, up).stdout.split("\0") if p}, set()
+    folders = set()
     for path in changed:
         while "/" in path:
             path = path.rsplit("/", 1)[0]
@@ -303,7 +306,7 @@ def _blocking(repo, head: str, up: str) -> list:
     if done.returncode:
         return [(str(repo), f"its status could not be read: {_said(done)}")]
     found = []
-    for row in (r for r in done.stdout.split("\0") if len(r) > 3 and not checkout.JUNK.search(r[3:])):
+    for row in (r for r in done.stdout.split("\0") if len(r) > 3):
         path, code = row[3:].rstrip("/"), row[:2]
         if path in changed or path in folders or any(path[:i] in changed for i, ch in enumerate(path) if ch == "/"):
             found.append((path, {"!!": "ignored", "??": "untracked"}.get(code, "staged" if code[0] != " " else "modified")))
@@ -336,18 +339,38 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
         return False, f"Not landed: {where} has no commit yet, or {name} is not fetched"
     if head == up:
         return True, f"{where[:1].upper()}{where[1:]} is already at {name} ({up[:12]})"
+    branch = _out(repo, "symbolic-ref", "--quiet", "HEAD")
+    if not branch:
+        return False, f"Not landed: cannot verify the checked-out branch in {where}."
     begun = operation(repo)
     if begun:  # moving the checkout would end it for whoever began it (git refuses that only for a merge)
         return False, f"Not landed: {where} is in the middle of {begun} someone began; left as it is"
     forward = _is_ancestor(repo, head, up)
     kept = not forward and not _contained(repo, head, up)  # it holds work `up` does not
-    blocked = _blocking(repo, head, up)
+    listing = _git(repo, "diff", "--name-only", "-z", "--no-renames", head, up)
+    if listing.returncode or (listing.stdout and not listing.stdout.endswith("\0")):
+        return False, f"Not landed: could not verify changed paths in {where}: {_said(listing)}"
+    changed = set(listing.stdout.split("\0")[:-1])
+    blocked = _blocking(repo, changed)
     if kept or blocked:
         state = (f"{'is ahead of' if _is_ancestor(repo, up, head) else 'diverged from'} {name}" if kept else
                  f"has uncommitted work where the {'fast-forward' if forward else 'move'} to {name} writes")
         held = (commits(repo, f"{up}..HEAD") or []) if kept else []
         return False, f"Not landed: {where} {state}; " + _waits(repo, where, name, kept, held, blocked, session, head, up)
-    moved = _git(repo, "merge", "--ff-only", "--quiet", up) if forward else _git(repo, "reset", "--quiet", "--keep", up)
+    if changed:
+        real, root, files = paths.real(repo), paths.codex_root(session), sorted(changed)
+        try:
+            for seat in board.sessions(strict=True):
+                if seat.claims and not seat.stale and not board.mine(seat, session, root):
+                    overlap = board.covered([board.split_claim(c) for c in seat.claims], real, files)
+                    if overlap:
+                        return False, f"Not landed: {label(seat.session)} holds {overlap[0]} where {name} would write."
+        except (OSError, ValueError) as exc:
+            return False, f"Not landed: could not verify claims for {where}: {exc}"
+    if _out(repo, "symbolic-ref", "--quiet", "HEAD") != branch or _out(repo, "rev-parse", "--verify", "HEAD") != head:
+        return False, f"Not landed: {where} changed during inspection."
+    moved = (_git(repo, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", up) if forward else
+             _git(repo, "reset", "--quiet", "--keep", up))
     if moved.returncode or _out(repo, "rev-parse", "HEAD") != up:
         return False, f"Not landed: the {'fast-forward' if forward else 'move'} of {where} to {name} failed: {_said(moved)}"
     return True, (f"Landed: {where} fast-forwarded {head[:12]}..{up[:12]} to {name}" if forward else

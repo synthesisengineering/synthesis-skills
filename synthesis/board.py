@@ -98,16 +98,21 @@ def save(session: Session) -> None:
     paths.write_json(_session_file(session.session), asdict(session))
 
 
-def sessions() -> list[Session]:
+def sessions(*, strict: bool = False) -> list[Session]:
     directory = paths.board() / "sessions"
     found = []
     for file in sorted(directory.glob("*.json")) if directory.is_dir() else []:
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
-            if int(data.get("schema", 1)) > SCHEMA and file.name not in NEWER:
-                NEWER.append(file.name)
+            if int(data.get("schema", 1)) > SCHEMA:
+                if strict:
+                    raise ValueError("newer session format")
+                if file.name not in NEWER:
+                    NEWER.append(file.name)
             found.append(_session(data))
-        except (json.JSONDecodeError, TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError) as exc:
+            if strict:
+                raise ValueError(f"cannot verify claims in {file.name}") from exc
             continue
     return found
 
@@ -145,9 +150,13 @@ def as_claim(claim: str) -> str:
 
 
 def _parts(claim: str) -> tuple[tuple[str, ...], bool]:
-    norm = normalize(claim)
-    subtree = norm.endswith("/**")
-    return Path(norm[:-3] if subtree else norm).parts, subtree
+    return split_claim(normalize(claim))
+
+
+def split_claim(claim: str) -> tuple:
+    """Split a claim already normalized when its session was read."""
+    subtree = claim.endswith("/**")
+    return Path(claim[:-3] if subtree else claim).parts, subtree
 
 
 def _segment(x: str, y: str) -> bool:
@@ -172,6 +181,15 @@ def split_overlap(a: tuple, b: tuple) -> bool:
     if len(pa) == len(pb):
         return True
     return (sa and len(pa) < len(pb)) or (sb and len(pb) < len(pa))
+
+
+def covered(claims: list, real: str, files: list) -> list:
+    """The paths of a repository at `real` these split claims cover, an untracked folder ("dir/") as all beneath it; with
+    no path, [""] where one covers any part of it. A claim outside the repository is compared with none of its paths."""
+    near = [c for c in claims if split_overlap(c, (Path(real).parts, True))]
+    if not near or not files:
+        return [""] if near else []
+    return [f for f in files if any(split_overlap(c, (Path(real, f).parts, f.endswith("/"))) for c in near)]
 
 
 def holders(path: str, *, exclude: str = "", root: str = "") -> list[Session]:

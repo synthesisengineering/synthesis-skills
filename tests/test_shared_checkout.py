@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from synthesis import board, checkout, cli, project, worktree
+from synthesis import board, checkout, cli, integrate, project, worktree
 
 SEED = {
     "projects/alpha/CONTEXT.md": "# alpha\nstate: started\n",
@@ -315,6 +315,78 @@ def test_landing_stops_where_the_remote_would_write_over_uncommitted_work_and_te
     assert not landed and rel in why and "B" in why, why
     assert git(w.records, "rev-parse", "HEAD") == before and (w.records / rel).read_text(encoding="utf-8") == B_WIP[rel]
     assert rel in " ".join(m["text"] for m in board.inbox("B"))
+
+
+@pytest.mark.parametrize("inspection", ["diff", "status", "operation"])
+def test_landing_stops_when_it_cannot_check_the_files_or_git_operation(world, monkeypatch, inspection):
+    w = world
+    rel = "projects/beta/notes.md"
+    write(w.records / ".git" / "info" / "exclude", "notes.md\n")
+    write(w.records / rel, B_WIP[rel])
+    before = git(w.records, "rev-parse", "HEAD")
+    publish_elsewhere(w, UPSTREAM)
+    real = integrate._git
+
+    def read(repo, *args, **kwargs):
+        if args[0] == inspection or (inspection == "operation" and args[:3] == ("rev-parse", "--git-path", "MERGE_HEAD")):
+            return subprocess.CompletedProcess(args, 128, "", "inspection interrupted")
+        return real(repo, *args, **kwargs)
+
+    monkeypatch.setattr(integrate, "_git", read)
+    landed, why = worktree.land(str(w.records))
+    assert not landed and "inspection interrupted" in why, why
+    assert git(w.records, "rev-parse", "HEAD") == before
+    assert (w.records / rel).read_text() == B_WIP[rel]
+
+
+def test_landing_respects_a_clean_file_held_by_a_peer_until_the_claim_is_released(world):
+    w = world
+    rel = "projects/beta/CONTEXT.md"
+    board.claim("B", [str(w.records / rel)], project="beta")
+    before = git(w.records, "rev-parse", "HEAD")
+    tip = publish_elsewhere(w, UPSTREAM)
+    landed, why = worktree.land(str(w.records), session_id="A")
+    assert not landed and rel in why and "B" in why, why
+    assert git(w.records, "rev-parse", "HEAD") == before
+    assert (w.records / rel).read_text() == SEED[rel]
+    board.release("B", [str(w.records / rel)])
+    board.claim("A", [str(w.records / rel)], project="alpha")
+    assert worktree.land(str(w.records), session_id="A")[0]
+    assert git(w.records, "rev-parse", "HEAD") == tip
+    assert (w.records / rel).read_text() == UPSTREAM[rel]
+
+
+@pytest.mark.parametrize("payload", ["{", '{"session":"B","schema":999}'])
+def test_landing_holds_if_a_peer_claim_cannot_be_read(world, payload):
+    w = world
+    before = git(w.records, "rev-parse", "HEAD")
+    publish_elsewhere(w, UPSTREAM)
+    write(board._session_file("B"), payload)
+    landed, why = worktree.land(str(w.records), session_id="A")
+    assert not landed and "claims" in why and "B.json" in why
+    assert git(w.records, "rev-parse", "HEAD") == before
+
+
+def test_landing_keeps_a_new_commit_made_during_inspection(world, monkeypatch):
+    w = world
+    write(w.records / "copy.md", "both machines\n")
+    git(w.records, "add", "copy.md")
+    git(w.records, "commit", "-qm", "Local version")
+    publish_elsewhere(w, {**UPSTREAM, "copy.md": "both machines\n"})
+    read = integrate._blocking
+
+    def during_check(repo, changed):
+        result = read(repo, changed)
+        write(w.records / "peer.md", "another session\n")
+        git(w.records, "add", "peer.md")
+        git(w.records, "commit", "-qm", "New local work")
+        return result
+
+    monkeypatch.setattr(integrate, "_blocking", during_check)
+    landed, why = worktree.land(str(w.records))
+    assert not landed and "changed during inspection" in why
+    assert blob(w.records, "HEAD", "peer.md") == "another session\n"
+    assert (w.records / "peer.md").read_text() == "another session\n"
 
 
 @pytest.mark.parametrize("began,state", [("merge", "MERGE_HEAD"), ("cherry-pick", "CHERRY_PICK_HEAD")])
