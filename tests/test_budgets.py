@@ -4571,6 +4571,11 @@ PLUGIN_BUDGET += 11 + 5 + 5
 CORE_BUDGET += 3 + 3 + 3 + 4 + 10 + 3
 PLUGIN_BUDGET += 3 + 3 + 3 + 4 + 10 + 3
 
+# project.py locates a shared project snapshot (15), identifies the committed
+# differences (8), and keeps the fetched role and local edits visible on resume (5).
+CORE_BUDGET += 15 + 8 + 5
+PLUGIN_BUDGET += 15 + 8 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -677,8 +677,12 @@ commit and shows the role assigned to this session there alongside the local
 brief. An assignment in the preview grants no permission to edit. When the
 committed project directories match, a handoff that combined several commits
 into one counts as current even if the repository histories differ. Check
-local edits and unpublished branches separately. The staged files, working
-files and current branch stay in place.
+local edits and unpublished branches separately. If the fetched project
+matches an earlier checkpoint on your local branch, resume shows the number
+of differing paths and names up to ten. Compare them before combining the
+records. The same result can mean that you saved another decision locally
+or that the other Mac reversed one. A match in history gives neither copy
+priority. The staged files, working files and current branch stay in place.
 If the fetch fails, tell the user which local checkpoint is available.
 Simultaneous writes to the same records from two Macs are prohibited. A branch
 that only diverged is integrated by the handoff from a clean checkout; a

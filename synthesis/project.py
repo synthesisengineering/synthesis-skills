@@ -272,8 +272,23 @@ def record_freshness(project_dir: Path) -> tuple[bool, str]:
     return _record_state(project_dir)[:2]
 
 
+def _prior_snapshot(folder: Path, tip: str, tree: str) -> str:
+    """A squashed publication can match an earlier local checkpoint, including its file modes."""
+    if not _out(folder, "rev-list", "-1", f"HEAD..{tip}", "--", "."):
+        return ""
+    local = _out(folder, "rev-list", "--first-parent", f"{tip}..HEAD", "--", ".").splitlines()
+    if not local:
+        return ""
+    result = subprocess.run(["git", "-C", str(folder), "cat-file", "--batch-check=%(objectname)"],
+                            input="".join(f"{rev}:./\n" for rev in local), timeout=60, capture_output=True, text=True)
+    ids = result.stdout.splitlines()
+    if result.returncode or len(ids) != len(local) or tree not in ids:
+        return ""
+    return local[ids.index(tree)]
+
+
 def _record_state(project_dir: Path) -> tuple[bool, str, str]:
-    """Only equal project trees prove the local records include a whole published snapshot."""
+    """Freshness, explanation and the fetched revision whose project tree we found locally."""
     inside = _git(project_dir, "rev-parse", "--show-toplevel")
     if inside.returncode != 0:
         return False, inside.stderr.strip() or "not inside a git repository", ""
@@ -285,6 +300,14 @@ def _record_state(project_dir: Path) -> tuple[bool, str, str]:
     trees = _out(project_dir, "rev-parse", "HEAD:./", f"{tip}:./").splitlines() if tip else []
     if len(trees) == 2 and trees[0] == trees[1]:
         return True, f"record current with fetched {upstream}", tip
+    if len(trees) == 2 and (match := _prior_snapshot(project_dir, tip, trees[1])):
+        # A remote revert and a local edit can look identical. Report the difference without choosing a winner.
+        paths = _out(project_dir, "diff", "--no-ext-diff", "--no-renames", "--name-only", "--relative",
+                     tip, "HEAD", "--", ".").splitlines()
+        if paths:
+            detail = (f"CONFLICT: fetched {upstream} matches local snapshot {match[:12]}. "
+                      f"Compare {len(paths)} differing path(s) before combining records: " + ", ".join(paths[:10]))
+            return False, detail, tip
     # by content: a commit here whose copy a handoff published from a clean checkout (R15) is no commit behind or ahead
     behind = _git(project_dir, "rev-list", "--count", "--cherry-pick", "--left-only", f"{tip or upstream}...HEAD", "--", ".")
     if behind.returncode != 0:
@@ -484,11 +507,16 @@ def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bo
         try:
             dirty = _changed(repo, [rel])
             fresh, detail, published = _record_state(project_dir)
-            if not fresh:
+            if not fresh and not published:
                 warnings += _upstream(repo, rel, dirty, detail, session_id, show_checkpoint=refresh)
+            elif not fresh:
+                warnings.append(detail)
+                if refresh:
+                    upstream = _out(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+                    warnings.append(_fetched_checkpoint(repo, rel, upstream, published, session_id))
             elif not detail.startswith("record current"):
                 warnings.append("No fetched upstream to compare with, so other machines' changes are unknown here; resuming from local files.")
-            elif dirty:
+            if dirty and (fresh or published):
                 warnings.append("Local changes to these records: " + ", ".join(p for _, p in dirty[:10]))
             warnings += _copies(repo, rel, bool(dirty), published)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:

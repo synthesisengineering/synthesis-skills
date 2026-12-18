@@ -425,6 +425,57 @@ def test_one_published_checkpoint_matches_separate_local_commits_without_hiding_
     assert (saved / "projects/alpha/draft.md").read_text() == "Uncommitted note\n"
 
 
+def test_one_local_edit_after_a_combined_handoff_shows_the_actual_difference(kb, tmp_path):
+    folder = kb / "projects/alpha"
+    other = _other_machine(kb, tmp_path)
+    for name, text in (("CONTEXT.md", CONTEXT.replace("M2 core", "M3")), ("REFERENCE.md", "Discussed\n")):
+        (folder / name).write_text(text)
+        _commit_all(kb, "Save a record")
+        (other / "projects/alpha" / name).write_text(text)
+    local = _git(kb, "rev-parse", "HEAD")
+    _commit_all(other, "Publish both records")
+    (other / "projects/alpha-site/CONTEXT.md").write_text("Unrelated work\n")
+    _commit_all(other, "Save another project")
+    _git(other, "push", "-q", "origin", "main")
+    _git(kb, "fetch", "-q", "origin")
+    (folder / "REFERENCE.md").write_text("Decision recorded\n")
+    _commit_all(kb, "Record a decision")
+    (folder / "draft.md").write_text("Staged\n")
+    _git(kb, "add", "projects/alpha/draft.md")
+    (folder / "draft.md").write_text("Working copy\n")
+    before = _git(kb, "rev-parse", "HEAD", "origin/main", ":projects/alpha/draft.md")
+    out = project.resume("alpha", "S1", refresh=True)
+    assert f"matches local snapshot {local[:12]}" in out
+    assert "1 differing path" in out and "REFERENCE.md" in out and "draft.md" in out
+    assert "Fetched checkpoint origin/main" in out and "CONFLICT" in out
+    assert "behind its fetched" not in out and "worktree land" not in out
+    assert not project.record_freshness(folder)[0]
+    assert _git(kb, "rev-parse", "HEAD", "origin/main", ":projects/alpha/draft.md") == before
+    assert (folder / "draft.md").read_text() == "Working copy\n"
+
+    # An incoming change to the writer supersedes the matching snapshot.
+    (other / "projects/alpha/CONTEXT.md").write_text(CONTEXT + f"\n**Record writer:** {project.writer_id('S2')}\n")
+    _commit_all(other, "Reassign the writer")
+    _git(other, "push", "-q", "origin", "main")
+    _git(kb, "fetch", "-q", "origin")
+    out = project.resume("alpha", "S1", refresh=True)
+    assert "matches local snapshot" not in out and "Fetched role: Contributor." in out and "CONFLICT" in out
+
+
+def test_a_return_to_an_earlier_snapshot_cannot_authorize_a_local_writer(kb, tmp_path):
+    other = _other_machine(kb, tmp_path)
+    for repo in (kb, other):
+        for writer in ("S2", "S1"):
+            (repo / "projects/alpha/CONTEXT.md").write_text(CONTEXT + f"\n**Record writer:** {project.writer_id(writer)}\n")
+            _commit_all(repo, "Local decision" if repo == kb else "Published decision")
+    _git(other, "revert", "--no-edit", "HEAD")
+    _git(other, "push", "-q", "origin", "main")
+    _git(kb, "fetch", "-q", "origin")
+    out = project.resume("alpha", "S1", refresh=True)
+    assert "CONFLICT" in out and "Fetched role: Contributor." in out
+    assert "worktree land" not in out and not project.record_freshness(kb / "projects/alpha")[0]
+
+
 def test_fetched_writer_is_shown_as_a_separate_role_before_a_clean_update(kb, tmp_path):
     other = _other_machine(kb, tmp_path)
     remote = other / "projects/alpha/CONTEXT.md"
