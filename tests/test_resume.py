@@ -383,3 +383,57 @@ def test_record_freshness_compares_with_the_fetched_upstream_only(kb, tmp_path):
     _git(kb, "fetch", "-q", "origin")
     fresh, detail = project.record_freshness(proj)
     assert not fresh and "1 commit(s) behind fetched origin/main" in detail
+
+
+def test_one_published_checkpoint_matches_separate_local_commits_without_hiding_other_work(kb, tmp_path):
+    folder = kb / "projects/alpha"
+    other = _other_machine(kb, tmp_path)
+    for name, text in (("CONTEXT.md", CONTEXT.replace("M2 core", "M3")), ("REFERENCE.md", "Published\n")):
+        (folder / name).write_text(text)
+        _commit_all(kb, "One record")
+        (other / "projects/alpha" / name).write_text(text)
+    _commit_all(other, "Publish both records together")
+    _git(other, "push", "-q", "origin", "main")
+    _git(kb, "fetch", "-q", "origin")
+    _git(kb, "branch", "published", "origin/main")
+    saved = tmp_path / "saved"
+    _git(kb, "worktree", "add", "-q", str(saved), "published")
+    (saved / "projects/alpha/draft.md").write_text("Uncommitted note\n")
+    for repo in (kb, other):
+        (repo / "projects/alpha/REFERENCE.md").write_text("Later\n")
+        _commit_all(repo, "Later checkpoint")
+    (other / "projects/alpha-site/CONTEXT.md").write_text("Another project\n")
+    _commit_all(other, "Separate project")
+    _git(other, "push", "-q", "origin", "main")
+    _git(kb, "fetch", "-q", "origin")
+    peer = tmp_path / "peer"
+    _git(kb, "worktree", "add", "-q", "-b", "unpublished", str(peer))
+    (peer / "projects/alpha/CONTEXT.md").write_text("Independent decision\n")
+    _commit_all(peer, "Independent decision")
+    (folder / "local.md").write_text("Staged\n")
+    _git(kb, "add", "projects/alpha/local.md")
+    (folder / "local.md").write_text("Working copy\n")
+    before = _git(kb, "rev-parse", "HEAD", "origin/main", ":projects/alpha/local.md")
+    assert _git(kb, "rev-parse", "HEAD:projects/alpha") == _git(kb, "rev-parse", "origin/main:projects/alpha")
+    out = project.resume("alpha", "S1", refresh=True)
+    assert project.record_freshness(folder) == (True, "record current with fetched origin/main")
+    assert "behind its fetched" not in out and "branch published" not in out and "worktree land" not in out
+    assert "branch unpublished" in out and "projects/alpha/local.md" in out
+    assert f"CONFLICT: worktree {saved}" in out
+    assert before == _git(kb, "rev-parse", "HEAD", "origin/main", ":projects/alpha/local.md")
+    assert (folder / "local.md").read_text() == "Working copy\n"
+    assert (saved / "projects/alpha/draft.md").read_text() == "Uncommitted note\n"
+
+
+def test_fetched_writer_is_shown_as_a_separate_role_before_a_clean_update(kb, tmp_path):
+    other = _other_machine(kb, tmp_path)
+    remote = other / "projects/alpha/CONTEXT.md"
+    remote.write_text(CONTEXT + f"\n**Record writer:** {project.writer_id('S2')}\n")
+    _commit_all(other, "Assign the writer")
+    _git(other, "push", "-q", "origin", "main")
+    _git(kb, "fetch", "-q", "origin")
+    out = project.resume("alpha", "S1", refresh=True)
+    assert "behind its fetched origin/main" in out
+    assert "Fetched role: Contributor." in out and project.contribution("S1") in out
+    assert "Record writer" not in (kb / "projects/alpha/CONTEXT.md").read_text()
+    assert "Fetched role: Record writer on this machine." in project.resume("alpha", "S2", refresh=True)

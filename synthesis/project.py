@@ -269,19 +269,30 @@ def _out(repo: Path, *args: str) -> str:
 def record_freshness(project_dir: Path) -> tuple[bool, str]:
     """Upstream commits touching the project that are absent locally, against the last fetch only:
     a checkout another machine left behind reports a stale phase, status and plan with full confidence."""
+    return _record_state(project_dir)[:2]
+
+
+def _record_state(project_dir: Path) -> tuple[bool, str, str]:
+    """Only equal project trees prove the local records include a whole published snapshot."""
     inside = _git(project_dir, "rev-parse", "--show-toplevel")
     if inside.returncode != 0:
-        return False, inside.stderr.strip() or "not inside a git repository"
+        return False, inside.stderr.strip() or "not inside a git repository", ""
     upstream = _out(project_dir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     if not upstream:
-        return True, "no fetched upstream; freshness not comparable"
+        return True, "no fetched upstream; freshness not comparable", ""
+    tip = _out(project_dir, "rev-parse", "--verify", "@{upstream}^{commit}")
+    # A handoff can publish many commits as one. Compare this directory, including file modes, before patch IDs.
+    trees = _out(project_dir, "rev-parse", "HEAD:./", f"{tip}:./").splitlines() if tip else []
+    if len(trees) == 2 and trees[0] == trees[1]:
+        return True, f"record current with fetched {upstream}", tip
     # by content: a commit here whose copy a handoff published from a clean checkout (R15) is no commit behind or ahead
-    behind = _git(project_dir, "rev-list", "--count", "--cherry-pick", "--left-only", f"{upstream}...HEAD", "--", ".")
+    behind = _git(project_dir, "rev-list", "--count", "--cherry-pick", "--left-only", f"{tip or upstream}...HEAD", "--", ".")
     if behind.returncode != 0:
-        return False, behind.stderr.strip() or "freshness comparison failed"
+        return False, behind.stderr.strip() or "freshness comparison failed", ""
     count = int(behind.stdout.strip() or "0")
-    return (True, f"record current with fetched {upstream}") if count == 0 else (False, (
-        f"project record is {count} commit(s) behind fetched {upstream}; pull the checkout before trusting phase, status, or plan"))
+    if not count:
+        return True, f"record current with fetched {upstream}", ""
+    return False, f"project record is {count} commit(s) behind fetched {upstream}; compare the records before trusting them", ""
 
 
 def _changed(repo: Path, specs: list[str]) -> list[tuple[str, str]]:
@@ -294,7 +305,7 @@ def _changed(repo: Path, specs: list[str]) -> list[tuple[str, str]]:
     return [(r[:2], r[3:]) for r in result.stdout.split("\0") if len(r) > 3]
 
 
-def _copies(repo: Path, rel: str, dirty_here: bool) -> list[str]:
+def _copies(repo: Path, rel: str, dirty_here: bool, published: str) -> list[str]:
     """Other local copies of the records: other worktrees' uncommitted edits and local branches
     whose committed records are newer than, or diverged from, this checkout. Ancestry, never dates."""
     notes, here = [], os.path.realpath(repo)
@@ -319,7 +330,12 @@ def _copies(repo: Path, rel: str, dirty_here: bool) -> list[str]:
                 notes.append(f"worktree {path} has {dirty} uncommitted change(s) to these records")
         entry = {}
     current = _out(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
-    branches = [b for b in _out(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines() if b != current]
+    # A branch already merged into the matching snapshot has no unpublished commits. Its working edits still count above.
+    covered = [f"--no-merged={published}"] if published else []
+    refs = _git(repo, "for-each-ref", "--format=%(refname:short)", *covered, "refs/heads", env=LITERAL)
+    if refs.returncode:
+        return notes + ["Could not check local branches for other copies of these records."]
+    branches = [b for b in refs.stdout.splitlines() if b != current]
     query = "".join(f"{rev}:{rel}\n" for rev in ["HEAD"] + branches)
     listed = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch-check=%(objectname)"], input=query,
                             capture_output=True, text=True, timeout=60).stdout.splitlines()
@@ -343,7 +359,7 @@ def _copies(repo: Path, rel: str, dirty_here: bool) -> list[str]:
     return notes
 
 
-def _fetched_checkpoint(repo: Path, rel: str, upstream: str, tip: str) -> str:
+def _fetched_checkpoint(repo: Path, rel: str, upstream: str, tip: str, session_id: str) -> str:
     """Preview this project's saved state from one fetched commit without moving the shared checkout."""
     label = f"Fetched checkpoint {upstream} @ {tip[:12]}"
     missing = f"{label} | CONTEXT.md preview unavailable"
@@ -363,15 +379,13 @@ def _fetched_checkpoint(repo: Path, rel: str, upstream: str, tip: str) -> str:
         value = field(state, key)
         if value:
             fields.append(f"{key} {value[:197] + '...' if len(value) > 200 else value}")
-    return " | ".join([label, *fields]) if fields else missing
+    preview = " | ".join([label, *fields]) if fields else missing
+    role = _role(text, session_id)
+    return preview + (f"\n  Fetched role: {role}" if role else "")
 
 
-def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, str]], *, show_checkpoint: bool = False) -> list[str]:
+def _upstream(repo: Path, rel: str, dirty: list[tuple[str, str]], detail: str, session_id: str, *, show_checkpoint: bool) -> list[str]:
     """This checkout against its already-fetched upstream, for this project's records only."""
-    fresh, detail = record_freshness(project_dir)
-    if fresh:
-        return [] if detail.startswith("record current") else [
-            "No fetched upstream to compare with, so other machines' changes are unknown here; resuming from local files."]
     upstream = _out(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     tip = _out(repo, "rev-parse", "--verify", f"{upstream}^{{commit}}") if upstream else ""
     if not tip:
@@ -383,7 +397,7 @@ def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, st
     notes = [f"This checkout is {len(behind)} commit(s) behind its fetched {upstream} for these records "
              "(as of the last fetch):"] + [f"  {line}" for line in behind[:10]]
     if show_checkpoint:
-        notes.append(_fetched_checkpoint(repo, rel, upstream, tip))
+        notes.append(_fetched_checkpoint(repo, rel, upstream, tip, session_id))
     ahead = _out(repo, "rev-list", "--count", "--cherry-pick", "--right-only", f"{tip}...HEAD", "--", rel)
     if ahead not in ("", "0"):
         notes.append(f"CONFLICT: this checkout also has {ahead} unpushed commit(s) to these records; reconcile by hand.")
@@ -469,7 +483,14 @@ def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bo
         rel = os.path.relpath(os.path.realpath(project_dir), os.path.realpath(repo))
         try:
             dirty = _changed(repo, [rel])
-            warnings += _upstream(project_dir, repo, rel, dirty, show_checkpoint=refresh) + _copies(repo, rel, bool(dirty))
+            fresh, detail, published = _record_state(project_dir)
+            if not fresh:
+                warnings += _upstream(repo, rel, dirty, detail, session_id, show_checkpoint=refresh)
+            elif not detail.startswith("record current"):
+                warnings.append("No fetched upstream to compare with, so other machines' changes are unknown here; resuming from local files.")
+            elif dirty:
+                warnings.append("Local changes to these records: " + ", ".join(p for _, p in dirty[:10]))
+            warnings += _copies(repo, rel, bool(dirty), published)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             warnings.append(f"could not compare these records with other copies: {exc}")
     warnings += _peers(pid, project_dir, session_id) + carried_note(pid, project_dir)

@@ -4559,6 +4559,12 @@ PLUGIN_BUDGET += 21 + 26 + 3 + 3 + 1 - 15
 # exposes the reviewed digest (3).
 PLUGIN_BUDGET += 4 + 3 + 3 + 17 + 14 + 2 + 10 + 4 + 4 + 4 + 8 + 2 + 3
 
+# project.py compares the complete project trees before counting unmatched commits (11 net),
+# checks unpublished branches while keeping dirty worktrees visible (5 net), and distinguishes
+# the fetched role and local changes in the resume brief (5 net).
+CORE_BUDGET += 11 + 5 + 5
+PLUGIN_BUDGET += 11 + 5 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
