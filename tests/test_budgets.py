@@ -4583,6 +4583,10 @@ PLUGIN_BUDGET += 15 + 8 + 5
 CORE_BUDGET += 6 + 2 + 1
 PLUGIN_BUDGET += 6 + 2 + 1 + 10 + 8 - 1
 
+# doctor.py reads the folder mode once to report the group and other permissions separately (1 net).
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

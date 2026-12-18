@@ -10,6 +10,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - On a second computer, project resume recognizes a published checkpoint even when several local commits became one remote commit. It shows the fetched project role and keeps local edits visible. A checkout update stops if another session claims an affected path or the checkout changes during review.
 - Muse setup checks the installed plugin after each update. It directs people to individual hooks when review is needed. A partial list of trusted hooks no longer counts as approval of the entire set.
+- The machine check shows which permissions apply to the folder's group and which apply to other users. It reminds people to check remote access and sharing before changing the firewall or restricting a folder.
 - DeepSeek Harness receives automatic project context as a reminder so it can attend to the user's request. The clean-text skill has one version entry so the client can load it.
 
 ## [5.59.0] - 2026-12-17

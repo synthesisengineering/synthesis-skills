@@ -943,7 +943,7 @@ def check_muse_approval(inspect: dict) -> Check:
     pending = [f"{c['candidate']['capability_id']} ({c['status']})"
                for c in hooks if c.get("status") != "trusted_enabled"]
     if pending:  # the plugin that carries the guard: the whole set, or a collections install's core
-        if any(c["status"] not in ("trusted_enabled", "review_needed", "untrusted") for c in hooks):
+        if any(c["status"] not in ("trusted_enabled", "review_needed", "modified", "untrusted") for c in hooks):
             return Check("fail", "muse hook approval", "check the plugin's Runtime panel for " + ", ".join(pending))
         return Check("fail", "muse hook approval", f"run `muse plugins approve {name}`: " + ", ".join(pending))
     return Check("ok", "muse hook approval", f"all {len(hooks)} hooks approved and enabled")
@@ -1746,7 +1746,7 @@ PROTECTIONS = (  # macOS's own: (name, what asks, what says it is off, what says
     ("FileVault", ["fdesetup", "status"], r"FileVault is Off", r"FileVault is On|Encryption in progress",
      "turn it on in System Settings > Privacy & Security > FileVault"),
     ("firewall", ["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"], r"disabled|State = 0",
-     r"enabled|State = [12]", "turn it on in System Settings > Network > Firewall"),
+     r"enabled|State = [12]", "check the rules for remote access and sharing before turning it on in System Settings > Network > Firewall"),
     ("System Integrity Protection", ["csrutil", "status"], r"status: disabled|Custom Configuration", r"status: enabled\.",
      "start the Mac in Recovery, run `csrutil enable` in its Terminal, and restart"),
     ("Gatekeeper", ["spctl", "--status"], r"assessments disabled", r"assessments enabled",
@@ -1782,8 +1782,9 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
             problems.append((name, f"{_short(folder)} cannot be read ({exc.strerror})", f"check {_short(folder)}'s owner", True))
             continue
         if found.st_mode & (0o007 if _private_group(found.st_gid) else 0o077):
-            problems.append((name, f"{_short(folder)} is {stat.filemode(found.st_mode)}: other local users can open it",
-                             f"run `chmod 700 {_short(folder)}`", False))
+            mode = stat.filemode(found.st_mode)
+            problems.append((name, f"{_short(folder)} is {mode} (group {mode[4:7]}, others {mode[7:]})",
+                             "check sharing and access control lists before applying `chmod 700` to this folder alone", False))
             open_ssh = open_ssh or folder == ssh
     try:  # a file in a ~/.ssh no one else can open is read by no one else, whatever its own mode
         keys = [p for p in sorted(ssh.iterdir()) if not p.name.endswith(".pub") and p.name not in SSH_SHARED
@@ -1791,7 +1792,7 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
     except OSError:  # one that cannot be read, which the folder's line above names
         keys = []
     if keys:
-        problems.append(("~/.ssh", ", ".join(_short(p) for p in keys[:4]) + " can be read by other local users",
+        problems.append(("~/.ssh", ", ".join(_short(p) for p in keys[:4]) + " (read permission for group or others)",
                          "run `chmod 600` on each file named", False))
     if platform == "darwin":
         def ask(argv):
@@ -1808,7 +1809,7 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
                 told = bool(re.search(off, out))
                 problems.append((name, "is off" if told else f"cannot be told ({' '.join(out.split())[:80]})", fix, not told))
     if not problems:
-        return [Check("ok", "machine security", "the home folder and ~/.ssh are private" + (
+        return [Check("ok", "machine security", "the home folder and ~/.ssh passed the mode checks" + (
             "; FileVault, the firewall, System Integrity Protection and Gatekeeper are on" if platform == "darwin" else ""))]
     merged = {}
     for name, what, fix, untold in problems:  # one line for each thing, its findings together

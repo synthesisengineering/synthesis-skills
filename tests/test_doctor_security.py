@@ -51,6 +51,20 @@ def test_a_home_folder_other_users_can_open_warns_and_names_the_fix(tmp_path):
     checks = doctor.check_security(_home(tmp_path, home_mode=0o755), run=_mac(), platform="darwin")
     assert [(c.status, c.name) for c in checks] == [("warn", "security home folder")]
     assert "drwxr-xr-x" in checks[0].detail and "chmod 700" in checks[0].detail
+    assert "group r-x, others r-x" in checks[0].detail
+
+
+def test_group_permissions_are_reported_without_assuming_effective_access(tmp_path, monkeypatch):
+    monkeypatch.setattr(doctor, "_private_group", lambda gid: False)
+    home = _home(tmp_path, home_mode=0o750)
+    for mode, group in ((0o750, "r-x"), (0o740, "r--"), (0o710, "--x")):
+        home.chmod(mode)
+        check, = doctor.check_security(home, run=_mac(), platform="darwin")
+        assert (check.status, check.name) == ("warn", "security home folder")
+        assert f"group {group}, others ---" in check.detail and "can open it" not in check.detail
+        assert "sharing" in check.detail and "access control lists" in check.detail
+        assert "chmod 700" in check.detail and "folder alone" in check.detail
+        assert home.stat().st_mode & 0o777 == mode
 
 
 def test_ssh_and_its_private_keys_read_by_no_one_else_and_public_files_left_alone(tmp_path):
@@ -75,6 +89,9 @@ def test_each_macos_protection_that_is_off_warns_with_the_one_step_that_turns_it
                                         "security Gatekeeper"]
     assert all(c.status == "warn" and "is off" in c.detail and "to fix it" in c.detail for c in checks)
     assert "System Settings" in checks[0].detail and "Recovery" in checks[2].detail
+    firewall = checks[1].detail
+    assert "remote access" in firewall and "sharing" in firewall
+    assert firewall.index("remote access") < firewall.index("System Settings > Network > Firewall")
 
 
 def test_an_answer_that_cannot_be_read_is_unknown_rather_than_passing(tmp_path):

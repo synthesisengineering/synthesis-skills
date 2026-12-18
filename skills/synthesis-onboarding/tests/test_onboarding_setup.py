@@ -263,6 +263,11 @@ def test_muse_first_install_stages_a_bundle_and_later_runs_update(tmp_path, monk
     assert calls(log)[-2:] == ["plugins update synthesis-skills --json", "plugins inspect synthesis-skills --json"]
     assert not any(line.startswith("plugins approve") for line in calls(log))
     assert "changed" in (bundle / "skills" / "demo" / "SKILL.md").read_text()
+    fake_cli(tmp_path, "muse", {"plugins --help": (0, MUSE_HELP), "plugins list": (0, record),
+                                "plugins inspect": (0, _muse_report("modified")), "plugins": (0, "{}")})
+    result = setup.install_muse(binary, repo)
+    assert "updated" in result and "/plugins" in result and "Runtime" in result and "new Muse session" in result
+    assert "approved and enabled" not in result and not any(line.startswith("plugins approve") for line in calls(log))
 
 
 @pytest.mark.parametrize("problem", ["wrong", "disabled", "failed", "unreadable", "partial", "invalid"])

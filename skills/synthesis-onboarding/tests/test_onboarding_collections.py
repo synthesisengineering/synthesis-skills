@@ -302,6 +302,10 @@ def test_collection_setup_does_not_repeat_a_trusted_cores_approval(harnesses, ca
     assert code == 0 and any("all 4 hooks approved and enabled" in line for line in lines)
     assert f"plugins inspect {CORE} --json" in calls(harnesses, "muse")
     assert not any("plugins approve" in line for line in lines + calls(harnesses, "muse"))
+    monkeypatch.setenv("FAKE_MUSE_TRUST", "modified")
+    code, lines = run("plugin", "--collections", "writing", capsys=capsys)
+    assert code == 0 and any("/plugins" in line and CORE in line and "Runtime" in line for line in lines)
+    assert not any(line.startswith("plugins approve") for line in calls(harnesses, "muse"))
 
 
 def test_a_collection_added_later_keeps_the_first_and_adds_the_second(harnesses, capsys):
