@@ -207,6 +207,29 @@ def test_a_durable_message_handed_off_on_one_mac_is_read_quoted_once_on_the_othe
     assert b.synthesis("inbox", session="S-B").stdout == ""  # shown once on this Mac
 
 
+def test_two_active_macs_share_one_checkpoint_and_preserve_the_contributors_note(macs, remotes):
+    a, b = macs
+    key = a.synthesis("handoff", "--writer-id", session="S-A").stdout.strip()
+    note = "resources/artifacts/contributions/" + b.synthesis("handoff", "--writer-id", session="S-B").stdout.strip() + ".md"
+    ctx = a.kb / "projects/alpha/CONTEXT.md"
+    a.synthesis("claim", str(ctx), "--project", "alpha", session="S-A")
+    ctx.write_text(ctx.read_text() + f"\n**Record writer:** {key}\n")
+    a.synthesis("handoff", "--records-only", "CONTEXT.md", session="S-A")
+    b.script("synthesis-daily-rituals", "repo_state.py", "--discover", str(b.home / "workspaces"), "--fetch", "--ff")
+    assert note in b.synthesis("resume", "alpha", session="S-B").stdout
+    blocked = b.synthesis("claim", str(b.kb / "projects/alpha/REFERENCE.md"), session="S-B", check=False)
+    assert blocked.returncode and note in blocked.stdout + blocked.stderr
+    record = b.kb / "projects/alpha" / note
+    b.synthesis("claim", str(record), "--project", "alpha", session="S-B")
+    record.parent.mkdir(parents=True)
+    record.write_text("Second machine verified the change.\n")
+    b.synthesis("handoff", "--records-only", note, session="S-B")
+    ctx.write_text(ctx.read_text() + "Both machines checked.\n")
+    a.synthesis("handoff", "--records-only", "CONTEXT.md", session="S-A")
+    for name, source in (("CONTEXT.md", ctx), (note, record)):
+        assert git("-C", str(remotes["kb"]), "show", f"main:projects/alpha/{name}") == source.read_text().strip()
+
+
 def test_each_macs_day_end_is_counted_on_both_once_each_has_synced_after_it(macs, remotes):
     a, b = macs
     today = date.today().isoformat()

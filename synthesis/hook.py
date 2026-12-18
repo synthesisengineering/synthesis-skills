@@ -103,7 +103,7 @@ def session_start(payload, plugin=""):
     notes = [time.strftime("Local time: %A %Y-%m-%d %H:%M %Z (%z), from the session-start hook.")]
     notes += [n for n in [_upgrade_note(session_id, known)] if n]
     project_dir = project.find(session.project) if session.project else None
-    notes += [project.brief(project_dir)] if project_dir else []
+    notes += [project.brief(project_dir, session_id)] if project_dir else []
     run = autopilot.brief(payload)
     try:  # one ritual line: last close, streak, workdays never closed, weekly review owed (R5.1)
         from synthesis import rituals
@@ -311,7 +311,7 @@ def user_prompt_submit(payload):
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
             from synthesis import project
             found = project.find(me.project)
-            notes += [project.brief(found)] if found else []
+            notes += [project.brief(found, session_id)] if found else []
             board.touch(session_id, briefed=me.project)
         unread = board.inbox(session_id, project_id)
         if unread and harness == "dsh" and not project_id:

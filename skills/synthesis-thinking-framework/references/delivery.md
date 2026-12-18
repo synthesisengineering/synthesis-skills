@@ -29,8 +29,9 @@ Record each result separately. A failed observation can identify a code change.
 ## Choose the release before paying its fixed costs
 
 1. Protect urgent repairs, deadlines and approved or already testing revisions.
-   Order other work by harm, dependencies it removes, time users have waited
-   and how much can reach acceptance. Respect explicit ordering constraints.
+   Resolve active harm first, then prerequisites that open the most work.
+   Choose the rest by shared rollout and how much can reach acceptance.
+   Ignore arrival order unless the user requires it.
 2. Look across the list for changes that can use the same source, integration
    surface, release gates, rollout and recovery path. Compare one combined cut
    with separate cuts. Count repeated builds, suites, approvals, installs and
@@ -47,6 +48,30 @@ Record each result separately. A failed observation can identify a code change.
    change to the next candidate. If the cause also affects the rest, fix the
    shared failure before shipping. A frozen tree changes only with new checks
    and whatever fresh approval the change requires.
+
+## Make scarce capacity count
+
+Start with one candidate across all eligible features. Small commits can be
+reviewed independently and integrated before the first hosted push. Split
+only for a specific cost or boundary, such as harm from waiting, incompatible
+permissions, a required deployment sequence or a change that would strand the
+rest if rolled back. Different owners, labels or dates alone justify no split.
+Keep the change reviewable by linking each outcome to its test and recovery
+step. Do not pad a release or delay a critical fix to meet a quota.
+
+For each proposed split count another full set of required gates, scarce
+machine jobs, installations and operator visits. For example, if both a pull
+request and its merge require 18 Mac jobs, a second release costs another 36
+initial Mac jobs. Queue time is a delivery cost even when no test is running.
+Use local checks for implementation iterations. Batch the corrections from a
+failed gate into one revision. Retry only affected jobs when permitted.
+
+Plan one or two new full candidates per project day. A third needs a concrete
+reason the work cannot share a cut or wait. Stop scheduling fresh builds
+after three and continue independent work. Surface an emergency that requires
+an exception. Record first submissions by immutable source tree. Track each
+required gate, retry and cancellation separately, including capacity lost
+before checkout. Check the live provider before treating a record as current.
 
 ## Spend verification effort where it changes a decision
 
@@ -71,9 +96,13 @@ only on its promised evidence. Tell the originating party the result when
 authorized. At a checkpoint, reconcile opening count plus new and reopened
 requests minus verified closures and explicit withdrawals. Explain any change
 in counting. Keep waits in the total. Report the oldest blocked result, what
-would unblock it and progress on the next ready group. Watch time to acceptance,
-repeat full runs and rework. If activity rises without closures, change the
-grouping or unblock the missing observation before adding more process.
+would unblock it and progress across all ready groups. Compare verified
+closures with arrivals and reopenings over the same interval. A flat list
+can hide substantial work and still predict no finish. Report the constraint
+and act on it. If delivery is scarce, combine more work before the next full
+build. If evidence is scarce, arrange a shared field visit and close each
+verified result without queuing another release. A release count alone says
+nothing about the remaining work.
 
 ## Example
 

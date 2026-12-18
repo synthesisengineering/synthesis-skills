@@ -135,11 +135,48 @@ Same-project parallelism uses a single-writer, multiple-contributor model:
   overlap, and each writes its result to
   `resources/artifacts/contributions/<short id>.md`.
 
-The board does not enforce this; the rule does. Before writing canonical
-context, check `synthesis who` for another live session on the project
-(`synthesis resume` names it, and both mark a seat that holds a live wait
-`waiting until HH:MM`). If one owns it, contribute instead and message
-it.
+The board on this machine sees local sessions. Check `synthesis who` before
+claiming shared records. A live wait keeps a seat active until the time shown.
+If a session already owns the records, contribute separately and contact it.
+
+### Two machines working at once
+
+Agree on the writer before starting parallel work. Each machine keeps its own
+checkout. Use distinct branches for implementation and divide the source paths
+between the sessions. The writer claims the project context, runs
+`synthesis handoff --writer-id`, adds one line `**Record writer:** <key>` to
+`CONTEXT.md` using that result, then publishes it with
+`synthesis handoff --records-only CONTEXT.md`. Confirm the published copy.
+The key identifies this root session on this machine. It contains neither
+the host name nor the chat ID in plain text. It grants no repository access.
+
+Each contributor fetches the published checkpoint into a clean checkout and
+resumes the project. The brief gives the contributor its own note path under
+`resources/artifacts/contributions/`. Use that path in place of the short ID
+above. Claim it and publish that file alone. Keep the writer's context,
+reference, session log, plan and index entry with the writer. Keep the original
+notes when recording which contributions went into the checkpoint. This
+includes notes saved under a short ID or a chat ID before the writer was
+assigned. Leave those files in place and put new work in the assigned note.
+
+Local claims check the writer in the checkout. The Synthesis commit hook
+compares the committed writer to the staged files. An unstaged change to
+the writer has no effect on that check. A handoff also checks the
+published writer after each fetch, including a retry if another machine wins
+the push. Even without an assigned writer, a full handoff stops if combining
+edits would change the project files the session meant to publish. Keep both
+commits and compare the actual files together. A clean line merge can still
+pair a new decision with an obsolete action.
+
+To transfer the role, the receiving session supplies its key. The current
+writer publishes that key in its last checkpoint, then releases its claims.
+The recipient verifies the new writer in the published copy before editing.
+To end parallel work, the writer publishes `**Record writer:** released`.
+If the writer is unreachable, keep working in separate notes and have the
+project owner reconcile unpublished edits before authorizing a replacement.
+No timeout transfers ownership. Use Synthesis handoff on both machines.
+Older clients lack the role check. A direct Git push skips the comparison
+with the latest published checkpoint.
 
 The contribution artifact records the claimed scope and branch or worktree;
 files changed and commits created; tests and checks that actually ran;

@@ -237,6 +237,112 @@ def test_the_procedures_six_steps_moved_word_for_word_to_their_own_page():
 
 # A wait on one delivery leaves the rest of the plan actionable (R6).
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_priority_and_independent_acceptance_do_not_follow_arrival_order(tmp_path, capsys, reverse):
+    tasks = ["- [ ] [ready: search] 1. Improve search",
+             "- [ ] [field: laptop] [unblocks] 2. Check the device",
+             "- [ ] [ready: export] [critical] 3. Stop data loss",
+             "- [ ] [wait: approval] 4. Install"]
+    path = write_plan(tmp_path, checklist=tasks[::-1] if reverse else tasks)
+    engage("S1", path)
+    assert "Stop data loss" in capsys.readouterr().out
+    assert run("candidate", "--backlog", path) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["open"] == 4 and result["critical"] == ["3"] and result["unblocks"] == ["2"]
+    assert result["ready"] == {"search": ["1"], "export": ["3"]}
+    edit(path, "Status: running", "Status: paused")
+    assert run("candidate", "--backlog", path) == 1
+    assert json.loads(capsys.readouterr().out)["decision"] == "hold"
+
+def test_no_build_for_existing_installs_and_waits(tmp_path, capsys):
+    path = tmp_path / "BACKLOG.md"
+    path.write_text("- [ ] A [wait: provider] Verify\n- [ ] B [field: device] Inspect\n")
+    assert run("candidate", "--backlog", path) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == "independent"
+    edit(path, "[field: device]", "[wait: account]")
+    assert run("candidate", "--backlog", path) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == "wait"
+
+def test_cycle_compares_new_requests_to_real_closures(tmp_path, capsys):
+    path = write_plan(tmp_path, checklist=(
+        f"- [x] Delivered (origin: principal, added {ago(90)}, closed {ago(25)})",
+        f"- [ ] New work (origin: principal, added {ago(10)})",
+        f"- [ ] Older work (origin: principal, added {ago(1500)})"))
+    engage("S1", path)
+    assert advance(path) == 0
+    out = capsys.readouterr().out
+    assert "2 principal added" in out and "1 more open" in out and "regroup" in out
+
+def test_all_ready_features_survive_compaction_ci_and_field_work(tmp_path, capsys):
+    path = write_plan(tmp_path, checklist=(
+        "- [ ] [wait: frozen CI] Leave the release alone",
+        "- [ ] [ready: search] Find conversations",
+        "- [ ] [field: device] Verify the installed calendar",
+        "- [ ] [ready: guides] Explain the search",
+        "- [ ] [separate: private installer] Prepare the private package",
+        "- [ ] [ready: search] Include replies"))
+    engage("S1", path)
+    first = capsys.readouterr().out
+    assert run("--session", "S1", "cycle", "--plan", path, "--waiting-on", "CI-7") == 0
+    cycle = capsys.readouterr().out
+    assert run("--session", "S1", "status", "--json") == 0
+    [row] = json.loads(capsys.readouterr().out)
+    for view in (first, cycle, row["next"], stop("S1", background_tasks=["CI-7"]),
+                 autopilot.brief({"session_id": "S1", "source": "compact"})):
+        assert "search 2, 6" in view and "guides 4" in view
+        assert "field: device 3" in view and "separate: private installer 5" in view
+        assert "Leave the release alone" not in view
+    assert row["open"] == 6
+
+def test_plan_all_eighteen_without_truncating_or_engaging(tmp_path, capsys):
+    path = tmp_path / "BACKLOG.md"
+    rows = [f"- [ ] R{i} [ready: feature {i%3}] Outcome {i}" for i in range(1, 19)]
+    text = "\n".join(["# Project", "## Now", *rows[:7], "## Also", *rows[7:], "- [x] Done",
+                      "~~~", "- [ ] Example", "~~~", "## Parked", "- [ ] P1 Leave alone"])
+    path.write_text(text)
+    assert run("candidate", "--backlog", path) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["open"] == 18 and {i for group in result["ready"].values() for i in group} == {
+        f"R{i}" for i in range(1, 19)}
+    assert result["decision"] == "combine" and path.read_text() == text
+    assert not autopilot._read_pointer("S1")
+    assert run("candidate", "--backlog", path, "--include", "R1", "R2", "R3") == 1
+    partial = json.loads(capsys.readouterr().out)
+    assert partial["decision"] == "review" and len(partial["omitted"]) == 15
+    assert run("candidate", "--backlog", path, "--include", *(f"R{i}" for i in range(1, 19))) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == "combine"
+
+def test_build_budget_counts_distinct_trees_even_when_the_day_is_busy(tmp_path, capsys):
+    path = tmp_path / "BACKLOG.md"
+    today = date.today().isoformat()
+    before = (date.today() - timedelta(days=1)).isoformat()
+    first, second, third, fourth = [key * 40 for key in "abcd"]
+    header = ("## Work\n- [ ] K [ready: core] Fix\n- [ ] F [field: account] Verify\n"
+              "- [ ] P [separate: private repo] Package\n- [ ] W [wait: consent] Send\n## Build history\n")
+    history = f"- {before} {fourth}\n- {today} {first}\n- {today} {first} main\n- {today} {second}\n"
+    path.write_text(header + history)
+    def check(code, *args):
+        assert run("candidate", "--backlog", path, *args) == code
+        return json.loads(capsys.readouterr().out)
+    known = check(0, "--tree", first)
+    assert known["decision"] == "reuse" and known["today"] == 2
+    hold = check(1, "--tree", third)
+    assert hold["decision"] == "explain third" and hold["field"] == {"account": ["F"]}
+    assert hold["wait"] == {"consent": ["W"]} and hold["separate"] == {"private repo": ["P"]}
+    assert check(1, "--include", "K", "W")["outside"] == ["W"]
+    assert check(0, "--tree", third, "--reason", "urgent repair")["decision"] == "combine"
+    path.write_text(header + history + f"- {today} {third} urgent repair\n")
+    assert check(1, "--tree", "e" * 40, "--reason", "another feature")["decision"] == "hold"
+    assert check(0, "--tree", fourth)["decision"] == "reuse"
+
+@pytest.mark.parametrize("row", ["- [ ] New work", "- [ ] P [wait: ] Missing reason",
+                                 "- [ ] K [field: Mac] Duplicate", "## Build history\n- broken"])
+def test_candidate_reconciles_incomplete_records(tmp_path, capsys, row):
+    path = tmp_path / "BACKLOG.md"
+    path.write_text("## Work\n- [ ] K [ready: one] First\n" + row)
+    assert run("candidate", "--backlog", path) == 1
+    assert json.loads(capsys.readouterr().out)["decision"] == "review"
+
 def test_delivery_selects_ready_peers_across_a_wait_after_compaction(tmp_path, capsys):
     path = write_plan(tmp_path, checklist=(
         "- [ ] [wait: hosted checks] Publish the approved tree (origin: principal)",

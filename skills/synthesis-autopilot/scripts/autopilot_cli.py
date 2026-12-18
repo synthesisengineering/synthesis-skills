@@ -30,7 +30,7 @@ except ImportError as exc:  # no runtime beside this copy; one that fails otherw
 try:
     from synthesis.autopilot import (  # noqa: E402
         FIELD, FIRST_WAKE_GRACE, LIST, OPEN, WINDOW, Plan, _continuation_problems, _pointer_file, _read_pointer,
-        _write_pointer, close_problems, load, stop_line, tally)
+        _write_pointer, candidate, close_problems, load, stop_line, tally)
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
     print(f"{__file__} needs the synthesis runtime, which cannot be imported ({exc}), so nothing ran. Run it from the "
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
@@ -164,6 +164,12 @@ def _questions(plan: Plan) -> list[str]:
             if m and m.group(2) and m.group(1) in (None, " ")]
 
 
+def cmd_candidate(args) -> int:
+    result = candidate(Path(args.backlog).expanduser(), args.tree, args.include, args.reason)
+    print(json.dumps(result))
+    return int(result["decision"] in ("review", "hold", "explain third"))
+
+
 def cmd_status(args) -> int:
     session = _session(args)
     folder = paths.state() / "autopilot"
@@ -239,6 +245,11 @@ def cmd_cycle(args) -> int:
     if counted["tracked"]:
         print(f"last 24 hours: {counted['principal']} principal item(s) closed, {counted['self']} self-generated "
               f"item(s) added; {counted['open']} principal item(s) open")
+        if counted["added"]:
+            delta = counted["added"] - counted["principal"]
+            change = f"{delta} more open" if delta > 0 else f"{-delta} fewer open" if delta else "no reduction"
+            print(f"Dated requests: {counted['added']} principal added, {change}. "
+                  + ("Check intake and regroup around blocked outcomes." if delta >= 0 and not line else ""))
     if new and counted["tracked"]:
         print(f"note: the count could not read the origin or time of item(s) {', '.join(new)}: it leaves them out, and "
               f"counts one of the run's own whose written time it rejected as added now (references/plan-file.md, "
@@ -332,7 +343,8 @@ def wake_prompt(path) -> str:
             f"another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been "
             f"silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise "
             f"respect any pause, verify the plan against its sources and record this wake. For marked plans check "
-            f"status for the ready group, recheck dependencies and permissions and keep waits open. "
+            f"status for all ready groups. Combine compatible work, advance field checks, recheck dependencies "
+            f"and permissions and keep waits open. "
             f"Continue only ready work, unless `cycle` says the count stops the run: then start "
             f"nothing new until the principal answers.")
 
@@ -380,6 +392,12 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="autopilot_cli.py", description="Autopilot plan helpers (synthesis v5).")
     p.add_argument("--session", default="", help="session id (default: the harness's own)")
     sub = p.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("candidate", help="review a whole project backlog before a build, without starting a run")
+    s.add_argument("--backlog", required=True)
+    s.add_argument("--include", nargs="+", help="compare the proposed outcome IDs with all compatible work")
+    s.add_argument("--tree", default="", help="exact source tree for reuse and daily planning")
+    s.add_argument("--reason", default="", help="why a third candidate cannot share an earlier cut or wait")
+    s.set_defaults(fn=cmd_candidate)
     s = sub.add_parser("engage", help="take ownership of a plan file and turn on the turn-end check")
     s.add_argument("--plan", required=True)
     s.set_defaults(fn=cmd_engage)

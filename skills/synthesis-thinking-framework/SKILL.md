@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "3.3.0"
+  version: "3.4.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -34,6 +34,7 @@ The user's own decisions, scope, checkpoints and grants govern where they apply;
 ## Contents
 
 - [Software delivery](references/delivery.md) covers planning a backlog and verifying each promised result. Read before choosing a release and at acceptance.
+  In a software project, plan across the full list, put critical fixes and dependencies first and maximize completed outcomes per use of scarce build capacity. Reconsider the plan when requests arrive as fast as they close.
 
 - [references/protocol.md](references/protocol.md): the pre-response checks, depth table and decision-execution section in full. Read it for an ambiguous or multi-layered question, or to see which modes a kind of question needs.
 - [references/five-modes.md](references/five-modes.md): each mode in full: when to apply it, its discipline, practice and anti-pattern. Read it for a strategic, unfamiliar or cross-domain problem, or when unsure which mode a question needs.
