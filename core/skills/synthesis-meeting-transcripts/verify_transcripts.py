@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.6.0"
+SCRIPT_VERSION = "1.7.0"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -206,12 +206,22 @@ def _lines(text):
     return [line for line in text.splitlines() if line.strip()]
 
 
+# Older filings label the same sections differently. Allow a source annotation after
+# a recognized heading. Never look for a matching sentence anywhere in the notes.
+SPEECH_HEADING = re.compile(
+    r"(?im)^#{2,6}[ \t]+(?:📖[ \t]*)?(?:(?:full|verbatim|primary|gemini|plaud)[ \t]+){0,3}"
+    r"transcript(?:[ \t]+(?:\([^\n]*\)|[-–—:][ \t]+[^\n]+))?[ \t]*\r?$")
+NOTES_HEADING = re.compile(
+    r"(?im)^#{2,6}[ \t]+(?:📝[ \t]*)?(?:(?:ai[- ]generated|generated|tool|gemini|plaud|ai)[ \t]+){0,2}"
+    r"(?:notes|summary)\b")
+
+
 def _match_source(content, primary, covered, ranges):
     """Check this file's part of a filing. Only verbatim lines can discharge source lines."""
-    sections = re.split(r"(?im)^##[ \t]+Verbatim transcript(?:[ \t]+\([^\n]*\))?[ \t]*\r?$", content)
+    sections = SPEECH_HEADING.split(content, maxsplit=2)
     if len(sections) != 2 or not primary:
         return False
-    passage = re.split(r"(?im)^##[ \t]+(?:Generated notes|Tool notes)\b", sections[1], maxsplit=1)[0]
+    passage = NOTES_HEADING.split(sections[1], maxsplit=1)[0]
     saved = _lines(passage)
     if not saved:
         return False
@@ -386,6 +396,9 @@ def audit_files(
                 "keyed_image_links": len(KEYED_IMAGE.findall(content)),
             }
         )
+        if not ok:
+            results[-1]["reason"] = ("below the structural thresholds. Check the exact file with --source-transcript"
+                                     if primary is None else "check the verbatim section, speaker labels, times and ranges")
     if primary is not None and (not covered or not all(covered)):
         for result in results:
             result.update(status="INCOMPLETE", reason="saved set does not cover the full source transcript")
@@ -547,9 +560,10 @@ def main(argv=None) -> int:
             f"Detector version: {SCRIPT_VERSION} (must match SKILL.md frontmatter — if you expected a newer fix and don't see it, you're running a stale copy)"
         )
         print(f"Control class: {CONTROL_CLASS}; authority receipt: no")
-        print(
-            f"Thresholds: ≥{args.min_markers} timestamps + ≥{args.min_speakers} speaker lines"
-        )
+        if args.source_transcript:
+            print("Matching every nonblank source line against the saved verbatim sections.")
+        else:
+            print(f"Thresholds: ≥{args.min_markers} timestamps + ≥{args.min_speakers} speaker lines")
         print(
             f"Skip prefixes: {SKIP_PREFIXES} · No-source-transcript marker: {NO_SOURCE_TRANSCRIPT_MARKER}"
         )
@@ -563,6 +577,8 @@ def main(argv=None) -> int:
             print(
                 f"{r['status']:<25} {r['timestamps']:<8} {r['speakers']:<6} {heading:<5} {r['size_kb']:<9} {r['file']}"
             )
+            if r.get("reason"):
+                print(f"  {r['reason']}")
         if not listed:
             print("(none — no audited file matches the active listing filter)")
         print()
@@ -585,9 +601,7 @@ def main(argv=None) -> int:
             print("Replace each key with REDACTED (verify_transcripts.redact_image_keys) before committing.")
         if incomplete_count:
             print()
-            print("Incomplete files need backfill: re-fetch the source Google Doc")
-            print("with the full transcript content and append under a")
-            print("'## 📖 Full Gemini Notes + Verbatim Transcript' section.")
+            print("Check the archived primary export and the saved transcript before changing any file.")
 
     return 1 if incomplete_count or keyed_files else 0
 

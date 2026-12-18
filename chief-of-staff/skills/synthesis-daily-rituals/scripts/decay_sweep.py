@@ -295,7 +295,7 @@ def _closing_line(line: str) -> bool:
     return bool(found and found[1].lower() in ("sent", "released", "resolved") and re.match(rf"(?:✅\s*)?{DATE}", found[2].strip()))
 
 
-def commitments(path: Path) -> list[dict]:
+def commitments(path: Path, *, action_blocks=None) -> list[dict]:
     """The open commitments of one plan: each top-level list entry, and each row of a table that stands directly
     under its heading, beneath a heading of the second level or deeper which the plan format places among tasks,
     things waited on or things carried. The nearest enclosing heading that says either way decides: a bucket under
@@ -315,7 +315,8 @@ def commitments(path: Path) -> list[dict]:
         if not (closed or CLOSED_ENTRY.search(title) or RELEASED.search(body)):
             rows.append({"title": title, "path": str(path), "line": number, "section": section,
                          "bare": not (dated or PARKED.search(body))})
-    for block in item_blocks(text, []):
+    errors = []
+    for block in item_blocks(text, errors):
         number, first = next(((n, line) for n, line in block if line.strip()), block[0])
         heading = HEADING.match(first)
         if heading:
@@ -335,11 +336,18 @@ def commitments(path: Path) -> list[dict]:
                     # the row's status: the cell under a header that names one, or the last cell where none does
                     states = [cells[i] for i, name in enumerate(head) if STATUS_HEAD.search(name) and 0 < i < len(cells)] or cells[-1:]
                     row(named[0], at, raw[at - 1], False, _closing_line(raw[at - 1]) or any(STATUS_CELL.match(cell) for cell in states if cell is not named[0]))
-        elif LIST.match(first) and held() and not FIELD.match(LIST.match(first)[2]):  # a field's own entry is no commitment
+        elif LIST.match(first) and not FIELD.match(LIST.match(first)[2]):  # a field's own entry is no commitment
+            # Keep explicitly answered rows for the source comparison, without reopening them in the deadline sweep.
+            if action_blocks is not None and (held() or CORRESPONDENCE_HEADING.fullmatch(section.strip(" \t*_:#"))):
+                action_blocks.append((block, held()))
+            if not held():
+                continue
             fields = {match[1].lower() for _, line in block for match in [FIELD.search(line)] if match}
             title = BOLD_NUMBERED.sub(r"\1\3\2\4\2", raw[number - 1])
             row(re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", title).strip(), number, "\n".join(line for _, line in block),
                 "decays" in fields, any(_closing_line(line) for _, line in block))
+    if action_blocks is not None and errors:
+        raise ValueError(errors[0])
     return rows
 
 

@@ -349,6 +349,29 @@ def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
     return _post(target.session, {"to": to, "session": target.session, "from": sender, "text": text, **acknowledgment})
 
 
+def delivery(file: Path, to: str, sender: str, text: str, *, durable: bool):
+    """Check the actual inbox before reporting delivery or waking a recipient."""
+    import re
+    posted = paths.read_json(file)
+    address = to.strip()
+    reached = posted.get("session")
+    if (posted.get("from") != sender or posted.get("to") != to or posted.get("text") != text
+            or not re.fullmatch(MESSAGE_ID + r"\.json", file.name) or file.is_symlink()):
+        raise AddressError("the stored message does not match the request")
+    if posted.get("durable") is True:
+        if not to.startswith("project:") or reached is not None or file.parent != _box(to):
+            raise AddressError("the stored project address differs")
+        return posted, None
+    if (durable or "durable" in posted or not isinstance(reached, str) or not reached
+            or reached == sender or file.parent != _box(reached)):
+        raise AddressError("the stored session differs")
+    target = load(reached)
+    if (not target or target.session != reached or
+            address not in (target.session, target.short, "project:" + target.project)):
+        raise AddressError("the recipient no longer matches the address")
+    return posted, target
+
+
 def _held(session_id: str, box: str, read_too: bool = False):
     """The messages a box holds for a session: those it has not been shown, or with read_too every one. The inbox and
     the hint for a session bound to no project both read this, so they cannot disagree about what is delivered."""

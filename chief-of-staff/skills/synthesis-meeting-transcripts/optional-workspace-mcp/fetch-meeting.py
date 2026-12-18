@@ -295,9 +295,13 @@ def record_filing(path, note, replaces):
         return hashlib.sha256(data).hexdigest()
 
 
-def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces):
-    paths = {str(path.absolute()): lines for path, lines, ids in filed_headers(target.parent)
-             if file_id in ids or path == target}
+def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces, reviewed_snapshot=None):
+    paths, identified = {}, set()
+    for path, lines, ids in filed_headers(target.parent):
+        if file_id in ids or path == target:
+            paths[str(path.absolute())] = lines
+        if file_id in ids:
+            identified.add(str(path.absolute()))
     record = filing_path(target.parent, account, file_id)
     prior, revision = read_filing(record)
     if prior is None and not manifest:
@@ -310,6 +314,9 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
         expected, ranges = verify_transcripts.saved_file_hashes(manifest)
         if set(expected) != set(paths):
             return dict(report, reason="reviewed file list differs from the current meeting set")
+        if reviewed_snapshot is not None and reviewed_snapshot != snapshot:
+            return dict(report, reason="source differs from the reviewed snapshot")
+        archived = reviewed_snapshot is not None
     else:
         if prior is None:
             return dict(report, reason="no reviewed filing record")
@@ -317,6 +324,7 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
             return dict(report, reason="verify all source lines before renewing this earlier filing")
         if prior.get("source") != file_id or prior.get("account") != account or prior.get("snapshot") != snapshot:
             return dict(report, reason="source differs from the reviewed filing")
+        archived = prior.get("archived_snapshot") is True
         names = {Path(p).name for p in paths}
         if set(prior["files"]) != names:
             return dict(report, reason="filed meeting set changed", missing=sorted(prior["files"].keys() - names),
@@ -326,8 +334,16 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
         if not isinstance(spans, dict) or spans.keys() - names:
             return dict(report, reason="invalid source ranges in the filing")
         ranges = {p: spans[Path(p).name] for p in paths if Path(p).name in spans}
-    if not all(receipt in lines for lines in paths.values()):
-        return dict(report, reason="a meeting lacks the current source snapshot")
+    # A reviewed filing can carry the source snapshot for an older archive. A filename
+    # match alone cannot identify the document, and an existing snapshot must agree.
+    if archived and (not source or identified != set(paths)):
+        return dict(report, reason="archived filings require a transcript and its document ID on every meeting")
+    for lines in paths.values():
+        stamps = [line for line in lines if line.startswith(f"**Source snapshot:** google-drive:{file_id} ")]
+        if stamps and stamps != [receipt]:
+            return dict(report, reason="conflicting source snapshot in a meeting header")
+        if not stamps and not archived:
+            return dict(report, reason="a meeting lacks the current source snapshot")
     try:
         checked = verify_transcripts.audit_files([Path(p) for p in paths], expected_hashes=expected,
                                                  source_transcript=source or None, source_ranges=ranges)
@@ -341,6 +357,8 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
         note = {"account": account, "source": file_id, "snapshot": snapshot, "coverage": "full-v1",
                 "source_ranges": {Path(p).name: r for p, r in ranges.items()},
                 "files": {Path(p).name: digest for p, digest in expected.items()}}
+        if archived:
+            note["archived_snapshot"] = True
         report["filing_sha256"] = record_filing(record, note, replaces)
     return dict(report, verification="already-filed")
 
@@ -401,9 +419,12 @@ def main(argv=None) -> int:
     p.add_argument("--window", nargs=2, metavar=("FROM", "THROUGH"), help="list the window's docs, saved and unsaved")
     p.add_argument("--force", action="store_true", help="Replace a saved transcript (the old one is kept as .old-*.md)")
     p.add_argument("--record-filing", metavar="MANIFEST", help="register the exact saved-manifest from the reviewed filing")
+    p.add_argument("--reviewed-snapshot", metavar="SHA256", help="bind an older archive to the reviewed source snapshot")
     p.add_argument("--replace-filing", metavar="SHA256", help="expected digest of the filing being deliberately amended")
     p.add_argument("--port", type=int, default=int(os.environ.get("WORKSPACE_MCP_PORT", 8765)))
     args = p.parse_args(argv)
+    if args.reviewed_snapshot is not None and (not args.record_filing or not re.fullmatch("[0-9a-f]{64}", args.reviewed_snapshot)):
+        p.error("--reviewed-snapshot requires --record-filing and the reviewed source SHA-256")
     if args.replace_filing and (not args.record_filing or not re.fullmatch("[0-9a-f]{64}", args.replace_filing)):
         p.error("--replace-filing requires --record-filing and the previous receipt's SHA-256")
     if args.record_filing and (args.window or args.force):
@@ -472,7 +493,7 @@ def main(argv=None) -> int:
     out_file = Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings" / f"{slugify(args.meeting)}-{target_date}.md"
     try:
         filed = filed_elsewhere(out_file, account, file_id, snapshot, selected["transcript"],
-                                args.record_filing, args.replace_filing)
+                                args.record_filing, args.replace_filing, args.reviewed_snapshot)
         if filed is not None:
             print(json.dumps(filed))
             return 0 if filed["verification"] == "already-filed" else 1

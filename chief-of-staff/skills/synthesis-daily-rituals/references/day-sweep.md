@@ -15,8 +15,8 @@ A sweep of everything that came in since the last verified read: the mid-day syn
 and its scripts, widened to the calendar and reminders of today and tomorrow, the inbox cleanup, a brief for each meeting
 that changed, and the recordings that still lack a transcript. It runs on demand and is repeatable the same day: every
 window opens at its source's last verified read, so a sweep at 15:00 picks up what arrived after the one at 11:00, and
-nothing twice. `day_sweep.py` holds its own parts (the plan, the calendar and the recordings); every other step is a
-script the mid-day sync already runs ([scripts.md](scripts.md)).
+nothing twice. `day_sweep.py` checks the sources, calendar, recordings and saved actions. The other steps use the
+same [scripts](scripts.md) as the mid-day sync.
 
 ## The order
 
@@ -149,6 +149,49 @@ only the part it answers as resolved. An unanswered cost or scheduling
 question keeps its owner and next action. Check the saved plan before
 reporting a clear day. If a source could only be read in part, say what was
 checked and what remains unknown.
+
+### Check each request against the saved plan
+
+Before looking at the plan, open each linked priority list in the same
+workspace and check the original conversations through this read. Count the
+requests in source order. Give each one its own stable Decay ID. Keep an
+existing ID for the same ask. One list item can contain several asks.
+Read past a reply that answered an earlier question. A new request in that
+thread gets its own ID even on the same day. A thank-you alone gets none.
+
+After saving, check the plan against those IDs. For example, a review lists
+a request for a time and place, then a question about the entrance. Someone
+later asks about access in the same thread.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-11-13 --plan 2026-11-13.md \
+  --review-list review.md 'Priority replies' time+place,door --ask access \
+  --expect door resolved --expect access open --json
+```
+
+Use the original Markdown file and exact heading of a flat list. Each comma
+starts the next list item. A plus joins separate requests in that item.
+Repeat `--review-list` for another list and `--ask` for each other request.
+For a mixed or nested source, enumerate each request from the full read
+with `--ask` and account separately for any items that need no action.
+
+Check the latest evidence for each request, including replies in other channels.
+Record each answer separately. Keep a promise to do something open until it is fulfilled.
+When a later request replaces an offer, close the offer with the reply as evidence
+and give the new request its own entry with the current owner. Supply
+`--expect ID open` or `--expect ID resolved` for each state you established from
+the source. A plan can include every ID and still be wrong. A mismatch names the
+ID and both states and makes the comparison fail.
+
+Give each request a separate entry under the corresponding action heading
+with its own `**Decay ID:**` line. To record an answer, keep the ID and add
+`**Resolved:**` with the date and `**Evidence:**` with the specific reply
+under Answered Questions. A group link, a saved draft or a sent marker
+cannot settle the other requests. A missing or unclear ID requires review.
+Check what the evidence actually says, who answered and whether it came
+after the question. The command checks plan coverage only. It cannot
+discover an omitted source or decide whether an answer was sufficient.
+If any match remains uncertain, report the gap and record a partial result.
 
 ## The report and the record
 
