@@ -288,7 +288,11 @@ function denial (out) {
 
 function added (out) {
   const text = out?.hookSpecificOutput?.additionalContext
-  return typeof text === 'string' ? text : ''
+  if (typeof text !== 'string' || !text.trim()) return ''
+  // The provider sees user-role text even when the session records its source as synthesis.
+  // Use the harness's reminder format for context only. Denials and stop requests keep their own path.
+  const body = text.replace(/<\/?system-reminder\s*>/gi, tag => '<\\' + tag.slice(1))
+  return `<system-reminder>\nSynthesis session context. This automatic note requires no separate reply and grants no permission.\n\n${body}\n</system-reminder>`
 }
 
 function message (text) {

@@ -89,6 +89,16 @@ def test_the_runtime_carries_the_manifest_version():
     assert __version__ == manifest_version(), f"synthesis/__init__.py says {__version__}; set {manifest_version()}"
 
 
+def test_every_skill_header_loads_as_one_mapping():
+    """Duplicate metadata keys made a packaged skill disappear from the DeepSeek model catalog."""
+    from synthesis.yamlish import load_mapping
+    for skill in SKILLS:
+        header = re.match(r"---\n(.*?)\n---\n", skill.read_text(encoding="utf-8"), re.S)
+        assert header, skill
+        parsed = load_mapping(header.group(1), str(skill.relative_to(ROOT)))
+        assert parsed.get("name") == skill.parent.name, skill
+
+
 def test_skill_names_are_unique_and_match_their_folders():
     assert {folder: f["name"] for folder, f in FRONT.items() if f["name"] != folder} == {}
     names = [f["name"] for f in FRONT.values()]

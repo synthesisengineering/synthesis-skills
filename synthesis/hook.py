@@ -136,15 +136,13 @@ def session_start(payload, plugin=""):
     unread = [] if unbound_dsh else board.inbox(session_id, session.project)
     notes += [f"{len(unread)} unread board message(s): run `synthesis inbox`."] if unread else []
     kept = [] if session.project or session.harness in ("codex", "dsh") else board.waiting(session_id)
-    if unbound_dsh:
-        notes.append("Select a Synthesis project to include its brief and board mail in this chat.")
     notes += [f"This session is bound to no project, so mail addressed to one does not reach it. Mail it has not read is "
               f"waiting for: {', '.join(kept[:8])}{f' and {len(kept) - 8} more' if len(kept) > 8 else ''}. If this session works on one of them, `synthesis resume "
               f"{kept[0]}` binds it and delivers the mail."] if kept else []
     _ran(payload, "session_start")  # this hook is running: struck before the note is read, so a harness's own start does not name it
     guard_note = _unguarded_note()
     if unbound_dsh and guard_note:
-        guard_note = "Synthesis has a hook warning on this Mac. Run the local Synthesis doctor for details."
+        guard_note = "Synthesis has a hook warning on this Mac. Details are available in the local Synthesis doctor."
     notes += [n for n in (_window_note(session.harness, session.project), guard_note) if n]
     newer = _newer_plugin_note(plugin)
     return _emit("SessionStart", context="\n\n".join(notes + [newer] * bool(newer)), message=newer)

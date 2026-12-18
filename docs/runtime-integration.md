@@ -1582,6 +1582,9 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
 - **Starting without a Synthesis project.** A fresh DeepSeek chat keeps other project names and workday summaries
   on the Mac. Board messages stay unread until the chat selects a project. It gets a short notice when the
   local doctor has a hook warning or a send window is open. Selecting a project enables its brief and waiting mail.
+  The startup hook leaves project selection to the user. DeepSeek delivers injected text in the user role.
+  The adapter marks startup, refreshed briefs and prompt context as automatic reminders in the model input.
+  Their recorded source stays `synthesis`. They cannot supply an approval. A stop correction stays a direct request.
 
 ### The record, and when an approval counts there
 
