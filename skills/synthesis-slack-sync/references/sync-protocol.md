@@ -44,6 +44,18 @@ For an ordinary day opening, full sweep or close, discover direct and group mess
 
 For each newly discovered conversation, take a **message permalink** from a search match in that workspace. Supply it to the same preflight with `--dm-link <permalink>` for a direct conversation or `--group-dm-link <permalink>` when the provider identifies a group DM. Use the matched message's own link. Links quoted inside its text belong to the people who wrote it and do not identify the search result. Preflight verifies the configured workspace domain, keeps each conversation in the current target list once, and respects entries marked inactive. Pass its refreshed `--out` file to Step 4. The saved config continues to hold the user's standing choices. If the workspace domain or conversation type cannot be verified, name that gap in the report.
 
+Several workspaces can share an Enterprise address. For a link on that host, keep the provider's URL intact.
+Use the approved [workspace ID and exact Enterprise host](configuration.md#configuration).
+Request conversation metadata for that workspace from the signed-in connector in this sweep.
+Pass `--conversation-context <private-file.json>` to the same preflight. The file holds a JSON list of
+[Slack conversation objects](https://docs.slack.dev/reference/objects/conversation-object/).
+Keep only `id`, `context_team_id` and the provider's `is_im` or `is_mpim` flags. Omit message bodies.
+For example, a direct conversation could supply
+`[{"id":"D0EXAMPLE01","context_team_id":"T0EXAMPLE01","is_im":true}]`.
+Use the current connector response as the evidence. The checker compares those fields locally and cannot
+authenticate a hand-written list. Never fill a missing workspace ID from the URL, the sender's profile or
+the config. Where this evidence is unavailable, report the conversation as unresolved and keep its read window open.
+
 For each channel in the preflight's resolved-target list:
 
 ```

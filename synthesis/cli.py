@@ -158,9 +158,12 @@ def cmd_msg(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    posted = paths.read_json(sent)
-    reached, name = str(posted.get("session") or ""), args.to.strip()[len("project:"):]
-    target = board.load(reached) if reached else None
+    try:
+        posted, target = board.delivery(sent, args.to, me, args.text, durable=args.durable)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"Delivery unverified ({sent.name}). Check the destination inbox before retrying. {exc}", file=sys.stderr)
+        return 1
+    reached, name = posted.get("session"), args.to.strip()[len("project:"):]
     how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target)}" if args.wake else "") if target
            else f"it is kept for every session that works on {name}" if args.durable
            else f"no session is bound to {name} now: it is kept for the next one that runs `synthesis resume {name}`")
@@ -671,12 +674,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--session", default="", help="session id (default: the harness's own)")
     sub = p.add_subparsers(dest="command", required=True)
     s = sub.add_parser("tabs", help="coordinate a browser tab across chats")
-    s.add_argument("action", choices=("opened", "hold", "finish", "status", "reserve", "cancel", "closed", "mine", "instance"))
+    s.add_argument("action", choices=("opened", "hold", "finish", "keep", "status", "reserve", "cancel", "closed", "mine", "instance", "retire"),
+                   help="finish releases a task. keep hands the tab to the person. retire ends a pending review or close after restart")
     s.add_argument("--browser", choices=("chrome", "safari"))
     s.add_argument("--profile", help="the verified common browser profile identifier")
     s.add_argument("--instance", help="the verified lifetime of this browser process")
     s.add_argument("--tab", type=int, help="native browser.tabs ID; omit both tab and instance for a profile hold")
     s.add_argument("--task", help="opaque task reference from the owning project's private record")
+    s.add_argument("--read", type=Path, help="closed requires a fresh inventory of the verified profile after reservation")
     s.set_defaults(fn=cmd_tabs)
     s = sub.add_parser("claim", help="claim paths for this session")
     s.add_argument("paths", nargs="+")

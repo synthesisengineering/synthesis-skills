@@ -12,6 +12,8 @@ import sys
 
 from synthesis import board, paths, rituals
 
+RETIRED = 2  # The browser restarted. The page's fate is unknown.
+
 
 def browser_instance(browser):
     """Identify a single local Mac browser process without opening it or reading its windows."""
@@ -69,12 +71,17 @@ def ledger(write=False):
         db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
     try:
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if write:
+        if write and not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
             db.execute("CREATE TABLE IF NOT EXISTS tabs (scope TEXT, tab TEXT, opener TEXT, closer TEXT DEFAULT '', "
                        "closed INTEGER DEFAULT 0, PRIMARY KEY(scope, tab))")
             db.execute("CREATE INDEX IF NOT EXISTS native_tab ON tabs(tab) WHERE tab<>''")
             db.execute("CREATE TABLE IF NOT EXISTS use (scope TEXT, tab TEXT, session TEXT, task TEXT, "
                        "PRIMARY KEY(scope, tab, session, task))")
+            db.execute("CREATE TABLE IF NOT EXISTS creating (session TEXT, agent TEXT, call TEXT, name TEXT, "
+                       "stamp TEXT, instance TEXT, PRIMARY KEY(session, agent, call))")
+            db.execute("CREATE TABLE IF NOT EXISTS reservations (scope TEXT, tab TEXT, read_id TEXT, PRIMARY KEY(scope, tab))")
+            db.commit()  # rejecting the first operation must not roll back the schema
+            db.execute("BEGIN IMMEDIATE")
         yield db
         if write:
             db.commit()
@@ -85,9 +92,15 @@ def ledger(write=False):
 def owned(db, me):
     if db is None:
         return []
-    rows = db.execute("SELECT scope, tab, task FROM use WHERE session=? UNION ALL "
-                      "SELECT scope, tab, NULL FROM tabs WHERE closer=? ORDER BY 1, 2, 3", (me, me))
-    return [dict(scope=scope, tab=tab, task=task, action="using" if task else "closing") for scope, tab, task in rows]
+    # A reader may finish after the opener has left. Recover that review from the
+    # same snapshot as the holds, without taking a reservation or exposing the reader.
+    rows = db.execute("SELECT scope, tab, task, 'using' FROM use WHERE session=? UNION ALL "
+                      "SELECT scope, tab, NULL, 'closing' FROM tabs WHERE closer=? UNION ALL "
+                      "SELECT scope, tab, NULL, 'review' FROM tabs AS t "
+                      "WHERE opener=? AND tab<>'' AND closer='' AND closed=0 AND NOT EXISTS "
+                      "(SELECT 1 FROM use AS u WHERE u.scope=t.scope AND u.tab IN ('',t.tab)) "
+                      "ORDER BY 1, 2, 3", (me, me, me))
+    return [dict(scope=scope, tab=tab, task=task, action=action) for scope, tab, task, action in rows]
 
 
 def other_profile(db, scope, tab):
@@ -104,26 +117,34 @@ def status(db, scope, tab):
     row = db.execute("SELECT opener, closer, closed FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone()
     holders = db.execute("SELECT DISTINCT session FROM use WHERE scope=? AND tab IN ('', ?) ORDER BY session",
                          (scope, tab)).fetchall()
+    # An empty opener is a borrowed tab. NULL means a holder handed the page to the person.
     if holders:
-        return {"state": "held", "owners": [board.short_name(owner) for owner, in holders]}
+        result = {"state": "held", "owners": [board.short_name(owner) for owner, in holders]}
+        if row and row[0] is None:
+            result["kept"] = True
+        return result
     if row is None:
         return {"state": "unknown"}
     opener, closer, closed = row
+    if opener is None:
+        return {"state": "kept"}
     if closer:
         return {"state": "closing", "owners": [board.short_name(closer)]}
+    if closed == RETIRED:
+        return {"state": "retired"}
     return {"state": "closed" if closed else "released" if opener else "borrowed"}
 
 
-def change(db, action, scope, tab, me, task):
+def change(db, action, scope, tab, me, task, *, read_id=None):
     if not me:
         raise ValueError("an owning harness session is required")
     if not tab and action not in ("hold", "finish"):
         raise ValueError("this operation needs the exact tab")
-    if action in ("opened", "hold", "finish"):
+    if action in ("opened", "hold", "finish", "keep"):
         if not isinstance(task, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", task):
             raise ValueError("give the task's opaque reference; keep its description in the project")
     elif task is not None:
-        raise ValueError("only a task use or finish takes a task reference")
+        raise ValueError("only opened, hold, finish and keep take a task reference")
     key = (scope, tab)
     if other_profile(db, *key):
         raise ValueError("this native tab is recorded under a different profile; verify its scope")
@@ -137,36 +158,295 @@ def change(db, action, scope, tab, me, task):
             raise ValueError("an existing or borrowed tab cannot be claimed as newly opened")
         db.execute("INSERT OR IGNORE INTO tabs(scope,tab,opener) VALUES(?,?,?)", (*key, me if action == "opened" else ""))
         db.execute("INSERT OR IGNORE INTO use VALUES(?,?,?,?)", (*key, me, task))
-    elif action == "finish":
+    elif action in ("finish", "keep"):
+        if action == "keep" and (not row or row[1] or row[2]):
+            raise ValueError("a handoff requires an open tab with an active task")
         changed = db.execute("DELETE FROM use WHERE scope=? AND tab=? AND session=? AND task=?", (*key, me, task))
         if not changed.rowcount:
             raise ValueError("this session has no such active task on this tab or profile")
+        if action == "keep":
+            db.execute("UPDATE tabs SET opener=NULL WHERE scope=? AND tab=?", key)
     elif action == "reserve":
         if not row or (row[1] != me and status(db, *key)["state"] != "released"):
             raise ValueError("only an agent-opened tab released by every holder can be reserved")
         db.execute("UPDATE tabs SET closer=? WHERE scope=? AND tab=?", (me, *key))
+        read_id = os.urandom(16).hex()
+        db.execute("INSERT OR REPLACE INTO reservations VALUES(?,?,?)", (*key, read_id))
+        return dict(status(db, *key), read_id=read_id)
+    elif action == "retire":
+        if not row or (row[1] or row[0]) != me or status(db, *key)["state"] not in ("released", "closing"):
+            raise ValueError("only your pending review or close can be retired after a restart")
+        db.execute("UPDATE tabs SET closer='', closed=? WHERE scope=? AND tab=?", (RETIRED, *key))
     elif action in ("cancel", "closed"):
         if not row or row[1] != me:
             raise ValueError("only the session that reserved this close can finish it")
+        if action == "closed" and not (isinstance(read_id, str) and db.execute(
+                "SELECT 1 FROM reservations WHERE scope=? AND tab=? AND read_id=?", (*key, read_id)).fetchone()):
+            raise ValueError("the reservation changed or is missing; reserve again and take a fresh read")
         db.execute("UPDATE tabs SET closer='', closed=? WHERE scope=? AND tab=?", (int(action == "closed"), *key))
     else:
         raise ValueError("unknown tab action")
+    if action in ("cancel", "closed", "retire"):
+        db.execute("DELETE FROM reservations WHERE scope=? AND tab=?", key)
     return status(db, *key)
 
 
-def command(args):
-    if args.action == "instance":
-        return {"instance": browser_instance(args.browser)}
+CREATE_TOOLS = ("tabs_create", "tabs_create_mcp")
+UNCERTAIN = "Chrome registration needs a verified local profile and creation result. Check the tab manually. Keep it open if unsure."
+REGISTERED = "New Chrome tabs recorded. Read synthesis tabs mine before finishing the task. Keep needed pages open."
+
+
+def _created(record, expected):
+    """Read one bounded transcript tail for all calls. Require an ordered pair, never quoted page content."""
+    from synthesis import guards
+    calls = {key: [] for key in expected}
+    for line in guards._tail(record):
+        if '"tool_result"' not in line and '"tool_use"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+            content = entry["message"]["content"]
+        except (KeyError, ValueError, TypeError):
+            continue
+        for b in content if isinstance(content, list) else ():
+            if not isinstance(b, dict):
+                continue
+            if entry.get("type") == "assistant" and b.get("type") == "tool_use" and b.get("id") in calls:
+                calls[b["id"]].append(b.get("name"))
+            if entry.get("type") == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
+                calls[b["tool_use_id"]].append(b)
+    results = {}
+    for key, pair in calls.items():
+        if not any(isinstance(item, dict) for item in pair):
+            continue
+        results[key] = 0
+        if len(pair) != 2 or pair[0] != guards.BROWSER + expected[key] or not isinstance(pair[1], dict):
+            continue
+        match = re.match(r"Created new tab\. Tab ID: ([1-9][0-9]{0,9})\r?\n\r?\nTab Context:\r?\n"
+                         r"- Executed on tabId: \1(?:\r?\n|$)", guards._said(pair[1]))
+        if match and not pair[1].get("is_error"):
+            results[key] = int(match[1])
+    return results
+
+
+def _chrome_route(payload, config):
+    """Bind a verified extension selection, its local profile and the agent's own record."""
+    from synthesis import guards
+    found = guards._browser_workspace(config, payload.get("cwd") or "", payload)
+    if not found:
+        return None
+    meta = found[1]
+    profile, device = meta.get("local_tab_profile"), meta.get("device")
+    if not isinstance(profile, str) or not profile.strip() or not device:
+        return None
+    spaces = config["browser_routing"]["workspaces"]
+    for route in spaces.values():
+        if isinstance(route, dict) and route.get("local_tab_profile"):
+            if (route.get("device") == device) != (route["local_tab_profile"] == profile):
+                return None
+    held, home = guards._seat("tabs_create_mcp", {}, spaces, found, config, payload)
+    if held:
+        return None
+    me, agent = paths.session_id(payload), payload.get("agent_id") or ""
+    selection = guards._selection(home)
+    current = paths.read_json(selection)
+    if not (me and current.get("session") == me and current.get("agent", "") == agent and current.get("confirmed")
+            and current.get("device") == device and current.get("call") and current.get("home", "") == home):
+        return None
+    main = payload.get("transcript_path") or ""
+    root = os.path.join(home, "projects") if home else paths.transcript_roots()["claude-code"]
+    if not paths.inside(paths.resolved(main), paths.resolved(root)) or os.path.basename(main) != f"{me}.jsonl":
+        return None
+    record, held = guards._own_record(payload, home)
+    if held or not record:
+        return None
+    scope = scope_id("chrome", profile)
+    stamp = json.dumps([current, scope, os.path.realpath(record)], sort_keys=True)
+    return record, scope, hashlib.sha256(stamp.encode()).hexdigest(), selection, current
+
+
+def chrome_uses(payload, config, tool):
+    """Protect page calls on verified local devices. Listing tabs never borrows the list."""
+    from synthesis import guards
+    if not tool.startswith(guards.BROWSER):
+        return {}
+    steps = guards._browser_inputs(tool[len(guards.BROWSER):], payload.get("tool_input") or {})
+    uses = {}
+    for name, given in steps:
+        reading = name in guards.READS or name == "computer" and given.get("action") == "screenshot"
+        if not (reading or name in guards.PUTS or name in ("computer", "navigate", "resize_window",
+                                                           "read_network_requests", "read_console_messages", "gif_creator")):
+            continue
+        number = given.get("tabId")
+        if type(number) is not int or not 0 < number < 2**31:
+            number = None
+        uses[number] = reading and uses.get(number, True)
+    if uses:
+        found = guards._browser_workspace(config, payload.get("cwd") or "", payload)
+        if not found or not found[1].get("local_tab_profile"):
+            return {}
+    return uses
+
+
+def _task(db, me, agent, scope, tab):
+    """One hold per active reader. A late finish cannot release the same reader's next visit."""
+    prefix = "chrome-" + hashlib.sha256(json.dumps([me, agent]).encode()).hexdigest()[:24] + "-"
+    active = db.execute("SELECT task FROM use WHERE session=? AND scope=? AND tab=? AND task GLOB ?",
+                        (me, scope, tab, prefix + "*")).fetchone()
+    return active[0] if active else prefix + os.urandom(12).hex()
+
+
+def chrome_receipts(payload, config, tool="", uses=None):
+    """Observe only after the call passes the guard. A pending creation confers no ownership."""
+    from synthesis import guards
+    name = tool.removeprefix(guards.BROWSER)
+    begin = tool.startswith(guards.BROWSER) and name in CREATE_TOOLS
+    me, agent = paths.session_id(payload), payload.get("agent_id") or ""
+    with ledger() as db:
+        waiting = db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='creating'").fetchone()
+        rows = db.execute("SELECT call, name, stamp, instance FROM creating WHERE session=? AND agent=?",
+                          (me, agent)).fetchall() if waiting else []
+    if not (begin or rows or uses):
+        return ""
+    route = _chrome_route(payload, config)
+    if not route:
+        if uses:
+            raise ValueError("Verify the selected local Chrome profile before using the page")
+        return UNCERTAIN
+    record, scope, stamp, selection, current = route
+    results = _created(record, {row[0]: row[1] for row in rows}) if rows else {}
+    instance = browser_instance("chrome")
+    notices = set()
+    with ledger(write=True) as db:
+        if paths.read_json(selection) != current:
+            if uses:
+                raise ValueError("Chrome selection changed before registration. Select the profile again")
+            return UNCERTAIN
+        for call, _, original, run in rows:
+            number = results.get(call) if original == stamp and instance == run else 0
+            if number is None:
+                notices.add(UNCERTAIN)
+                if tool:
+                    continue
+            if not db.execute("DELETE FROM creating WHERE session=? AND agent=? AND call=? AND stamp=? AND instance=?",
+                              (me, agent, call, original, run)).rowcount:
+                continue
+            try:
+                tab = target(run, number)
+                if db.execute("SELECT 1 FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone():
+                    notices.add(UNCERTAIN)
+                    continue
+                change(db, "opened", scope, tab, me, _task(db, me, agent, scope, tab))
+                notices.add(REGISTERED)
+            except ValueError:
+                notices.add(UNCERTAIN)
+        for number, reading in (uses or {}).items():
+            tab = target(instance, number) if number else ""
+            # The reserving chat must still inspect this exact page before closing it.
+            if tab and reading and not agent and db.execute(
+                    "SELECT 1 FROM tabs WHERE scope=? AND tab=? AND closer=?", (scope, tab, me)).fetchone():
+                notices.add("This tab is reserved for your final check. Cancel the reservation to resume work.")
+                continue
+            before = db.total_changes
+            change(db, "hold", scope, tab, me, _task(db, me, agent, scope, tab))
+            if db.total_changes > before and REGISTERED not in notices:
+                notices.add("Chrome use recorded. Check synthesis tabs mine when finished.")
+            if not tab:
+                notices.add("The hold covers the whole profile because the page could not be identified.")
+        if begin:
+            key = payload.get("tool_use_id") or ""
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key):
+                db.execute("INSERT OR IGNORE INTO creating VALUES(?,?,?,?,?,?)", (me, agent, key, name, stamp, instance))
+            else:
+                notices.add(UNCERTAIN)
+    return " ".join(sorted(notices))
+
+
+def native_session(session=""):
     me = paths.session_id()
     native = {os.environ[name] for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "DSH_SESSION_ID", "MUSE_SESSION_ID")
               if os.environ.get(name)}
-    if native != {me} or not me or (args.session and args.session != me):
+    if native != {me} or not me or (session and session != me):
         raise ValueError("tab coordination needs one unambiguous native chat identity")
     if os.environ.get("CODEX_THREAD_ID") == me:
         me = paths.codex_root(me) or me  # the parent chat can answer when its helper exits
-    if args.tab is not None and args.action in ("opened", "hold", "reserve"):
+    return me
+
+
+def opener_review(db, scope, tab):
+    """Check the opener of a released or reserved page in the same read transaction."""
+    me = native_session()
+    opener, closer = db.execute("SELECT opener, closer FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone()
+    if opener != me or closer and closer != me:
+        return "keep", None
+    if not closer:
+        return "review", None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").fetchone():
+        row = db.execute("SELECT read_id FROM reservations WHERE scope=? AND tab=?", (scope, tab)).fetchone()
+        if row:
+            return "closing", row[0]
+    return "cancel", None  # interrupted reservation predating the independent read
+
+
+def inventory(data, profile):
+    """Share the identity checks between ritual review and close confirmation."""
+    tabs = data.get("tabs")
+    if not isinstance(tabs, list) or type(data.get("tab_count")) is not int or len(tabs) != data["tab_count"]:
+        raise ValueError("tab count does not match the profile inventory")
+    ids, keys = set(), set()
+    for tab in tabs:
+        if (not isinstance(tab, dict) or not isinstance(tab.get("id"), str) or not tab["id"].strip()
+                or tab["id"] in ids or tab.get("profile") != profile or tab.get("private") is not False):
+            raise ValueError("every ordinary tab needs a unique window/tab identity in the verified profile")
+        ids.add(tab["id"])
+        native = tab.get("native", {})
+        if not isinstance(native, dict):
+            raise ValueError("expected a browser tab identity object")
+        key = target(native.get("instance"), native.get("id")) if native.get("kind") == "browser.tabs" else ""
+        if key and key in keys:
+            raise ValueError("two inventory entries identify the same physical tab")
+        keys.add(key)
+        yield tab, key
+
+
+def _absence(args):
+    """Check the final read outside the write lock. The transaction checks the reservation again."""
+    from datetime import date
+    from synthesis import sends
+    if not args.read:
+        raise ValueError("closed needs --read with a new inventory after the close")
+    with args.read.open(encoding="utf-8") as stream:
+        data = json.load(stream, object_pairs_hook=sends._unique, parse_constant=sends._no_number)
+    scope = data.get("scope") if isinstance(data, dict) else None
+    if (not isinstance(scope, dict) or scope.get("host") != rituals.host() or scope.get("browser") != args.browser
+            or scope.get("profile") != args.profile or data.get("verified_profile") != args.profile
+            or data.get("observed_on") != date.today().isoformat() or data.get("all_normal_windows") is not True
+            or data.get("final_read") is not True):
+        raise ValueError("a complete final read of this machine's verified profile is required")
+    live = {key for _, key in inventory(data, args.profile)}
+    if not all(key.partition("/")[0] == args.instance for key in live):
+        raise ValueError("every remaining tab needs a native identity in this browser lifetime")
+    if target(args.instance, args.tab) in live:
+        raise ValueError("the reserved tab is still present; inspect it before taking further action")
+    if target(args.instance, data.get("control_id")) not in live:
+        raise ValueError("the final read must show a different known tab in the same profile")
+    if browser_instance(args.browser) != args.instance:
+        raise ValueError("the browser restarted; retire the old identity instead")
+    return data.get("read_id")
+
+
+def command(args):
+    if args.read and args.action != "closed":
+        raise ValueError("only closed uses a final inventory")
+    if args.action == "instance":
+        return {"instance": browser_instance(args.browser)}
+    me = native_session(args.session)
+    if args.tab is not None and args.action in ("opened", "hold", "keep", "reserve"):
         if browser_instance(args.browser) != args.instance:
             raise ValueError("the browser lifetime changed; read the tab again or hold the profile")
+    if args.action == "retire" and browser_instance(args.browser) == args.instance:
+        raise ValueError("the recorded browser is still running; verify the actual tab")
+    read_id = _absence(args) if args.action == "closed" else None
     with ledger(args.action not in ("mine", "status")) as db:
         if args.action == "mine":
             return owned(db, me)
@@ -174,4 +454,4 @@ def command(args):
         tab = target(args.instance, args.tab)
         if args.action == "status":
             return status(db, scope, tab)
-        return change(db, args.action, scope, tab, me, args.task)
+        return change(db, args.action, scope, tab, me, args.task, read_id=read_id)

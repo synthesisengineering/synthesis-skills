@@ -114,6 +114,9 @@ def session_start(payload, plugin=""):
     if (paths.board() / "browser-tabs").is_dir():
         import sqlite3
         from synthesis import tab_use
+        recovered = _chrome_tabs(payload)
+        if recovered:
+            notes.append(recovered)
         try:
             with tab_use.ledger() as db:
                 if tab_use.owned(db, session_id):
@@ -339,6 +342,24 @@ def _late(signum, frame):
     raise _Late()
 
 
+def _chrome_tabs(payload, config=None, tool=""):
+    """Registration never grants permission to use a browser or close a tab."""
+    from synthesis import paths
+    uses = None
+    if tool:
+        from synthesis import tab_use
+        uses = tab_use.chrome_uses(payload, config, tool)
+    try:
+        if not tool and (not (paths.board() / "browser-tabs").is_dir() or paths.harness(payload) != "claude-code"):
+            return ""
+        from synthesis import tab_use
+        return tab_use.chrome_receipts(payload, paths.config() if config is None else config, tool, uses)
+    except Exception:
+        if uses:
+            raise  # a reader must acquire a hold before a competing close can proceed
+        return "Browser registration unavailable. Keep uncertain tabs open and check synthesis tabs mine."
+
+
 def pre_tool_use(payload, began=None):
     """Guard one call, within GUARD_SECONDS of `began` (by default the hook process's start when it runs as the hook,
     else now): past it the call is held, so a guard slowed by a cold repository read or a lock answers, closed, before
@@ -347,6 +368,7 @@ def pre_tool_use(payload, began=None):
     import signal
 
     began = (BEGAN if __name__ == "__main__" else time.monotonic()) if began is None else began
+    tab_note = ""
     late = (f"synthesis guard did not answer within {GUARD_SECONDS:g} seconds, so the call is held: try it again, and "
             "run synthesis doctor if it keeps happening")
     before = signal.signal(signal.SIGALRM, _late)
@@ -376,6 +398,12 @@ def pre_tool_use(payload, began=None):
                 # the other Claude folders those the last config read in full named, and each ~/.claude* (`paths.homes_unread`)
                 try:
                     reason = guards.check(tool, tool_input, config, cwd=str(payload.get("cwd") or "") or None, session=payload)
+                    if not reason and (tool.startswith(guards.BROWSER) or
+                                       tool == "Bash" and "synthesis tabs" in str(tool_input.get("command", ""))):
+                        try:
+                            tab_note = _chrome_tabs(payload, config, tool)
+                        except ValueError as exc:
+                            reason = f"Chrome could not protect this page before use. {exc}"
                 except approvals.Unverified as exc:
                     reason = str(exc)
                 except Exception as exc:  # a guard that can't decide must not wave the call through
@@ -403,7 +431,7 @@ def pre_tool_use(payload, began=None):
         _answer(not reason or time.monotonic() - began > GUARD_SECONDS + 0.5)
     except Exception as exc:  # a record that cannot be written holds the call, and the answer still goes out
         reason = reason or f"synthesis guard could not record this call ({type(exc).__name__}: {exc}); blocked rather than allowed"
-    return _emit("PreToolUse", deny=reason) if reason else 0
+    return _emit("PreToolUse", deny=reason or "", context=tab_note) if reason or tab_note else 0
 
 
 def _answer(allowed):
@@ -460,7 +488,7 @@ def stop(payload):
     except Exception:
         return 0  # fail open: a turn-end check that fails closed loops forever
     result = {"decision": "block", "reason": _defuse(reason)} if reason else {}
-    visible = "\n".join(message for message in (handoff if watched else "", note) if message)
+    visible = "\n".join(message for message in (handoff if watched else "", note, _chrome_tabs(payload)) if message)
     if visible:
         result["systemMessage"] = _defuse(visible)
     if result:

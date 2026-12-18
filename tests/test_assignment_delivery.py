@@ -40,6 +40,68 @@ def seats(tmp_path):
     paths.write_json(paths.config_file(), {"knowledge_roots": [str(tmp_path / "knowledge")]})
 
 
+@pytest.mark.parametrize("address", ["short", "full", "project", "durable"])
+def test_wake_is_addressed_to_the_verified_destination(seats, monkeypatch, capsys, address):
+    from synthesis import cli, wait
+    woken = []
+    monkeypatch.setattr(wait, "wake", lambda seat: woken.append(seat.session) or "test wake")
+    target = {"short": board.short_name("accept"), "full": "accept"}.get(address, TARGET)
+    flags = ["--durable"] if address == "durable" else []
+    assert cli.main(["--session", "issue", "msg", target, NOTICE, "--wake", *flags]) == 0
+    assert woken == ["accept"] and "sent to " in capsys.readouterr().out
+    receipt, = board.inbox("accept", "layout")
+    assert receipt["to"] == target and receipt["text"] == NOTICE
+    assert receipt.get("session") == (None if flags else "accept")
+
+
+@pytest.mark.parametrize("change", ["missing", "malformed", "session", "target", "text", "sender", "durable", "box"])
+def test_an_unverified_message_neither_claims_delivery_nor_wakes_another_chat(seats, monkeypatch, capsys, change):
+    from synthesis import cli, wait
+    original = board.message
+    writes, wakes = [], []
+    monkeypatch.setattr(wait, "wake", lambda seat: wakes.append(seat.session) or "test wake")
+
+    def altered(*args, **kwargs):
+        file = original(*args, **kwargs)
+        writes.append(file)
+        if change == "missing":
+            return file.with_name("111-22.json")
+        if change == "malformed":
+            file.write_text("[", encoding="utf-8")
+        else:
+            data = paths.read_json(file)
+            if change == "box":
+                file = board._box("unrelated") / file.name
+            else:
+                key = {"sender": "from", "target": "to"}.get(change, change)
+                data[key] = True if change == "durable" else "unrelated"
+            paths.write_json(file, data)
+        return file
+
+    monkeypatch.setattr(board, "message", altered)
+    assert cli.main(["--session", "issue", "msg", board.short_name("accept"), NOTICE, "--wake"]) != 0
+    result = capsys.readouterr()
+    assert len(writes) == 1 and wakes == [] and not result.out
+    assert "unverified" in result.err and "before retrying" in result.err and NOTICE not in result.err
+
+
+def test_a_project_reassignment_between_write_and_wake_is_reported(seats, monkeypatch, capsys):
+    from synthesis import cli, wait
+    original = board.message
+    monkeypatch.setattr(wait, "wake", lambda seat: pytest.fail("woke a different project"))
+
+    def moved(*args, **kwargs):
+        file = original(*args, **kwargs)
+        board.touch("accept", project="moved")
+        return file
+
+    monkeypatch.setattr(board, "message", moved)
+    assert cli.main(["--session", "issue", "msg", TARGET, NOTICE, "--wake"]) != 0
+    result = capsys.readouterr()
+    stored, = board.inbox("accept")
+    assert stored["id"] in result.err and "unverified" in result.err and not result.out
+
+
 @pytest.mark.parametrize("harness", ["codex", "claude-code"])
 def test_saving_a_brief_requires_delivery_only_for_an_authorized_assignment(seats, tmp_path, harness):
     (tmp_path / "layout.md").write_text("Review the spacing.", encoding="utf-8")

@@ -4500,6 +4500,65 @@ CORE_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5
 # autopilot_cli.py reads the decision (6), reports intake (5), updates wake instructions (1) and adds options (6).
 PLUGIN_BUDGET += 18 - 1 + 6 + 35 + 37 + 33 + 5 + 6 + 5 + 1 + 6
 
+# tab_use.py records a handoff in the task release transaction (4) and reports protected pages
+# with or without other readers (6). cli.py adds the action (1). weekly_tabs.py checks handoffs
+# and live protection flags before considering a close (4).
+CORE_BUDGET += 4 + 6 + 1
+PLUGIN_BUDGET += 4 + 6 + 1 + 4
+
+# tab_use.py recovers reviews for the opener when the last reader leaves (6),
+# distinguishes retired identities from verified closes (4), checks ownership
+# before retirement (4) and verifies that the original browser lifetime ended (2).
+CORE_BUDGET += 6 + 4 + 4 + 2
+PLUGIN_BUDGET += 6 + 4 + 4 + 2
+
+# tab_use.py keeps pending calls (2), defines outcomes (5), pairs native results in one scan (33),
+# checks the selected local profile and agent (36) and applies receipts in one transaction (50).
+# hook.py reconciles at startup (3), isolates reader failures (12) and observes permitted calls (4).
+CORE_BUDGET += 2 + 5 + 33 + 36 + 50 + 3 + 12 + 4
+PLUGIN_BUDGET += 2 + 5 + 33 + 36 + 50 + 3 + 12 + 4
+
+# tab_use.py persists an empty ledger on first refusal (2), selects local page actions (23),
+# identifies each active reader (8 minus one replaced line), rechecks the route (4) and
+# takes the whole batch's holds under the reservation lock (13). hook.py passes the targets
+# and blocks a failed hold (6), explaining a conflict before tool use (3).
+CORE_BUDGET += 2 + 23 + 8 - 1 + 4 + 13 + 6 + 3
+PLUGIN_BUDGET += 2 + 23 + 8 - 1 + 4 + 13 + 6 + 3
+
+# tab_use.py binds a fresh read to a reservation (6), shares the native caller check (3)
+# and identifies the opening chat and its pending reservation (17). weekly_tabs.py shares
+# protection flags and timeout handling (4), selects a single task and validates its
+# evidence (10), then checks the live browser and chooses the next action (20).
+CORE_BUDGET += 6 + 3 + 17
+PLUGIN_BUDGET += 6 + 3 + 17 + 4 + 10 + 20
+
+# board.py checks the stored sender, body and message identity (8), distinguishes project
+# and session inboxes (7), and verifies the current recipient (8). cli.py stops before a
+# wake and identifies the uncertain receipt instead of reporting success (3 net).
+CORE_BUDGET += 8 + 7 + 8 + 3
+PLUGIN_BUDGET += 8 + 7 + 8 + 3
+
+# day_sweep.py documents the action check (1), counts the original list (25), compares
+# request IDs with the plan and verifies unchanged inputs (48), and exposes the command
+# and outcomes (15 net). decay_sweep.py shares action blocks and parsing errors (8 net).
+PLUGIN_BUDGET += 1 + 25 + 48 + 15 + 8
+
+# tab_use.py shares inventory identity checks (21), verifies disappearance in
+# the same profile and browser lifetime (26), checks the reservation under lock
+# (3) and routes the final read (3 net). cli.py accepts that read (1).
+# weekly_tabs.py replaces its own inventory parser with the shared one (-15 net).
+CORE_BUDGET += 21 + 26 + 3 + 3 + 1
+PLUGIN_BUDGET += 21 + 26 + 3 + 3 + 1 - 15
+
+# day_sweep.py checks request expectations (4), compares states (3) and exposes both (3).
+# Slack preflight.py indexes conversation metadata (17), checks Enterprise host, type
+# and workspace (14) and accepts the context file (2 net). verify_transcripts.py separates
+# earlier speech and notes headings (10) and explains exact vs structural reads (4 net).
+# fetch-meeting.py tracks provider IDs (4), checks the reviewed digest on registration and
+# repeat reads (4), checks identity and conflicting headers (8 net), records the binding (2) and
+# exposes the reviewed digest (3).
+PLUGIN_BUDGET += 4 + 3 + 3 + 17 + 14 + 2 + 10 + 4 + 4 + 4 + 8 + 2 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
