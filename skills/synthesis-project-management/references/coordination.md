@@ -469,12 +469,13 @@ A task can end while another chat holds the page. After the last reader or profi
 
 On any day the opening chat can use the [single-tab review](../../synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close. The identifier returned with a reservation belongs only to that check.
 
-**Confirm one disappearance.** Identify another ordinary tab in the verified profile before closing. If the browser already closed the temporary tab, skip the click. Take a fresh inventory of every ordinary window in that profile. Keep the read private. Run `synthesis tabs closed --browser BROWSER --profile PROFILE --instance RUN --tab ID --read FILE` for the reserved identity. Use the profile review format with today's date, the latest reservation's `read_id` and the other known tab's native number as `control_id` at the top level. For example, if 81 was reserved and 93 remains, the caller supplies a record like this with the actual values.
+**Confirm one disappearance.** Identify another ordinary tab in the verified profile before closing. If the browser already closed the temporary tab, skip the click. Take a fresh inventory of all tabs in that profile and independently check the tabs in normal windows and popups. Use only nonprivate windows. In `window_tabs`, list the window/tab IDs from each check. An empty list requires a successful check of that window type. Keep the read private. Run `synthesis tabs closed --browser BROWSER --profile PROFILE --instance RUN --tab ID --read FILE` for the reserved identity. Use the profile review format with today's date, the latest reservation's `read_id` and the other known tab's native number as `control_id` at the top level. For example, if 81 was reserved and 93 remains, the caller supplies a record like this with the actual values.
 
 ```json
 {
   "scope": {"workspace":"sample","host":"HOST","browser":"chrome","profile":"PROFILE"},
   "verified_profile":"PROFILE", "observed_on":"YYYY-MM-DD", "all_normal_windows":true,
+  "window_tabs":{"normal":["w1-t93"],"popup":[]},
   "final_read":true, "read_id":"READ_ID", "control_id":93, "tab_count":1,
   "tabs":[{"id":"w1-t93","profile":"PROFILE","private":false,
            "native":{"kind":"browser.tabs","instance":"RUN","id":93}}]

@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Fixed
 
+- Browser cleanup checks popup windows as well as normal windows before confirming that a tab closed. The Friday review stays open if the window lists disagree with the full tab inventory.
 - On a second computer, project resume recognizes a published checkpoint even when several local commits became one remote commit. It shows the fetched project role and keeps local edits visible. A checkout update stops if another session claims an affected path or the checkout changes during review.
 - Muse setup checks the installed plugin after each update. It directs people to individual hooks when review is needed. A partial list of trusted hooks no longer counts as approval of the entire set.
 - The machine check shows which permissions apply to the folder's group and which apply to other users. It reminds people to check remote access and sharing before changing the firewall or restricting a folder.

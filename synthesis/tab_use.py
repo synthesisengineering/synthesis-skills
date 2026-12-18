@@ -388,12 +388,12 @@ def opener_review(db, scope, tab):
     return "cancel", None  # interrupted reservation predating the independent read
 
 
-def inventory(data, profile):
+def inventory(data, profile, *, single=False):
     """Share the identity checks between ritual review and close confirmation."""
     tabs = data.get("tabs")
     if not isinstance(tabs, list) or type(data.get("tab_count")) is not int or len(tabs) != data["tab_count"]:
         raise ValueError("tab count does not match the profile inventory")
-    ids, keys = set(), set()
+    ids, keys, checked = set(), set(), []
     for tab in tabs:
         if (not isinstance(tab, dict) or not isinstance(tab.get("id"), str) or not tab["id"].strip()
                 or tab["id"] in ids or tab.get("profile") != profile or tab.get("private") is not False):
@@ -406,7 +406,16 @@ def inventory(data, profile):
         if key and key in keys:
             raise ValueError("two inventory entries identify the same physical tab")
         keys.add(key)
-        yield tab, key
+        checked.append((tab, key))
+    if not single:
+        windows = data.get("window_tabs")
+        if (not isinstance(windows, dict) or set(windows) != {"normal", "popup"}
+                or not all(isinstance(group, list) for group in windows.values())):
+            raise ValueError("read both normal and popup windows in the verified profile")
+        observed = windows["normal"] + windows["popup"]
+        if len(observed) != len(ids) or not all(isinstance(i, str) for i in observed) or set(observed) != ids:
+            raise ValueError("normal and popup window reads must account for every tab exactly once")
+    return checked
 
 
 def _absence(args):

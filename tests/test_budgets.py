@@ -4587,6 +4587,12 @@ PLUGIN_BUDGET += 6 + 2 + 1 + 10 + 8 - 1
 CORE_BUDGET += 1
 PLUGIN_BUDGET += 1
 
+# tab_use.py checks the normal and popup window lists (5), reconciles their
+# identities (3) and returns only a checked inventory (1 net). weekly_tabs.py
+# requires the popup count before a weekend review can be skipped (1 net).
+CORE_BUDGET += 5 + 3 + 1
+PLUGIN_BUDGET += 5 + 3 + 1 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

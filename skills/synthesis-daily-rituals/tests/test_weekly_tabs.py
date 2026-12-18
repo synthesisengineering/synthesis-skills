@@ -55,6 +55,7 @@ def write(path, data):
 
 def read_for(scope, tabs, **extra):
     return dict(scope=scope, verified_profile=scope["profile"], observed_on=FRIDAY, all_normal_windows=True,
+                window_tabs={"normal": [t["id"] for t in tabs], "popup": []},
                 tab_count=len(tabs), tabs=tabs) | extra
 
 
@@ -96,7 +97,7 @@ def test_review_saves_then_closes_only_completed_tabs_and_asks_one_at_a_time(tmp
     todo[3]["status"] = "keep"
     assert step()["action"] == "verify-profile"
     receipt = step(final_read=True)
-    assert receipt == dict(scope=scope, friday=FRIDAY, action="complete", reviewed=5)
+    assert receipt == dict(scope=scope, friday=FRIDAY, action="complete", reviewed=5, popup_tabs_reviewed=0)
     saved = write(tmp_path / "receipt.json", receipt)
     assert output(browser=browser, ritual="day-start", day="2026-12-05", receipt=saved)["action"] == "already-complete"
     assert output(browser=browser, day="2026-12-11", receipt=saved)["action"] == "inventory"
@@ -111,6 +112,30 @@ def test_review_saves_then_closes_only_completed_tabs_and_asks_one_at_a_time(tmp
     ("2026-12-07", "day-end", "not-due")])
 def test_friday_close_and_weekend_catch_up(day, ritual, action):
     assert output(day=day, ritual=ritual)["action"] == action
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_weekly_review_includes_popups_and_weekend_needs_the_new_receipt(tmp_path, browser):
+    scope = output(browser=browser)["scope"]
+    path = tmp_path / "review"
+    normal, popup = tab("w1/1", "draft"), tab("w2/1", "active")
+    data = read_for(scope, [normal], final_read=True)
+    del data["window_tabs"]
+    assert run(browser=browser, read=write(path, data)).returncode == 2
+    data["window_tabs"] = dict(normal=["w1/1"], popup=["w2/1"])
+    assert run(browser=browser, read=write(path, data)).returncode == 2
+    duplicate = json.dumps(data).replace('"popup": ["w2/1"]', '"popup": ["w2/1"], "popup": []')
+    path.write_text(duplicate, encoding="utf-8")
+    assert "twice" in run(browser=browser, read=path).stderr
+    data.update(tabs=[normal, popup], tab_count=2)
+    receipt = output(browser=browser, read=write(path, data))
+    assert receipt == dict(scope=scope, friday=FRIDAY, action="complete", reviewed=2, popup_tabs_reviewed=1)
+    weekend = dict(browser=browser, ritual="day-start", day="2026-12-05")
+    assert output(**weekend, receipt=write(path, receipt))["action"] == "already-complete"
+    del receipt["popup_tabs_reviewed"]
+    assert output(**weekend, receipt=write(path, receipt))["action"] == "inventory"
+    for count in (-1, 3, True):
+        assert output(**weekend, receipt=write(path, dict(receipt, popup_tabs_reviewed=count)))["action"] == "inventory"
 
 
 def test_incomplete_or_mixed_inventory_cannot_issue_a_close(tmp_path):
@@ -267,6 +292,7 @@ def test_task_completion_only_rechecks_the_openers_released_tab(tmp_path, monkey
 
     def step(page=item):
         data = read_for(scope, [page], observed_on=today.isoformat(), all_normal_windows=False)
+        del data["window_tabs"]
         return review(*args, inventory=write(tmp_path / "read", data))["action"]
 
     assert step() == "reserve"

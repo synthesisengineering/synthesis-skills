@@ -17,7 +17,7 @@ for root in (source, installed):
         sys.path.insert(0, str(root))
         break
 try:
-    from synthesis import rituals, tab_use  # noqa: E402
+    from synthesis import rituals, sends, tab_use  # noqa: E402
 except ImportError as exc:
     print(f"Weekly tab review needs the synthesis runtime, which cannot be imported ({exc}). Install the core with this collection or run from the full checkout.", file=sys.stderr)
     sys.exit(2)
@@ -29,7 +29,7 @@ def text(value):
 
 def read_record(path):
     with path.open(encoding="utf-8") as stream:
-        value = json.load(stream)
+        value = json.load(stream, object_pairs_hook=sends._unique, parse_constant=sends._no_number)
     if not isinstance(value, dict):
         raise ValueError("expected a profile review object")
     return value
@@ -113,7 +113,8 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
         if prior.get("scope") != scope:
             raise ValueError("the receipt belongs to another workspace, browser, profile or machine")
         if (prior.get("friday") == friday and prior.get("action") == "complete"
-                and type(prior.get("reviewed")) is int and prior["reviewed"] >= 0):
+                and type(prior.get("reviewed")) is int and type(prior.get("popup_tabs_reviewed")) is int
+                and 0 <= prior["popup_tabs_reviewed"] <= prior["reviewed"]):
             return dict(out, action="already-complete")
     if not inventory:
         return dict(out, action="read-tab" if single else "inventory")
@@ -121,7 +122,7 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
     if (data.get("scope") != scope or data.get("verified_profile") != profile
             or data.get("observed_on") != day.isoformat() or (not single and data.get("all_normal_windows") is not True)):
         raise ValueError("a current complete read of this verified profile's ordinary windows is required")
-    tabs = list(tab_use.inventory(data, profile))
+    tabs = tab_use.inventory(data, profile, single=single)
     if single and len(tabs) != 1:
         raise ValueError("task completion reviews exactly one tab")
     choices = []
@@ -141,7 +142,7 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
         return dict(out, action=action, tab=tab_id, **owners)
     if data.get("final_read") is not True:
         return dict(out, action="verify-profile")
-    return dict(out, action="complete", reviewed=len(tabs))
+    return dict(out, action="complete", reviewed=len(tabs), popup_tabs_reviewed=len(data["window_tabs"]["popup"]))
 
 
 def main():
