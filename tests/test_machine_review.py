@@ -451,6 +451,7 @@ def test_muse_hook_plan_explains_what_running_the_command_approves(machine, monk
     assert _rows(report) == [("fail", "installed", "muse hook approval")]
     step, = report["plan"]
     assert step["who"] == "principal"
+    assert "`/plugins` > Installed" in step["do"] and "Runtime" in step["do"]
     assert "`muse plugins approve synthesis-skills` grants trust when you press Return" in step["do"]
     assert "`muse plugins approve synthesis-skills-core`" in step["do"] and "new Muse session" in step["do"]
 

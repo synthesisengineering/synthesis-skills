@@ -4,6 +4,14 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.59.1] - 2026-12-18
+
+### Fixed
+
+- On a second computer, project resume recognizes a published checkpoint even when several local commits became one remote commit. It shows the fetched project role and keeps local edits visible. A checkout update stops if another session claims an affected path or the checkout changes during review.
+- Muse setup checks the installed plugin after each update. It directs people to individual hooks when review is needed. A partial list of trusted hooks no longer counts as approval of the entire set.
+- DeepSeek Harness receives automatic project context as a reminder so it can attend to the user's request. The clean-text skill has one version entry so the client can load it.
+
 ## [5.59.0] - 2026-12-17
 
 ### Added

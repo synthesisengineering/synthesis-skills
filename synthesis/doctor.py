@@ -925,18 +925,26 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
 # ---- Muse ---------------------------------------------------------------------
 
 def check_muse_approval(inspect: dict) -> Check:
-    hooks = [c for c in inspect.get("runtime_capabilities") or []
-             if (c.get("candidate") or {}).get("kind") == "hook"]
-    if not hooks:
+    """Require one trust record per hook in this installation, in any order."""
+    expected = sorted(f"synthesis-{event}" for event in EVENTS.values())
+    unknown = Check("unknown", "muse hook approval", f"cannot tell whether Muse approved the {len(expected)} hooks. "
+                    "Check the plugin's Runtime panel and run synthesis doctor on this Mac.")
+    try:
         declared = ((inspect.get("plugin") or {}).get("capabilities") or {}).get("hooks") or []
-        if declared:  # the manifest has hooks but Muse reported no trust state: unreadable here, not unapproved
-            return Check("unknown", "muse hook approval", f"cannot tell whether Muse approved the {len(declared)} hooks: it "
-                         "reported no trust state, which happens when its state cannot be read from here (in a sandbox, for example)")
-        return Check("fail", "muse hook approval", "the installed plugin registers no hooks")
-    pending = [f"{c['candidate'].get('capability_id', '?')} ({c.get('status', 'unknown')})"
+        name = (inspect.get("record") or {}).get("id")
+        hooks = [c for c in inspect.get("runtime_capabilities") or [] if c["candidate"]["kind"] == "hook"]
+        if (name not in (PLUGIN, CORE) or sorted(h["id"] for h in declared) != expected
+                or sorted(c["candidate"]["capability_id"] for c in hooks) != expected
+                or any(c["candidate"]["plugin_id"] != name or not isinstance(c.get("status"), str)
+                       or not c["status"] for c in hooks)):
+            return unknown if declared or hooks else Check("fail", "muse hook approval", "the installed plugin registers no hooks")
+    except (KeyError, TypeError, AttributeError):
+        return unknown
+    pending = [f"{c['candidate']['capability_id']} ({c['status']})"
                for c in hooks if c.get("status") != "trusted_enabled"]
     if pending:  # the plugin that carries the guard: the whole set, or a collections install's core
-        name = (inspect.get("record") or {}).get("id") or PLUGIN
+        if any(c["status"] not in ("trusted_enabled", "review_needed", "untrusted") for c in hooks):
+            return Check("fail", "muse hook approval", "check the plugin's Runtime panel for " + ", ".join(pending))
         return Check("fail", "muse hook approval", f"run `muse plugins approve {name}`: " + ", ".join(pending))
     return Check("ok", "muse hook approval", f"all {len(hooks)} hooks approved and enabled")
 

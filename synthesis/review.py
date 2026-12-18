@@ -40,7 +40,8 @@ COMMIT = "Commit work left uncommitted"
 NAMED = 100  # the most paths one commit in the plan names; past it, what is work there is the principal's to decide
 LIVE = "Your claim covers {}, which holds uncommitted or unpushed work: commit and push it, or reply with what it is."
 APPROVE = {"codex": "approve the synthesis hooks inside Codex: in its Settings > Hooks (`/hooks` in its terminal), trust each one",
-           "muse": f"`muse plugins approve {doctor.PLUGIN}` grants trust when you press Return. For a collections install, "
+           "muse": "Review individual hooks under `/plugins` > Installed > the Synthesis plugin > Runtime. "
+                   f"`muse plugins approve {doctor.PLUGIN}` grants trust when you press Return. For a collections install, "
                    f"use `muse plugins approve {doctor.CORE}`. Open a new Muse session to use the approved hooks."}
 AGENT_FIXES = {"instruction adapters": "give each folder one set of instructions, `AGENTS.md` with a `CLAUDE.md` of the one "
                "line `@AGENTS.md`: ", "decision packets": "rebuild each page with its own generator (build_packet.py or "

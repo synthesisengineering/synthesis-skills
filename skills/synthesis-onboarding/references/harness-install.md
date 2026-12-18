@@ -364,10 +364,16 @@ hook. Codex remembers the four user-level hook definitions across ordinary Synth
 updates. A change to a definition or to how Codex computes its hash can require fresh
 approval. The next section explains why setup declares the hooks in Codex's own file.
 
-**Muse.** Running `muse plugins approve synthesis-skills` in Terminal grants trust to the
+**Muse.** Setup checks the installed plugin after each update. If all four hooks
+are trusted and enabled, you have no approval to repeat. If Muse requests review,
+open `/plugins` in Muse, choose Installed, select the Synthesis plugin and open
+Runtime. Review each pending hook there. Start a new Muse session after approval.
+If setup cannot verify trust, check the Runtime panel and run `synthesis doctor`
+on that Mac before relying on the hooks.
+
+Running `muse plugins approve synthesis-skills` in Terminal grants trust to the
 plugin's current runtime capabilities as soon as you press Return. For a collections
-install, use `muse plugins approve synthesis-skills-core`. To review individual capabilities
-before deciding, open `/plugins` in Muse. Start a new Muse session to use the approved hooks.
+install, use `muse plugins approve synthesis-skills-core`.
 Muse includes the installed package's contents in its trust decision. Even a skills-only
 edit can make it ask again on the next plugin update. Setup leaves that decision to you.
 [Muse's approval command](https://meta-models.github.io/muse-code-sdk/1.4/guides/plugins/reference/cli/#approve-and-reject)

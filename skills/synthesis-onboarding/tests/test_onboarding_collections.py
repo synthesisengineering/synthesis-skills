@@ -183,6 +183,13 @@ if NAME == "muse":
     if args[:2] == ["plugins", "list"]:
         out({{"plugins": [{{"record": {{"id": pid, "version": p["version"], "enabled": p.get("enabled", True), "source": {{"path": p["folder"]}},
                                         "cache_path": p["cache"]}}}} for pid, p in state["plugins"].items()]}})
+    if args[:2] == ["plugins", "inspect"]:
+        plugin = args[2]
+        hooks = json.loads((Path(state["plugins"][plugin]["cache"]) / ".muse-plugin/plugin.json").read_text())["capabilities"]["hooks"]
+        out({{"record": {{"id": plugin, "enabled": True}}, "valid": True, "active": True,
+             "plugin": {{"capabilities": {{"hooks": hooks}}}},
+             "runtime_capabilities": [{{"candidate": {{"kind": "hook", "plugin_id": plugin, "capability_id": h["id"]}},
+                                       "status": os.environ.get("FAKE_MUSE_TRUST", "review_needed")}} for h in hooks]}})
     if args[:2] in (["plugins", "install"], ["plugins", "update"]):
         folder = args[2] if args[1] == "install" else state["plugins"][args[2]]["folder"]
         made = manifest(folder)
@@ -219,7 +226,8 @@ def calls(harnesses, name) -> list:
 
 def acts(harnesses, name) -> list:
     """The calls that change what the harness holds: every call but its listings, its help and its version."""
-    return [line for line in calls(harnesses, name) if not (" list" in line or "--help" in line or line.startswith("--version"))]
+    return [line for line in calls(harnesses, name) if not (" list" in line or "--help" in line or
+            line.startswith(("--version", "plugins inspect ")))]
 
 
 def held(harnesses, name) -> dict:
@@ -284,8 +292,16 @@ def test_choosing_one_collection_installs_it_the_core_and_the_guards_hooks_in_ea
     assert json.loads(record().read_text()) == {"collections": ["writing"]}
     assert f"claude: installed {CORE}, {WRITING} (from {folder}); {CORE} carries the guard" in lines
     assert any(line.startswith(f"muse: installed {CORE}, {WRITING} (from {folder}); {CORE} carries the guard") and
-               f"`muse plugins approve {CORE}`" in line for line in lines)
+               f"`muse plugins approve {CORE}`" in line and "/plugins" in line for line in lines)
     assert not any("synthesis-skills@synthesis-engineering" in line for name in harnesses for line in calls(harnesses, name))
+
+
+def test_collection_setup_does_not_repeat_a_trusted_cores_approval(harnesses, capsys, monkeypatch):
+    monkeypatch.setenv("FAKE_MUSE_TRUST", "trusted_enabled")
+    code, lines = run("plugin", "--collections", "writing", capsys=capsys)
+    assert code == 0 and any("all 4 hooks approved and enabled" in line for line in lines)
+    assert f"plugins inspect {CORE} --json" in calls(harnesses, "muse")
+    assert not any("plugins approve" in line for line in lines + calls(harnesses, "muse"))
 
 
 def test_a_collection_added_later_keeps_the_first_and_adds_the_second(harnesses, capsys):

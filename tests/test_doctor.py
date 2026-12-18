@@ -1312,7 +1312,7 @@ def muse_inspect(plugin: Path, status="trusted_enabled", **record):
         "record": {"id": "synthesis-skills", "version": "5.0.0", "enabled": True, "cache_path": str(plugin), **record},
         "valid": True, "active": True, "diagnostics": [],
         "plugin": {"id": "synthesis-skills", "capabilities": {"hooks": hooks}},
-        "runtime_capabilities": [{"candidate": {"kind": "hook", "plugin_id": "synthesis-skills",
+        "runtime_capabilities": [{"candidate": {"kind": "hook", "plugin_id": record.get("id", "synthesis-skills"),
                                                 "capability_id": h["id"]}, "status": status} for h in hooks],
     }
 
@@ -1320,6 +1320,33 @@ def muse_inspect(plugin: Path, status="trusted_enabled", **record):
 def test_muse_hooks_approved(tmp_path):
     check = doctor.check_muse_approval(muse_inspect(tmp_path))
     assert check.status == "ok" and "all 4" in check.detail
+
+
+@pytest.mark.parametrize("problem", ["duplicate", "partial", "foreign", "wrong", "malformed", "missing status"])
+def test_muse_approval_needs_every_declared_hook_from_that_plugin(tmp_path, problem):
+    info = muse_inspect(tmp_path)
+    rows = info["runtime_capabilities"]
+    if problem == "partial":
+        rows.pop()
+    elif problem == "duplicate":
+        rows[1] = rows[0]
+    elif problem == "foreign":
+        rows[0]["candidate"]["plugin_id"] = "other"
+    elif problem == "wrong":
+        rows[0]["candidate"]["capability_id"] = "unrelated"
+    elif problem == "malformed":
+        rows[0]["candidate"] = "not a record"
+    else:
+        del rows[0]["status"]
+    check = doctor.check_muse_approval(info)
+    assert check.status == "unknown" and not doctor.waits_on_person(check)
+
+
+def test_a_disabled_muse_hook_is_a_fault_rather_than_a_request_for_consent(tmp_path):
+    report = muse_inspect(tmp_path)
+    report["runtime_capabilities"][0]["status"] = "trusted_disabled"
+    check = doctor.check_muse_approval(report)
+    assert check.status == "fail" and not doctor.waits_on_person(check)
 
 
 def test_muse_hooks_awaiting_review_fail(tmp_path):
