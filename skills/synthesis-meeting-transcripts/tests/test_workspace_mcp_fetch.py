@@ -493,6 +493,69 @@ def test_named_fetch_recognizes_both_filed_portions_and_a_changed_source(monkeyp
     assert "digest mismatch" in json.loads(capsys.readouterr().out.splitlines()[-1])["reason"]
 
 
+def test_two_importers_recognize_an_interruption_and_a_recorder_only_passage(monkeypatch, tmp_path, capsys):
+    """Both sources span two conversations. Only the recorder heard part of the first meeting after it resumed."""
+    opening = "00:00:15\nAda: Is the hall available?\nRay: The hall is free."
+    interruption = "00:02:15\nLou: Is the box ready?\nPat: Yes, it is."
+    extra = "00:03:15\nAda: We have six chairs."
+    end = "00:05:15\nRay: Let us take the hall.\nAda: Agreed."
+    day = FM.dt.date(2026, 10, 5)
+    document = "\n".join((opening, interruption, end))
+    drive = FakeDrive(TABS, {"t.notes": "Room and box", "t.k2": document}, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    recording = tmp_path / "recording.txt"
+    spoken = "\n".join((opening, interruption, extra, end))
+    recording.write_text(spoken)
+    folder = tmp_path / "repo/transcripts/meetings"
+    folder.mkdir(parents=True)
+    main, short = folder / "morning.md", folder / "interruption.md"
+    header = "> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n---\n"
+    main.write_text(header + "## Full transcript\n" + "\n".join((opening, extra, end)) + "\n## Generated notes\nRoom.\n")
+    short.write_text(header + "## Transcript (verbatim)\n" + interruption + "\n## Tool notes\nBox.\n")
+    originals = {p: p.read_bytes() for p in (main, short)}
+
+    def manifest(name, resumed):
+        path = tmp_path / name
+        path.write_text(json.dumps([{"path": str(p), "sha256": hashlib.sha256(data).hexdigest(),
+                                     "source_ranges": [[1, 3, 1], resumed] if p == main else [[4, 6, 1]]}
+                                    for p, data in originals.items()]))
+        return str(path)
+
+    google = manifest("google.json", [7, 9, 6])
+    recorder = manifest("recorder.json", [7, 11, 4])
+
+    def fetch(*options):
+        rc = run_main(monkeypatch, tmp_path, drive, "standup", "--date", day.isoformat(), *options)
+        return rc, json.loads(capsys.readouterr().out.splitlines()[-1])
+
+    def check_recording():
+        return FM.verify_transcripts.main(["--json", "--saved-manifest", recorder, "--source-transcript", str(recording)])
+
+    rc, review = fetch()
+    assert rc == 1 and review["reason"] == "no reviewed filing record"
+    snapshot = review["source_snapshot"].split("sha256:")[-1]
+    rc, report = fetch("--record-filing", google, "--reviewed-snapshot", snapshot)
+    assert rc == 0 and report["file_verdicts"] == ["OK", "OK"]
+    receipt = Path(report["filing_record"])
+    saved = receipt.read_bytes()
+    for _ in range(2):
+        rc, report = fetch()
+        assert rc == 0 and report["verification"] == "already-filed"
+        assert {Path(p) for p in report["canonical_files"]} == set(originals)
+        assert check_recording() == 0
+    recording.write_text(spoken.replace("six", "ten"))
+    assert check_recording() != 0 and fetch()[0] == 0
+    recording.write_text(spoken)
+    assert check_recording() == 0
+    held = short.rename(tmp_path / "held.md")
+    assert fetch()[0] == 1 and check_recording() != 0
+    cfg = config(tmp_path)
+    assert FM.window("offline", cfg, cfg["google_account"], day, day, now=LATER)["unsaved"] == ["doc1"]
+    held.rename(short)
+    assert fetch()[0] == 0 and check_recording() == 0
+    assert FM.window("offline", cfg, cfg["google_account"], day, day, now=LATER)["unsaved"] == []
+    assert receipt.read_bytes() == saved and {p: p.read_bytes() for p in folder.iterdir()} == originals
+
+
 def test_first_filing_needs_every_source_line_once_and_retains_reviewed_intervals(tmp_path):
     meetings = tmp_path / "meetings"
     meetings.mkdir()
