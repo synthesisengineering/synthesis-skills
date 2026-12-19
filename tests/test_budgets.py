@@ -4681,6 +4681,12 @@ PLUGIN_BUDGET += 13 + 3 + 3 + 20 + 3
 PLUGIN_BUDGET += 3 + 21 + 15 + 8 + 1
 
 
+# day_sweep.py shares plan parsing and checks prior IDs and fields (46 net),
+# counts carried entries separately from new sources (14), checks saved
+# details and reports gaps (4), and exposes the option and summary (7).
+PLUGIN_BUDGET += 46 + 14 + 4 + 7
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 

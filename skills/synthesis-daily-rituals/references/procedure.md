@@ -38,6 +38,8 @@ its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's 
 
 For each stated deadline, [compare the saved date and time with the source](day-sweep.md#compare-a-deadline-with-the-original-request) using `--expect-deadline`. Preserve a weekday from the original request. Keep the deadline separate from the next review date.
 
+When updating a daily plan, [compare prior open commitments](day-sweep.md#compare-prior-open-commitments) with `--carry-from`. A promise can still be open even if the thread has gone quiet. Keep the count of newly reviewed requests separate.
+
 **Desk** (only with a workers registry): `python3 -s <rituals>/scripts/ritual_workers.py coverage` prints the coverage line that opens every brief.
 
 Every script's exact command line, what it prints and its exit codes: [scripts.md](scripts.md).

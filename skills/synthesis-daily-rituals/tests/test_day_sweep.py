@@ -283,6 +283,106 @@ def test_actions_stop_on_an_invalid_or_contradictory_source_deadline(tmp_path):
         assert result.returncode == 2 and "once per reviewed ID" in result.stderr
 
 
+def carry_pair(tmp_path):
+    prior, plan = tmp_path / "2026-12-08.md", tmp_path / "2026-12-09.md"
+    prior.write_text("## Open Actions\n- Reply to the introduction\n  **Decay ID:** reply\n"
+                     "## Waiting On Others\n- Printed copies\n  **Decay ID:** print\n"
+                     "  **Owner:** Other reader\n  **Source:** `thread-5`\n  **Deadline:** Thursday 2026-12-10 11:00 UTC\n"
+                     "  **Decays:** 2026-12-09\n## Answered Questions\n- Which door?\n"
+                     "  **Decay ID:** door\n  **Resolved:** 2026-12-08\n  **Evidence:** Earlier message\n")
+    plan.write_text("## Open Actions\n- Follow up\n  **Decay ID:** call\n"
+                    "## Answered Questions\n- Introduction\n  **Decay ID:** reply\n"
+                    "  **Resolved:** 2026-12-09\n  **Evidence:** Chat reply on Wednesday\n")
+    return prior, plan, ["actions", "--day", plan.stem, "--plan", str(plan), "--carry-from", str(prior)]
+
+
+def test_carry_keeps_a_quiet_promise_separate_from_new_messages(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    args += ["--source-count", "2", "--ask", "call", "--ask", "reply", "--expect", "reply", "resolved"]
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1, result.stderr
+    out = json.loads(result.stdout)
+    assert out["source_count"] == 2 and out["expected"] == 3 and out["carried"] == ["reply", "print"]
+    assert out["open"] == ["call"] and out["resolved"] == ["reply"] and out["missing"] == ["print"]
+    assert "missing: print" in run(tmp_path, *args).stdout
+    args[args.index("2")] = "3"
+    assert run(tmp_path, *args).returncode == 2  # the old promise cannot stand in for an unread request
+
+
+def test_carry_only_preserves_the_original_deadline_and_named_fields(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    plan.write_text(plan.read_text() + "## Waiting On Others\n- Printed copies\n  **Decay ID:** print\n"
+                    "  **Decays:** 2026-12-10\n  **Deadline:** 2026-12-09 11:00 UTC\n  **Owner:** \n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and "Other reader" not in result.stdout and "thread-5" not in result.stdout
+    assert json.loads(result.stdout)["carry_gaps"] == [{"id": "print", "fields": ["deadline", "owner", "source"]}]
+    assert "print: check deadline, owner, source" in run(tmp_path, *args).stdout
+    plan.write_text(plan.read_text().replace("  **Owner:** \n", "  Owner: Other reader\n  **Source:** `thread-5`\n"))
+    assert run(tmp_path, *args).returncode == 1
+    assert run(tmp_path, *args, "--expect-deadline", "print", "2026-12-09 11:00 UTC").returncode == 0
+    plan.write_text(plan.read_text().replace("12-09 11:", "12-10 11:"))
+    before = plan.read_bytes(), prior.read_bytes()
+    result = run(tmp_path, *args)
+    assert result.returncode == 0 and "2 carried" in result.stdout and "1 resolved" in result.stdout
+    assert before == (plan.read_bytes(), prior.read_bytes())
+
+
+def test_carry_keeps_an_unsupported_resolution_and_a_duplicate_unclear(tmp_path):
+    _, plan, args = carry_pair(tmp_path)
+    plan.write_text(plan.read_text().split("  **Evidence:**")[0] + "## Open Actions\n" +
+                    "- First\n  **Decay ID:** print\n- Second\n  **Decay ID:** print\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["unclear"] == ["reply", "print"]
+
+
+@pytest.mark.parametrize("extra", ["- Check the price\n", "- Same\n  **Decay ID:** print\n",
+                                   "- Two\n  **Decay ID:** one\n  **Decay ID:** two\n",
+                                   "| Task | Owner |\n| --- | --- |\n| Check | Vendor |\n",
+                                   "- Invalid\n  **Decay ID:** bad word\n"])
+def test_carry_never_loses_an_unidentified_prior_action(tmp_path, extra):
+    prior, _, args = carry_pair(tmp_path)
+    prior.write_text(prior.read_text() + "## Personal follow-through\n" + extra)
+    result = run(tmp_path, *args)
+    assert result.returncode == 2 and "prior" in result.stderr and "line" in result.stderr
+
+
+@pytest.mark.parametrize("case", ["future", "other", "linked", "multiple", "current", "review"])
+def test_carry_requires_a_distinct_earlier_plan_in_the_same_folder(tmp_path, case):
+    prior, plan, args = carry_pair(tmp_path)
+    if case == "future":
+        args[-1] = str(prior.rename(tmp_path / "2026-12-10.md"))
+    elif case == "other":
+        (tmp_path / "other").mkdir()
+        args[-1] = str(prior.rename(tmp_path / "other" / prior.name))
+    elif case == "linked":
+        earlier = tmp_path / "2026-12-07.md"
+        earlier.symlink_to(prior)
+        args[-1] = str(earlier)
+    elif case == "current":
+        args[-1] = str(plan)
+    elif case == "review":
+        args += ["--review-list", str(prior), "Open Actions", "reply"]
+    else:
+        args += ["--carry-from", str(prior)]
+    result = run(tmp_path, *args)
+    assert result.returncode == 2 and "day_sweep:" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_carry_stops_if_prior_changes_during_the_read(tmp_path, monkeypatch):
+    prior, plan, args = carry_pair(tmp_path)
+    module = _load("day_sweep")
+    original = module.decay_sweep.commitments
+
+    def changed(path, **kw):
+        if path == plan:
+            prior.write_text(prior.read_text() + "\nNew note\n")
+        return original(path, **kw)
+
+    monkeypatch.setattr(module.decay_sweep, "commitments", changed)
+    with pytest.raises(SystemExit, match="changed during the comparison"):
+        module.main(args)
+
+
 def test_actions_refuse_a_source_that_changed_while_reading_the_plan(tmp_path, monkeypatch):
     _, review, args = action_plan(tmp_path)
     module = _load("day_sweep")

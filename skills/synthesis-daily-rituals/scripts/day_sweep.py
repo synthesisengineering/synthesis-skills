@@ -9,7 +9,7 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
-    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--carry-from PRIOR.md] [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -30,6 +30,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -198,12 +199,73 @@ def deadline(value: str) -> str:
     return value[match.start("date"):]
 
 
+def action_entries(path, *, prior=False, details=False):
+    """Use the commitment reader's boundaries for both dates. Keep private field values off the command line."""
+    blocks, entries = [], []
+    open_lines = {r["line"] for r in decay_sweep.commitments(path, action_blocks=blocks)}
+    # The plan parser hides inline code examples. A source value may itself be a backticked message reference.
+    raw = dict(enumerate(path.read_text(encoding="utf-8").splitlines(), 1)) if prior or details else {}
+    for block, held in blocks:
+        number, fields = block[0][0], {}
+        for at, line in block:
+            when = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*Deadline:\*\*|\*\*Deadline\*\*:|Deadline:)\s*(.*)", line, re.I)
+            if when:
+                fields.setdefault("deadline", []).append(when[1].strip())
+            detail = raw and re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*|__)?(owner|who owes|recipient|who expects|source)"
+                                          r"(?:\*\*|__)?:(?:\*\*|__)?(.*)", raw.get(at, ""), re.I)
+            if detail and detail[2].strip():
+                name = detail[1].lower()
+                fields[{"who owes": "owner", "who expects": "recipient"}.get(name, name)] = True
+            field = decay_sweep.FIELD.search(line)
+            if field:
+                fields.setdefault(field[1].lower(), []).append(field[2].strip())
+        active = held and number in open_lines
+        if active:
+            open_lines.remove(number)
+        entries.append((number, active, fields))
+    if prior and open_lines:
+        raise ValueError(f"check prior plan line {min(open_lines)}: an open entry needs its own Decay ID in a list")
+    return entries
+
+
+def carried_requests(path):
+    entries = action_entries(path, prior=True)
+    counts = Counter(key for _, _, fields in entries for key in fields.get("decay id", []))
+    carried = {}
+    for number, active, fields in entries:
+        if active:
+            ids = fields.get("decay id", [])
+            if len(ids) != 1 or not decay_sweep.ID.fullmatch(ids[0]) or counts[ids[0]] != 1:
+                raise ValueError(f"check prior plan line {number}: each open entry needs one distinct Decay ID")
+            carried[ids[0]] = fields
+    return carried
+
+
+def carry_gaps(previous, fields, new_deadline):
+    gaps = [field for field in ("owner", "recipient", "source") if field in previous and field not in fields]
+    if "deadline" in previous and not new_deadline:
+        try:
+            old, = previous["deadline"]
+            new, = fields.get("deadline", [])
+            if deadline(old) != deadline(new):
+                gaps.append("deadline")
+        except ValueError:
+            gaps.append("deadline")
+    return sorted(gaps)
+
+
 def actions(args) -> dict:
     """The source supplies the denominator. A thread can contain several requests and several answers."""
     day = decay_sweep.iso_day(args.day)
     if not decay_sweep.named_plan(args.plan, args.day):
         raise ValueError("use the dated plan or worker plan for the selected day")
     files = [args.plan, *(Path(path) for path, _, _ in args.review_list)]
+    if args.carry_from:
+        prior = args.carry_from[0]
+        if (len(args.carry_from) != 1 or not decay_sweep.PLAN.fullmatch(prior.name)
+                or decay_sweep.iso_day(prior.stem) >= day or prior.parent.resolve() != args.plan.parent.resolve()):
+            raise ValueError("use --carry-from once with an earlier dated plan in this plan's folder")
+        files.append(prior)
     versions = {}
     for path in files:
         if not path.is_file() or path.suffix != ".md" or path.is_symlink():
@@ -213,7 +275,7 @@ def actions(args) -> dict:
     if any(args.plan.samefile(path) for path in files[1:]):
         raise ValueError("use the original source list, not a copy of the plan being checked")
     expected = [key for path, title, ids in args.review_list for key in review_ids(Path(path), title, ids)] + args.ask
-    if not expected or len(set(expected)) != len(expected) or not all(map(decay_sweep.ID.fullmatch, expected)):
+    if (not expected and not args.carry_from) or len(set(expected)) != len(expected) or not all(map(decay_sweep.ID.fullmatch, expected)):
         raise ValueError("give each request a distinct Decay ID, including a later question in the same conversation")
     if args.source_count and (len(args.source_count) != 1 or args.source_count[0] < 1):
         raise ValueError("supply one positive --source-count across all conversations and lists")
@@ -221,6 +283,14 @@ def actions(args) -> dict:
     if count is not None and count != len(expected):
         raise ValueError(f"source count {count}, IDs supplied {len(expected)}. Check grouped requests and later replies.")
 
+    carried = {}
+    if args.carry_from:
+        if any(prior.samefile(path) for path in files[1:-1]):
+            raise ValueError("a prior plan cannot also supply a source list")
+        carried = carried_requests(prior)
+        expected = list(dict.fromkeys([*expected, *carried]))
+        if not expected:
+            raise ValueError("no source IDs or prior open entries identified, check the selected plan and headings")
     wanted = dict(args.expect)
     if (len(wanted) != len(args.expect) or wanted.keys() - set(expected)
             or any(value not in ("open", "resolved") for value in wanted.values())):
@@ -233,24 +303,17 @@ def actions(args) -> dict:
             due[key] = deadline(value)
         except ValueError as exc:
             raise ValueError(f"check the original deadline for {key}: {exc}") from exc
-    blocks, matches, saved = [], {key: [] for key in expected}, {}
-    open_lines = {r["line"] for r in decay_sweep.commitments(args.plan, action_blocks=blocks)}
-    for block, held in blocks:
-        fields = {}
-        for _, line in block:
-            when = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*Deadline:\*\*|\*\*Deadline\*\*:|Deadline:)\s*(.*)", line, re.I)
-            if when:
-                fields.setdefault("deadline", []).append(when[1].strip())
-            field = decay_sweep.FIELD.search(line)
-            if field:
-                fields.setdefault(field[1].lower(), []).append(field[2].strip())
+    matches, saved, gaps = {key: [] for key in expected}, {}, []
+    for _, active, fields in action_entries(args.plan, details=bool(carried)):
         keys = fields.get("decay id", [])
         for key in keys:
             if key not in matches:
                 continue
             status = "unclear"
-            if len(keys) == 1 and held and block[0][0] in open_lines and not fields.get("resolved"):
+            if len(keys) == 1 and active and not fields.get("resolved"):
                 status = "open"
+                if key in carried and (missing := carry_gaps(carried[key], fields, key in due)):
+                    gaps.append({"id": key, "fields": missing})
             elif len(keys) == 1 and len(fields.get("resolved", [])) == 1 and any(fields.get("evidence", [])):
                 stamp = fields["resolved"][0].removeprefix("✅").strip().split()
                 if stamp and datetime.fromisoformat(stamp[0].replace("Z", "+00:00")).date() <= day:
@@ -266,6 +329,8 @@ def actions(args) -> dict:
         if before != (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns):
             raise ValueError("a review or plan changed during the comparison")
     result = {"open": [], "resolved": [], "missing": [], "unclear": []}
+    if args.carry_from:
+        result.update(carried=list(carried), carry_gaps=gaps)
     for key, states in matches.items():
         status = states[0] if len(states) == 1 else "unclear" if states else "missing"
         if status in ("open", "resolved") and key in wanted and status != wanted[key]:
@@ -427,6 +492,8 @@ def main(argv=None) -> int:
     a = sub.add_parser("actions", help="check each source request against the saved plan")
     a.add_argument("--day", required=True)
     a.add_argument("--plan", type=Path, required=True)
+    a.add_argument("--carry-from", type=Path, action="append", metavar="PRIOR",
+                   help="also check every open commitment in the earlier dated plan, outside the source count")
     a.add_argument("--source-count", type=int, action="append", metavar="N",
                    help="total requests counted in the original conversations before reading the plan")
     a.add_argument("--review-list", nargs=3, action="append", default=[], metavar=("FILE", "HEADING", "IDS"),
@@ -445,19 +512,23 @@ def main(argv=None) -> int:
         except (ValueError, OSError) as exc:
             stop(str(exc))
         count = result["source_count"]
-        scope = (f"{count} request{'s' if count != 1 else ''}" if count is not None else
-                 f"IDs only ({result['expected']} supplied, source count unchecked)")
+        scope = f"{count} request{'s' if count != 1 else ''}" if count is not None else "source count unchecked"
+        if count is None and "carried" not in result:
+            scope = f"IDs only ({result['expected']} supplied, {scope})"
         deadlines = result.get("deadlines", [])
+        if "carried" in result:
+            scope += f", {len(result['carried'])} carried, {result['expected']} distinct IDs"
         if deadlines:
             scope += f", {len(deadlines)} deadline check{'s' if len(deadlines) != 1 else ''}"
         different = [row for row in deadlines if row["found"] != row["expected"]]
         print(json.dumps(result) if args.json else "\n".join(
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
+            + [f"{r['id']}: check {', '.join(r['fields'])}" for r in result.get("carry_gaps", [])]
             + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]
             + [f"{r['id']}: expected deadline {r['expected']}, found {r['found'] or 'no single verified deadline'}"
                for r in different]))
-        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or different))
+        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or result.get("carry_gaps") or different))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

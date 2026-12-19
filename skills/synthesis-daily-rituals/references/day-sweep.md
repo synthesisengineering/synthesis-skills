@@ -205,6 +205,38 @@ and give the new request its own entry with the current owner. Supply
 the source. A plan can include every ID and still be wrong. A mismatch names the
 ID and both states and makes the comparison fail.
 
+### Compare prior open commitments
+
+A colleague promised to bring printed copies on Tuesday. No one mentioned
+the copies on Wednesday. After saving Wednesday's plan, include Tuesday's
+plan in the comparison so that counting Wednesday's messages cannot hide
+the missing promise.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-09 \
+  --plan daily-plans/2026-12-09.md --carry-from daily-plans/2026-12-08.md \
+  --source-count 2 --ask workshop-time --ask second-room
+```
+
+Use the last applicable dated plan in the same folder, including across a
+weekend. Count requests from the original conversations independently.
+The check adds each open ID from the earlier plan once, even when a new
+reply concerns that ID. Previous answers stay closed. With just
+`--carry-from`, the check covers the earlier open items alone.
+
+Keep each open item in its own list entry with one distinct **Decay ID**.
+An unkeyed entry or open table row stops the comparison and gives its line.
+Review those entries against the source before claiming complete coverage.
+Leave the original plan intact.
+
+If the promise is open, keep its labeled owner, recipient, source and
+deadline. The check flags a missing label value and compares the deadline.
+Read the original to verify who and where. The check cannot establish that
+a name or link is correct. When a newer reply changes the deadline, supply
+the verified replacement with `--expect-deadline`. If the reply settles
+the promise, record the ID with a dated **Resolved:** line and a separate
+**Evidence:** line. Check the cited reply even if it came by another channel.
+
 ### Compare a deadline with the original request
 
 An email on Tuesday, December 8 asks you to confirm a Thursday workshop

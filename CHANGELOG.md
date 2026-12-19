@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - A weekly browser review can resume after an interruption. If the reserved tab has disappeared, the reviewer checks the browser inventory before recording the close. The reviewer leaves active tabs and unfinished drafts open.
 - A daily review checks the number of requests the reader counted in the original conversations. When one message asks for three things, supplying a single ID stops the comparison. A check without an independent count is labeled “IDs only.”
 - The same review can compare a saved deadline with the date, weekday and time in the original request. A reminder to check progress counts separately. A reply confirming a meeting time can leave an earlier decision deadline open.
+- The daily plan check can include earlier open commitments with `--carry-from`. A promise without a new message still needs an entry or evidence of a resolution. A later reply about the same promise counts once in the combined list.
 - A meeting can change after someone saves it. The daily sweep checks the current Google document against reviewed filings and ordinary exports. Older files with only a matching document ID need review. An unchanged export keeps its original fetch date.
 - When the selected model changes in DeepSeek Harness, the adapter supplies the project brief with the first question, including when the model switch triggers a summary.
 
