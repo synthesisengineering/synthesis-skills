@@ -223,6 +223,7 @@ Inbox cleanup is a chief-of-staff duty, and its reach follows the seat that invo
 ## 6. Day Plan
 
 - [ ] **Review yesterday's daily plan** (`daily-plans/YYYY-MM-DD.md`). Identify: uncompleted tasks to carry forward, draft messages that were never sent, items that are now stale due to overnight Slack activity, and "waiting on others" items that may have been resolved.
+- [ ] When today's plan is saved, [compare prior open commitments](day-sweep.md#compare-prior-open-commitments) with `--carry-from` and the last applicable dated plan. Verify every resolution against the original conversation or the reply that settled it.
 - [ ] **Cross-reference yesterday's plan with today's Slack sync.** A task marked incomplete yesterday may have been resolved overnight. A draft message from yesterday may no longer be accurate due to code changes, PR merges, or Slack replies. Do not blindly carry forward — verify each item is still valid and current.
 - [ ] Create today's action plan in `daily-plans/YYYY-MM-DD.md` (shared infrastructure, not inside individual project directories or ~/Downloads). This creates a permanent archive. The structure and section vocabulary are in [plan-format.md](plan-format.md).
 - [ ] **Open the plan with `## Down: needs your attention`** whenever Step 1's check printed a `DOWN` line: above every other section, the critical deadlines included, one H3 per line with the line word for word, who is affected and what the fix is ([plan-format.md](plan-format.md)).

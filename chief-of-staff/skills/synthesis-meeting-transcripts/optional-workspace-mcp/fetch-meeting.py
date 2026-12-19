@@ -214,7 +214,7 @@ def filed_headers(meetings: Path):
         yield path, lines, ids
 
 
-def saved_ids(meetings: Path, account=None, document_ids=None) -> dict:
+def saved_ids(meetings: Path, account=None, document_ids=None, *, recheck=None) -> dict:
     indexed = {}
     for path, lines, ids in filed_headers(meetings):
         if document_ids is not None:
@@ -229,24 +229,27 @@ def saved_ids(meetings: Path, account=None, document_ids=None) -> dict:
                 if (note.get("coverage") != "full-v1" or note.get("account") != account or note.get("source") != doc_id
                         or note["files"].keys() != {p.name for p, _ in members}):
                     continue
-                if any(hashlib.sha256(verify_transcripts.read_exact(p)).hexdigest() != note["files"][p.name]
-                       for p, _ in members):
-                    continue
             elif len(members) > 1 or any(any(line.startswith("**Source snapshot:**") for line in lines)
-                                          and not ordinary_export(lines, doc_id) for _, lines in members):
+                                          and not ordinary_export(lines, doc_id, account) for _, lines in members):
+                continue
+            if recheck and (note is not None or ordinary_export(members[0][1], doc_id, account)):
+                if not recheck(doc_id, members[0][0], note):
+                    continue
+            if note is not None and any(hashlib.sha256(verify_transcripts.read_exact(p)).hexdigest() != note["files"][p.name]
+                                        for p, _ in members):
                 continue
         found[doc_id] = members[0][0].name
     return found
 
 
-def ordinary_export(lines, file_id):
+def ordinary_export(lines, file_id, account):
     fields = [line for line in lines if line.strip() and not line.startswith("# ") and not re.fullmatch(
         rf"\*\*Source snapshot:\*\* google-drive:{re.escape(file_id)} sha256:[0-9a-f]{{64}}", line)]
     ordinary = ["**Source:** Gemini meeting notes + full transcript",
                 f"**Google Doc:** https://docs.google.com/document/d/{file_id}/edit",
                 f"**Source ID:** google-drive:{file_id}"]
     return (len(fields) == 5 and fields[:3] == ordinary and fields[3].startswith("**Transcript tab ID:** ")
-            and fields[4].startswith("**Fetched via:** workspace-mcp ("))
+            and fields[4].startswith(f"**Fetched via:** workspace-mcp ({account}) — "))
 
 
 def filing_path(meetings, account, file_id):
@@ -305,7 +308,7 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
     record = filing_path(target.parent, account, file_id)
     prior, revision = read_filing(record)
     if prior is None and not manifest:
-        if not paths or (list(paths) == [str(target.absolute())] and ordinary_export(next(iter(paths.values())), file_id)):
+        if not paths or (list(paths) == [str(target.absolute())] and ordinary_export(next(iter(paths.values())), file_id, account)):
             return None
     receipt = f"**Source snapshot:** google-drive:{file_id} sha256:{snapshot}"
     report = {"verification": "reconcile-source", "canonical_files": list(paths), "source_snapshot": receipt,
@@ -363,6 +366,38 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
     return dict(report, verification="already-filed")
 
 
+def source_digest(selected):
+    return hashlib.sha256(json.dumps(selected, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def export_text(title, account, file_id, selected, snapshot, fetched):
+    if selected["status"] == "no-source":
+        body = ("⚠️ summary-only — no verbatim transcript in the document.\n\n<!-- VERIFIER: no-source-transcript --> "
+                f"{selected['reason']}\n\n## Tool notes — lossy derivative\n\n{selected['notes']}")
+    else:
+        body = f"## Tool notes — lossy derivative\n\n{selected['notes']}\n\n## Verbatim transcript\n\n{selected['transcript']}"
+    return (f"{title}\n\n"
+            f"**Source:** Gemini meeting notes + full transcript\n"
+            f"**Google Doc:** https://docs.google.com/document/d/{file_id}/edit\n"
+            f"**Source ID:** google-drive:{file_id}\n"
+            f"**Source snapshot:** google-drive:{file_id} sha256:{snapshot}\n"
+            f"**Transcript tab ID:** {selected.get('transcript_tab_id') or 'none'}\n"
+            f"**Fetched via:** workspace-mcp ({account}) — {fetched}\n\n---\n\n{body}")
+
+
+def matches_export(path, account, file_id, selected, snapshot, title=None):
+    """Reproduce an ordinary export with its original fetch date. Never rewrite that date just to repeat a read."""
+    text = verify_transcripts.read_exact(path).decode("utf-8")
+    header = text.partition("\n\n---\n\n")[0]
+    try:
+        fetched = dt.date.fromisoformat(header.rpartition(" — ")[2])
+    except ValueError:
+        return False
+    heading = title or header.partition("\n")[0]
+    expected = export_text(heading, account, file_id, selected, snapshot, fetched)
+    return heading.startswith("# ") and text == verify_transcripts.redact_image_keys(expected)
+
+
 def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, now: dt.datetime | None = None) -> dict:
     """The window's docs, saved or not, by declared pattern and as `undeclared`, and the earliest moment that holds the bookmark."""
     now = (now or dt.datetime.now().astimezone()).replace(microsecond=0)
@@ -378,10 +413,30 @@ def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, 
         for row in rows:
             if row["type"] in (None, DOC_TYPE):
                 docs.setdefault(row["id"], {**row, "pattern": name})
-    saved = saved_ids(Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings", account, docs)
+    def recheck(doc_id, path, note):
+        item = docs[doc_id]
+        if item["pattern"] not in patterns:
+            return True  # inventory only, no content read outside the declared patterns
+        selected = fetch_document(url, account, doc_id, cfg.get("transcript_tab_id"), cfg.get("transcript_tab_title"))
+        if selected["status"] == "unknown":
+            item["source_check"] = "unknown"
+            item["source_reason"] = selected["reason"]
+            return False
+        digest = source_digest(selected)
+        current = (note.get("snapshot") == digest if note is not None else
+                   matches_export(path, account, doc_id, selected, digest))
+        item["source_check"] = "verified" if current else "changed"
+        return current
+
+    saved = saved_ids(Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings", account, docs, recheck=recheck)
     for doc_id, item in docs.items():
         item["saved"] = saved.get(doc_id)
+        if item["saved"]:
+            item.setdefault("source_check", "local-only")
+        elif item.get("source_check") == "verified":
+            item["source_check"] = "changed"  # a filed portion failed its local digest check
     listed = sorted(docs.values(), key=lambda d: d["modified"] or "")
+    review = [d["id"] for d in listed if d["pattern"] in patterns and d.get("source_check") == "local-only"]
     unsaved = [d for d in listed if not d["saved"] and d["pattern"] in patterns]
     holds = [(dt.datetime.combine(through, dt.time(23, 59, 59), dt.timezone.utc), "the window's end, in UTC as Drive reads it"),
              (now - dt.timedelta(hours=MARGIN_HOURS), f"{MARGIN_HOURS} hours before the run: a meeting under way may have no doc yet")]
@@ -389,11 +444,14 @@ def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, 
                f"just before unsaved doc {d['id']} was created") for d in unsaved if d["created"]]
     at, why = min(holds) if not set(bounded) & set(patterns) and all(d["created"] for d in unsaved) else (
         None, "a declared search may hide more docs, or an unsaved doc has no creation time")
+    if any(d.get("source_check") == "unknown" for d in unsaved):
+        at, why = None, "a declared document could not be verified against its source"
     return {"from": start.isoformat(), "through": through.isoformat(), "checked_at": now.isoformat(), "searched": patterns,
             "scope": f"Only these patterns were searched: {', '.join(patterns)}. A doc none of them matches is not in `documents` "
                      "and advance_through does not cover it; `undeclared` lists the Gemini notes docs no declared pattern found.",
             "documents": [d for d in listed if d["pattern"] in patterns], "unsaved": [d["id"] for d in unsaved],
-            "undeclared": [d for d in listed if d["pattern"] not in patterns], "bounded_patterns": bounded,
+            "review_required": review, "undeclared": [d for d in listed if d["pattern"] not in patterns],
+            "bounded_patterns": bounded,
             "advance_through": at and at.astimezone(now.tzinfo).replace(microsecond=0).isoformat(), "advance_reason": why,
             "note": "the search shows what Drive returned; it cannot prove the listing complete"}
 
@@ -416,7 +474,8 @@ def main(argv=None) -> int:
     p.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
     p.add_argument("--account", default=None, help="Override google_account from config")
     p.add_argument("--transcript-tab-id", help="the document's own stable tab ID, never a title match")
-    p.add_argument("--window", nargs=2, metavar=("FROM", "THROUGH"), help="list the window's docs, saved and unsaved")
+    p.add_argument("--window", nargs=2, metavar=("FROM", "THROUGH"),
+                   help="list the window and recheck declared filings against their Google document contents")
     p.add_argument("--force", action="store_true", help="Replace a saved transcript (the old one is kept as .old-*.md)")
     p.add_argument("--record-filing", metavar="MANIFEST", help="register the exact saved-manifest from the reviewed filing")
     p.add_argument("--reviewed-snapshot", metavar="SHA256", help="bind an older archive to the reviewed source snapshot")
@@ -448,7 +507,7 @@ def main(argv=None) -> int:
             print(json.dumps({"coverage": "unknown", "reason": str(exc)}))
             return 1
         print(json.dumps(listing, indent=2))
-        return 1 if listing["unsaved"] or not listing["advance_through"] else 0
+        return 1 if listing["unsaved"] or listing["review_required"] or not listing["advance_through"] else 0
 
     target_date = args.date or dt.date.today().isoformat()
     start = dt.date.fromisoformat(target_date)
@@ -475,21 +534,9 @@ def main(argv=None) -> int:
         print(json.dumps({k: v for k, v in selected.items() if k not in ("notes", "transcript")}), file=sys.stderr)
         return 1
     if selected["status"] == "no-source":
-        body = ("⚠️ summary-only — no verbatim transcript in the document.\n\n<!-- VERIFIER: no-source-transcript --> "
-                f"{selected['reason']}\n\n## Tool notes — lossy derivative\n\n{selected['notes']}")
         print(f"WARNING: {selected['reason']}; the saved notes are not primary transcript evidence.", file=sys.stderr)
-    else:
-        body = f"## Tool notes — lossy derivative\n\n{selected['notes']}\n\n## Verbatim transcript\n\n{selected['transcript']}"
     human = f"{start.strftime('%A')}, {start.strftime('%B')} {start.day}, {start.year}"
-    snapshot = hashlib.sha256(json.dumps(selected, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-    receipt = f"**Source snapshot:** google-drive:{file_id} sha256:{snapshot}"
-    header = (f"# {args.meeting.title()} — {human}\n\n"
-              f"**Source:** Gemini meeting notes + full transcript\n"
-              f"**Google Doc:** https://docs.google.com/document/d/{file_id}/edit\n"
-              f"**Source ID:** google-drive:{file_id}\n"
-              f"{receipt}\n"
-              f"**Transcript tab ID:** {selected.get('transcript_tab_id') or 'none'}\n"
-              f"**Fetched via:** workspace-mcp ({account}) — {dt.date.today().isoformat()}\n\n---\n\n")
+    snapshot, title = source_digest(selected), f"# {args.meeting.title()} — {human}"
     out_file = Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings" / f"{slugify(args.meeting)}-{target_date}.md"
     try:
         filed = filed_elsewhere(out_file, account, file_id, snapshot, selected["transcript"],
@@ -497,7 +544,8 @@ def main(argv=None) -> int:
         if filed is not None:
             print(json.dumps(filed))
             return 0 if filed["verification"] == "already-filed" else 1
-        save(out_file, header + body, args.force)
+        if not out_file.exists() or not matches_export(out_file, account, file_id, selected, snapshot, title):
+            save(out_file, export_text(title, account, file_id, selected, snapshot, dt.date.today()), args.force)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

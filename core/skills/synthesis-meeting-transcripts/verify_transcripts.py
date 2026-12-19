@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.7.0"
+SCRIPT_VERSION = "1.8.0"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -216,7 +216,7 @@ NOTES_HEADING = re.compile(
     r"(?:notes|summary)\b")
 
 
-def _match_source(content, primary, covered, ranges):
+def _match_source(content, primary, covered, ranges, matched=None):
     """Check this file's part of a filing. Only verbatim lines can discharge source lines."""
     sections = SPEECH_HEADING.split(content, maxsplit=2)
     if len(sections) != 2 or not primary:
@@ -225,6 +225,8 @@ def _match_source(content, primary, covered, ranges):
     saved = _lines(passage)
     if not saved:
         return False
+    if matched is not None and not matched:
+        matched.extend(bytearray(len(saved)))
     if ranges is None:
         # A single, unambiguous contiguous portion needs no manual line numbers.
         text = "\n" + "\n".join(primary) + "\n"
@@ -247,6 +249,8 @@ def _match_source(content, primary, covered, ranges):
         if any(covered[first-1:last]) or primary[first-1:last] != saved[at-1:end]:
             return False
         covered[first-1:last] = b"\x01" * (last - first + 1)
+        if matched is not None:
+            matched[at-1:end] = covered[first-1:last]
         last_source, last_saved = last, end
     return bool(count_timestamps(passage) and count_speaker_lines(passage)
                 or count_standalone_timestamp_lines(passage) >= DENSE_STANDALONE_TS_LINES)
@@ -310,6 +314,7 @@ def audit_files(
     expected_hashes=None,
     source_transcript=None,
     source_ranges=None,
+    saved_coverage=None,
 ):
     """Verify exactly this saved set; no glob, prefix skip, or stale neighbor can substitute."""
     results = []
@@ -381,9 +386,10 @@ def audit_files(
             ok = content_complete(content, min_markers, min_speakers)
         else:
             spans = (ranges[str(path)] or []) if str(path) in ranges else None
+            matched = saved_coverage.setdefault(path, bytearray()) if saved_coverage is not None else None
             ok = (NO_SOURCE_TRANSCRIPT_MARKER not in content and
                   (expected_hashes is not None or len(normalized) == 1) and
-                  _match_source(content, primary, covered, spans))
+                  _match_source(content, primary, covered, spans, matched))
         results.append(
             {
                 "file": path.name,
@@ -403,6 +409,39 @@ def audit_files(
         for result in results:
             result.update(status="INCOMPLETE", reason="saved set does not cover the full source transcript")
     return results
+
+
+def _audit_sources(pairs):
+    """A source line belongs to one saved interval. Several recordings can support one saved line."""
+    if not 2 <= len(pairs) <= 32:
+        raise ValueError("a combined check requires two to 32 source transcripts")
+    seen = set()
+    hashes, coverage, results = {}, {}, {}
+    for source, manifest in pairs:
+        path = Path(source)
+        info = path.stat()
+        identity = info.st_dev, info.st_ino
+        if identity in seen:
+            raise ValueError("each source transcript must be a distinct file")
+        seen.add(identity)
+        expected, ranges = saved_file_hashes(manifest)
+        for name, digest in expected.items():
+            if hashes.setdefault(name, digest) != digest:
+                raise ValueError("source manifests disagree on the saved file digest")
+        if len(hashes) > 10000:
+            raise ValueError("too many saved files across source manifests")
+        paths = sorted(map(Path, expected))
+        rows = audit_files(paths, expected_hashes=expected, source_ranges=ranges,
+                           source_transcript=read_exact(path).decode("utf-8"), saved_coverage=coverage)
+        for saved, row in zip(paths, rows):
+            if saved not in results or row["status"] == "INCOMPLETE":
+                results[saved] = row
+    for saved, row in results.items():
+        missing = coverage[saved].count(0)
+        if missing and row["status"] == "OK":
+            row.update(status="INCOMPLETE", unmatched_saved_lines=missing,
+                       reason=f"{missing} saved verbatim line(s) unmatched across the supplied sources")
+    return [results[path] for path in sorted(results)]
 
 
 def audit_dir(
@@ -458,6 +497,8 @@ def main(argv=None) -> int:
         help="JSON list of exact absolute path and sha256 pairs from this save",
     )
     parser.add_argument("--source-transcript", help="match all spoken lines in the archived primary transcript exactly once")
+    parser.add_argument("--also-source", nargs=2, action="append", default=[], metavar=("TRANSCRIPT", "MANIFEST"),
+                        help="include another export and its manifest, checking every saved line too (repeatable)")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -475,7 +516,11 @@ def main(argv=None) -> int:
         Path(args.meetings_dir).expanduser().resolve() if args.meetings_dir else None
     )
     try:
-        if exact:
+        if args.also_source:
+            if args.file or meetings_dir is not None or not (args.source_transcript and args.saved_manifest):
+                raise ValueError("--also-source requires --source-transcript and --saved-manifest only")
+            results = _audit_sources([(args.source_transcript, args.saved_manifest), *args.also_source])
+        elif exact:
             if meetings_dir is not None or (args.file and args.saved_manifest):
                 raise ValueError("choose a directory, exact files, or saved manifest")
             expected, ranges = None, {}
@@ -540,6 +585,9 @@ def main(argv=None) -> int:
                     "unverified_remainder": UNVERIFIED_REMAINDER,
                     "dir": str(meetings_dir) if meetings_dir else None,
                     "scope": "exact-saved-files" if exact else "directory",
+                    "source_count": int(bool(args.source_transcript)) + len(args.also_source),
+                    "coverage": ("sources-and-saved-lines" if args.also_source else
+                                 "selected-source" if args.source_transcript else "structure"),
                     "min_markers": args.min_markers,
                     "min_speakers": args.min_speakers,
                     "total_files": len(results),  # the corpus that was audited
@@ -560,8 +608,11 @@ def main(argv=None) -> int:
             f"Detector version: {SCRIPT_VERSION} (must match SKILL.md frontmatter — if you expected a newer fix and don't see it, you're running a stale copy)"
         )
         print(f"Control class: {CONTROL_CLASS}; authority receipt: no")
-        if args.source_transcript:
+        if args.also_source:
+            print(f"Checking {len(args.also_source) + 1} sources and every saved verbatim line together.")
+        elif args.source_transcript:
             print("Matching every nonblank source line against the saved verbatim sections.")
+            print("For a combined meeting, include each other export and its manifest with --also-source.")
         else:
             print(f"Thresholds: ≥{args.min_markers} timestamps + ≥{args.min_speakers} speaker lines")
         print(

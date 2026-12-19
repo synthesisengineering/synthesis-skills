@@ -40,7 +40,8 @@ COMMIT = "Commit work left uncommitted"
 NAMED = 100  # the most paths one commit in the plan names; past it, what is work there is the principal's to decide
 LIVE = "Your claim covers {}, which holds uncommitted or unpushed work: commit and push it, or reply with what it is."
 APPROVE = {"codex": "approve the synthesis hooks inside Codex: in its Settings > Hooks (`/hooks` in its terminal), trust each one",
-           "muse": f"`muse plugins approve {doctor.PLUGIN}` grants trust when you press Return. For a collections install, "
+           "muse": "Review individual hooks under `/plugins` > Installed > the Synthesis plugin > Runtime. "
+                   f"`muse plugins approve {doctor.PLUGIN}` grants trust when you press Return. For a collections install, "
                    f"use `muse plugins approve {doctor.CORE}`. Open a new Muse session to use the approved hooks."}
 AGENT_FIXES = {"instruction adapters": "give each folder one set of instructions, `AGENTS.md` with a `CLAUDE.md` of the one "
                "line `@AGENTS.md`: ", "decision packets": "rebuild each page with its own generator (build_packet.py or "
@@ -254,21 +255,6 @@ def _discovered(folder: Path) -> list:
         p for depth in ("*", "*/*") for p in folder.glob(depth) if os.path.lexists(p / ".git"))]
 
 
-def _split(claim: str) -> tuple:
-    """A claim as the board holds it (normalized when its session was read), split once, as `board._parts` splits one."""
-    subtree = claim.endswith("/**")
-    return Path(claim[:-3] if subtree else claim).parts, subtree
-
-
-def _covered(claims: list, real: str, files: list) -> list:
-    """The paths of a repository at `real` these split claims cover, an untracked folder ("dir/") as all beneath it; with
-    no path, [""] where one covers any part of it. A claim outside the repository is compared with none of its paths."""
-    near = [c for c in claims if board.split_overlap(c, (Path(real).parts, True))]
-    if not near or not files:
-        return [""] if near else []
-    return [f for f in files if any(board.split_overlap(c, (Path(real, f).parts, f.endswith("/"))) for c in near)]
-
-
 def _claimed(claim: str) -> str:
     """A claim as `synthesis claim` takes it again: a folder by its path, since a claim covers what is beneath it."""
     folder = claim[:-3] if claim.endswith("/**") else ""
@@ -459,8 +445,8 @@ def repositories(report, scan, spaces: list, sessions: list, fetch: bool) -> lis
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(read, order))
     own = paths.session_id()  # this session's own claims hold its own work, which it repairs itself
-    live = [(s, [_split(c) for c in s.claims]) for s in sessions if s.claims and not s.stale and s.session != own]
-    quiet = [(s, [_split(c) for c in s.claims]) for s in sessions if s.claims and s.stale]
+    live = [(s, [board.split_claim(c) for c in s.claims]) for s in sessions if s.claims and not s.stale and s.session != own]
+    quiet = [(s, [board.split_claim(c) for c in s.claims]) for s in sessions if s.claims and s.stale]
     landed = [kept for real, found in zip(order, results) for kept in [report.guard("repositories", doctor._short(real), lambda
               real=real, found=found: _repository(report, scan, entries[real], found, live, quiet, fetch))] if kept]
     if landed:  # one line for them all, and no step: what a worktree whose work merged needs is the principal's tidying
@@ -502,7 +488,7 @@ def _repository(report, scan, row: dict, found, live: list, quiet: list, fetch: 
     if state in ("CURRENT", "CACHED", "EXCLUDED"):
         return
     files = found.get("files", [])
-    asked = [(s, mine) for s, claims in live for mine in [_covered(claims, real, files)] if mine]
+    asked = [(s, mine) for s, claims in live for mine in [board.covered(claims, real, files)] if mine]
     taken = {f for _, mine in asked for f in mine}
     unclaimed = [f for f in files if f not in taken]
     if state == "UNREACHABLE":
@@ -546,7 +532,7 @@ def _repository(report, scan, row: dict, found, live: list, quiet: list, fetch: 
             ("agent", f"synthesis worktree land {where}" if item.get("published") else  # its commits are on it as copies (R15)
              f"git -C {where} merge --ff-only --no-overwrite-ignore {shlex.quote(upstream)}")] if behind else []
     said += [f"live session {s.short} claims " + (f"{len(mine)} of them" if mine != [""] else "it") for s, mine in asked] + [
-        f"under the claim of session {s.short}, quiet {int((time.time() - s.seen) / 3600)} h" for s, claims in quiet if _covered(claims, real, files)]
+        f"under the claim of session {s.short}, quiet {int((time.time() - s.seen) / 3600)} h" for s, claims in quiet if board.covered(claims, real, files)]
     if asked:
         steps = commit + sort + [("agent", f"synthesis msg {shlex.quote(s.session)} {shlex.quote(LIVE.format(short))}") for s, _ in asked]
     if landed and len(said) == len(landed) and not steps:
@@ -606,8 +592,8 @@ def claims(report, sessions: list, scanned: list) -> None:
     for s in sorted(sessions, key=lambda s: s.session):
         if not (s.stale and s.claims) or wait.held(s.session):
             continue
-        split = [_split(c) for c in s.claims]
-        under, n = [doctor._short(p) for p, found in scanned if found.get("files") and _covered(split, p, found["files"])], len(s.claims)
+        split = [board.split_claim(c) for c in s.claims]
+        under, n = [doctor._short(p) for p, found in scanned if found.get("files") and board.covered(split, p, found["files"])], len(s.claims)
         report.add("warn", "claims", s.session, f"session {s.short} ({s.harness or 'harness not recorded'}, project {s.project or '-'}) "
                    f"has been quiet {int((now - s.seen) / 3600)} h and holds {n} claim{'s' * (n != 1)}: {doctor._short(s.claims[0])}"
                    + (f" and {n - 1} more" if n > 1 else "") + (f"; uncommitted work under {'it' if n == 1 else 'them'} in "

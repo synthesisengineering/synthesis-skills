@@ -136,15 +136,13 @@ def session_start(payload, plugin=""):
     unread = [] if unbound_dsh else board.inbox(session_id, session.project)
     notes += [f"{len(unread)} unread board message(s): run `synthesis inbox`."] if unread else []
     kept = [] if session.project or session.harness in ("codex", "dsh") else board.waiting(session_id)
-    if unbound_dsh:
-        notes.append("Select a Synthesis project to include its brief and board mail in this chat.")
     notes += [f"This session is bound to no project, so mail addressed to one does not reach it. Mail it has not read is "
               f"waiting for: {', '.join(kept[:8])}{f' and {len(kept) - 8} more' if len(kept) > 8 else ''}. If this session works on one of them, `synthesis resume "
               f"{kept[0]}` binds it and delivers the mail."] if kept else []
     _ran(payload, "session_start")  # this hook is running: struck before the note is read, so a harness's own start does not name it
     guard_note = _unguarded_note()
     if unbound_dsh and guard_note:
-        guard_note = "Synthesis has a hook warning on this Mac. Run the local Synthesis doctor for details."
+        guard_note = "Synthesis has a hook warning on this Mac. Details are available in the local Synthesis doctor."
     notes += [n for n in (_window_note(session.harness, session.project), guard_note) if n]
     newer = _newer_plugin_note(plugin)
     return _emit("SessionStart", context="\n\n".join(notes + [newer] * bool(newer)), message=newer)
@@ -282,12 +280,16 @@ def user_prompt_submit(payload):
         pass
     # A typed code that matched nothing is said aloud, so no one assumes it took (2026-10-13)
     typed = [] if shut else approvals.counted(prompt, record, turn, codex)
-    notes += [f"Not granted: no pending request has the code {c}; it may have expired (15 minutes), been used, or "
-              "been mistyped. Run the call again for a new code." for c in typed if c not in waiting]
-    # So is a pending code that is in the message and was not approved (2026-11-11: eight of nine were passed over)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
     turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
-    recovery = [c for c in sorted(turned & waiting) if approvals._owned(paths.read_json(approvals._request_file(c)), paths.session_id(payload))]
+    notes += [f"Not granted: no pending request has the code {c}. It may have expired (15 minutes), been used or "
+              "been mistyped. Check the outcome before requesting a new preview." for c in [*typed, *sorted(turned)] if c not in waiting]
+    session_id = paths.session_id(payload)
+    missed = {c: approvals.reply_deadline(c, session_id) for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
+              if c in waiting and c not in typed}
+    notes += [f"Not granted: no current reply window verified here for {c}. Do not re-enter it. Check for a timely "
+              "answer and verify the outcome before requesting a fresh preview." for c, when in missed.items() if not when]
+    recovery = [f"{c} (reply by {when})" for c, when in missed.items() if when and c in turned]
     if recovery:
         notes.append("Keep the pending previews in this chat. Present them together in one confirmation card with an "
                      "empty answer field. Show the original full preview for each of these codes: " + ", ".join(recovery) +
@@ -304,11 +306,10 @@ def user_prompt_submit(payload):
                     "of whose options carries the code (a picked option is the agent's words), given in the turn that asked "
                     "it or in one a card's answer began (R12). Ask them to type the word and the code in the card's answer "
                     "or the main chat.")
-              for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
-              if c in waiting and c not in typed]
-    session_id = paths.session_id(payload)
+              for c, when in missed.items() if when]
     me = board.load(session_id) if session_id else None
     project_id = me.project if me else ""
+    shown = []
     if session_id:
         notes += [n for n in [_away_note(me), _upgrade_note(session_id, me)] if n]
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
@@ -320,15 +321,21 @@ def user_prompt_submit(payload):
         if unread and harness == "dsh" and not project_id:
             notes.append(f"{len(unread)} local board message(s) await project selection.")
             unread = []  # leave the messages on the board until this chat is bound
-        board.mark_read_messages(session_id, unread[:5])  # only what is shown; the rest stay for `synthesis inbox`
-        cut = "\n[cut: {} more characters; `synthesis inbox --recent 24` shows it whole]"
-        notes += [f"Board message from {m['from']} to {m['to']}:\n{m['text'][:1500]}"
-                  + (cut.format(len(m["text"]) - 1500) if len(m["text"]) > 1500 else "") for m in unread[:5]]
-        if len(unread) > 5:
-            notes.append(f"{len(unread) - 5} more unread: run `synthesis inbox`.")
+        for m in unread[:5]:
+            if len(m["text"]) > 1500:  # a condition at the end can change this request or the ones after it
+                break
+            notes.append(f"Board message {board.message_heading(m)}:\n{m['text']}")
+            shown.append(m)
+        if len(unread) > len(shown):
+            reason = "The next message needs a full read. " if len(shown) < 5 else ""
+            notes.append(f"{reason}{len(unread) - len(shown)} more unread: run `synthesis inbox` before acting.")
         notes += _carried_since(session_id, me)
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window
-    return _emit("UserPromptSubmit", context="\n\n".join(notes))
+    result = _emit("UserPromptSubmit", context="\n\n".join(notes))
+    if shown:
+        sys.stdout.flush()
+        board.mark_read_messages(session_id, shown)
+    return result
 
 
 GUARD_SECONDS = 4.0  # the guard's own deadline, under the 5 seconds each harness gives the hook

@@ -288,10 +288,22 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
 ### Publish a checkpoint and continue in the same workspace
 
 Run `synthesis handoff --records-only CONTEXT.md sessions/YYYY-MM.md` from the current chat. Give literal
-file names relative to its bound canonical project. Claim the files first. The command commits the selected
-changes with the usual hooks, publishes just their commits, then reads back the remote branch and compares
-the selected files. When upstream has the exact starting contents and modes for a series of selected-only
-commits, the command can publish the rest of that series and leave older mixed commits in place. A needed commit
+file names relative to its bound canonical project. Claim the files first. For a valid selection the command
+reports all missing claims together and distinguishes the files held by another session. Check the intended
+selection and coordinate with the holder before retrying. The command never takes a claim for you.
+
+The command checks the board before saving and again just before each push, including from an integration
+checkout. If the project or claims change during preparation, the local commit can exist even when the remote
+received nothing. Check the reported commit and remote branch before retrying the same selection.
+
+The command commits the selected changes with the usual hooks, publishes just their commits, then reads
+back the remote branch and compares the selected files. A first handoff from a clean checkout can give
+the published commits different IDs. The next handoff checks where the remote matches the local series,
+including the contents, file modes and deletions across the entire selection. If two edits to one record
+already reached the remote, the next handoff can publish the third edit alone. Unrelated work on either
+computer stays in place.
+
+The same check can leave older commits that mix selected and unselected files in place. A needed commit
 that includes an unselected file requires reconciliation. The refusal names that local commit. If a later
 checkpoint covers only selected files, the report identifies its parent and the fetched upstream revision,
 then counts how many selected paths differ, including changes in file mode. Review those paths from a clean
@@ -405,10 +417,20 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   checkout on the upstream, and `synthesis worktree land` and `retire` land the main checkout, when every commit it
   holds is there already by content (a copy published from a clean checkout counts) and no uncommitted file,
   modified, staged, untracked or ignored, lies at a path the move writes: by a fast-forward, or by
-  `git reset --keep`, whose old tip stays in the reflog. Another project's uncommitted work elsewhere in the
-  checkout never blocks it. git would write over an ignored file at such a path without a word; landing stops
-  there instead. A checkout in the middle of a merge, rebase, cherry-pick or revert someone began is left as it
+  `git reset --keep`, whose old tip stays in the reflog. A fast-forward can keep an unrelated staged edit.
+  The second operation replaces the entire index, so it waits for all staged work, even in another project.
+  The handoff can still publish the sender’s changes from a clean checkout. The report names whose staging
+  needs to finish before the shared checkout can move. An ignored file where Git would write also stops
+  the move. A live claim by another session protects even a clean file the update would change. The
+  update stops if it cannot check the file list, local changes, Git operation or claims, or if the branch
+  or commit changes during inspection. A checkout in the middle of a merge, rebase, cherry-pick or revert someone began is left as it
   is, since moving it would end that for them.
+- **Review project settings before updating a shared checkout.** If the incoming
+  change adds, replaces or removes a sandbox-reserved settings file, the checkout
+  stays on its current commit. This applies to handoff, landing and the update
+  after retirement. A published commit can therefore be on the remote while
+  the local checkout waits for the project owner. Report both states. An
+  unchanged settings file leaves ordinary updates free to proceed.
 - **Waiting work is surfaced to its owner, never moved.** When a commit no remote holds, or uncommitted work where
   the upstream changed, keeps a checkout from landing, the line names each piece and whose it is (`id (project ·
   harness)`, from the live claims, else the claims log), and each owner hears it on the board at its next prompt,
@@ -461,18 +483,21 @@ A chat answers for the work it does in a tab. Use the same local Synthesis board
 - Before a close, check `status` for that exact tab. An owner attached to a completed-looking task gets one question through the normal board, grouped by task. Wait for its actual answer. A missing answer leaves the tab open. For a retired or unreachable chat, take the specific question and task evidence to the principal. An old untracked tab needs its own decision. The board stores no browsing history and cannot observe a person's unsaved work.
 
 At the first review after installation, have each identified chat reconcile its outstanding browser tasks from its own checkpoint. For an older tab, use a saved task record or an actual browser-tool receipt to find its likely owner. Ask once about the related tabs. The original chat can record an untracked tab as opened if its successful creation receipt and a fresh read identify the same native tab and browser lifetime. It can then release finished work in that pass. A matching URL or timestamp cannot establish who opened a tab. When all contacted owners are unreachable, record that observation as `owner_unreachable` in the private weekly inventory so the next review brings the principal one concrete decision.
-- A close recommendation precedes an exclusive `reserve` on the same tab. A new hold and that reservation cannot both succeed. Re-read the actual tab, profile, browser lifetime, human use, drafts and saved link in the ordinary browser immediately before acting. Cancel the reservation if anything changed. After closing that one tab, verify its absence in that same browser lifetime and use `closed --read FILE` as described below; on an uncertain outcome keep the reservation and inspect before any further action. An interrupted close appears in the reserving chat's `mine`. All browser permissions and confirmation dialogs apply.
+- On `reserve`, take an exclusive reservation on that tab. A new hold and the reservation cannot both succeed. Re-read the actual tab, profile, browser lifetime, human use, drafts and saved link. The weekly reviewer checks the entire profile again and supplies its own new `read_id` with the tab. Cancel if anything changed. Act on `close` only after this check. Verify the tab's absence in that same browser lifetime and use `closed --read FILE` as described below. An interrupted close appears in the reserving chat's `mine`. When the weekly review says `verify-close`, confirm the missing tab before recording completion. On an uncertain outcome keep the reservation and inspect before any further action. All browser permissions and confirmation dialogs apply.
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
-On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.59.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close. The identifier returned with a reservation belongs only to that check.
+On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.60.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close. The identifier returned with a reservation belongs only to that check.
 
-**Confirm one disappearance.** Identify another ordinary tab in the verified profile before closing. If the browser already closed the temporary tab, skip the click. Take a fresh inventory of every ordinary window in that profile. Keep the read private. Run `synthesis tabs closed --browser BROWSER --profile PROFILE --instance RUN --tab ID --read FILE` for the reserved identity. Use the profile review format with today's date, the latest reservation's `read_id` and the other known tab's native number as `control_id` at the top level. For example, if 81 was reserved and 93 remains, the caller supplies a record like this with the actual values.
+**If the browser closed a tab first.** At task completion, finish your hold as usual. Check `synthesis tabs mine` for the original identity. The weekly reviewer can also discover a missing released tab across workspaces. It returns `reserve-missing` when the normal and popup inventories agree and all remaining tabs have native IDs from the same verified browser lifetime. This is a request to check the record. Leave the visible tabs untouched. Reserve only the missing identity. If another reader intervenes, leave that reader's hold in place. A successful reservation needs the new read below. A restart calls for retiring the old identity, and an uncertain profile leaves the record open.
+
+**Confirm one disappearance.** Identify another ordinary tab in the verified profile before closing. If the browser already closed the temporary tab, skip the click. Take a fresh inventory of all tabs in that profile and independently check the tabs in normal windows and popups. Use only nonprivate windows. In `window_tabs`, list the window/tab IDs from each check. An empty list requires a successful check of that window type. Keep the read private. Run `synthesis tabs closed --browser BROWSER --profile PROFILE --instance RUN --tab ID --read FILE` for the reserved identity. Use the profile review format with today's date, the latest reservation's `read_id` and the other known tab's native number as `control_id` at the top level. For example, if 81 was reserved and 93 remains, the caller supplies a record like this with the actual values.
 
 ```json
 {
   "scope": {"workspace":"sample","host":"HOST","browser":"chrome","profile":"PROFILE"},
   "verified_profile":"PROFILE", "observed_on":"YYYY-MM-DD", "all_normal_windows":true,
+  "window_tabs":{"normal":["w1-t93"],"popup":[]},
   "final_read":true, "read_id":"READ_ID", "control_id":93, "tab_count":1,
   "tabs":[{"id":"w1-t93","profile":"PROFILE","private":false,
            "native":{"kind":"browser.tabs","instance":"RUN","id":93}}]
@@ -490,8 +515,12 @@ day after the resolver shipped) share one shape: an agent chose a target by a
 display name at the moment of sending. The protocol removes that moment.
 
 - An address is a session id, its short name, or `project:<id>`.
-  `synthesis msg <address> "<text>"` delivers to exactly one live session, which
-  sees it at its next prompt; `synthesis inbox` lists unread messages.
+  `synthesis msg <address> "<text>"` delivers to exactly one live session.
+  Its next prompt shows up to five complete messages in order. If one exceeds
+  1,500 characters, it and later messages stay unread. Run `synthesis inbox`
+  before acting. The last line can change the request. Use `synthesis inbox --peek`
+  to inspect without marking anything read. The assignment receipt identifies
+  the message in both the prompt and inbox. Reading it leaves acceptance open.
 - The sender checks the exact text and destination in the inbox before reporting
   delivery or waking the recipient. A short address stays in `to`. The separate
   `session` field identifies the resolved chat. If verification fails, check the
@@ -513,11 +542,15 @@ display name at the moment of sending. The protocol removes that moment.
   session on this Mac other than its sender has been shown (`synthesis inbox --peek`
   marks nothing) into `projects/<p>/inbox/<message id>.md` (a header with the id,
   sender, address and time, then the words) and commits it with the records, when
-  the session's claims cover that folder. It counts as carried from this Mac once
-  its file is committed, and is not written again. A project they do not cover, one
-  found in more than one knowledge root, a linked `inbox/`, a message over 64 KB
-  and one whose file could not be written are named in the handoff's report; none
-  of these stops the handoff.
+  the session's claims cover the file. The handoff checks the exact files in the
+  local commit and again on the shared branch. Only that second check marks them
+  carried. The receiving session still has to read them and accept any assignment.
+  A failed push or missing confirmation leaves the messages pending. Retry with
+  the same files. A different file or link at a message's path stays in place
+  and stops publication from that repository until you inspect it. An ignored
+  file missing from the commit also stops publication. The report lists messages
+  skipped because of missing claims, multiple project roots, a linked or
+  unavailable inbox folder or a message longer than 64 KB.
 - **What a project's inbox holds is a record, read on request.** A file in a
   repository says what its writer made it say, so it never becomes a board
   message. A session that binds the project (its start, `synthesis resume`, bound
@@ -578,9 +611,22 @@ index and branch collisions; resource claims prevent semantic collisions.
 `synthesis worktree` takes every path explicitly and never picks a repository
 from the current directory:
 
-- `create <repo> <path> <branch> [--from <ref>]` claims the path, then adds the
-  worktree; if git refuses, the claim is released. A new branch from
-  `<remote>/<default>` tracks it, so the worktree's handoff publishes there.
+- `create <repo> <path> <branch> [--from <ref>]` claims the path and inspects the
+  selected commit before checking out files. If the commit tracks project settings
+  reserved by the sandbox, the command prints their names and leaves them out of
+  the linked worktree at every depth, including names that differ only in case.
+  Other files follow the source checkout's
+  selection, including any existing sparse checkout rules.
+  Git can enable `extensions.worktreeConfig` in the shared configuration on
+  first use. Confirm authority for that change. If another writer holds the
+  configuration lock, leave it in place.
+  This also applies outside the sandbox because an agent's worktree can later be
+  opened by a harness that loads project hooks or servers. A new branch from
+  `<remote>/<default>` tracks it. If creation fails before checkout starts, the
+  command can remove an empty registration after taking Git's index lock and
+  confirming that the index is absent. It releases a claim it acquired. Once checkout
+  starts, or if the index, its lock or working files may hold data, it keeps the
+  worktree, branch and claim for inspection.
 - `retire <path> [--delete-remote]` removes a worktree only when nothing would
   be lost: it refuses dirty trees (ignored files included, naming them), work
   not merged into the freshly fetched remote default branch (a squash merge
@@ -588,9 +634,9 @@ from the current directory:
   current directory's tree, and a tree inside another live session's claim.
   "Merged on the remote" is the bar; a stale local ref proves nothing.
 - `land <path>` moves the main checkout to the remote default branch when it
-  is on that branch, holds nothing the remote lacks (by content), and no
-  uncommitted file lies where the move writes; uncommitted work elsewhere never
-  blocks it. Otherwise it says what waits and whose it is, and tells each owner.
+  is on that branch, holds nothing the remote lacks by content and the update
+  clears the checks above. Uncommitted work elsewhere never blocks it. The
+  command identifies a reserved path or tells the owners of blocking work.
 
 ## Release trains
 
@@ -670,9 +716,17 @@ project records between Macs. Hand work over with `synthesis handoff` on the
 source Mac and verify its final READY line. On the destination, fetch the
 knowledge repository's upstream. Fast-forward a clean checkout that is only
 behind. Then run `synthesis resume <id> --refresh` and check the newest
-session entry. If the records diverged, the refresh names the fetched commit
-and previews the checkpoint from that commit alongside the local brief. The
-staged files, working files and current branch stay in place.
+session entry. If the fetched checkpoint differs, the refresh names its
+commit and shows the role assigned to this session there alongside the local
+brief. An assignment in the preview grants no permission to edit. When the
+committed project directories match, a handoff that combined several commits
+into one counts as current even if the repository histories differ. Check
+local edits and unpublished branches separately. If the fetched project
+matches an earlier checkpoint on your local branch, resume shows the number
+of differing paths and names up to ten. Compare them before combining the
+records. The same result can mean that you saved another decision locally
+or that the other Mac reversed one. A match in history gives neither copy
+priority. The staged files, working files and current branch stay in place.
 If the fetch fails, tell the user which local checkpoint is available.
 Simultaneous writes to the same records from two Macs are prohibited. A branch
 that only diverged is integrated by the handoff from a clean checkout; a

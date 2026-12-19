@@ -15,7 +15,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from synthesis import board, paths
+from synthesis import board, gitrun, paths
 
 BRIEF_LIMIT = 6000
 STATE_BLOCK = re.compile(r"<!-- synthesis-current-state:start -->(.*?)<!-- synthesis-current-state:end -->", re.S)
@@ -269,19 +269,57 @@ def _out(repo: Path, *args: str) -> str:
 def record_freshness(project_dir: Path) -> tuple[bool, str]:
     """Upstream commits touching the project that are absent locally, against the last fetch only:
     a checkout another machine left behind reports a stale phase, status and plan with full confidence."""
+    return _record_state(project_dir)[:2]
+
+
+def _project_trees(folder: Path, revs: list[str], rel: str) -> list[str]:
+    """One tree ID per revision, preserving positions where the project is absent."""
+    query = "".join(f"{rev}:{rel}\n" for rev in revs)
+    result = gitrun.run(str(folder), "cat-file", "--batch-check=%(objectname)", given=query, text=True, timeout=60)
+    ids = result.stdout.splitlines()
+    if result.returncode or len(ids) != len(revs):
+        raise RuntimeError("Git could not read all project trees")
+    return ["" if entry.endswith(" missing") else entry for entry in ids]
+
+
+def _prior_snapshot(folder: Path, tip: str, tree: str) -> str:
+    """A squashed publication can match an earlier local checkpoint, including its file modes."""
+    if not _out(folder, "rev-list", "-1", f"HEAD..{tip}", "--", "."):
+        return ""
+    local = _out(folder, "rev-list", "--first-parent", f"{tip}..HEAD", "--", ".").splitlines()
+    ids = _project_trees(folder, local, "./") if local else []
+    return local[ids.index(tree)] if tree in ids else ""
+
+
+def _record_state(project_dir: Path) -> tuple[bool, str, str]:
+    """Freshness, explanation and the fetched revision whose project tree we found locally."""
     inside = _git(project_dir, "rev-parse", "--show-toplevel")
     if inside.returncode != 0:
-        return False, inside.stderr.strip() or "not inside a git repository"
+        return False, inside.stderr.strip() or "not inside a git repository", ""
     upstream = _out(project_dir, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     if not upstream:
-        return True, "no fetched upstream; freshness not comparable"
+        return True, "no fetched upstream; freshness not comparable", ""
+    tip = _out(project_dir, "rev-parse", "--verify", "@{upstream}^{commit}")
+    # A handoff can publish many commits as one. Compare this directory, including file modes, before patch IDs.
+    trees = _out(project_dir, "rev-parse", "HEAD:./", f"{tip}:./").splitlines() if tip else []
+    if len(trees) == 2 and trees[0] == trees[1]:
+        return True, f"record current with fetched {upstream}", tip
+    if len(trees) == 2 and (match := _prior_snapshot(project_dir, tip, trees[1])):
+        # A remote revert and a local edit can look identical. Report the difference without choosing a winner.
+        paths = _out(project_dir, "diff", "--no-ext-diff", "--no-renames", "--name-only", "--relative",
+                     tip, "HEAD", "--", ".").splitlines()
+        if paths:
+            detail = (f"CONFLICT: fetched {upstream} matches local snapshot {match[:12]}. "
+                      f"Compare {len(paths)} differing path(s) before combining records: " + ", ".join(paths[:10]))
+            return False, detail, tip
     # by content: a commit here whose copy a handoff published from a clean checkout (R15) is no commit behind or ahead
-    behind = _git(project_dir, "rev-list", "--count", "--cherry-pick", "--left-only", f"{upstream}...HEAD", "--", ".")
+    behind = _git(project_dir, "rev-list", "--count", "--cherry-pick", "--left-only", f"{tip or upstream}...HEAD", "--", ".")
     if behind.returncode != 0:
-        return False, behind.stderr.strip() or "freshness comparison failed"
+        return False, behind.stderr.strip() or "freshness comparison failed", ""
     count = int(behind.stdout.strip() or "0")
-    return (True, f"record current with fetched {upstream}") if count == 0 else (False, (
-        f"project record is {count} commit(s) behind fetched {upstream}; pull the checkout before trusting phase, status, or plan"))
+    if not count:
+        return True, f"record current with fetched {upstream}", ""
+    return False, f"project record is {count} commit(s) behind fetched {upstream}; compare the records before trusting them", ""
 
 
 def _changed(repo: Path, specs: list[str]) -> list[tuple[str, str]]:
@@ -294,7 +332,7 @@ def _changed(repo: Path, specs: list[str]) -> list[tuple[str, str]]:
     return [(r[:2], r[3:]) for r in result.stdout.split("\0") if len(r) > 3]
 
 
-def _copies(repo: Path, rel: str, dirty_here: bool) -> list[str]:
+def _copies(repo: Path, rel: str, dirty_here: bool, published: str) -> list[str]:
     """Other local copies of the records: other worktrees' uncommitted edits and local branches
     whose committed records are newer than, or diverged from, this checkout. Ancestry, never dates."""
     notes, here = [], os.path.realpath(repo)
@@ -319,13 +357,14 @@ def _copies(repo: Path, rel: str, dirty_here: bool) -> list[str]:
                 notes.append(f"worktree {path} has {dirty} uncommitted change(s) to these records")
         entry = {}
     current = _out(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
-    branches = [b for b in _out(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines() if b != current]
-    query = "".join(f"{rev}:{rel}\n" for rev in ["HEAD"] + branches)
-    listed = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch-check=%(objectname)"], input=query,
-                            capture_output=True, text=True, timeout=60).stdout.splitlines()
-    trees = ["" if t.endswith(" missing") else t for t in listed]  # one object id per rev; "" where absent
-    head_tree = trees[0] if trees else ""
-    for name, tree in zip(branches, trees[1:]):
+    # A branch already merged into the matching snapshot has no unpublished commits. Its working edits still count above.
+    covered = [f"--no-merged={published}"] if published else []
+    refs = _git(repo, "for-each-ref", "--format=%(refname:short)", *covered, "refs/heads", env=LITERAL)
+    if refs.returncode:
+        return notes + ["Could not check local branches for other copies of these records."]
+    branches = [b for b in refs.stdout.splitlines() if b != current]
+    head_tree, *trees = _project_trees(repo, ["HEAD", *branches], rel)
+    for name, tree in zip(branches, trees):
         if not tree or tree == head_tree or _git(repo, "merge-base", "--is-ancestor", name, "HEAD").returncode == 0:
             continue
         base = _out(repo, "merge-base", "HEAD", name)
@@ -343,7 +382,7 @@ def _copies(repo: Path, rel: str, dirty_here: bool) -> list[str]:
     return notes
 
 
-def _fetched_checkpoint(repo: Path, rel: str, upstream: str, tip: str) -> str:
+def _fetched_checkpoint(repo: Path, rel: str, upstream: str, tip: str, session_id: str) -> str:
     """Preview this project's saved state from one fetched commit without moving the shared checkout."""
     label = f"Fetched checkpoint {upstream} @ {tip[:12]}"
     missing = f"{label} | CONTEXT.md preview unavailable"
@@ -363,15 +402,13 @@ def _fetched_checkpoint(repo: Path, rel: str, upstream: str, tip: str) -> str:
         value = field(state, key)
         if value:
             fields.append(f"{key} {value[:197] + '...' if len(value) > 200 else value}")
-    return " | ".join([label, *fields]) if fields else missing
+    preview = " | ".join([label, *fields]) if fields else missing
+    role = _role(text, session_id)
+    return preview + (f"\n  Fetched role: {role}" if role else "")
 
 
-def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, str]], *, show_checkpoint: bool = False) -> list[str]:
+def _upstream(repo: Path, rel: str, dirty: list[tuple[str, str]], detail: str, session_id: str, *, show_checkpoint: bool) -> list[str]:
     """This checkout against its already-fetched upstream, for this project's records only."""
-    fresh, detail = record_freshness(project_dir)
-    if fresh:
-        return [] if detail.startswith("record current") else [
-            "No fetched upstream to compare with, so other machines' changes are unknown here; resuming from local files."]
     upstream = _out(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
     tip = _out(repo, "rev-parse", "--verify", f"{upstream}^{{commit}}") if upstream else ""
     if not tip:
@@ -383,7 +420,7 @@ def _upstream(project_dir: Path, repo: Path, rel: str, dirty: list[tuple[str, st
     notes = [f"This checkout is {len(behind)} commit(s) behind its fetched {upstream} for these records "
              "(as of the last fetch):"] + [f"  {line}" for line in behind[:10]]
     if show_checkpoint:
-        notes.append(_fetched_checkpoint(repo, rel, upstream, tip))
+        notes.append(_fetched_checkpoint(repo, rel, upstream, tip, session_id))
     ahead = _out(repo, "rev-list", "--count", "--cherry-pick", "--right-only", f"{tip}...HEAD", "--", rel)
     if ahead not in ("", "0"):
         notes.append(f"CONFLICT: this checkout also has {ahead} unpushed commit(s) to these records; reconcile by hand.")
@@ -469,7 +506,19 @@ def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bo
         rel = os.path.relpath(os.path.realpath(project_dir), os.path.realpath(repo))
         try:
             dirty = _changed(repo, [rel])
-            warnings += _upstream(project_dir, repo, rel, dirty, show_checkpoint=refresh) + _copies(repo, rel, bool(dirty))
+            fresh, detail, published = _record_state(project_dir)
+            if not fresh and not published:
+                warnings += _upstream(repo, rel, dirty, detail, session_id, show_checkpoint=refresh)
+            elif not fresh:
+                warnings.append(detail)
+                if refresh:
+                    upstream = _out(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+                    warnings.append(_fetched_checkpoint(repo, rel, upstream, published, session_id))
+            elif not detail.startswith("record current"):
+                warnings.append("No fetched upstream to compare with, so other machines' changes are unknown here; resuming from local files.")
+            if dirty and (fresh or published):
+                warnings.append("Local changes to these records: " + ", ".join(p for _, p in dirty[:10]))
+            warnings += _copies(repo, rel, bool(dirty), published)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
             warnings.append(f"could not compare these records with other copies: {exc}")
     warnings += _peers(pid, project_dir, session_id) + carried_note(pid, project_dir)
@@ -512,7 +561,18 @@ def _recent_conversation(pid: str, session_id: str) -> list[str]:
         f"  [{r.get('harness')} {sessions.short(str(r.get('session')), known)}] {sessions.render(r, 400)}" for r in turns]
 
 
-def _handoff_repo(repo: Path, files: list[str], message: str, session, *, records=()) -> tuple[bool, list[str]]:
+def _carried_match(repo: Path, tip: str, carried: dict) -> bool:
+    """Compare the entire inbox batch at the named commit, including file type and exact bytes."""
+    from synthesis import sessions
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", tip):
+        return False
+    algorithm = "sha1" if len(tip) == 40 else "sha256"
+    result = _git(repo, "ls-tree", "-z", tip, "--", *carried, env=LITERAL)
+    expected = {f"100644 blob {sessions._archive_blob(data, algorithm)}\t{path}" for path, data in carried.items()}
+    return not result.returncode and result.stdout.endswith("\0") and set(result.stdout[:-1].split("\0")) == expected
+
+
+def _handoff_repo(repo: Path, files: list[str], message: str, session, *, records=(), carried=None) -> tuple[bool, list[str]]:
     """One repository: the session's changed files in it committed (a checkpoint, every hook running), its own commits
     published (from a clean checkout of the upstream when the branch holds anyone else's or has fallen behind: R15),
     then the checkout landed on the upstream where nothing of anyone's would be touched; what waits is said."""
@@ -526,6 +586,8 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
         return False, [f"{repo}: no upstream for this checkpoint; nothing committed."]
     if records and integrate.operation(repo):
         return False, [f"{repo}: a Git operation is in progress; nothing committed."]
+    if carried and None in carried.values():
+        return False, [f"{repo}: an inbox file could not be verified. Inspect it before retrying. Nothing committed."]
     done = ""
     if files:
         sha, why = integrate.checkpoint(repo, files, message, session.session)
@@ -535,7 +597,9 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
     if not remote or remote == "." or not merge.startswith("refs/heads/"):
         return False, [done] * bool(done) + [f"{repo}: branch {branch} has no upstream, so nothing was pushed and no other machine can see it."]
     target = merge[len("refs/heads/"):]
-    expected = _out(repo, "rev-parse", "--verify", "HEAD") if records else ""
+    expected = _out(repo, "rev-parse", "--verify", "HEAD") if records or carried else ""
+    if carried and not _carried_match(repo, expected, carried):
+        return False, [done] * bool(done) + [f"{repo}: incomplete or changed inbox in the checkpoint. Nothing pushed."]
     ok, count, alone, why = integrate.publish(repo, branch, remote, target, session.session, session.claims,
                                               records=records, expected=expected)
     if not ok:
@@ -548,16 +612,51 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
     else:
         line = (f"{done} and" if done else f"{repo}:") + (f" published {count} commit(s) of this session from a clean checkout "
                                                           f"of {remote}/{target}, on top of what others pushed")
-    if records:
+    if records or carried:
         observed = _out(repo, "ls-remote", "--exit-code", remote, merge).split()
         if len(observed) != 2 or observed[1] != merge:
             return False, [line, "The remote did not verify its branch. Read it back before retrying."]
         tip = observed[0]
+        if carried and not _carried_match(repo, tip, carried):
+            return False, [line, f"{remote}/{target}: could not verify the inbox at readback. The messages stay pending."]
+    if records:
         if _git(repo, "diff", "--quiet", expected, tip, "--", *records, env=LITERAL).returncode or _changed(repo, list(records)):
             return False, [line, "The selected records differ at readback. Check the remote and working copy before retrying."]
         return True, [f"Published {len(records)} project record(s) at {remote}/{target} {tip}."]
     said = integrate.land(repo, f"refs/remotes/{remote}/{target}", f"{remote}/{target}", f"the checkout {repo}", session.session)[1]
     return True, [line] + [said] * (not said.startswith("The checkout"))  # "already at" needs no line
+
+
+def record_claim_problem(repo: Path, records, session_id: str) -> str:
+    """Check the whole selection against one fresh board before saving and again before each push."""
+    try:
+        seats = board.sessions(strict=True)
+        current = board.load(session_id)
+        if not current or current.session != session_id or not current.reachable or Path(current.project).name != current.project:
+            return "Cannot verify this session's project claims."
+        if not any(s.session == session_id and s.project == current.project and s.claims == current.claims for s in seats):
+            return "Cannot confirm this session's current claims in the board listing."
+        folder = find(current.project)
+        if not folder:
+            return "Cannot verify claims without the bound project."
+        directory = folder.resolve()
+        selected = {}
+        for name in records:
+            path = Path(repo) / name
+            if path.resolve() != path or directory not in path.parents:
+                return "Cannot verify claims outside the current project."
+            selected[name] = str(path.relative_to(directory))
+        real, root = paths.real(repo), paths.codex_root(session_id)
+        own = set(board.covered([board.split_claim(c) for c in current.claims], real, records))
+        held = set()
+        for seat in seats:
+            if seat.claims and not seat.stale and not board.mine(seat, session_id, root):
+                held.update(board.covered([board.split_claim(c) for c in seat.claims], real, records))
+        return "\n".join(f"Another session holds the claim on {name!r}." if path in held else
+                         f"This session needs the active claim on {name!r}."
+                         for path, name in selected.items() if path in held or path not in own)
+    except (OSError, ValueError, TypeError) as exc:
+        return f"Cannot verify project claims: {exc}"
 
 
 def publish_records(session_id: str, names: list[str], message: str) -> tuple[bool, list[str]]:
@@ -579,28 +678,28 @@ def publish_records(session_id: str, names: list[str], message: str) -> tuple[bo
         if (rel.is_absolute() or not rel.parts or ".." in rel.parts or any(p.casefold() == ".git" for p in rel.parts) or path.resolve() != path or
                 board.GLOB.intersection(name) or (path.exists() and not path.is_file()) or checkout.repo_of(str(path)) != str(repo)):
             return False, [f"Select a literal project-relative file in the canonical checkout: {name}"]
-        if (not any(board.overlaps(c, str(path)) for c in session.claims) or
-                board.holders(str(path), exclude=session_id, root=paths.codex_root(session_id))):
-            return False, [f"This session needs the active claim on {name}."]
         records.append(str(path.relative_to(repo)))
     changed = [path for _, path in _changed(repo, records)]
     for path in set(records) - set(changed):
         if not _out(repo, "log", "-1", "--format=%H", "--", path) and _git(repo, "ls-files", "--error-unmatch", "--", path, env=LITERAL).returncode:
             return False, [f"{path} has no tracked or pending record to publish."]
+    problem = record_claim_problem(repo, records, session_id)
+    if problem:
+        return False, [problem]
     return _handoff_repo(repo, changed, message, session, records=tuple(records))
 
 
 def _carry_out(session) -> tuple:
     """Plan item 13.5, part 4: the durable messages to the session's projects that no other session here has read are
     written into each project's `inbox/`, where the handoff commits them, when the session's claims cover it. Returns
-    the report's lines and the files written; a message counts as carried from this Mac only once its file is
-    committed (5.20.0's second review, N5), so one cleared on another Mac is not written back. A project it cannot
-    carry, a linked inbox, and a message too long for another Mac to read are named; nothing here stops the handoff."""
+    the report's lines and the expected bytes per repository. Only a verified upstream copy counts as carried.
+    A collision stays in place for inspection and stops publication from that repository."""
     names = {session.project} if session.project else set()
     for claim in session.claims:
         parts = Path(claim).parts
         names |= {parts[i + 1] for i, part in enumerate(parts[:-1]) if part == "projects"}
-    lines, written = [], []
+    lines, written = [], {}
+    held = [board.split_claim(claim) for claim in session.claims]
     for name in sorted(n for n in names if not board.GLOB & set(n)):
         try:
             waiting, found = board.undelivered(name), locate(name)
@@ -610,38 +709,57 @@ def _carry_out(session) -> tuple:
                 lines.append(f"project {name}: in more than one knowledge root, so its {len(waiting)} durable message(s) "
                              "no other session here has read are not carried")
                 continue
-            inbox = found[0] / "inbox"
+            inbox = found[0].resolve() / "inbox"
             if os.path.islink(inbox):
                 lines.append(f"project {name}: its inbox/ is a link, so nothing is written through it and its "
                              f"{len(waiting)} durable message(s) are not carried")
                 continue
-            if not any(board.overlaps(claim, str(inbox / "message.md")) for claim in session.claims):
-                lines.append(f"project {name}: {len(waiting)} durable message(s) no other session here has read are not "
-                             f"carried, since this session does not claim {inbox}/; claim it and run handoff again to carry them")
+            texts = {m["id"]: board.carried_text(m) for m in waiting
+                     if any(board.split_overlap(claim, ((inbox / (m["id"] + ".md")).parts, False)) for claim in held)}
+            if len(texts) < len(waiting):
+                lines.append(f"project {name}: {len(waiting) - len(texts)} durable message(s) not carried. "
+                             f"Claim the remaining files in {inbox}/ and run handoff again to carry them.")
+            if not texts:
                 continue
-            texts = {m["id"]: board.carried_text(m) for m in waiting}
+            root = _out(inbox.parent, "rev-parse", "--show-toplevel")
+            if not root:
+                lines.append(f"project {name}: cannot identify the inbox repository. Messages not carried.")
+                continue
+            repo = os.path.realpath(root)
             long = [i for i, text in texts.items() if len(text.encode("utf-8")) > board.CARRIED_MAX]
             for message_id, text in texts.items():
                 if message_id not in long:
                     inbox.mkdir(exist_ok=True)
-                    if not (inbox / f"{message_id}.md").exists():
-                        (inbox / f"{message_id}.md").write_text(text, encoding="utf-8")
-                    written.append((inbox / f"{message_id}.md", message_id))
+                    path, data = inbox / f"{message_id}.md", text.encode("utf-8")
+                    rel = str(path.relative_to(repo))
+                    pending = written.setdefault(repo, {})
+                    pending[rel] = None
+                    try:
+                        with path.open("xb") as file:
+                            file.write(data)
+                    except FileExistsError:
+                        pass  # a retry may find the exact copy from the interrupted handoff
+                    if path.is_symlink() or not path.is_file() or path.stat().st_size != len(data) or path.read_bytes() != data:
+                        lines.append(f"project {name}: unexpected inbox file at {rel}. Left in place for inspection.")
+                        continue
+                    pending[rel] = data
             lines += [f"project {name}: {len(long)} durable message(s) too long to carry (over 64 KB, which no other Mac "
                       "reads); they stay on this Mac's board"] if long else []
-            lines += [f"project {name}: carried {len(texts) - len(long)} durable message(s) no other session here has read "
-                      f"into {inbox}/"] if len(texts) > len(long) else []
         except (OSError, ValueError, TypeError, OverflowError) as exc:
             lines.append(f"project {name}: its durable messages could not be carried ({exc}); the records are handed off")
     return lines, written
 
 
-def _mark_carried_out(written: list) -> None:
-    """Each file the handoff committed counts as carried from this Mac; one it did not commit is carried next time."""
-    for path, message_id in written:
-        if _out(path.parent, "log", "-1", "--format=%H", "--", path.name):
-            (paths.board() / "carried-out").mkdir(parents=True, exist_ok=True)
-            (paths.board() / "carried-out" / message_id).touch()
+def _mark_carried_out(carried: dict) -> list[str]:
+    """Record just the messages verified on this repository's upstream branch."""
+    folder = paths.board() / "carried-out"
+    folder.mkdir(parents=True, exist_ok=True)
+    counts = {}
+    for path in map(Path, carried):
+        (folder / path.stem).touch()
+        name = path.parent.parent.name
+        counts[name] = counts.get(name, 0) + 1
+    return [f"project {name}: carried {count} durable message(s) to the upstream inbox" for name, count in counts.items()]
 
 
 def carried_note(pid: str, project_dir: Path) -> list[str]:
@@ -678,10 +796,13 @@ def handoff(session_id: str, message: str = "Update project records") -> list[st
     except checkout.Unreadable as exc:
         return report + [f"{exc}, so this session's changes cannot be told and nothing was committed",
                          "NOT READY: the problems above stop another machine from resuming these records; nothing was forced."]
-    for repo in sorted(repos | set(changed)):
+    for repo in sorted(repos | set(changed) | set(written)):
         try:
-            done, lines = _handoff_repo(Path(repo), changed.get(repo, []), message, session)
-        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            carried = written.get(repo)
+            done, lines = _handoff_repo(Path(repo), changed.get(repo, []), message, session, carried=carried)
+            if done and carried:
+                lines += _mark_carried_out(carried)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             done, lines = False, [f"{repo}: {exc}"]
         ok, report = ok and done, report + lines
     # The receipt reads every file in the claims again, staged or not, never only the ones committed above
@@ -693,7 +814,6 @@ def handoff(session_id: str, message: str = "Update project records") -> list[st
     for repo, files in sorted(left.items()):
         ok, report = False, report + [f"{repo}: {len(files)} file(s) in this session's claims still differ from its last "
                                       "commit: " + ", ".join(files[:10])]
-    _mark_carried_out(written)
     from synthesis import sessions  # the conversations leave the Mac with the records (R10.2)
     try:
         synced = sessions.sync()

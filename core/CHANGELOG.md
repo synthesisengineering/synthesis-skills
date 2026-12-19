@@ -4,6 +4,41 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.60.0] - 2026-12-19
+
+### Added
+
+- When a meeting has several recordings, the transcript checker can compare all the exports with the saved conversation in one pass. Use `--also-source` with each additional export and its manifest. A shared exchange can appear once. A repeated turn at the join needs evidence in the recordings.
+- The Slack link check can recognize internal direct and group messages shared across an organization. It requires the owner’s routing choice, matching conversation details and a complete list of authorized workspaces that identifies only the selected workspace.
+
+### Fixed
+
+- Approval requests show the original reply deadline and time zone, including when a command needs several checks. A busy Codex chat offers one confirmation card for the requests that can still be answered. A late arrival can still establish that someone replied in time.
+- A handoff to several projects checks each destination separately. A receipt from one project leaves any undelivered assignment to another visible. If an autopilot transfer is refused, the original writer keeps the plan claim.
+- A long board message stays unread until the inbox shows it in full. A handoff to another Mac can still carry the message. Short assignments show the same receipt in the prompt and inbox.
+- A handoff checks the shared branch for the full text of each carried message. A failed push or an unreadable branch leaves the messages pending. Retrying can use the saved checkpoint without creating another copy.
+- Updating a shared checkout after another computer published first could remove a staged version of an unrelated file. Synthesis now leaves the checkout in place when the update would reset staged work. A fast-forward can still proceed past an unrelated edit.
+- A selected project handoff reports all missing file claims together. It checks ownership before saving and again before each push, including when another computer published first. If a selected claim changes hands, the saved checkpoint stays local.
+- A second project handoff recognizes earlier edits published from a clean checkout under different commit IDs. It checks all selected files before skipping those edits. A later change to the same line can reach the other computer without replaying the first edit over the second.
+- Workspace setup stops when Git cannot initialize the new repository. It checks the location before committing starter files so they cannot land in a parent repository. Shared checkout updates pause before changing protected project settings. Fresh clones and linked worktrees report which settings they omit.
+- A new Mac tracks each default branch listed for a repository. Repeating setup can restore a missing tracking branch without switching branches. The daily scan can check both tips, and setup reports an inactive branch with different history.
+- Organization enrollment keeps an interrupted clone for inspection. A refresh stops before replacing ignored files, leaving unpublished commits behind or changing protected project settings.
+- Setup exits with a failure when an active repository could not be restored. It keeps completed clones for the next attempt. An incomplete enrollment leaves the previous organization skills and instructions in place.
+- A weekly browser review can resume after an interruption. If the browser closed a temporary tab before the reviewer reserved it, the reviewer can now verify its disappearance after the last reader finishes. A fresh inventory must show another known tab in the same browser. Matching pages and unfinished drafts stay open.
+- A daily review checks the number of requests the reader counted in the original conversations. When one message asks for three things, supplying a single ID stops the comparison. A check without an independent count is labeled “IDs only.”
+- The same review can compare a saved deadline with the date, weekday and time in the original request. A reminder to check progress counts separately. A reply confirming a meeting time can leave an earlier decision deadline open.
+- The daily plan check can include earlier open commitments with `--carry-from`. A promise without a new message still needs an entry or evidence of a resolution. A later reply about the same promise counts once in the combined list.
+- The daily review flags a task that lost the original conversation link, even when another channel supplied the answer. An inbox or a blank composer alone leaves a selected request unverified.
+- A daily plan can cite a reply to the wrong question even when the request count and every status agree. The reviewer can now check the original message and each answer against the specific request they belong to.
+- When a message introduces two people, the sender may leave the intended recipient unclear. The daily plan can record that question and check the answer against a later clarification. Changes to who owes a reply or who expects it require review.
+- A meeting can change after someone saves it. The daily sweep checks the current Google document against reviewed filings and ordinary exports. Older files with only a matching document ID need review. An unchanged export keeps its original fetch date.
+- When the selected model changes in DeepSeek Harness, the adapter supplies the project brief with the first question, including when the model switch triggers a summary.
+- Browser cleanup checks popup windows as well as normal windows before confirming that a tab closed. The Friday review stays open if the window lists disagree with the full tab inventory.
+- On a second computer, project resume recognizes a published checkpoint even when several local commits became one remote commit. It shows the fetched project role and keeps local edits visible. A checkout update stops if another session claims an affected path or the checkout changes during review.
+- Muse setup checks the installed plugin after each update. It directs people to individual hooks when review is needed. A partial list of trusted hooks no longer counts as approval of the entire set.
+- The machine check shows which permissions apply to the folder's group and which apply to other users. It reminds people to check remote access and sharing before changing the firewall or restricting a folder.
+- DeepSeek Harness receives automatic project context as a reminder so it can attend to the user's request. The clean-text skill has one version entry so the client can load it.
+
 ## [5.59.0] - 2026-12-17
 
 ### Added
