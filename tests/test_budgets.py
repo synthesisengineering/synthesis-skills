@@ -4849,6 +4849,12 @@ PLUGIN_BUDGET += 3 + 3 + 3
 CORE_BUDGET += 25 + 2 + 16
 PLUGIN_BUDGET += 25 + 2 + 16
 
+# R3, R8. Match the prior decision to the chat and exact action (5).
+# Accept a delayed replacement only after both earlier windows end (4).
+# Allow a new preview after verified expiry without spending the grant (5).
+CORE_BUDGET += 5 + 4 + 5
+PLUGIN_BUDGET += 5 + 4 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

@@ -16,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Fixed
 
+- When a late reply arrived before the chat recorded its time, an expired approval could block a fresh request. A new preview is available once expiration is confirmed. A timely reply keeps its original deadline to start the action.
 - A repository could acquire a claim while its update was fetching. The updater checks again immediately before moving a branch. Uncommitted work in the main checkout also protects secondary branches.
 - The daily review can record a checked paraphrase while keeping the original request intact. A changed owner, deadline or source requires another review.
 - Older meeting files can use a separate heading for each part of a conversation. A reviewer can identify those sections in order and check them against the exact source exports. Notes and appendices cannot replace missing speech.

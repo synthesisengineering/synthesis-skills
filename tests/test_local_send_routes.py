@@ -620,6 +620,7 @@ def test_the_code_releases_that_hook_write_once(tmp_path, principal):
 def test_a_hooks_folder_the_users_config_names_is_judged_not_held_for_a_scan(tmp_path):
     """Found by the round-1 replay: a scanner reaching repositories under a hooks folder the user's own config names (not
     the repository's) waited 115 times; that folder's hooks are judged, and a fast-forward runs only post-merge."""
+    from synthesis import paths
     hooks = tmp_path / "user-hooks"
     hooks.mkdir()
     (hooks / "pre-commit").write_text("#!/bin/sh\necho checking\n", encoding="utf-8")
@@ -628,7 +629,16 @@ def test_a_hooks_folder_the_users_config_names_is_judged_not_held_for_a_scan(tmp
     space, plain = tmp_path / "space", repo(tmp_path, "plain")
     (space / ".agents").mkdir(parents=True)
     (space / ".agents" / "repos.yaml").write_text(f"repos:\n  - name: plain\n    path: {plain}\n    ritual_sync: true\n", encoding="utf-8")
-    assert shell(f"python3 {REPO_STATE} --workspace-root {space} --fetch --ff --json", cwd=str(tmp_path)) == ""
+    scan = f"{REPO_STATE} --workspace-root {space} --fetch --ff --json"
+    # The scan now locks claims. Use the ritual's interpreter flags and verify the unisolated form stays held.
+    reason = shell(f"python3 {scan}", cwd=str(tmp_path))
+    assert held(reason) and "usercustomize.py" in reason
+    assert shell(f"python3 -s {scan}", cwd=str(tmp_path)) == ""
+    (hooks / "post-merge").write_text("#!/bin/sh\necho after merge\n", encoding="utf-8")
+    (hooks / "post-merge").chmod(0o755)
+    assert shell(f"python3 -s {scan}", cwd=str(tmp_path)) == ""
+    (hooks / "post-merge").write_text(f"#!/bin/sh\n{WRITER.format(state=paths.state())}\n", encoding="utf-8")
+    assert held(shell(f"python3 -s {scan}", cwd=str(tmp_path)))
 
 
 # --- review round 2 (2026-11-15) ------------------------------------------------------------------------------------
