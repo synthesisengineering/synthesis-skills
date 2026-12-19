@@ -15,7 +15,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from synthesis import board, paths
+from synthesis import board, gitrun, paths
 
 BRIEF_LIMIT = 6000
 STATE_BLOCK = re.compile(r"<!-- synthesis-current-state:start -->(.*?)<!-- synthesis-current-state:end -->", re.S)
@@ -272,19 +272,23 @@ def record_freshness(project_dir: Path) -> tuple[bool, str]:
     return _record_state(project_dir)[:2]
 
 
+def _project_trees(folder: Path, revs: list[str], rel: str) -> list[str]:
+    """One tree ID per revision, preserving positions where the project is absent."""
+    query = "".join(f"{rev}:{rel}\n" for rev in revs)
+    result = gitrun.run(str(folder), "cat-file", "--batch-check=%(objectname)", given=query, text=True, timeout=60)
+    ids = result.stdout.splitlines()
+    if result.returncode or len(ids) != len(revs):
+        raise RuntimeError("Git could not read all project trees")
+    return ["" if entry.endswith(" missing") else entry for entry in ids]
+
+
 def _prior_snapshot(folder: Path, tip: str, tree: str) -> str:
     """A squashed publication can match an earlier local checkpoint, including its file modes."""
     if not _out(folder, "rev-list", "-1", f"HEAD..{tip}", "--", "."):
         return ""
     local = _out(folder, "rev-list", "--first-parent", f"{tip}..HEAD", "--", ".").splitlines()
-    if not local:
-        return ""
-    result = subprocess.run(["git", "-C", str(folder), "cat-file", "--batch-check=%(objectname)"],
-                            input="".join(f"{rev}:./\n" for rev in local), timeout=60, capture_output=True, text=True)
-    ids = result.stdout.splitlines()
-    if result.returncode or len(ids) != len(local) or tree not in ids:
-        return ""
-    return local[ids.index(tree)]
+    ids = _project_trees(folder, local, "./") if local else []
+    return local[ids.index(tree)] if tree in ids else ""
 
 
 def _record_state(project_dir: Path) -> tuple[bool, str, str]:
@@ -359,12 +363,8 @@ def _copies(repo: Path, rel: str, dirty_here: bool, published: str) -> list[str]
     if refs.returncode:
         return notes + ["Could not check local branches for other copies of these records."]
     branches = [b for b in refs.stdout.splitlines() if b != current]
-    query = "".join(f"{rev}:{rel}\n" for rev in ["HEAD"] + branches)
-    listed = subprocess.run(["git", "-C", str(repo), "cat-file", "--batch-check=%(objectname)"], input=query,
-                            capture_output=True, text=True, timeout=60).stdout.splitlines()
-    trees = ["" if t.endswith(" missing") else t for t in listed]  # one object id per rev; "" where absent
-    head_tree = trees[0] if trees else ""
-    for name, tree in zip(branches, trees[1:]):
+    head_tree, *trees = _project_trees(repo, ["HEAD", *branches], rel)
+    for name, tree in zip(branches, trees):
         if not tree or tree == head_tree or _git(repo, "merge-base", "--is-ancestor", name, "HEAD").returncode == 0:
             continue
         base = _out(repo, "merge-base", "HEAD", name)

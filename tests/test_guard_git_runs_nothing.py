@@ -681,7 +681,6 @@ JUDGING = ("hook", "guards", "paths", "sends", "checkout", "approvals", "board",
 NOT_JUDGING = {  # (module, function): why its git is a command's own, never the judging path's
     ("checkout", "_plain"): "`synthesis index set` and a command's own snapshot, in the agent's own process: never in the hook",
     ("project", "_git"): "`synthesis resume` and `synthesis handoff`, the agent's own commands",
-    ("project", "_copies"): "`synthesis resume`, the agent's own command",
     ("install", "_spend_release"): "the release tool's fresh clone in the protected releases folder, with no configuration but the clone's",
     ("install", "_git_global"): "install's and uninstall's record of the global hooks path, read and written by the installer",
 }
