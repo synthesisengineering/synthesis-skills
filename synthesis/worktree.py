@@ -11,21 +11,23 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
+import tempfile
 
 from synthesis import board, paths
-
-TEMPORARY_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 
 
 class Refused(Exception):
     pass
 
 
-def _git(repo: str, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+def _git(repo: str, *args: str, timeout: int = 120, raw: bool = False,
+         data: bytes | None = None) -> subprocess.CompletedProcess:
     env = {**os.environ, "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"}
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=env, timeout=timeout)
+    return subprocess.run(["git", "-C", repo, *args], input=data, capture_output=True, text=not raw,
+                          errors=None if raw else "surrogateescape", env=env, timeout=timeout)
 
 
 def _out(repo: str, *args: str) -> str:
@@ -137,6 +139,116 @@ def _status(path: str) -> list[str]:
     return lost
 
 
+def _exclude_settings(target: str, names: tuple) -> None:
+    """Keep exactly the checkout selection Git copied from the source, then remove the reserved files."""
+    enabled = _git(target, "config", "--bool", "--get", "core.sparseCheckout")
+    if enabled.returncode not in (0, 1):
+        raise Refused(f"cannot read this worktree's sparse checkout configuration: {enabled.stderr.strip()}")
+    patterns = b"/*\n"
+    if enabled.stdout.strip() == "true":
+        filename = _out(target, "rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout")
+        with open(filename, "rb") as source:
+            patterns = source.read()
+    if patterns and not patterns.endswith(b"\n"):
+        patterns += b"\n"
+    # Match the fixed ASCII names even when Git and the mount disagree about case.
+    for name in names:
+        folded = re.sub(rb"[a-z]", lambda m: b"[" + m[0] + m[0].upper() + b"]", name.lower())
+        patterns += b"!**/" + folded + b"\n"
+    done = _git(target, "sparse-checkout", "set", "--no-cone", "--stdin", raw=True, data=patterns)
+    if done.returncode:
+        raise Refused(f"git sparse-checkout set failed in {target}: {os.fsdecode(done.stderr).strip()}")
+
+
+def _select_worktree_files(target: str, head: str) -> list:
+    """Read Git's exact commit paths and configure any exclusions before populating the index."""
+    from synthesis.sandbox import PROJECT
+    listing = _git(target, "ls-tree", "--full-tree", "-r", "-z", head, raw=True)
+    if listing.returncode:
+        raise Refused(f"git ls-tree failed in {target}: {os.fsdecode(listing.stderr).strip()}")
+    names = tuple(os.fsencode(name) for name in PROJECT)
+    tails = tuple(b"/" + name.lower() for name in names)
+    omitted = []
+    for entry in listing.stdout.split(b"\0"):
+        mode, _, name = entry.partition(b"\t")
+        if (b"/" + name.lower()).endswith(tails) and mode.split()[1] == b"blob":
+            omitted.append(os.fsdecode(name))
+    if omitted:
+        _exclude_settings(target, names)
+    return omitted
+
+
+def _remove_unpopulated(repo: str, target: str, had_directory: bool) -> bool:
+    """Before checkout begins, require both an empty directory and an absent index under Git's lock."""
+    marker = os.path.join(target, ".git")
+    if os.path.islink(target) or os.path.islink(marker) or not os.path.isfile(marker) or os.listdir(target) != [".git"]:
+        return False
+    if any(os.environ.get(key) for key in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE")):
+        return False  # a caller redirected Git's state; keep the registration for inspection
+    try:
+        admin = _out(target, "rev-parse", "--absolute-git-dir")
+        index = os.path.join(admin, "index")
+        with open(index + ".lock", "xb") as lock:
+            try:
+                try:
+                    os.lstat(index)
+                except FileNotFoundError:
+                    return _unregister_empty(repo, target, marker, had_directory)
+                return False  # any index can own staged content, including deletions absent from disk
+            finally:
+                try:
+                    if os.path.samestat(os.fstat(lock.fileno()), os.lstat(lock.name)):
+                        os.unlink(lock.name)
+                except FileNotFoundError:
+                    pass  # Git removed this worktree's private metadata
+    except (OSError, Refused, subprocess.TimeoutExpired):
+        return False
+
+
+def _unregister_empty(repo: str, target: str, marker: str, had_directory: bool) -> bool:
+    """The checkout never started; the caller holds the index lock while the empty registration is removed."""
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(target), prefix=".synthesis-worktree-") as scratch:
+        saved = os.path.join(scratch, "gitfile")
+        os.rename(marker, saved)
+        try:
+            os.rmdir(target)  # fails if another file arrived; never recursively remove a partial checkout
+            _out(repo, "worktree", "remove", target)  # Git unregisters the now absent, private worktree
+        except (OSError, Refused, subprocess.TimeoutExpired):
+            os.makedirs(target, exist_ok=True)
+            if not os.path.lexists(marker):
+                os.link(saved, marker)
+            return False
+    if had_directory:
+        os.makedirs(target, exist_ok=True)
+    return True
+
+
+def _branch_settings(repo: str, branch: str) -> dict:
+    """The local branch section: Git may set up tracking when it creates this branch."""
+    query = _git(repo, "config", "--local", "-z", "--get-regexp",
+                 r"^branch\." + re.escape(branch) + r"\.(remote|merge|rebase)$")
+    if query.returncode not in (0, 1):
+        raise Refused(f"cannot read settings for branch {branch}: {query.stderr.strip()}")
+    settings = {}
+    for entry in query.stdout.split("\0"):
+        if entry:
+            key, _, value = entry.partition("\n")
+            settings.setdefault(key, []).append(value)
+    return settings
+
+
+def _undo_new_branch(repo: str, branch: str, head: str, prior: dict, installed: dict) -> None:
+    # A collaborator may have advanced the branch or updated its tracking. Undo only this creation.
+    _out(repo, "update-ref", "-d", f"refs/heads/{branch}", head)
+    if prior != installed:
+        current = _branch_settings(repo, branch)
+        for key, values in installed.items():
+            if current.get(key) == values and prior.get(key) != values:
+                _out(repo, "config", "--local", "--unset-all", key)
+                for original in prior.get(key, []):
+                    _out(repo, "config", "--local", "--add", key, original)
+
+
 def create(repo: str, path: str, branch: str, ref: str | None = None, *, session_id: str, take: bool = False) -> str:
     """Claim `path` for this session, then add a worktree there on `branch`.
 
@@ -147,7 +259,8 @@ def create(repo: str, path: str, branch: str, ref: str | None = None, *, session
         raise Refused("no session id: pass --session or run inside a harness session")
     repo = _toplevel(_absolute(repo))
     target = _real(_absolute(path))
-    if os.path.lexists(target) and not (os.path.isdir(target) and not os.listdir(target)):
+    had_directory = os.path.lexists(target)
+    if had_directory and not (os.path.isdir(target) and not os.listdir(target)):
         raise Refused(f"{target} already exists and is not an empty directory")
     if branch.startswith("-") or _git(repo, "check-ref-format", "--branch", branch).returncode != 0:
         raise Refused(f"{branch!r} is not a valid branch name")
@@ -158,6 +271,7 @@ def create(repo: str, path: str, branch: str, ref: str | None = None, *, session
     if not exists and (start.startswith("-") or _git(repo, "rev-parse", "--verify", "--quiet", f"{start}^{{commit}}").returncode):
         raise Refused(f"{start!r} is not a commit in {repo}")
 
+    prior_settings = {} if exists else _branch_settings(repo, branch)
     claim = target + "/**"
     before = board.load(session_id)
     already_held = before is not None and claim in before.claims
@@ -165,16 +279,45 @@ def create(repo: str, path: str, branch: str, ref: str | None = None, *, session
         board.claim(session_id, [claim], take_stale=take, harness=paths.harness(), root=paths.codex_root(session_id))
     except board.ClaimConflict as exc:
         raise Refused(f"{exc}; no worktree was created") from None
-    add = ["worktree", "add", target, branch] if exists else ["worktree", "add", "-b", branch, target, start]
-    added = _git(repo, *add)
-    if added.returncode != 0:
+    add = [target, branch] if exists else ["-b", branch, target, start]
+    registered, checkout_started, head, new_settings = False, False, "", prior_settings
+    try:
+        _out(repo, "worktree", "add", "--no-checkout", *add)
+        registered = True
+        head = _out(target, "rev-parse", "--verify", "HEAD^{commit}")
+        short = _out(target, "rev-parse", "--short", head)
+        if not exists:
+            new_settings = _branch_settings(repo, branch)
+        omitted = _select_worktree_files(target, head)
+        # --no-checkout skips Git's initial checkout and its hook. From here either can leave
+        # user work in Git's private index even when no files appear in the working directory.
+        checkout_started = True
+        _out(target, "read-tree", "-m", "-u", "--no-recurse-submodules", head)
+        _out(target, "hook", "run", "--ignore-missing", "post-checkout", "--", "0" * len(head), head, "1")
+    except (OSError, Refused, subprocess.TimeoutExpired) as exc:
+        if registered:
+            try:
+                removed = not checkout_started and _remove_unpopulated(repo, target, had_directory)
+            except OSError:
+                removed = False
+            if not removed:
+                raise Refused(f"{exc}\nKept the partial worktree at {target}, its branch and its claim. Inspect its index and files.") from None
+            if not exists and head:
+                try:
+                    _undo_new_branch(repo, branch, head, prior_settings, new_settings)
+                except (OSError, Refused, subprocess.TimeoutExpired) as cleanup:
+                    exc = Refused(f"{exc}\nInspect branch {branch} and its tracking settings: {cleanup}")
+        elif os.path.lexists(os.path.join(target, ".git")):
+            raise Refused(f"{exc}\nKept the claim on {target}; inspect the interrupted Git registration.") from None
         if not already_held:
             board.release(session_id, [claim])
-        raise Refused(f"git worktree add failed, and the claim was released: {added.stderr.strip()}")
-    head = _out(target, "rev-parse", "--short", "HEAD")
-    lines = [f"Created worktree {target} on {'existing ' if exists else 'new '}branch {branch} at {head}"
+        raise Refused(f"{exc}\nThe claim was {'kept' if already_held else 'released'}.") from None
+    lines = [f"Created worktree {target} on {'existing ' if exists else 'new '}branch {branch} at {short}"
              + ("" if exists else f" (from {start})"), f"Claimed {claim} for session {session_id}"]
-    if target.startswith(TEMPORARY_ROOTS):
+    if omitted:
+        lines.append("The sandbox reserves these project settings. This worktree leaves them out:\n  " +
+                     "\n  ".join(repr(name) for name in omitted))
+    if paths.in_temporary_directory(target):
         lines.append("Warning: this is under a temporary directory, which the system may clear; "
                      "keep long-lived work somewhere durable.")
     return "\n".join(lines)

@@ -4609,6 +4609,13 @@ PLUGIN_BUDGET += 14 + 10 + 4
 CORE_BUDGET += 3
 PLUGIN_BUDGET += 3 + 5 + 10
 
+# Linked worktrees select ordinary paths before checkout and preserve interrupted
+# work (140). The doctor and worktree command share the temp directory test (7 net).
+# Landing checks changed paths against reserved settings before moving HEAD (7).
+# Match case variants of the reserved filenames in Git's sparse selection (3).
+CORE_BUDGET += 140 + 7 + 7 + 3
+PLUGIN_BUDGET += 140 + 7 + 7 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

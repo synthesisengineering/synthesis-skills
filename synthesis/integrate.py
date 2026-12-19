@@ -358,6 +358,13 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
         held = (commits(repo, f"{up}..HEAD") or []) if kept else []
         return False, f"Not landed: {where} {state}; " + _waits(repo, where, name, kept, held, blocked, session, head, up)
     if changed:
+        # Git can move HEAD even when the sandbox blocks a settings write. Stop before either kind of move.
+        from synthesis.sandbox import PROJECT
+        reserved = tuple("/" + p.casefold() for p in PROJECT)
+        for path in sorted(changed):
+            if ("/" + path.casefold()).endswith(reserved):
+                return False, (f"Not landed: {name} changes reserved project settings at {path!r}. "
+                               f"Review the change with the project owner. Left {where} at {head[:12]}.")
         real, root, files = paths.real(repo), paths.codex_root(session), sorted(changed)
         try:
             for seat in board.sessions(strict=True):

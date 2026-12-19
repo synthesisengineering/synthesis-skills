@@ -317,6 +317,62 @@ def test_landing_stops_where_the_remote_would_write_over_uncommitted_work_and_te
     assert rel in " ".join(m["text"] for m in board.inbox("B"))
 
 
+@pytest.mark.parametrize("setting,operation", [
+    (".mcp.json", "add"), ("apps/editor/.claude/settings.json", "replace"),
+    ("apps/editor/.claude/settings.local.json", "delete"), ("sub/.mcp.json", "diverged"),
+])
+def test_landing_stops_before_a_reserved_setting_can_leave_a_partial_checkout(world, setting, operation, monkeypatch):
+    w = world
+    # A repository may already track a path ignored by the developer's global excludes.
+    git(w.elsewhere, "config", "core.excludesFile", os.devnull)
+    if operation in ("replace", "delete"):
+        publish_elsewhere(w, {setting: "{}\n"})
+        git(w.records, "pull", "--ff-only", "-q")
+    changes = {"updates.txt": "new\n"}
+    if operation == "delete":
+        git(w.elsewhere, "rm", "-q", setting)
+    else:
+        changes[setting] = "{ }\n"
+    if operation == "diverged":
+        write(w.records / "updates.txt", changes["updates.txt"])
+        git(w.records, "add", "updates.txt")
+        git(w.records, "commit", "-q", "-m", "The same content locally")
+    published = publish_elsewhere(w, changes)
+    head = git(w.records, "rev-parse", "HEAD")
+    write(w.records / "draft", "staged\n")
+    git(w.records, "add", "draft")
+    write(w.records / "draft", "edited\n")
+    before = git(w.records, "write-tree")
+    moves = []
+    call = integrate._git
+
+    def observe(repo, *args, **kwargs):
+        if args[0] in ("merge", "reset"):
+            moves.append(args[0])
+        return call(repo, *args, **kwargs)
+
+    monkeypatch.setattr(integrate, "_git", observe)
+    landed, why = worktree.land(str(w.records))
+    assert git(w.records, "rev-parse", "origin/main") == published
+    assert not moves and not landed and setting in why and "reserved" in why, (moves, why)
+    assert git(w.records, "rev-parse", "HEAD") == head and git(w.records, "write-tree") == before
+    assert (w.records / "draft").read_text() == "edited\n"
+    if operation in ("replace", "delete"):
+        assert (w.records / setting).read_text() == "{}\n"
+    else:
+        assert not (w.records / setting).exists()
+
+
+def test_unchanged_reserved_settings_allow_an_ordinary_landing(world):
+    w = world
+    publish_elsewhere(w, {".mcp.json": "{}\n"})
+    git(w.records, "pull", "--ff-only", "-q")
+    tip = publish_elsewhere(w, {"sample.mcp.json": "example\n", ".claude/settings.json.example": "example\n"})
+    landed, why = worktree.land(str(w.records))
+    assert landed and git(w.records, "rev-parse", "HEAD") == tip, why
+    assert (w.records / ".mcp.json").read_text() == "{}\n"
+
+
 @pytest.mark.parametrize("inspection", ["diff", "status", "operation"])
 def test_landing_stops_when_it_cannot_check_the_files_or_git_operation(world, monkeypatch, inspection):
     w = world

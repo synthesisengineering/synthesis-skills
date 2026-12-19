@@ -270,6 +270,24 @@ runs outside the sandbox from where a session writes, one level into each script
 command runs, naming each file a sandboxed shell may write with the chain that reaches it and
 whether that file runs or is read or written.
 
+### Working with Git in the sandbox
+
+Use `synthesis worktree create` for a linked checkout. It reports and omits
+tracked `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json`
+at any depth. The original checkout keeps its files. The first sparse checkout
+can enable Git's per-worktree configuration in the shared repository. Check
+with the repository owner before changing shared settings.
+
+An existing checkout can handle edits and commits even when the sandbox blocks
+Git from creating sample hooks in a new repository. Check initialization and
+cloning separately. A clone can fail during initialization even if checkout is
+postponed. Keep the interrupted directory and report which step stopped.
+
+Before updating a shared checkout, Synthesis checks for changes to the reserved
+paths. If a change needs review, the checkout stays on its original commit.
+Plain Git commands have no such preflight. A blocked write can leave the branch
+and files disagreeing. Check both before resuming work.
+
 ## The runtime, the commit check and the CLI
 
 Setup installs the runtime from the checkout to `~/.synthesis/v5/current`, with the

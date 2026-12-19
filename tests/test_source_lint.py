@@ -1108,6 +1108,7 @@ NOT_PYTHON = {
     "paths.codex_root": ({"open": 1}, "a Codex rollout's first line"),
     "paths.config": ({"read_text": 1}, "synthesis's config"),
     "paths.read_json": ({"read_text": 1}, "a JSON file"),
+    "worktree._exclude_settings": ({"open": 1}, "Git's inherited sparse-checkout patterns, as bytes"),
 }
 
 

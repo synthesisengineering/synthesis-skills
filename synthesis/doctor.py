@@ -30,6 +30,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from synthesis import install, paths  # noqa: E402
+from synthesis.paths import temporary_roots  # noqa: E402
 from synthesis.codex import (BEFORE_ON_FAILURE, EVENTS, ON_FAILURE_FROM, STABLE_HOOK, VERSION, _snake,  # noqa: E402
                              calls_stable_hook, codex_covers, codex_hook_hash, codex_hooks_key, codex_hooks_problem,
                              codex_user_declaration, hashes_on_failure, read_toml)
@@ -1375,15 +1376,6 @@ def check_home_paths(files: list) -> Check:
     return Check("ok", "home paths", "synced config uses ~ for home paths")
 
 
-def temporary_roots() -> list:
-    found = ["/tmp", "/var/tmp", "/private/var/folders"] + [os.environ.get(k, "") for k in ("TMPDIR", "TMP", "TEMP")]
-    return list(dict.fromkeys(os.path.realpath(p) for p in found if os.path.isabs(p)))
-
-
-def _under(path: str, roots: list) -> bool:
-    return any((os.path.realpath(path) + "/").startswith(r.rstrip("/") + "/") for r in roots)
-
-
 def check_temporary_work(repos: list, cwds: list, roots: list = None, venv_roots=None) -> Check:
     """Worktrees, sessions and virtual environments under a temporary folder die at the next cleanup."""
     roots, hits = roots or temporary_roots(), []
@@ -1393,9 +1385,9 @@ def check_temporary_work(repos: list, cwds: list, roots: list = None, venv_roots
                 tree = os.path.dirname(marker.read_text(encoding="utf-8").strip())
             except OSError:
                 continue
-            if os.path.isdir(tree) and _under(tree, roots):
+            if os.path.isdir(tree) and paths.in_temporary_directory(tree, roots):
                 hits.append(f"worktree {tree}")
-    hits += [f"session in {c}" for c in cwds if c and _under(c, roots)]
+    hits += [f"session in {c}" for c in cwds if c and paths.in_temporary_directory(c, roots)]
     for root in venv_roots if venv_roots is not None else ("/tmp", "/var/tmp"):  # where agents make venvs by hand;
         hits += [f"venv {p.parent}" for p in Path(root).glob("*/pyvenv.cfg")]  # $TMPDIR holds ~30k entries: too slow
     if hits:

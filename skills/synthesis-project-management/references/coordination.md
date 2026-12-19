@@ -411,6 +411,12 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   update stops if it cannot check the file list, local changes, Git operation or claims, or if the branch
   or commit changes during inspection. A checkout in the middle of a merge, rebase, cherry-pick or revert someone began is left as it
   is, since moving it would end that for them.
+- **Review project settings before updating a shared checkout.** If the incoming
+  change adds, replaces or removes a sandbox-reserved settings file, the checkout
+  stays on its current commit. This applies to handoff, landing and the update
+  after retirement. A published commit can therefore be on the remote while
+  the local checkout waits for the project owner. Report both states. An
+  unchanged settings file leaves ordinary updates free to proceed.
 - **Waiting work is surfaced to its owner, never moved.** When a commit no remote holds, or uncommitted work where
   the upstream changed, keeps a checkout from landing, the line names each piece and whose it is (`id (project ·
   harness)`, from the live claims, else the claims log), and each owner hears it on the board at its next prompt,
@@ -581,9 +587,22 @@ index and branch collisions; resource claims prevent semantic collisions.
 `synthesis worktree` takes every path explicitly and never picks a repository
 from the current directory:
 
-- `create <repo> <path> <branch> [--from <ref>]` claims the path, then adds the
-  worktree; if git refuses, the claim is released. A new branch from
-  `<remote>/<default>` tracks it, so the worktree's handoff publishes there.
+- `create <repo> <path> <branch> [--from <ref>]` claims the path and inspects the
+  selected commit before checking out files. If the commit tracks project settings
+  reserved by the sandbox, the command prints their names and leaves them out of
+  the linked worktree at every depth, including names that differ only in case.
+  Other files follow the source checkout's
+  selection, including any existing sparse checkout rules.
+  Git can enable `extensions.worktreeConfig` in the shared configuration on
+  first use. Confirm authority for that change. If another writer holds the
+  configuration lock, leave it in place.
+  This also applies outside the sandbox because an agent's worktree can later be
+  opened by a harness that loads project hooks or servers. A new branch from
+  `<remote>/<default>` tracks it. If creation fails before checkout starts, the
+  command can remove an empty registration after taking Git's index lock and
+  confirming that the index is absent. It releases a claim it acquired. Once checkout
+  starts, or if the index, its lock or working files may hold data, it keeps the
+  worktree, branch and claim for inspection.
 - `retire <path> [--delete-remote]` removes a worktree only when nothing would
   be lost: it refuses dirty trees (ignored files included, naming them), work
   not merged into the freshly fetched remote default branch (a squash merge
@@ -591,9 +610,9 @@ from the current directory:
   current directory's tree, and a tree inside another live session's claim.
   "Merged on the remote" is the bar; a stale local ref proves nothing.
 - `land <path>` moves the main checkout to the remote default branch when it
-  is on that branch, holds nothing the remote lacks (by content), and no
-  uncommitted file lies where the move writes; uncommitted work elsewhere never
-  blocks it. Otherwise it says what waits and whose it is, and tells each owner.
+  is on that branch, holds nothing the remote lacks by content and the update
+  clears the checks above. Uncommitted work elsewhere never blocks it. The
+  command identifies a reserved path or tells the owners of blocking work.
 
 ## Release trains
 
