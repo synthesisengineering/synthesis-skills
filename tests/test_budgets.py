@@ -4723,6 +4723,14 @@ PLUGIN_BUDGET += 9 + 10 + 11 + 2 + 5 + 4
 CORE_BUDGET += 12 + 1 + 3 + 2
 PLUGIN_BUDGET += 12 + 1 + 3 + 2
 
+# Daily request review in day_sweep.py. Separate the source and answer lines (3),
+# validate private message references and optional roles (25 net), select the
+# two checks independently (2), require a resolution for a reviewed answer (3),
+# compare references by task and field (7), flag a resolution without a
+# reviewed answer (2), report the count (2) and identify an inline reply
+# target by its channel and local record number (6).
+PLUGIN_BUDGET += 3 + 25 + 2 + 3 + 7 + 2 + 2 + 6
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

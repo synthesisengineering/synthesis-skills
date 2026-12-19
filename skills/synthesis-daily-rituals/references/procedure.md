@@ -36,7 +36,9 @@ its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's 
 
 **Correspondence at opening, mid-day, every sweep and close.** Identify and count [each request in the original conversations and linked lists](day-sweep.md#check-each-request-against-the-saved-plan) before reading the plan. Keep a new question separate from any earlier answer. When there are requests, run `day_sweep.py actions --source-count N` after saving, using the total from that read and one ID per request. An incomplete comparison or a check of selected IDs alone leaves the ritual partial.
 
-For an introduction, forward or change of responsibility, [check who owes a reply and who expects it](day-sweep.md#check-who-owes-a-reply-and-who-expects-it) with `--roles-from`. When the conversation leaves the recipient unclear, record `unknown` and keep the question open.
+When a conversation contains a later request or an answer in another channel, [match the original message and each reply to the right question](day-sweep.md#match-each-answer-to-its-question). Record the references in the private review before comparing them with the plan.
+
+For an introduction, forward or change of responsibility, [check who owes a reply and who expects it](day-sweep.md#check-who-owes-a-reply-and-who-expects-it) with `--review-from`. When the conversation leaves the recipient unclear, record `unknown` and keep the question open.
 
 For each stated deadline, [compare the saved date and time with the source](day-sweep.md#compare-a-deadline-with-the-original-request) using `--expect-deadline`. Preserve a weekday from the original request. Keep the deadline separate from the next review date.
 

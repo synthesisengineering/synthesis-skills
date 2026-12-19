@@ -266,7 +266,7 @@ in the next action when using the literal value `unknown`.
 ```sh
 python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-08 \
   --plan 2026-12-08.md --ask next --ask agenda --source-count 2 \
-  --expect next open --expect agenda open --roles-from review.json --json
+  --expect next open --expect agenda open --review-from review.json --json
 ```
 
 A later reply might name just the first guest. Read it, keep the evidence
@@ -281,8 +281,59 @@ earlier labeled roles until a fresh review supplies the replacement.
   uncertainty can pass. Keep the task open and verify the recipient before
   preparing a reply. A matching plan grants no authority to send.
 - The comparison reports IDs and field names. It checks only the IDs in the
-  role file. Read the original conversation to establish who is involved.
+  review file with roles. Read the original conversation to establish who is involved.
   A second file, repeated key, empty value or unrelated ID stops the check.
+
+### Match each answer to its question
+
+An editor answered a check-in by chat. Two days later the same writer
+asked for another update by email. The plan needs two requests, one
+answered and one open. The status count can look right when the plan
+cites the wrong email or a different chat reply.
+
+Read the conversation before opening the plan. In the same private review
+file, give each question its own source and include the reply that answered
+it. One message may contain several questions. Check what the answer
+actually covers before using its reference for more than one.
+
+```json
+{
+  "first": {"source": "mail-1", "evidence": "chat-2"},
+  "later": {"source": "mail-3"}
+}
+```
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-18 \
+  --plan 2026-12-18.md --ask first --ask later --source-count 2 \
+  --expect first resolved --expect later open --review-from review.json --json
+```
+
+Use a stable local ID or a link to the specific message. For several
+messages use a JSON list. In the plan, put each reference on its own
+**Source:** or **Evidence:** line in the matching task. Record the date on
+a separate **Resolved:** line. Link captions and the order of messages
+can change. The destinations must agree. An inbox or composer link cannot
+identify an answer. If a link opens the whole thread, use the local
+message ID to distinguish replies.
+
+A task may already start with a specific instruction such as
+“Answer WhatsApp 124” or “Reply to iMessage 235.” When it has no
+**Source:** line, use the exact channel and local message number in
+the review. The instruction can follow a bold title. Numbers elsewhere
+in the description cannot identify the source.
+
+- `references_checked` lists requests with a reviewed source.
+  `reference_gaps` reports missing, extra or different references by ID and
+  field. A citation elsewhere in the plan cannot substitute for the right one.
+- On a resolved entry, review the source and the answer together.
+  Checking only the source leaves an evidence gap. Supplying an
+  answer requires a resolved entry.
+  Keep a partial answer in the notes and check the remaining request as
+  open. Review roles on the same ID when needed. A source alone leaves
+  previous role checks in place.
+- The command compares the supplied records locally. It cannot read the
+  original conversation or establish that a reply kept a promise.
 
 ### Keep the original conversation with the request
 

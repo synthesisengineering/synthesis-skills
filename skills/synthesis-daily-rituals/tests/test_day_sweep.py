@@ -395,7 +395,7 @@ def test_actions_introduction_requires_clarification_then_follows_explicit_reply
     prior, plan, args = carry_pair(tmp_path)
     roles = tmp_path / "roles.json"
     roles.write_text(json.dumps({"intro": {"owner": "Workshop", "recipient": "unknown"}}))
-    review = ["--ask", "intro", "--source-count", "1", "--expect", "intro", "open", "--roles-from", str(roles)]
+    review = ["--ask", "intro", "--source-count", "1", "--expect", "intro", "open", "--review-from", str(roles)]
     first = ["actions", "--day", prior.stem, "--plan", str(prior), *review]
     day1 = ("## Open Actions\n- **Action**: Next steps\n  - **Owner**: Workshop\n"
             "  - **Recipient**: unknown\n  - **Source**: entry-1\n  - **Decay ID:** intro\n")
@@ -433,7 +433,7 @@ def test_actions_introduction_is_separate_from_a_direct_request_by_the_same_send
             "**2. Send agenda**\n*   **Who owes:** Principal\n"
             "*   **Who expects:** Coordinator\n   **Decay ID:** agenda\n")
     prior.write_text(pair)
-    review = ["--ask", "intro", "--ask", "agenda", "--source-count", "2", "--roles-from", str(roles), "--json"]
+    review = ["--ask", "intro", "--ask", "agenda", "--source-count", "2", "--review-from", str(roles), "--json"]
     first = ["actions", "--day", prior.stem, "--plan", str(prior), *review]
     wrong = run(tmp_path, *first)
     assert wrong.returncode == 1
@@ -453,7 +453,7 @@ def test_actions_roles_apply_to_one_id_even_after_a_reply_in_another_channel(tmp
     roles = tmp_path / "roles.json"
     roles.write_text(json.dumps({"reply": {"owner": "Author", "recipient": "Editor"}}))
     plan.write_text(plan.read_text().replace("## Answered", "  Owner: Author\n  Recipient: Editor\n## Answered"))
-    check = [*args[:-2], "--ask", "reply", "--roles-from", str(roles)]
+    check = [*args[:-2], "--ask", "reply", "--review-from", str(roles)]
     wrong = run(tmp_path, *check, "--json")
     assert wrong.returncode == 1
     assert json.loads(wrong.stdout)["role_gaps"] == [{"id": "reply", "fields": ["owner", "recipient"]}]
@@ -466,7 +466,7 @@ def test_actions_roles_apply_to_one_id_even_after_a_reply_in_another_channel(tmp
 def test_actions_private_roles_must_be_unambiguous_and_checked(tmp_path):
     _, _, args = carry_pair(tmp_path)
     roles = tmp_path / "roles.json"
-    check = [*args, "--roles-from", str(roles)]
+    check = [*args, "--review-from", str(roles)]
     named = '{"owner":"Writer","recipient":"Editor"}'
     valid = '{"print":' + named + '}'
     for bad in ("{}", "[]", "null", "{", '{"print":null}', '{"print":{"owner":"Writer"}}',
@@ -475,10 +475,10 @@ def test_actions_private_roles_must_be_unambiguous_and_checked(tmp_path):
                 valid.replace('"owner"', '"owner":"Other","owner"'), '{"print":' + named + ',"print":' + named + '}'):
         roles.write_text(bad)
         result = run(tmp_path, *check)
-        assert result.returncode == 2 and "day_sweep: roles" in result.stderr
+        assert result.returncode == 2 and "day_sweep: review" in result.stderr
         assert not any(name in result.stdout + result.stderr for name in ("Writer", "Editor", "Other", "different"))
     roles.write_text(valid)
-    assert run(tmp_path, *check, "--roles-from", str(roles)).returncode == 2
+    assert run(tmp_path, *check, "--review-from", str(roles)).returncode == 2
     link = tmp_path / "link.json"
     link.symlink_to(roles)
     assert run(tmp_path, *check[:-1], str(link)).returncode == 2
@@ -497,7 +497,103 @@ def test_actions_stop_when_the_reviewed_roles_change(tmp_path, monkeypatch):
 
     monkeypatch.setattr(module.decay_sweep, "commitments", changed)
     with pytest.raises(SystemExit, match="changed during the comparison"):
-        module.main([*args, "--roles-from", str(roles)])
+        module.main([*args, "--review-from", str(roles)])
+
+
+def test_actions_checks_the_question_and_reply_even_when_counts_and_statuses_match(tmp_path):
+    _, plan, args = carry_pair(tmp_path)
+    review = tmp_path / "review.json"
+    reply = "https://fixture.slack.com/archives/C123/p1700000100000000"
+    ask = "https://mail.google.com/mail/u/0/#inbox/one"
+    second = "https://mail.google.com/mail/u/0/#inbox/two"
+    checked = {"first": {"source": ask, "evidence": reply, "owner": "Editor", "recipient": "Writer"},
+               "later": {"source": second}}
+    review.write_text(json.dumps(checked))
+    saved = ("## Open Actions\n- Another question\n  **Decay ID:** later\n"
+             f"  **Source:** [new]({second})\n## Answered Questions\n- Earlier question\n"
+             "  **Decay ID:** first\n  **Owner:** Editor\n  Recipient: Writer\n"
+             f"  **Source:** [original]({ask})\n  **Resolved:** 2026-12-08\n  **Evidence:** [reply]({reply})\n")
+    check = [*args[:-2], "--source-count", "2", "--ask", "first", "--ask", "later",
+             "--expect", "later", "open", "--review-from", str(review)]
+    plan.write_text(saved)
+    before = plan.read_bytes(), review.read_bytes()
+    good = run(tmp_path, *check, "--json")
+    data = json.loads(good.stdout)
+    assert good.returncode == 0 and data["references_checked"] == ["first", "later"]
+    assert data["role_gaps"] == data["reference_gaps"] == [] and data["roles_checked"] == ["first"]
+    assert before == (plan.read_bytes(), review.read_bytes())
+    assert run(tmp_path, *check, "--expect", "first", "open").returncode == 2
+    for wrong, fields in (
+            (saved.replace(ask, "PLACE").replace(second, ask).replace("PLACE", second),
+             [("first", "source"), ("later", "source")]),
+            (saved.replace(reply, second), [("first", "evidence")]),
+            (saved.replace(ask, second).replace(reply, ask), [("first", "source"), ("first", "evidence")]),
+            (saved.replace(second, second + "?copy=1"), [("later", "source")]),
+            (saved.replace("**Source:** [new]", "[new]"), [("later", "source")]),
+            (saved + "  **Evidence:** extra\n", [("first", "evidence")])):
+        plan.write_text(wrong)
+        result = run(tmp_path, *check, "--json")
+        out = json.loads(result.stdout)
+        assert result.returncode == 1 and out["open"] == ["later"] and out["resolved"] == ["first"]
+        assert [(r["id"], k) for r in out["reference_gaps"] for k in r["fields"]] == fields
+        assert all(s not in result.stdout + result.stderr for s in (ask, reply, second, "Editor", "extra"))
+    assert "first: check evidence" in run(tmp_path, *check).stdout
+    plan.write_text(saved)
+    del checked["first"]["evidence"]
+    review.write_text(json.dumps(checked))
+    missing = run(tmp_path, *check, "--json")
+    assert missing.returncode == 1
+    assert json.loads(missing.stdout)["reference_gaps"] == [{"id": "first", "fields": ["evidence"]}]
+
+
+def test_actions_local_message_number_identifies_the_request_at_the_start_of_the_action(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    review = tmp_path / "review.json"
+    check = [*args[:-2], "--ask", "update", "--expect", "update", "open", "--review-from", str(review)]
+    task = "## Open Actions\n- **Another update.** Answer WhatsApp 124 on timing.\n  **Decay ID:** update\n"
+    plan.write_text(task)
+    for message in ("WhatsApp 12", "WhatsApp 123", "iMessage 124"):
+        review.write_text(json.dumps({"update": {"source": message}}))
+        result = run(tmp_path, *check)
+        assert result.returncode == 1 and "update: check source" in result.stdout
+        assert "WhatsApp" not in result.stdout and message not in result.stdout
+    review.write_text(json.dumps({"update": {"source": "WhatsApp 124"}}))
+    assert run(tmp_path, *check).returncode == 0
+    prior.write_text(task)
+    for changed in (task.replace("124", "1240"), task.replace("Answer", "Example: Answer"),
+                    task.replace("124", "124-copy"), task + "  **Source:** WhatsApp 123\n"):
+        plan.write_text(changed)
+        assert run(tmp_path, *check).returncode == 1
+    assert run(tmp_path, *args).returncode == 1
+    plan.write_text(task.replace("Answer WhatsApp 124", "Ask").replace("  **Decay", "  Source: WhatsApp 124\n  **Decay"))
+    assert run(tmp_path, *args, "--review-from", str(review)).returncode == 0
+
+
+def test_actions_multiple_reviewed_answers_and_carried_owner(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    ref = tmp_path / "review.json"
+    entry = "## Open Actions\n- Question\n  **Decay ID:** check\n  Owner: Writer\n  Source: local-1\n"
+    prior.write_text(entry)
+    plan.write_text(entry.replace("Writer", "Editor"))
+    ref.write_text(json.dumps({"check": {"source": "local-1"}}))
+    check = [*args, "--review-from", str(ref)]
+    wrong = run(tmp_path, *check, "--json")
+    assert wrong.returncode == 1 and json.loads(wrong.stdout)["carry_gaps"] == [{"id": "check", "fields": ["owner"]}]
+    ref.write_text(json.dumps({"check": {"source": "local-1", "evidence": ["chat-2", "mail-3"]}}))
+    answers = "  **Evidence:** mail-3\n  **Evidence:** chat-2\n"
+    plan.write_text(entry + answers)
+    assert run(tmp_path, *check).returncode == 1
+    resolved = entry + "  **Resolved:** 2026-12-08\n" + answers
+    plan.write_text(resolved)
+    assert run(tmp_path, *check).returncode == 0
+    plan.write_text(resolved.replace("mail-3", "chat-2"))
+    assert run(tmp_path, *check).returncode == 1
+    for bad in ({"source": "local-1", "evidence": []}, {"evidence": "chat-2"}, {"source": ["a", "a"]},
+                {"source": "unknown\nrecord"}, {"source": 1}, {"source": "https://www.linkedin.com/messaging/thread/new/"},
+                {"source": ["local-1", None]}, {"source": "local-1", "replies": "mail-3"}):
+        ref.write_text(json.dumps({"check": bad}))
+        result = run(tmp_path, *check)
+        assert result.returncode == 2 and "local-1" not in result.stderr and "linkedin" not in result.stderr
 
 
 def test_carry_source_labeled_inbox_cannot_verify_an_answer(tmp_path):

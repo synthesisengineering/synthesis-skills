@@ -9,7 +9,7 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
-    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--carry-from PRIOR.md] [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--roles-from FILE] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--carry-from PRIOR.md] [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--review-from FILE] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -234,21 +234,30 @@ def action_entries(path, *, prior=False):
             when = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*Deadline:\*\*|\*\*Deadline\*\*:|Deadline:)\s*(.*)", line, re.I)
             if when:
                 fields.setdefault("deadline", []).append(when[1].strip())
-            detail = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*|__)?(owner|who owes|recipient|who expects|source)"
+            detail = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*|__)?(owner|who owes|recipient|who expects|source|evidence)"
                                   r"(?:\*\*|__)?:(?:\*\*|__)?(.*)", raw.get(at, ""), re.I)
-            source = ""
+            source, name = "", ""
             if detail:
                 name = detail[1].lower()
-                if name == "source":
-                    source = detail[2].strip()
+                if name in REFERENCES:
+                    value = detail[2].strip()
+                    fields.setdefault("review_" + name, []).append(value)
+                    if name == "source":
+                        source = value
                 else:
                     name = {"who owes": "owner", "who expects": "recipient"}.get(name, name)
                     fields.setdefault(name, []).append(detail[2].strip())
-            if source or "https://" in line:
+            if source or ("https://" in line and name != "evidence"):
                 source_references(fields, line, source)
             field = decay_sweep.FIELD.search(line)
             if field:
                 fields.setdefault(field[1].lower(), []).append(field[2].strip())
+        if "review_source" not in fields:
+            request = re.match(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*[^*]+\*\*\s+)?(?:Answer|Reply to) "
+                               r"((?:WhatsApp|iMessage) [0-9]+)(?=[.,;]?(?:\s|$))", raw[number])
+            if request:
+                fields["review_source"] = [request[1]]
+                source_references(fields, "", request[1])
         active = held and number in open_lines
         if active:
             open_lines.remove(number)
@@ -272,10 +281,25 @@ def carried_requests(path):
 
 
 ROLES = ("owner", "recipient")
+REFERENCES = ("source", "evidence")
 
 
-def read_roles(path, expected):
-    """The reviewer records the two roles from the conversation before reading the plan."""
+def reference_set(values):
+    """A labeled line identifies one message by destination or by a local record ID."""
+    refs = set()
+    for value in values:
+        fields = {}
+        if not isinstance(value, str) or not value.strip() or value != value.strip() or len(value.splitlines()) != 1:
+            return None
+        source_references(fields, "", value)
+        if fields.get("navigation") or len(fields["sources"]) != 1 or refs.intersection(fields["sources"]):
+            return None
+        refs.update(fields["sources"])
+    return refs
+
+
+def read_review(path, expected):
+    """Compare each request with the review made from the original conversations."""
     def unique(pairs):
         obj = dict(pairs)
         if len(obj) != len(pairs):
@@ -283,17 +307,27 @@ def read_roles(path, expected):
         return obj
 
     try:
-        roles = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        review = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     except (ValueError, RecursionError):
-        raise ValueError("roles need valid JSON with unique keys") from None
-    if not isinstance(roles, dict) or not roles or roles.keys() - set(expected):
-        raise ValueError("roles need one or more IDs in the comparison")
-    for pair in roles.values():
-        if (not isinstance(pair, dict) or set(pair) != set(ROLES)
-                or not all(isinstance(v, str) and v.strip() and v == v.strip() and len(v.splitlines()) == 1
-                           for v in pair.values())):
-            raise ValueError("roles need a single owner and recipient per ID, or unknown for an unclear value")
-    return roles
+        raise ValueError("review needs valid JSON with unique keys") from None
+    if not isinstance(review, dict) or not review or review.keys() - set(expected):
+        raise ValueError("review needs one or more IDs in the comparison")
+    for row in review.values():
+        if not isinstance(row, dict) or not row or row.keys() - set(ROLES + REFERENCES):
+            raise ValueError("review needs roles or message references for each selected ID")
+        if any(k in row for k in ROLES) and not all(
+                isinstance(v, str) and v.strip() and v == v.strip() and len(v.splitlines()) == 1
+                for v in (row.get(k) for k in ROLES)):
+            raise ValueError("review needs both owner and recipient, using unknown for an unclear value")
+        if "evidence" in row and "source" not in row:
+            raise ValueError("review the original source with its answer")
+        for key in REFERENCES:
+            if key in row:
+                value = row[key]
+                row[key] = reference_set(value if isinstance(value, list) else [value])
+                if not row[key]:
+                    raise ValueError("review each message using a distinct destination or local record ID")
+    return review
 
 
 def carry_gaps(previous, fields, new_deadline, resolved, reviewed_roles):
@@ -322,9 +356,9 @@ def actions(args) -> dict:
     if not decay_sweep.named_plan(args.plan, args.day):
         raise ValueError("use the dated plan or worker plan for the selected day")
     files = [args.plan, *(Path(path) for path, _, _ in args.review_list)]
-    if args.roles_from and len(args.roles_from) != 1:
-        raise ValueError("use --roles-from once for the reviewed roles")
-    role_file = args.roles_from[0] if args.roles_from else None
+    if args.review_from and len(args.review_from) != 1:
+        raise ValueError("use --review-from once for all selected requests")
+    review_file = args.review_from[0] if args.review_from else None
     if args.carry_from:
         prior = args.carry_from[0]
         if (len(args.carry_from) != 1 or not decay_sweep.PLAN.fullmatch(prior.name)
@@ -332,10 +366,10 @@ def actions(args) -> dict:
             raise ValueError("use --carry-from once with an earlier dated plan in this plan's folder")
         files.append(prior)
     versions = {}
-    for path in files + (args.roles_from or []):
-        if path == role_file:
+    for path in files + (args.review_from or []):
+        if path == review_file:
             if not path.is_file() or path.suffix != ".json" or path.is_symlink():
-                raise ValueError("name a regular JSON file directly for roles")
+                raise ValueError("name a regular JSON file directly for the review")
         elif not path.is_file() or path.suffix != ".md" or path.is_symlink():
             raise ValueError("name a regular Markdown file directly")
         stat = path.stat()
@@ -359,14 +393,19 @@ def actions(args) -> dict:
         expected = list(dict.fromkeys([*expected, *carried]))
         if not expected:
             raise ValueError("no source IDs or prior open entries identified, check the selected plan and headings")
-    if role_file and any(role_file.samefile(path) for path in files):
-        raise ValueError("keep the reviewed roles separate from the plan and lists")
-    roles = read_roles(role_file, expected) if role_file else {}
-    saved_roles = {}
+    if review_file and any(review_file.samefile(path) for path in files):
+        raise ValueError("keep the review separate from the plan and lists")
+    review = read_review(review_file, expected) if review_file else {}
+    roles = {k: v for k, v in review.items() if "owner" in v}
+    references = {k: v for k, v in review.items() if "source" in v}
+    saved_entries = {}
     wanted = dict(args.expect)
     if (len(wanted) != len(args.expect) or wanted.keys() - set(expected)
             or any(value not in ("open", "resolved") for value in wanted.values())):
         raise ValueError("use --expect once per reviewed ID with its open or resolved state")
+    for key, row in references.items():
+        if "evidence" in row and wanted.setdefault(key, "resolved") != "resolved":
+            raise ValueError("resolution evidence conflicts with an expected open state")
     due = {}
     for key, value in args.expect_deadline:
         if key in due or key not in expected:
@@ -388,8 +427,8 @@ def actions(args) -> dict:
                 stamp = fields["resolved"][0].removeprefix("✅").strip().split()
                 if stamp and datetime.fromisoformat(stamp[0].replace("Z", "+00:00")).date() <= day:
                     status = "resolved"
-            if key in roles and len(keys) == 1:
-                saved_roles[key] = fields
+            if key in review and len(keys) == 1:
+                saved_entries[key] = fields
             if key in carried and status != "unclear":
                 missing = carry_gaps(carried[key], fields, key in due, status == "resolved", key in roles)
                 if missing:
@@ -412,11 +451,20 @@ def actions(args) -> dict:
     if roles:
         result.update(roles_checked=list(roles), role_gaps=[], clarify=[])
         for key, pair in roles.items():
-            entry = saved_roles.get(key, {}) if len(matches[key]) == 1 else {}
+            entry = saved_entries.get(key, {}) if len(matches[key]) == 1 else {}
             for label, names in (("role_gaps", [r for r in ROLES if entry.get(r) != [pair[r]]]),
                                  ("clarify", [r for r in ROLES if pair[r] == "unknown"])):
                 if names:
                     result[label].append({"id": key, "fields": names})
+    if references:
+        result.update(references_checked=list(references), reference_gaps=[])
+        for key, row in references.items():
+            entry = saved_entries.get(key, {}) if len(matches[key]) == 1 else {}
+            missing = [k for k in REFERENCES if k in row and reference_set(entry.get("review_" + k, [])) != row[k]]
+            if matches[key] == ["resolved"] and "evidence" not in row:
+                missing.append("evidence")
+            if missing:
+                result["reference_gaps"].append({"id": key, "fields": missing})
     if navigation:
         result.update(source_review=list(dict.fromkeys(navigation)), unverified_sources=sorted(reviewed.intersection(navigation)))
     for key, states in matches.items():
@@ -591,8 +639,8 @@ def main(argv=None) -> int:
                    help="expected open or resolved state from the latest evidence for a reviewed request")
     a.add_argument("--expect-deadline", nargs=2, action="append", default=[], metavar=("ID", "WHEN"),
                    help="source deadline as '[Weekday] YYYY-MM-DD [HH:MM [ZONE]]' or none, separate from a review date")
-    a.add_argument("--roles-from", type=Path, action="append", metavar="FILE",
-                   help="private JSON mapping reviewed IDs to owner and recipient, using unknown where unclear")
+    a.add_argument("--review-from", type=Path, action="append", metavar="FILE",
+                   help="private JSON mapping IDs to owner and recipient, source references or both, with optional answer evidence")
     for each in (p, c, r, a):
         each.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -612,12 +660,14 @@ def main(argv=None) -> int:
             scope += f", {len(deadlines)} deadline check{'s' if len(deadlines) != 1 else ''}"
         if "roles_checked" in result:
             scope += f", {len(result['roles_checked'])} checked for owner and recipient"
+        if "references_checked" in result:
+            scope += f", {len(result['references_checked'])} checked for message references"
         different = [row for row in deadlines if row["found"] != row["expected"]]
         print(json.dumps(result) if args.json else "\n".join(
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
             + [f"{r['id']}: check {', '.join(r['fields'])}"
-               for r in result.get("carry_gaps", []) + result.get("role_gaps", [])]
+               for r in result.get("carry_gaps", []) + result.get("role_gaps", []) + result.get("reference_gaps", [])]
             + [f"{r['id']}: clarify {', '.join(r['fields'])}" for r in result.get("clarify", [])]
             + [f"{key}: check original message, only navigation found" +
                (" (review incomplete)" if key in result["unverified_sources"] else " (carry only)")
@@ -626,7 +676,7 @@ def main(argv=None) -> int:
             + [f"{r['id']}: expected deadline {r['expected']}, found {r['found'] or 'no single verified deadline'}"
                for r in different]))
         return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or result.get("carry_gaps")
-                        or result.get("unverified_sources") or result.get("role_gaps") or different))
+                        or result.get("unverified_sources") or result.get("role_gaps") or result.get("reference_gaps") or different))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)
