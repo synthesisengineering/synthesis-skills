@@ -373,11 +373,21 @@ def native_session(session=""):
     return me
 
 
-def opener_review(db, scope, tab):
-    """Check the opener of a released or reserved page in the same read transaction."""
+def unconfirmed_close(db, scope, visible):
+    """A missing tab cannot discharge this reviewer's interrupted close."""
+    if db is not None:
+        rows = db.execute("SELECT tab, closer FROM tabs WHERE scope=? AND closer<>'' ORDER BY tab", (scope,))
+        for tab, closer in rows:
+            if tab not in visible and closer == native_session():
+                instance, number = tab.split("/")
+                return {"kind": "browser.tabs", "instance": instance, "id": int(number)}
+
+
+def review_access(db, scope, tab, *, weekly):
+    """Only the weekly reviewer can check its own reservation for a different opener."""
     me = native_session()
     opener, closer = db.execute("SELECT opener, closer FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone()
-    if opener != me or closer and closer != me:
+    if (closer and closer != me) or (opener != me and not (weekly and closer == me)):
         return "keep", None
     if not closer:
         return "review", None

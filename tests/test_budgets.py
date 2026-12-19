@@ -4623,6 +4623,12 @@ PLUGIN_BUDGET += 140 + 7 + 7 + 3
 CORE_BUDGET += 4
 PLUGIN_BUDGET += 4 + 8 + 18 + 50 + 2
 
+# Report an interrupted close to its reserving chat (10). Weekly review checks
+# the live reservation, date and page state (8 net), detects a missing target
+# (4) and requires an identifiable control in the same browser lifetime (5).
+CORE_BUDGET += 10
+PLUGIN_BUDGET += 10 + 8 + 4 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

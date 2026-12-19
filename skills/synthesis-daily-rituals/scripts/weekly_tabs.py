@@ -75,18 +75,26 @@ def next_step(tab, scope, use, *, own_close=False):
     return "verify-save"
 
 
-def task_step(db, tab, scope, profile_key, key):
-    use = tab_use.status(db, profile_key, key)
+def review_step(db, tab, scope, profile_key, key, use, day, single):
+    safe = all(tab.get(flag) is False for flag in PROTECTION)
+    if not single and use["state"] != "closing":
+        step = next_step(tab, scope, use)
+        if step == "close":
+            return "reserve" if safe else "inspect"
+        return step
     if not key or use["state"] not in ("released", "closing"):
         return "keep"
-    state, read_id = tab_use.opener_review(db, profile_key, key)
+    state, read_id = tab_use.review_access(db, profile_key, key, weekly=not single)
+    if state == "keep" and not single:
+        return next_step(tab, scope, use)  # a different chat owns this reservation
     if state in ("keep", "cancel"):
         return state
+    if day != date.today():
+        return "inspect"
     if tab_use.browser_instance(scope["browser"]) != key.partition("/")[0]:
         return "retire"
     # Evaluate content with exclusive access, or before requesting it. Never
     # turn a different chat's reservation into permission to close this page.
-    safe = all(tab.get(flag) is False for flag in PROTECTION)
     step = next_step(tab, scope, use, own_close=state == "closing") if safe else "keep"
     if state == "review":
         return "reserve" if step == "close" else step
@@ -128,16 +136,25 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
     choices = []
     profile_key = tab_use.scope_id(browser, profile)
     with tab_use.ledger() as db:
+        keys = {key for _, key in tabs}
+        if not single:
+            missing = tab_use.unconfirmed_close(db, profile_key, keys)
+            if missing:
+                return dict(out, action="verify-close", native=missing)
+        # Confirming a close needs a different known tab and one lifetime across the whole profile.
+        confirmable = len(keys) > 1 and "" not in keys and len({k.partition("/")[0] for k in keys}) == 1
         for tab, key in tabs:
-            if single:
-                return dict(out, action=task_step(db, tab, scope, profile_key, key), tab=tab["id"])
             use = tab_use.status(db, profile_key, key)
-            action = next_step(tab, scope, use)
+            action = review_step(db, tab, scope, profile_key, key, use, day, single)
+            if not single and not confirmable and action in ("reserve", "close"):
+                action = "cancel" if action == "close" else "inspect"
+            if single or (use["state"] == "closing" and action in ("close", "inspect", "cancel", "retire")):
+                return dict(out, action=action, tab=tab["id"])
             if action != "keep":
                 owners = {"owners": use["owners"]} if action in ("check-owner", "await-owner") else {}
                 choices.append((action, tab["id"], owners))
     if choices:
-        order = ("save", "close", "verify-save", "inspect", "check-owner", "ask", "await-owner")
+        order = ("save", "reserve", "verify-save", "inspect", "check-owner", "ask", "await-owner")
         action, tab_id, owners = min(choices, key=lambda choice: order.index(choice[0]))
         return dict(out, action=action, tab=tab_id, **owners)
     if data.get("final_read") is not True:
