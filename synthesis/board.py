@@ -393,6 +393,12 @@ def delivery(file: Path, to: str, sender: str, text: str, *, durable: bool):
     return posted, target
 
 
+def message_heading(message: dict) -> str:
+    """Give a receiving chat the same assignment ID in its prompt and inbox."""
+    receipt = f" (assignment receipt {message['id']})" if message.get("assignment") is True else ""
+    return f"from {message['from']} to {message['to']}{receipt}"
+
+
 def _held(session_id: str, box: str, read_too: bool = False):
     """The messages a box holds for a session: those it has not been shown, or with read_too every one. The inbox and
     the hint for a session bound to no project both read this, so they cannot disagree about what is delivered."""

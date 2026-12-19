@@ -699,6 +699,50 @@ def test_a_bound_session_learns_of_messages_carried_after_it_bound(records, caps
     assert "carried in this project's records" not in capsys.readouterr().out  # once for each new message
 
 
+def test_a_long_assignment_survives_the_prompt_and_a_two_mac_handoff(records, tmp_path, monkeypatch, capsys):
+    from synthesis import assignments, cli, hook, paths
+    text = "Review the plan. " + "details " * 210 + "Do not publish."
+    board.touch("S1", project="alpha")
+    board.claim("S1", [f"{records}/projects/alpha/**"], project="alpha")
+    assignments.expect("S9", "project:alpha", text)
+    message = board.message("project:alpha", "S9", text, durable=True)
+    hook.user_prompt_submit({"session_id": "S1", "prompt": "continue", "cwd": str(records)})
+    notice = capsys.readouterr().out
+    pending = [m["id"] for m in board.undelivered("alpha")]
+    assert project.handoff("S1")[-1].startswith("READY")
+    assert f"projects/alpha/inbox/{message.stem}.md" in _git(tmp_path / "records.git", "ls-tree", "-r", "--name-only", "main")
+    assert pending == [message.stem] and "synthesis inbox" in notice and "Review the plan" not in notice
+    delivered = _git(tmp_path / "records.git", "show", f"main:projects/alpha/inbox/{message.stem}.md")
+    assert delivered.endswith(text)
+    assert assignments.status("S9", "project:alpha", text)["stage"] == "delivered"
+    assert not board.undelivered("alpha")
+    second = tmp_path / "second-checkout"
+    _git(tmp_path, "clone", "-q", str(tmp_path / "records.git"), str(second))
+    monkeypatch.setenv("SYNTHESIS_HOME", str(tmp_path / "second-home"))
+    paths.write_json(paths.config_file(), {"knowledge_roots": [str(second)]})
+    board.touch("S2", project="alpha")
+    capsys.readouterr()
+    assert cli.main(["--session", "S2", "inbox", "--peek"]) == 0
+    peeked = capsys.readouterr().out
+    assert f"    > {text}" in peeked and "assignment receipt" not in peeked
+    assert cli.main(["--session", "S2", "inbox"]) == 0 and capsys.readouterr().out == peeked
+    assert cli.main(["--session", "S2", "inbox"]) == 0 and not capsys.readouterr().out
+
+
+def test_interrupted_carried_output_stays_unread(records):
+    import sys
+    from unittest.mock import patch
+    from synthesis import cli
+    board.touch("S1", project="alpha")
+    folder = records / "projects" / "alpha"
+    _carried_file(folder / "inbox", 0, "Review both drafts.")
+    _carried_file(folder / "inbox", 1, "Do not publish.")
+    with patch.object(sys.stdout, "flush", side_effect=[None, BrokenPipeError()]), pytest.raises(BrokenPipeError):
+        cli.main(["--session", "S1", "inbox"])
+    messages, errors = board.carried("alpha", folder)
+    assert not errors and [m["text"] for m in messages] == ["Do not publish."]
+
+
 def test_a_message_counts_as_carried_only_once_its_file_is_committed(records, tmp_path):
     """N5: the mark was set before the commit, so a refused handoff and a cleaned tree lost the message."""
     refuse = records / ".git" / "hooks" / "pre-commit"

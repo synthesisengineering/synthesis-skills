@@ -14,6 +14,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 ### Fixed
 
 - A handoff to several projects checks each destination separately. A receipt from one project leaves any undelivered assignment to another visible. If an autopilot transfer is refused, the original writer keeps the plan claim.
+- A long board message stays unread until the inbox shows it in full. A handoff to another Mac can still carry the message. Short assignments show the same receipt in the prompt and inbox.
 - Workspace setup stops when Git cannot initialize the new repository. It checks the location before committing starter files so they cannot land in a parent repository. Shared checkout updates pause before changing protected project settings. Linked worktrees report which settings they omit.
 - Organization enrollment keeps an interrupted clone for inspection. A refresh stops before replacing ignored files, leaving unpublished commits behind or changing protected project settings.
 - A weekly browser review can resume after an interruption. If the reserved tab has disappeared, the reviewer checks the browser inventory before recording the close. The reviewer leaves active tabs and unfinished drafts open.

@@ -499,8 +499,12 @@ day after the resolver shipped) share one shape: an agent chose a target by a
 display name at the moment of sending. The protocol removes that moment.
 
 - An address is a session id, its short name, or `project:<id>`.
-  `synthesis msg <address> "<text>"` delivers to exactly one live session, which
-  sees it at its next prompt; `synthesis inbox` lists unread messages.
+  `synthesis msg <address> "<text>"` delivers to exactly one live session.
+  Its next prompt shows up to five complete messages in order. If one exceeds
+  1,500 characters, it and later messages stay unread. Run `synthesis inbox`
+  before acting. The last line can change the request. Use `synthesis inbox --peek`
+  to inspect without marking anything read. The assignment receipt identifies
+  the message in both the prompt and inbox. Reading it leaves acceptance open.
 - The sender checks the exact text and destination in the inbox before reporting
   delivery or waking the recipient. A short address stays in `to`. The separate
   `session` field identifies the resolved chat. If verification fails, check the

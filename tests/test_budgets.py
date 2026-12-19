@@ -4645,6 +4645,12 @@ PLUGIN_BUDGET += 5 + 2 + 3
 # then recheck, apply and publish without replacing a destination (13).
 PLUGIN_BUDGET += 16 + 11 + 19 + 13 - 31
 
+# board.py shares the assignment receipt header (6). hook.py selects a complete
+# prefix of the inbox (3 net) and records reads after output (4 net). cli.py
+# records each local (2 net) and carried (1 net) message after output succeeds.
+CORE_BUDGET += 6 + 3 + 4 + 2 + 1
+PLUGIN_BUDGET += 6 + 3 + 4 + 2 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

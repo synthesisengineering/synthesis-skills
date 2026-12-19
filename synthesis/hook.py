@@ -307,6 +307,7 @@ def user_prompt_submit(payload):
     session_id = paths.session_id(payload)
     me = board.load(session_id) if session_id else None
     project_id = me.project if me else ""
+    shown = []
     if session_id:
         notes += [n for n in [_away_note(me), _upgrade_note(session_id, me)] if n]
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
@@ -318,15 +319,21 @@ def user_prompt_submit(payload):
         if unread and harness == "dsh" and not project_id:
             notes.append(f"{len(unread)} local board message(s) await project selection.")
             unread = []  # leave the messages on the board until this chat is bound
-        board.mark_read_messages(session_id, unread[:5])  # only what is shown; the rest stay for `synthesis inbox`
-        cut = "\n[cut: {} more characters; `synthesis inbox --recent 24` shows it whole]"
-        notes += [f"Board message from {m['from']} to {m['to']}:\n{m['text'][:1500]}"
-                  + (cut.format(len(m["text"]) - 1500) if len(m["text"]) > 1500 else "") for m in unread[:5]]
-        if len(unread) > 5:
-            notes.append(f"{len(unread) - 5} more unread: run `synthesis inbox`.")
+        for m in unread[:5]:
+            if len(m["text"]) > 1500:  # a condition at the end can change this request or the ones after it
+                break
+            notes.append(f"Board message {board.message_heading(m)}:\n{m['text']}")
+            shown.append(m)
+        if len(unread) > len(shown):
+            reason = "The next message needs a full read. " if len(shown) < 5 else ""
+            notes.append(f"{reason}{len(unread) - len(shown)} more unread: run `synthesis inbox` before acting.")
         notes += _carried_since(session_id, me)
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window
-    return _emit("UserPromptSubmit", context="\n\n".join(notes))
+    result = _emit("UserPromptSubmit", context="\n\n".join(notes))
+    if shown:
+        sys.stdout.flush()
+        board.mark_read_messages(session_id, shown)
+    return result
 
 
 GUARD_SECONDS = 4.0  # the guard's own deadline, under the 5 seconds each harness gives the hook
