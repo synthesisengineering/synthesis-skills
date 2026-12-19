@@ -36,8 +36,8 @@ BEGUN = {"MERGE_HEAD": "a merge", "CHERRY_PICK_HEAD": "a cherry-pick", "REVERT_H
          "rebase-apply": "a rebase or git am"}  # what git keeps while an operation someone began waits for them
 
 
-def _git(repo, *args, env: dict | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=120,
+def _git(repo, *args, env: dict | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], input=stdin, capture_output=True, text=True, timeout=120,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 
 
@@ -98,7 +98,7 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
 
 
 def commits(repo, *spec) -> list | None:
-    """What `git log <spec>` lists, oldest first, each {sha, merge, subject, files}; None when git cannot list it."""
+    """What `git log <spec>` lists, oldest first, including each first parent. None when Git cannot list it."""
     done = _git(repo, "log", "--reverse", "--topo-order", "-z", "--no-renames", "--name-only", "--format=%x00%H %P%x1f%s", *spec)
     if done.returncode:
         return None
@@ -108,7 +108,9 @@ def commits(repo, *spec) -> list | None:
             fresh = True
         elif fresh:
             ids, _, subject = token.partition("\x1f")
-            found.append({"sha": ids.split()[0], "merge": len(ids.split()) > 2, "subject": subject, "files": []})
+            sha, *parents = ids.split()
+            found.append({"sha": sha, "parent": parents[0] if parents else "", "merge": len(parents) > 1,
+                          "subject": subject, "files": []})
             fresh = False
         else:
             found[-1]["files"].append(token[1:] if not found[-1]["files"] and token.startswith("\n") else token)
@@ -205,6 +207,25 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, session
         shutil.rmtree(temp, ignore_errors=True)
 
 
+def _selected_start(repo, mine, base, records, after):
+    """Find the newest selected-only suffix whose complete input is already on the remote."""
+    choices = range(len(mine) - 1, after, -1)
+    different = set()
+    if len(choices) > 1:
+        # Exclude known differences in one process, even for a long run of local checkpoints.
+        pairs = "".join(f"{mine[i]['parent']} {base}\n" for i in choices if mine[i]["parent"])
+        result = _git(repo, "diff-tree", "--stdin", "-r", "--no-renames", "--no-patch", "--format=%H",
+                      "--", *records, env=LITERAL, stdin=pairs)
+        if result.returncode == 0:
+            different = set(result.stdout.splitlines())
+    # A missing line never proves equality. Verify the parent directly, including file modes and deletions.
+    for i in choices:
+        if mine[i]["parent"] not in different:
+            if _git(repo, "diff", "--quiet", mine[i]["sha"] + "^", base, "--", *records, env=LITERAL).returncode == 0:
+                return i
+    return 0
+
+
 def _mixed_records_reason(repo, mixed, latest, upstream, base, records):
     """Explain a refused publication using the selected paths and the two immutable commits."""
     reason = f"{repo}: publication stopped. Local commit {mixed[:12]} includes files outside the selection."
@@ -254,16 +275,13 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
             wanted = set(records)
             mine = [c for c in mine if wanted.intersection(c["files"])]
             mixed = [i for i, commit in enumerate(mine) if not wanted.issuperset(commit["files"])]
-            if mixed:
-                # Work back through the owned, selected-only commits after the last mixed one. Start at the
-                # newest complete input that upstream already has. The integrated result must still match expected.
-                for i in range(len(mine) - 1, mixed[-1], -1):
-                    if expected and _git(repo, "diff", "--quiet", mine[i]["sha"] + "^", base, "--", *records, env=LITERAL).returncode == 0:
-                        mine = mine[i:]
-                        break
-                else:
+            # A prior handoff from a clean checkout gave the published copies different commit IDs.
+            if mixed or (len(mine) > 1 and not _is_ancestor(repo, base, head)):
+                start = _selected_start(repo, mine, base, records, mixed[-1] if mixed else 0) if expected else 0
+                if mixed and not start:
                     reason = _mixed_records_reason(repo, mine[mixed[-1]]["sha"], mine[-1]["sha"], f"{remote}/{target}", base, records)
                     return False, 0, True, reason
+                mine = mine[start:]
         if not mine:
             if records and _git(repo, "diff", "--quiet", head, base, "--", *records, env=LITERAL).returncode:
                 return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."

@@ -685,6 +685,89 @@ def test_publish_a_selected_checkpoint_after_a_mixed_local_history(records, tmp_
     assert (records / "other-untracked").read_text() == "in progress"
 
 
+@pytest.mark.parametrize("peer_change", ["unrelated", "decision", "mode", "deletion"])
+def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(records, tmp_path, peer_change):
+    from synthesis import integrate
+    remote, peer = tmp_path / "records.git", tmp_path / "peer"
+    page, note = "projects/alpha/CONTEXT.md", "projects/alpha/decision.md"
+    names = ["CONTEXT.md", "decision.md"]
+    board.claim("S1", [str(records / "projects/alpha")], project="alpha")
+    _git(tmp_path, "clone", "-q", str(remote), str(peer))
+    (peer / "elsewhere").write_text("first peer edit")
+    _git(peer, "add", "elsewhere")
+    _git(peer, "commit", "-qm", "Save other work")
+    _git(peer, "push", "-q", "origin", "main")
+    (records / page).write_text("first checkpoint")
+    (records / note).write_text("shared decision")
+    assert integrate.checkpoint(records, [page, note], "Save records", "S1")[0]
+    (records / page).write_text("second checkpoint")
+    ok, lines = project.publish_records("S1", names, "Save records")
+    assert ok, lines
+    second = _git(records, "rev-parse", "HEAD")
+    assert second != _git(remote, "rev-parse", "main")
+    _git(peer, "pull", "--ff-only", "-q")
+    assert (peer / page).read_text() == "second checkpoint"
+    assert (peer / note).read_text() == "shared decision"
+
+    (peer / "elsewhere").write_text("second peer edit")
+    _git(peer, "add", "elsewhere")
+    if peer_change == "decision":
+        (peer / note).write_text("a different decision")
+        _git(peer, "add", note)
+    elif peer_change == "mode":
+        _git(peer, "update-index", "--chmod=+x", note)
+    elif peer_change == "deletion":
+        _git(peer, "rm", "-q", note)
+    _git(peer, "commit", "-qm", "Save more work")
+    _git(peer, "push", "-q", "origin", "main")
+    upstream = _git(remote, "rev-parse", "main")
+    other = records / "projects/beta/CONTEXT.md"
+    other.write_text("staged")
+    _git(records, "add", "projects/beta/CONTEXT.md")
+    other.write_text("working")
+    (records / page).write_text("third checkpoint")
+    ok, lines = project.publish_records("S1", names, "Save records")
+    if peer_change == "unrelated":
+        assert ok, lines
+        assert _git(remote, "rev-parse", "main^") == upstream
+        assert _git(remote, "diff", "--name-only", upstream, "main") == page
+        assert _git(remote, "show", "main:" + page) == "third checkpoint"
+        delivered = _git(remote, "rev-parse", "main")
+        assert project.publish_records("S1", names, "Save records")[0]
+        assert _git(remote, "rev-parse", "main") == delivered
+    else:
+        assert not ok and _git(remote, "rev-parse", "main") == upstream
+    assert _git(remote, "show", "main:elsewhere") == "second peer edit"
+    assert _git(records, "rev-parse", "HEAD^") == second
+    assert _git(records, "show", "HEAD:" + page) == "third checkpoint"
+    assert _git(records, "show", ":projects/beta/CONTEXT.md") == "staged"
+    assert other.read_text() == "working"
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_batch_output_alone_never_authorizes_skipping_a_checkpoint(records, monkeypatch, status):
+    from synthesis import integrate
+    page = "projects/alpha/CONTEXT.md"
+    base = _git(records, "rev-parse", "HEAD")
+    for text in ("one", "two", "three"):
+        (records / page).write_text(text)
+        _git(records, "commit", "-qam", "Update records")
+    mine = integrate.commits(records, base + "..HEAD")
+    run = integrate._git
+    calls = []
+
+    def empty_batch(repo, *args, **kwargs):
+        calls.append(args[0])
+        if args[0] == "diff-tree":
+            return subprocess.CompletedProcess(args, status, stdout="", stderr="")
+        return run(repo, *args, **kwargs)
+
+    monkeypatch.setattr(integrate, "_git", empty_batch)
+    assert integrate._selected_start(records, mine, base, [page], 0) == 0
+    assert calls == ["diff-tree", "diff", "diff"]
+    assert integrate._selected_start(records, mine, mine[0]["sha"], [page], 0) == 1
+
+
 def test_records_only_requires_remote_readback_and_recovers_without_a_duplicate_commit(records, tmp_path, monkeypatch):
     here, remote = records / "projects/alpha", tmp_path / "records.git"
     board.claim("S1", [str(here)], project="alpha")

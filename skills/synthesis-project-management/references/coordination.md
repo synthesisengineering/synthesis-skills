@@ -297,9 +297,13 @@ checkout. If the project or claims change during preparation, the local commit c
 received nothing. Check the reported commit and remote branch before retrying the same selection.
 
 The command commits the selected changes with the usual hooks, publishes just their commits, then reads
-back the remote branch and compares the selected files. When upstream has the exact starting contents
-and modes for a series of selected-only
-commits, the command can publish the rest of that series and leave older mixed commits in place. A needed commit
+back the remote branch and compares the selected files. A first handoff from a clean checkout can give
+the published commits different IDs. The next handoff checks where the remote matches the local series,
+including the contents, file modes and deletions across the entire selection. If two edits to one record
+already reached the remote, the next handoff can publish the third edit alone. Unrelated work on either
+computer stays in place.
+
+The same check can leave older commits that mix selected and unselected files in place. A needed commit
 that includes an unselected file requires reconciliation. The refusal names that local commit. If a later
 checkpoint covers only selected files, the report identifies its parent and the fetched upstream revision,
 then counts how many selected paths differ, including changes in file mode. Review those paths from a clean

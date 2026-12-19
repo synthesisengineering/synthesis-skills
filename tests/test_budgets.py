@@ -4732,6 +4732,13 @@ PLUGIN_BUDGET += 12 + 1 + 3 + 2
 PLUGIN_BUDGET += 3 + 25 + 2 + 3 + 7 + 2 + 2 + 6
 
 
+# D5 repeated selected handoffs. integrate.py retains the parent (2 net),
+# filters candidate inputs together (11), verifies the exact match separately
+# (8 including spacing) and replaces the mixed-only search (-3 net).
+CORE_BUDGET += 2 + 11 + 8 - 3
+PLUGIN_BUDGET += 2 + 11 + 8 - 3
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 
