@@ -680,7 +680,7 @@ def _reviewable(batch, origin: dict | None = None) -> dict:
     harness = sending_harness(origin) if any("tool" in entry for entry in batch["entries"]) else ""
     for n, entry in enumerate(batch["entries"], 1):
         if "tool" in entry:
-            problem = _unseen(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"])
+            problem = connector_name_problem(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"])
             if problem:
                 raise ValueError(f"entry {n} {problem}")
     return batch
@@ -838,9 +838,9 @@ def hook_names(tool: str, harness: str) -> list:
     return [APPS + rest[:i] + "_" + rest[i:] for i, mark in enumerate(rest) if mark == "_" and 0 < i < len(rest) - 1]
 
 
-def _unseen(tool: str, harness: str) -> str:
-    """Why the hook of the session sending the batch would never see a call named as this entry names its tool; "" when
-    it would see exactly that name."""
+def connector_name_problem(tool: str, harness: str) -> str:
+    """Check the spelling before requesting a single or batch decision. Never guess the app boundary or
+    treat a listed name as an alias when spending a grant."""
     names, who = hook_names(tool, harness), HOOKS.get(harness, "")
     if not who:
         return ("names a connector's tool, and this command runs in no Claude Code or Codex session, whose hook's name for the "

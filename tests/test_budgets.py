@@ -4801,6 +4801,16 @@ PLUGIN_BUDGET += 1 + 12 - 1
 # read-only options, usage and a separate result code (12).
 PLUGIN_BUDGET += 4 + 32 + 28 + 33 + 12
 
+# R3 and R8. approvals.py serializes a whole refusal under the dispatch lock
+# and reports each result (5). decisions.py checks every displayed code (1).
+CORE_BUDGET += 5 + 1
+PLUGIN_BUDGET += 5 + 1
+
+# R3 and R8. decisions.py identifies the originating connector harness (4),
+# checks its hook spelling (3) and stops an unverified Codex app preview (2).
+CORE_BUDGET += 4 + 3 + 2
+PLUGIN_BUDGET += 4 + 3 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

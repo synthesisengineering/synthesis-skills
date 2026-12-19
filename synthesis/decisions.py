@@ -37,7 +37,8 @@ def problem(question, session, options=None):
     ask = re.search(r"\b(?:(?:may|can|should|shall) i (?:send|post|share|publish|deploy|install|update|apply|change|"
                     r"run|open|push|merge|enable|disable|register|wake|ask|remove|submit|grant|allow)|"
                     r"(?:do|would|will) you (?:approve|authorize)|please (?:approve|authorize))\b", text)
-    choices = re.findall(rf"\b(approve|reject)\s+({approvals.ONE})", text)
+    choices = [(verb, code) for verb, group in re.findall(rf"\b(approve|reject)\s+({approvals.CODE_LIST})", text)
+               for code in re.findall(approvals.ONE, group)]
     if options and re.search(rf"\b(?:approve|reject)\s+{approvals.ONE}", str(options), re.I):
         return "Do not prefill a decision or put an approval code in a button. " + GUIDE
     # A made-up passphrase is another consent request, even without a question mark.
@@ -80,13 +81,22 @@ def _unique(pairs):
     return dict(pairs)
 
 
-def validate(data):
+def validate(data, session):
     if (not isinstance(data, dict) or set(data) != FIELDS or not isinstance(data["input"], dict)
             or not all(isinstance(data[k], str) and data[k].strip() and data[k].isprintable() for k in FIELDS - {"input"})
             or not re.fullmatch(r"[\w.-]+", data["tool"]) or data["recommend"] not in ("approve", "reject")
             or data["if_approved"].strip().casefold() == data["if_rejected"].strip().casefold()
             or len(json.dumps(data, allow_nan=False)) > LIMIT):
         raise ValueError("provide tool, input, recommend (approve or reject), why, if_approved and if_rejected as distinct outcomes")
+    tool = data["tool"]
+    if tool.startswith("mcp__"):
+        from synthesis import sends
+        harness = sends.sending_harness(session)
+        if harness in sends.HOOKS:
+            if problem := sends.connector_name_problem(tool, harness):
+                raise ValueError("The proposed action " + problem)
+        elif tool.startswith(sends.APPS):
+            raise ValueError("Check the connector name in the Codex chat that will make the call.")
     return data
 
 
@@ -98,7 +108,7 @@ def prepare(filename, session):
         raw = source.read(LIMIT + 1)
     if len(raw) > LIMIT:
         raise ValueError("proposal is too large to review")
-    data = validate(json.loads(raw, object_pairs_hook=_unique))
+    data = validate(json.loads(raw, object_pairs_hook=_unique), session)
     with approvals.issuing(session):
         reference = approvals.stage_send("tool-preview", {"proposal": data, "cwd": os.path.realpath(os.getcwd())})
     return shlex.join([str(paths.home() / "bin/synthesis"), "approvals", "review", reference])
@@ -113,7 +123,7 @@ def review(reference, config, cwd, session):
     staged = approvals.staged_send(reference, sid)
     if staged["kind"] != "tool-preview" or staged["subject"]["cwd"] != os.path.realpath(cwd):
         raise ValueError("review the original action in its original working directory")
-    data = validate(staged["subject"]["proposal"])
+    data = validate(staged["subject"]["proposal"], session)
     tool, given = data["tool"], data["input"]
     if (not (guards.shell_tool(tool) or guards.file_tool(tool) or tool.startswith("mcp__")
              or tool in guards.DSH_CHANGES or tool == "run_code")
