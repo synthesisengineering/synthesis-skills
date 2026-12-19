@@ -4603,6 +4603,12 @@ PLUGIN_BUDGET += 11 + 5
 # evidence from the command to each discovered conversation (4).
 PLUGIN_BUDGET += 14 + 10 + 4
 
+# board.py recognizes a silent owner's exact plan under the claim lock (3).
+# autopilot_cli.py serializes the owner check and transfer (5), verifies the
+# source and rolls back a new claim on failure before notifying the owner (10 net).
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3 + 5 + 10
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

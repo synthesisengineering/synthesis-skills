@@ -222,10 +222,10 @@ def _claim_lock():
 
 def claim(session_id: str, claims: list[str], *, take_stale: bool = False, **updates) -> Session:
     with _claim_lock():
-        return _claim(session_id, claims, take_stale=take_stale, **updates)
+        return _claim(session_id, claims, previous=None, take_stale=take_stale, **updates)
 
 
-def _claim(session_id: str, claims: list[str], *, take_stale: bool = False, **updates) -> Session:
+def _claim(session_id: str, claims: list[str], *, previous: Session | None, take_stale: bool = False, **updates) -> Session:
     normalized = [as_claim(c) for c in claims]
     ceding, root = [], updates.get("root") or getattr(load(session_id), "root", "")
     from synthesis import project
@@ -234,6 +234,9 @@ def _claim(session_id: str, claims: list[str], *, take_stale: bool = False, **up
         if mine(other, session_id, root):  # its own, its session's and its session's other threads' (R5, R11)
             continue
         hit = [o for o in other.claims if any(overlaps(c, o) for c in normalized)]
+        # A plan takeover holds this lock and retains its silent owner's exact file until the plan is saved.
+        if previous == other and len(hit) == 1 and hit == normalized and not GLOB.intersection(hit[0]):
+            continue
         if not hit:
             continue
         wanted = next(c for c in normalized if any(overlaps(c, o) for o in hit))
