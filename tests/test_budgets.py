@@ -4629,6 +4629,12 @@ PLUGIN_BUDGET += 4 + 8 + 18 + 50 + 2
 CORE_BUDGET += 10
 PLUGIN_BUDGET += 10 + 8 + 4 + 5
 
+# verify_transcripts.py accounts for verbatim lines across recordings. Mark exact
+# saved intervals (4), pass the coverage map (2), join per-source results and check
+# the shared file hashes and remaining gaps (33), parse paired inputs (6 net)
+# and identify the extent of each check in JSON and text output (6 net).
+PLUGIN_BUDGET += 4 + 2 + 33 + 6 + 6
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

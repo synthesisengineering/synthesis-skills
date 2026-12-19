@@ -134,6 +134,23 @@ and check additional material against its own primary export. The check establis
 selected source alone. Keep ambiguous passages open. Neither an added sentence in the notes nor
 a new digest of a shortened file can supply missing speech.
 
+Before filing a meeting that combines recordings, check the exports together. For the example above,
+the recorder's manifest lists only the first meeting. If its export has just the two additional lines,
+its range is `[[1, 2, 7]]`. Both manifests must use the same absolute path and SHA-256 for that file.
+Run the verifier from the skill directory with the archived transcript text and the reviewed manifests.
+
+```sh
+python3 verify_transcripts.py --source-transcript call.txt --saved-manifest call.json \
+  --also-source recorder.txt recorder.json --json
+```
+
+Repeat `--also-source` once per additional recording, up to 32 sources in total. Check `source_count`
+against the inventory. Each export must be fully accounted for. Two exports may point to the same
+saved line. A saved verbatim line that none of them supports makes the meeting `INCOMPLETE` and
+`unmatched_saved_lines` gives the count when the source checks pass. Inspect the join against the
+originals and retain both if uncertain. Generated notes remain separate. Recheck after any change to a
+file or its ranges. The named Google fetch verifies its own source only.
+
 An earlier filing receipt without this check stays open in a sweep. Review the original export and
 the saved files before replacing that receipt using the previous digest as described below. Run the
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
