@@ -934,6 +934,69 @@ def test_interrupted_carried_output_stays_unread(records):
     assert not errors and [m["text"] for m in messages] == ["Do not publish."]
 
 
+@pytest.mark.parametrize("interruption", ["push", "readback", "missing_file"])
+def test_carried_mail_requires_a_verified_upstream_copy_before_marking_it_done(records, tmp_path, monkeypatch, interruption):
+    remote = tmp_path / "records.git"
+    baseline = _git(remote, "rev-parse", "main")
+    first = board.message("project:alpha", "S9", "Only review the proposal.\nNo publication.", durable=True)
+    second = board.message("project:alpha", "S9", "Keep the draft.", durable=True)
+    board.claim("S1", [str(records / "projects/alpha")], project="alpha")
+    original = board.undelivered("alpha")
+    expected = {f"projects/alpha/inbox/{m['id']}.md": board.carried_text(m) for m in original}
+    assert set(m["id"] for m in original) == {first.stem, second.stem}
+    hook = records / ".git/hooks/pre-push"
+    with monkeypatch.context() as change:
+        if interruption == "push":
+            hook.write_text("#!/bin/sh\nexit 1\n")
+            hook.chmod(0o755)
+        else:
+            read = project._out
+            reply = "" if interruption == "readback" else baseline + "\trefs/heads/main"
+            change.setattr(project, "_out", lambda repo, *args: reply if args[0] == "ls-remote" else read(repo, *args))
+        report = project.handoff("S1")
+    local = _git(records, "rev-parse", "HEAD")
+    assert local != baseline and not _git(records, "status", "--porcelain")
+    assert _git(remote, "rev-parse", "main") == (baseline if interruption == "push" else local)
+    assert report[-1].startswith("NOT READY"), report
+    assert not any("project alpha: carried" in line for line in report)
+    assert board.undelivered("alpha") == original
+    if interruption == "push":
+        hook.unlink()
+    report = project.handoff("S1")
+    assert report[-1].startswith("READY") and any("project alpha: carried 2" in line for line in report), report
+    assert _git(remote, "rev-parse", "main") == _git(records, "rev-parse", "HEAD") == local
+    for name, text in expected.items():
+        assert _git(remote, "show", "main:" + name) == text.rstrip()
+    assert not board.undelivered("alpha")
+
+
+@pytest.mark.parametrize("obstacle", ["partial", "link", "ignored"])
+def test_handoff_preserves_unverified_carried_mail_and_reports_the_hold(records, tmp_path, obstacle):
+    remote = tmp_path / "records.git"
+    before = _git(remote, "rev-parse", "main")
+    message = board.message("project:alpha", "S9", "Keep the whole brief. Do not send.", durable=True)
+    here = records / "projects/alpha"
+    board.claim("S1", [str(here)], project="alpha")
+    file = here / "inbox" / (message.stem + ".md")
+    file.parent.mkdir()
+    outside = tmp_path / "outside"
+    if obstacle == "partial":
+        file.write_text("Keep the whole brief.")
+    elif obstacle == "link":
+        file.symlink_to(outside)
+    else:
+        (records / ".git/info/exclude").write_text("projects/alpha/inbox/\n")
+    report = project.handoff("S1")
+    if obstacle == "partial":
+        assert file.read_text() == "Keep the whole brief."
+    elif obstacle == "link":
+        assert file.is_symlink() and not outside.exists()
+    assert _git(remote, "rev-parse", "main") == before
+    assert report[-1].startswith("NOT READY") and any("inbox" in line for line in report), report
+    assert not any("project alpha: carried" in line for line in report)
+    assert [m["id"] for m in board.undelivered("alpha")] == [message.stem]
+
+
 def test_a_message_counts_as_carried_only_once_its_file_is_committed(records, tmp_path):
     """N5: the mark was set before the commit, so a refused handoff and a cleaned tree lost the message."""
     refuse = records / ".git" / "hooks" / "pre-commit"

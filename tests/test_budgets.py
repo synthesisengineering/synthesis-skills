@@ -4739,6 +4739,14 @@ CORE_BUDGET += 2 + 11 + 8 - 3
 PLUGIN_BUDGET += 2 + 11 + 8 - 3
 
 
+# D5/A77 carried project mail in project.py. Compare the Git tree to the
+# original messages (11), gate the commit, push and readback (7), check
+# claims and preserve existing files (15 net), mark only the verified
+# repository's messages and report the result (6 net).
+CORE_BUDGET += 11 + 7 + 15 + 6
+PLUGIN_BUDGET += 11 + 7 + 15 + 6
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 

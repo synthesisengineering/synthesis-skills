@@ -561,7 +561,18 @@ def _recent_conversation(pid: str, session_id: str) -> list[str]:
         f"  [{r.get('harness')} {sessions.short(str(r.get('session')), known)}] {sessions.render(r, 400)}" for r in turns]
 
 
-def _handoff_repo(repo: Path, files: list[str], message: str, session, *, records=()) -> tuple[bool, list[str]]:
+def _carried_match(repo: Path, tip: str, carried: dict) -> bool:
+    """Compare the entire inbox batch at the named commit, including file type and exact bytes."""
+    from synthesis import sessions
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", tip):
+        return False
+    algorithm = "sha1" if len(tip) == 40 else "sha256"
+    result = _git(repo, "ls-tree", "-z", tip, "--", *carried, env=LITERAL)
+    expected = {f"100644 blob {sessions._archive_blob(data, algorithm)}\t{path}" for path, data in carried.items()}
+    return not result.returncode and result.stdout.endswith("\0") and set(result.stdout[:-1].split("\0")) == expected
+
+
+def _handoff_repo(repo: Path, files: list[str], message: str, session, *, records=(), carried=None) -> tuple[bool, list[str]]:
     """One repository: the session's changed files in it committed (a checkpoint, every hook running), its own commits
     published (from a clean checkout of the upstream when the branch holds anyone else's or has fallen behind: R15),
     then the checkout landed on the upstream where nothing of anyone's would be touched; what waits is said."""
@@ -575,6 +586,8 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
         return False, [f"{repo}: no upstream for this checkpoint; nothing committed."]
     if records and integrate.operation(repo):
         return False, [f"{repo}: a Git operation is in progress; nothing committed."]
+    if carried and None in carried.values():
+        return False, [f"{repo}: an inbox file could not be verified. Inspect it before retrying. Nothing committed."]
     done = ""
     if files:
         sha, why = integrate.checkpoint(repo, files, message, session.session)
@@ -584,7 +597,9 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
     if not remote or remote == "." or not merge.startswith("refs/heads/"):
         return False, [done] * bool(done) + [f"{repo}: branch {branch} has no upstream, so nothing was pushed and no other machine can see it."]
     target = merge[len("refs/heads/"):]
-    expected = _out(repo, "rev-parse", "--verify", "HEAD") if records else ""
+    expected = _out(repo, "rev-parse", "--verify", "HEAD") if records or carried else ""
+    if carried and not _carried_match(repo, expected, carried):
+        return False, [done] * bool(done) + [f"{repo}: incomplete or changed inbox in the checkpoint. Nothing pushed."]
     ok, count, alone, why = integrate.publish(repo, branch, remote, target, session.session, session.claims,
                                               records=records, expected=expected)
     if not ok:
@@ -597,11 +612,14 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
     else:
         line = (f"{done} and" if done else f"{repo}:") + (f" published {count} commit(s) of this session from a clean checkout "
                                                           f"of {remote}/{target}, on top of what others pushed")
-    if records:
+    if records or carried:
         observed = _out(repo, "ls-remote", "--exit-code", remote, merge).split()
         if len(observed) != 2 or observed[1] != merge:
             return False, [line, "The remote did not verify its branch. Read it back before retrying."]
         tip = observed[0]
+        if carried and not _carried_match(repo, tip, carried):
+            return False, [line, f"{remote}/{target}: could not verify the inbox at readback. The messages stay pending."]
+    if records:
         if _git(repo, "diff", "--quiet", expected, tip, "--", *records, env=LITERAL).returncode or _changed(repo, list(records)):
             return False, [line, "The selected records differ at readback. Check the remote and working copy before retrying."]
         return True, [f"Published {len(records)} project record(s) at {remote}/{target} {tip}."]
@@ -674,14 +692,14 @@ def publish_records(session_id: str, names: list[str], message: str) -> tuple[bo
 def _carry_out(session) -> tuple:
     """Plan item 13.5, part 4: the durable messages to the session's projects that no other session here has read are
     written into each project's `inbox/`, where the handoff commits them, when the session's claims cover it. Returns
-    the report's lines and the files written; a message counts as carried from this Mac only once its file is
-    committed (5.20.0's second review, N5), so one cleared on another Mac is not written back. A project it cannot
-    carry, a linked inbox, and a message too long for another Mac to read are named; nothing here stops the handoff."""
+    the report's lines and the expected bytes per repository. Only a verified upstream copy counts as carried.
+    A collision stays in place for inspection and stops publication from that repository."""
     names = {session.project} if session.project else set()
     for claim in session.claims:
         parts = Path(claim).parts
         names |= {parts[i + 1] for i, part in enumerate(parts[:-1]) if part == "projects"}
-    lines, written = [], []
+    lines, written = [], {}
+    held = [board.split_claim(claim) for claim in session.claims]
     for name in sorted(n for n in names if not board.GLOB & set(n)):
         try:
             waiting, found = board.undelivered(name), locate(name)
@@ -691,38 +709,57 @@ def _carry_out(session) -> tuple:
                 lines.append(f"project {name}: in more than one knowledge root, so its {len(waiting)} durable message(s) "
                              "no other session here has read are not carried")
                 continue
-            inbox = found[0] / "inbox"
+            inbox = found[0].resolve() / "inbox"
             if os.path.islink(inbox):
                 lines.append(f"project {name}: its inbox/ is a link, so nothing is written through it and its "
                              f"{len(waiting)} durable message(s) are not carried")
                 continue
-            if not any(board.overlaps(claim, str(inbox / "message.md")) for claim in session.claims):
-                lines.append(f"project {name}: {len(waiting)} durable message(s) no other session here has read are not "
-                             f"carried, since this session does not claim {inbox}/; claim it and run handoff again to carry them")
+            texts = {m["id"]: board.carried_text(m) for m in waiting
+                     if any(board.split_overlap(claim, ((inbox / (m["id"] + ".md")).parts, False)) for claim in held)}
+            if len(texts) < len(waiting):
+                lines.append(f"project {name}: {len(waiting) - len(texts)} durable message(s) not carried. "
+                             f"Claim the remaining files in {inbox}/ and run handoff again to carry them.")
+            if not texts:
                 continue
-            texts = {m["id"]: board.carried_text(m) for m in waiting}
+            root = _out(inbox.parent, "rev-parse", "--show-toplevel")
+            if not root:
+                lines.append(f"project {name}: cannot identify the inbox repository. Messages not carried.")
+                continue
+            repo = os.path.realpath(root)
             long = [i for i, text in texts.items() if len(text.encode("utf-8")) > board.CARRIED_MAX]
             for message_id, text in texts.items():
                 if message_id not in long:
                     inbox.mkdir(exist_ok=True)
-                    if not (inbox / f"{message_id}.md").exists():
-                        (inbox / f"{message_id}.md").write_text(text, encoding="utf-8")
-                    written.append((inbox / f"{message_id}.md", message_id))
+                    path, data = inbox / f"{message_id}.md", text.encode("utf-8")
+                    rel = str(path.relative_to(repo))
+                    pending = written.setdefault(repo, {})
+                    pending[rel] = None
+                    try:
+                        with path.open("xb") as file:
+                            file.write(data)
+                    except FileExistsError:
+                        pass  # a retry may find the exact copy from the interrupted handoff
+                    if path.is_symlink() or not path.is_file() or path.stat().st_size != len(data) or path.read_bytes() != data:
+                        lines.append(f"project {name}: unexpected inbox file at {rel}. Left in place for inspection.")
+                        continue
+                    pending[rel] = data
             lines += [f"project {name}: {len(long)} durable message(s) too long to carry (over 64 KB, which no other Mac "
                       "reads); they stay on this Mac's board"] if long else []
-            lines += [f"project {name}: carried {len(texts) - len(long)} durable message(s) no other session here has read "
-                      f"into {inbox}/"] if len(texts) > len(long) else []
         except (OSError, ValueError, TypeError, OverflowError) as exc:
             lines.append(f"project {name}: its durable messages could not be carried ({exc}); the records are handed off")
     return lines, written
 
 
-def _mark_carried_out(written: list) -> None:
-    """Each file the handoff committed counts as carried from this Mac; one it did not commit is carried next time."""
-    for path, message_id in written:
-        if _out(path.parent, "log", "-1", "--format=%H", "--", path.name):
-            (paths.board() / "carried-out").mkdir(parents=True, exist_ok=True)
-            (paths.board() / "carried-out" / message_id).touch()
+def _mark_carried_out(carried: dict) -> list[str]:
+    """Record just the messages verified on this repository's upstream branch."""
+    folder = paths.board() / "carried-out"
+    folder.mkdir(parents=True, exist_ok=True)
+    counts = {}
+    for path in map(Path, carried):
+        (folder / path.stem).touch()
+        name = path.parent.parent.name
+        counts[name] = counts.get(name, 0) + 1
+    return [f"project {name}: carried {count} durable message(s) to the upstream inbox" for name, count in counts.items()]
 
 
 def carried_note(pid: str, project_dir: Path) -> list[str]:
@@ -759,10 +796,13 @@ def handoff(session_id: str, message: str = "Update project records") -> list[st
     except checkout.Unreadable as exc:
         return report + [f"{exc}, so this session's changes cannot be told and nothing was committed",
                          "NOT READY: the problems above stop another machine from resuming these records; nothing was forced."]
-    for repo in sorted(repos | set(changed)):
+    for repo in sorted(repos | set(changed) | set(written)):
         try:
-            done, lines = _handoff_repo(Path(repo), changed.get(repo, []), message, session)
-        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            carried = written.get(repo)
+            done, lines = _handoff_repo(Path(repo), changed.get(repo, []), message, session, carried=carried)
+            if done and carried:
+                lines += _mark_carried_out(carried)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             done, lines = False, [f"{repo}: {exc}"]
         ok, report = ok and done, report + lines
     # The receipt reads every file in the claims again, staged or not, never only the ones committed above
@@ -774,7 +814,6 @@ def handoff(session_id: str, message: str = "Update project records") -> list[st
     for repo, files in sorted(left.items()):
         ok, report = False, report + [f"{repo}: {len(files)} file(s) in this session's claims still differ from its last "
                                       "commit: " + ", ".join(files[:10])]
-    _mark_carried_out(written)
     from synthesis import sessions  # the conversations leave the Mac with the records (R10.2)
     try:
         synced = sessions.sync()

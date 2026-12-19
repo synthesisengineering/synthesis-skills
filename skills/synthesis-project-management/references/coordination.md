@@ -540,11 +540,15 @@ display name at the moment of sending. The protocol removes that moment.
   session on this Mac other than its sender has been shown (`synthesis inbox --peek`
   marks nothing) into `projects/<p>/inbox/<message id>.md` (a header with the id,
   sender, address and time, then the words) and commits it with the records, when
-  the session's claims cover that folder. It counts as carried from this Mac once
-  its file is committed, and is not written again. A project they do not cover, one
-  found in more than one knowledge root, a linked `inbox/`, a message over 64 KB
-  and one whose file could not be written are named in the handoff's report; none
-  of these stops the handoff.
+  the session's claims cover the file. The handoff checks the exact files in the
+  local commit and again on the shared branch. Only that second check marks them
+  carried. The receiving session still has to read them and accept any assignment.
+  A failed push or missing confirmation leaves the messages pending. Retry with
+  the same files. A different file or link at a message's path stays in place
+  and stops publication from that repository until you inspect it. An ignored
+  file missing from the commit also stops publication. The report lists messages
+  skipped because of missing claims, multiple project roots, a linked or
+  unavailable inbox folder or a message longer than 64 KB.
 - **What a project's inbox holds is a record, read on request.** A file in a
   repository says what its writer made it say, so it never becomes a board
   message. A session that binds the project (its start, `synthesis resume`, bound
