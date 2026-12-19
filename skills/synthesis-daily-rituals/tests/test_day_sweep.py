@@ -138,6 +138,24 @@ def test_actions_require_a_dated_resolution_with_evidence_and_never_use_a_draft(
     assert report["resolved"] == ["door"] and report["unclear"] == ["call"] and report["missing"] == ["route"]
 
 
+def test_actions_keep_the_source_count_when_splitting_a_grouped_plan_entry(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text("## Priority replies\n1. Confirm the time, correct the map and send the badge list.\n")
+    args[-1] = "time+map+badges"
+    args.extend(["--expect", "time", "open", "--expect", "map", "open", "--expect", "badges", "open", "--json"])
+    requests = {"time": "Confirm the time.", "map": "Correct the map.", "badges": "Send the badge list."}
+    for entries, missing in (({"time": "Confirm the time and correct the map."}, ["map", "badges"]),
+                             ({"time": requests["time"], "map": requests["map"]}, ["badges"]),
+                             (requests, [])):
+        plan.write_text("## Open Actions\n" + "".join(
+            f"- {text}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-14\n" for key, text in entries.items()))
+        result = run(tmp_path, *args)
+        assert result.returncode == int(bool(missing)), result.stderr
+        report = json.loads(result.stdout)
+        assert report["expected"] == 3 and report["missing"] == missing
+        assert report["open"] == list(entries)
+
+
 def test_actions_a_reused_id_cannot_hide_a_second_request(tmp_path):
     plan, _, args = action_plan(tmp_path)
     plan.write_text(plan.read_text() + "## Open Actions\n- New question\n  **Decay ID:** door\n")

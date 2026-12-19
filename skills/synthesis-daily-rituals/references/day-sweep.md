@@ -175,6 +175,19 @@ Repeat `--review-list` for another list and `--ask` for each other request.
 For a mixed or nested source, enumerate each request from the full read
 with `--ask` and account separately for any items that need no action.
 
+Compare the reported request count with your count from the conversations,
+even when the command succeeds. The checker counts the IDs you supply.
+If the counts differ, keep the review partial and find the missing requests.
+
+For example, one message asks you to confirm a time, correct a map and send
+a badge list. A plan entry titled “Follow up” with the ID `time` can pass a
+check for `time` alone. Check the source row as `time+map+badges`. Keep
+`time` for the original time request and give the map and badge list their
+own entries. Carry each owner, source and deadline with that request.
+If the old ID covers the group and its original purpose is unclear, keep
+the old reference for review. Verify the split before closing any part.
+Run the comparison again against the same source requests.
+
 Check the latest evidence for each request, including replies in other channels.
 Record each answer separately. Keep a promise to do something open until it is fulfilled.
 When a later request replaces an offer, close the offer with the reply as evidence
