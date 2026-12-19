@@ -63,6 +63,10 @@ commands passed every shell guard until 2026-10-30.
 
 ## Approval
 
+Follow [the single-decision procedure](one-decision.md) before asking.
+Review the exact command and target without starting a deploy. Include the
+recommendation, both consequences and both typed choices in one request.
+
 A blocked deploy files a request under a random code, which the principal types as
 `approve <code>`; the block message says "approve followed by the code", never the two
 together. The approval binds the exact command text and the commit the HEAD of each checkout it deploys is at: HEAD

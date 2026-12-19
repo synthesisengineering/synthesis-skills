@@ -1,0 +1,221 @@
+"""One decision per action. Only disposable hooks and synthetic providers are used here."""
+
+import json
+import re
+import shlex
+import time
+
+import pytest
+
+from synthesis import approvals, cli, decisions, guards, hook, paths, sends
+
+TOOL = "mcp__codex_app__send_message_to_thread"
+GIVEN = {"threadId": "sibling", "hostId": "peer", "prompt": "Check the three fixtures."}
+NOTE = {"tool": TOOL, "input": GIVEN, "recommend": "approve", "why": "the other chat can verify its copy.",
+        "if_approved": "the peer receives one check request.", "if_rejected": "the check stays local."}
+
+
+def prepare(tmp_path, session, data=NOTE):
+    source = tmp_path / "draft.json"
+    source.write_text(json.dumps(data))
+    return decisions.prepare(source, session)
+
+
+def shown(line, session, **kwargs):
+    return guards.check("Bash", {"command": line}, {}, session=session, **kwargs)
+
+
+def code(reason):
+    return re.search(r"the code (\d[0-9a-f]{5})\b", reason)[1]
+
+
+def test_only_the_hook_can_preview_and_a_single_answer_covers_the_identical_message(
+        tmp_path, compiled_runtime, principal, sender_session, capsys, monkeypatch):
+    file = tmp_path / "input.json"
+    file.write_text(json.dumps(NOTE))
+    command = shlex.join([str(paths.home() / "bin/synthesis"), "approvals", "prepare", str(file)])
+    assert shown(command, sender_session) is None
+    with monkeypatch.context() as shell:
+        shell.setattr(approvals, "IN_HOOK", False)
+        assert cli._main(["approvals", "prepare", str(file)]) == 0
+        line = capsys.readouterr().out.strip()
+        assert cli._main(shlex.split(line)[1:]) == 1
+        assert "Nothing ran" in capsys.readouterr().err
+        assert "could not be verified" in shown(line, sender_session)
+    assert not approvals.pending()
+    first = shown(line, sender_session)
+    assert first.startswith("Preview only") and "reject" in first and first.count("Reply by") == 1
+    assert all(NOTE[key] in first for key in ("why", "if_approved", "if_rejected"))
+    assert json.loads(first.splitlines()[5]) == GIVEN and "I recommend approving because" in first
+    original = approvals.reply_deadline(code(first), "S-principal")
+    assert original in first and not (paths.approvals() / "sends").exists()
+    assert shown(line, sender_session) == first
+    assert approvals.pending() == [code(first)]
+    assert not principal(first, "yes")
+    assert principal(first)
+    assert "already exists" in shown(line, sender_session)
+    assert guards.check(TOOL, dict(GIVEN, hostId="another"), {}, session=sender_session)
+    assert guards.check(TOOL, dict(GIVEN, prompt="Something else."), {}, session=sender_session)
+    assert guards.check(TOOL, GIVEN, {}, session=sender_session) is None
+    assert guards.check(TOOL, GIVEN, {}, session=sender_session)
+
+
+def test_system_command_has_one_decision_for_all_checks_and_decline_cancels_every_part(
+        tmp_path, compiled_runtime, sender_session, principal):
+    given = {"cmd": "synthesis install /tmp/plugin; wrangler pages deploy dist"}
+    line = prepare(tmp_path, sender_session, dict(NOTE, tool="exec_command", input=given, recommend="reject",
+                   why="deployment would publish an unverified build.", if_approved="the build goes live.",
+                   if_rejected="the tested build stays live."))
+    first = shown(line, sender_session)
+    assert "I recommend rejecting because" in first and given["cmd"] in first
+    key = code(first)
+    assert paths.read_json(approvals._request_file(key))["also"]
+    assert code(guards.check("exec_command", given, {}, session=sender_session)) == key
+    hook.user_prompt_submit({**sender_session, "prompt": "**" + chr(96) + f"reject {key}" + chr(96) + "**"})
+    assert approvals.outstanding(sender_session) == [(key, "Rejected before dispatch", None, "")]
+    assert not principal(first)
+    assert code(guards.check("exec_command", given, {}, session=sender_session)) != key
+
+
+def test_foreign_chat_wrong_folder_expiry_and_tampering_cannot_issue_a_code(
+        tmp_path, compiled_runtime, sender_session, monkeypatch):
+    line = prepare(tmp_path, sender_session)
+    assert "could not be verified" in shown(line, {"session_id": "another"})
+    assert "original working directory" in shown(line, sender_session, cwd=str(tmp_path))
+    ref = shlex.split(line)[-1]
+    with pytest.raises(ValueError):
+        sends.review_proposal(ref, "S-principal")
+    file = paths.requests() / (ref + ".send-draft")
+    assert file.stat().st_mode & 0o077 == 0
+    saved = file.read_bytes()
+    file.write_bytes(saved.replace(b"sibling", b"stranger"))
+    assert "could not be verified" in shown(line, sender_session)
+    file.write_bytes(saved)
+    later = time.time() + approvals.TTL_SECONDS + 2
+    monkeypatch.setattr(approvals.time, "time", lambda: later)
+    assert "could not be verified" in shown(line, sender_session)
+    assert not approvals.pending()
+
+
+@pytest.mark.parametrize("key", sorted(decisions.FIELDS))
+def test_the_action_recommendation_reason_and_both_outcomes_are_required(tmp_path, sender_session, key):
+    with pytest.raises(ValueError):
+        prepare(tmp_path, sender_session, {k: v for k, v in NOTE.items() if k != key})
+    with pytest.raises(ValueError):
+        prepare(tmp_path, sender_session, dict(NOTE, if_rejected=NOTE["if_approved"]))
+    assert not approvals.pending()
+
+
+def test_a_hard_hold_and_a_read_create_no_pending_approval(tmp_path, compiled_runtime, sender_session):
+    for cmd, fragment in [("pwd", "No Synthesis code required"),
+                          ("rm -rf ~", "Resolve the hold")]:
+        line = prepare(tmp_path, sender_session, dict(NOTE, tool="Bash", input={"command": cmd}))
+        assert fragment in shown(line, sender_session)
+    assert not approvals.pending()
+
+
+@pytest.mark.parametrize("tool", ["request_user_input_async", "request_user_input", "AskUserQuestion"])
+def test_the_first_question_includes_the_decision_and_both_outcomes(tool, sender_session):
+    def ask(title, choices=None):
+        item = {"question" if tool == "AskUserQuestion" else "title": title, "options": choices or []}
+        return guards.check(tool, {"questions": [item]}, {}, session=sender_session)
+    assert "Ask once" in ask("May I send this message to the other chat?", ["Yes", "No"])
+    assert "Ask once" in ask("May I install the reviewed update?")
+    assert ask("Which account should I select?", ["Work", "Personal"]) is None
+    reason = guards.check(TOOL, GIVEN, {}, session=sender_session)
+    key = code(reason)
+    decision = f"Type approve {key} or reject {key}. "
+    advice = "I recommend approving because the peer can verify its copy. "
+    yes, no = "If you approve, the peer receives one request. ", "If you reject, the check stays local."
+    for part in (advice, yes, no):
+        assert ask(decision + (advice + yes + no).replace(part, ""))
+    all_text = decision + advice + yes + no
+    assert ask(all_text) is None
+    assert ask(all_text, ["Yes", "No"])
+    assert ask(all_text.replace("reject " + key, "reject 9ccccc"))
+    assert ask("May I install the reviewed update? No Synthesis code required. " + advice + yes + no) is None
+    assert approvals.pending() == [key]
+    assert decisions.problem(all_text, {"session_id": "another"})
+    hook.user_prompt_submit({**sender_session, "prompt": f"reject {key}"})
+    assert ask(all_text)
+
+
+def test_stop_catches_an_ordinary_preliminary_question_once(sender_session, capsys):
+    payload = {**sender_session, "last_assistant_message": "May I send the message as written?"}
+    hook.stop(payload)
+    assert "Ask once" in json.loads(capsys.readouterr().out)["reason"]
+    hook.stop({**payload, "stop_hook_active": True})
+    assert not capsys.readouterr().out
+
+
+def test_a_real_hook_returns_a_denial_with_a_preview_and_never_grants_it(
+        compiled_runtime, tmp_path, sender_session, capsys):
+    line = prepare(tmp_path, sender_session)
+    hook.pre_tool_use({**sender_session, "tool_name": "Bash", "tool_input": {"command": line}})
+    result = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert result["permissionDecision"] == "deny"
+    text = result["permissionDecisionReason"]
+    assert "Preview only" in text and text.count("Reply by") == 1 and "Check the three fixtures." in text
+    assert not approvals.typed_codes(text) and approvals.pending() == [code(text)]
+    assert approvals.withdraw_from_prompt(text, "", "S-principal", "", False) == []
+    assert code(guards.check(TOOL, GIVEN, {}, session=sender_session)) == code(text)
+
+
+def test_prepare_rejects_duplicate_fields_without_filing(tmp_path, sender_session):
+    file = tmp_path / "duplicate.json"
+    file.write_text('{"tool":"Bash",' + json.dumps(NOTE)[1:])
+    with pytest.raises(ValueError, match="duplicate"):
+        decisions.prepare(file, sender_session)
+    assert not approvals.pending()
+
+
+@pytest.mark.parametrize("prompt", ["don't reject {}", "reject {}?", "she said reject {}", "> reject {}",
+                                    "reject {} and approve something", "reject {} unless I reply"])
+def test_an_ambiguous_rejection_cancels_nothing(prompt, sender_session):
+    key = code(guards.check(TOOL, GIVEN, {}, session=sender_session))
+    hook.user_prompt_submit({**sender_session, "prompt": prompt.format(key)})
+    hook.user_prompt_submit({"session_id": "other", "prompt": f"reject {key}"})
+    assert approvals.pending() == [key]
+
+
+def test_an_unused_grant_can_be_rejected_before_execution(sender_session, principal):
+    first = guards.check(TOOL, GIVEN, {}, session=sender_session)
+    assert principal(first)
+    hook.user_prompt_submit({**sender_session, "prompt": f"reject {code(first)}"})
+    assert guards.check(TOOL, GIVEN, {}, session=sender_session)
+    assert not (paths.approvals() / "sends").exists()
+
+
+def test_settings_review_covers_the_actual_change_and_invalidates_if_either_file_changes(
+        tmp_path, compiled_runtime, principal, sender_session):
+    file = tmp_path / "settings.json"
+    file.write_text('{"reply_file_links": true}')
+    old = paths.config()
+    given = {"cmd": f"{paths.home() / 'bin/synthesis'} config apply {file}", "sandbox_permissions": "require_escalated"}
+    line = prepare(tmp_path, sender_session, dict(NOTE, tool="exec_command", input=given, why="links should open.",
+                   if_approved="the guard checks file links.", if_rejected="link checking stays off."))
+    result = shown(line, sender_session)
+    assert "reply_file_links" in result and paths.config() == old
+    assert principal(result)
+    assert guards.check("exec_command", given, {}, session=sender_session) is None
+    change = cli.config_change(str(file))["subject"]
+    assert approvals.granted("config", change, sender_session)
+    file.write_text('{"reply_file_links": false}')
+    assert not approvals.granted("config", cli.config_change(str(file))["subject"], sender_session)
+    assert guards.check("exec_command", given, {}, session=sender_session)
+    assert paths.config() == old
+
+
+def test_browser_and_native_plugin_change_are_previews_only(tmp_path, sender_session, compiled_runtime):
+    steps = [{"name": "navigate", "input": {"url": "https://example.com/review", "tabId": 7}},
+             {"name": "form_input", "input": {"ref": "box", "tabId": 7, "value": "Reviewed."}},
+             {"name": "computer", "input": {"action": "left_click", "ref": "post", "tabId": 7,
+                                            "action_summary": "Presses the Post review button"}}]
+    inputs = [("mcp__claude-in-chrome__browser_batch", {"actions": steps}),
+              ("plugin_manager", {"action": "disable", "target": "example"})]
+    for tool, given in inputs:
+        line = prepare(tmp_path, sender_session, dict(NOTE, tool=tool, input=given))
+        result = shown(line, sender_session)
+        assert result.startswith("Preview only") and code(result) in approvals.pending(), (tool, result)
+        assert code(guards.check(tool, given, {}, session=sender_session)) == code(result)
+    assert not (paths.approvals() / "sends").exists()

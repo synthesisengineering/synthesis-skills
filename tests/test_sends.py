@@ -71,6 +71,21 @@ def test_a_posted_body_file_is_scanned_and_one_the_guard_cannot_read_is_refused(
     assert "cannot read" in missing
 
 
+def test_a_preview_cannot_spend_a_window_or_log_a_delivery(tmp_path, compiled_runtime, sender_session):
+    from synthesis import decisions
+    jira = ("mcp__85ff__addCommentToJiraIssue", {"issueIdOrKey": "AB-1", "commentBody": SIGNED})
+    sends.open_window(2, ["jira"], count=1)
+    window = sends.window()
+    draft = tmp_path / "comment.json"
+    draft.write_text(json.dumps({"tool": jira[0], "input": jira[1], "recommend": "approve", "why": "review is due.",
+                                 "if_approved": "the issue gets a comment.", "if_rejected": "the issue stays open."}))
+    line = decisions.prepare(draft, sender_session)
+    assert "active send authorization" in guards.check("Bash", {"command": line}, CONFIG, session=sender_session)
+    assert sends.spent(sends.window()) == 0
+    assert guards.check(*jira, CONFIG, session=sender_session) is None
+    assert sends.spent(window) == 1 and not sends.window()
+
+
 def test_a_window_lets_signed_sends_in_its_channels_go_and_logs_each(tmp_path, sender_session):
     jira = ("mcp__85ff__addCommentToJiraIssue", {"issueIdOrKey": "AB-1", "commentBody": SIGNED})
     sends.open_window(2, ["jira", "bitbucket"], count=5)

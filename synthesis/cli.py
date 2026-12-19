@@ -607,12 +607,23 @@ def cmd_approvals(args) -> int:
     """Show this chat's outstanding decisions without consuming them or contacting a provider."""
     from synthesis import approvals
     session = _shell(args)
+    if getattr(args, "action", ""):
+        if args.action != "prepare" or not args.file:
+            print("Nothing ran. Prepare a private JSON file first. Only the installed hook can review it.", file=sys.stderr)
+            return 1
+        from synthesis import decisions
+        try:
+            print(decisions.prepare(args.file, session))
+        except (OSError, TypeError, ValueError, RecursionError) as exc:
+            print(f"Could not prepare this decision. {exc}", file=sys.stderr)
+            return 1
+        return 0
     rows = approvals.outstanding(session)
     for code, state, deadline, summary in rows:
         when = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(deadline)) if deadline else ""
         print("  ".join(part for part in (code, state, when, summary) if part))
     if rows:
-        print("To cancel before dispatch, type withdraw followed by the code in this chat. Use the provider receipt to confirm delivery.")
+        print("To decline before dispatch, type reject followed by the code in this chat. You can also type withdraw followed by the code. Use the provider receipt to confirm delivery.")
     else:
         print("No outstanding approvals in this chat.")
     return 0
@@ -798,7 +809,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--agents", type=int, default=1, help="how many research agents a fan-out would dispatch (default 1)")
     s.add_argument("--session", default=argparse.SUPPRESS, help="the session to count (default: this one)")  # after the command too
     s.set_defaults(fn=cmd_searches)
-    sub.add_parser("approvals", help="list sends and deploys waiting for the principal's approval").set_defaults(fn=cmd_approvals)
+    s = sub.add_parser("approvals", help="list pending decisions or prepare a tool preview without running it")
+    s.add_argument("action", nargs="?", choices=("prepare", "review"))
+    s.add_argument("file", nargs="?", help="private JSON file to prepare, or the resulting reference for the hook")
+    s.set_defaults(fn=cmd_approvals)
     s = sub.add_parser("config", help="apply a settings file to the guard's own settings, on the principal's code")
     s.add_argument("action", choices=["apply"])
     s.add_argument("file", help="a JSON file holding the whole of the new settings")

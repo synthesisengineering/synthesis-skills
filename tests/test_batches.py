@@ -353,6 +353,21 @@ def test_each_entry_sends_once_and_the_ledger_names_the_batch_and_the_entry():
     assert guards.check(SLACK, other, CONFIG, session=SESSION) is None
 
 
+def test_preview_of_a_covered_send_reserves_no_batch_entry():
+    import shlex
+    from synthesis import decisions
+    data = granted([CALL])
+    draft = FOLDER / "preview.json"
+    draft.write_text(json.dumps({**CALL, "recommend": "approve", "why": "the answer is due.",
+                                 "if_approved": "the reply goes out.", "if_rejected": "the question stays open."}))
+    line = decisions.prepare(draft, SESSION)
+    with pytest.raises(ValueError, match="already covers"):
+        decisions.review(shlex.split(line)[-1], CONFIG, str(Path.cwd()), SESSION)
+    assert not sends.batches()[0]["spent"] and not today() and not approvals.pending()
+    assert guards.check(SLACK, SAID, CONFIG, session=SESSION) is None
+    assert today()[-1]["how"] == f"batch:{data['digest'][:12]}:0"
+
+
 def test_racing_calls_for_one_entry_send_it_once():
     granted([CALL])
     results, start = [], threading.Barrier(6)

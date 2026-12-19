@@ -4753,6 +4753,13 @@ CORE_BUDGET += 3 + 2 + 4
 PLUGIN_BUDGET += 3 + 2 + 4
 
 
+# R3/R7/R8 one decision. Inert preparation, review and question checks (127),
+# rejection and owner-only proposals (23), CLI (14), shared guard checks and
+# read-only previews (41), startup and reply guidance (11), send scopes (8).
+CORE_BUDGET += 127 + 23 + 14 + 41 + 11 + 8
+PLUGIN_BUDGET += 127 + 23 + 14 + 41 + 11 + 8
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 
