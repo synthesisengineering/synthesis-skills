@@ -152,6 +152,11 @@ saved line. A saved verbatim line that none of them supports makes the meeting `
 originals and retain both if uncertain. Generated notes remain separate. Recheck after any change to a
 file or its ranges. The named Google fetch verifies its own source only.
 
+In an older filing, count speech in a Plaud opening, the Google Meet conversation and a
+Plaud continuation in that order. Exclude the three section headings from line numbers.
+Use one heading level for all three. Leave speaker names, timestamps and speech exactly
+as recorded. A quotation in an appendix or in the recorder notes cannot fill a gap.
+
 An earlier filing receipt without this check stays open in a sweep. Review the original export and
 the saved files before replacing that receipt using the previous digest as described below. Run the
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes

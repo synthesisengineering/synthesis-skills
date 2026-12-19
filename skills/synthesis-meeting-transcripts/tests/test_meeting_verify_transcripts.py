@@ -422,6 +422,34 @@ def test_three_turn_archive_checks_the_speech_with_earlier_headings(tmp_path, ca
         assert v.main(args) == 1
 
 
+def test_archived_primary_stops_before_notes_and_never_uses_an_appendix(tmp_path):
+    words = "00:04:00\nAda: How many?\nRay: Seven.\nAda: Good."
+    source = _write(tmp_path, "primary.txt", words)
+    record = tmp_path / "saved.md"
+    args = ["--file", str(record), "--source-transcript", str(source), "--json"]
+    for label, tail in (("# Transcript", "# Appendix · Gemini notes"),
+                        ("## Transcript as returned", "## Gemini notes"),
+                        ("## Conversation from Google Meet", "## Source notes and recordings"),
+                        ("## Transcript from Google Meet", "## Appendix A")):
+        appendix = f"{tail}\n## Full transcript\n{words}\n"
+        for text, expected in ((words, 0), ("", 1), (words.replace("Seven", "Eight"), 1),
+                               (words + "\n" + words, 1), (words + "\n" + label + "\n" + words, 1)):
+            record.write_text("# Review\n" + label + "\n" + text + "\n" + appendix)
+            before = record.read_bytes()
+            assert v.main(args) == expected and record.read_bytes() == before
+        for lead in ("", "## Generated notes\n", "## Recorder notes\n"):
+            record.write_text("# Review\n" + lead + appendix)
+            assert v.main(args) == 1
+    exported = "# Review\n## Tool notes — lossy derivative\nAn estimate.\n## Verbatim transcript\n" + words
+    record.write_text(exported)
+    assert v.main(args) == 0
+    record.write_text(exported.replace("## Verbatim", "### Verbatim"))
+    assert v.main(args) == 1
+    for title in ("## Conversation with the editor", "# Transcript summary", "## Transcript as summarized"):
+        record.write_text(title + "\n" + words)
+        assert v.main(args) == 1
+
+
 def test_primary_check_covers_all_speech_even_when_the_counts_already_pass(tmp_path):
     import hashlib
     import json
@@ -492,6 +520,38 @@ def _paired_exports(folder, extra=""):
 def _paired_check(first, second, *options):
     return v.main(["--source-transcript", first[0], "--saved-manifest", first[1],
                    "--also-source", *second, "--json", *options])
+
+
+def test_recorder_sections_count_toward_the_joint_check_in_file_order(tmp_path):
+    import hashlib
+
+    start = "00:00:00\nAda: Where?"
+    middle = "00:01:10\nBo: Here."
+    finish = "00:02:20\nAda: I see it."
+    record = tmp_path / "meeting.md"
+    first = _write(tmp_path, "recorder.txt", start + "\n" + finish)
+    second = _write(tmp_path, "meet.txt", middle)
+
+    def check(filed):
+        record.write_text(filed)
+        row = dict(path=str(record), sha256=hashlib.sha256(record.read_bytes()).hexdigest())
+        a = _write(tmp_path, "recorder.json", json.dumps([dict(row, source_ranges=[[1, 2, 1], [3, 4, 5]])]))
+        b = _write(tmp_path, "meet.json", json.dumps([dict(row, source_ranges=[[1, 2, 3]])]))
+        return _paired_check([str(first), str(a)], [str(second), str(b)])
+
+    opening = "## Opening captured by Plaud\n" + start
+    center = "## Transcript from Google Meet\n" + middle
+    end = "## Continuation captured by Plaud\n" + finish
+    full = "\n".join([opening, center, end, "## Recorder notes", start, middle, finish])
+    for source in ("captured by", "recorded by", "from"):
+        assert check(full.replace("Opening captured by", "Opening " + source)) == 0
+    for part in (opening, center, end):
+        assert check(full.replace(part, "", 1)) == 1
+        assert check(full.replace(part, part + "\n" + part, 1)) == 1
+    for old, new in (("Where?", "When?"), ("Bo:", "Jo:"), ("00:02:20", "00:02:21"),
+                     ("## Opening", "### Opening"), ("## Continuation", "## Opening")):
+        assert check(full.replace(old, new, 1)) == 1
+    assert check(center + "\n" + end) == 1
 
 
 def test_combined_coverage_detects_a_duplicate_at_the_join_even_with_fresh_hashes(tmp_path, capsys):

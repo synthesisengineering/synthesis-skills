@@ -4769,6 +4769,11 @@ PLUGIN_BUDGET += 127 + 23 + 14 + 41 + 11 + 8
 # (4) and exposes the option, results and exit status (6).
 PLUGIN_BUDGET += 7 + 4 + 13 + 4 + 6
 
+# R5 meeting export checks. verify_transcripts.py recognizes filed headings
+# and notes (5), reconstructs ordered, nonempty recorder sections (25),
+# and excludes appendices before locating the primary passage (2).
+PLUGIN_BUDGET += 5 + 25 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
