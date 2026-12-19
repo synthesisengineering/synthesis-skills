@@ -309,6 +309,89 @@ test('a delayed compact brief belongs to one session and survives cancellation b
   assert.equal(stub.calls().length, 1)
 })
 
+test('a change of model carries one brief across late compaction and only its own logged input consumes it', async () => {
+  const stub = stubHook({ 'session-start': { stdout: context('SessionStart', 'switch note') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent('one'), b = agent('two')
+  const route = { provider: 'local', model: 'large' }
+  a.session.requestHeader = () => ({ config: route })
+  const smaller = { ...route, model: 'small' }
+  const accepted = { kind: 'enter', messages: [{ id: 'question' }] }
+  const step = (owner, modelSelection, next = () => accepted) =>
+    h.emit('agent/pre-step', { agent: owner, modelSelection, messages: [], step: 1 }, next)
+  const end = (owner) => h.emit('session/event', owner.session, { type: 'compaction/end', data: { turn: 2 } })
+  const log = (owner, data) => h.emit('session/event', owner.session, { type: 'user/message', data })
+  assert.equal(await step(a, route), accepted)
+  assert.equal(await step(a, { ...route, reasoningEffort: 'high' }), accepted)
+  assert.equal((await step(a, smaller, () => ({ kind: 'reject' }))).kind, 'reject')
+  assert.deepEqual((await step(a, smaller, () => ({ kind: 'enter', messages: [] }))).messages, [])
+  assert.deepEqual(stub.calls(), [])
+  const [input, note] = (await step(a, smaller)).messages
+  assert.equal(input, accepted.messages[0])
+  assert.equal(note.content[0].text, reminder('switch note'))
+  await end(a)
+  await end(b)
+  await log(b, note)
+  await log(a, input)
+  await log(a, note)
+  assert.equal(await step(a, route), accepted)
+  assert.equal((await step(b, route)).messages.length, 2)
+  await end(a)
+  await log(a, note)
+  assert.equal((await step(a, smaller)).messages.length, 2)
+  assert.deepEqual(stub.calls().map(c => [c.payload.session_id, c.payload.source]),
+    [['one', 'model-switch'], ['two', 'compact'], ['one', 'compact']])
+})
+
+test('a model change reuses the startup note and cannot start an empty step or replace the question on failure', async () => {
+  const stub = stubHook({ 'session-start': { stdout: context('SessionStart', 'new workspace') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent()
+  a.session.requestHeader = () => ({ config: { provider: 'local', model: 'old' } })
+  await h.emit('agent/created', { agent: a, source: 'resume' })
+  const step = messages => h.emit('agent/pre-step', {
+    agent: a, step: 2, modelSelection: { provider: 'local', model: 'new' },
+  }, () => ({ kind: 'enter', messages }))
+  const question = { id: 'question' }
+  const [note] = a.injected
+  assert.deepEqual((await step([note, question])).messages, [note, question])
+  await h.emit('session/event', a.session, { type: 'compaction/end', data: { turn: 1 } })
+  await h.emit('session/event', a.session, { type: 'user/message', data: note })
+  assert.deepEqual((await step([])).messages, [])
+  assert.equal(stub.calls().length, 1)
+  stub.answer({ 'session-start': { code: 3 } })
+  assert.deepEqual((await step([question])).messages, [question])
+  assert.match(h.warnings.join('\n'), /session-start exited with status 3/)
+  assert.deepEqual(stub.calls().map(c => c.payload.source), ['resume', 'model-switch'])
+})
+
+test('an interrupted change of provider leaves the next refresh pending until the right input arrives', async () => {
+  const stub = stubHook({ 'session-start': { waitFile: 'ready', stdout: context('SessionStart', 'selected model') } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = agent(), cancel = new AbortController()
+  a.session.requestHeader = () => ({ config: { provider: 'first', model: 'shared' } })
+  const accepted = { kind: 'enter', messages: [{ id: 'question' }] }
+  const step = signal => h.emit('agent/pre-step', {
+    agent: a, step: 1, signal, modelSelection: { provider: 'second', model: 'shared' },
+  }, () => accepted)
+  const waiting = step(cancel.signal)
+  try {
+    await until(() => stub.calls().length > 0)
+    cancel.abort()
+  } finally {
+    writeFileSync(join(dirname(stub.hook), 'ready'), '')
+  }
+  assert.equal(await waiting, accepted)
+  const [, note] = (await step()).messages
+  await h.emit('session/event', a.session, { type: 'compaction/end', data: { turn: 2 } })
+  await h.emit('session/event', a.session, { type: 'user/message', data: { ...note, id: 'different' } })
+  assert.equal((await step()).messages.length, 2)
+  assert.deepEqual(stub.calls().map(c => c.payload.source), ['model-switch', 'model-switch', 'compact'])
+})
+
 test('a compact hook failure is logged and the accepted step continues once', async () => {
   const stub = stubHook({ 'session-start': { code: 3 } })
   const h = harness()

@@ -70,6 +70,7 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
   const replies = new Map() // each session's last whole reply, for the turn-end check
   const forced = new Set() // sessions whose last turn end synthesis sent back
   const compacted = new WeakMap() // the live session whose next accepted request needs its refreshed brief
+  const entering = new WeakMap() // the exact brief awaiting a user/message record in this session
   const warn = (text) => ctx.logger?.warn?.(`synthesis: ${text}`)
   const run = (event, session, fields) =>
     runHook(event, { ...base(ctx, session, EVENTS[event]), ...fields }, environment(ctx, session), { hook, limit: limits[event], launch })
@@ -116,11 +117,15 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
   ctx.on('agent/created', async ({ agent, source }) => {
     const text = await brief(agent.session, source)
     if (text) {
-      try { agent.inject(message(text)) } catch (error) { warn(`session-start: ${error}`) }
+      const note = message(text)
+      try {
+        agent.inject(note)
+        entering.set(agent.session, note.id)
+      } catch (error) { warn(`session-start: ${error}`) }
     }
   })
 
-  ctx.on('agent/pre-step', async ({ agent, messages, step, signal }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, messages, step, signal, modelSelection }, next) => {
     const claimed = (messages ?? []).filter((m) => m?.source?.kind !== SOURCE.kind)
     let prompt = ''
     if (claimed.length) {
@@ -129,12 +134,22 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
       else warn(`user-prompt-submit ${answer.why}`)
     }
     const decision = await next()
-    if (decision?.kind !== 'enter') return decision
-    if (!prompt && !compacted.has(agent?.session)) return decision
+    if (decision?.kind !== 'enter' || signal?.aborted) return decision
     if (!prompt && step === 1 && !decision.messages.length) return decision // an empty initial step makes no request
-    // Pressure compaction can finish inside next(). By now the loop has already claimed its inbox:
-    // inject() would queue this brief for a later step. Return it with this accepted input instead.
-    const refreshed = await compactMessage(agent?.session, signal)
+    const session = agent.session
+    const previous = modelSelection && session.requestHeader?.()?.config
+    const switched = previous && (previous.provider !== modelSelection.provider || previous.model !== modelSelection.model)
+    // rc.5 can compact a model switch between pre-step and committing this input. Hand the selected
+    // model its brief with the question. Reuse a startup or pressure refresh already entering the step.
+    const queued = entering.get(session)
+    const supplied = queued && decision.messages.some(m => m.id === queued && m.source?.kind === SOURCE.kind)
+    let refreshed
+    if (!supplied && compacted.has(session)) refreshed = await compactMessage(session, signal)
+    else if (!supplied && switched && (decision.messages.length || prompt)) {
+      const text = await brief(session, 'model-switch')
+      if (text && !signal?.aborted) refreshed = message(text)
+    }
+    if (refreshed) entering.set(session, refreshed.id)
     const extra = [refreshed, prompt && message(prompt)].filter(Boolean)
     return extra.length ? { ...decision, messages: [...decision.messages, ...extra] } : decision
   })
@@ -162,7 +177,12 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
   })
 
   ctx.on('session/event', (session, event) => {
-    if (event?.type === 'assistant/message' && !event.data?.interrupted) {
+    if (event?.type === 'user/message' && event.data?.source?.kind === SOURCE.kind &&
+        event.data.id && entering.get(session) === event.data.id) {
+      // The host recorded this note after any late summary. A different input cannot acknowledge it.
+      entering.delete(session)
+      compacted.delete(session)
+    } else if (event?.type === 'assistant/message' && !event.data?.interrupted) {
       const text = words(event.data?.message?.content)
       if (text) replies.set(idOf(session), text)
     } else if (event?.type === 'compaction/end' && event.data && event.data.error === undefined && !compacted.has(session)) {

@@ -1559,10 +1559,12 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   retry of the same step. With rc.5, an in-memory model received the brief exactly once on its first request after
   manual compaction, automatic pressure compaction and overflow recovery. The fixture uses invented history and a
   delayed hook. A failed compaction requests no brief. [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent-loop/src/agent.ts)
-- **Switching to a model with a smaller context window.** In rc.5 this switch can compact history while preparing
-  a request, after the step has accepted input. In the same fixture, the first request to the smaller model received
-  the replacement summary. The next step received the fresh Synthesis brief. The switch's request hook is deprecated
-  and its successor would need to accept asynchronous context before the input is frozen to cover that first request.
+- **Switching models.** In rc.5 a smaller model can trigger a summary after accepting a step, before recording
+  its input. The adapter compares the selected provider and model with the previous request. A change brings a
+  fresh brief into the accepted input alongside the question, even if the host ends up keeping the entire history.
+  It reuses a startup or compaction brief already entering that step. When the host records that exact note in
+  the same session, the adapter knows it survived the summary. The offline engine test checks that the smaller
+  model sees one copy on its first request and one in the history on the next. The adapter uses `agent/pre-step`.
   [Compaction engine](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/compaction/compaction-basic/src/index.ts) · [Request lifecycle](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent/src/runtime-types.ts)
 - **It fails closed.** A `pre-tool-use` hook that cannot start, crashes, prints what is no JSON object or answers past 5
   seconds holds the call, and its process group is killed. Each verdict is kept by the call's token, and a guard of
@@ -1660,7 +1662,7 @@ only with `--dsh`, from its own clone, through the same path and the same code.
 | G4 | No log path reaches a hook, and the log is multi-frame Zstandard. | The hook finds the log by id in the recorded root and decodes it with `compression.zstd`; where the pinned interpreter lacks it, no approval counts, with that reason. |
 | G5 | A `user` source is not proof of typing: mods submit `user` messages, and an SDK's prompt carries no `rpcId`. | Only `user` with an `rpcId` and no `principal` counts, and only in the desktop and web profiles. |
 | G6 | Stop gets no last reply, `stop_hook_active` is always false, and nothing caps forced continuations. | The adapter supplies both, and sends a reply back at most once in a row. |
-| G7 | Nothing reruns SessionStart after compaction. | The adapter supplies the compact brief at accepted step input or overflow retry. A model switch can move it to the following step, as described above. |
+| G7 | Nothing reruns SessionStart after compaction. | The adapter supplies the brief with accepted input, including on a model change, or before an overflow retry. |
 | G8 | Seatbelt confines writes only outside the working root, `/tmp` and extra roots; a session can run at full access, and one call can escalate. | No approval in a session whose writable folders hold or lie in a sealed folder, or that shows or runs at full access; an escalated call waits for the code. |
 | G9 | The adapter can be removed or turned off from inside dsh: patches, `plugin_manager`, Creator mode's dynamic plugins, any plugin. | Plugin changes, scheduled prompts, unknown Cordis tools and dsh's own command wait for the code; the home patch keeps the row on; dsh's settings and programs wait for the code; the doctor reads each profile. |
 | G10 | The terminal panel, MCP servers' own processes and other plugins' direct service calls never reach `tools/pre-execute`. | A stated boundary, as Claude Code's terminal panel is. |
