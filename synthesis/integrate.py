@@ -12,8 +12,8 @@ integrates in a checkout that holds anyone else's work:
   judges it, and pushes a fast-forward. A conflict publishes nothing, and an upstream that moved meanwhile is fetched
   and tried again.
 - `land` moves a checkout to its upstream only when every commit it holds is there already by content and no
-  uncommitted file, modified, staged, untracked or ignored, lies where the move writes. Otherwise it names what waits
-  and tells each owner once on the board.
+  uncommitted file lies where the move writes. A move that resets the whole index also requires an empty staging
+  area. Otherwise it names what waits and tells each owner once on the board.
 
 Nothing here stashes, discards, resets over or commits another session's work.
 """
@@ -366,7 +366,7 @@ def reserved_setting(changed: set) -> str:
 def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
     """(at `target` now, one line): the checkout `where` at `repo` moves to `target` (named `name`) only when every commit
     it holds is there already by content, by a fast-forward or else `git reset --keep`, whose old tip stays in the
-    reflog, and only when no uncommitted file lies where the move writes (`_blocking`). Otherwise it stays as it is, the
+    reflog. The move must spare all local work, including staging outside its paths. Otherwise it stays as it is, the
     line names what waits and whose it is, and each owner other than `session` is told once on the board."""
     head, up = (_out(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") for ref in ("HEAD", target))
     if not head or not up:
@@ -407,6 +407,15 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
             return False, f"Not landed: could not verify claims for {where}: {exc}"
     if _out(repo, "symbolic-ref", "--quiet", "HEAD") != branch or _out(repo, "rev-parse", "--verify", "HEAD") != head:
         return False, f"Not landed: {where} changed during inspection."
+    if not forward:  # reset --keep replaces the index even for paths unchanged between these commits
+        staged = _git(repo, "diff", "--cached", "--no-renames", "--name-only", "-z", "--ita-visible-in-index",
+                      "--ignore-submodules=none", head, "--")
+        if staged.returncode or (staged.stdout and not staged.stdout.endswith("\0")):
+            return False, f"Not landed: could not verify the index in {where}: {_said(staged)}"
+        if staged.stdout:
+            files = [(path, "staged") for path in staged.stdout[:-1].split("\0")]
+            reason = _waits(repo, where, name, False, [], files, session, head, up)
+            return False, f"Not landed: moving {where} to {name} would reset staged work. {reason}"
     moved = (_git(repo, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", up) if forward else
              _git(repo, "reset", "--quiet", "--keep", up))
     if moved.returncode or _out(repo, "rev-parse", "HEAD") != up:
@@ -431,7 +440,7 @@ def _waits(repo, where: str, name: str, kept: bool, held: list, blocked: list, s
         said = "; ".join(x for x in (
             f"{len(mine)} commit(s) not on {name} (" + ", ".join(f"{c['sha'][:12]} {c['subject']}" for c in mine[:5]) + ")" if mine else "",
             "uncommitted " + ", ".join(f"{p} ({w})" for p, w in files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
-            + f" where {name} changes" if files else "") if x)
+            if files else "") if x)
         parts.append(f"{said}, {'of ' + label(sid) if sid else 'under no recorded claim'}")
         if sid and sid != session:
             _tell(sid, session, f"Your work keeps {where} from landing {name}, which holds newer work: {said}. Nothing of it was "

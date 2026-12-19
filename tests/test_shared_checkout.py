@@ -298,6 +298,63 @@ def test_a_shared_checkout_lands_past_another_projects_uncommitted_work(world):
         assert (w.records / rel).read_text(encoding="utf-8") == B_WIP[rel]
 
 
+@pytest.mark.parametrize("case", ["fast-forward", "added", "edited", "deleted", "intent", "late", "unreadable", "clear"])
+def test_landing_keeps_the_staged_version_of_a_separate_file(world, case, monkeypatch):
+    """A divergent update can reset the entire index even when the two trees agree at the staged path."""
+    w = world
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+    if case != "fast-forward":
+        write(w.records / "published.md", "shared\n")
+        git(w.records, "add", "published.md")
+        git(w.records, "commit", "-qm", "Local copy")
+    before = git(w.records, "rev-parse", "HEAD")
+    tip = publish_elsewhere(w, {"published.md": "shared\n", "another.md": "incoming\n"})
+    rel = "projects/beta/" + ("CONTEXT.md" if case in ("edited", "deleted") else "extra.md")
+    path = w.records / rel
+
+    def stage():
+        if case == "deleted":
+            git(w.records, "rm", "-q", rel)
+        else:
+            write(path, "staged\n")
+            git(w.records, "add", *(["-N"] if case == "intent" else []), rel)
+        write(path, "working copy\n")
+
+    if case == "late":
+        check = integrate._blocking
+
+        def concurrent(repo, changed):
+            result = check(repo, changed)
+            stage()
+            return result
+
+        monkeypatch.setattr(integrate, "_blocking", concurrent)
+    elif case == "unreadable":
+        read = integrate._git
+
+        def interrupt(repo, *args, **kwargs):
+            if args[:2] == ("diff", "--cached"):
+                return subprocess.CompletedProcess(args, 128, "", "index unavailable")
+            return read(repo, *args, **kwargs)
+
+        monkeypatch.setattr(integrate, "_git", interrupt)
+    elif case != "clear":
+        stage()
+    landed, why = worktree.land(str(w.records), session_id="A")
+    move = case in ("fast-forward", "clear")
+    assert landed == move and git(w.records, "rev-parse", "HEAD") == (tip if move else before), why
+    if case == "unreadable":
+        assert "index unavailable" in why
+    elif case != "clear":
+        if not move:
+            assert rel in why and "staged" in why and "B" in why, why
+            assert rel in " ".join(m["text"] for m in board.inbox("B"))
+        assert path.read_text() == "working copy\n"
+        assert blob(w.records, "", rel) == {"intent": "", "deleted": None}.get(case, "staged\n")
+        if case == "intent":
+            assert git(w.records, "status", "--porcelain", "--", rel) == "A " + rel
+
+
 @pytest.mark.parametrize("kind", ["tracked edit", "staged edit", "untracked file", "ignored file"])
 def test_landing_stops_where_the_remote_would_write_over_uncommitted_work_and_tells_its_owner(world, kind):
     """git itself would overwrite an ignored file there without a word; nothing here is written over, whoever's it is."""

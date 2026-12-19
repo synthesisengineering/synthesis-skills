@@ -417,9 +417,11 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   checkout on the upstream, and `synthesis worktree land` and `retire` land the main checkout, when every commit it
   holds is there already by content (a copy published from a clean checkout counts) and no uncommitted file,
   modified, staged, untracked or ignored, lies at a path the move writes: by a fast-forward, or by
-  `git reset --keep`, whose old tip stays in the reflog. Another project's uncommitted work elsewhere in the
-  checkout never blocks it. git would write over an ignored file at such a path without a word; landing stops
-  there instead. A live claim by another session protects even a clean file the update would change. The
+  `git reset --keep`, whose old tip stays in the reflog. A fast-forward can keep an unrelated staged edit.
+  The second operation replaces the entire index, so it waits for all staged work, even in another project.
+  The handoff can still publish the sender’s changes from a clean checkout. The report names whose staging
+  needs to finish before the shared checkout can move. An ignored file where Git would write also stops
+  the move. A live claim by another session protects even a clean file the update would change. The
   update stops if it cannot check the file list, local changes, Git operation or claims, or if the branch
   or commit changes during inspection. A checkout in the middle of a merge, rebase, cherry-pick or revert someone began is left as it
   is, since moving it would end that for them.

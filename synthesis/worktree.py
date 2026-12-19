@@ -433,8 +433,8 @@ def _delete_remote_branch(repo: str, remote: str, ref: str, default: str, head: 
 
 def land(path: str, *, fetch: bool = True, session_id: str = "") -> tuple[bool, str]:
     """Move the main checkout's default branch to the remote's when it is on it and every commit it holds is on the
-    remote already, by content, and no uncommitted file, another project's included, lies where the move writes; work
-    elsewhere in the checkout never blocks it (R15). Otherwise it is left as it is, with what waits and whose it is
+    remote already, by content, and no local work lies where the move writes. A divergent move also needs a clean
+    index, even for other projects (R15). Otherwise it is left as it is, with what waits and whose it is
     named, and each owner told on the board (integrate.land).
 
     Returns (landed or already current, what happened and why).

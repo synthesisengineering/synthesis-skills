@@ -4747,6 +4747,12 @@ CORE_BUDGET += 11 + 7 + 15 + 6
 PLUGIN_BUDGET += 11 + 7 + 15 + 6
 
 
+# D5/R15 divergent landing in integrate.py. Inspect all staged paths (3),
+# reject an incomplete read (2), identify owners and hold the move (4).
+CORE_BUDGET += 3 + 2 + 4
+PLUGIN_BUDGET += 3 + 2 + 4
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 
