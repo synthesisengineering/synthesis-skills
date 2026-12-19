@@ -168,7 +168,13 @@ Registration requires the same source on the new read and full transcript covera
 snapshot, missing transcript, changed source or missing provider ID keeps the filing open.
 The normal rule for replacing a previous receipt still applies. Repeat reads need no extra options.
 
-A repeat fetch checks that private record. A changed word, a missing meeting or an extra meeting that names
+A repeat fetch checks that private record. An unchanged ordinary export keeps its original fetch date,
+even when read on another day. A different account cannot replace the export with `--force`.
+The daily window rechecks the Google document for a reviewed filing or ordinary export. A
+`local-only` result locates an earlier file for review. It cannot verify the original words.
+Run the joint check above for any additional recordings.
+
+A changed word, a missing meeting or an extra meeting that names
 the source requires reconciliation. A window sweep keeps a registered source on its unsaved list if a
 file is missing or its bytes changed. For older combined files without a record, recover the originals and
 verify all their intervals before registering the set. To amend an established filing, keep its history,

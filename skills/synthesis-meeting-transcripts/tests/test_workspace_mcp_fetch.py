@@ -391,6 +391,101 @@ def test_fetch_refuses_on_unknown_and_on_two_matching_docs(monkeypatch, tmp_path
     assert run_main(monkeypatch, tmp_path, two, "standup", "--date", "2026-10-05") == 1
 
 
+@pytest.mark.parametrize("registered", [False, True])
+@pytest.mark.parametrize("case", ["same", "note", "turn", "tab", "unavailable"])
+def test_repeat_window_checks_the_declared_source_once(monkeypatch, tmp_path, capsys, registered, case):
+    first = row("doc1", "2026-10-05T15:00:00Z")
+    drive = FakeDrive(TABS, TEXTS, listing=first)
+    args = ("standup", "--date", "2026-10-05")
+    assert run_main(monkeypatch, tmp_path, drive, *args) == 0
+    folder = tmp_path / "repo/transcripts/meetings"
+    original, = folder.iterdir()
+    if registered:
+        stamp, = [s for s in original.read_text().splitlines() if s.startswith("**Source snapshot:**")]
+        front = f"> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n{stamp}\n---\n## Verbatim transcript\n"
+        split = DIALOGUE.index("00:06:00")
+        original.rename(folder / "early.md")
+        (folder / "early.md").write_text(front + DIALOGUE[:split])
+        (folder / "late.md").write_text(front + DIALOGUE[split:])
+        manifest = tmp_path / "saved.json"
+        manifest.write_text(json.dumps([{"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                                        for p in folder.iterdir()]))
+        assert run_main(monkeypatch, tmp_path, drive, *args, "--record-filing", str(manifest)) == 0
+    capsys.readouterr()
+    before = {p: p.read_bytes() for p in folder.parent.rglob("*") if p.is_file()}
+    tabs, texts = list(TABS), dict(TEXTS)
+    if case == "note":
+        texts["t.notes"] += " Amendment."
+    elif case == "turn":
+        texts["t.k2"] = DIALOGUE.replace("reply 1.", "reply one.")
+    elif case == "tab":
+        tabs[1] = {"tab_id": "t.new", "title": "Transcript"}
+        texts["t.new"] = DIALOGUE
+    check = FakeDrive(tabs, texts, errors=["inspect_doc_structure"] if case == "unavailable" else [], listing=first)
+    rc = run_main(monkeypatch, tmp_path, check, "--window", "2026-10-05", "2026-10-05")
+    result = json.loads(capsys.readouterr().out)
+    assert rc == int(case != "same")
+    assert result["unsaved"] == ([] if case == "same" else ["doc1"])
+    assert [a["document_id"] for name, a in check.calls if name == "inspect_doc_structure"] == ["doc1"]
+    assert (result["advance_through"] is None) == (case == "unavailable")
+    assert result["documents"][0]["source_check"] == {"same": "verified", "unavailable": "unknown"}.get(case, "changed")
+    assert "point 1." not in json.dumps(result) and "Summary of the meeting." not in json.dumps(result)
+    assert {p: p.read_bytes() for p in folder.parent.rglob("*") if p.is_file()} == before
+
+
+def test_repeat_window_keeps_local_edits_open_and_skips_undeclared_contents(monkeypatch, tmp_path, capsys):
+    doc1, doc2 = (row(name, "2026-10-05T15:00:00Z") for name in ("doc1", "doc2"))
+    for meeting, listing in (("standup", doc1), ("other", doc2)):
+        assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, TEXTS, listing=listing), meeting, "--date", "2026-10-05") == 0
+    capsys.readouterr()
+    saved = tmp_path / "repo/transcripts/meetings/standup-2026-10-05.md"
+    saved.write_text(saved.read_text().replace("point 1.", "point 77."))
+    check = FakeDrive(TABS, TEXTS, listing=lambda query: doc1 if "Standup" in query else doc1 + doc2)
+    rc = run_main(monkeypatch, tmp_path, check, "--window", "2026-10-05", "2026-10-05")
+    report = json.loads(capsys.readouterr().out)
+    assert rc == 1 and report["unsaved"] == ["doc1"]
+    assert [item["id"] for item in report["undeclared"]] == ["doc2"]
+    assert {a["document_id"] for name, a in check.calls if name != "search_drive_files"} == {"doc1"}
+    assert "point 77." in saved.read_text()
+
+
+def test_repeat_window_retains_the_original_fetch_date_and_account(monkeypatch, tmp_path, capsys):
+    drive = FakeDrive(TABS, TEXTS, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    args = ("standup", "--date", "2026-10-05")
+    assert run_main(monkeypatch, tmp_path, drive, *args) == 0
+    saved = tmp_path / "repo/transcripts/meetings/standup-2026-10-05.md"
+    prior = (FM.dt.date.today() - FM.dt.timedelta(days=1)).isoformat()
+    saved.write_text(saved.read_text().replace(" — " + FM.dt.date.today().isoformat(), " — " + prior))
+    original, written = saved.read_bytes(), saved.stat().st_mtime_ns
+    assert prior.encode() in original
+    for options in ([], ["--force"]):
+        assert run_main(monkeypatch, tmp_path, drive, *args, *options) == 0
+        assert (saved.read_bytes(), saved.stat().st_mtime_ns) == (original, written)
+    assert run_main(monkeypatch, tmp_path, drive, *args, "--account", "other@example.invalid", "--force") == 1
+    assert list(saved.parent.iterdir()) == [saved] and saved.read_bytes() == original
+
+
+def test_repeat_window_separates_header_matches_from_verified_exports(monkeypatch, tmp_path, capsys):
+    first = row("doc1", "2026-10-05T15:00:00Z")
+    drive = FakeDrive(TABS[:1], TEXTS, listing=first)
+    assert run_main(monkeypatch, tmp_path, drive, "standup", "--date", "2026-10-05") == 0
+    capsys.readouterr()
+    old = tmp_path / "repo/transcripts/meetings/earlier.md"
+    old.write_text("> Sources: Gemini doc `doc2` and Plaud recording `rec1`\n")
+    drive.listing += row("doc2", "2026-10-05T15:30:00Z")
+    drive.calls.clear()
+    day = FM.dt.date(2026, 10, 5)
+    result = FM.window("offline", config(tmp_path), "reader@example.invalid", day, day, now=LATER)
+    assert [(d["id"], d["source_check"]) for d in result["documents"]] == [
+        ("doc1", "verified"), ("doc2", "local-only")]
+    assert result["review_required"] == ["doc2"]
+    assert [a["document_id"] for name, a in drive.calls if name == "inspect_doc_structure"] == ["doc1"]
+    assert run_main(monkeypatch, tmp_path, drive, "--window", str(day), str(day)) == 1
+    assert json.loads(capsys.readouterr().out)["review_required"] == ["doc2"]
+    drive.tabs = TABS
+    assert FM.window("offline", config(tmp_path), "reader@example.invalid", day, day, now=LATER)["unsaved"] == ["doc1"]
+
+
 def test_a_changed_refetch_keeps_the_old_copy(monkeypatch, tmp_path):
     drive = FakeDrive(TABS, TEXTS, listing=row("doc1", "2026-10-05T15:00:00Z"))
     assert run_main(monkeypatch, tmp_path, drive, "standup", "--date", "2026-10-05") == 0

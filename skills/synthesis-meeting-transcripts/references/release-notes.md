@@ -33,6 +33,10 @@ the join can pass separate checks of both exports. The [joint check](protocol-st
 reports any saved speech that the reviewed passages leave unexplained. Each meeting counts once,
 even when several exports name it. The reviewer still establishes who spoke and where each meeting ends.
 
+The daily sweep checks current Google documents against their reviewed filings and ordinary
+exports. A changed sentence under the same document ID reopens the item. A header alone points
+to an earlier filing for review. An unchanged export keeps its original fetch date on repeat reads.
+
 ## 1.7.0 — verify earlier meeting files in place
 
 An intact short conversation can fall below the structural thresholds. Compare it against the archived

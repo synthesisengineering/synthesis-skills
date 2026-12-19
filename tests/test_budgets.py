@@ -4674,6 +4674,12 @@ PLUGIN_BUDGET += 5 + 10 + 14 + 4
 # organization sources before activation (20). setup.py reports failure (3).
 PLUGIN_BUDGET += 13 + 3 + 3 + 20 + 3
 
+# fetch-meeting.py scopes saved records to the account (3 net), shares the
+# export rendering and preserves the original fetch date (21 net), checks each
+# declared source once (15 net), reports verification, review and bookmark
+# holds (8 net), and describes the content reads in command help (1).
+PLUGIN_BUDGET += 3 + 21 + 15 + 8 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
