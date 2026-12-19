@@ -391,6 +391,61 @@ def test_carry_role_changes_need_an_independent_read(tmp_path, replacement, gaps
     assert "Workshop" not in result.stdout and "Editor" not in result.stdout
 
 
+def test_source_actions_detect_substitution_and_an_omission_in_both_counts(tmp_path):
+    _, plan, _ = carry_pair(tmp_path)
+    inventory, review = tmp_path / "requests.json", tmp_path / "roles.json"
+    inventory.write_text(json.dumps({"first": "Approve the old map.", "later": "Do not approve the new map."}))
+    details = {"first": {"source": "request-1", "evidence": "answer-1"},
+               "later": {"source": "request-2", "owner": "Editor", "recipient": "Printer"}}
+    review.write_text(json.dumps(details))
+    older = ("## Answered Questions\n- Approve the old map.\n  **Decay ID:** first\n  **Source:** request-1\n"
+             "  **Resolved:** 2026-12-08\n  **Evidence:** answer-1\n")
+    newer = ("## Open Actions\n- Do not approve\n  the new map.\n  **Decay ID:** later\n  **Source:** request-2\n"
+             "  **Owner:** Editor\n  **Recipient:** Printer\n  **Deadline:** none\n")
+    plan.write_text(older + newer)
+    common = ["actions", "--day", plan.stem, "--plan", str(plan), "--review-from", str(review),
+              "--ask", "first", "--source-actions", str(inventory)]
+    args = [*common, "--ask", "later", "--source-count", "2", "--expect-deadline", "later", "none"]
+    good = run(tmp_path, *args, "--json")
+    assert good.returncode == 0 and json.loads(good.stdout)["action_gaps"] == []
+    assert json.loads(good.stdout)["actions_checked"] == ["first", "later"]
+    for text, changed in ((newer.replace("Do not approve", "Approve"), "later"),
+                          (newer.replace("new map", "old map"), "later"),
+                          (newer + "  Send the proof.\n", "later"),
+                          (newer.replace("approve", "approve `today`"), "later")):
+        plan.write_text(older + text)
+        failed = run(tmp_path, *args)
+        assert failed.returncode == 1 and f"{changed}: check action" in failed.stdout
+        assert "map" not in failed.stdout + failed.stderr
+    plan.write_text(older.replace("Approve", "Cancel") + newer)
+    mismatch = run(tmp_path, *args, "--json")
+    assert mismatch.returncode == 1 and json.loads(mismatch.stdout)["action_gaps"] == ["first"]
+    plan.write_text(older)
+    review.write_text(json.dumps({"first": details["first"]}))
+    missing = run(tmp_path, *common, "--source-count", "1")
+    assert missing.returncode == 2 and "inventory" in missing.stderr and "map" not in missing.stderr
+
+
+def test_source_actions_keep_independent_ids_and_check_only_fresh_requests(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    requests = tmp_path / "requests.json"
+    plan.write_text(plan.read_text().replace("- Follow up", "**1. Follow up**") +
+                    "## Open Actions\n- Printed copies\n  **Decay ID:** print\n  **Owner:** Other reader\n"
+                    "  **Source:** `thread-5`\n  **Deadline:** Thursday 2026-12-10 11:00 UTC\n")
+    common = [*args, "--source-actions", str(requests), "--ask", "call"]
+    requests.write_text('{"call":"**Follow up**"}')
+    assert run(tmp_path, *common).returncode == 2
+    check = [*common, "--source-count", "1", "--json"]
+    good = run(tmp_path, *check)
+    assert good.returncode == 0 and json.loads(good.stdout)["actions_checked"] == ["call"]
+    assert run(tmp_path, *check, "--source-actions", str(requests)).returncode == 2
+    for bad in ('{"other":"private"}', '{"call":""}', '{"call":"private","call":"**Follow up**"}',
+                '{"call":null}', '{"call":["private"]}', '[]', '{}', 'null'):
+        requests.write_text(bad)
+        result = run(tmp_path, *check)
+        assert result.returncode == 2 and "private" not in result.stdout + result.stderr
+
+
 def test_actions_introduction_requires_clarification_then_follows_explicit_reply(tmp_path):
     prior, plan, args = carry_pair(tmp_path)
     roles = tmp_path / "roles.json"

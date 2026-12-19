@@ -230,6 +230,8 @@ def action_entries(path, *, prior=False):
     raw = dict(enumerate(path.read_text(encoding="utf-8").splitlines(), 1))
     for block, held in blocks:
         number, fields = block[0][0], {}
+        title = decay_sweep.BOLD_NUMBERED.sub(r"\1\3\2\4\2", raw[number])
+        wording = [re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", title)]
         for at, line in block:
             when = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*Deadline:\*\*|\*\*Deadline\*\*:|Deadline:)\s*(.*)", line, re.I)
             if when:
@@ -252,6 +254,11 @@ def action_entries(path, *, prior=False):
             field = decay_sweep.FIELD.search(line)
             if field:
                 fields.setdefault(field[1].lower(), []).append(field[2].strip())
+            # Keep inline literals and continuations, even after a metadata line.
+            if at != number and not (detail or when or decay_sweep.FIELD.match(
+                    re.sub(r"^\s*(?:[-*+]\s+)?", "", raw[at]))):
+                wording.append(raw[at])
+        fields["action"] = " ".join(" ".join(wording).split())
         if "review_source" not in fields:
             request = re.match(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*[^*]+\*\*\s+)?(?:Answer|Reply to) "
                                r"((?:WhatsApp|iMessage) [0-9]+)(?=[.,;]?(?:\s|$))", raw[number])
@@ -298,8 +305,7 @@ def reference_set(values):
     return refs
 
 
-def read_review(path, expected):
-    """Compare each request with the review made from the original conversations."""
+def private_mapping(path):
     def unique(pairs):
         obj = dict(pairs)
         if len(obj) != len(pairs):
@@ -307,9 +313,14 @@ def read_review(path, expected):
         return obj
 
     try:
-        review = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     except (ValueError, RecursionError):
         raise ValueError("review needs valid JSON with unique keys") from None
+
+
+def read_review(path, expected):
+    """Compare each request with the review made from the original conversations."""
+    review = private_mapping(path)
     if not isinstance(review, dict) or not review or review.keys() - set(expected):
         raise ValueError("review needs one or more IDs in the comparison")
     for row in review.values():
@@ -359,6 +370,9 @@ def actions(args) -> dict:
     if args.review_from and len(args.review_from) != 1:
         raise ValueError("use --review-from once for all selected requests")
     review_file = args.review_from[0] if args.review_from else None
+    if args.source_actions and len(args.source_actions) != 1:
+        raise ValueError("use one independent request inventory")
+    inventory = args.source_actions[0] if args.source_actions else None
     if args.carry_from:
         prior = args.carry_from[0]
         if (len(args.carry_from) != 1 or not decay_sweep.PLAN.fullmatch(prior.name)
@@ -366,8 +380,8 @@ def actions(args) -> dict:
             raise ValueError("use --carry-from once with an earlier dated plan in this plan's folder")
         files.append(prior)
     versions = {}
-    for path in files + (args.review_from or []):
-        if path == review_file:
+    for path in files + (args.review_from or []) + (args.source_actions or []):
+        if path in (review_file, inventory):
             if not path.is_file() or path.suffix != ".json" or path.is_symlink():
                 raise ValueError("name a regular JSON file directly for the review")
         elif not path.is_file() or path.suffix != ".md" or path.is_symlink():
@@ -384,6 +398,16 @@ def actions(args) -> dict:
     count = args.source_count[0] if args.source_count else None
     if count is not None and count != len(expected):
         raise ValueError(f"source count {count}, IDs supplied {len(expected)}. Check grouped requests and later replies.")
+
+    wording = {}
+    if inventory:
+        if count is None or any(inventory.samefile(p) for p in files + (args.review_from or [])):
+            raise ValueError("keep a separate request inventory and supply the independent --source-count")
+        wording = private_mapping(inventory)
+        if not isinstance(wording, dict) or not wording or wording.keys() != set(expected):
+            raise ValueError("request inventory must match every fresh ID. Recheck later questions and grouped requests.")
+        if any(not isinstance(value, str) or not value.strip() for value in wording.values()):
+            raise ValueError("each request in the inventory needs the action read from the source")
 
     reviewed, carried = set(expected), {}
     if args.carry_from:
@@ -427,7 +451,7 @@ def actions(args) -> dict:
                 stamp = fields["resolved"][0].removeprefix("✅").strip().split()
                 if stamp and datetime.fromisoformat(stamp[0].replace("Z", "+00:00")).date() <= day:
                     status = "resolved"
-            if key in review and len(keys) == 1:
+            if (key in review or key in wording) and len(keys) == 1:
                 saved_entries[key] = fields
             if key in carried and status != "unclear":
                 missing = carry_gaps(carried[key], fields, key in due, status == "resolved", key in roles)
@@ -446,6 +470,10 @@ def actions(args) -> dict:
         if before != (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns):
             raise ValueError("a review or plan changed during the comparison")
     result = {"open": [], "resolved": [], "missing": [], "unclear": []}
+    if wording:
+        result.update(actions_checked=list(wording), action_gaps=[
+            key for key, value in wording.items()
+            if len(matches[key]) != 1 or saved_entries.get(key, {}).get("action") != " ".join(value.split())])
     if args.carry_from:
         result.update(carried=list(carried), carry_gaps=gaps)
     if roles:
@@ -632,6 +660,8 @@ def main(argv=None) -> int:
                    help="also check every open commitment in the earlier dated plan, outside the source count")
     a.add_argument("--source-count", type=int, action="append", metavar="N",
                    help="total requests counted in the original conversations before reading the plan")
+    a.add_argument("--source-actions", type=Path, action="append", metavar="FILE",
+                   help="private independent JSON mapping each fresh ID to its reviewed action wording")
     a.add_argument("--review-list", nargs=3, action="append", default=[], metavar=("FILE", "HEADING", "IDS"),
                    help="one comma-separated ID group per source row, joining separate asks in one row with +")
     a.add_argument("--ask", action="append", default=[], help="a separate request's Decay ID, repeat for each")
@@ -662,10 +692,13 @@ def main(argv=None) -> int:
             scope += f", {len(result['roles_checked'])} checked for owner and recipient"
         if "references_checked" in result:
             scope += f", {len(result['references_checked'])} checked for message references"
+        scope += (f", {len(result['actions_checked'])} actions compared" if "actions_checked" in result
+                  else ", action wording unchecked")
         different = [row for row in deadlines if row["found"] != row["expected"]]
         print(json.dumps(result) if args.json else "\n".join(
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
+            + [f"{key}: check action" for key in result.get("action_gaps", [])]
             + [f"{r['id']}: check {', '.join(r['fields'])}"
                for r in result.get("carry_gaps", []) + result.get("role_gaps", []) + result.get("reference_gaps", [])]
             + [f"{r['id']}: clarify {', '.join(r['fields'])}" for r in result.get("clarify", [])]
@@ -676,7 +709,8 @@ def main(argv=None) -> int:
             + [f"{r['id']}: expected deadline {r['expected']}, found {r['found'] or 'no single verified deadline'}"
                for r in different]))
         return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or result.get("carry_gaps")
-                        or result.get("unverified_sources") or result.get("role_gaps") or result.get("reference_gaps") or different))
+                        or result.get("action_gaps") or result.get("unverified_sources") or result.get("role_gaps")
+                        or result.get("reference_gaps") or different))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

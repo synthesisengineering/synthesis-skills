@@ -4764,6 +4764,11 @@ PLUGIN_BUDGET += 14 + 26 + 17
 CORE_BUDGET += 127 + 23 + 14 + 41 + 11 + 8
 PLUGIN_BUDGET += 127 + 23 + 14 + 41 + 11 + 8
 
+# R5 daily requests. day_sweep.py extracts action text (7), shares a private
+# JSON reader (4), checks the independent inventory (13), compares entries
+# (4) and exposes the option, results and exit status (6).
+PLUGIN_BUDGET += 7 + 4 + 13 + 4 + 6
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
