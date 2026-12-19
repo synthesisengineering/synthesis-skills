@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from synthesis import board, project
+from synthesis import board, gitrun, project
 
 CONTEXT = """# Alpha
 
@@ -383,6 +383,32 @@ def test_record_freshness_compares_with_the_fetched_upstream_only(kb, tmp_path):
     _git(kb, "fetch", "-q", "origin")
     fresh, detail = project.record_freshness(proj)
     assert not fresh and "1 commit(s) behind fetched origin/main" in detail
+
+
+def test_project_tree_reads_keep_the_place_of_an_absent_project(kb):
+    folder = kb / "projects/alpha"
+    first = _git(kb, "rev-parse", "HEAD:projects/alpha")
+    (folder / "draft.md").write_text("Next decision\n")
+    _commit_all(kb, "Update project")
+    last = _git(kb, "rev-parse", "HEAD:projects/alpha")
+    assert first != last
+    revs = ["HEAD~1", "absent", "HEAD"]
+    assert project._project_trees(kb, revs, "projects/alpha") == [first, "", last]
+    assert project._project_trees(folder, revs, "./") == [first, "", last]
+
+
+@pytest.mark.parametrize("exit_code, rows", [(1, 2), (0, 1), (0, 3)])
+def test_an_unreliable_tree_read_cannot_report_a_match(kb, monkeypatch, exit_code, rows):
+    tree = _git(kb, "rev-parse", "HEAD:projects/alpha")
+
+    def interrupted(where, *args, given, text, timeout):
+        assert args == ("cat-file", "--batch-check=%(objectname)")
+        assert given == "HEAD:projects/alpha\npeer:projects/alpha\n"
+        return subprocess.CompletedProcess(args, exit_code, (tree + "\n") * rows)
+
+    monkeypatch.setattr(gitrun, "run", interrupted)
+    with pytest.raises(RuntimeError, match="could not read all project trees"):
+        project._project_trees(kb, ["HEAD", "peer"], "projects/alpha")
 
 
 def test_one_published_checkpoint_matches_separate_local_commits_without_hiding_other_work(kb, tmp_path):
