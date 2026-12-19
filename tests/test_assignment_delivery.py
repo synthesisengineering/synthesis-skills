@@ -241,6 +241,31 @@ def test_wrong_destination_and_refused_delivery_remain_open(seats, harness):
 
 
 @pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_held_assignment_reports_the_refusal_before_going_quiet(seats, harness):
+    reason = "The receiving project refused the message."
+    assignments.expect("issue", TARGET, NOTICE)
+    assignments.hold("issue", TARGET, NOTICE, reason)
+    assert assignments.status("issue", TARGET, NOTICE)["stage"] == "blocked"
+    first = stop("issue", harness, "I saved the brief.")
+    assert first["decision"] == "block" and TARGET in first["reason"] and reason in first["reason"]
+    second = stop("issue", harness, "I saved the brief.", repeated=True)
+    assert second.get("decision") is None and TARGET in second["systemMessage"] and reason in second["systemMessage"]
+    assert stop("issue", harness, "The print order is ready.") == {}
+    status = assignments.status("issue", TARGET, NOTICE)
+    assert status["stage"] == "blocked" and status["reason"] == reason and not status["receipt"]
+    assert not board.inbox("accept", "layout")
+    changed = "The destination inbox is unavailable."
+    assignments.hold("issue", TARGET, NOTICE, changed)
+    assert changed in stop("issue", harness, reason)["reason"]
+    assert stop("issue", harness, "Unsent to project:layout. " + changed, repeated=True) == {}
+    assert stop("issue", harness, "The print order is ready.") == {}
+    assert changed in stop("issue", harness, "I saved the brief for project:layout.")["reason"]
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    assert stop("issue", harness, "The handoff is complete.", repeated=True) == {}
+    assert len(board.inbox("accept", "layout")) == 1
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
 def test_receipt_and_later_owner_acknowledgment_are_distinct(seats, harness):
     assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
     sent = command("issue", "msg", "--durable", TARGET, NOTICE)
@@ -286,6 +311,21 @@ def test_retry_recovers_a_delivery_interrupted_before_the_sender_saved_its_recei
     receipt = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
     assert receipt in command("issue", "msg", "--durable", TARGET, NOTICE).stdout
     assert [message["id"] for message in board.inbox("accept", "layout")] == [receipt]
+
+
+def test_reporting_a_hold_cannot_silence_a_changed_reason_or_other_assignment(seats):
+    assignments.expect("issue", TARGET, NOTICE)
+    assignments.hold("issue", TARGET, NOTICE, "No address.")
+    reports = []
+    assert assignments.turn_notice("issue", "No address.", {}, reports)[0] == ""
+    assert len(reports) == 1
+    assignments.hold("issue", TARGET, NOTICE, "Sender is offline.")
+    assignments.expect("issue", TARGET, "Different notice.")
+    assignments.hold("issue", TARGET, "Different notice.", "No address.")
+    assignments.reported("issue", reports)
+    warning, _ = assignments.turn_notice("issue", "I saved the brief.", {}, [])
+    assert "Sender is offline." in warning and "No address." in warning
+    assert not board.inbox("accept", "layout")
 
 
 def test_missing_or_changed_delivered_evidence_holds_a_retry(seats, tmp_path):

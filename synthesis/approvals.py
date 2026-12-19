@@ -40,8 +40,8 @@ NOT = r"(?:n['’]t|\b(?:not|never|no|cannot|dont|cant|wont))"  # "don't approve
 # is not a code ends the list: "approve code <code>", the form hook text is rewritten to, approves nothing
 # (hook._defuse), and neither does pasted context that opens the next line with a code. A negation before the
 # word, across any space, line break or removed block, is part of the match so that it can be refused.
-CODE = LazyPattern(rf"(?:({NOT})[\s/]+)?\bapprove{GAP}+({ONE}(?:(?:{GAP}*,{GAP}*(?:and{GAP}+)?|{GAP}+and{GAP}+|{GAP}+){ONE})*)",
-                  re.IGNORECASE)
+CODE_LIST = rf"{ONE}(?:(?:{GAP}*,{GAP}*(?:and{GAP}+)?|{GAP}+and{GAP}+|{GAP}+){ONE})*"
+CODE = LazyPattern(rf"(?:({NOT})[\s/]+)?\bapprove{GAP}+({CODE_LIST})", re.IGNORECASE)
 # A harness wraps what it inserts into a prompt in a pair of tags: a closing tag, or the start of an opening one.
 TAG = LazyPattern(r"<(?:(/)([^\W\d][\w.:-]*)\s*>|([^\W\d][\w.:-]*)(?=[\s/>]))")
 CUT = " / "  # stands where a wrapped block was: it ends a list and parts the word from a code
@@ -546,7 +546,7 @@ def withdraw_from_prompt(prompt, record, me, turn, codex):
     """Withdraw only an exact, affirmative instruction in this chat, before dispatch."""
     if not me or not ("withdraw" in prompt.lower() or "reject" in prompt.lower()):
         return []
-    decision = rf"(?P<bold>\*\*)?(?P<tick>\x60)?(withdraw|reject){GAP}+({ONE})(?(tick)\x60)(?(bold)\*\*)"
+    decision = rf"(?P<bold>\*\*)?(?P<tick>\x60)?(withdraw|reject){GAP}+({CODE_LIST})(?(tick)\x60)(?(bold)\*\*)"
     match = re.fullmatch(decision, prompt.strip(), re.IGNORECASE)
     if match and codex and began(record, turn) not in TYPED_TURNS:
         return ["The chat cannot identify who sent that withdrawal. Hold the action while the principal confirms it in a free-text card showing the original preview."]
@@ -559,28 +559,33 @@ def withdraw_from_prompt(prompt, record, me, turn, codex):
                 return []  # cancellation cards, like the preferred approval card, ask for free text
     if not match:
         return []
-    reject, code = match[3].lower() == "reject", match[4].lower()
+    codes = dict.fromkeys(re.findall(ONE, match[4].lower()))
     with alone():
-        marker = _dir("answered") / f"{code}.json"
-        request_file = _request_file(code)
-        pending_data, prior = paths.read_json(request_file), paths.read_json(marker)
-        files = [path for folder in ("grants", "effects") for path in _dir(folder).glob("*.json")
-                 if (data := paths.read_json(path)).get("code") == code and data.get("session") == me]
-        if pending_data.get("session") == me:
-            files.append(request_file)
-        if not files:
-            if prior.get("session") == me:
-                if prior.get("withdrawn"):
-                    return [f"Withdrawal of {code} was already recorded."]
-                # A guard can still return an unused reservation. A dispatched action may already have run.
-                paths.write_json(marker, {"session": me, "withdrawn": True, "check_dispatch": True, "left": []})
-            return [f"No action is waiting on {code} in this chat. Check the provider receipt if it already started."]
-        paths.write_json(marker, {"session": me, "withdrawn": True, "rejected": reject, "left": []})
-        for file in files:
-            file.unlink(missing_ok=True)
-        if reject:
-            return [f"Rejected {code} before dispatch. Do not retry or request the same action again."]
-        return [f"Withdrew approval {code} before dispatch."]
+        return [_withdraw_one(code, me, match[3].lower() == "reject") for code in codes]
+
+
+def _withdraw_one(code, me, reject):
+    """Under the dispatch lock, report the outcome of each code independently."""
+    marker = _dir("answered") / f"{code}.json"
+    request_file = _request_file(code)
+    pending_data, prior = paths.read_json(request_file), paths.read_json(marker)
+    files = [path for folder in ("grants", "effects") for path in _dir(folder).glob("*.json")
+             if (data := paths.read_json(path)).get("code") == code and data.get("session") == me]
+    if pending_data.get("session") == me:
+        files.append(request_file)
+    if not files:
+        if prior.get("session") == me:
+            if prior.get("withdrawn"):
+                return f"Withdrawal of {code} was already recorded."
+            # A guard can still return an unused reservation. A dispatched action may already have run.
+            paths.write_json(marker, {"session": me, "withdrawn": True, "check_dispatch": True, "left": []})
+        return f"No action is waiting on {code} in this chat. Check the provider receipt if it already started."
+    paths.write_json(marker, {"session": me, "withdrawn": True, "rejected": reject, "left": []})
+    for file in files:
+        file.unlink(missing_ok=True)
+    if reject:
+        return f"Rejected {code} before dispatch. Do not retry or request the same action again."
+    return f"Withdrew approval {code} before dispatch."
 
 
 def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "", codex: bool = False,

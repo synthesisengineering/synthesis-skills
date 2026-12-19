@@ -4,6 +4,22 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.62.0] - 2026-12-19
+
+### Added
+
+- Two computers can compare local branches across active workspaces without contacting a remote. The report separates different commits from local edits and also checks secondary branches and repositories that the daily sync skips.
+- A daily plan can cite the right message and reverse what someone asked. The daily review can now compare the action in each entry with a separate reading of the original conversation. It reports which requests are missing or different without printing their private text.
+- When two recorders capture overlapping parts of a meeting, the verifier can locate each complete recording that appears exactly once. If a comparison fails, it identifies the recordings to check and the first ten gaps in the saved conversation by line number.
+
+### Fixed
+
+- An assistant could ask someone to reply with a phrase such as “send the report” and then ask for a code for the same action. The approval check now flags these instructions and equivalent pairs of buttons. Ordinary questions about dates and recipients stay available.
+- A person can reject several pending actions in one reply. Each code has its own result. If an action may already have started, the assistant must check the destination before trying again.
+- An approval preview for a connector could use a different tool name from the one the app would run. The preview now checks the name before asking for a code.
+- Recording why a project handoff failed could silence the reminder before the sender heard about it. The assistant now gets a chance to explain the failure. If the explanation is missing on the second attempt, the hook returns a warning. The assignment stays open until its destination has a receipt.
+- A meeting appendix could contain the only complete copy of a conversation. The verifier now checks the primary conversation before the appendix. It includes an opening or continuation from a second recorder in the original order and checks the speakers, timestamps and words against the supplied exports.
+
 ## [5.61.0] - 2026-12-19
 
 ### Added

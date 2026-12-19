@@ -479,12 +479,14 @@ def stop(payload):
         last = previous.get("by", "")
         watched = previous.get("handoff", {})
         handoff, watch = "", {}
+        blockers = []
         reply = str(payload.get("last_assistant_message") or "")
         if safe and (watched or (paths.board() / "assignments").is_dir() or "for " in reply.lower()):
             from synthesis import assignments
             try:
-                handoff, watch = assignments.turn_notice(paths.session_id(payload), reply, watched)
+                handoff, watch = assignments.turn_notice(paths.session_id(payload), reply, watched, blockers)
             except (OSError, ValueError) as exc:
+                blockers.clear()
                 handoff, watch = f"The assignment receipt could not be verified ({exc}).", {"unverified": True}
         reason, note, by = None, None, ""
         if handoff and not watched:
@@ -494,8 +496,7 @@ def stop(payload):
             by = "handoff"
         elif last != "reply":  # the reply this check already sent back is never sent back twice
             from synthesis import decisions
-            reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.problem(
-                reply_check.QUOTED.sub("", reply), payload)
+            reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.reply_problem(reply, payload)
             by = "reply" if reason else ""
         if not reason:
             reason, note = autopilot.evaluate(payload, config)
@@ -510,7 +511,12 @@ def stop(payload):
     if visible:
         result["systemMessage"] = _defuse(visible)
     if result:
-        print(json.dumps(result))
+        print(json.dumps(result), flush=True)
+    if blockers and not reason:
+        try:
+            assignments.reported(paths.session_id(payload), blockers)
+        except (OSError, ValueError):
+            pass  # The warning remains due if the ledger changed or could not be updated.
     return 0
 
 

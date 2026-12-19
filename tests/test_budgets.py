@@ -4764,6 +4764,53 @@ PLUGIN_BUDGET += 14 + 26 + 17
 CORE_BUDGET += 127 + 23 + 14 + 41 + 11 + 8
 PLUGIN_BUDGET += 127 + 23 + 14 + 41 + 11 + 8
 
+# R5 daily requests. day_sweep.py extracts action text (7), shares a private
+# JSON reader (4), checks the independent inventory (13), compares entries
+# (4) and exposes the option, results and exit status (6).
+PLUGIN_BUDGET += 7 + 4 + 13 + 4 + 6
+
+# R5 meeting export checks. verify_transcripts.py recognizes filed headings
+# and notes (5), reconstructs ordered, nonempty recorder sections (25),
+# and excludes appendices before locating the primary passage (2).
+PLUGIN_BUDGET += 5 + 25 + 2
+
+# R1/R2/R4 held assignment. Record the exact reported hold (7), expose its
+# blocked status and check it at turn end (3), then confirm a final reply
+# or warning only when the hook is through requesting revisions (7).
+CORE_BUDGET += 7 + 3 + 7
+PLUGIN_BUDGET += 7 + 3 + 7
+
+# R3 and R8. decisions.problem detects an improvised consent phrase (3),
+# recognizes send/hold buttons (3) and explains the standard decision (2).
+CORE_BUDGET += 3 + 3 + 2
+PLUGIN_BUDGET += 3 + 3 + 2
+
+# R5. verify_transcripts.py locates complete contained recordings (4),
+# identifies failed sources (5), bounds gap samples (3) and shows both (4).
+PLUGIN_BUDGET += 4 + 5 + 3 + 4
+
+# R3 and R8. decisions.py recognizes direct reply instructions (1) and
+# distinguishes what to type from a quoted example (12). Hook passes the
+# original message to this check instead of stripping all quotes (-1).
+CORE_BUDGET += 1 + 12 - 1
+PLUGIN_BUDGET += 1 + 12 - 1
+
+# R13.5. repo_state.py includes manual repositories (4), validates the
+# active inventory (32), reads local refs and working copy state (28),
+# compares private branch identifiers and missing tips (33), and adds
+# read-only options, usage and a separate result code (12).
+PLUGIN_BUDGET += 4 + 32 + 28 + 33 + 12
+
+# R3 and R8. approvals.py serializes a whole refusal under the dispatch lock
+# and reports each result (5). decisions.py checks every displayed code (1).
+CORE_BUDGET += 5 + 1
+PLUGIN_BUDGET += 5 + 1
+
+# R3 and R8. decisions.py identifies the originating connector harness (4),
+# checks its hook spelling (3) and stops an unverified Codex app preview (2).
+CORE_BUDGET += 4 + 3 + 2
+PLUGIN_BUDGET += 4 + 3 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

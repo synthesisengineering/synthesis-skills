@@ -140,12 +140,53 @@ def test_the_first_question_includes_the_decision_and_both_outcomes(tool, sender
     assert ask(all_text)
 
 
-def test_stop_catches_an_ordinary_preliminary_question_once(sender_session, capsys):
-    payload = {**sender_session, "last_assistant_message": "May I send the message as written?"}
+@pytest.mark.parametrize("phrase", [
+    "Reply **send the assessment** to deliver the exact text below, or **hold the assessment** to keep it private.",
+    "Please reply with “post the report” or “hold the report”.",
+    "Type ‘install the update’ to continue or ‘skip it’ to leave this device alone.",
+    "Respond with `publish the build` or `cancel`.",
+    "Say yes to send this to the other chat.",
+])
+def test_action_phrases_cannot_substitute_for_the_decision(phrase, sender_session):
+    for text in (phrase, "I recommend approving because the copy is ready. "
+                 "If you approve, it goes out. If you reject, it stays here. " + phrase):
+        assert "Ask once" in decisions.problem(text, sender_session)
+        assert "Ask once" in guards.check("request_user_input_async", {"questions": [{"title": text}]},
+                                          {}, session=sender_session)
+    assert not approvals.pending()
+
+
+def test_choices_about_the_work_do_not_request_action_authority(sender_session):
+    for choices in (["Send it", "Hold it"], [{"label": "Deploy", "description": "This version"}, {"label": "Skip"}]):
+        assert "Ask once" in decisions.problem("Which option?", sender_session, choices)
+        assert "both outcomes" in decisions.problem("No Synthesis code required.", sender_session, choices)
+    for text in ("Reply with the date or time of the meeting.",
+                 "The team can send the assessment or hold the assessment.",
+                 "Which version should we check first, draft or final?",
+                 "The build passed. Please review the results.",
+                 "This command prints the word install or update."):
+        assert not decisions.problem(text, sender_session)
+
+
+@pytest.mark.parametrize("message", [
+    "May I send the message as written?",
+    "Reply with “send the assessment” to deliver it or “hold the assessment” to keep it private.",
+    "Type ‘install the update’ to continue or ‘skip it’ to leave this device alone.",
+])
+def test_stop_catches_an_ordinary_preliminary_question_once(sender_session, capsys, message):
+    payload = {**sender_session, "last_assistant_message": message}
     hook.stop(payload)
     assert "Ask once" in json.loads(capsys.readouterr().out)["reason"]
     hook.stop({**payload, "stop_hook_active": True})
     assert not capsys.readouterr().out
+
+
+def test_stop_does_not_treat_a_quoted_example_as_a_decision(sender_session, capsys):
+    for example in ("Example from the earlier turn, “May I send the message?”",
+                    "The instruction was “Type ‘install the update’ to continue.”",
+                    "The options were ‘send the assessment’ and ‘hold the assessment’."):
+        hook.stop({**sender_session, "last_assistant_message": example})
+        assert not capsys.readouterr().out
 
 
 def test_a_real_hook_returns_a_denial_with_a_preview_and_never_grants_it(
@@ -176,6 +217,53 @@ def test_an_ambiguous_rejection_cancels_nothing(prompt, sender_session):
     hook.user_prompt_submit({**sender_session, "prompt": prompt.format(key)})
     hook.user_prompt_submit({"session_id": "other", "prompt": f"reject {key}"})
     assert approvals.pending() == [key]
+
+
+def test_both_choices_must_cover_every_current_code(sender_session):
+    first, second = (code(guards.check(TOOL, dict(GIVEN, prompt=text), {}, session=sender_session))
+                     for text in ("Prepare the change.", "Open the review."))
+    def check(yes, no):
+        return decisions.reply_problem(
+            f"Type `approve {yes}` or `reject {no}`. I recommend approving because both are ready. "
+            "If you approve, both proceed. If you reject, both stay local.", sender_session)
+    pair = f"{first} {second}"
+    assert not check(pair, pair)
+    assert check(pair, first) and check(first, pair)
+    assert check(pair, pair + " 9abcde")
+    hook.user_prompt_submit({**sender_session, "prompt": f"reject {second}"})
+    assert check(pair, pair)
+
+
+@pytest.mark.parametrize("separator", [" ", ", ", " and "])
+def test_one_refusal_covers_the_pending_step_and_unused_grant_only(sender_session, principal, separator):
+    requests = [guards.check(TOOL, dict(GIVEN, prompt=text), {}, session=sender_session)
+                for text in ("Prepare the change.", "Open the review.", "Unrelated.")]
+    first, second, keep = map(code, requests)
+    assert principal(requests[0])
+    pair = first + separator + second
+    for text in (f"> reject {pair}", f"reject {pair}?", f"reject {pair} unless ready",
+                 f"reject {pair} bad-code", f"reject {first}\n{second}"):
+        assert approvals.withdraw_from_prompt(text, "", "S-principal", "", False) == []
+    prompt = f"**`reject {pair} {first.upper()}`**"
+    assert not approvals.typed_codes(prompt)
+    result = approvals.withdraw_from_prompt(prompt, "", "S-principal", "", False)
+    assert len(result) == 2 and all(f"Rejected {key} before dispatch" in msg for key, msg in zip((first, second), result))
+    assert approvals.pending() == [keep]
+    assert guards.check(TOOL, dict(GIVEN, prompt="Prepare the change."), {}, session=sender_session)
+    assert not principal(requests[1])
+
+
+def test_a_refusal_cannot_undo_dispatch_or_cancel_another_chats_step(sender_session, principal):
+    sent = guards.check(TOOL, GIVEN, {}, session=sender_session)
+    assert principal(sent) and guards.check(TOOL, GIVEN, {}, session=sender_session) is None
+    here = code(guards.check(TOOL, dict(GIVEN, prompt="Next step."), {}, session=sender_session))
+    there = code(guards.check(TOOL, dict(GIVEN, prompt="Other chat."), {}, session={"session_id": "other"}))
+    group = f"reject {code(sent)} {there} {here}"
+    notes = approvals.withdraw_from_prompt(group, "", sender_session["session_id"], "", False)
+    assert len(notes) == 3 and all("Check the provider receipt" in msg for msg in notes[:2])
+    assert f"Rejected {here} before dispatch" in notes[2]
+    assert approvals.pending() == [there]
+    assert "already recorded" in approvals.withdraw_from_prompt(group, "", sender_session["session_id"], "", False)[2]
 
 
 def test_an_unused_grant_can_be_rejected_before_execution(sender_session, principal):
