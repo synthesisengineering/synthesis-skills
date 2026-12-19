@@ -359,6 +359,11 @@ def cmd_takeover(args) -> int:
     path = Path(args.plan).expanduser().resolve()
     if not session:
         return _fail("no session id: pass --session")
+    with board._claim_lock():
+        return _takeover(session, path)
+
+
+def _takeover(session: str, path: Path) -> int:
     plan = load(path)
     owner = plan.field("owner session")
     if plan.status not in OPEN:
@@ -369,18 +374,28 @@ def cmd_takeover(args) -> int:
     if owner and owner != session and time.time() - activity < limit:
         return _fail(f"refused: owner {owner} was active {int((time.time() - activity) / 60)} min ago (limit "
                      f"{limit // 60} min); message it with `synthesis msg {owner} ...` instead")
-    claim = os.path.realpath(path)
-    if held and claim in held.claims:
-        board.release(owner, [claim])
-    try:
-        board.claim(session, [str(path)], goal=f"autopilot: {plan.title}"[:120], harness=paths.harness())
-    except board.ClaimConflict as exc:
-        return _fail(f"refused: {exc}")
-    if owner and owner != session:
-        board.notify(owner, session, f"Took over autopilot plan {path}: no activity for {limit // 60} minutes.")
+    claim = board.normalize(str(path))
+    before = board.load(session)
     text = set_field(plan.text, "Owner session", session)
     text = append_to_section(text, "Cycle ledger", [f"- {_now()} taken over from {owner or '(none)'} by {session}"])
-    _write(path, text)
+    try:
+        board._claim(session, [claim], previous=held, goal=f"autopilot: {plan.title}"[:120], harness=paths.harness())
+    except board.ClaimConflict as exc:
+        return _fail(f"refused: {exc}")
+    try:
+        original = plan.text.encode("utf-8")
+        with path.open("rb") as source:
+            if source.read(len(original) + 1) != original or (owner and owner != session and board.load(owner) != held):
+                raise ValueError("the plan or its owner changed, or the plan was not read in full")
+        _write(path, text)
+    except (OSError, ValueError) as exc:
+        if not before or claim not in before.claims:
+            board.release(session, [claim])
+        return _fail(f"refused: {exc}")
+    if owner and owner != session:
+        if held and claim in held.claims:
+            board.release(owner, [claim])
+        board.notify(owner, session, f"Took over autopilot plan {path}: no activity for {limit // 60} minutes.")
     _write_pointer(session, {"plan": str(path), "streak": 0, "digest": "", "at": time.time()})
     print(f"took over: {path}\nnext item: {load(path).next_item() or 'none'}")
     return 0

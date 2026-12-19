@@ -45,6 +45,7 @@ def final_read(tmp_path, reservation, *, browser="chrome", numbers=(93,), **chan
                  native=dict(kind="browser.tabs", instance="browser-run", id=n)) for i, n in enumerate(numbers)]
     data = dict(scope=scope, verified_profile=scope["profile"], observed_on=date.today().isoformat(),
                 all_normal_windows=True, final_read=True, read_id=reservation["read_id"],
+                window_tabs={"normal": [t["id"] for t in tabs], "popup": []},
                 control_id=93, tab_count=len(tabs), tabs=tabs)
     path = tmp_path / "browser-read.json"
     path.write_text(json.dumps({**data, **changes}), encoding="utf-8")
@@ -152,6 +153,29 @@ def test_close_needs_a_complete_new_read_after_the_last_reservation(call, browse
     monkeypatch.setattr(tab_use, "browser_instance", lambda _: "new-run")
     call(owner, "closed", valid, error=True)
     assert call(owner, "retire", args)["state"] == "retired"
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_a_normal_window_control_cannot_prove_a_popup_disappeared(call, browser, tmp_path):
+    owner = IDS[0]
+    args = ["--browser", browser, *TAB[2:]]
+    call(owner, "opened", args, "temporary")
+    call(owner, "finish", args, "temporary")
+    reservation = call(owner, "reserve", args)
+
+    def confirm(windows, numbers=(93,), error=True):
+        read = final_read(tmp_path, reservation, browser=browser, numbers=numbers, window_tabs=windows)
+        return call(owner, "closed", args + read, error=error)
+
+    normal = ["window/0"]
+    live = dict(normal=normal, popup=["window/1"])
+    for windows in (None, dict(normal=normal), dict(normal=normal, popup=None), live,
+                    dict(normal=normal, popup=normal), dict(normal=[], popup=[]),
+                    dict(normal=normal, popup=[{}]), dict(normal=normal, popup=[], unknown=[])):
+        assert "popup" in confirm(windows)
+    assert "still present" in confirm(live, (93, 81))
+    assert call(owner, "mine", [])[0]["action"] == "closing"
+    assert confirm(live, (93, 82), error=False) == {"state": "closed"}
 
 
 def test_already_gone_never_transfers_authority_to_a_replacement(call, tmp_path):

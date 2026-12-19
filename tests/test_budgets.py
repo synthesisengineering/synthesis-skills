@@ -4559,6 +4559,199 @@ PLUGIN_BUDGET += 21 + 26 + 3 + 3 + 1 - 15
 # exposes the reviewed digest (3).
 PLUGIN_BUDGET += 4 + 3 + 3 + 17 + 14 + 2 + 10 + 4 + 4 + 4 + 8 + 2 + 3
 
+# project.py compares the complete project trees before counting unmatched commits (11 net),
+# checks unpublished branches while keeping dirty worktrees visible (5 net), and distinguishes
+# the fetched role and local changes in the resume brief (5 net).
+CORE_BUDGET += 11 + 5 + 5
+PLUGIN_BUDGET += 11 + 5 + 5
+
+# Board and repository review share one claim comparison and reject unreadable claims on checkout updates (3 net).
+# integrate.py checks the Git operation (3), branch (3), affected paths (4), peer claims (10),
+# and the final branch and tip with ignored-file protection on fast-forward (3).
+CORE_BUDGET += 3 + 3 + 3 + 4 + 10 + 3
+PLUGIN_BUDGET += 3 + 3 + 3 + 4 + 10 + 3
+
+# project.py locates a shared project snapshot (15), identifies the committed
+# differences (8), and keeps the fetched role and local edits visible on resume (5).
+CORE_BUDGET += 15 + 8 + 5
+PLUGIN_BUDGET += 15 + 8 + 5
+
+# doctor.py matches the declared and reported Muse hooks by ID and plugin (6 net),
+# and separates disabled hooks from approvals (2). review.py names the individual
+# review panel (1). setup.py inspects the updated plugin (10), reports the result
+# and next action (8), and shares the result across both install paths (-1 net).
+CORE_BUDGET += 6 + 2 + 1
+PLUGIN_BUDGET += 6 + 2 + 1 + 10 + 8 - 1
+
+# doctor.py reads the folder mode once to report the group and other permissions separately (1 net).
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 1
+
+# tab_use.py checks the normal and popup window lists (5), reconciles their
+# identities (3) and returns only a checked inventory (1 net). weekly_tabs.py
+# requires the popup count before a weekend review can be skipped (1 net).
+CORE_BUDGET += 5 + 3 + 1
+PLUGIN_BUDGET += 5 + 3 + 1 + 1
+
+# assignments.py recognizes a list of project addresses and named projects
+# (11 net). Per-destination readback and outstanding notices add 5 net.
+CORE_BUDGET += 11 + 5
+PLUGIN_BUDGET += 11 + 5
+
+# Slack preflight checks a single complete workspace response (14), verifies
+# organization sharing and the owner's routing choice (10), and passes that
+# evidence from the command to each discovered conversation (4).
+PLUGIN_BUDGET += 14 + 10 + 4
+
+# board.py recognizes a silent owner's exact plan under the claim lock (3).
+# autopilot_cli.py serializes the owner check and transfer (5), verifies the
+# source and rolls back a new claim on failure before notifying the owner (10 net).
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3 + 5 + 10
+
+# Linked worktrees select ordinary paths before checkout and preserve interrupted
+# work (140). The doctor and worktree command share the temp directory test (7 net).
+# Landing checks changed paths against reserved settings before moving HEAD (7).
+# Match case variants of the reserved filenames in Git's sparse selection (3).
+CORE_BUDGET += 140 + 7 + 7 + 3
+PLUGIN_BUDGET += 140 + 7 + 7 + 3
+
+# Share the reserved-path check between landing and workspace restore (4 net).
+# Verify the checkout root (8), inspect and pin a restore to one branch and
+# commit (18), check existing seeds and publish first setup without replacement
+# (50), and share setup errors between the CLI and its workspace module (2).
+CORE_BUDGET += 4
+PLUGIN_BUDGET += 4 + 8 + 18 + 50 + 2
+
+# Report an interrupted close to its reserving chat (10). Weekly review checks
+# the live reservation, date and page state (8 net), detects a missing target
+# (4) and requires an identifiable control in the same browser lifetime (5).
+CORE_BUDGET += 10
+PLUGIN_BUDGET += 10 + 8 + 4 + 5
+
+# verify_transcripts.py accounts for verbatim lines across recordings. Mark exact
+# saved intervals (4), pass the coverage map (2), join per-source results and check
+# the shared file hashes and remaining gaps (33), parse paired inputs (6 net)
+# and identify the extent of each check in JSON and text output (6 net).
+PLUGIN_BUDGET += 4 + 2 + 33 + 6 + 6
+
+# day_sweep.py checks the reader's independent request count before matching
+# IDs (5), accepts one total across all lists (2) and labels partial checks (3).
+PLUGIN_BUDGET += 5 + 2 + 3
+
+# workspace.py organization enrollment replaces the previous 31 lines. Keep
+# staging private and verify the checkout (16), check Git results and local
+# state (11), bind origin and commit to the inspected paths and manifest (19),
+# then recheck, apply and publish without replacing a destination (13).
+PLUGIN_BUDGET += 16 + 11 + 19 + 13 - 31
+
+# board.py shares the assignment receipt header (6). hook.py selects a complete
+# prefix of the inbox (3 net) and records reads after output (4 net). cli.py
+# records each local (2 net) and carried (1 net) message after output succeeds.
+CORE_BUDGET += 6 + 3 + 4 + 2 + 1
+PLUGIN_BUDGET += 6 + 3 + 4 + 2 + 1
+
+# day_sweep.py checks the original weekday and date with an optional clock (16
+# including the import). Read one source deadline per ID (8), check the saved
+# field (8), return structured results (3), accept the option (2) and report
+# differences with an unsuccessful exit (6 net).
+PLUGIN_BUDGET += 16 + 8 + 8 + 3 + 2 + 6
+
+# workspace.py checks the declared branches and their upstreams (41), previews
+# and repairs a clean checkout (20 net), verifies branches in a staged clone
+# (14 net), validates the published list (6 net) and applies it to the
+# knowledge checkout itself (4 net). No core change.
+PLUGIN_BUDGET += 41 + 20 + 14 + 6 + 4
+
+# worktree.py shares the first checkout and its hook with new clones (5 net).
+# workspace.py verifies the initial checkout (10), selects the published
+# configuration for preview (14 net) and skips reserved workspace links (4).
+CORE_BUDGET += 5
+PLUGIN_BUDGET += 5 + 10 + 14 + 4
+
+# workspace.py carries checkout outcomes through skips and failures (13 net),
+# marks incomplete manifests (3), gates workspace links (3) and checks all
+# organization sources before activation (20). setup.py reports failure (3).
+PLUGIN_BUDGET += 13 + 3 + 3 + 20 + 3
+
+# fetch-meeting.py scopes saved records to the account (3 net), shares the
+# export rendering and preserves the original fetch date (21 net), checks each
+# declared source once (15 net), reports verification, review and bookmark
+# holds (8 net), and describes the content reads in command help (1).
+PLUGIN_BUDGET += 3 + 21 + 15 + 8 + 1
+
+
+# day_sweep.py shares plan parsing and checks prior IDs and fields (46 net),
+# counts carried entries separately from new sources (14), checks saved
+# details and reports gaps (4), and exposes the option and summary (7).
+PLUGIN_BUDGET += 46 + 14 + 4 + 7
+
+
+# day_sweep.py recognizes conversation links and navigation (23 net), collects
+# source references on each entry (6), compares them across both plans (3),
+# checks requests and resolutions (4), and reports review gaps (2 JSON, 4 CLI).
+PLUGIN_BUDGET += 23 + 6 + 3 + 4 + 2 + 4
+
+
+# tab_use.py requires one lifetime with visible controls (8), selects only
+# released pages (4), checks absence and the live process and returns one ID
+# (7 including spacing). weekly_tabs.py routes that identity for reservation (4).
+CORE_BUDGET += 8 + 4 + 7
+PLUGIN_BUDGET += 8 + 4 + 7 + 4
+
+
+# day_sweep.py retains role values (1 net), reads the independent review (25),
+# checks carried roles (4), selects one file (3), checks type and identity (3 + 4),
+# associates each entry (2), compares both roles and flags unknowns (8),
+# exposes the option (2), and reports coverage and discrepancies (2 + 2 net).
+PLUGIN_BUDGET += 1 + 25 + 4 + 3 + 3 + 4 + 2 + 8 + 2 + 2 + 2
+
+
+# D5 selected handoffs. project.py checks the live session against a strict board
+# (9), confirms the project and selected paths (10), compares claims and reports
+# missing or occupied files together (11) and separates the helper (2). Its caller
+# replaces three per-file lines with three for the batch. integrate.py repeats the
+# check before pushes from a clean checkout (5) or the original branch (4).
+CORE_BUDGET += 9 + 10 + 11 + 2 + 5 + 4
+PLUGIN_BUDGET += 9 + 10 + 11 + 2 + 5 + 4
+
+
+# H15. approvals.py reads the issuer, original deadline and answer marker for
+# display (12), then shows the deadline for a direct request (1 net). guards.py
+# waits for a grouped call's final code (3). hook.py separates current replies
+# from retained evidence before presenting a recovery card (2 net).
+CORE_BUDGET += 12 + 1 + 3 + 2
+PLUGIN_BUDGET += 12 + 1 + 3 + 2
+
+# Daily request review in day_sweep.py. Separate the source and answer lines (3),
+# validate private message references and optional roles (25 net), select the
+# two checks independently (2), require a resolution for a reviewed answer (3),
+# compare references by task and field (7), flag a resolution without a
+# reviewed answer (2), report the count (2) and identify an inline reply
+# target by its channel and local record number (6).
+PLUGIN_BUDGET += 3 + 25 + 2 + 3 + 7 + 2 + 2 + 6
+
+
+# D5 repeated selected handoffs. integrate.py retains the parent (2 net),
+# filters candidate inputs together (11), verifies the exact match separately
+# (8 including spacing) and replaces the mixed-only search (-3 net).
+CORE_BUDGET += 2 + 11 + 8 - 3
+PLUGIN_BUDGET += 2 + 11 + 8 - 3
+
+
+# D5/A77 carried project mail in project.py. Compare the Git tree to the
+# original messages (11), gate the commit, push and readback (7), check
+# claims and preserve existing files (15 net), mark only the verified
+# repository's messages and report the result (6 net).
+CORE_BUDGET += 11 + 7 + 15 + 6
+PLUGIN_BUDGET += 11 + 7 + 15 + 6
+
+
+# D5/R15 divergent landing in integrate.py. Inspect all staged paths (3),
+# reject an incomplete read (2), identify owners and hold the move (4).
+CORE_BUDGET += 3 + 2 + 4
+PLUGIN_BUDGET += 3 + 2 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

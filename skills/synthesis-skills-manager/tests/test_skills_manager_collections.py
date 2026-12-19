@@ -808,6 +808,7 @@ def test_packaged_weekly_review_uses_the_installed_core_for_an_unclaimed_tab(wri
     inventory.write_text(json.dumps({
         "scope": scope, "verified_profile": "Work", "observed_on": "2026-12-04",
         "all_normal_windows": True, "tab_count": 1,
+        "window_tabs": {"normal": ["tab-7"], "popup": []},
         "tabs": [{"id": "tab-7", "profile": "Work", "private": False, "status": "completed",
                   "in_use": False, "protected": False, "completion": "the reading is finished",
                   "native": {"kind": "browser.tabs", "instance": "test-run", "id": 7}}],

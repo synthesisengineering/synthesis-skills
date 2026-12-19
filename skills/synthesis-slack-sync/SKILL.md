@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-project-management"]
 metadata:
   author: "Rajiv Pant"
-  version: "4.3.0"
+  version: "4.4.0"
   category: chief-of-staff
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"

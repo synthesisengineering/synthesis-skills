@@ -236,6 +236,30 @@ def test_a_code_typed_into_the_principals_running_turn_counts(tmp_path):
     assert pre_tool_use(path) == ""
 
 
+def test_busy_recovery_offers_only_current_previews_and_preserves_late_evidence(tmp_path, monkeypatch):
+    path = rollout(tmp_path, started(TURN, "queue"))
+    session = {"session_id": SID, "transcript_path": path}
+    now = time.time()
+    monkeypatch.setattr(approvals.time, "time", lambda: now)
+    first = guards.check(SLACK, CALL, {}, session=session).split("the code ")[1][:6]
+    saved = approvals._request_file(first).read_bytes()
+    now += 620
+    second = guards.check(SLACK, {**CALL, "message": "Second note."}, {}, session=session).split("the code ")[1][:6]
+    deadline = datetime.fromtimestamp(now + 900).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+    now += 300
+    assert "confirmation card" not in prompt_hook(path, f"approve {first}")
+    note = prompt_hook(path, f"approve {first} {second}")
+    assert f"{second} (reply by {deadline})" in note and "one confirmation card" in note
+    assert f"{first} (reply by" not in note and "Do not re-enter" in note
+    assert "Approved by the principal" not in note and approvals._request_file(first).read_bytes() == saved
+    assert set(approvals.pending()) == {first, second}
+    for message in (f"approve {first}", f"Can I approve {first}?", f"<{approvals.CARD}>approve {first}</{approvals.CARD}>"):
+        note = prompt_hook(path, message)
+        assert "Do not re-enter" in note and "confirmation card" not in note and "ask them to type" not in note.lower()
+    elsewhere = prompt_hook(path, f"approve {second}", session="another-chat")
+    assert deadline not in elsewhere and "confirmation card" not in elsewhere
+
+
 def test_two_approvals_in_a_busy_chat_keep_their_previews_and_can_be_answered_together(tmp_path):
     path = rollout(tmp_path, started(TURN, "queue"))
     session = {"session_id": SID, "transcript_path": path}

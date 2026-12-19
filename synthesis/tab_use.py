@@ -373,11 +373,40 @@ def native_session(session=""):
     return me
 
 
-def opener_review(db, scope, tab):
-    """Check the opener of a released or reserved page in the same read transaction."""
+def unconfirmed_close(db, scope, visible):
+    """A missing tab cannot discharge this reviewer's interrupted close."""
+    if db is not None:
+        rows = db.execute("SELECT tab, closer FROM tabs WHERE scope=? AND closer<>'' ORDER BY tab", (scope,))
+        for tab, closer in rows:
+            if tab not in visible and closer == native_session():
+                instance, number = tab.split("/")
+                return {"kind": "browser.tabs", "instance": instance, "id": int(number)}
+
+
+def missing_release(db, scope, visible, browser):
+    """A tab can disappear before anyone reserves it. Only a fresh reservation can confirm that."""
+    if db is None or not visible or "" in visible:
+        return
+    runs = {key.partition("/")[0] for key in visible}
+    if len(runs) != 1:
+        return
+    instance = runs.pop()
+    rows = db.execute("SELECT t.tab FROM tabs AS t WHERE scope=? AND tab GLOB ? AND opener<>'' "
+                      "AND closer='' AND closed=0 AND NOT EXISTS "
+                      "(SELECT 1 FROM use AS u WHERE u.scope=t.scope AND u.tab IN ('',t.tab)) ORDER BY t.tab",
+                      (scope, instance + "/*"))
+    for tab, in rows:
+        if tab not in visible:
+            if browser_instance(browser) != instance:
+                raise ValueError("the browser restarted; read the profile again")
+            return {"kind": "browser.tabs", "instance": instance, "id": int(tab.split("/")[1])}
+
+
+def review_access(db, scope, tab, *, weekly):
+    """Only the weekly reviewer can check its own reservation for a different opener."""
     me = native_session()
     opener, closer = db.execute("SELECT opener, closer FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone()
-    if opener != me or closer and closer != me:
+    if (closer and closer != me) or (opener != me and not (weekly and closer == me)):
         return "keep", None
     if not closer:
         return "review", None
@@ -388,12 +417,12 @@ def opener_review(db, scope, tab):
     return "cancel", None  # interrupted reservation predating the independent read
 
 
-def inventory(data, profile):
+def inventory(data, profile, *, single=False):
     """Share the identity checks between ritual review and close confirmation."""
     tabs = data.get("tabs")
     if not isinstance(tabs, list) or type(data.get("tab_count")) is not int or len(tabs) != data["tab_count"]:
         raise ValueError("tab count does not match the profile inventory")
-    ids, keys = set(), set()
+    ids, keys, checked = set(), set(), []
     for tab in tabs:
         if (not isinstance(tab, dict) or not isinstance(tab.get("id"), str) or not tab["id"].strip()
                 or tab["id"] in ids or tab.get("profile") != profile or tab.get("private") is not False):
@@ -406,7 +435,16 @@ def inventory(data, profile):
         if key and key in keys:
             raise ValueError("two inventory entries identify the same physical tab")
         keys.add(key)
-        yield tab, key
+        checked.append((tab, key))
+    if not single:
+        windows = data.get("window_tabs")
+        if (not isinstance(windows, dict) or set(windows) != {"normal", "popup"}
+                or not all(isinstance(group, list) for group in windows.values())):
+            raise ValueError("read both normal and popup windows in the verified profile")
+        observed = windows["normal"] + windows["popup"]
+        if len(observed) != len(ids) or not all(isinstance(i, str) for i in observed) or set(observed) != ids:
+            raise ValueError("normal and popup window reads must account for every tab exactly once")
+    return checked
 
 
 def _absence(args):

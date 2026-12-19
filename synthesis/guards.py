@@ -6776,7 +6776,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("sends", "_note _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
               "review_proposal sender_ticket settle ticket undo window_request"),
     ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
-    ("wait", "_watch live main record unread watching"), ("worktree", "create land main retire")) for name in names.split())
+    ("wait", "_watch live main record unread watching"), ("worktree", "_remove_unpopulated _unregister_empty create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
                                                                     "paths"))  # the writers approvals rest on; the board's grant nothing
 SYNTHESIS_DEFS: dict = {}  # a module of synthesis: the names it imports
@@ -16598,6 +16598,9 @@ def _one_code(checks, deep=None) -> str | None:
             waits += [reason] if reason and reason not in waits else []
     if call["code"]:  # the code they share, known once the call's requests are filed (an outer call files them itself)
         waits = [w.replace(call["shown"], call["code"]) for w in waits]
+        when = approvals.reply_deadline(call["code"], approvals._issuer())
+        if waits and when:
+            waits[-1] += f" Reply by {when}."
     if len(waits) > 1:
         return f"This waits on {len(waits)} of the guard's checks. Each names the same code, so it is typed once:\n" + "\n".join(
             f"{n}. {w}" for n, w in enumerate(waits, 1))

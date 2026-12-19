@@ -468,6 +468,87 @@ def test_a_meeting_that_resumes_after_a_second_conversation_needs_exact_source_r
     assert check(None) == 1
 
 
+def _paired_exports(folder, extra=""):
+    import hashlib
+
+    start = "00:00:00\n**Ada:** Where is the chart?"
+    shared = "00:00:20\n**Bo:** Below the heading."
+    finish = "00:00:30\n**Ada:** I see it."
+    other = "00:10:00\n**Cy:** Water the plants.\n**Dee:** Done."
+    first = _write(folder, "first.txt", "\r\n".join((start, shared, other)))
+    second = _write(folder, "second.txt", shared + "\n" + finish)
+    chart = _write(folder, "chart.md", "## Verbatim transcript\n" + start + "\n\n" + shared + extra +
+                   "\n" + finish + "\n## Generated notes\nThe chart is ready.\n")
+    plants = _write(folder, "plants.md", "## Transcript\n" + other)
+
+    def row(path, **ranges):
+        return dict(path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest(), **ranges)
+    a = _write(folder, "first.json", json.dumps([row(plants), row(chart, source_ranges=[[1, 4, 1]])]))
+    spans = [[1, 2, 3], [3, 4, 6]] if extra else [[1, 4, 3]]
+    b = _write(folder, "second.json", json.dumps([row(chart, source_ranges=spans)]))
+    return [str(first), str(a)], [str(second), str(b)]
+
+
+def _paired_check(first, second, *options):
+    return v.main(["--source-transcript", first[0], "--saved-manifest", first[1],
+                   "--also-source", *second, "--json", *options])
+
+
+def test_combined_coverage_detects_a_duplicate_at_the_join_even_with_fresh_hashes(tmp_path, capsys):
+    first, second = _paired_exports(tmp_path, "\n**Bo:** Below the heading.")
+    for source, manifest in (first, second):
+        assert v.main(["--source-transcript", source, "--saved-manifest", manifest, "--json"]) == 0
+        assert not json.loads(capsys.readouterr().out)["incomplete_count"]
+    assert _paired_check(first, second, "--only-incomplete") == 1
+    raw = capsys.readouterr().out
+    assert "Below the heading" not in raw and "I see it" not in raw
+    report = json.loads(raw)
+    assert report["total_files"] == 2 and report["incomplete_count"] == 1
+    problem, = report["results"]
+    assert problem["file"] == "chart.md" and problem["unmatched_saved_lines"] == 1
+
+    # A third distinct recording with that exact passage can account for the gap.
+    third = _write(tmp_path, "third.txt", "**Bo:** Below the heading.")
+    row, = json.loads(pathlib.Path(second[1]).read_text())
+    row["source_ranges"] = [[1, 1, 5]]
+    manifest = _write(tmp_path, "third.json", json.dumps([row]))
+    assert _paired_check(first, second, "--also-source", str(third), str(manifest)) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["source_count"] == 3 and report["incomplete_count"] == 0
+
+
+def test_joint_check_accepts_overlap_and_split_but_cannot_hide_a_missing_primary_line(tmp_path, capsys):
+    first, second = _paired_exports(tmp_path)
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    for a, b in ((first, second), (second, first)):
+        assert _paired_check(a, b) == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report["total_files"] == report["source_count"] == 2
+        assert report["issues_authority_receipt"] is False
+        assert {row["file"] for row in report["results"]} == {"chart.md", "plants.md"}
+    assert before == {p: p.read_bytes() for p in tmp_path.iterdir()}
+    pathlib.Path(second[0]).write_text("00:00:20\n**Bo:** Below the heading.\n00:00:30\n**Ada:** I see it.\n**Bo:** A footnote.")
+    for a, b in ((first, second), (second, first)):
+        assert _paired_check(a, b) == 1
+        assert json.loads(capsys.readouterr().out)["incomplete_count"] == 1
+
+
+def test_joint_check_needs_distinct_exports_and_one_reviewed_snapshot_per_file(tmp_path):
+    first, second = _paired_exports(tmp_path)
+    assert _paired_check(first, first) == 2
+    assert v.main([str(tmp_path), "--also-source", *second]) == 2
+    assert v.main(["--file", str(tmp_path / "chart.md"), "--source-transcript", first[0],
+                   "--also-source", *second]) == 2
+    assert v.main(["--saved-manifest", first[1], "--also-source", *second]) == 2
+    manifest = pathlib.Path(second[1])
+    rows = json.loads(manifest.read_text())
+    rows[0]["sha256"] = "0" * 64
+    manifest.write_text(json.dumps(rows))
+    assert _paired_check(first, second) == 2
+    manifest.unlink()
+    assert _paired_check(first, second) == 2
+
+
 def test_the_remainder_points_only_at_files_this_skill_ships(tmp_path, capsys):
     """It told readers to run transcript_primary.py, which v5 cut (references/preserved.md: the need is a
     reading rule). Every script or reference the run names must exist in this skill, in both output modes."""

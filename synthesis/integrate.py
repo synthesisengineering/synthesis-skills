@@ -12,8 +12,8 @@ integrates in a checkout that holds anyone else's work:
   judges it, and pushes a fast-forward. A conflict publishes nothing, and an upstream that moved meanwhile is fetched
   and tried again.
 - `land` moves a checkout to its upstream only when every commit it holds is there already by content and no
-  uncommitted file, modified, staged, untracked or ignored, lies where the move writes. Otherwise it names what waits
-  and tells each owner once on the board.
+  uncommitted file lies where the move writes. A move that resets the whole index also requires an empty staging
+  area. Otherwise it names what waits and tells each owner once on the board.
 
 Nothing here stashes, discards, resets over or commits another session's work.
 """
@@ -36,8 +36,8 @@ BEGUN = {"MERGE_HEAD": "a merge", "CHERRY_PICK_HEAD": "a cherry-pick", "REVERT_H
          "rebase-apply": "a rebase or git am"}  # what git keeps while an operation someone began waits for them
 
 
-def _git(repo, *args, env: dict | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=120,
+def _git(repo, *args, env: dict | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], input=stdin, capture_output=True, text=True, timeout=120,
                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 
 
@@ -66,7 +66,10 @@ def stopped(repo) -> str:
 
 def operation(repo) -> str:
     """The unfinished Git operation a publisher or landing must leave to its owner."""
-    states = _out(repo, "rev-parse", *(w for name in BEGUN for w in ("--git-path", name))).splitlines()
+    done = _git(repo, "rev-parse", *(w for name in BEGUN for w in ("--git-path", name)))
+    states = done.stdout.splitlines()
+    if done.returncode or len(states) != len(BEGUN):
+        return f"an unknown Git operation (inspection failed: {_said(done)})"
     return next((BEGUN[n] for n, path in zip(BEGUN, states) if os.path.exists(os.path.join(str(repo), path))), "")
 
 
@@ -95,7 +98,7 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
 
 
 def commits(repo, *spec) -> list | None:
-    """What `git log <spec>` lists, oldest first, each {sha, merge, subject, files}; None when git cannot list it."""
+    """What `git log <spec>` lists, oldest first, including each first parent. None when Git cannot list it."""
     done = _git(repo, "log", "--reverse", "--topo-order", "-z", "--no-renames", "--name-only", "--format=%x00%H %P%x1f%s", *spec)
     if done.returncode:
         return None
@@ -105,7 +108,9 @@ def commits(repo, *spec) -> list | None:
             fresh = True
         elif fresh:
             ids, _, subject = token.partition("\x1f")
-            found.append({"sha": ids.split()[0], "merge": len(ids.split()) > 2, "subject": subject, "files": []})
+            sha, *parents = ids.split()
+            found.append({"sha": sha, "parent": parents[0] if parents else "", "merge": len(parents) > 1,
+                          "subject": subject, "files": []})
             fresh = False
         else:
             found[-1]["files"].append(token[1:] if not found[-1]["files"] and token.startswith("\n") else token)
@@ -150,7 +155,7 @@ def owned(repo, found: list, session: str, claims: list, branch: str, base: str)
     return mine
 
 
-def _integrate(repo, base: str, mine: list, remote: str, target: str, *, records=(), expected="") -> tuple:
+def _integrate(repo, base: str, mine: list, remote: str, target: str, *, session: str, records=(), expected="") -> tuple:
     """(how it went, what it says, commits applied): "pushed" with the commit pushed, "nothing" when every change is on
     `base` already, "refused" with why, or "push failed" with git's words. `mine` is applied oldest first on `base` in a
     temporary worktree of it, each change committed with `git commit -C` so every hook judges it, then pushed as a
@@ -190,11 +195,35 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, records
                                        "Nothing pushed. Compare both checkpoints and reconcile with the context owner."), 0
         if not applied:
             return "nothing", "", 0
+        if records:
+            from synthesis import project
+            problem = project.record_claim_problem(repo, records, session)
+            if problem:
+                return "refused", f"{problem} Nothing pushed.", 0
         pushed = _git(temp, "push", "--quiet", remote, f"HEAD:refs/heads/{target}")
         return ("pushed", _out(temp, "rev-parse", "HEAD"), applied) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
     finally:
         _git(repo, "worktree", "remove", "--force", temp)
         shutil.rmtree(temp, ignore_errors=True)
+
+
+def _selected_start(repo, mine, base, records, after):
+    """Find the newest selected-only suffix whose complete input is already on the remote."""
+    choices = range(len(mine) - 1, after, -1)
+    different = set()
+    if len(choices) > 1:
+        # Exclude known differences in one process, even for a long run of local checkpoints.
+        pairs = "".join(f"{mine[i]['parent']} {base}\n" for i in choices if mine[i]["parent"])
+        result = _git(repo, "diff-tree", "--stdin", "-r", "--no-renames", "--no-patch", "--format=%H",
+                      "--", *records, env=LITERAL, stdin=pairs)
+        if result.returncode == 0:
+            different = set(result.stdout.splitlines())
+    # A missing line never proves equality. Verify the parent directly, including file modes and deletions.
+    for i in choices:
+        if mine[i]["parent"] not in different:
+            if _git(repo, "diff", "--quiet", mine[i]["sha"] + "^", base, "--", *records, env=LITERAL).returncode == 0:
+                return i
+    return 0
 
 
 def _mixed_records_reason(repo, mixed, latest, upstream, base, records):
@@ -246,16 +275,13 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
             wanted = set(records)
             mine = [c for c in mine if wanted.intersection(c["files"])]
             mixed = [i for i, commit in enumerate(mine) if not wanted.issuperset(commit["files"])]
-            if mixed:
-                # Work back through the owned, selected-only commits after the last mixed one. Start at the
-                # newest complete input that upstream already has. The integrated result must still match expected.
-                for i in range(len(mine) - 1, mixed[-1], -1):
-                    if expected and _git(repo, "diff", "--quiet", mine[i]["sha"] + "^", base, "--", *records, env=LITERAL).returncode == 0:
-                        mine = mine[i:]
-                        break
-                else:
+            # A prior handoff from a clean checkout gave the published copies different commit IDs.
+            if mixed or (len(mine) > 1 and not _is_ancestor(repo, base, head)):
+                start = _selected_start(repo, mine, base, records, mixed[-1] if mixed else 0) if expected else 0
+                if mixed and not start:
                     reason = _mixed_records_reason(repo, mine[mixed[-1]]["sha"], mine[-1]["sha"], f"{remote}/{target}", base, records)
                     return False, 0, True, reason
+                mine = mine[start:]
         if not mine:
             if records and _git(repo, "diff", "--quiet", head, base, "--", *records, env=LITERAL).returncode:
                 return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."
@@ -269,10 +295,14 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
             return False, 0, True, (f"{repo}: {remote}/{target} does not exist yet, and {branch} holds commits that are not this "
                                     "session's; nothing pushed.")
         if alone:
+            if records:
+                problem = project.record_claim_problem(repo, records, session)
+                if problem:
+                    return False, 0, True, f"{problem} Nothing pushed."
             pushed = _git(repo, "push", "--quiet", remote, f"{head}:refs/heads/{target}")
             how, said, count = ("pushed", _out(repo, "rev-parse", head), len(mine)) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
         else:
-            how, said, count = _integrate(repo, base, mine, remote, target, records=records, expected=head)
+            how, said, count = _integrate(repo, base, mine, remote, target, session=session, records=records, expected=head)
         if how in ("refused", "nothing"):
             return how == "nothing", 0, alone, said
         _git(repo, "fetch", "--quiet", remote)
@@ -290,11 +320,11 @@ def _contained(repo, head: str, up: str) -> bool:
     return done.returncode == 0 and done.stdout.split()[:1] == [_out(repo, "rev-parse", f"{up}^{{tree}}")]
 
 
-def _blocking(repo, head: str, up: str) -> list:
+def _blocking(repo, changed: set) -> list:
     """(path, what it is) for each uncommitted file, modified, staged, untracked or ignored, at a path the move from
     `head` to `up` writes or removes, in a folder above one, or below one (a file the move makes a folder of, or the
     reverse). git writes over an ignored file there without a word. A status git cannot read blocks everything."""
-    changed, folders = {p for p in _git(repo, "diff", "--name-only", "-z", "--no-renames", head, up).stdout.split("\0") if p}, set()
+    folders = set()
     for path in changed:
         while "/" in path:
             path = path.rsplit("/", 1)[0]
@@ -303,7 +333,7 @@ def _blocking(repo, head: str, up: str) -> list:
     if done.returncode:
         return [(str(repo), f"its status could not be read: {_said(done)}")]
     found = []
-    for row in (r for r in done.stdout.split("\0") if len(r) > 3 and not checkout.JUNK.search(r[3:])):
+    for row in (r for r in done.stdout.split("\0") if len(r) > 3):
         path, code = row[3:].rstrip("/"), row[:2]
         if path in changed or path in folders or any(path[:i] in changed for i, ch in enumerate(path) if ch == "/"):
             found.append((path, {"!!": "ignored", "??": "untracked"}.get(code, "staged" if code[0] != " " else "modified")))
@@ -326,28 +356,68 @@ def label(sid: str) -> str:
     return f"{sid} ({seat.project or '-'} · {seat.harness or '?'})" if seat else sid
 
 
+def reserved_setting(changed: set) -> str:
+    """Git can move HEAD even if the sandbox refuses to write a project setting."""
+    from synthesis.sandbox import PROJECT
+    reserved = tuple("/" + p.casefold() for p in PROJECT)
+    return next((p for p in sorted(changed) if ("/" + p.casefold()).endswith(reserved)), "")
+
+
 def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
     """(at `target` now, one line): the checkout `where` at `repo` moves to `target` (named `name`) only when every commit
     it holds is there already by content, by a fast-forward or else `git reset --keep`, whose old tip stays in the
-    reflog, and only when no uncommitted file lies where the move writes (`_blocking`). Otherwise it stays as it is, the
+    reflog. The move must spare all local work, including staging outside its paths. Otherwise it stays as it is, the
     line names what waits and whose it is, and each owner other than `session` is told once on the board."""
     head, up = (_out(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") for ref in ("HEAD", target))
     if not head or not up:
         return False, f"Not landed: {where} has no commit yet, or {name} is not fetched"
     if head == up:
         return True, f"{where[:1].upper()}{where[1:]} is already at {name} ({up[:12]})"
+    branch = _out(repo, "symbolic-ref", "--quiet", "HEAD")
+    if not branch:
+        return False, f"Not landed: cannot verify the checked-out branch in {where}."
     begun = operation(repo)
     if begun:  # moving the checkout would end it for whoever began it (git refuses that only for a merge)
         return False, f"Not landed: {where} is in the middle of {begun} someone began; left as it is"
     forward = _is_ancestor(repo, head, up)
     kept = not forward and not _contained(repo, head, up)  # it holds work `up` does not
-    blocked = _blocking(repo, head, up)
+    listing = _git(repo, "diff", "--name-only", "-z", "--no-renames", head, up)
+    if listing.returncode or (listing.stdout and not listing.stdout.endswith("\0")):
+        return False, f"Not landed: could not verify changed paths in {where}: {_said(listing)}"
+    changed = set(listing.stdout.split("\0")[:-1])
+    blocked = _blocking(repo, changed)
     if kept or blocked:
         state = (f"{'is ahead of' if _is_ancestor(repo, up, head) else 'diverged from'} {name}" if kept else
                  f"has uncommitted work where the {'fast-forward' if forward else 'move'} to {name} writes")
         held = (commits(repo, f"{up}..HEAD") or []) if kept else []
         return False, f"Not landed: {where} {state}; " + _waits(repo, where, name, kept, held, blocked, session, head, up)
-    moved = _git(repo, "merge", "--ff-only", "--quiet", up) if forward else _git(repo, "reset", "--quiet", "--keep", up)
+    if changed:
+        path = reserved_setting(changed)
+        if path:
+            return False, (f"Not landed: {name} changes reserved project settings at {path!r}. "
+                           f"Review the change with the project owner. Left {where} at {head[:12]}.")
+        real, root, files = paths.real(repo), paths.codex_root(session), sorted(changed)
+        try:
+            for seat in board.sessions(strict=True):
+                if seat.claims and not seat.stale and not board.mine(seat, session, root):
+                    overlap = board.covered([board.split_claim(c) for c in seat.claims], real, files)
+                    if overlap:
+                        return False, f"Not landed: {label(seat.session)} holds {overlap[0]} where {name} would write."
+        except (OSError, ValueError) as exc:
+            return False, f"Not landed: could not verify claims for {where}: {exc}"
+    if _out(repo, "symbolic-ref", "--quiet", "HEAD") != branch or _out(repo, "rev-parse", "--verify", "HEAD") != head:
+        return False, f"Not landed: {where} changed during inspection."
+    if not forward:  # reset --keep replaces the index even for paths unchanged between these commits
+        staged = _git(repo, "diff", "--cached", "--no-renames", "--name-only", "-z", "--ita-visible-in-index",
+                      "--ignore-submodules=none", head, "--")
+        if staged.returncode or (staged.stdout and not staged.stdout.endswith("\0")):
+            return False, f"Not landed: could not verify the index in {where}: {_said(staged)}"
+        if staged.stdout:
+            files = [(path, "staged") for path in staged.stdout[:-1].split("\0")]
+            reason = _waits(repo, where, name, False, [], files, session, head, up)
+            return False, f"Not landed: moving {where} to {name} would reset staged work. {reason}"
+    moved = (_git(repo, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", up) if forward else
+             _git(repo, "reset", "--quiet", "--keep", up))
     if moved.returncode or _out(repo, "rev-parse", "HEAD") != up:
         return False, f"Not landed: the {'fast-forward' if forward else 'move'} of {where} to {name} failed: {_said(moved)}"
     return True, (f"Landed: {where} fast-forwarded {head[:12]}..{up[:12]} to {name}" if forward else
@@ -370,7 +440,7 @@ def _waits(repo, where: str, name: str, kept: bool, held: list, blocked: list, s
         said = "; ".join(x for x in (
             f"{len(mine)} commit(s) not on {name} (" + ", ".join(f"{c['sha'][:12]} {c['subject']}" for c in mine[:5]) + ")" if mine else "",
             "uncommitted " + ", ".join(f"{p} ({w})" for p, w in files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
-            + f" where {name} changes" if files else "") if x)
+            if files else "") if x)
         parts.append(f"{said}, {'of ' + label(sid) if sid else 'under no recorded claim'}")
         if sid and sid != session:
             _tell(sid, session, f"Your work keeps {where} from landing {name}, which holds newer work: {said}. Nothing of it was "

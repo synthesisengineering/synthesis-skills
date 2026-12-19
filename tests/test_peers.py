@@ -185,9 +185,9 @@ def test_a_session_on_an_older_release_is_told_once_what_changed(isolated_home):
     assert f"rolled back from 99.0.0 to {__version__}" in note and "upgraded" not in note and "newest" not in note
 
 
-def test_the_prompt_hook_marks_read_only_what_it_shows_and_marks_a_cut(isolated_home):
-    """A project session, 2026-10-13: the hook marked every unread message read but showed five, cut at 1,500
-    characters without a marker, so `synthesis inbox` pointed at an empty inbox and long messages lost text."""
+def test_the_prompt_hook_leaves_long_messages_for_a_full_read(isolated_home, capsys):
+    """Preserve the five-message limit. Never turn a partial instruction into a read receipt."""
+    from synthesis import cli
     board.touch("READER", project="alpha")
     board.touch("WRITER", project="alpha")
     long_text = "start " + "x" * 2000 + " end"
@@ -205,10 +205,55 @@ def test_the_prompt_hook_marks_read_only_what_it_shows_and_marks_a_cut(isolated_
     left = board.inbox("READER", "alpha")
     assert [m["text"] for m in left] == ["note 5", long_text]       # nothing shown is lost
     second = prompt()
-    assert "note 5" in second and "[cut: " in second and " end" not in second and "more unread" not in second
+    assert "note 5" in second and "synthesis inbox" in second and "1 more unread" in second
+    assert "start " not in second and " end" not in second
+    assert [m["text"] for m in board.inbox("READER", "alpha")] == [long_text]
+    assert cli.main(["--session", "READER", "inbox", "--peek"]) == 0
+    assert long_text in capsys.readouterr().out and "synthesis inbox" in prompt()
+    assert cli.main(["--session", "READER", "inbox"]) == 0
+    assert long_text in capsys.readouterr().out
     assert board.inbox("READER", "alpha") == []
     recent = board.inbox("READER", "alpha", recent_hours=1)
     assert len(recent) == 7 and recent[-1]["text"] == long_text      # the whole message can be read again
+
+
+def test_prompt_shows_an_exact_assignment_receipt_but_leaves_an_older_long_request_in_order(isolated_home, capsys):
+    from synthesis import assignments, cli, hook, paths
+    board.touch("receiver", project="layout")
+    board.touch("author", project="editing")
+    target, prompt = "project:layout", {"session_id": "receiver", "prompt": "continue"}
+    first, second = "é" * 1500, "x" * 1500 + "?"
+    for text in (first, second):
+        assignments.expect("author", target, text)
+        file = board.message(target, "author", text, durable=True)
+        paths.write_json(file, {**paths.read_json(file), "at": time.time() - 48 * 3600})
+    board.message("receiver", "author", "Please use the previous instructions.")
+    hook.user_prompt_submit(prompt)
+    shown = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
+    status = assignments.status("author", target, first)
+    assert status["stage"] == "delivered" and first in shown and f"assignment receipt {status['receipt']}" in shown
+    assert "2 more unread" in shown and "previous instructions" not in shown and "xxx" not in shown
+    assert [m["text"] for m in board.inbox("receiver", "layout", recent_hours=24)] == ["Please use the previous instructions."]
+    assert cli.main(["--session", "receiver", "inbox"]) == 0
+    body = capsys.readouterr().out
+    assert "assignment receipt " + file.name in body and body.index(second) < body.index("previous instructions")
+    assert not board.inbox("receiver", "layout")
+    assert assignments.status("author", target, second)["acknowledgment"] is None
+
+
+@pytest.mark.parametrize("reader", ["prompt", "inbox"])
+def test_unflushed_output_never_marks_a_board_message_read(isolated_home, reader):
+    from unittest.mock import patch
+    from synthesis import cli, hook
+
+    board.touch("reader", project="layout")
+    board.message("reader", "sender", "Check the deadline.")
+    with patch.object(sys.stdout, "flush", side_effect=BrokenPipeError("reader stopped")), pytest.raises(BrokenPipeError):
+        if reader == "prompt":
+            hook.user_prompt_submit({"session_id": "reader", "prompt": "continue"})
+        else:
+            cli.main(["--session", "reader", "inbox"])
+    assert [m["text"] for m in board.inbox("reader")] == ["Check the deadline."]
 
 
 def test_a_session_recorded_before_versions_were_kept_is_told_if_it_predates_the_install(isolated_home):
