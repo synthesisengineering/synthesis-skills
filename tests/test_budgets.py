@@ -4593,6 +4593,11 @@ PLUGIN_BUDGET += 1
 CORE_BUDGET += 5 + 3 + 1
 PLUGIN_BUDGET += 5 + 3 + 1 + 1
 
+# assignments.py recognizes a list of project addresses and named projects
+# (11 net). Per-destination readback and outstanding notices add 5 net.
+CORE_BUDGET += 11 + 5
+PLUGIN_BUDGET += 11 + 5
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

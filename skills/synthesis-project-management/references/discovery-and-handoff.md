@@ -183,6 +183,11 @@ the Stop hook issues a notice for the person and ends the revision loop.
 An explicit request to prepare a draft for the principal's review ends with
 that review. A project name in the reply never grants permission to send.
 
+When several projects receive work, register each destination and check each
+inbox separately. Report each receipt with the project it belongs to. If one
+delivery fails, identify that project and the blocker. Keep the successful
+receipts and retry only the undelivered assignments when authorized.
+
 - **Nothing self-triggers.** An agent picks up a brief when the principal, or a
   board message the principal's protocol allows, says the other side is done.
   Supervision by exception is the point; unattended is not uncontrolled.
