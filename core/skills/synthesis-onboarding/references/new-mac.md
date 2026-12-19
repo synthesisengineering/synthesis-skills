@@ -57,8 +57,8 @@ and `.claude/settings.local.json` it leaves out of the working directory, includ
 in subdirectories. Git retains the files in the commit. The new clone uses sparse
 checkout only when it needs exclusions. Preview reads the configuration directly
 under `.agents/` and omits those settings too. An existing local `.agents/.mcp.json`
-stays in place and gets no workspace link. A separate restriction on creating
-Git's sample hooks can stop initialization before checkout begins.
+stays in place and gets no workspace link. See [Git in a Mac sandbox](#git-in-a-mac-sandbox)
+if initialization stops before checkout begins.
 
 If one active repository fails or setup skips it to protect local work, setup
 still checks the others. It names the affected repositories and exits with
@@ -91,7 +91,7 @@ setup can add a missing tracking branch without switching branches. It verifies
 the local tips and upstream names. A work branch outside the list stays in place.
 If an inactive local branch differs from its counterpart on the server, setup
 names it and stops updating that repository. Review it with the
-[repository scan](https://github.com/synthesisengineering/synthesis-skills/blob/v5.60.0/skills/synthesis-mac-sync/references/repo-sync.md).
+[repository scan](https://github.com/synthesisengineering/synthesis-skills/blob/v5.61.0/skills/synthesis-mac-sync/references/repo-sync.md).
 Setup never moves an existing inactive branch.
 
 If a new clone lacks a requested branch, setup reports the partial directory
@@ -130,8 +130,19 @@ An existing empty directory or verified checkout keeps its location. If setup
 finds a starter file added or removed outside the last commit, it stops for
 review. It never commits a file on the strength of its name alone.
 
-If Git cannot create its sample hooks, setup stops before writing any starter
-files. Leave the sandbox and the hook configuration in place. An owner who
+## Git in a Mac sandbox
+
+A sandbox can protect the Git hooks directory even in a new repository.
+Git normally writes disabled example hooks there. When setup verifies the
+installed Synthesis commit checks and recognizes Git's default template,
+it keeps the description and local ignore rules and omits only the examples.
+This applies to new workspaces, restores, previews and organization clones.
+Setup verifies the hook configuration again in the new repository before
+checkout or the first commit.
+
+Custom templates and hooks follow Git's own rules. If Git cannot create
+the repository, setup stops before writing any starter files. Leave the
+sandbox and the hook configuration in place. An owner who
 already has an initialized checkout can use it at the expected location.
 An interrupted Git directory needs inspection even when Git commands there
 appear to work. Git may have found a repository above it.

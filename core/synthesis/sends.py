@@ -276,6 +276,8 @@ def _review_command(reference: str) -> str:
 def review_proposal(reference: str, session_id: str, *, transcript_path: str = "") -> str:
     from synthesis import approvals
     data = approvals.staged_send(reference, session_id)
+    if data["kind"] not in approvals.SEALED_SENDS:
+        raise ValueError("use approvals review for a single action")
     if data["kind"] == "send-window":
         window = data["subject"]
         if (not isinstance(window, dict) or set(window) != {"hours", "sends", "channels", "project"}
@@ -973,6 +975,9 @@ def batch_spend(match, session: dict | None = None, spend: bool = True, after=No
             if (data["digest"], i) in ledger or not _backed(data, session):
                 continue
             if spend:
+                from synthesis import approvals
+                if approvals.previewing():
+                    raise ValueError("An approved batch already covers this action. Check its receipt before proceeding.")
                 mark = os.urandom(8).hex()
                 with _spends_file().open("a", encoding="utf-8") as handle:
                     handle.write(json.dumps({"digest": data["digest"], "entry": i, "at": time.time(), "session": me, "mark": mark}) + "\n")
@@ -1218,6 +1223,9 @@ def log(chan: str, tool: str, summary: str, how: str, session: dict | None = Non
     its id), for `undo` when the call it belongs to is then held. `check` names where the send's own report will be (a
     Messenger send step's record and call), which the ledger reads for whether it sent."""
     import uuid
+    from synthesis import approvals
+    if approvals.previewing():
+        raise ValueError("Check the active send authorization and receipt before proceeding. Nothing was sent.")
     day = time.strftime("%Y-%m-%d")
     entry = {"id": uuid.uuid4().hex, "at": time.time(), "channel": chan, "tool": tool, "summary": summary[:200], "how": how,
              "session": paths.session_id(session) if session else os.environ.get("SYNTHESIS_SESSION", ""), **({"check": check} if check else {})}

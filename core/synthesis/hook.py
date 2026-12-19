@@ -26,7 +26,7 @@ def _defuse(text):
     """Hook text never holds the approval phrase itself, so no harness can record our words, or words an
     agent put in a board message or a reply, as a prompt the principal typed (R3.0)."""
     import re
-    return re.sub(r"(?i)\bapprove\s+(\d[0-9a-f]{5})\b", r"approve code \1", text)
+    return re.sub(r"(?i)\b(approve|reject|withdraw)\s+(\d[0-9a-f]{5})\b", r"\1 code \2", text)
 
 
 def _emit(event, context="", deny="", message=""):
@@ -144,6 +144,9 @@ def session_start(payload, plugin=""):
     if unbound_dsh and guard_note:
         guard_note = "Synthesis has a hook warning on this Mac. Details are available in the local Synthesis doctor."
     notes += [n for n in (_window_note(session.harness, session.project), guard_note) if n]
+    if not unbound_dsh and session.harness != "muse":
+        from synthesis import decisions
+        notes.append(decisions.GUIDE)
     newer = _newer_plugin_note(plugin)
     return _emit("SessionStart", context="\n\n".join(notes + [newer] * bool(newer)), message=newer)
 
@@ -419,8 +422,14 @@ def pre_tool_use(payload, began=None):
                     harness, turn = paths.harness(payload), str(payload.get("turn_id") or "")
                     if approvals._muse(payload):
                         reason += f"\n\nThis is a Muse session: {MUSE}"
-                    elif (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
-                        reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."
+                    else:
+                        reminder = (" Ask once with both typed choices, approve and reject followed by the same code. "
+                                    "Explain both consequences and recommend a choice with a reason. No buttons.")
+                        before_time, split, deadline = reason.rpartition(" Reply by ")
+                        if not reason.startswith("Preview only."):
+                            reason = before_time + reminder + split + deadline if split else reason + reminder
+                        if (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
+                            reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."
         except _Late:
             reason = late
         finally:
@@ -484,7 +493,9 @@ def stop(payload):
                       "the reply. For a review-only draft, say it is for the principal's review.")
             by = "handoff"
         elif last != "reply":  # the reply this check already sent back is never sent back twice
-            reason = reply_check.check({**payload, "stop_hook_active": False}, config)
+            from synthesis import decisions
+            reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.problem(
+                reply_check.QUOTED.sub("", reply), payload)
             by = "reply" if reason else ""
         if not reason:
             reason, note = autopilot.evaluate(payload, config)
