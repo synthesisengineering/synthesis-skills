@@ -4,6 +4,21 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.60.0] - 2026-12-18
+
+### Added
+
+- When a meeting has several recordings, the transcript checker can compare all the exports with the saved conversation in one pass. Use `--also-source` with each additional export and its manifest. A shared exchange can appear once. A repeated turn at the join needs evidence in the recordings.
+- The Slack link check can recognize internal direct and group messages shared across an organization. It requires the owner’s routing choice, matching conversation details and a complete list of authorized workspaces that identifies only the selected workspace.
+
+### Fixed
+
+- A handoff to several projects checks each destination separately. A receipt from one project leaves any undelivered assignment to another visible. If an autopilot transfer is refused, the original writer keeps the plan claim.
+- Workspace setup stops when Git cannot initialize the new repository. It checks the location before committing starter files so they cannot land in a parent repository. Shared checkout updates pause before changing protected project settings. Linked worktrees report which settings they omit.
+- A weekly browser review can resume after an interruption. If the reserved tab has disappeared, the reviewer checks the browser inventory before recording the close. The reviewer leaves active tabs and unfinished drafts open.
+- A daily review now asks the reviewer to count separate requests in a conversation before comparing them with the saved plan. A single entry for a message with three requests can hide two missing actions.
+- When the selected model changes in DeepSeek Harness, the adapter supplies the project brief with the first question, including when the model switch triggers a summary.
+
 ## [5.59.1] - 2026-12-18
 
 ### Fixed
