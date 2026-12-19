@@ -4598,6 +4598,11 @@ PLUGIN_BUDGET += 5 + 3 + 1 + 1
 CORE_BUDGET += 11 + 5
 PLUGIN_BUDGET += 11 + 5
 
+# Slack preflight checks a single complete workspace response (14), verifies
+# organization sharing and the owner's routing choice (10), and passes that
+# evidence from the command to each discovered conversation (4).
+PLUGIN_BUDGET += 14 + 10 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
