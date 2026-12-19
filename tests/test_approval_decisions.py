@@ -219,6 +219,53 @@ def test_an_ambiguous_rejection_cancels_nothing(prompt, sender_session):
     assert approvals.pending() == [key]
 
 
+def test_both_choices_must_cover_every_current_code(sender_session):
+    first, second = (code(guards.check(TOOL, dict(GIVEN, prompt=text), {}, session=sender_session))
+                     for text in ("Prepare the change.", "Open the review."))
+    def check(yes, no):
+        return decisions.reply_problem(
+            f"Type `approve {yes}` or `reject {no}`. I recommend approving because both are ready. "
+            "If you approve, both proceed. If you reject, both stay local.", sender_session)
+    pair = f"{first} {second}"
+    assert not check(pair, pair)
+    assert check(pair, first) and check(first, pair)
+    assert check(pair, pair + " 9abcde")
+    hook.user_prompt_submit({**sender_session, "prompt": f"reject {second}"})
+    assert check(pair, pair)
+
+
+@pytest.mark.parametrize("separator", [" ", ", ", " and "])
+def test_one_refusal_covers_the_pending_step_and_unused_grant_only(sender_session, principal, separator):
+    requests = [guards.check(TOOL, dict(GIVEN, prompt=text), {}, session=sender_session)
+                for text in ("Prepare the change.", "Open the review.", "Unrelated.")]
+    first, second, keep = map(code, requests)
+    assert principal(requests[0])
+    pair = first + separator + second
+    for text in (f"> reject {pair}", f"reject {pair}?", f"reject {pair} unless ready",
+                 f"reject {pair} bad-code", f"reject {first}\n{second}"):
+        assert approvals.withdraw_from_prompt(text, "", "S-principal", "", False) == []
+    prompt = f"**`reject {pair} {first.upper()}`**"
+    assert not approvals.typed_codes(prompt)
+    result = approvals.withdraw_from_prompt(prompt, "", "S-principal", "", False)
+    assert len(result) == 2 and all(f"Rejected {key} before dispatch" in msg for key, msg in zip((first, second), result))
+    assert approvals.pending() == [keep]
+    assert guards.check(TOOL, dict(GIVEN, prompt="Prepare the change."), {}, session=sender_session)
+    assert not principal(requests[1])
+
+
+def test_a_refusal_cannot_undo_dispatch_or_cancel_another_chats_step(sender_session, principal):
+    sent = guards.check(TOOL, GIVEN, {}, session=sender_session)
+    assert principal(sent) and guards.check(TOOL, GIVEN, {}, session=sender_session) is None
+    here = code(guards.check(TOOL, dict(GIVEN, prompt="Next step."), {}, session=sender_session))
+    there = code(guards.check(TOOL, dict(GIVEN, prompt="Other chat."), {}, session={"session_id": "other"}))
+    group = f"reject {code(sent)} {there} {here}"
+    notes = approvals.withdraw_from_prompt(group, "", sender_session["session_id"], "", False)
+    assert len(notes) == 3 and all("Check the provider receipt" in msg for msg in notes[:2])
+    assert f"Rejected {here} before dispatch" in notes[2]
+    assert approvals.pending() == [there]
+    assert "already recorded" in approvals.withdraw_from_prompt(group, "", sender_session["session_id"], "", False)[2]
+
+
 def test_an_unused_grant_can_be_rejected_before_execution(sender_session, principal):
     first = guards.check(TOOL, GIVEN, {}, session=sender_session)
     assert principal(first)

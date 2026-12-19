@@ -37,7 +37,8 @@ def problem(question, session, options=None):
     ask = re.search(r"\b(?:(?:may|can|should|shall) i (?:send|post|share|publish|deploy|install|update|apply|change|"
                     r"run|open|push|merge|enable|disable|register|wake|ask|remove|submit|grant|allow)|"
                     r"(?:do|would|will) you (?:approve|authorize)|please (?:approve|authorize))\b", text)
-    choices = re.findall(rf"\b(approve|reject)\s+({approvals.ONE})", text)
+    choices = [(verb, code) for verb, group in re.findall(rf"\b(approve|reject)\s+({approvals.CODE_LIST})", text)
+               for code in re.findall(approvals.ONE, group)]
     if options and re.search(rf"\b(?:approve|reject)\s+{approvals.ONE}", str(options), re.I):
         return "Do not prefill a decision or put an approval code in a button. " + GUIDE
     # A made-up passphrase is another consent request, even without a question mark.

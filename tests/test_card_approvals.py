@@ -261,6 +261,21 @@ def test_an_answer_that_began_its_own_turn_goes_through_end_to_end(tmp_path, cap
     assert _pre_tool_use(path) == ""
 
 
+def test_one_empty_card_can_decline_both_steps_in_a_busy_chat(tmp_path, capsys):
+    path = record(tmp_path, started(TURN, "queue"))
+    session = {"session_id": SID, "turn_id": TURN, "transcript_path": path}
+    keys = [guards.check(SLACK, dict(CALL, message=text), {}, session=session).split("the code ")[1][:6]
+            for text in ("Check one.", "Check two.")]
+    answer = "reject " + " ".join(keys)
+    title = f"Type {answer} to decline both."
+    hook.user_prompt_submit({**session, "prompt": answer})
+    assert set(keys) == set(approvals.pending())
+    _append(path, asked(title))
+    hook.user_prompt_submit({**session, "prompt": reply(answer, question=title)})
+    result = capsys.readouterr().out
+    assert not approvals.pending() and all(f"Rejected {k} before dispatch" in result for k in keys)
+
+
 def test_a_rejection_cannot_come_from_an_option_or_a_board_notification(tmp_path, capsys):
     path = record(tmp_path, started(TURN, "queue"))
     session = {"session_id": SID, "turn_id": TURN, "transcript_path": path}
