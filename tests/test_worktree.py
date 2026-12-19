@@ -1,13 +1,15 @@
 """R2.7 worktrees: create under a claim, retire only what nothing would lose, land merged work."""
 
 import os
+from pathlib import Path
 import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from synthesis import board, worktree
+from synthesis import board, paths, worktree
 
 
 def git(path, *args):
@@ -56,12 +58,274 @@ def merged_feature(repo, session="S1"):
 
 # create
 
-def test_create_claims_the_path_for_this_session_then_adds_the_worktree(repo):
+@pytest.mark.parametrize("tracked,prepared", [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize("lock_held", [False, True])
+def test_existing_repo_with_shared_git_settings(repo, tracked, prepared, lock_held):
+    """Try the actual Git operation with a second config writer and unsaved work."""
+    main, linked = Path(repo.main), Path(repo.wt)
+    if tracked:
+        commit(main, "apps/book/.mcp.json", "{}\n")
+    readme = main / "README.md"
+    readme.write_text("staged\n")
+    git(main, "add", "README.md")
+    readme.write_text("working\n")
+    (main / "draft").write_text("untracked\n")
+
+    def snapshot():
+        return (git(main, "rev-parse", "HEAD"), git(main, "write-tree"),
+                readme.read_bytes(), (main / "draft").read_bytes(), git(main, "status", "--porcelain"))
+
+    state = snapshot()
+    config = main / ".git/config"
+    if prepared:
+        git(main, "config", "--local", "extensions.worktreeConfig", "true")
+    before = config.read_bytes()
+    lock = main / ".git/config.lock"
+    if lock_held:
+        with lock.open("xb") as f:
+            f.write(b"another writer\n")
+    if tracked and lock_held and not prepared:
+        with pytest.raises(worktree.Refused, match="sparse-checkout"):
+            worktree.create(repo.main, repo.wt, "topic", session_id="S1")
+        assert not linked.exists() and not exists(main, "refs/heads/topic")
+        assert board.load("S1").claims == []
+    else:
+        worktree.create(repo.main, repo.wt, "topic", session_id="S1")
+        assert (config.read_bytes() != before) == (tracked and not prepared)
+        if tracked:
+            assert git(main, "config", "--local", "--get", "extensions.worktreeConfig") == "true"
+        assert git(linked, "status", "--porcelain") == ""
+        assert (linked / "README.md").read_text() == "hello\n"
+        assert not (linked / "apps/book/.mcp.json").exists()
+        assert board.load("S1").claims == [repo.wt + "/**"]
+    assert state == snapshot()
+    if tracked:
+        assert (main / "apps/book/.mcp.json").read_text() == "{}\n"
+    if lock_held:
+        assert lock.read_bytes() == b"another writer\n"
+        assert config.read_bytes() == before
+
+
+def test_linked_checkout_respects_filename_case_aliases(repo, monkeypatch):
+    """An ordinary case-insensitive volume can open a tracked file under either spelling."""
+    from synthesis import sandbox
+    monkeypatch.setattr(sandbox, "PROJECT", ("chapter/notes.txt",))
+    name, similar = "book/Chapter/Notes.txt", "book/Chapter/Notes.txt.example"
+    commit(repo.main, name, "private notes\n")
+    commit(repo.main, similar, "sample\n")
+    message = worktree.create(repo.main, repo.wt, "topic", session_id="S1")
+    assert name in message
+    assert not (Path(repo.wt) / name).exists()
+    assert (Path(repo.wt) / similar).read_text() == "sample\n"
+    assert (Path(repo.main) / name).read_text() == "private notes\n"
+    assert git(repo.wt, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("name", [".claude/settings.json", "apps/book/.claude/settings.json",
+                                  ".claude/settings.local.json", ".mcp.json", "apps/book/.mcp.json", None])
+def test_worktree_skips_only_project_settings_and_lands_and_retires(repo, monkeypatch, name):
+    main, linked = Path(repo.main), Path(repo.wt)
+    neighbor = ".claude/notes.txt"
+    git(main, "config", "core.excludesFile", os.devnull)
+    commit(main, neighbor, "notes\n")
+    if name:
+        commit(main, name, "{}\n")
+    git(main, "push", "-q", "origin", "main")
+    git(repo.elsewhere, "pull", "-q", "--ff-only")
+    git_call = worktree._git
+    observed = []
+
+    def observe(*args, **kwargs):
+        result = git_call(*args, **kwargs)
+        if linked.exists() and name:
+            observed.append((linked / name).exists())
+        return result
+
+    monkeypatch.setattr(worktree, "_git", observe)
+    message = worktree.create(repo.main, repo.wt, "feature", session_id="S1")
+    assert (linked / neighbor).read_text() == "notes\n"
+    assert (linked / "README.md").read_text() == "hello\n"
+    assert git(linked, "status", "--porcelain") == git(main, "status", "--porcelain") == ""
+    if name:
+        assert observed and not any(observed)
+        assert name in message and "sandbox" in message.lower()
+        assert (main / name).read_text() == "{}\n"
+        assert git(linked, "ls-files", "-t", "--", name) == "S " + name
+        commit(repo.elsewhere, name, "{ }\n")
+    else:
+        assert "sparse" not in git(linked, "config", "--list").lower()
+    commit(repo.elsewhere, "new-chapter.md", "chapter\n")
+    git(repo.elsewhere, "push", "-q", "origin", "main")
+    landed, why = worktree.land(repo.wt, session_id="S1")
+    if name:
+        assert not landed and "reserved" in why and name in why
+        assert not (main / "new-chapter.md").exists()
+        assert (main / name).read_text() == "{}\n"
+    else:
+        assert landed, why
+    git(linked, "merge", "--ff-only", "origin/main")
+    assert (linked / "new-chapter.md").read_text() == "chapter\n"
+    if name:
+        assert not (linked / name).exists()
+    assert git(linked, "status", "--porcelain") == ""
+    assert "Removed worktree" in worktree.retire(repo.wt, session_id="S1")
+    assert not linked.exists() and not exists(repo.main, "refs/heads/feature")
+    assert board.load("S1").claims == []
+    if name:
+        assert not (main / "new-chapter.md").exists() and (main / name).read_text() == "{}\n"
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_worktree_uses_the_requested_commit_even_when_its_source_checkout_differs(repo, existing):
+    path = "apps/elsewhere/.mcp.json"
+    commit(repo.elsewhere, path, "{}\n")
+    git(repo.elsewhere, "push", "-q", "origin", "HEAD:refs/heads/topic")
+    git(repo.main, "fetch", "-q", "origin")
+    if existing:
+        git(repo.main, "branch", "--track", "feature", "origin/topic")
+    worktree.create(repo.main, repo.wt, "feature", None if existing else "origin/topic", session_id="S1")
+    assert not (Path(repo.wt) / path).exists()
+    assert git(repo.wt, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/topic"
+    assert git(repo.wt, "ls-files", "-t", "--", path) == "S " + path
+
+
+@pytest.mark.parametrize("cone", [True, False], ids=["cone", "non-cone"])
+def test_worktree_keeps_the_source_sparse_selection_and_excludes_settings(repo, cone):
+    selected, unselected = "chapters/selected.txt", "drafts/unselected.txt"
+    setting = "chapters/.mcp.json"
+    for name in (selected, unselected, setting, "chapters/footnotes.txt"):
+        commit(repo.main, name, "{}\n" if name == setting else "notes\n")
+    args = ["--cone", "chapters"] if cone else ["--no-cone", "/chapters/", "!**/footnotes.txt"]
+    git(repo.main, "sparse-checkout", "set", *args)
+    rules = ("rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout")
+    if not cone:
+        with open(git(repo.main, *rules), "ab") as source:
+            source.write(b"/catalog-editions/\n")
+    native = Path(repo.root) / "native"
+    git(repo.main, "worktree", "add", "-b", "native", str(native), "main")
+    assert (native / selected).is_file() and (native / setting).is_file() and not (native / unselected).exists()
+    worktree.create(repo.main, repo.wt, "feature", session_id="S1")
+    linked = Path(repo.wt)
+    for name in (selected, unselected, "README.md", "chapters/footnotes.txt"):
+        assert (linked / name).exists() == (native / name).exists(), name
+    assert not (linked / setting).exists() and (Path(repo.main) / setting).is_file()
+    if not cone:
+        assert b"/catalog-editions/\n" in Path(git(linked, *rules)).read_bytes()
+    assert git(repo.main, "config", "--bool", "core.sparseCheckoutCone") == str(cone).lower()
+    assert git(linked, "status", "--porcelain") == git(repo.main, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("preexisting", [True, False])
+def test_sparse_setup_failure_cleans_only_what_this_call_acquired(repo, monkeypatch, preexisting):
+    head = commit(repo.main, ".mcp.json", "{}\n")
+    git(repo.main, "push", "-q", "origin", "main")
+    claim = repo.wt + "/**"
+    if preexisting:
+        git(repo.main, "branch", "feature")
+        Path(repo.wt).mkdir(parents=True)
+        board.claim("S1", [claim])
+    git_call = worktree._git
+
+    def fail_setting(repo_path, *args, **kwargs):
+        if args[:2] == ("sparse-checkout", "set"):
+            return subprocess.CompletedProcess(args, 1, "", "fixture sparse setup failed")
+        return git_call(repo_path, *args, **kwargs)
+
+    monkeypatch.setattr(worktree, "_git", fail_setting)
+    with pytest.raises(worktree.Refused, match="fixture sparse setup failed"):
+        worktree.create(repo.main, repo.wt, "feature", None if preexisting else "origin/main", session_id="S1")
+    assert [e["path"] for e in worktree._worktrees(repo.main)] == [repo.main]
+    assert exists(repo.main, "refs/heads/feature") == preexisting
+    if preexisting:
+        assert git(repo.main, "rev-parse", "feature") == head and list(Path(repo.wt).iterdir()) == []
+    else:
+        assert not Path(repo.wt).exists()
+        assert "branch.feature." not in git(repo.main, "config", "--local", "--list")
+    assert board.load("S1").claims == ([claim] if preexisting else [])
+
+
+def test_failed_sparse_setup_preserves_concurrent_work_and_its_claim(repo, monkeypatch):
+    commit(repo.main, ".mcp.json", "{}\n")
+    git_call = worktree._git
+    note = Path(repo.wt) / "concurrent-note.md"
+
+    def concurrent(repo_path, *args, **kwargs):
+        if args[:2] == ("sparse-checkout", "set"):
+            note.write_text("keep this note\n")
+            return subprocess.CompletedProcess(args, 1, "", "fixture setup interrupted")
+        return git_call(repo_path, *args, **kwargs)
+
+    monkeypatch.setattr(worktree, "_git", concurrent)
+    with pytest.raises(worktree.Refused, match="fixture setup interrupted"):
+        worktree.create(repo.main, repo.wt, "feature", session_id="S1")
+    assert note.read_text() == "keep this note\n"
+    assert repo.wt in [entry["path"] for entry in worktree._worktrees(repo.main)]
+    assert exists(repo.main, "refs/heads/feature") and board.load("S1").claims == [repo.wt + "/**"]
+
+
+def test_git_reporting_an_interrupted_registration_keeps_the_claim(repo, monkeypatch):
+    git_call = worktree._git
+
+    def interrupted(repo_path, *args, **kwargs):
+        result = git_call(repo_path, *args, **kwargs)
+        if args[:2] == ("worktree", "add") and not result.returncode:
+            return subprocess.CompletedProcess(args, 1, "", "fixture registration interrupted")
+        return result
+
+    monkeypatch.setattr(worktree, "_git", interrupted)
+    with pytest.raises(worktree.Refused, match="fixture registration interrupted"):
+        worktree.create(repo.main, repo.wt, "feature", session_id="S1")
+    assert (Path(repo.wt) / ".git").is_file() and board.load("S1").claims == [repo.wt + "/**"]
+
+
+@pytest.mark.parametrize("failure", ["read-tree", "hook"])
+def test_a_failure_after_checkout_starts_retains_the_registration_branch_and_claim(repo, monkeypatch, failure):
+    # Simulate the materialization and hook results. Neither command runs, and no index data is staged.
+    git_call = worktree._git
+    def simulate(repo_path, *args, **kwargs):
+        if args and args[0] in ("read-tree", "hook"):
+            return subprocess.CompletedProcess(args, int(args[0] == failure), "", "fixture checkout interruption")
+        return git_call(repo_path, *args, **kwargs)
+
+    monkeypatch.setattr(worktree, "_git", simulate)
+    monkeypatch.setattr(worktree, "_remove_unpopulated", lambda *args: pytest.fail("cannot prove this was never populated"))
+    with pytest.raises(worktree.Refused, match="fixture checkout interruption"):
+        worktree.create(repo.main, repo.wt, "feature", session_id="S1")
+    assert (Path(repo.wt) / ".git").is_file()
+    assert exists(repo.main, "refs/heads/feature") and board.load("S1").claims == [repo.wt + "/**"]
+
+
+def test_create_claims_the_path_for_this_session_then_adds_the_worktree(repo, monkeypatch):
+    monkeypatch.setenv("TMPDIR", repo.root)
     out = worktree.create(repo.main, repo.wt, "feature", session_id="S1")
     assert board.load("S1").claims == [f"{repo.wt}/**"]
     assert git(repo.wt, "branch", "--show-current") == "feature"
     assert git(repo.wt, "rev-parse", "HEAD") == git(repo.main, "rev-parse", "HEAD")
     assert "Created worktree" in out and "temporary directory" in out
+
+
+@pytest.mark.parametrize("variable", ["TMPDIR", "TMP", "TEMP"])
+def test_storage_warning_recognizes_the_configured_temp_directory_and_its_children(monkeypatch, variable):
+    root = "/example/runner/temporary"
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(variable, root + "/")
+    assert paths.in_temporary_directory(root)
+    assert paths.in_temporary_directory(root + "/feature")
+    assert not paths.in_temporary_directory(root + "-saved/feature")
+    monkeypatch.setenv(variable, "relative-temp")
+    assert os.path.realpath("relative-temp") not in paths.temporary_roots()
+
+
+def test_storage_warning_compares_directory_aliases_and_preserves_neighboring_names(tmp_path, monkeypatch):
+    original, alias = tmp_path / "test-space", tmp_path / "alias"
+    original.mkdir()
+    alias.symlink_to(original, target_is_directory=True)
+    monkeypatch.setenv("TMPDIR", str(alias))
+    assert paths.temporary_roots().count(str(original.resolve())) == 1
+    assert paths.in_temporary_directory(alias / "feature", [str(original.resolve())])
+    assert not paths.in_temporary_directory(tmp_path / "test-space-saved", [str(original.resolve())])
+    assert paths.in_temporary_directory("/var/tmp/feature")
 
 
 def test_create_starts_a_new_branch_from_the_given_ref(repo):
@@ -351,6 +615,34 @@ def advance_remote_main(repo):
     commit(repo.elsewhere, "news.txt", "from another session\n")
     git(repo.elsewhere, "push", "-q", "origin", "main")
     return git(repo.elsewhere, "rev-parse", "HEAD")
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_reserved_file_protected_by_the_os_allows_a_linked_checkout_but_holds_landing(repo):
+    """The same sandbox that refuses a direct edit must stay in force through both CLI operations."""
+    main, linked = Path(repo.main), Path(repo.wt)
+    name = "app/.mcp.json"
+    before = commit(main, name, "{}\n")
+    git(main, "push", "-q", "origin", "main")
+    git(repo.elsewhere, "pull", "-q", "--ff-only")
+    commit(repo.elsewhere, "next.md", "approved content\n")
+    commit(repo.elsewhere, name, "{ }\n")
+    git(repo.elsewhere, "push", "-q", "origin", "main")
+    denied = " ".join(f'(literal "{p / name}")' for p in (main, linked))
+    prefix = ["/usr/bin/sandbox-exec", "-p", f"(version 1)(allow default)(deny file-write* {denied})"]
+    control = subprocess.run([*prefix, "/usr/bin/touch", str(main / name)], capture_output=True, text=True, timeout=15)
+    if "sandbox_apply" in control.stderr:
+        pytest.skip("this run is already inside a sandbox")
+    assert control.returncode and "Operation not permitted" in control.stderr, control.stderr
+    cli = [*prefix, sys.executable, "-BS", "-m", "synthesis.cli", "--session", "S1", "worktree"]
+    root = Path(__file__).resolve().parents[1]
+    made = subprocess.run([*cli, "create", repo.main, repo.wt, "topic"], cwd=root, capture_output=True, text=True, timeout=60)
+    assert made.returncode == 0 and name in made.stdout, (made.stdout, made.stderr)
+    assert not (linked / name).exists() and (linked / "README.md").read_text() == "hello\n"
+    held = subprocess.run([*cli, "land", repo.wt], cwd=root, capture_output=True, text=True, timeout=60)
+    assert held.returncode == 1 and name in held.stdout and "reserved" in held.stdout, (held.stdout, held.stderr)
+    assert git(main, "rev-parse", "HEAD") == before and not (main / "next.md").exists()
+    assert (main / name).read_text() == "{}\n" and git(main, "status", "--porcelain") == ""
 
 
 def test_land_fast_forwards_a_clean_main_checkout_that_is_behind(repo):

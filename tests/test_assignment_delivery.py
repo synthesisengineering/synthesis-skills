@@ -144,6 +144,75 @@ def test_real_readback_after_unsent_warning_clears_it(seats, tmp_path, harness):
     assert len(board.inbox("accept", "layout")) == 1
 
 
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+@pytest.mark.parametrize("reply", [
+    "I saved a brief for project:layout. I prepared a brief for project:indexing.",
+    "I prepared briefs for project:layout and project:indexing.",
+    "I saved the briefs for the Layout project and the Indexing project.",
+])
+def test_one_inbox_cannot_clear_another_projects_missing_handoff(seats, tmp_path, harness, reply):
+    for project in ("layout", "indexing"):
+        (tmp_path / "knowledge" / "projects" / project).mkdir(parents=True)
+    (tmp_path / "brief.md").write_text("Check spacing and indexing.", encoding="utf-8")
+    first = stop("issue", harness, reply, cwd=tmp_path)
+    assert first["decision"] == "block" and TARGET in first["reason"]
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    receipt = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
+    second = stop("issue", harness, f"Delivered the first. Receipt {receipt}.", repeated=True, cwd=tmp_path)
+    assert "project:indexing" in second.get("systemMessage", "")
+    assert TARGET not in second["systemMessage"] and "decision" not in second
+    assert "project:indexing" in first["reason"]
+    assert len(board.inbox("accept", "layout")) == 1 and not board.inbox("unrelated", "indexing")
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_registered_and_unregistered_handoffs_survive_the_same_stop(seats, tmp_path, harness):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    held = stop("issue", harness, "I also prepared a brief for project:indexing.", cwd=tmp_path)
+    assert TARGET in held["reason"]
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    repeated = stop("issue", harness, "The first project has its copy.", repeated=True, cwd=tmp_path)
+    assert "project:indexing" in repeated.get("systemMessage", "")
+    assert TARGET not in repeated["systemMessage"] and "decision" not in repeated
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_independent_receipts_can_clear_both_handoffs_in_either_order(seats, tmp_path, harness):
+    initial = ("I prepared a brief for `project:layout`, project:indexing, and project:layout. "
+               "I also saved a draft for project:review for your review. I saved a note for project:editing.")
+    first = stop("issue", harness, initial, cwd=tmp_path)
+    assert first["decision"] == "block"
+    assert first["reason"].count(TARGET) == first["reason"].count("project:indexing") == 1
+    assert "project:review" not in first["reason"] and "project:editing" not in first["reason"]
+    receipts = []
+    for target in ("project:indexing", TARGET):
+        notice = f"Check the example for {target}."
+        assert command("issue", "assignment", "expect", target, notice).returncode == 0
+        assert command("issue", "msg", "--durable", target, notice).returncode == 0
+        status = json.loads(command("issue", "assignment", "status", target, notice).stdout)
+        assert status["stage"] == "delivered" and status["acknowledgment"] is None
+        receipts.append(status["receipt"])
+    assert len(set(receipts)) == 2
+    assert stop("issue", harness, "Both receipts " + ", ".join(receipts), repeated=True, cwd=tmp_path) == {}
+
+
+def test_a_stale_second_receipt_cannot_share_the_first_projects_new_delivery(seats, tmp_path):
+    other = "project:indexing"
+    old = "Review the original index."
+    assert command("issue", "assignment", "expect", other, old).returncode == 0
+    assert command("issue", "msg", "--durable", other, old).returncode == 0
+    before = json.loads(command("issue", "assignment", "status", other, old).stdout)["receipt"]
+    held = stop("issue", "codex", "I saved new briefs for project:layout and project:indexing.", cwd=tmp_path)
+    assert held["decision"] == "block"
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    fresh = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
+    second = stop("issue", "codex", f"Receipts {fresh}, {before}.", repeated=True, cwd=tmp_path)
+    assert other in second["systemMessage"] and TARGET not in second["systemMessage"]
+    assert "decision" not in second
+
+
 def test_old_receipt_for_the_same_project_cannot_clear_a_new_unsent_brief(seats, tmp_path):
     assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
     assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0

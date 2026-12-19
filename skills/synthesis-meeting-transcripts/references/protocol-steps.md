@@ -134,6 +134,24 @@ and check additional material against its own primary export. The check establis
 selected source alone. Keep ambiguous passages open. Neither an added sentence in the notes nor
 a new digest of a shortened file can supply missing speech.
 
+Before filing a meeting that combines recordings, check the exports together. For the example above,
+the recorder's manifest lists only the first meeting. If its export has just the two additional lines,
+its range is `[[1, 2, 7]]`. Both manifests must use the same absolute path and SHA-256 for that file.
+From the folder with the archived exports and reviewed manifests, run the installed verifier.
+
+```sh
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/verify_transcripts.py" \
+  --source-transcript call.txt --saved-manifest call.json \
+  --also-source recorder.txt recorder.json --json
+```
+
+Repeat `--also-source` once per additional recording, up to 32 sources in total. Check `source_count`
+against the inventory. Each export must be fully accounted for. Two exports may point to the same
+saved line. A saved verbatim line that none of them supports makes the meeting `INCOMPLETE` and
+`unmatched_saved_lines` gives the count when the source checks pass. Inspect the join against the
+originals and retain both if uncertain. Generated notes remain separate. Recheck after any change to a
+file or its ranges. The named Google fetch verifies its own source only.
+
 An earlier filing receipt without this check stays open in a sweep. Review the original export and
 the saved files before replacing that receipt using the previous digest as described below. Run the
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
@@ -150,7 +168,13 @@ Registration requires the same source on the new read and full transcript covera
 snapshot, missing transcript, changed source or missing provider ID keeps the filing open.
 The normal rule for replacing a previous receipt still applies. Repeat reads need no extra options.
 
-A repeat fetch checks that private record. A changed word, a missing meeting or an extra meeting that names
+A repeat fetch checks that private record. An unchanged ordinary export keeps its original fetch date,
+even when read on another day. A different account cannot replace the export with `--force`.
+The daily window rechecks the Google document for a reviewed filing or ordinary export. A
+`local-only` result locates an earlier file for review. It cannot verify the original words.
+Run the joint check above for any additional recordings.
+
+A changed word, a missing meeting or an extra meeting that names
 the source requires reconciliation. A window sweep keeps a registered source on its unsaved list if a
 file is missing or its bytes changed. For older combined files without a record, recover the originals and
 verify all their intervals before registering the set. To amend an established filing, keep its history,

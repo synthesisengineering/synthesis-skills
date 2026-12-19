@@ -49,12 +49,25 @@ Use the approved [workspace ID and exact Enterprise host](configuration.md#confi
 Request conversation metadata for that workspace from the signed-in connector in this sweep.
 Pass `--conversation-context <private-file.json>` to the same preflight. The file holds a JSON list of
 [Slack conversation objects](https://docs.slack.dev/reference/objects/conversation-object/).
-Keep only `id`, `context_team_id` and the provider's `is_im` or `is_mpim` flags. Omit message bodies.
+Keep `id`, `context_team_id` and the provider's `is_im` or `is_mpim` flags. Omit message bodies.
 For example, a direct conversation could supply
 `[{"id":"D0EXAMPLE01","context_team_id":"T0EXAMPLE01","is_im":true}]`.
 Use the current connector response as the evidence. The checker compares those fields locally and cannot
 authenticate a hand-written list. Never fill a missing workspace ID from the URL, the sender's profile or
 the config. Where this evidence is unavailable, report the conversation as unresolved and keep its read window open.
+
+Some shared direct and group messages carry an organization ID (`E…`) as their context.
+Several workspaces can belong to that organization. Check the owner's explicit routing
+choice in `slack_shared_dm_enterprise_id` before including these messages in this workspace.
+Keep the provider's `is_org_shared`, `is_shared`, `is_ext_shared` and `enterprise_id` fields
+where present. Both internal sharing flags must be true. External sharing disqualifies the link.
+
+Use the same signed-in connector to [list its authorized workspaces](https://docs.slack.dev/reference/methods/auth.teams.list/)
+from the start, without a filter. Supply that response as `--workspace-context <workspaces.json>`.
+Preflight requires a successful first page with exactly the configured workspace and an empty
+`response_metadata.next_cursor`. Never trim a list, supply a later page or copy an ID from a
+link. With multiple workspaces or incomplete evidence, keep the organization link unresolved.
+The workspace list by itself cannot establish the conversation type or authorize a read.
 
 For each channel in the preflight's resolved-target list:
 

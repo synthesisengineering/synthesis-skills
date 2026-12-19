@@ -1312,7 +1312,7 @@ def muse_inspect(plugin: Path, status="trusted_enabled", **record):
         "record": {"id": "synthesis-skills", "version": "5.0.0", "enabled": True, "cache_path": str(plugin), **record},
         "valid": True, "active": True, "diagnostics": [],
         "plugin": {"id": "synthesis-skills", "capabilities": {"hooks": hooks}},
-        "runtime_capabilities": [{"candidate": {"kind": "hook", "plugin_id": "synthesis-skills",
+        "runtime_capabilities": [{"candidate": {"kind": "hook", "plugin_id": record.get("id", "synthesis-skills"),
                                                 "capability_id": h["id"]}, "status": status} for h in hooks],
     }
 
@@ -1322,9 +1322,49 @@ def test_muse_hooks_approved(tmp_path):
     assert check.status == "ok" and "all 4" in check.detail
 
 
-def test_muse_hooks_awaiting_review_fail(tmp_path):
-    check = doctor.check_muse_approval(muse_inspect(tmp_path, status="review_needed"))
+@pytest.mark.parametrize("problem", ["duplicate", "partial", "foreign", "wrong", "malformed", "missing status"])
+def test_muse_approval_needs_every_declared_hook_from_that_plugin(tmp_path, problem):
+    info = muse_inspect(tmp_path)
+    rows = info["runtime_capabilities"]
+    if problem == "partial":
+        rows.pop()
+    elif problem == "duplicate":
+        rows[1] = rows[0]
+    elif problem == "foreign":
+        rows[0]["candidate"]["plugin_id"] = "other"
+    elif problem == "wrong":
+        rows[0]["candidate"]["capability_id"] = "unrelated"
+    elif problem == "malformed":
+        rows[0]["candidate"] = "not a record"
+    else:
+        del rows[0]["status"]
+    check = doctor.check_muse_approval(info)
+    assert check.status == "unknown" and not doctor.waits_on_person(check)
+
+
+@pytest.mark.parametrize("status", ["trusted_disabled", "blocked", "invalid", "rejected", "unexpected"])
+def test_a_disabled_muse_hook_is_a_fault_rather_than_a_request_for_consent(tmp_path, status):
+    report = muse_inspect(tmp_path)
+    report["runtime_capabilities"][0]["status"] = status
+    check = doctor.check_muse_approval(report)
+    assert check.status == "fail" and not doctor.waits_on_person(check)
+    report["runtime_capabilities"][1]["status"] = "modified"
+    mixed = doctor.check_muse_approval(report)
+    assert mixed.status == "fail" and not doctor.waits_on_person(mixed)
+
+
+@pytest.mark.parametrize("status", ["review_needed", "modified"])
+def test_muse_hooks_awaiting_review_fail(tmp_path, status):
+    check = doctor.check_muse_approval(muse_inspect(tmp_path, status=status))
     assert check.status == "fail" and "muse plugins approve synthesis-skills" in check.detail
+    assert doctor.waits_on_person(check)
+    report = muse_inspect(tmp_path)
+    pending, *trusted = report["runtime_capabilities"]
+    pending["status"] = status
+    check = doctor.check_muse_approval(report)
+    assert check.status == "fail" and doctor.waits_on_person(check)
+    assert pending["candidate"]["capability_id"] in check.detail and f"({status})" in check.detail
+    assert all(h["candidate"]["capability_id"] not in check.detail for h in trusted)
     assert doctor.check_muse_approval({"runtime_capabilities": []}).status == "fail"
 
 

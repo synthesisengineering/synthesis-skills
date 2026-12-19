@@ -30,6 +30,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from synthesis import install, paths  # noqa: E402
+from synthesis.paths import temporary_roots  # noqa: E402
 from synthesis.codex import (BEFORE_ON_FAILURE, EVENTS, ON_FAILURE_FROM, STABLE_HOOK, VERSION, _snake,  # noqa: E402
                              calls_stable_hook, codex_covers, codex_hook_hash, codex_hooks_key, codex_hooks_problem,
                              codex_user_declaration, hashes_on_failure, read_toml)
@@ -925,18 +926,26 @@ def check_codex_trust(manifest: dict | None, plugin_hooks: dict | None, config: 
 # ---- Muse ---------------------------------------------------------------------
 
 def check_muse_approval(inspect: dict) -> Check:
-    hooks = [c for c in inspect.get("runtime_capabilities") or []
-             if (c.get("candidate") or {}).get("kind") == "hook"]
-    if not hooks:
+    """Require one trust record per hook in this installation, in any order."""
+    expected = sorted(f"synthesis-{event}" for event in EVENTS.values())
+    unknown = Check("unknown", "muse hook approval", f"cannot tell whether Muse approved the {len(expected)} hooks. "
+                    "Check the plugin's Runtime panel and run synthesis doctor on this Mac.")
+    try:
         declared = ((inspect.get("plugin") or {}).get("capabilities") or {}).get("hooks") or []
-        if declared:  # the manifest has hooks but Muse reported no trust state: unreadable here, not unapproved
-            return Check("unknown", "muse hook approval", f"cannot tell whether Muse approved the {len(declared)} hooks: it "
-                         "reported no trust state, which happens when its state cannot be read from here (in a sandbox, for example)")
-        return Check("fail", "muse hook approval", "the installed plugin registers no hooks")
-    pending = [f"{c['candidate'].get('capability_id', '?')} ({c.get('status', 'unknown')})"
+        name = (inspect.get("record") or {}).get("id")
+        hooks = [c for c in inspect.get("runtime_capabilities") or [] if c["candidate"]["kind"] == "hook"]
+        if (name not in (PLUGIN, CORE) or sorted(h["id"] for h in declared) != expected
+                or sorted(c["candidate"]["capability_id"] for c in hooks) != expected
+                or any(c["candidate"]["plugin_id"] != name or not isinstance(c.get("status"), str)
+                       or not c["status"] for c in hooks)):
+            return unknown if declared or hooks else Check("fail", "muse hook approval", "the installed plugin registers no hooks")
+    except (KeyError, TypeError, AttributeError):
+        return unknown
+    pending = [f"{c['candidate']['capability_id']} ({c['status']})"
                for c in hooks if c.get("status") != "trusted_enabled"]
     if pending:  # the plugin that carries the guard: the whole set, or a collections install's core
-        name = (inspect.get("record") or {}).get("id") or PLUGIN
+        if any(c["status"] not in ("trusted_enabled", "review_needed", "modified", "untrusted") for c in hooks):
+            return Check("fail", "muse hook approval", "check the plugin's Runtime panel for " + ", ".join(pending))
         return Check("fail", "muse hook approval", f"run `muse plugins approve {name}`: " + ", ".join(pending))
     return Check("ok", "muse hook approval", f"all {len(hooks)} hooks approved and enabled")
 
@@ -1367,15 +1376,6 @@ def check_home_paths(files: list) -> Check:
     return Check("ok", "home paths", "synced config uses ~ for home paths")
 
 
-def temporary_roots() -> list:
-    found = ["/tmp", "/var/tmp", "/private/var/folders"] + [os.environ.get(k, "") for k in ("TMPDIR", "TMP", "TEMP")]
-    return list(dict.fromkeys(os.path.realpath(p) for p in found if os.path.isabs(p)))
-
-
-def _under(path: str, roots: list) -> bool:
-    return any((os.path.realpath(path) + "/").startswith(r.rstrip("/") + "/") for r in roots)
-
-
 def check_temporary_work(repos: list, cwds: list, roots: list = None, venv_roots=None) -> Check:
     """Worktrees, sessions and virtual environments under a temporary folder die at the next cleanup."""
     roots, hits = roots or temporary_roots(), []
@@ -1385,9 +1385,9 @@ def check_temporary_work(repos: list, cwds: list, roots: list = None, venv_roots
                 tree = os.path.dirname(marker.read_text(encoding="utf-8").strip())
             except OSError:
                 continue
-            if os.path.isdir(tree) and _under(tree, roots):
+            if os.path.isdir(tree) and paths.in_temporary_directory(tree, roots):
                 hits.append(f"worktree {tree}")
-    hits += [f"session in {c}" for c in cwds if c and _under(c, roots)]
+    hits += [f"session in {c}" for c in cwds if c and paths.in_temporary_directory(c, roots)]
     for root in venv_roots if venv_roots is not None else ("/tmp", "/var/tmp"):  # where agents make venvs by hand;
         hits += [f"venv {p.parent}" for p in Path(root).glob("*/pyvenv.cfg")]  # $TMPDIR holds ~30k entries: too slow
     if hits:
@@ -1738,7 +1738,7 @@ PROTECTIONS = (  # macOS's own: (name, what asks, what says it is off, what says
     ("FileVault", ["fdesetup", "status"], r"FileVault is Off", r"FileVault is On|Encryption in progress",
      "turn it on in System Settings > Privacy & Security > FileVault"),
     ("firewall", ["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"], r"disabled|State = 0",
-     r"enabled|State = [12]", "turn it on in System Settings > Network > Firewall"),
+     r"enabled|State = [12]", "check the rules for remote access and sharing before turning it on in System Settings > Network > Firewall"),
     ("System Integrity Protection", ["csrutil", "status"], r"status: disabled|Custom Configuration", r"status: enabled\.",
      "start the Mac in Recovery, run `csrutil enable` in its Terminal, and restart"),
     ("Gatekeeper", ["spctl", "--status"], r"assessments disabled", r"assessments enabled",
@@ -1774,8 +1774,9 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
             problems.append((name, f"{_short(folder)} cannot be read ({exc.strerror})", f"check {_short(folder)}'s owner", True))
             continue
         if found.st_mode & (0o007 if _private_group(found.st_gid) else 0o077):
-            problems.append((name, f"{_short(folder)} is {stat.filemode(found.st_mode)}: other local users can open it",
-                             f"run `chmod 700 {_short(folder)}`", False))
+            mode = stat.filemode(found.st_mode)
+            problems.append((name, f"{_short(folder)} is {mode} (group {mode[4:7]}, others {mode[7:]})",
+                             "check sharing and access control lists before applying `chmod 700` to this folder alone", False))
             open_ssh = open_ssh or folder == ssh
     try:  # a file in a ~/.ssh no one else can open is read by no one else, whatever its own mode
         keys = [p for p in sorted(ssh.iterdir()) if not p.name.endswith(".pub") and p.name not in SSH_SHARED
@@ -1783,7 +1784,7 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
     except OSError:  # one that cannot be read, which the folder's line above names
         keys = []
     if keys:
-        problems.append(("~/.ssh", ", ".join(_short(p) for p in keys[:4]) + " can be read by other local users",
+        problems.append(("~/.ssh", ", ".join(_short(p) for p in keys[:4]) + " (read permission for group or others)",
                          "run `chmod 600` on each file named", False))
     if platform == "darwin":
         def ask(argv):
@@ -1800,7 +1801,7 @@ def check_security(home: Path, run=subprocess.run, platform: str = sys.platform)
                 told = bool(re.search(off, out))
                 problems.append((name, "is off" if told else f"cannot be told ({' '.join(out.split())[:80]})", fix, not told))
     if not problems:
-        return [Check("ok", "machine security", "the home folder and ~/.ssh are private" + (
+        return [Check("ok", "machine security", "the home folder and ~/.ssh passed the mode checks" + (
             "; FileVault, the firewall, System Integrity Protection and Gatekeeper are on" if platform == "darwin" else ""))]
     merged = {}
     for name, what, fix, untold in problems:  # one line for each thing, its findings together

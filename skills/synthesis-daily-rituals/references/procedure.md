@@ -34,7 +34,17 @@ its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's 
 
 **Browser tabs** at Friday’s close or the first weekend ritual with a pending pass: follow the [profile-by-profile review](weekly-and-longer.md#friday-browser-tab-review) in Chrome and Safari. A weekly review already recorded for the workspace can still have a browser profile outstanding.
 
-**Correspondence at opening, mid-day, every sweep and close.** Identify [each request in the original conversations and linked lists](day-sweep.md#check-each-request-against-the-saved-plan) before reading the plan. After saving, run `day_sweep.py actions` against that set. Keep a new question separate from any earlier answer. An incomplete comparison leaves the ritual partial.
+**Correspondence at opening, mid-day, every sweep and close.** Identify and count [each request in the original conversations and linked lists](day-sweep.md#check-each-request-against-the-saved-plan) before reading the plan. Keep a new question separate from any earlier answer. When there are requests, run `day_sweep.py actions --source-count N` after saving, using the total from that read and one ID per request. An incomplete comparison or a check of selected IDs alone leaves the ritual partial.
+
+When a conversation contains a later request or an answer in another channel, [match the original message and each reply to the right question](day-sweep.md#match-each-answer-to-its-question). Record the references in the private review before comparing them with the plan.
+
+For an introduction, forward or change of responsibility, [check who owes a reply and who expects it](day-sweep.md#check-who-owes-a-reply-and-who-expects-it) with `--review-from`. When the conversation leaves the recipient unclear, record `unknown` and keep the question open.
+
+For each stated deadline, [compare the saved date and time with the source](day-sweep.md#compare-a-deadline-with-the-original-request) using `--expect-deadline`. Preserve a weekday from the original request. Keep the deadline separate from the next review date.
+
+When updating a daily plan, [compare prior open commitments](day-sweep.md#compare-prior-open-commitments) with `--carry-from`. A promise can still be open even if the thread has gone quiet. Keep the count of newly reviewed requests separate.
+
+[Keep the original conversation with its request](day-sweep.md#keep-the-original-conversation-with-the-request). Use a direct link or the saved record ID. An inbox or empty composer leaves a reviewed request unverified. When another channel supplies the answer, retain both references.
 
 **Desk** (only with a workers registry): `python3 -s <rituals>/scripts/ritual_workers.py coverage` prints the coverage line that opens every brief.
 

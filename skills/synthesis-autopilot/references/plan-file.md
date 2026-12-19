@@ -412,9 +412,11 @@ session that needs the run messages the owner (`synthesis msg <owner> ...`).
 
 When the plan has sat unchanged, and its owner has not touched the board, for
 longer than `Silent after:` allows (eight hours by default), another session may
-run `takeover --plan <path>`. Takeover releases the old owner's claim on the
-plan, claims it, notifies the old owner on the board, rewrites `Owner session:`,
-and logs the takeover in the cycle ledger. Deadlines, open items, blockers and
+run `takeover --plan <path>`. The project's record writer still controls who
+may take the plan. A contributor whose request is refused leaves the original
+claim intact. Takeover checks the claims, saves the new `Owner session:` and
+cycle entry, then releases the former owner's exact plan claim and notifies
+that owner. Wider claims stay with their holders. Deadlines, open items, blockers and
 questions stay exactly as they were. A run whose backstop starts a fresh session
 (a Claude Code desktop scheduled task) sets `Silent after:` to about twice the
 backstop's interval, so the backstop can pick up a run whose owner died.

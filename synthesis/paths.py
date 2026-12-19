@@ -312,6 +312,21 @@ def inside(path: str, root: str) -> bool:
     return path == root or path.startswith(root + os.sep)
 
 
+def temporary_roots() -> list:
+    """System and account temporary directories, with filesystem aliases resolved."""
+    standard = ("/tmp", "/private/tmp", "/var/tmp", "/var/folders", "/private/var/folders")
+    configured = [os.environ.get(key, "") for key in ("TMPDIR", "TMP", "TEMP")]
+    return list(dict.fromkeys(os.path.realpath(p) for p in (*standard, *configured) if os.path.isabs(p)))
+
+
+def in_temporary_directory(path, roots=None) -> bool:
+    """Whether the path resolves to a temporary directory or one of its descendants."""
+    target = os.path.realpath(path).rstrip(os.sep) + os.sep
+    if roots is None:
+        roots = temporary_roots()
+    return any(target.startswith(os.fspath(root).rstrip(os.sep) + os.sep) for root in roots)
+
+
 def session_id(payload: dict | None = None) -> str:
     """The harness's own session id: from a hook payload, else the environment."""
     if payload and payload.get("session_id"):

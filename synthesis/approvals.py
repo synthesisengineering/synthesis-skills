@@ -104,9 +104,22 @@ def _request_file(code: str) -> Path:
     return sealed if hooks(code) or sealed.exists() else paths.requests() / f"{code}.json"
 
 
+def reply_deadline(code: str, session_id: str) -> str:
+    """Display only. Retaining a request to verify delayed evidence does not reopen it for replies."""
+    from datetime import datetime
+    data = paths.read_json(_request_file(code))
+    asked = data.get("at")
+    if (not _owned(data, session_id) or type(asked) not in (float, int)
+            or not 0 < asked <= time.time() <= asked + TTL_SECONDS
+            or (_dir("answered") / f"{code}.json").exists()):
+        return ""
+    return datetime.fromtimestamp(asked + TTL_SECONDS).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+
+
 def how(code: str) -> str:
     """What the principal types, worded so that tool output or hook text repeating it never holds the phrase."""
-    return f"approve followed by the code {code}"
+    when = reply_deadline(code, _issuer()) if not CALL and re.fullmatch(ONE, code) else ""
+    return f"approve followed by the code {code}" + (f" (Reply by {when})" if when else "")
 
 
 _ISSUER = _thread._local()

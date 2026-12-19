@@ -991,11 +991,12 @@ def test_unbound_dsh_keeps_other_work_local_at_start_compaction_and_first_prompt
     folder = tmp_path / "trial-workspace"
     folder.mkdir()
     payload = {"session_id": "trial", "cwd": str(folder)}
-    for source in ("startup", "compact"):
+    for source in ("startup", "resume", "compact"):
         assert hook.session_start({**payload, "source": source}) == 0
         context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
         assert "Local time" in context and "send window" in context.lower()
         assert "hook warning" in context and "sample-installation" not in context
+        assert "select a synthesis project" not in context.lower()
         assert all(text not in context for text in ("sample-mailbox", "sample-window", "sample-workspace", "sample direct letter", "synthesis inbox"))
     assert hook.user_prompt_submit(payload) == 0
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]

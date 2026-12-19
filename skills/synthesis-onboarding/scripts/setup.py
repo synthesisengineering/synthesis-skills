@@ -360,6 +360,24 @@ def export_tree(source: Path, dest: Path, ref: str = "HEAD") -> None:
     shutil.rmtree(old, ignore_errors=True)
 
 
+def muse_trust(binary: str, name: str) -> str:
+    """Read Muse's decision after installation. Never request trust on an incomplete inspection."""
+    proc = run([binary, "plugins", "inspect", name, "--json"], LIST_TIMEOUT)
+    report = _json(proc.stdout) if not proc.returncode else None
+    unknown = "Muse hook trust unverified. Run `synthesis doctor` on this Mac before relying on the hooks."
+    if not isinstance(report, dict) or report.get("valid") is not True:
+        return unknown
+    record = report.get("record")
+    if not isinstance(record, dict) or record.get("id") != name or record.get("enabled") is not True:
+        return unknown
+    check = doctor.check_muse_approval(report)
+    if doctor.waits_on_person(check):
+        return (f"Review each pending hook in Muse under `/plugins` > Installed > {name} > Runtime. "
+                f"`muse plugins approve {name}` grants all current capabilities at once. "
+                "Start a new Muse session after approval.")
+    return check.detail if check.status == "ok" and report.get("active") is True else unknown
+
+
 def install_muse(binary: str, source: Path, ref: str = "HEAD", dry_run: bool = False) -> str:
     """Muse installs from a local bundle and records its absolute path; later runs refresh the
     bundle in place and use `update`, because a second `install` from another path is refused."""
@@ -385,8 +403,7 @@ def install_muse(binary: str, source: Path, ref: str = "HEAD", dry_run: bool = F
     proc = run(step)
     if proc.returncode:
         raise SetupError(f"muse: `{' '.join(step[1:])}` failed: {_tail(proc)}")
-    return (f"muse: {'updated' if record else 'installed'} {PLUGIN} from {bundle}; to let its guards run, "
-            f"approve its hooks yourself with `muse plugins approve {PLUGIN}`")
+    return f"muse: {'updated' if record else 'installed'} {PLUGIN} from {bundle}. {muse_trust(binary, PLUGIN)}"
 
 
 # ---- Codex settings: only the keys setup owns, after a backup ----------------------
@@ -1195,7 +1212,7 @@ def install_collections(client: str, binary: str, spec: dict, chosen: list, vers
     down = [p for p in wanted if p in after and after[p].get("enabled") is False]
     return [f"{client}: " + "; ".join(f"{verb} {', '.join(group)}" for verb, group in groups if group) + f" (from {folder}); "
             f"{core} carries the guard" + (f"; disabled, so enable it in the harness's plugin settings: {', '.join(down)}" if down else "")
-            + (f"; to let its guards run, approve its hooks yourself with `muse plugins approve {core}`" if client == "muse" else "")]
+            + (f". {muse_trust(binary, core)}" if client == "muse" else "")]
 
 
 def off(client: str, core: str, market: str, why: str) -> str:
@@ -1934,13 +1951,16 @@ def main(argv=None) -> int:
             import workspace
             progress = lambda line: print(line, flush=True)  # noqa: E731
             if args.command == "org" or args.org_repo:
-                say(workspace.enroll(args.org_repo or ask("Organization config repository URL", "--org-repo"),
-                                     progress, args.personal_source, args.adopt_workspace_instructions, scratch))
+                result = workspace.enroll(args.org_repo or ask("Organization config repository URL", "--org-repo"),
+                                          progress, args.personal_source, args.adopt_workspace_instructions, scratch)
             elif args.new:
-                say(workspace.new_workspace(args.new, args.kb, args.dry_run))
+                result = workspace.new_workspace(args.new, args.kb, args.dry_run)
             else:
-                say(workspace.bring_workspace(args.kb, args.workspace, progress, args.adopt_workspace_instructions,
-                                              interactive, scratch))
+                result = workspace.bring_workspace(args.kb, args.workspace, progress, args.adopt_workspace_instructions,
+                                                   interactive, scratch)
+            say(result)
+            if isinstance(result, workspace.RestoreReport) and result.incomplete:
+                raise SetupError("workspace incomplete. Resolve the repositories named above and rerun the same command.")
         if args.command in ("all", "workspace", "org"):  # what a compaction summary keeps, in every synthesis workspace
             import workspace
             say(workspace.add_brief(interactive, args.compact_brief, args.dry_run))
@@ -1956,7 +1976,7 @@ def main(argv=None) -> int:
             shutil.rmtree(scratch, ignore_errors=True)
     if args.dry_run:
         print("Dry run: nothing was changed.")
-    elif args.command not in ("workspace", "sandbox", "dsh"):
+    elif not failed and args.command not in ("workspace", "sandbox", "dsh"):
         print(RESTART)
     return 1 if failed else 0
 
@@ -2038,4 +2058,6 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
 
 
 if __name__ == "__main__":
+    # workspace imports setup. Share this entry point's SetupError instead of loading the file twice.
+    sys.modules["setup"] = sys.modules[__name__]
     sys.exit(main())
