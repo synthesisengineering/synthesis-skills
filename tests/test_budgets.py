@@ -4651,6 +4651,12 @@ PLUGIN_BUDGET += 16 + 11 + 19 + 13 - 31
 CORE_BUDGET += 6 + 3 + 4 + 2 + 1
 PLUGIN_BUDGET += 6 + 3 + 4 + 2 + 1
 
+# day_sweep.py checks the original weekday and date with an optional clock (16
+# including the import). Read one source deadline per ID (8), check the saved
+# field (8), return structured results (3), accept the option (2) and report
+# differences with an unsuccessful exit (6 net).
+PLUGIN_BUDGET += 16 + 8 + 8 + 3 + 2 + 6
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

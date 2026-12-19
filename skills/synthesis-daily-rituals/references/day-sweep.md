@@ -205,6 +205,42 @@ and give the new request its own entry with the current owner. Supply
 the source. A plan can include every ID and still be wrong. A mismatch names the
 ID and both states and makes the comparison fail.
 
+### Compare a deadline with the original request
+
+An email on Tuesday, December 8 asks you to confirm a Thursday workshop
+at 14:00 UTC and decide on a second room by Thursday at 10:00 UTC.
+A reply in chat confirms the workshop time. The room decision stays open.
+Wednesday at 10:00 would be a day early even if both IDs and states match.
+
+Before reading the plan, keep the original wording, the date of the request
+and the source reference. Establish which Thursday the writer means.
+For the room entry, save a separate `**Deadline:** 2026-12-10 10:00 UTC`
+line under its own ID. A **Decays** date can remind you to check a day
+earlier. Use the source reading for the comparison.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-08 --plan 2026-12-08.md \
+  --source-count 2 --ask time --ask room --expect time resolved --expect room open \
+  --expect-deadline room 'Thursday 2026-12-10 10:00 UTC' --json
+```
+
+Repeat `--expect-deadline` for each request with a deadline, including
+promises by someone else. Use the full English weekday when the source
+names one. Use `YYYY-MM-DD` for a date alone. Keep the same 24-hour
+clock and zone label on both sides when stated. The check compares the
+label literally and performs no zone conversion. If the week or time
+zone is uncertain, keep the question open. Never guess a date.
+
+To check an explicitly undated request, use `none` with a corresponding
+`**Deadline:** none` line. A missing line cannot establish that no deadline
+was given. The command checks only the deadlines supplied. It stops on
+a source weekday that disagrees with its date. A missing, duplicate,
+unreadable or changed saved deadline leaves the review incomplete. In
+JSON each requested check gives its ID, expected value and the saved value
+or `null` when it cannot identify one valid deadline.
+
+### Keep the evidence with each answer
+
 Give each request a separate entry under the corresponding action heading
 with its own `**Decay ID:**` line. To record an answer, keep the ID and add
 `**Resolved:**` with the date and `**Evidence:**` with the specific reply

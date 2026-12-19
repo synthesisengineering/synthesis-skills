@@ -9,7 +9,7 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
-    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -182,6 +183,21 @@ def review_ids(path: Path, section: str, ids: str) -> list[str]:
     return [key for group in groups for key in group.split("+")]
 
 
+def deadline(value: str) -> str:
+    """Compare the day and local clock as given. Never guess a week, zone or offset."""
+    if value == "none":
+        return value
+    match = re.fullmatch(r"(?:(?P<weekday>[A-Za-z]+) )?(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2})"
+                         r"(?: (?:[01][0-9]|2[0-3]):[0-5][0-9](?: [A-Za-z0-9_+:/.-]+)?)?", value)
+    if not match:
+        raise ValueError("expected a deadline date, optionally with weekday and time, or none")
+    day = decay_sweep.iso_day(match["date"])
+    weekday = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[day.weekday()]
+    if match["weekday"] and match["weekday"].lower() != weekday.lower():
+        raise ValueError(f"the stated weekday disagrees with {day} ({weekday})")
+    return value[match.start("date"):]
+
+
 def actions(args) -> dict:
     """The source supplies the denominator. A thread can contain several requests and several answers."""
     day = decay_sweep.iso_day(args.day)
@@ -209,11 +225,22 @@ def actions(args) -> dict:
     if (len(wanted) != len(args.expect) or wanted.keys() - set(expected)
             or any(value not in ("open", "resolved") for value in wanted.values())):
         raise ValueError("use --expect once per reviewed ID with its open or resolved state")
-    blocks, matches = [], {key: [] for key in expected}
+    due = {}
+    for key, value in args.expect_deadline:
+        if key in due or key not in expected:
+            raise ValueError("use --expect-deadline once per reviewed ID")
+        try:
+            due[key] = deadline(value)
+        except ValueError as exc:
+            raise ValueError(f"check the original deadline for {key}: {exc}") from exc
+    blocks, matches, saved = [], {key: [] for key in expected}, {}
     open_lines = {r["line"] for r in decay_sweep.commitments(args.plan, action_blocks=blocks)}
     for block, held in blocks:
         fields = {}
         for _, line in block:
+            when = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*Deadline:\*\*|\*\*Deadline\*\*:|Deadline:)\s*(.*)", line, re.I)
+            if when:
+                fields.setdefault("deadline", []).append(when[1].strip())
             field = decay_sweep.FIELD.search(line)
             if field:
                 fields.setdefault(field[1].lower(), []).append(field[2].strip())
@@ -229,6 +256,11 @@ def actions(args) -> dict:
                 if stamp and datetime.fromisoformat(stamp[0].replace("Z", "+00:00")).date() <= day:
                     status = "resolved"
             matches[key].append(status)
+            if key in due and len(keys) == 1 and len(fields.get("deadline", [])) == 1:
+                try:
+                    saved[key] = deadline(fields["deadline"][0])
+                except ValueError:
+                    pass  # never echo unparsed plan text as a deadline
     for path, before in versions.items():
         stat = path.stat()
         if before != (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns):
@@ -239,6 +271,9 @@ def actions(args) -> dict:
         if status in ("open", "resolved") and key in wanted and status != wanted[key]:
             result.setdefault("mismatches", []).append({"id": key, "expected": wanted[key], "found": status})
         result[status].append(key)
+    if due:
+        result["deadlines"] = [{"id": key, "expected": value, "found": saved.get(key) if len(matches[key]) == 1 else None}
+                               for key, value in due.items()]
     return dict(result, expected=len(expected), source_count=count)
 
 
@@ -399,6 +434,8 @@ def main(argv=None) -> int:
     a.add_argument("--ask", action="append", default=[], help="a separate request's Decay ID, repeat for each")
     a.add_argument("--expect", nargs=2, action="append", default=[], metavar=("ID", "STATE"),
                    help="expected open or resolved state from the latest evidence for a reviewed request")
+    a.add_argument("--expect-deadline", nargs=2, action="append", default=[], metavar=("ID", "WHEN"),
+                   help="source deadline as '[Weekday] YYYY-MM-DD [HH:MM [ZONE]]' or none, separate from a review date")
     for each in (p, c, r, a):
         each.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -410,11 +447,17 @@ def main(argv=None) -> int:
         count = result["source_count"]
         scope = (f"{count} request{'s' if count != 1 else ''}" if count is not None else
                  f"IDs only ({result['expected']} supplied, source count unchecked)")
+        deadlines = result.get("deadlines", [])
+        if deadlines:
+            scope += f", {len(deadlines)} deadline check{'s' if len(deadlines) != 1 else ''}"
+        different = [row for row in deadlines if row["found"] != row["expected"]]
         print(json.dumps(result) if args.json else "\n".join(
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
-            + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]))
-        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches")))
+            + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]
+            + [f"{r['id']}: expected deadline {r['expected']}, found {r['found'] or 'no single verified deadline'}"
+               for r in different]))
+        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or different))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

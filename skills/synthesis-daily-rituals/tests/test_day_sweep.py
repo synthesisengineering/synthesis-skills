@@ -222,6 +222,67 @@ def test_actions_compare_later_evidence_even_when_every_request_has_an_entry(tmp
         assert run(tmp_path, *bad, "--expect", key, state).returncode != 0
 
 
+def test_actions_check_the_source_weekday_even_if_count_and_open_state_match(tmp_path):
+    # The writer gave both a Thursday meeting and a separate decision due earlier that day.
+    plan = tmp_path / "2026-12-08.md"
+    args = ["actions", "--day", plan.stem, "--plan", str(plan), "--ask", "room", "--ask", "time", "--source-count", "2",
+            "--expect", "room", "open", "--expect", "time", "resolved"]
+    text = ("## Open Actions\n- **Decide on a second room**\n  - **Owner:** Organizer\n"
+            "  - **Source:** mail-2\n  - **Deadline:** 2026-12-09 10:00 UTC\n  **Decay ID:** room\n"
+            "  **Decays:** 2026-12-09\n## Answered Questions\n- Confirm the time\n  **Decay ID:** time\n"
+            "  **Resolved:** 2026-12-08\n  **Evidence:** Chat reply 7 confirms Thursday at 14:00 UTC.\n")
+    plan.write_text(text)
+    assert run(tmp_path, *args).returncode == 0  # no independent deadline supplied
+    args += ["--expect-deadline", "room", "Thursday 2026-12-10 10:00 UTC"]
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1, result.stderr
+    review = json.loads(result.stdout)
+    assert review["open"] == ["room"] and review["resolved"] == ["time"]
+    assert review["deadlines"] == [{"id": "room", "expected": "2026-12-10 10:00 UTC",
+                                    "found": "2026-12-09 10:00 UTC"}]
+    assert "room: expected deadline 2026-12-10 10:00 UTC, found 2026-12-09 10:00 UTC" in run(tmp_path, *args).stdout
+    assert plan.read_text() == text
+    assert run(tmp_path, *args[:-1], "Thursday 2026-12-09 10:00 UTC").returncode == 2
+    plan.write_text(text.replace("12-09 10:00", "12-10 10:00"))
+    assert run(tmp_path, *args).returncode == 0  # earlier review reminder stays in place
+    assert "1 deadline check," in run(tmp_path, *args).stdout
+
+
+def test_actions_deadline_needs_one_matching_field_on_the_right_request(tmp_path):
+    plan, _, args = action_plan(tmp_path)
+    args = [*args[:5], "--ask", "room", "--ask", "map", "--expect-deadline", "map", "none",
+            "--expect-deadline", "room", "2026-12-10 10:00 UTC"]
+    base = ("## Open Actions\n- Get the map\n  **Decay ID:** map\n  **Deadline:** none\n"
+            "  **Decays:** 2026-12-10\n- Book the room\n  **Decay ID:** room\n  **Decays:** 2026-12-10\n")
+    field = "  **Deadline:** 2026-12-10 10:00 UTC\n"
+    for extra in ("", field * 2, field + "  Deadline: 2026-12-11\n", "> " + field, "```\n" + field + "```\n",
+                  field.replace("10:00", "14:00"), field.replace("UTC", "EST"),
+                  field.replace("12-10", "12-17"), field.replace("12-10", "02-30"),
+                  field.replace("2026-12-10", "Wednesday 2026-12-10"),
+                  field.replace("2026-12-10 10:00 UTC", "private note")):
+        plan.write_text(base + extra)
+        result = run(tmp_path, *args, "--json")
+        assert result.returncode == 1 and "private note" not in result.stdout, result
+        assert json.loads(result.stdout)["deadlines"][0] == {"id": "map", "expected": "none", "found": "none"}
+    plan.write_text(base + field)
+    assert run(tmp_path, *args).returncode == 0
+    plan.write_text(base + field.replace(" 10:00 UTC", ""))
+    assert run(tmp_path, *args[:-1], "2026-12-10").returncode == 0
+    plan.write_text((base + field).replace("**Deadline:** none", "**Deadline:** 2026-12-10"))
+    assert run(tmp_path, *args).returncode == 1
+
+
+def test_actions_stop_on_an_invalid_or_contradictory_source_deadline(tmp_path):
+    _, _, args = action_plan(tmp_path)
+    for value in ("Thursday 2026-12-09 10:00 UTC", "tomorrow", "2026-02-29", "2026-12-10 24:15 UTC",
+                  "2026-12-10 02:60", "2026-12-10 14:00 UTC extra"):
+        result = run(tmp_path, *args, "--expect-deadline", "door", value)
+        assert result.returncode == 2 and "check the original deadline for door" in result.stderr
+    for ids in (["different"], ["door", "door"]):
+        result = run(tmp_path, *args, *(arg for key in ids for arg in ("--expect-deadline", key, "none")))
+        assert result.returncode == 2 and "once per reviewed ID" in result.stderr
+
+
 def test_actions_refuse_a_source_that_changed_while_reading_the_plan(tmp_path, monkeypatch):
     _, review, args = action_plan(tmp_path)
     module = _load("day_sweep")

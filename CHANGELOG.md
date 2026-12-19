@@ -19,6 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - Organization enrollment keeps an interrupted clone for inspection. A refresh stops before replacing ignored files, leaving unpublished commits behind or changing protected project settings.
 - A weekly browser review can resume after an interruption. If the reserved tab has disappeared, the reviewer checks the browser inventory before recording the close. The reviewer leaves active tabs and unfinished drafts open.
 - A daily review checks the number of requests the reader counted in the original conversations. When one message asks for three things, supplying a single ID stops the comparison. A check without an independent count is labeled “IDs only.”
+- The same review can compare a saved deadline with the date, weekday and time in the original request. A reminder to check progress counts separately. A reply confirming a meeting time can leave an earlier decision deadline open.
 - When the selected model changes in DeepSeek Harness, the adapter supplies the project brief with the first question, including when the model switch triggers a summary.
 
 ## [5.59.1] - 2026-12-18

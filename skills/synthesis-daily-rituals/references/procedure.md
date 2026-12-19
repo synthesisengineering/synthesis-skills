@@ -36,6 +36,8 @@ its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's 
 
 **Correspondence at opening, mid-day, every sweep and close.** Identify and count [each request in the original conversations and linked lists](day-sweep.md#check-each-request-against-the-saved-plan) before reading the plan. Keep a new question separate from any earlier answer. When there are requests, run `day_sweep.py actions --source-count N` after saving, using the total from that read and one ID per request. An incomplete comparison or a check of selected IDs alone leaves the ritual partial.
 
+For each stated deadline, [compare the saved date and time with the source](day-sweep.md#compare-a-deadline-with-the-original-request) using `--expect-deadline`. Preserve a weekday from the original request. Keep the deadline separate from the next review date.
+
 **Desk** (only with a workers registry): `python3 -s <rituals>/scripts/ritual_workers.py coverage` prints the coverage line that opens every brief.
 
 Every script's exact command line, what it prints and its exit codes: [scripts.md](scripts.md).
