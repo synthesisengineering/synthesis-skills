@@ -137,10 +137,11 @@ a new digest of a shortened file can supply missing speech.
 Before filing a meeting that combines recordings, check the exports together. For the example above,
 the recorder's manifest lists only the first meeting. If its export has just the two additional lines,
 its range is `[[1, 2, 7]]`. Both manifests must use the same absolute path and SHA-256 for that file.
-Run the verifier from the skill directory with the archived transcript text and the reviewed manifests.
+From the folder with the archived exports and reviewed manifests, run the installed verifier.
 
 ```sh
-python3 verify_transcripts.py --source-transcript call.txt --saved-manifest call.json \
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/verify_transcripts.py" \
+  --source-transcript call.txt --saved-manifest call.json \
   --also-source recorder.txt recorder.json --json
 ```
 
