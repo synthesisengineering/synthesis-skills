@@ -71,10 +71,17 @@ def hold(sender: str, target: str, notice: str, reason: str) -> None:
     if not reason.strip() or not _file(sender).is_file():
         raise board.AddressError("record an expected assignment and a concrete delivery blocker first")
     with _transaction(sender) as db:
-        changed = db.execute("UPDATE assignments SET stage='blocked', reason=? WHERE target=? AND digest=? "
+        changed = db.execute("UPDATE assignments SET stage='unreported', reason=? WHERE target=? AND digest=? "
                              "AND stage!='delivered'", (reason.strip(), target, _digest(notice)))
         if not changed.rowcount:
             raise board.AddressError("no outstanding assignment matches this destination and notice")
+
+
+def reported(sender: str, blockers: list) -> None:
+    """Silence only a blocker included in the final reply or its second-stop warning."""
+    with _transaction(sender) as db:
+        db.executemany("UPDATE assignments SET stage='blocked' WHERE stage='unreported' "
+                       "AND receipt=? AND reason=?", blockers)
 
 
 def matches(sender: str, target: str, notice: str) -> bool:
@@ -164,7 +171,8 @@ def status(sender: str, target: str, notice: str) -> dict:
     if row is None:
         raise board.AddressError("no assignment matches this chat, project and exact notice")
     file, present = _readback(sender, row)
-    result = {"target": target, "stage": "delivered" if present else row["stage"], "reason": "" if present else row["reason"],
+    stage = "blocked" if row["stage"] == "unreported" else row["stage"]
+    result = {"target": target, "stage": "delivered" if present else stage, "reason": "" if present else row["reason"],
               "receipt": file.name if present else None, "acknowledgment": None}
     if present:
         for reply in board._box(sender).glob("*.json"):
@@ -207,7 +215,7 @@ def prepared_for(sender: str, reply: str) -> list[str]:
     return ["project:" + name for name in dict.fromkeys(recipients) if not seat or seat.project != name]
 
 
-def turn_notice(sender: str, reply: str, remembered: dict) -> tuple[str, dict]:
+def turn_notice(sender: str, reply: str, remembered: dict, blockers: list) -> tuple[str, dict]:
     """Recheck each destination independently, even if a revised reply omits its name."""
     recipients = dict.fromkeys(prepared_for(sender, reply), 0)
     recipients.update(remembered.get("recipients", {}))
@@ -217,8 +225,10 @@ def turn_notice(sender: str, reply: str, remembered: dict) -> tuple[str, dict]:
         with _reader(sender) as db:
             for row in db.execute("SELECT * FROM assignments WHERE stage!='delivered'"):
                 target = row["target"]
-                if row["stage"] == "blocked":
-                    if target not in remembered.get("expected", ()) and target not in recipients:
+                if row["stage"] in ("unreported", "blocked"):
+                    if row["stage"] == "unreported":
+                        blockers.append((row["receipt"], row["reason"]))
+                    elif target not in remembered.get("expected", ()) and target not in recipients:
                         continue
                     if row["reason"] in reply:
                         recipients.pop(target, None)

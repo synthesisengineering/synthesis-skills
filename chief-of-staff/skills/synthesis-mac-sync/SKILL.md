@@ -5,7 +5,7 @@ license: "CC0-1.0"
 depends_on: ["synthesis-daily-rituals"]
 metadata:
   author: "Rajiv Pant"
-  version: "3.2.0"
+  version: "3.3.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -48,6 +48,8 @@ from one Mac to another uses `synthesis handoff` and the steps in
 - [references/coverage-map.md](references/coverage-map.md): where every 2.1.0 rule lives now. [references/preserved.md](references/preserved.md): what was retired and why, and the 2.1.0 SKILL.md verbatim. Read only to review the rewrite.
 
 ## Procedure
+
+**Read-only comparison.** To compare the declared branches on two Macs without contacting a remote, use [Compare local branch tips](references/repo-sync.md#compare-local-branch-tips). Include manually synchronized repositories. Report differences and active edits before proposing any movement.
 
 **Full sync ("run my mac-sync"),** in this order:
 

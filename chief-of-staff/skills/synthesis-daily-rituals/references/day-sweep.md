@@ -205,6 +205,41 @@ and give the new request its own entry with the current owner. Supply
 the source. A plan can include every ID and still be wrong. A mismatch names the
 ID and both states and makes the comparison fail.
 
+### Compare the action itself
+
+A plan can name the right person, cite the right request and reverse what
+the person asked. Before looking at the plan, save each request's precise
+action in a private JSON file in the same workspace. Give it a stable ID.
+Preserve the object, negation and conditions. Read that sentence against
+the original. For example, a reply accepts an old map and a later message
+asks the team to hold the new one.
+
+```json
+{"first":"Approve the old map.","later":"Do not approve the new map."}
+```
+
+Count again from the original conversations through the cutoff, including
+replies under older messages. Use that count with the IDs in the review.
+Keep the source reading separate from the plan and the roles and references
+in `--review-from`. Never recompute it from the plan to make an error clear.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-09 \
+  --plan 2026-12-09.md --source-actions requests.json --source-count 2 \
+  --ask first --ask later --expect first resolved --expect later open
+```
+
+The file must contain exactly the newly reviewed IDs. Earlier commitments
+added only by `--carry-from` have their own check. A mismatch stops the
+comparison even if the plan and the supplied count agree. Keep the reviewed
+sentence in the entry, including any continuation lines. Use separate
+labeled lines for roles, dates, IDs, source and evidence. The check ignores
+the list number or bullet and folds whitespace. It preserves Markdown,
+punctuation and case. The report identifies the affected IDs without printing
+the private sentences. For a valid rewording, check the original and update
+the reading deliberately. A match cannot detect an omission made in every
+source read or decide whether a paraphrase is accurate.
+
 ### Compare prior open commitments
 
 A colleague promised to bring printed copies on Tuesday. No one mentioned

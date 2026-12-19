@@ -34,7 +34,7 @@ its run with `--cutoff <that day>`); source sync; integration sweep; tomorrow's 
 
 **Browser tabs** at Friday’s close or the first weekend ritual with a pending pass: follow the [profile-by-profile review](weekly-and-longer.md#friday-browser-tab-review) in Chrome and Safari. A weekly review already recorded for the workspace can still have a browser profile outstanding.
 
-**Correspondence at opening, mid-day, every sweep and close.** Identify and count [each request in the original conversations and linked lists](day-sweep.md#check-each-request-against-the-saved-plan) before reading the plan. Keep a new question separate from any earlier answer. When there are requests, run `day_sweep.py actions --source-count N` after saving, using the total from that read and one ID per request. An incomplete comparison or a check of selected IDs alone leaves the ritual partial.
+**Correspondence at opening, mid-day, every sweep and close.** Before reading the plan, record [what each request asks for](day-sweep.md#compare-the-action-itself) from the original conversations and linked lists. Check each later question separately, even in an answered thread. Independently count requests against those conversations. When there are requests, compare the saved plan with `day_sweep.py actions --source-count N --source-actions FILE`, using that count and one ID per request. A missing source read, unmatched action or check of selected IDs alone leaves the ritual partial.
 
 When a conversation contains a later request or an answer in another channel, [match the original message and each reply to the right question](day-sweep.md#match-each-answer-to-its-question). Record the references in the private review before comparing them with the plan.
 

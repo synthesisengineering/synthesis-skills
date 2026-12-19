@@ -123,7 +123,7 @@ Keep the saved manifest from filing, with the absolute path and SHA-256 of each 
 For a single exchange or a split, keep the exact passage under `## Verbatim transcript` in each file.
 The fetcher matches each passage to the source regardless of the order of the filenames.
 
-When a meeting combines sources, the same exchange repeats, or another meeting interrupts this one,
+When the same exchange repeats, one source contributes separate passages or another meeting interrupts this one,
 identify which lines of the primary source each file preserves. Supply `source_ranges` on that file's
 manifest entry for the source being verified. Each triple gives the first and last source lines inclusive
 and the first matching line in the saved verbatim section. Count nonblank lines starting at 1 on each
@@ -147,10 +147,19 @@ python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/ver
 
 Repeat `--also-source` once per additional recording, up to 32 sources in total. Check `source_count`
 against the inventory. Each export must be fully accounted for. Two exports may point to the same
-saved line. A saved verbatim line that none of them supports makes the meeting `INCOMPLETE` and
-`unmatched_saved_lines` gives the count when the source checks pass. Inspect the join against the
+saved line. When an entire export occurs exactly once in the saved conversation, the joint check
+can locate it without a range. It still checks every line on both sides. For an incomplete file,
+`failed_sources` identifies failed checks by source number, starting at 1 in command order.
+When the verifier can locate the conversation, `unmatched_saved_lines` counts lines without
+verified coverage. `unmatched_saved_ranges` lists the first ten gaps as inclusive line numbers.
+A mismatch can leave a whole span unverified. Inspect the join against the
 originals and retain both if uncertain. Generated notes remain separate. Recheck after any change to a
 file or its ranges. The named Google fetch verifies its own source only.
+
+In an older filing, count speech in a Plaud opening, the Google Meet conversation and a
+Plaud continuation in that order. Exclude the three section headings from line numbers.
+Use one heading level for all three. Leave speaker names, timestamps and speech exactly
+as recorded. A quotation in an appendix or in the recorder notes cannot fill a gap.
 
 An earlier filing receipt without this check stays open in a sweep. Review the original export and
 the saved files before replacing that receipt using the previous digest as described below. Run the

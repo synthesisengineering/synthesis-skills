@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.8.0"
+SCRIPT_VERSION = "1.8.2"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -209,19 +209,51 @@ def _lines(text):
 # Older filings label the same sections differently. Allow a source annotation after
 # a recognized heading. Never look for a matching sentence anywhere in the notes.
 SPEECH_HEADING = re.compile(
-    r"(?im)^#{2,6}[ \t]+(?:📖[ \t]*)?(?:(?:full|verbatim|primary|gemini|plaud)[ \t]+){0,3}"
-    r"transcript(?:[ \t]+(?:\([^\n]*\)|[-–—:][ \t]+[^\n]+))?[ \t]*\r?$")
+    r"(?im)^#{1,6}[ \t]+(?:📖[ \t]*)?(?:(?:full|verbatim|primary|gemini|plaud)[ \t]+){0,3}"
+    r"(?:(?:transcript|conversation) from Google Meet|transcript(?: as returned)?"
+    r"(?:[ \t]+(?:\([^\n]*\)|[-–—:][ \t]+[^\n]+))?)[ \t]*\r?$")
 NOTES_HEADING = re.compile(
-    r"(?im)^#{2,6}[ \t]+(?:📝[ \t]*)?(?:(?:ai[- ]generated|generated|tool|gemini|plaud|ai)[ \t]+){0,2}"
-    r"(?:notes|summary)\b")
+    r"(?im)^#{1,6}[ \t]+(?:📝[ \t]*)?(?:(?:ai[- ]generated|generated|tool|gemini|plaud|ai|source|recorder)[ \t]+){0,2}"
+    r"(?:appendix|appendices|notes|summary)\b")
+APPENDIX = re.compile(r"(?im)^#{1,6}[ \t]+(?:appendix|appendices|source notes|recorder notes|gemini notes)\b")
+RECORDER_SECTION = re.compile(
+    r"(?im)^(#{1,6})[ \t]+(opening|continuation) (?:from|captured by|recorded by) Plaud[ \t]*\r?$")
+
+
+def _verbatim_passage(body, speech):
+    """Include each recorder section in saved-line numbering, with its exact labels and times."""
+    depth = len(speech[0].split()[0])
+    before = list(NOTES_HEADING.finditer(body, 0, speech.start()))
+    if any(len(m[0].split()[0]) < depth for m in before):
+        return ""
+    end = NOTES_HEADING.search(body, speech.end())
+    stop = end.start() if end else len(body)
+    sections = list(RECORDER_SECTION.finditer(body, 0, stop))
+    parts = [speech]
+    for section in sections:
+        if len(section[1]) != depth:
+            return ""
+        if section[2].lower() == "opening" and section.start() < speech.start() and parts[0] is speech:
+            if before and before[-1].start() > section.start():
+                return ""
+            parts.insert(0, section)
+        elif section[2].lower() == "continuation" and section.start() > speech.start() and parts[-1] is speech:
+            parts.append(section)
+        else:
+            return ""
+    ends = [m.start() for m in parts[1:]] + [stop]
+    chunks = [body[m.end():limit] for m, limit in zip(parts, ends)]
+    return "\n".join(chunks) if all(chunk.strip() for chunk in chunks) else ""
 
 
 def _match_source(content, primary, covered, ranges, matched=None):
     """Check this file's part of a filing. Only verbatim lines can discharge source lines."""
-    sections = SPEECH_HEADING.split(content, maxsplit=2)
-    if len(sections) != 2 or not primary:
+    # An appendix can reproduce the complete original even if the filed conversation is empty.
+    body = APPENDIX.split(content, maxsplit=1)[0]
+    speech = SPEECH_HEADING.search(body)
+    if not primary or not speech or SPEECH_HEADING.search(body, speech.end()):
         return False
-    passage = NOTES_HEADING.split(sections[1], maxsplit=1)[0]
+    passage = _verbatim_passage(body, speech)
     saved = _lines(passage)
     if not saved:
         return False
@@ -231,11 +263,15 @@ def _match_source(content, primary, covered, ranges, matched=None):
         # A single, unambiguous contiguous portion needs no manual line numbers.
         text = "\n" + "\n".join(primary) + "\n"
         piece = "\n" + "\n".join(saved) + "\n"
+        # Only the joint check proves coverage of the rest of a longer saved conversation.
+        inside = matched is not None and len(primary) < len(saved)
+        if inside:
+            text, piece = piece, text
         pos = text.find(piece)
         if pos < 0 or pos != text.rfind(piece):
             return False
         start = text.count("\n", 0, pos) + 1
-        ranges = [[start, start + len(saved) - 1, 1]]
+        ranges = [[1, len(primary), start]] if inside else [[start, start + len(saved) - 1, 1]]
     if not isinstance(ranges, list) or not ranges or len(ranges) > len(saved):
         return False
     last_source = last_saved = 0
@@ -417,7 +453,8 @@ def _audit_sources(pairs):
         raise ValueError("a combined check requires two to 32 source transcripts")
     seen = set()
     hashes, coverage, results = {}, {}, {}
-    for source, manifest in pairs:
+    failed = {}
+    for number, (source, manifest) in enumerate(pairs, 1):
         path = Path(source)
         info = path.stat()
         identity = info.st_dev, info.st_ino
@@ -434,13 +471,20 @@ def _audit_sources(pairs):
         rows = audit_files(paths, expected_hashes=expected, source_ranges=ranges,
                            source_transcript=read_exact(path).decode("utf-8"), saved_coverage=coverage)
         for saved, row in zip(paths, rows):
+            if row["status"] == "INCOMPLETE":
+                failed.setdefault(saved, []).append(number)
             if saved not in results or row["status"] == "INCOMPLETE":
                 results[saved] = row
     for saved, row in results.items():
+        if saved in failed:
+            row["failed_sources"] = failed[saved]
         missing = coverage[saved].count(0)
-        if missing and row["status"] == "OK":
+        if missing:
+            from itertools import islice
+            gaps = re.finditer(b"\x00+", coverage[saved])
             row.update(status="INCOMPLETE", unmatched_saved_lines=missing,
-                       reason=f"{missing} saved verbatim line(s) unmatched across the supplied sources")
+                       unmatched_saved_ranges=[[m.start() + 1, m.end()] for m in islice(gaps, 10)])
+            row.setdefault("reason", f"{missing} saved verbatim line(s) unmatched across the supplied sources")
     return [results[path] for path in sorted(results)]
 
 
@@ -630,6 +674,10 @@ def main(argv=None) -> int:
             )
             if r.get("reason"):
                 print(f"  {r['reason']}")
+            if r.get("failed_sources"):
+                print(f"  Check source numbers {r['failed_sources']} in command order.")
+            if r.get("unmatched_saved_ranges"):
+                print(f"  {r['unmatched_saved_lines']} unverified saved lines. First ranges {r['unmatched_saved_ranges']}")
         if not listed:
             print("(none — no audited file matches the active listing filter)")
         print()
