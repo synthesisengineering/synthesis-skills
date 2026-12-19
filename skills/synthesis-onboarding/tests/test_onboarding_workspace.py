@@ -479,6 +479,136 @@ def test_a_dirty_organization_clone_is_refused(tmp_path, local_git):
         workspace.acquire_org(org)
 
 
+def test_org_refresh_preserves_ignored_local_work(tmp_path, local_git):
+    url, source = remote(tmp_path, "org", {".agents/onboarding.yaml": "version: 2\n", ".gitignore": "note\n"})
+    root, start = workspace.acquire_org(url)
+    (root / "note").write_text("my local copy\n")
+    push_change(source, url)
+    same, current = workspace.acquire_org(url)
+    assert same == root and start != current == git("rev-parse", "HEAD", cwd=source)
+    (source / "note").write_text("incoming\n")
+    git("add", "-f", "note", cwd=source)
+    push_change(source, url, "second")
+    with pytest.raises(setup.SetupError):
+        workspace.acquire_org(url)
+    assert (root / "note").read_text() == "my local copy\n"
+    assert git("rev-parse", "HEAD", cwd=root) == current
+    assert git("status", "--porcelain", cwd=root) == ""
+
+
+@pytest.mark.parametrize("fresh", [True, False])
+def test_org_settings_held_before_checkout(tmp_path, local_git, fresh):
+    url, source = remote(tmp_path, "org", {".agents/onboarding.yaml": "version: 2\n"})
+    root = workspace.org_root(url)
+    if not fresh:
+        _, start = workspace.acquire_org(url)
+    (source / "nested").mkdir()
+    (source / "nested" / ".mcp.json").write_text("{}\n")
+    git("add", "nested", cwd=source)
+    push_change(source, url)
+    with pytest.raises(setup.SetupError, match=r"nested/\.mcp\.json"):
+        workspace.acquire_org(url)
+    assert not (root / "nested").exists()
+    if fresh:
+        assert not root.exists()
+    else:
+        assert git("rev-parse", "HEAD", cwd=root) == start
+        assert not (root / "CHANGE.md").exists()
+
+
+def test_org_refused_clone_retains_the_diagnosis_and_other_work(tmp_path, local_git, monkeypatch):
+    url = org_repo(tmp_path)
+    root = workspace.org_root(url)
+    previous = root.with_name(f".{root.name}.{os.getpid()}")
+    previous.mkdir(parents=True)
+    (previous / "note").write_text("keep\n")
+
+    def refused(args, **kwargs):
+        assert args[0] == "clone"
+        partial = Path(args[-1])
+        partial.mkdir(exist_ok=True)
+        (partial / "progress").write_text("interrupted\n")
+        return subprocess.CompletedProcess(args, 1, "", "sample hook creation refused")
+
+    monkeypatch.setattr(workspace, "_git", refused)
+    with pytest.raises(setup.SetupError, match="sample hook creation refused") as error:
+        workspace.acquire_org(url)
+    assert not root.exists() and (previous / "note").read_text() == "keep\n"
+    kept, = root.parent.glob(root.name + ".partial-*")
+    assert str(kept) in str(error.value) and (kept / "progress").read_text() == "interrupted\n"
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_org_clone_reports_the_operating_systems_hook_refusal(tmp_path, local_git, monkeypatch):
+    url, source = remote(tmp_path, "org", {".agents/onboarding.yaml": "version: 2\n"})
+    if not (source / ".git/hooks").is_dir():
+        pytest.skip("the local Git template creates no hooks directory")
+    root = workspace.org_root(url)
+    profile = r'(version 1)(allow default)(deny file-write* (regex #"/[.]git/hooks(/.*)?$"))'
+    run = workspace._git
+
+    def restricted(args, *a, **kw):
+        if args[0] != "clone":
+            return run(args, *a, **kw)
+        result = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "git", *args],
+                                capture_output=True, text=True, timeout=40, env=kw["env"])
+        if "sandbox_apply" in result.stderr:
+            pytest.skip("this run is already inside a sandbox")
+        return result
+
+    monkeypatch.setattr(workspace, "_git", restricted)
+    with pytest.raises(setup.SetupError, match="hooks") as error:
+        workspace.acquire_org(url)
+    kept, = root.parent.glob(root.name + ".partial-*")
+    assert str(kept) in str(error.value) and not root.exists()
+    assert git("status", "--porcelain", cwd=source) == ""
+
+
+def test_org_enrollment_keeps_a_concurrent_destination(tmp_path, local_git, monkeypatch):
+    url, _ = remote(tmp_path, "org", {".agents/onboarding.yaml": "version: 2\n"})
+    root = workspace.org_root(url)
+    publish = workspace._publish_clone
+
+    def compete(staging, target):
+        target.mkdir()
+        publish(staging, target)
+
+    monkeypatch.setattr(workspace, "_publish_clone", compete)
+    with pytest.raises(setup.SetupError, match="retained"):
+        workspace.acquire_org(url)
+    kept, = root.parent.glob(root.name + ".partial-*")
+    assert list(root.iterdir()) == []
+    assert (kept / ".agents/onboarding.yaml").read_text() == "version: 2\n"
+
+
+@pytest.mark.parametrize("reason", ["unreadable", "concurrent", "unpublished"])
+def test_org_refresh_requires_a_verified_clean_checkout(tmp_path, local_git, monkeypatch, reason):
+    url, source = remote(tmp_path, "org", {".agents/onboarding.yaml": "version: 2\n"})
+    root, _ = workspace.acquire_org(url)
+    if reason == "unpublished":
+        git("commit", "--allow-empty", "-qm", "local", cwd=root)
+    before = git("rev-parse", "HEAD", cwd=root)
+    push_change(source, url)
+    run, moves = workspace._git, []
+
+    def observe(args, *a, **kw):
+        if "checkout" in args:
+            moves.append(args)
+        if "status" in args and reason == "unreadable":
+            return subprocess.CompletedProcess(args, 1, "", "could not read status")
+        result = run(args, *a, **kw)
+        if "fetch" in args and reason == "concurrent":
+            (root / "peer").write_text("new local work\n")
+        return result
+
+    monkeypatch.setattr(workspace, "_git", observe)
+    with pytest.raises(setup.SetupError):
+        workspace.acquire_org(url)
+    assert not moves and git("rev-parse", "HEAD", cwd=root) == before
+    if reason == "concurrent":
+        assert (root / "peer").read_text() == "new local work\n"
+
+
 def test_same_repository_name_in_two_organizations_gets_two_folders():
     a = workspace.org_root("https://example.test/one/config.git")
     b = workspace.org_root("https://example.test/two/config.git")

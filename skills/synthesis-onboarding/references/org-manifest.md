@@ -155,9 +155,16 @@ needing action, and a rerun picks up where it stopped.
 Setup clones organization configuration under the XDG data root
 (`$XDG_DATA_HOME/synthesis/organizations/`, default `~/.local/share`), in a folder named
 for the repository plus a hash of its URL, so two organizations with the same
-repository name never share a folder. A rerun accepts the existing clone only when it
-is a real git clone, clean, and has the exact declared origin; it then fetches and
-checks out the remote's default branch. The manifest must be a tracked, regular file.
+repository name never share a folder. Setup checks that the manifest is a tracked,
+regular file before checking out the configuration. If Git cannot create sample
+hooks, the error names the staging folder. Keep it while diagnosing the refusal.
+Setup leaves an existing destination in place if another session created it.
+
+To refresh a configuration, setup verifies the checkout, origin and local changes
+before fetching. It stops if it cannot confirm a clean checkout, if local commits
+would be lost, or if the update would change protected settings. It rechecks the
+checkout before applying the inspected commit. An incoming file cannot overwrite
+an ignored local note. Keep that note or move it to a safe location before retrying.
 
 Organization git runs with only HTTPS and SSH transports allowed
 (`GIT_ALLOW_PROTOCOL=https:ssh`, `protocol.file.allow=never`,

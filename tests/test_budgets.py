@@ -4639,6 +4639,12 @@ PLUGIN_BUDGET += 4 + 2 + 33 + 6 + 6
 # IDs (5), accepts one total across all lists (2) and labels partial checks (3).
 PLUGIN_BUDGET += 5 + 2 + 3
 
+# workspace.py organization enrollment replaces the previous 31 lines. Keep
+# staging private and verify the checkout (16), check Git results and local
+# state (11), bind origin and commit to the inspected paths and manifest (19),
+# then recheck, apply and publish without replacing a destination (13).
+PLUGIN_BUDGET += 16 + 11 + 19 + 13 - 31
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

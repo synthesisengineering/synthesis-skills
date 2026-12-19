@@ -532,35 +532,63 @@ def org_root(url: str) -> Path:
 
 def acquire_org(url: str, root: Path = None) -> tuple:
     """Clone, or refresh a clean clone of, the organization repository: (folder, commit). A dry run's root is in scratch."""
+    from synthesis.integrate import reserved_setting
     validate_repository_url(url)
     root, env, git = root or org_root(url), org_git_env(), ORG_GIT
-    if root.exists():
-        if root.is_symlink() or not (root / ".git").is_dir():
-            raise setup.SetupError(f"{root} is not a real git clone")
-        origin = _git(git + ["remote", "get-url", "origin"], root, env).stdout.strip()
-        if normalize(origin) != normalize(url):
-            raise setup.SetupError(f"{root} has origin {origin}, not {url}")
-        if _git(git + ["status", "--porcelain"], root, env).stdout.strip():
-            raise setup.SetupError(f"{root} has local changes; an organization clone is never edited by hand")
-        for step in (["fetch", "--prune", "--quiet", "origin"], ["checkout", "--quiet", "--detach", "origin/HEAD"]):
-            proc = _git(git + step, root, env)
-            if proc.returncode:
-                raise setup.SetupError(f"organization repository: {setup._tail(proc)}")
-    else:
+    fresh = not os.path.lexists(root)
+    repo = root
+    if fresh:
         root.parent.mkdir(parents=True, exist_ok=True)
-        staging = root.with_name(f".{root.name}.{os.getpid()}")
-        shutil.rmtree(staging, ignore_errors=True)
-        proc = _git(git + ["clone", "--quiet", url, str(staging)], env=env)
+        repo = Path(tempfile.mkdtemp(prefix=f"{root.name}.partial-", dir=root.parent))
+        proc = _git(git + ["clone", "--quiet", "--no-checkout", "--", url, str(repo)], env=env)
         if proc.returncode:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise setup.SetupError(f"organization repository: clone failed: {setup._tail(proc)}; check that "
-                                   "your account can read it, then rerun the same command")
-        os.rename(staging, root)
-    manifest = root / ".agents" / "onboarding.yaml"
-    tracked = _git(git + ["ls-files", "--error-unmatch", "--", ".agents/onboarding.yaml"], root, env)
-    if manifest.is_symlink() or not manifest.is_file() or tracked.returncode:
-        raise setup.SetupError("the organization repository has no tracked, regular .agents/onboarding.yaml")
-    return root, _git(git + ["rev-parse", "HEAD"], root, env).stdout.strip()
+            raise setup.SetupError(f"organization repository: clone failed in {repo}: {setup._tail(proc)}")
+    elif repo.is_symlink() or not (repo / ".git").is_dir():
+        raise setup.SetupError(f"{repo} is not a real git clone")
+    _verify_checkout(repo, env)
+
+    def checked(*args):
+        proc = _git(git + list(args), repo, env)
+        if proc.returncode:
+            raise setup.SetupError(f"organization repository {repo}: {setup._tail(proc)}")
+        return proc.stdout
+
+    def clean_head():
+        if checked("--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"):
+            raise setup.SetupError(f"{repo} has local changes; an organization clone is never edited by hand")
+        return checked("rev-parse", "--verify", "HEAD").strip(), checked("rev-parse", "--symbolic-full-name", "HEAD")
+
+    origin = checked("remote", "get-url", "origin").strip()
+    if normalize(origin) != normalize(url):
+        raise setup.SetupError(f"{repo} has origin {origin}, not {url}")
+    if not fresh:
+        before = clean_head()
+        checked("fetch", "--prune", "--quiet", "origin")
+    commit = checked("rev-parse", "--verify", "refs/remotes/origin/HEAD").strip()
+    if not fresh and checked("merge-base", before[0], commit).strip() != before[0]:
+        raise setup.SetupError(f"{repo} has unpublished or diverged commits")
+    paths = (checked("ls-tree", "-r", "--name-only", "-z", commit) if fresh else
+             checked("diff", "--name-only", "-z", "--no-renames", before[0], commit))
+    if paths and not paths.endswith("\0"):
+        raise setup.SetupError(f"{repo}: cannot verify incoming paths")
+    path = reserved_setting(set(paths.split("\0")[:-1]))
+    if path:
+        raise setup.SetupError(f"{repo}: organization checkout would change reserved project settings at {path!r}")
+    manifest = ".agents/onboarding.yaml"
+    if not checked("ls-tree", commit, "--", manifest).startswith(("100644 blob ", "100755 blob ")):
+        raise setup.SetupError(f"{repo} has no tracked, regular {manifest}")
+    if not fresh and clean_head() != before:
+        raise setup.SetupError(f"{repo}: checkout changed during inspection")
+    if fresh or before[0] != commit:
+        checked("checkout", "--quiet", "--no-overwrite-ignore", "--detach", commit)
+    if clean_head()[0] != commit or (repo / manifest).is_symlink() or not (repo / manifest).is_file():
+        raise setup.SetupError(f"{repo}: cannot verify organization checkout at {commit}")
+    if fresh:
+        try:
+            _publish_clone(repo, root)
+        except OSError as exc:
+            raise setup.SetupError(f"{root}: organization clone retained at {repo}: {exc}") from exc
+    return root, commit
 
 
 def install_org_skills(repo: Path, dry_run: bool = False) -> list:
