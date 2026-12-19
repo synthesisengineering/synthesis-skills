@@ -4,7 +4,7 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.60.0] - 2026-12-18
+## [5.60.0] - 2026-12-19
 
 ### Added
 
@@ -33,11 +33,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - When a message introduces two people, the sender may leave the intended recipient unclear. The daily plan can record that question and check the answer against a later clarification. Changes to who owes a reply or who expects it require review.
 - A meeting can change after someone saves it. The daily sweep checks the current Google document against reviewed filings and ordinary exports. Older files with only a matching document ID need review. An unchanged export keeps its original fetch date.
 - When the selected model changes in DeepSeek Harness, the adapter supplies the project brief with the first question, including when the model switch triggers a summary.
-
-## [5.59.1] - 2026-12-18
-
-### Fixed
-
 - Browser cleanup checks popup windows as well as normal windows before confirming that a tab closed. The Friday review stays open if the window lists disagree with the full tab inventory.
 - On a second computer, project resume recognizes a published checkpoint even when several local commits became one remote commit. It shows the fetched project role and keeps local edits visible. A checkout update stops if another session claims an affected path or the checkout changes during review.
 - Muse setup checks the installed plugin after each update. It directs people to individual hooks when review is needed. A partial list of trusted hooks no longer counts as approval of the entire set.
