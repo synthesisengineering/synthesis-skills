@@ -4806,6 +4806,11 @@ PLUGIN_BUDGET += 4 + 32 + 28 + 33 + 12
 CORE_BUDGET += 5 + 1
 PLUGIN_BUDGET += 5 + 1
 
+# R3 and R8. decisions.py identifies the originating connector harness (4),
+# checks its hook spelling (3) and stops an unverified Codex app preview (2).
+CORE_BUDGET += 4 + 3 + 2
+PLUGIN_BUDGET += 4 + 3 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
