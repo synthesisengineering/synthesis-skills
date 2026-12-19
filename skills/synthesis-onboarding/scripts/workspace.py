@@ -89,7 +89,48 @@ def _publish_clone(staging: Path, target: Path) -> None:
         raise OSError(error, os.strerror(error), target)
 
 
-def clone_or_update(remote: str, target: Path, branch: str = "", extra_remotes=None, env=None, dry_run=False) -> str:
+def _tracking(repo: Path, branches, active: str, env, *, fresh=False) -> tuple:
+    """Return a reason to stop and any missing branches. Never move an existing branch here."""
+    listing = _git(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)%00%(symref)%00%(HEAD)",
+                    "refs/heads", "refs/remotes/origin"], repo, env)
+    refs = {}
+    for line in listing.stdout.splitlines():
+        name, *fields = line.split("\0")
+        if len(fields) != 4:
+            return "incomplete branch listing", []
+        refs[name] = fields
+    if listing.returncode or refs.get(f"refs/heads/{active}", [None])[-1] != "*":
+        return "cannot verify the active branch", []
+    missing = []
+    for name in branches:
+        local, remote = f"refs/heads/{name}", f"refs/remotes/origin/{name}"
+        if remote not in refs or refs[remote][2]:
+            return f"cannot verify origin/{name}", []
+        if local not in refs and name != active:
+            missing.append(name)
+        elif local not in refs or refs[local][1:3] != [remote, ""]:
+            return f"{name} must track origin/{name}", []
+        elif (fresh or name != active) and refs[local][0] != refs[remote][0]:
+            return f"{name} differs from origin/{name}. Review it with the daily repository scan.", []
+    return "", missing
+
+
+def _restore_branches(repo: Path, branches, active: str, env, *, fresh=False, preview=False) -> list:
+    issue, missing = _tracking(repo, branches, active, env, fresh=fresh)
+    if issue:
+        raise setup.SetupError(issue)
+    if missing and not preview:
+        for name in missing:
+            made = _git(["branch", "--track", "--", name, f"refs/remotes/origin/{name}"], repo, env)
+            if made.returncode:
+                raise setup.SetupError(f"cannot track {name}: {setup._tail(made)}")
+        issue, absent = _tracking(repo, branches, active, env, fresh=fresh)
+        if issue or absent:
+            raise setup.SetupError(issue or f"missing after restore: {', '.join(absent)}")
+    return missing
+
+
+def clone_or_update(remote: str, target: Path, branches=(), extra_remotes=None, env=None, dry_run=False) -> str:
     """'cloned', 'updated', 'current' or 'skipped: <reason>' ('would ...' in a dry run). Raises on a wrong origin."""
     if target.is_symlink():
         raise setup.SetupError(f"{target} is a symbolic link; refusing to update its destination")
@@ -104,15 +145,28 @@ def clone_or_update(remote: str, target: Path, branch: str = "", extra_remotes=N
             return ("would skip" if dry_run else "skipped") + f": cannot read checkout status: {setup._tail(status)}"
         if status.stdout.strip():
             return ("would skip" if dry_run else "skipped") + ": uncommitted changes"
+        branch = _git(["symbolic-ref", "--quiet", "HEAD"], target, env)
+        active = branch.stdout.rstrip("\n").partition("refs/heads/")[2]
+        if branch.returncode or not active:
+            return ("would skip" if dry_run else "skipped") + ": no upstream branch"
+        if branches and active not in branches:
+            return ("would skip" if dry_run else "skipped") + f": unexpected checkout {active}"
+        wanted = [f"refs/heads/{b}:refs/remotes/origin/{b}" for b in branches]
+        if not dry_run:
+            fetched = _git(["fetch", "--quiet", "origin", *wanted], target, env)
+            if fetched.returncode:
+                return f"skipped: fetch failed: {setup._tail(fetched)}"
+        try:
+            missing = _restore_branches(target, branches, active, env, preview=True) if branches else []
+        except setup.SetupError as exc:
+            return ("would skip" if dry_run else "skipped") + f": {exc}"
         if dry_run:  # fetches and writes nothing: judged against the upstream as last fetched
             ahead = _git(["rev-list", "--count", "@{upstream}..HEAD"], target, env)
             return ("would skip: no upstream branch" if ahead.returncode else "would skip: has unpushed commits"
-                    if ahead.stdout.strip() != "0" else "would fetch, then fast-forward if behind")
-        if _git(["fetch", "--quiet", "origin"], target, env).returncode:
-            return "skipped: fetch failed"
-        branch = _git(["symbolic-ref", "--quiet", "HEAD"], target, env)
+                    if ahead.stdout.strip() != "0" else "would fetch, then fast-forward if behind"
+                    + (f" and track {', '.join(missing)}" if missing else ""))
         tips = _git(["rev-parse", "HEAD", "@{upstream}"], target, env)
-        if branch.returncode or tips.returncode or len(tips.stdout.splitlines()) != 2:
+        if tips.returncode or len(tips.stdout.splitlines()) != 2:
             return "skipped: no upstream branch"
         head, upstream = tips.stdout.splitlines()
         counts = _git(["rev-list", "--left-right", "--count", f"{head}...{upstream}"], target, env)
@@ -121,7 +175,7 @@ def clone_or_update(remote: str, target: Path, branch: str = "", extra_remotes=N
         ahead, behind = map(int, counts.stdout.split())
         if ahead:
             return "skipped: diverged from its upstream" if behind else "skipped: has unpushed commits"
-        if not behind:
+        if not behind and not missing:
             return "current"
         from synthesis.integrate import reserved_setting
         diff = _git(["diff", "--name-only", "-z", "--no-renames", head, upstream], target, env)
@@ -130,22 +184,43 @@ def clone_or_update(remote: str, target: Path, branch: str = "", extra_remotes=N
         path = reserved_setting(set(diff.stdout.split("\0")[:-1]))
         if path:
             return f"skipped: incoming update changes reserved project settings at {path!r}"
+        if branches:
+            try:
+                _restore_branches(target, branches, active, env)
+            except setup.SetupError as exc:
+                return f"skipped: {exc}"
         current = _git(["rev-parse", "HEAD", "@{upstream}"], target, env)
-        active = _git(["symbolic-ref", "--quiet", "HEAD"], target, env)
-        if active.returncode or active.stdout != branch.stdout or current.returncode or current.stdout != tips.stdout:
+        selected = _git(["symbolic-ref", "--quiet", "HEAD"], target, env)
+        if selected.returncode or selected.stdout != branch.stdout or current.returncode or current.stdout != tips.stdout:
             return "skipped: checkout or upstream changed during inspection"
+        if not behind:
+            return "updated"
         merged = _git(["merge", "--ff-only", "--no-overwrite-ignore", "--quiet", upstream], target, env)
         return "updated" if merged.returncode == 0 else f"skipped: {setup._tail(merged)}"
     if os.path.lexists(target):
         raise setup.SetupError(f"{target} exists and is not a git checkout; refusing to overwrite it")
     if dry_run:
-        return "would clone"
+        return "would clone" + (f" and track {', '.join(branches)}" if len(branches) > 1 else "")
+    return _clone(remote, target, branches, extra_remotes, env)
+
+
+def _clone(remote: str, target: Path, branches, extra_remotes=None, env=None) -> str:
+    """A new knowledge clone (branches is None) supplies its own list of branches."""
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f"{target.name}.partial-", dir=target.parent))
-    proc = _git(["clone", "--quiet", *(["--branch", branch] if branch else []), remote, str(staging)], env=env)
+    proc = _git(["clone", "--quiet", "--origin", "origin", *(["--branch", branches[0]] if branches else []),
+                 "--", remote, str(staging)], env=env)
     if proc.returncode:
         raise setup.SetupError(f"{target.name}: clone failed in {staging}: {setup._tail(proc)}")
     _verify_checkout(staging, env)
+    try:
+        if branches is None:
+            entries, _ = workspace_entries(staging, target.parent, published=True)
+            branches = next((names for _, path, names, _ in entries if path == target), [])
+        if branches:
+            _restore_branches(staging, branches, branches[0], env, fresh=True)
+    except setup.SetupError as exc:
+        raise setup.SetupError(f"clone retained at {staging}: {exc}") from exc
     for name, url in (extra_remotes or {}).items():
         added = _git(["remote", "add", name, url], staging, env)
         if added.returncode:
@@ -158,12 +233,12 @@ def clone_or_update(remote: str, target: Path, branch: str = "", extra_remotes=N
 
 
 def clone_all(entries: list, progress, env=None, auth_help: str = "", dry_run: bool = False) -> list:
-    """entries: (remote, target, branch, extra remotes). One line per repository, as it lands."""
+    """entries: (remote, target, branches, extra remotes). One line per repository, as it lands."""
     lines = []
-    for i, (remote, target, branch, extra) in enumerate(entries, 1):
+    for i, (remote, target, branches, extra) in enumerate(entries, 1):
         progress(f"[{i}/{len(entries)}] {target.name} ...")
         try:
-            status = clone_or_update(remote, target, branch, extra, env, dry_run)
+            status = clone_or_update(remote, target, branches, extra, env, dry_run)
         except setup.SetupError as exc:
             status = f"needs action: {exc}" + (f"\n{auth_help.strip()}" if auth_help and "clone failed" in str(exc) else "")
         lines.append(f"{target.name}: {status}")
@@ -198,9 +273,11 @@ def discover_kb(interactive: bool, sign_in: bool = True) -> str:
     return setup.ask("Knowledge repository URL or path", "--kb URL")
 
 
-def workspace_entries(kb_dir: Path, ws_root: Path) -> tuple:
+def workspace_entries(kb_dir: Path, ws_root: Path, *, published=False) -> tuple:
     """(clone entries, notes) from the knowledge repository's .agents/repos.yaml."""
     manifest = kb_dir / ".agents" / "repos.yaml"
+    if published and (manifest.parent.is_symlink() or manifest.is_symlink()):
+        raise setup.SetupError("the published repository list cannot be a symbolic link")
     if not manifest.is_file():
         return [], [f"{manifest} not found: only the knowledge repository was set up"]
     repos = yamlish.load_mapping(manifest.read_text(encoding="utf-8"), str(manifest)).get("repos") or []
@@ -213,8 +290,12 @@ def workspace_entries(kb_dir: Path, ws_root: Path) -> tuple:
         elif str(repo.get("status", "")).lower() in ("dormant", "archived", "retired"):
             notes.append(f"{relative}: {repo['status']}; not cloned")
         else:
-            branches = repo.get("default_branches") or []
-            entries.append((remotes["origin"], ws_root / relative, branches[0] if branches else "",
+            branches = repo.get("default_branches", [])
+            if (not isinstance(branches, list) or any(not isinstance(b, str) or not b or b.startswith("-") or b == "HEAD"
+                    or "\0" in b or _git(["check-ref-format", f"refs/heads/{b}"]).returncode for b in branches)
+                    or len(set(branches)) != len(branches)):
+                raise setup.SetupError(f"{relative}: default_branches must list unique Git branch names")
+            entries.append((remotes["origin"], ws_root / relative, branches,
                             {k: v for k, v in remotes.items() if k != "origin"}))
     return entries, notes
 
@@ -253,9 +334,10 @@ def bring_workspace(kb: str, workspace: str, progress, adopt: bool = False, inte
             raise setup.SetupError("cannot derive a safe workspace name from the repository; pass --workspace NAME")
         kb_dir = Path.home() / "workspaces" / workspace / normalize(kb).rsplit("/", 1)[-1]
         progress(f"{kb_dir.name} ...")  # a wrong origin or a failed clone stops here: nothing else to read
-        status = clone_or_update(kb, kb_dir, dry_run=dry)
-        lines = [f"{kb_dir.name}: {status}"]
-        snapshot = status != "cloned"  # Even a clean checkout may be on a different branch.
+        snapshot = dry or os.path.lexists(kb_dir)  # Even a clean checkout may be on a different branch.
+        lines = []
+        if not snapshot:
+            status = _clone(kb, kb_dir, None)
     ws_root = kb_dir.parent
     with tempfile.TemporaryDirectory(dir=scratch) if snapshot else nullcontext() as folder:
         read = kb_dir
@@ -263,9 +345,12 @@ def bring_workspace(kb: str, workspace: str, progress, adopt: bool = False, inte
             read = Path(folder) / kb_dir.name
             _published_config(kb, read)
             lines.append("Using the published repository list. Workspace links use the local knowledge checkout.")
-        if is_remote and ((read / ".agents").is_symlink() or (read / ".agents/repos.yaml").is_symlink()):
-            raise setup.SetupError("the published repository list cannot be a symbolic link")
-        entries, notes = workspace_entries(read, ws_root)
+        entries, notes = workspace_entries(read, ws_root, published=is_remote)
+        if is_remote:
+            if snapshot:
+                own = next((names for _, path, names, _ in entries if path == kb_dir), [])
+                status = clone_or_update(kb, kb_dir, own, dry_run=dry)
+            lines.insert(0, f"{kb_dir.name}: {status}")
         lines += notes + clone_all([e for e in entries if e[1] != kb_dir], progress, dry_run=dry)
         return lines + link_workspace(ws_root, read if dry else kb_dir, adopt, dry)
 
@@ -848,13 +933,13 @@ def enroll(url: str, progress, personal_source: str = "", adopt: bool = False, s
     org, help_text = manifest["org"], manifest.get("auth_help") or ""
     ws_root = Path.home() / "workspaces" / org["workspace"]
     lines = [f"organization {org.get('name') or org['id']}: configuration at commit {commit[:12]}"]
-    lines += clone_all([(kb["repository"], ws_root / kb["name"], kb.get("default_branch", ""), {})
+    lines += clone_all([(kb["repository"], ws_root / kb["name"], [kb["default_branch"]] if "default_branch" in kb else [], {})
                         for kb in manifest.get("knowledge_bases") or []], progress, env, help_text, dry)
     for entry in manifest.get("skills_repos") or []:
         kept = org_root(url).parent / "skills" / org_root(entry["repository"]).name
         target = scratch / "skills" / kept.name if dry else kept  # a dry run reads a fresh clone; the kept one is previewed
-        status = clone_all([(entry["repository"], target, "", {})], (lambda _: None) if dry else progress, env, help_text)
-        lines += clone_all([(entry["repository"], kept, "", {})], progress, env, help_text, True) \
+        status = clone_all([(entry["repository"], target, [], {})], (lambda _: None) if dry else progress, env, help_text)
+        lines += clone_all([(entry["repository"], kept, [], {})], progress, env, help_text, True) \
             if dry and "needs action" not in status[0] else status
         if (target / ".git").exists():
             lines += install_org_skills(target, dry)

@@ -231,6 +231,158 @@ def test_a_plain_folder_in_the_way_is_never_overwritten(tmp_path):
 
 # ---- a workspace from repos.yaml -------------------------------------------------
 
+def two_branch_workspace(tmp_path, branches="[main, release/next]"):
+    url, source = remote(tmp_path, "tool")
+    git("switch", "-qc", "release/next", cwd=source)
+    (source / "second").write_text("on the other branch\n")
+    git("add", "second", cwd=source)
+    git("commit", "-qm", "update", cwd=source)
+    git("push", "-q", url, "HEAD:refs/heads/release/next", cwd=source)
+    kb, _ = knowledge_repo(tmp_path, f"""repos:
+  - name: tool
+    remotes:
+      origin: {url}
+    default_branches: {branches}
+    ritual_sync: yes
+""")
+    return kb, url, Path.home() / "workspaces" / "demo" / "tool"
+
+
+def test_restore_all_declared_branches_and_check_the_daily_scanner(tmp_path, capsys):
+    kb, url, target = two_branch_workspace(tmp_path)
+    before = snapshot(Path.home())
+    preview = dry_run(["workspace", "--kb", kb, "--workspace", "demo"], capsys)
+    assert snapshot(Path.home()) == before
+    assert setup.main(["workspace", "--kb", kb, "--workspace", "demo", "--no-input"]) == 0
+    again = workspace.bring_workspace(kb, "demo", lambda line: None)
+    scanner = Path(workspace.__file__).parents[2] / "synthesis-daily-rituals" / "scripts" / "repo_state.py"
+    scan = subprocess.run([sys.executable, "-B", str(scanner), "--workspace-root", str(target.parent), "--fetch",
+                           "--json"], capture_output=True, text=True)
+    record, = json.loads(scan.stdout)["repositories"]
+    assert scan.returncode == 0 and record["state"] == "CURRENT", (again, record, scan.stderr)
+    assert [item["branch"] for item in record["branches"]] == ["main", "release/next"]
+    assert "tool: current" in again and any("release/next" in line for line in conditional(preview))
+    assert git("branch", "--show-current", cwd=target) == "main" and not (target / "second").exists()
+    for name in ("main", "release/next"):
+        assert git("rev-parse", f"refs/heads/{name}", cwd=target) == git("rev-parse", f"refs/heads/{name}", cwd=url)
+        assert git("rev-parse", "--symbolic-full-name", name + "@{upstream}", cwd=target) == f"refs/remotes/origin/{name}"
+
+
+def test_restore_adds_a_missing_branch_only_to_a_clean_checkout(tmp_path, capsys):
+    kb, url, target = two_branch_workspace(tmp_path)
+    target.parent.mkdir(parents=True)
+    git("clone", "-q", url, str(target))
+    first = git("rev-parse", "HEAD", cwd=target)
+    before = snapshot(target)
+    preview = dry_run(["workspace", "--kb", kb, "--workspace", "demo"], capsys)
+    assert snapshot(target) == before and any("release/next" in s for s in conditional(preview))
+    (target / "local").write_text("in progress")
+    lines = workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert "tool: skipped: uncommitted changes" in lines and git("branch", "--list", "release/next", cwd=target) == ""
+    (target / "local").rename(tmp_path / "kept")
+    assert "tool: updated" in workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert git("rev-parse", "HEAD", cwd=target) == first
+    assert git("branch", "--show-current", cwd=target) == "main"
+    assert git("rev-parse", "release/next", cwd=target) == git("rev-parse", "release/next", cwd=url)
+    assert "tool: current" in workspace.bring_workspace(kb, "demo", lambda line: None)
+
+
+@pytest.mark.parametrize("state", ["topic", "other upstream", "changed secondary"])
+def test_restore_keeps_other_work_on_declared_branches(tmp_path, state):
+    kb, url, target = two_branch_workspace(tmp_path)
+    workspace.bring_workspace(kb, "demo", lambda line: None)
+    if state == "topic":
+        git("switch", "-qc", "topic", "--track", "origin/main", cwd=target)
+    elif state == "other upstream":
+        git("branch", "--set-upstream-to=origin/release/next", "main", cwd=target)
+    else:
+        git("switch", "-q", "release/next", cwd=target)
+        git("commit", "--allow-empty", "-qm", "local work", cwd=target)
+        git("switch", "-q", "main", cwd=target)
+    source = tmp_path / "src" / "tool"
+    git("switch", "-q", "main", cwd=source)
+    push_change(source, url)
+    refs = ("for-each-ref", "--format=%(refname) %(objectname) %(upstream)", "refs/heads")
+    before = git(*refs, cwd=target), git("symbolic-ref", "HEAD", cwd=target)
+    lines = workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert any(line.startswith("tool: skipped:") for line in lines), lines
+    assert (git(*refs, cwd=target), git("symbolic-ref", "HEAD", cwd=target)) == before
+
+
+def test_restore_refuses_an_absent_secondary_before_publishing_the_checkout(tmp_path):
+    kb, _, target = two_branch_workspace(tmp_path, "[main, missing]")
+    lines = workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert any(line.startswith("tool: needs action:") and "missing" in line for line in lines), lines
+    assert not target.exists()
+    kept, = target.parent.glob("tool.partial-*")
+    assert any(str(kept) in line for line in lines)
+
+
+@pytest.mark.parametrize("branches", ["main", "[main, main]", "[main, --track]", "[main, ../other]", "[main, 1]"])
+def test_restore_refuses_malformed_declared_branches(tmp_path, branches):
+    kb, _, target = two_branch_workspace(tmp_path, branches)
+    with pytest.raises(setup.SetupError, match="default_branches"):
+        workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert not target.exists()
+
+
+def test_knowledge_restore_tracks_its_own_branches_before_linking(tmp_path):
+    url = tmp_path / "remotes" / "ai-knowledge-demo.git"
+    kb, source = knowledge_repo(tmp_path, f"""repos:
+  - name: ai-knowledge-demo
+    remotes:
+      origin: {url}
+    default_branches: [main, snapshots]
+""")
+    git("push", "-q", kb, "HEAD:refs/heads/snapshots", cwd=source)
+    ws = Path.home() / "workspaces" / "demo"
+    target = ws / "ai-knowledge-demo"
+    assert "ai-knowledge-demo: cloned" in workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert git("rev-parse", "snapshots@{upstream}", cwd=target) == git("rev-parse", "snapshots", cwd=url)
+    git("switch", "-qc", "notes", "--track", "origin/main", cwd=target)
+    before = git("rev-parse", "HEAD", cwd=target)
+    push_change(source, kb)
+    lines = workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert any("unexpected checkout notes" in line for line in lines)
+    assert git("rev-parse", "HEAD", cwd=target) == before
+    assert (ws / ".agents/repos.yaml").resolve() == target / ".agents/repos.yaml"
+
+
+def test_restore_verifies_tracking_even_after_git_reports_success(tmp_path, monkeypatch):
+    kb, _, target = two_branch_workspace(tmp_path)
+    run = workspace._git
+
+    def interrupted(args, *a, **kw):
+        if args[:2] == ["branch", "--track"]:
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return run(args, *a, **kw)
+
+    monkeypatch.setattr(workspace, "_git", interrupted)
+    lines = workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert any("missing after restore: release/next" in line for line in lines)
+    assert not target.exists()
+
+
+def test_active_secondary_can_advance_without_switching_or_moving_a_linked_checkout(tmp_path):
+    kb, url, target = two_branch_workspace(tmp_path)
+    workspace.bring_workspace(kb, "demo", lambda line: None)
+    git("switch", "-q", "release/next", cwd=target)
+    other = tmp_path / "other"
+    git("worktree", "add", "-q", str(other), "main", cwd=target)
+    (other / "README.md").write_text("staged")
+    git("add", "README.md", cwd=other)
+    (other / "README.md").write_text("editing")
+    before = git("rev-parse", "HEAD", cwd=other), git("write-tree", cwd=other)
+    source = tmp_path / "src" / "tool"
+    git("commit", "--allow-empty", "-qm", "advance", cwd=source)
+    git("push", "-q", url, "HEAD:refs/heads/release/next", cwd=source)
+    assert "tool: updated" in workspace.bring_workspace(kb, "demo", lambda line: None)
+    assert git("branch", "--show-current", cwd=target) == "release/next"
+    assert git("rev-parse", "HEAD", cwd=target) == git("rev-parse", "HEAD", cwd=source)
+    assert (git("rev-parse", "HEAD", cwd=other), git("write-tree", cwd=other)) == before
+    assert (other / "README.md").read_text() == "editing"
+
+
 def test_new_mac_clones_every_listed_repository_with_progress(tmp_path):
     tool, _ = remote(tmp_path, "tool")
     up, _ = remote(tmp_path, "upstream-tool")

@@ -61,6 +61,26 @@ for each repository (an existing checkout is judged against its upstream as last
 then the links and instruction files it would write. `workspace --new NAME --dry-run`
 counts the seed files it would write.
 
+### When a repository has more than one default branch
+
+With `default_branches: [main, release/next]`, a new checkout opens on `main`.
+Setup also creates a local `release/next` branch tracking `origin/release/next`.
+The daily repository scan can then check both. The knowledge repository itself
+can list its branches too. Its first entry must agree with the published default.
+Giving setup a local knowledge directory uses its list without changing that repository.
+
+Preview lists the branches a new clone would track. On a clean existing checkout,
+setup can add a missing tracking branch without switching branches. It verifies
+the local tips and upstream names. A work branch outside the list stays in place.
+If an inactive local branch differs from its counterpart on the server, setup
+names it and stops updating that repository. Review it with the
+[repository scan](../../synthesis-mac-sync/references/repo-sync.md).
+Setup never moves an existing inactive branch.
+
+If a new clone lacks a requested branch, setup reports the partial directory
+and keeps it separate from the intended destination. Check the published names
+and access to the repository before retrying.
+
 ## What it never does
 
 - Repoint a checkout whose `origin` differs from the manifest: it stops and says so.

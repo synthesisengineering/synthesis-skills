@@ -4657,6 +4657,12 @@ PLUGIN_BUDGET += 6 + 3 + 4 + 2 + 1
 # differences with an unsuccessful exit (6 net).
 PLUGIN_BUDGET += 16 + 8 + 8 + 3 + 2 + 6
 
+# workspace.py checks the declared branches and their upstreams (41), previews
+# and repairs a clean checkout (20 net), verifies branches in a staged clone
+# (14 net), validates the published list (6 net) and applies it to the
+# knowledge checkout itself (4 net). No core change.
+PLUGIN_BUDGET += 41 + 20 + 14 + 6 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
