@@ -22,6 +22,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
@@ -86,8 +87,17 @@ def _check(world, tool: str, tool_input: dict):
 
 
 def _same(reason, tool: str) -> str:
-    """A reason with the tool's name and the code it asks for taken out, so two calls' reasons compare by what they say."""
-    return re.sub(r"\b[0-9][0-9a-f]{5}\b", "<code>", str(reason).replace(tool, "<tool>"))
+    """Check each approval against its own request before comparing the full policy reasons."""
+    if HELD in reason:
+        code = re.search(rf"{HELD} ([0-9][0-9a-f]{{5}})\b", reason)
+        assert code, reason
+        request = paths.read_json(approvals._request_file(code[1]))
+        assert request["session"] == SESSION
+        deadline = datetime.fromtimestamp(request["at"] + 900).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+        suffix = f" Reply by {deadline}."
+        assert reason.count(" Reply by ") == 1 and reason.endswith(suffix), reason
+        reason = reason.removesuffix(suffix).replace(code[0], f"{HELD} <code>")
+    return reason.replace(tool, "<tool>")
 
 
 def _places(world) -> dict:
@@ -162,6 +172,25 @@ def test_an_mcp_write_is_held_from_each_place_a_file_tool_is_held_from_with_the_
     reason, written = _check(world, tool, call), _check(world, "Write", {"file_path": target, "content": "x"})
     assert written and (written.startswith("Refused") or HELD in written), (place, written)
     assert reason and _same(reason, tool) == _same(written, "Write"), (shape, place, reason)
+
+
+def test_matching_write_holds_can_cross_a_second_boundary(world, monkeypatch):
+    """Two separate previews have the same policy reason and their own precise reply times."""
+    now = int(time.time()) - 60 + 0.99
+    monkeypatch.setattr(approvals, "time", SimpleNamespace(time=lambda: now))
+    target = str(_places(world)["the guard's config"])
+    tool, call = SHAPES["filesystem write_file"](target, world["work"])
+    first = _check(world, tool, call)
+    now += 0.02
+    second = _check(world, "Write", {"file_path": target, "content": "x"})
+    assert HELD in first and HELD in second
+    prompt, deadline = first.split(" Reply by ")
+    other_deadline = second.split(" Reply by ")[1]
+    assert deadline != other_deadline
+    assert _same(first, tool) == _same(second, "Write")
+    for wrong in (prompt, prompt + " Reply by " + other_deadline, first + " Reply by " + deadline):
+        with pytest.raises(AssertionError):
+            _same(wrong, tool)
 
 
 def test_an_mcp_write_into_another_sessions_claimed_file_is_refused_as_a_file_tools_is(world):
