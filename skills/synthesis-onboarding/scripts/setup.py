@@ -1951,13 +1951,16 @@ def main(argv=None) -> int:
             import workspace
             progress = lambda line: print(line, flush=True)  # noqa: E731
             if args.command == "org" or args.org_repo:
-                say(workspace.enroll(args.org_repo or ask("Organization config repository URL", "--org-repo"),
-                                     progress, args.personal_source, args.adopt_workspace_instructions, scratch))
+                result = workspace.enroll(args.org_repo or ask("Organization config repository URL", "--org-repo"),
+                                          progress, args.personal_source, args.adopt_workspace_instructions, scratch)
             elif args.new:
-                say(workspace.new_workspace(args.new, args.kb, args.dry_run))
+                result = workspace.new_workspace(args.new, args.kb, args.dry_run)
             else:
-                say(workspace.bring_workspace(args.kb, args.workspace, progress, args.adopt_workspace_instructions,
-                                              interactive, scratch))
+                result = workspace.bring_workspace(args.kb, args.workspace, progress, args.adopt_workspace_instructions,
+                                                   interactive, scratch)
+            say(result)
+            if isinstance(result, workspace.RestoreReport) and result.incomplete:
+                raise SetupError("workspace incomplete. Resolve the repositories named above and rerun the same command.")
         if args.command in ("all", "workspace", "org"):  # what a compaction summary keeps, in every synthesis workspace
             import workspace
             say(workspace.add_brief(interactive, args.compact_brief, args.dry_run))
@@ -1973,7 +1976,7 @@ def main(argv=None) -> int:
             shutil.rmtree(scratch, ignore_errors=True)
     if args.dry_run:
         print("Dry run: nothing was changed.")
-    elif args.command not in ("workspace", "sandbox", "dsh"):
+    elif not failed and args.command not in ("workspace", "sandbox", "dsh"):
         print(RESTART)
     return 1 if failed else 0
 

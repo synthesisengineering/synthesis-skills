@@ -4669,6 +4669,11 @@ PLUGIN_BUDGET += 41 + 20 + 14 + 6 + 4
 CORE_BUDGET += 5
 PLUGIN_BUDGET += 5 + 10 + 14 + 4
 
+# workspace.py carries checkout outcomes through skips and failures (13 net),
+# marks incomplete manifests (3), gates workspace links (3) and checks all
+# organization sources before activation (20). setup.py reports failure (3).
+PLUGIN_BUDGET += 13 + 3 + 3 + 20 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

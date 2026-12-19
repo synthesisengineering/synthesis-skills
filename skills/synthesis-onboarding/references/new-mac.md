@@ -60,6 +60,14 @@ under `.agents/` and omits those settings too. An existing local `.agents/.mcp.j
 stays in place and gets no workspace link. A separate restriction on creating
 Git's sample hooks can stop initialization before checkout begins.
 
+If one active repository fails or setup skips it to protect local work, setup
+still checks the others. It names the affected repositories and exits with
+status 1. A missing list or an active entry without a safe path and origin also
+leaves the restore incomplete. Setup keeps successful clones and waits to create
+workspace links or refresh instructions. Resolve the reported problem and run
+the same command again. Dormant, archived and retired entries need no action.
+In a preview, a predicted skip is a finding and the preview itself can succeed.
+
 Ctrl-C prints "run the same command again to resume; finished steps are kept", and a
 rerun skips what is done (finished repositories report `current`).
 

@@ -719,6 +719,103 @@ def test_reenrollment_keeps_an_edited_skill_copy_and_regenerates_its_own_file(tm
     assert "## Personal\n\nMy own rules." in (Path.home() / "workspaces" / "example-team" / "AGENTS.md").read_text()
 
 
+def test_incomplete_restore_reports_failure_finishes_independent_work_and_recovers(tmp_path, capsys):
+    later, _ = remote(tmp_path, "later")
+    kb, _ = knowledge_repo(tmp_path, f"""repos:
+  - name: missing
+    remotes:
+      origin: {tmp_path}/remotes/missing.git
+  - name: later
+    remotes:
+      origin: {later}
+  - name: old
+    status: retired
+""")
+    args = ["workspace", "--kb", kb, "--workspace", "demo", "--no-input"]
+    root = Path.home() / "workspaces" / "demo"
+    result = setup.main(args)
+    output = capsys.readouterr().out
+    assert "missing: needs action" in output and "later: cloned" in output
+    assert not (root / "missing").exists() and (root / "later/README.md").read_text() == "later"
+    assert not os.path.lexists(root / "AGENTS.md") and not os.path.lexists(root / ".agents/repos.yaml")
+    assert result == 1 and "incomplete" in output
+    remote(tmp_path, "missing")
+    assert setup.main(args) == 0
+    assert (root / "missing/README.md").read_text() == "missing" and not (root / "old").exists()
+    assert (root / "AGENTS.md").is_symlink() and (root / ".agents/repos.yaml").is_symlink()
+    (root / "later/README.md").write_text("my change")
+    assert setup.main(args) == 1 and (root / "later/README.md").read_text() == "my change"
+
+
+@pytest.mark.parametrize("issue", ["missing origin", "unsafe path", "local knowledge edit"])
+def test_incomplete_restore_names_unresolved_active_entries(tmp_path, issue, capsys):
+    lists = {"missing origin": "repos:\n  - name: pending\n", "local knowledge edit": "repos: []\n",
+             "unsafe path": "repos:\n  - name: pending\n    path: /outside\n    remotes:\n      origin: missing.git\n"}
+    kb, _ = knowledge_repo(tmp_path, lists[issue])
+    args = ["workspace", "--kb", kb, "--workspace", "demo", "--no-input"]
+    if issue == "local knowledge edit":
+        assert setup.main(args) == 0
+        (Path.home() / "workspaces/demo/ai-knowledge-demo/local").write_text("draft")
+    assert setup.main(args) == 1
+    assert ("uncommitted changes" if issue == "local knowledge edit" else "pending:") in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("issue", ["dirty", "wrong origin", "other branch", "ignored", "missing knowledge"])
+def test_incomplete_restore_cannot_activate_an_organization(tmp_path, issue, local_git, capsys):
+    repo = str(tmp_path / "remotes/team-skills.git")
+    org = org_repo(tmp_path, MANIFEST.format(skills=repo, kb=tmp_path / "absent.git")
+                   if issue == "missing knowledge" else None)
+    kept = workspace.org_root(org).parent / "skills" / workspace.org_root(repo).name
+    if issue == "wrong origin":
+        repo, _ = remote(tmp_path, "other", {"skills/team-review/SKILL.md": "unrelated"})
+    git("clone", "-q", repo, str(kept))
+    source = kept / "skills/team-review/SKILL.md"
+    if issue == "dirty":
+        source.write_text("unpublished edit")
+    elif issue == "other branch":
+        git("switch", "-qc", "topic", cwd=kept)
+        source.write_text("different branch")
+        git("commit", "-qam", "update", cwd=kept)
+        git("push", "-qu", "origin", "topic", cwd=kept)
+    elif issue == "ignored":
+        (kept / ".git/info/exclude").write_text("private.txt\n")
+        (source.parent / "private.txt").write_text("local note")
+    before = source.read_bytes()
+    if issue == "dirty":
+        home = snapshot(Path.home())
+        preview = dry_run(["org", "--org-repo", org], capsys)
+        assert any("would skip: uncommitted changes" in line for line in preview)
+        assert not any("skill team-review:" in line for line in preview) and snapshot(Path.home()) == home
+    result = setup.main(["org", "--org-repo", org, "--no-input"])
+    output = capsys.readouterr().out
+    assert source.read_bytes() == before and not (Path.home() / ".agents/skills/team-review").exists()
+    assert not (Path.home() / "workspaces/example-team/AGENTS.md").exists()
+    assert not (setup.install._home() / "organizations.json").exists()
+    assert result == 1 and "incomplete" in output and "Your workspace is ready" not in output
+
+
+def test_incomplete_restore_keeps_prior_enrollment_and_retries(tmp_path, local_git, capsys):
+    org = org_repo(tmp_path)
+    args = ["org", "--org-repo", org, "--no-input"]
+    assert setup.main(args) == 0
+    receipt = setup.install._home() / "organizations.json"
+    guide = Path.home() / "workspaces/example-team/AGENTS.md"
+    skill = Path.home() / ".agents/skills/team-review/SKILL.md"
+    original = [file.read_bytes() for file in (receipt, guide, skill)]
+    push_file(tmp_path, "team-config", ".agents/workspace-instructions.md", "New instructions.\n")
+    push_file(tmp_path, "team-skills", "skills/team-review/SKILL.md", "Updated review")
+    local = Path.home() / "workspaces/example-team/ai-knowledge-example-team/unpublished"
+    local.write_text("work")
+    capsys.readouterr()
+    assert setup.main(args) == 1
+    assert "Your workspace is ready" not in capsys.readouterr().out and local.read_text() == "work"
+    assert [file.read_bytes() for file in (receipt, guide, skill)] == original
+    local.rename(tmp_path / "saved")
+    assert setup.main(args) == 0
+    assert "New instructions." in guide.read_text() and skill.read_text() == "Updated review"
+    assert receipt.read_bytes() != original[0] and "Your workspace is ready" in capsys.readouterr().out
+
+
 def test_a_clone_failure_shows_the_organizations_auth_help(tmp_path, local_git):
     manifest = MANIFEST.format(skills=str(tmp_path / "missing-skills.git"), kb=str(tmp_path / "missing-kb.git"))
     lines = workspace.enroll(org_repo(tmp_path, manifest), lambda line: None)

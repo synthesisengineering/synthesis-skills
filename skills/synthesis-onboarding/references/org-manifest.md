@@ -150,6 +150,14 @@ Repository authentication uses the member's normal Git credential path; when a c
 fails, setup prints the manifest's `auth_help` beside that repository, marks it as
 needing action, and a rerun picks up where it stopped.
 
+If setup cannot restore a required knowledge or skills repository, it continues
+checking the others and exits with status 1. It keeps successful clones. It leaves
+the installed organization skills, workspace instructions and enrollment record
+alone and omits the welcome. Correct the reported repository and rerun setup.
+Before copying skills, setup checks that each source matches its published
+default commit and that Git reports a clean checkout, including ignored files.
+A preview that predicts a skip leaves the installation steps off its list.
+
 ## Repository behavior
 
 Setup clones organization configuration under the XDG data root
