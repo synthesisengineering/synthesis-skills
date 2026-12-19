@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Added
 
+- Two computers can compare local branches across active workspaces without contacting a remote. The report separates different commits from local edits and also checks secondary branches and repositories that the daily sync skips.
 - A daily plan can cite the right message and reverse what someone asked. The daily review can now compare the action in each entry with a separate reading of the original conversation. It reports which requests are missing or different without printing their private text.
 - When two recorders capture overlapping parts of a meeting, the verifier can locate each complete recording that appears exactly once. If a comparison fails, it identifies the recordings to check and the first ten gaps in the saved conversation by line number.
 

@@ -22,6 +22,33 @@ For `owner-only` repos:
 - These repos exist per ADR-013 (workspace-private repos); the `-private` suffix is also a discovery protocol filter (ADR-014)
 
 
+### Compare local branch tips
+
+For a read-only comparison, verify each machine against the inventory first. On each computer
+run the following from the installed runtime. This mode reads the manifests of active workspaces
+under the supplied folder. It includes secondary branches and manually synchronized repositories.
+It leaves archived and dormant entries out. It never fetches, moves a branch or stages a file.
+
+```bash
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-daily-rituals/scripts/repo_state.py" --local-tips "$HOME/workspaces"
+```
+
+The report records the start and end times. Each row lists a branch identifier, commit,
+whether the main working copy has edits or untracked files, and whether that branch is checked out
+there. The identifier uses the first 16 hexadecimal digits of SHA-256 over the UTF-8 text
+`workspace/repository:branch` without a trailing newline. Names and file contents stay local.
+Someone with the same names could reproduce the identifiers. Keep this report private.
+
+For an authorized comparison, add `--compare-tips` and the path of the other computer's saved
+JSON report. Match by identifier. Check the time window, number of workspaces and repositories,
+missing branches, mismatched commits and working copy differences. A matching commit can have
+unsaved work on either computer. The report describes each main working copy and omits linked
+worktrees, stashes, claims and ignored files. Check those separately before any update.
+
+Exit 1 means a difference, edits or another branch checked out. Exit 2 means an incomplete
+read or invalid request. Neither grants permission to change anything. A fresh comparison with
+the origin requires separate network access. A local match alone cannot establish publication.
+
 ### Fetch and fast-forward
 
 For each subscribed active workspace, use the same scanner the daily ritual uses. Supply

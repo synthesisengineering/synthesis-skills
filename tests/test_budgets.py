@@ -4789,6 +4789,18 @@ PLUGIN_BUDGET += 3 + 3 + 2
 # identifies failed sources (5), bounds gap samples (3) and shows both (4).
 PLUGIN_BUDGET += 4 + 5 + 3 + 4
 
+# R3 and R8. decisions.py recognizes direct reply instructions (1) and
+# distinguishes what to type from a quoted example (12). Hook passes the
+# original message to this check instead of stripping all quotes (-1).
+CORE_BUDGET += 1 + 12 - 1
+PLUGIN_BUDGET += 1 + 12 - 1
+
+# R13.5. repo_state.py includes manual repositories (4), validates the
+# active inventory (32), reads local refs and working copy state (28),
+# compares private branch identifiers and missing tips (33), and adds
+# read-only options, usage and a separate result code (12).
+PLUGIN_BUDGET += 4 + 32 + 28 + 33 + 12
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

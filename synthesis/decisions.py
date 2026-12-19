@@ -11,11 +11,24 @@ from synthesis import approvals, paths
 
 FIELDS = {"tool", "input", "recommend", "why", "if_approved", "if_rejected"}
 LIMIT = 128 * 1024
+REPLY = r"\b(?:reply|respond|type|say)\s+(?:with\s+)?"
 GUIDE = ("Ask once. Before asking about a guarded action, use synthesis approvals prepare with a private JSON file "
          "(tool, input, recommend, why, if_approved, if_rejected), then its review command. Show the exact action "
          "and deadline. Say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …'. "
          "Offer both approve and reject with the same code, free text only. No preliminary yes. Never run an "
          "action to find out whether it needs a code.")
+
+
+def reply_problem(reply, session):
+    """Ignore quotations about previous decisions. Keep the words the person is asked to type."""
+    from synthesis.reply_check import QUOTED
+    def quoted(match):
+        prefix = reply[max(0, match.start() - 64):match.start()].lower().replace("*", "")
+        if re.search(REPLY + r"$", prefix) or (re.search(r"\bor\s+$", prefix) and
+                re.match(r".(?:approve|reject)\s", match[0], re.I)):
+            return match[0][1:-1]
+        return " "
+    return problem(QUOTED.sub(quoted, reply), session)
 
 
 def problem(question, session, options=None):
@@ -29,7 +42,7 @@ def problem(question, session, options=None):
         return "Do not prefill a decision or put an approval code in a button. " + GUIDE
     # A made-up passphrase is another consent request, even without a question mark.
     action = r"(?:send|post|share|publish|deploy|install|apply|grant|submit|wake|push|merge|enable|disable)"
-    request = re.search(rf"""\b(?:reply|respond|type|say)\s+(?:with\s+)?["'“‘]?(?:yes\b.{{0,120}}?\b)?{action}\b""", text)
+    request = re.search(REPLY + rf"""["'“‘]?(?:yes\b.{{0,120}}?\b)?{action}\b""", text)
     labels = [str(o.get("label", "") if isinstance(o, dict) else o).strip().lower() for o in options or ()]
     alternative = (any(re.match(action + r"\b", s) for s in labels)
                    and any(re.match(r"(?:hold|skip|cancel|reject|no|don't|don’t)\b", s) for s in labels))

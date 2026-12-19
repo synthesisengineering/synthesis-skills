@@ -496,8 +496,7 @@ def stop(payload):
             by = "handoff"
         elif last != "reply":  # the reply this check already sent back is never sent back twice
             from synthesis import decisions
-            reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.problem(
-                reply_check.QUOTED.sub("", reply), payload)
+            reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.reply_problem(reply, payload)
             by = "reply" if reason else ""
         if not reason:
             reason, note = autopilot.evaluate(payload, config)

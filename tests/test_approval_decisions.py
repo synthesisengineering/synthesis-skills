@@ -168,12 +168,25 @@ def test_choices_about_the_work_do_not_request_action_authority(sender_session):
         assert not decisions.problem(text, sender_session)
 
 
-def test_stop_catches_an_ordinary_preliminary_question_once(sender_session, capsys):
-    payload = {**sender_session, "last_assistant_message": "May I send the message as written?"}
+@pytest.mark.parametrize("message", [
+    "May I send the message as written?",
+    "Reply with “send the assessment” to deliver it or “hold the assessment” to keep it private.",
+    "Type ‘install the update’ to continue or ‘skip it’ to leave this device alone.",
+])
+def test_stop_catches_an_ordinary_preliminary_question_once(sender_session, capsys, message):
+    payload = {**sender_session, "last_assistant_message": message}
     hook.stop(payload)
     assert "Ask once" in json.loads(capsys.readouterr().out)["reason"]
     hook.stop({**payload, "stop_hook_active": True})
     assert not capsys.readouterr().out
+
+
+def test_stop_does_not_treat_a_quoted_example_as_a_decision(sender_session, capsys):
+    for example in ("Example from the earlier turn, “May I send the message?”",
+                    "The instruction was “Type ‘install the update’ to continue.”",
+                    "The options were ‘send the assessment’ and ‘hold the assessment’."):
+        hook.stop({**sender_session, "last_assistant_message": example})
+        assert not capsys.readouterr().out
 
 
 def test_a_real_hook_returns_a_denial_with_a_preview_and_never_grants_it(
