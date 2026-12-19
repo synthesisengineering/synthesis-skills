@@ -471,6 +471,176 @@ def test_workspace_compare_can_show_the_exact_two_directories_privately(harness,
     assert len(line.splitlines()) == 1 and "unrelated message" not in line
 
 
+@pytest.fixture
+def displaced_workspace(harness, tmp_path, capsys):
+    thread = "0aa00001-0000-4000-8000-000000000001"
+    archive = "0bb00001-0000-4000-8000-000000000002"
+    original = str(Path(harness["work"]).resolve().parent)
+    helper = str(tmp_path.resolve() / "temporary")
+    Path(helper).mkdir()
+    root = Path(os.environ["CODEX_HOME"]) / "sessions"
+    native = root / f"rollout-2026-10-30T10-00-00-{thread}_{archive}.jsonl"
+    header = {"id": thread, "session_id": thread, "cwd": original}
+
+    def turn(n, cwd, **kw):
+        paths = [cwd, original] if cwd == helper else [cwd]
+        fs = {"entries": [{"access": "write", "path": {"type": "path", "path": p}} for p in paths]}
+        payload = {"turn_id": f"turn-{n}", "cwd": cwd, "workspace_roots": [cwd],
+                   "permission_profile": {"file_system": fs}, "approval_policy": "on-request",
+                   "sandbox_policy": {"type": "workspace-write", "network_access": False}, **kw}
+        return {"type": "turn_context", "timestamp": f"2026-10-30T10:00:{n:02d}Z", "payload": payload}
+
+    _jsonl(native, [{"type": "session_meta", "payload": header, "timestamp": "2026-10-30T10:00:00Z"},
+                    turn(1, original), turn(2, original), turn(3, helper),
+                    {"type": "event_msg", "payload": {"message": "private body"}}, turn(4, helper)])
+    folder = sessions.root() / "acme" / "2026-10" / f"codex-{archive}"
+    _jsonl(folder / "transcript-0001.jsonl", [
+        {"seq": 0, "kind": "session", "data": header},
+        {"seq": 3, "at": turn(1, original)["timestamp"], "kind": "meta", "source": "turn_context", "data": {"cwd": original}},
+        {"seq": 867, "at": turn(3, helper)["timestamp"], "kind": "meta", "source": "turn_context", "data": {"cwd": helper}}])
+    (folder / "meta.json").write_text(json.dumps({"harness": "codex", "session": archive, "native": str(native)}))
+    receipt = tmp_path / "prepared.json"
+
+    def run(*args, owner=thread, code=0):
+        assert cli.main(["sessions", "workspace", owner, "--json", *args]) == code
+        result = capsys.readouterr()
+        assert "private body" not in result.out + result.err
+        return json.loads(result.out) if result.out else result.err
+
+    plan = run("--resume-request", f"{archive}#3")
+    receipt.write_text(json.dumps(plan))
+    return thread, native, original, helper, turn, run, plan, receipt
+
+
+def test_workspace_recovery_uses_the_enclosing_directory_and_exact_native_turns(displaced_workspace, harness, tmp_path):
+    thread, native, original, helper, turn, run, plan, receipt = displaced_workspace
+    assert plan["result"] == "prepared" and plan["original"]["turn_id"] == "turn-2"
+    assert plan["current"]["turn_id"] == "turn-4" and plan["current"]["cwd"] == helper
+    assert plan["request"] == {"method": "thread/resume", "params": {"threadId": thread, "cwd": original}}
+    assert "file_system" not in str(plan) and "network_access" not in str(plan)
+    assert "immediately precede" in run("--verify-resume", str(receipt), code=2)
+    (Path(harness["work"]) / "other-writer").write_text("unfinished")
+    snapshot = {f: f.read_bytes() for f in tmp_path.rglob("*") if f.is_file()}
+    calls = []
+
+    def owner(method, params):
+        calls.append((method, params))
+        if method == "thread/read":
+            return {"thread": {"id": thread, "cwd": helper, "status": {"type": "idle"},
+                               "turns": [{"id": "turn-4", "status": "completed"}]}}
+        return {"thread": {"id": thread, "cwd": original}, "cwd": original}
+
+    assert sessions.resume_codex_workspace(thread, plan, owner) == {"session": thread, "result": "awaiting_native_turn"}
+    assert calls == [("thread/read", {"threadId": thread, "includeTurns": True}),
+                     ("thread/resume", {"threadId": thread, "cwd": original})]
+    assert {f: f.read_bytes() for f in tmp_path.rglob("*") if f.is_file()} == snapshot
+    _jsonl(native, [turn(5, original)])
+    checked = run("--verify-resume", str(receipt))
+    assert checked["result"] == "match" and checked["before"] == "turn-2" and checked["after"] == "turn-5"
+    assert checked["session"] == thread and original not in str(checked) and helper not in str(checked)
+    assert "displaced" in run("--resume-request", plan["before"], code=2)
+
+
+@pytest.mark.parametrize("issue", ["child", "identity", "truncated", "ambiguous", "permission", "new-turn", "changed-request"])
+def test_workspace_recovery_holds_before_client_contact(displaced_workspace, issue):
+    thread, native, original, helper, turn, run, plan, receipt = displaced_workspace
+    if issue in ("child", "identity"):
+        field = "parent_thread_id" if issue == "child" else "session_id"
+        _jsonl(native, [{"type": "session_meta", "payload": {"id": thread, field: "another"}}])
+    elif issue == "truncated":
+        _jsonl(native, [turn(5, helper)], newline=False)
+    elif issue == "ambiguous":
+        _jsonl(native, [turn(5, helper, turn_id="turn-4")])
+    elif issue == "permission":
+        _jsonl(native, [turn(5, helper, permission_profile=None)])
+    elif issue == "new-turn":
+        _jsonl(native, [turn(5, helper)])
+    else:
+        plan["request"]["params"]["sandbox"] = "danger-full-access"
+    with pytest.raises(ValueError):
+        sessions.resume_codex_workspace(thread, plan, lambda *_: pytest.fail("unexpected client call"))
+
+
+@pytest.mark.parametrize("issue", ["active", "another", "failed", "stale", "response-id", "response-directory"])
+def test_workspace_recovery_requires_an_idle_owner_and_exact_reply(displaced_workspace, issue):
+    thread, native, original, helper, turn, run, plan, receipt = displaced_workspace
+    calls = []
+
+    def owner(method, params):
+        calls.append(method)
+        if method == "thread/read":
+            return {"thread": {"id": "other" if issue == "another" else thread, "cwd": helper,
+                               "status": {"type": "active" if issue == "active" else "idle"},
+                               "turns": [{"id": "turn-3" if issue == "stale" else "turn-4",
+                                          "status": "failed" if issue == "failed" else "completed"}]}}
+        return {"thread": {"id": "other" if issue == "response-id" else thread, "cwd": original},
+                "cwd": helper if issue == "response-directory" else original}
+
+    with pytest.raises(ValueError):
+        sessions.resume_codex_workspace(thread, plan, owner)
+    assert calls == (["thread/read", "thread/resume"] if issue.startswith("response") else ["thread/read"])
+
+
+@pytest.mark.parametrize("issue,expected", [("nested", "cwd"), ("approval", "policy_sha256"), ("scope", "write_entries"),
+                                             ("missing", "workspace_roots"), ("extra", None), ("tamper", None)])
+def test_workspace_recovery_checks_the_next_native_turn_in_a_new_rollout(displaced_workspace, issue, expected):
+    thread, native, original, helper, turn, run, plan, receipt = displaced_workspace
+    next_rollout = native.with_name(f"rollout-2026-10-30T10-00-05-{thread}_0cc00001-0000-4000-8000-000000000003.jsonl")
+    returned = turn(5, str(Path(original) / "repo") if issue == "nested" else original)
+    if issue == "approval":
+        returned["payload"]["approval_policy"] = "never"
+    elif issue == "scope":
+        returned["payload"]["permission_profile"] = turn(5, helper)["payload"]["permission_profile"]
+    elif issue == "missing":
+        returned["payload"].pop("workspace_roots")
+    elif issue == "extra":
+        _jsonl(native, [turn(5, helper)])
+        returned = turn(6, original)
+    elif issue == "tamper":
+        plan["request"]["params"]["cwd"] = str(Path(original) / "repo")
+        receipt.write_text(json.dumps(plan))
+    _jsonl(next_rollout, [{"type": "session_meta", "payload": {"id": thread}}, returned])
+    check = run("--verify-resume", str(receipt), code=2 if issue == "missing" or expected is None else 1)
+    if expected is None:
+        assert "immediately precede" in check
+    elif issue == "missing":
+        assert check["result"] == "incomplete" and check["missing"] == [expected] and not check["changed"]
+    else:
+        assert check["result"] == "different" and expected in check["changed"]
+
+
+def test_workspace_recovery_requires_logical_id_and_an_unambiguous_local_turn(displaced_workspace):
+    thread, native, original, helper, turn, run, plan, receipt = displaced_workspace
+    for owner in (thread[:8], plan["before"].split("#")[0]):
+        assert "exact logical" in run("--resume-request", "3", owner=owner, code=2)
+    assert "owning Codex" in run("--resume-request", "0", code=2)
+    assert "displaced" in run("--resume-request", "867", code=2)
+    assert cli.main(["sessions", "workspace", thread, "--resume-request", "3"]) == 2
+
+
+def test_workspace_recovery_current_export_without_roots_stays_incomplete(displaced_workspace):
+    _, _, original, helper, turn, run, _, receipt = displaced_workspace
+    thread = "0dd00001-0000-4000-8000-000000000004"
+    native = Path(os.environ["CODEX_HOME"]) / "sessions" / f"rollout-2026-10-30T10-00-00-{thread}.jsonl"
+
+    def context(n, cwd):
+        row = turn(n, cwd)
+        row["payload"].pop("workspace_roots")
+        return row
+
+    _jsonl(native, [{"type": "session_meta", "timestamp": "2026-10-30T10:00:00Z", "payload": {"id": thread, "cwd": original}},
+                    context(1, original), context(2, original), context(3, helper), context(4, helper)])
+    sessions.export_file("codex", native)
+    rows = sessions.workspace_history(_meta(native))
+    assert [r.get("turn_id") for r in rows] == [None, "turn-1", "turn-3"]
+    plan = run("--resume-request", str(rows[1]["seq"]), owner=thread)
+    assert plan["original"]["turn_id"] == "turn-2" and plan["current"]["turn_id"] == "turn-4"
+    receipt.write_text(json.dumps(plan))
+    _jsonl(native, [context(5, original)])
+    result = run("--verify-resume", str(receipt), owner=thread, code=2)
+    assert result["result"] == "incomplete" and not result["changed"] and result["missing"] == ["workspace_roots"]
+
+
 def test_show_directories_requires_a_workspace_comparison(harness, capsys):
     for args in (["show", "s"], ["workspace", "s"], ["export"]):
         assert cli.main(["sessions", *args, "--show-directories"]) == 2

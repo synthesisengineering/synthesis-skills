@@ -230,15 +230,51 @@ python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-09 \
 ```
 
 The file must contain exactly the newly reviewed IDs. Earlier commitments
-added only by `--carry-from` have their own check. A mismatch stops the
-comparison even if the plan and the supplied count agree. Keep the reviewed
+added only by `--carry-from` have their own check. An unreviewed difference
+fails the comparison even if the plan and the supplied count agree. Keep the reviewed
 sentence in the entry, including any continuation lines. Use separate
 labeled lines for roles, dates, IDs, source and evidence. The check ignores
 the list number or bullet and folds whitespace. It preserves Markdown,
 punctuation and case. The report identifies the affected IDs without printing
-the private sentences. For a valid rewording, check the original and update
-the reading deliberately. A match cannot detect an omission made in every
+the private sentences. A match cannot detect an omission made in every
 source read or decide whether a paraphrase is accurate.
+
+**When a saved plan uses different wording**, keep the independent inventory
+unchanged. Compare each flagged entry with the original question and any later
+reply. A sent answer about timing can leave a room decision open. If the entry
+reverses the request or misses a condition, keep the gap open and correct the
+plan through its owner. When a reviewer has checked that both sentences mean
+the same thing, record that exact pair in the private `--review-from` file.
+For example, the later request above could have this review.
+
+```json
+{
+  "later": {
+    "owner": "Editor",
+    "recipient": "Printer",
+    "source": "request-2",
+    "reviewed_wording": {
+      "request": "Do not approve the new map.",
+      "entry": "Withhold approval of the new map.",
+      "state": "open",
+      "deadline": "none"
+    }
+  }
+}
+```
+
+Repeat the comparison with `--review-from review.json --json` and the same
+`--source-actions` file. Supply both roles, the source, each exact sentence,
+state and deadline. Use `unknown` for an uncertain role and `none` for a
+verified absence of a deadline. For `resolved`, also give the answer's
+distinct `evidence` reference alongside `source`. Keep `**Resolved:**` and
+`**Evidence:**` in the plan. Explicit state and deadline arguments must agree.
+
+`action_differences` retains every wording difference when a pair is supplied.
+`wording_reviewed` lists exact pairs that still match their evidence.
+`action_gaps` lists unresolved or stale entries. Changing either sentence,
+role, deadline, state or citation requires another check. The tool never
+judges equivalence or grants authority to send, approve or close a request.
 
 ### Compare prior open commitments
 

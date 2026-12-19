@@ -1053,8 +1053,9 @@ def test_an_fc_id_on_another_muse_stream_does_not_identify_this_message(in_muse)
     assert stale(ask_muse({**session, "tool_use_id": "fc_" + call.removeprefix("call_")}))
 
 
+@pytest.mark.parametrize("draft_check", [False, True])
 @pytest.mark.parametrize("case", ["own call", "two concurrent calls", "missing native call"])
-def test_muse_local_sender_carries_its_own_calendar_check_to_message_review(in_muse, tmp_path, monkeypatch, case):
+def test_muse_local_sender_carries_its_own_calendar_check_to_message_review(in_muse, tmp_path, monkeypatch, case, draft_check):
     from synthesis import approvals
 
     account = tmp_path / "account"
@@ -1068,6 +1069,9 @@ def test_muse_local_sender_carries_its_own_calendar_check_to_message_review(in_m
     sender.write_text("pass\n", encoding="utf-8")
     run = {"program": str(sender), "argv": ["--text-file", "weather.txt"], "cwd": str(tmp_path)}
     command = f"python3 {sender} --text-file weather.txt"
+    if draft_check:
+        run["argv"].append("--check-draft")
+        command += " --check-draft"
     config = {**CONFIG, "send_tools": [*CONFIG["send_tools"], "imessage_send"]}
     monkeypatch.setattr(paths, "account_home", lambda: account)
     monkeypatch.setattr(sends, "_harness", lambda: [91, "fixture-start"])
@@ -1080,8 +1084,21 @@ def test_muse_local_sender_carries_its_own_calendar_check_to_message_review(in_m
         assert guards.check("exec_command", {"cmd": command}, config, cwd=str(tmp_path),
                             session={**session, "tool_use_id": other}) is None
     monkeypatch.setattr(approvals, "IN_HOOK", False)
-    verdict = guards.check_send("imessage_send", {"to": "+12025550100", "text": CONFIRM}, config, run=run)
-    assert (ordinary(verdict) if case == "own call" else stale(verdict)), verdict
+    given = {"to": "+12025550100", "text": CONFIRM}
+    if draft_check:
+        import runpy
+        sender_api = runpy.run_path(str(Path(__file__).resolve().parents[1] / "skills" / "synthesis-local-messaging" /
+                                       "scripts" / "messages_send.py"))
+        def check():
+            return sender_api["_check_draft"](guards, config, "imessage_send", given, run)
+        if case == "own call":
+            assert check() == {"status": "draft-checked", "calendar": "verified", "sent": False, "authorized": False}
+        else:
+            with pytest.raises(sender_api["Refused"], match="calendar"):
+                check()
+    else:
+        verdict = guards.check_send("imessage_send", given, config, run=run)
+        assert (ordinary(verdict) if case == "own call" else stale(verdict)), verdict
     assert sends.ticket(run) is None
 
 

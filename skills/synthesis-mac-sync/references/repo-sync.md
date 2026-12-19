@@ -65,6 +65,11 @@ full inventory also compares the subscribed manifest with the checkouts on disk.
 missing clones, extra checkouts and additional remotes separately. A count from the ritual
 alone cannot confirm that the full subscription is current.
 
+Immediately before a requested fast-forward the scanner checks the local board for
+claims under the checkout and verifies the branch, tips and working tree again. A
+live claim or an unreadable claim list stops the update. Edits in the main working
+tree also protect secondary branches. Coordinate with other computers separately.
+
 The scanner fast-forwards a checked-out branch only when the incoming files can be written
 without replacing local work. Git can hide a local file from `git status` because it is
 ignored. If an incoming commit would replace it, the report names the collision. If another

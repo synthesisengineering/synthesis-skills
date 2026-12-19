@@ -101,9 +101,21 @@ def save(session: Session) -> None:
 def sessions(*, strict: bool = False) -> list[Session]:
     directory = paths.board() / "sessions"
     found = []
-    for file in sorted(directory.glob("*.json")) if directory.is_dir() else []:
+    if strict:  # A failed directory listing must not look like an unclaimed checkout.
+        try:
+            files = [p for p in directory.iterdir() if p.name.endswith(".json")]
+        except FileNotFoundError:
+            if directory.is_symlink():
+                raise
+            files = []
+    else:
+        files = directory.glob("*.json") if directory.is_dir() else []
+    for file in sorted(files):
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
+            claims = data.get("claims", [])
+            if strict and (not isinstance(claims, list) or not all(isinstance(c, str) and c.strip() for c in claims)):
+                raise ValueError("invalid claim list")
             if int(data.get("schema", 1)) > SCHEMA:
                 if strict:
                     raise ValueError("newer session format")

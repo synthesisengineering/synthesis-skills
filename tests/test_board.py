@@ -7,6 +7,24 @@ import pytest
 from synthesis import board
 
 
+def test_strict_claim_read_refuses_an_unreadable_registry():
+    directory = board.paths.board() / "sessions"
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    assert board.sessions(strict=True) == []
+    directory.write_text("not a directory", encoding="utf-8")
+    with pytest.raises(NotADirectoryError):
+        board.sessions(strict=True)
+
+
+@pytest.mark.parametrize("claims", ['"misc"', '{}', '[""]'])
+def test_strict_claim_read_does_not_treat_malformed_claims_as_free(claims):
+    directory = board.paths.board() / "sessions"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "worker.json").write_text('{"session":"worker","claims":' + claims + '}', encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot verify claims"):
+        board.sessions(strict=True)
+
+
 def test_overlapping_claim_is_refused_with_the_holders_name_and_goal(tmp_path):
     repo = tmp_path / "repo"
     (repo / "projects" / "alpha").mkdir(parents=True)

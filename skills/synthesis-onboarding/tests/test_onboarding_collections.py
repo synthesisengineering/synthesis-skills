@@ -340,7 +340,8 @@ def test_an_unknown_collection_is_refused_with_the_name_of_every_collection(harn
 
 
 def test_core_alone_is_a_choice_and_installs_the_guard(harnesses, capsys):
-    assert run("plugin", "--collections", "core", capsys=capsys)[0] == 0
+    code, lines = run("plugin", "--collections", "core", capsys=capsys)
+    assert code == 0, lines
     assert_guarded(harnesses, [])
     assert json.loads(record().read_text()) == {"collections": ["core"]}
 
