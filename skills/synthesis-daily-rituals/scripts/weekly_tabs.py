@@ -153,6 +153,10 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
             if action != "keep":
                 owners = {"owners": use["owners"]} if action in ("check-owner", "await-owner") else {}
                 choices.append((action, tab["id"], owners))
+        if not single and not choices and day == date.today():
+            absent = tab_use.missing_release(db, profile_key, keys, browser)
+            if absent:
+                return dict(out, action="reserve-missing", native=absent)
     if choices:
         order = ("save", "reserve", "verify-save", "inspect", "check-owner", "ask", "await-owner")
         action, tab_id, owners = min(choices, key=lambda choice: order.index(choice[0]))

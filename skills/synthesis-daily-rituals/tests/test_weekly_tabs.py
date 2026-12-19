@@ -437,3 +437,97 @@ def test_weekly_receipt_waits_for_its_interrupted_close_after_the_popup_is_gone(
                               tab=101, task=None, session="", read=write(tmp_path / "final", data))
     assert tab_use.command(options) == {"state": "closed"}
     assert review(*args, inventory=path)["action"] == "complete"
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+@pytest.mark.parametrize("harness", ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"])
+def test_browser_closed_first_across_workspaces(tmp_path, monkeypatch, browser, harness):
+    """The original chat can finish before a second reader lets go and the tab disappears."""
+    from types import SimpleNamespace
+    for key in ("SYNTHESIS_SESSION", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(harness, "reviewer")
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "live")
+    review = runpy.run_path(str(SCRIPT))["review"]
+
+    class Saturday(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 12, 5)
+
+    monkeypatch.setitem(review.__globals__, "date", Saturday)
+    args = ("second-workspace", browser, "Work", "day-start", Saturday.today())
+    scope = review(*args)["scope"]
+    profile = tab_use.scope_id(browser, "Work")
+    original, control, popup = (tab(t, status="draft") for t in ("w1/1", "w1/2", "w2/1"))
+    for t in (original, control, popup):
+        t["native"]["instance"] = "live"
+    data = read_for(scope, [control, popup], observed_on="2026-12-05", final_read=True,
+                    window_tabs={"normal": [control["id"]], "popup": [popup["id"]]})
+
+    def step():
+        return review(*args, inventory=write(tmp_path / "read", data))
+
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "opened", profile, "live/101", "opener", "finished")
+        tab_use.change(db, "hold", profile, "live/101", "reader", "borrowed")
+        tab_use.change(db, "finish", profile, "live/101", "opener", "finished")
+        # Disappeared tabs from another profile or lifetime, borrowed tabs and handoffs stay untouched.
+        for other, key, start, finish in ((tab_use.scope_id(browser, "Other"), "live/96", "opened", "finish"),
+                                          (profile, "earlier/97", "opened", "finish"),
+                                          (profile, "live/98", "hold", "finish"),
+                                          (profile, "live/99", "opened", "keep")):
+            tab_use.change(db, start, other, key, "opener", "task")
+            tab_use.change(db, finish, other, key, "opener", "task")
+    assert step()["action"] == "complete"  # another holder still has the task
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, "", "reader", "profile")
+        tab_use.change(db, "finish", profile, "live/101", "reader", "borrowed")
+    assert step()["action"] == "complete"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, "", "reader", "profile")
+    result = step()
+    assert result == dict(scope=scope, friday=FRIDAY, action="reserve-missing", native=original["native"])
+    with tab_use.ledger(write=True) as db:
+        assert tab_use.status(db, profile, "live/101") == {"state": "released"}
+        # Discovery does not reserve a tab. A new holder can still arrive.
+        tab_use.change(db, "hold", profile, "live/101", "reader", "returned")
+        with pytest.raises(ValueError, match="released"):
+            tab_use.change(db, "reserve", profile, "live/101", "reviewer", None)
+        tab_use.change(db, "finish", profile, "live/101", "reader", "returned")
+        reservation = tab_use.change(db, "reserve", profile, "live/101", "reviewer", None)
+    assert step()["action"] == "verify-close"
+    # A stale inventory and a reappearing target cannot confirm the close.
+    data.update(observed_on=date.today().isoformat(), control_id=102)
+    options = SimpleNamespace(action="closed", browser=browser, profile="Work", instance="live",
+                              tab=101, task=None, session="", read=write(tmp_path / "final", data))
+    with pytest.raises(ValueError, match="reservation"):
+        tab_use.command(options)
+    data["read_id"] = reservation["read_id"]
+    visible = read_for(scope, [original, control], observed_on=data["observed_on"], control_id=102,
+                       read_id=data["read_id"], final_read=True)
+    write(options.read, visible)
+    with pytest.raises(ValueError, match="still present"):
+        tab_use.command(options)
+    write(options.read, data)
+    assert tab_use.command(options) == {"state": "closed"}
+    data["observed_on"] = "2026-12-05"
+    assert step()["action"] == "complete"
+    with tab_use.ledger() as db:
+        assert not any(row["tab"] == "live/101" for row in tab_use.owned(db, "opener"))
+        assert tab_use.status(db, profile, "live/98")["state"] == "borrowed"
+        assert tab_use.status(db, profile, "live/99")["state"] == "kept"
+        assert tab_use.status(db, profile, "earlier/97")["state"] == "released"
+        assert tab_use.status(db, tab_use.scope_id(browser, "Other"), "live/96")["state"] == "released"
+
+
+def test_missing_tab_requires_one_live_inventory_and_a_control(monkeypatch):
+    profile = tab_use.scope_id("chrome", "Work")
+    with tab_use.ledger() as db:
+        for keys in (set(), {""}, {"fixture-run/102", ""}, {"fixture-run/102", "another/103"}):
+            assert tab_use.missing_release(db, profile, keys, "chrome") is None
+        monkeypatch.setattr(tab_use, "browser_instance", lambda _: "restarted")
+        with pytest.raises(ValueError, match="restarted"):
+            tab_use.missing_release(db, profile, {"fixture-run/102"}, "chrome")
+        # The browser process changed between reads. No tab has been reserved or retired.
+        assert tab_use.status(db, profile, "fixture-run/101") == {"state": "released"}

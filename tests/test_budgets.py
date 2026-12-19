@@ -4693,6 +4693,13 @@ PLUGIN_BUDGET += 46 + 14 + 4 + 7
 PLUGIN_BUDGET += 23 + 6 + 3 + 4 + 2 + 4
 
 
+# tab_use.py requires one lifetime with visible controls (8), selects only
+# released pages (4), checks absence and the live process and returns one ID
+# (7 including spacing). weekly_tabs.py routes that identity for reservation (4).
+CORE_BUDGET += 8 + 4 + 7
+PLUGIN_BUDGET += 8 + 4 + 7 + 4
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 

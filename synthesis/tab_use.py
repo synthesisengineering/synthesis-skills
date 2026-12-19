@@ -383,6 +383,25 @@ def unconfirmed_close(db, scope, visible):
                 return {"kind": "browser.tabs", "instance": instance, "id": int(number)}
 
 
+def missing_release(db, scope, visible, browser):
+    """A tab can disappear before anyone reserves it. Only a fresh reservation can confirm that."""
+    if db is None or not visible or "" in visible:
+        return
+    runs = {key.partition("/")[0] for key in visible}
+    if len(runs) != 1:
+        return
+    instance = runs.pop()
+    rows = db.execute("SELECT t.tab FROM tabs AS t WHERE scope=? AND tab GLOB ? AND opener<>'' "
+                      "AND closer='' AND closed=0 AND NOT EXISTS "
+                      "(SELECT 1 FROM use AS u WHERE u.scope=t.scope AND u.tab IN ('',t.tab)) ORDER BY t.tab",
+                      (scope, instance + "/*"))
+    for tab, in rows:
+        if tab not in visible:
+            if browser_instance(browser) != instance:
+                raise ValueError("the browser restarted; read the profile again")
+            return {"kind": "browser.tabs", "instance": instance, "id": int(tab.split("/")[1])}
+
+
 def review_access(db, scope, tab, *, weekly):
     """Only the weekly reviewer can check its own reservation for a different opener."""
     me = native_session()
