@@ -4616,6 +4616,13 @@ PLUGIN_BUDGET += 3 + 5 + 10
 CORE_BUDGET += 140 + 7 + 7 + 3
 PLUGIN_BUDGET += 140 + 7 + 7 + 3
 
+# Share the reserved-path check between landing and workspace restore (4 net).
+# Verify the checkout root (8), inspect and pin a restore to one branch and
+# commit (18), check existing seeds and publish first setup without replacement
+# (50), and share setup errors between the CLI and its workspace module (2).
+CORE_BUDGET += 4
+PLUGIN_BUDGET += 4 + 8 + 18 + 50 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

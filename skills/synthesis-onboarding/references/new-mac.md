@@ -39,7 +39,10 @@ Mac?").
    For each listed repository at `~/workspaces/<name>/<path>`:
    - absent: clones it beside the target and renames it into place, so an interrupted
      clone never leaves half a checkout; adds its other remotes (`upstream`, …);
-   - present and clean: fetches and fast-forwards to its upstream;
+   - present and clean: fetches and inspects the incoming paths. It fast-forwards
+     to the inspected commit only if the branch and both tips still match. If
+     the update changes a reserved project setting, setup names the path and
+     leaves the checkout in place for its owner to review;
    - present with uncommitted changes, unpushed commits, a diverged branch or no
      upstream: skips it and says so by name;
    - `status: dormant` (or archived): not cloned, and listed.
@@ -77,9 +80,24 @@ sharing policy's template from synthesis-kb-edit. The contract does not name it,
 phrase scan does not run and edits ship as before; adopting it is a deliberate step the
 person takes when ready, with their own phrases (`kb_config.py adopt-sharing-policy`,
 one `--phrase` for each; the output says so). Every seed is the person's from the
-moment it exists and is never rewritten. It checks for a git identity before creating
-anything, commits exactly the files it wrote (a refused commit is reported with git's own
-reason), adds `origin` when `--kb` names one, and links the workspace as below.
+moment it exists and is never rewritten. Setup checks for a Git identity before
+creating anything. It verifies that Git recognizes the knowledge directory
+as its own checkout, adds `origin` when `--kb` names one, commits exactly the new
+files and checks that the commit contains them before linking the workspace.
+
+For a new directory, setup prepares the repository beside its destination and
+moves it into place only when complete and the destination is still free.
+An interruption leaves the partial folder at the path reported by setup.
+A retry leaves that folder alone. Inspect it for local work before cleanup.
+An existing empty directory or verified checkout keeps its location. If setup
+finds a starter file added or removed outside the last commit, it stops for
+review. It never commits a file on the strength of its name alone.
+
+If Git cannot create its sample hooks, setup stops before writing any starter
+files. Leave the sandbox and the hook configuration in place. An owner who
+already has an initialized checkout can use it at the expected location.
+An interrupted Git directory needs inspection even when Git commands there
+appear to work. Git may have found a repository above it.
 
 ## Workspace instructions
 

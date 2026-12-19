@@ -150,6 +150,64 @@ def test_unrelated_ignored_file_survives_an_ordinary_update(tmp_path):
     assert (target / "private-note").read_text() == "only here"
 
 
+def test_restore_holds_an_incoming_project_setting_before_any_move(tmp_path, monkeypatch):
+    bare, source = remote(tmp_path, "sample")
+    target = tmp_path / "restored"
+    assert workspace.clone_or_update(bare, target) == "cloned"
+    old = git("rev-parse", "HEAD", cwd=target)
+    original, moves = workspace._git, []
+
+    def observe(args, *a, **kw):
+        if args[0] == "merge":
+            moves.append(args)
+        return original(args, *a, **kw)
+
+    monkeypatch.setattr(workspace, "_git", observe)
+    folder = source / "book"
+    folder.mkdir()
+    (folder / ".mcp.json").write_text("{}\n")
+    git("add", "book", cwd=source)
+    push_change(source, bare)
+    result = workspace.clone_or_update(bare, target)
+    assert git("rev-parse", "origin/main", cwd=target) == git("rev-parse", "HEAD", cwd=source)
+    assert git("rev-parse", "HEAD", cwd=target) == old, (result, moves)
+    assert not moves and "skipped" in result and "book/.mcp.json" in result
+    assert not (target / "CHANGE.md").exists() and not (target / "book").exists()
+
+
+@pytest.mark.parametrize("change", ["incomplete", "branch", "upstream"])
+def test_restore_requires_one_complete_inspection_of_the_same_branch_and_commit(tmp_path, monkeypatch, change):
+    bare, source = remote(tmp_path, "sample")
+    target = tmp_path / "restored"
+    workspace.clone_or_update(bare, target)
+    head = git("rev-parse", "HEAD", cwd=target)
+    git("branch", "--track", "peer", "origin/main", cwd=target)
+    push_change(source, bare)
+    original, moves = workspace._git, []
+
+    def concurrent(args, *a, **kw):
+        result = original(args, *a, **kw)
+        if args[0] == "diff":
+            if change == "branch":
+                git("switch", "-q", "peer", cwd=target)
+            elif change == "upstream":
+                push_change(source, bare, "later")
+                git("fetch", "-q", "origin", cwd=target)
+            else:
+                assert result.stdout.endswith("\0")
+                result.stdout = result.stdout[:-1]
+        if args[0] == "merge":
+            moves.append(args)
+        return result
+
+    monkeypatch.setattr(workspace, "_git", concurrent)
+    result = workspace.clone_or_update(bare, target)
+    assert result.startswith("skipped:") and not moves
+    assert git("rev-parse", "HEAD", cwd=target) == head
+    assert git("branch", "--show-current", cwd=target) == ("peer" if change == "branch" else "main")
+    assert not (target / "CHANGE.md").exists()
+
+
 def test_restore_refuses_a_link_to_another_checkout(tmp_path):
     bare, source = remote(tmp_path, "tool")
     other = tmp_path / "existing"
@@ -511,6 +569,168 @@ def test_manifest_check_command_exits_2_on_unknown_keys(tmp_path):
 
 
 # ---- a brand-new knowledge repository ----------------------------------------
+
+def test_workspace_script_reports_a_refusal_without_an_uncaught_exception(tmp_path):
+    missing = tmp_path / "no-checkout"
+    result = subprocess.run([sys.executable, "-B", setup.__file__, "workspace", "--kb", str(missing),
+                             "--no-input"], cwd=tmp_path, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 1 and "stopped:" in result.stdout and str(missing) in result.stdout, result
+    assert "Traceback" not in result.stderr and not missing.exists()
+
+
+def test_refused_init_never_stages_or_commits_in_a_parent_checkout(monkeypatch, capsys):
+    parent = Path.home() / "workspaces"
+    parent.mkdir()
+    git("init", "-q", cwd=parent)
+    (parent / "draft").write_text("original")
+    git("add", "draft", cwd=parent)
+    git("commit", "-qm", "Initial", cwd=parent)
+    (parent / "draft").write_text("staged")
+    git("add", "draft", cwd=parent)
+    (parent / "draft").write_text("working")
+    head, index = git("rev-parse", "HEAD", cwd=parent), git("write-tree", cwd=parent)
+    original, failed, later = workspace._git, [], []
+
+    def refuse(args, cwd=None, *a, **kw):
+        if args[0] == "init":
+            failed.append(Path(cwd))
+            (Path(cwd) / ".git").mkdir()
+            return subprocess.CompletedProcess(args, 1, "", "sample hook creation refused")
+        if failed:
+            later.append(args[0])
+        return original(args, cwd, *a, **kw)
+
+    monkeypatch.setattr(workspace, "_git", refuse)
+    result = setup.main(["workspace", "--new", "demo", "--no-input"])
+    output = capsys.readouterr().out
+    assert git("rev-parse", "HEAD", cwd=parent) == head, (result, later)
+    assert git("write-tree", cwd=parent) == index and (parent / "draft").read_text() == "working"
+    assert result == 1 and not later and "sample hook creation refused" in output
+    assert len(failed) == 1 and failed[0].is_dir() and str(failed[0]) in output
+    assert not (failed[0] / "AGENTS.md").exists()
+    assert not (parent / "demo" / "AGENTS.md").is_symlink()
+
+
+def test_previous_incomplete_registration_never_borrows_parent_git(capsys):
+    folder = Path.home() / "workspaces" / "demo"
+    target = folder / "ai-knowledge-demo"
+    (target / ".git").mkdir(parents=True)
+    (target / "AGENTS.md").write_text("preserve\n")
+    git("init", "-q", cwd=folder)
+    result = setup.main(["workspace", "--new", "demo", "--no-input"])
+    assert result == 1 and "checkout" in capsys.readouterr().out, git("ls-files", cwd=folder)
+    assert (target / "AGENTS.md").read_text() == "preserve\n"
+    assert not (target / "projects").exists() and not os.path.lexists(folder / "AGENTS.md")
+    assert not git("ls-files", cwd=folder)
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path):
+    """Reproduce the new-repository failure with the system Git client under a temporary OS restriction."""
+    control = Path.home() / "workspaces" / "ready" / "ai-knowledge-ready"
+    git("init", "-q", str(control))
+    if not (control / ".git/hooks").is_dir():
+        pytest.skip("the local Git template creates no hooks directory")
+    profile = r'(version 1)(allow default)(deny file-write* (regex #"/[.]git/hooks(/.*)?$"))'
+    command = ["/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-B", setup.__file__,
+               "workspace", "--new", "demo", "--no-input"]
+    held = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=40)
+    if "sandbox_apply" in held.stderr:
+        pytest.skip("this run is already inside a sandbox")
+    assert "Traceback" not in held.stderr, held.stderr
+    assert held.returncode == 1 and "git init failed" in held.stdout and "hooks" in held.stdout, held
+    folder = Path.home() / "workspaces" / "demo"
+    partial, = folder.glob("ai-knowledge-demo.partial-*")
+    assert str(partial) in held.stdout and not (partial / "AGENTS.md").exists()
+    assert not (folder / "ai-knowledge-demo").exists() and not os.path.lexists(folder / "AGENTS.md")
+    # An existing checkout can take the same starter commit with the restriction still in force.
+    ready = subprocess.run([*command[:-2], "ready", "--no-input"], cwd=tmp_path,
+                           capture_output=True, text=True, timeout=40)
+    assert ready.returncode == 0 and "created" in ready.stdout, ready
+    assert git("status", "--porcelain", cwd=control) == "" and git("rev-parse", "HEAD", cwd=control)
+    assert (control.parent / "AGENTS.md").resolve() == control / ".agents/workspace-AGENTS.md"
+
+
+def test_first_workspace_keeps_a_destination_created_by_another_session(monkeypatch):
+    target = Path.home() / "workspaces" / "demo" / "ai-knowledge-demo"
+    original = workspace._git
+
+    def arrive(args, *a, **kw):
+        result = original(args, *a, **kw)
+        if args[0] == "commit":
+            target.mkdir()
+            (target / "draft").write_text("from another session")
+        return result
+
+    monkeypatch.setattr(workspace, "_git", arrive)
+    with pytest.raises(setup.SetupError, match="committed checkout retained"):
+        workspace.new_workspace("demo")
+    saved, = target.parent.glob("ai-knowledge-demo.partial-*")
+    assert git("rev-parse", "HEAD", cwd=saved)
+    assert (target / "draft").read_text() == "from another session"
+    assert not (target / ".git").exists() and not os.path.lexists(target.parent / "AGENTS.md")
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_repeating_workspace_setup_respects_a_removed_starter_file(staged):
+    target = Path.home() / "workspaces" / "demo" / "ai-knowledge-demo"
+    target.mkdir(parents=True)
+    workspace.new_workspace("demo")
+    if staged:
+        git("rm", "-q", "README.md", cwd=target)
+    else:
+        (target / "README.md").unlink()
+    before = git("status", "--porcelain", cwd=target)
+    head = git("rev-parse", "HEAD", cwd=target)
+    with pytest.raises(setup.SetupError, match="starter files differ"):
+        workspace.new_workspace("demo")
+    assert git("status", "--porcelain", cwd=target) == before and git("rev-parse", "HEAD", cwd=target) == head
+    assert not (target / "README.md").exists()
+
+
+def test_workspace_setup_does_not_adopt_another_origin_or_commit_unrelated_staging():
+    target = Path.home() / "workspaces" / "demo" / "ai-knowledge-demo"
+    target.mkdir(parents=True)
+    git("init", "-q", cwd=target)
+    git("remote", "add", "origin", "https://example.test/owned.git", cwd=target)
+    (target / "draft").write_text("staged")
+    git("add", "draft", cwd=target)
+    (target / "draft").write_text("working")
+    with pytest.raises(setup.SetupError, match="origin differs"):
+        workspace.new_workspace("demo", "https://example.test/other.git")
+    assert not (target / "AGENTS.md").exists()
+    workspace.new_workspace("demo")
+    assert git("remote", "get-url", "origin", cwd=target) == "https://example.test/owned.git"
+    assert git("show", ":draft", cwd=target) == "staged" and (target / "draft").read_text() == "working"
+    assert "draft" not in git("ls-tree", "--name-only", "HEAD", cwd=target).splitlines()
+
+
+@pytest.mark.parametrize("stage", ["add", "commit", "remote"])
+def test_first_workspace_preserves_an_interruption_and_retries_cleanly(monkeypatch, stage):
+    target = Path.home() / "workspaces" / "demo" / "ai-knowledge-demo"
+    origin = "https://example.test/me/ai-knowledge-demo.git"
+    original = workspace._git
+    failed = []
+
+    def interrupt(args, cwd=None, *a, **kw):
+        if args[0] == stage and (stage != "remote" or args[1] == "add"):
+            failed.append(Path(cwd))
+            return subprocess.CompletedProcess(args, 1, "", "interrupted at " + stage)
+        return original(args, cwd, *a, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(workspace, "_git", interrupt)
+        with pytest.raises(setup.SetupError, match="interrupted at " + stage):
+            workspace.new_workspace("demo", origin)
+    assert len(failed) == 1 and failed[0].is_dir() and not target.exists()
+    assert not os.path.lexists(target.parent / "AGENTS.md")
+    (failed[0] / "notes.txt").write_text("mine")
+    workspace.new_workspace("demo", origin)
+    assert (failed[0] / "notes.txt").read_text() == "mine"
+    assert git("log", "-1", "--format=%s", cwd=target) == "Set up the knowledge repository"
+    assert git("remote", "get-url", "origin", cwd=target) == origin
+    assert git("status", "--porcelain", cwd=target) == ""
+    assert (target.parent / "AGENTS.md").resolve() == target / ".agents/workspace-AGENTS.md"
 
 def test_a_new_workspace_gets_a_committed_knowledge_repository_and_links(tmp_path):
     workspace.new_workspace("demo", "https://example.test/me/ai-knowledge-demo.git")

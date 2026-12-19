@@ -329,6 +329,13 @@ def label(sid: str) -> str:
     return f"{sid} ({seat.project or '-'} · {seat.harness or '?'})" if seat else sid
 
 
+def reserved_setting(changed: set) -> str:
+    """Git can move HEAD even if the sandbox refuses to write a project setting."""
+    from synthesis.sandbox import PROJECT
+    reserved = tuple("/" + p.casefold() for p in PROJECT)
+    return next((p for p in sorted(changed) if ("/" + p.casefold()).endswith(reserved)), "")
+
+
 def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
     """(at `target` now, one line): the checkout `where` at `repo` moves to `target` (named `name`) only when every commit
     it holds is there already by content, by a fast-forward or else `git reset --keep`, whose old tip stays in the
@@ -358,13 +365,10 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
         held = (commits(repo, f"{up}..HEAD") or []) if kept else []
         return False, f"Not landed: {where} {state}; " + _waits(repo, where, name, kept, held, blocked, session, head, up)
     if changed:
-        # Git can move HEAD even when the sandbox blocks a settings write. Stop before either kind of move.
-        from synthesis.sandbox import PROJECT
-        reserved = tuple("/" + p.casefold() for p in PROJECT)
-        for path in sorted(changed):
-            if ("/" + path.casefold()).endswith(reserved):
-                return False, (f"Not landed: {name} changes reserved project settings at {path!r}. "
-                               f"Review the change with the project owner. Left {where} at {head[:12]}.")
+        path = reserved_setting(changed)
+        if path:
+            return False, (f"Not landed: {name} changes reserved project settings at {path!r}. "
+                           f"Review the change with the project owner. Left {where} at {head[:12]}.")
         real, root, files = paths.real(repo), paths.codex_root(session), sorted(changed)
         try:
             for seat in board.sessions(strict=True):

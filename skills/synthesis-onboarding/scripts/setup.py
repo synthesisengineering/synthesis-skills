@@ -2055,4 +2055,6 @@ def _uninstall(clients: list, dry_run: bool, session: dict | None = None) -> int
 
 
 if __name__ == "__main__":
+    # workspace imports setup. Share this entry point's SetupError instead of loading the file twice.
+    sys.modules["setup"] = sys.modules[__name__]
     sys.exit(main())
