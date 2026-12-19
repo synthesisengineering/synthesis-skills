@@ -23,6 +23,8 @@ One request should let a person decide. Before asking for permission to send a m
 
 ## One question
 
+Do not invent a phrase such as “send the report” or offer Send and Hold buttons to get a preliminary decision. A person who chooses Send would then have to decide a second time when the guard asks for a code. If the recipient is unknown, ask who should receive the report. Once the recipient and text are settled, prepare the exact action before requesting permission.
+
 Use plain language. Start with a recommendation to approve or reject and the specific reason. State both concrete outcomes. Include the verified local deadline with time zone. Give both choices for the same code in one empty text field or a supported human turn. Never provide a selectable code, prefill an answer or ask for a yes first.
 
 > I recommend approving because the recipient can verify the copy without changing it.

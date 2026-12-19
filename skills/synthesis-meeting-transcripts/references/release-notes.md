@@ -1,10 +1,11 @@
-# Release notes for 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.8.2 — locate overlapping recordings and gaps in a saved conversation
 - 1.8.1 — check the saved conversation before the appendix
 - 1.8.0 — check a meeting against all its recordings together
 - 1.7.0 — verify earlier meeting files in place
@@ -26,6 +27,12 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.8.2 — locate overlapping recordings and gaps in a saved conversation
+
+The joint check can place a whole export that appears exactly once inside a longer saved
+conversation. The check identifies the source numbers that need review and the first ten
+unverified stretches of saved lines. Repeated passages still need explicit line numbers.
 
 ## 1.8.1 — check the saved conversation before the appendix
 

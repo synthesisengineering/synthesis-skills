@@ -593,6 +593,59 @@ def test_joint_check_accepts_overlap_and_split_but_cannot_hide_a_missing_primary
         assert json.loads(capsys.readouterr().out)["incomplete_count"] == 1
 
 
+def test_whole_exports_can_overlap_in_a_longer_filing_without_hand_counted_ranges(tmp_path, capsys):
+    import hashlib
+
+    opening = "00:00:00\nAda: The report is here."
+    middle = "00:00:12\nBen: Where is it?"
+    ending = "00:00:25\nAda: In the folder."
+    record = tmp_path / "filed.md"
+    saved = tmp_path / "saved.json"
+    first = [str(_write(tmp_path, "one.txt", opening + "\n" + middle)), str(saved)]
+    second = [str(_write(tmp_path, "two.txt", middle + "\n" + ending)), str(saved)]
+
+    def review(*passages):
+        record.write_text("## Transcript\n" + "\n\n".join(passages) + "\n## Notes\n" + ending)
+        saved.write_text(json.dumps([dict(path=str(record), sha256=hashlib.sha256(record.read_bytes()).hexdigest())]))
+
+    review(opening, middle, ending)
+    for a, b in ((first, second), (second, first)):
+        assert _paired_check(a, b) == 0
+        assert not json.loads(capsys.readouterr().out)["issues_authority_receipt"]
+    assert v.main(["--source-transcript", first[0], "--saved-manifest", first[1]]) == 1
+    capsys.readouterr()
+    for changed in ("them", "folder!", "folder. "):
+        review(opening, middle, ending.replace("folder.", changed))
+        assert _paired_check(first, second) == 1
+        raw = capsys.readouterr().out
+        assert "folder" not in raw and "Ada" not in raw
+        row, = json.loads(raw)["results"]
+        assert row["failed_sources"] == [2] and row["unmatched_saved_ranges"] == [[5, 6]]
+    review(opening, middle, opening, middle, ending)
+    assert _paired_check(first, second) == 1
+    assert json.loads(capsys.readouterr().out)["results"][0]["failed_sources"] == [1]
+    review(opening, middle, ending, "Ben: One more question.")
+    assert _paired_check(first, second) == 1
+    row, = json.loads(capsys.readouterr().out)["results"]
+    assert row["unmatched_saved_lines"] == 1 and row["unmatched_saved_ranges"] == [[7, 7]]
+
+
+def test_failed_exports_remain_identifiable_if_another_source_covers_every_line(tmp_path, capsys):
+    first, second = _paired_exports(tmp_path)
+    pathlib.Path(second[0]).write_text("00:01:00\nBen: Different.")
+    assert _paired_check(first, second) == 1
+    row = next(x for x in json.loads(capsys.readouterr().out)["results"] if x["file"] == "chart.md")
+    assert row["failed_sources"] == [2] and row["unmatched_saved_ranges"] == [[5, 6]]
+    chart = tmp_path / "chart.md"
+    extra = _write(tmp_path, "complete.txt", chart.read_text().split("\n## Generated")[0].split("\n", 1)[1])
+    reviewed, = json.loads(pathlib.Path(second[1]).read_text())
+    del reviewed["source_ranges"]
+    manifest = _write(tmp_path, "complete.json", json.dumps([reviewed]))
+    assert _paired_check(first, second, "--also-source", str(extra), str(manifest)) == 1
+    row = next(x for x in json.loads(capsys.readouterr().out)["results"] if x["file"] == "chart.md")
+    assert row["failed_sources"] == [2] and "unmatched_saved_lines" not in row
+
+
 def test_joint_check_needs_distinct_exports_and_one_reviewed_snapshot_per_file(tmp_path):
     first, second = _paired_exports(tmp_path)
     assert _paired_check(first, first) == 2

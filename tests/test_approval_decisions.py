@@ -140,6 +140,34 @@ def test_the_first_question_includes_the_decision_and_both_outcomes(tool, sender
     assert ask(all_text)
 
 
+@pytest.mark.parametrize("phrase", [
+    "Reply **send the assessment** to deliver the exact text below, or **hold the assessment** to keep it private.",
+    "Please reply with “post the report” or “hold the report”.",
+    "Type ‘install the update’ to continue or ‘skip it’ to leave this device alone.",
+    "Respond with `publish the build` or `cancel`.",
+    "Say yes to send this to the other chat.",
+])
+def test_action_phrases_cannot_substitute_for_the_decision(phrase, sender_session):
+    for text in (phrase, "I recommend approving because the copy is ready. "
+                 "If you approve, it goes out. If you reject, it stays here. " + phrase):
+        assert "Ask once" in decisions.problem(text, sender_session)
+        assert "Ask once" in guards.check("request_user_input_async", {"questions": [{"title": text}]},
+                                          {}, session=sender_session)
+    assert not approvals.pending()
+
+
+def test_choices_about_the_work_do_not_request_action_authority(sender_session):
+    for choices in (["Send it", "Hold it"], [{"label": "Deploy", "description": "This version"}, {"label": "Skip"}]):
+        assert "Ask once" in decisions.problem("Which option?", sender_session, choices)
+        assert "both outcomes" in decisions.problem("No Synthesis code required.", sender_session, choices)
+    for text in ("Reply with the date or time of the meeting.",
+                 "The team can send the assessment or hold the assessment.",
+                 "Which version should we check first, draft or final?",
+                 "The build passed. Please review the results.",
+                 "This command prints the word install or update."):
+        assert not decisions.problem(text, sender_session)
+
+
 def test_stop_catches_an_ordinary_preliminary_question_once(sender_session, capsys):
     payload = {**sender_session, "last_assistant_message": "May I send the message as written?"}
     hook.stop(payload)

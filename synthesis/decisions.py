@@ -27,7 +27,15 @@ def problem(question, session, options=None):
     choices = re.findall(rf"\b(approve|reject)\s+({approvals.ONE})", text)
     if options and re.search(rf"\b(?:approve|reject)\s+{approvals.ONE}", str(options), re.I):
         return "Do not prefill a decision or put an approval code in a button. " + GUIDE
-    if not ask and not choices:
+    # A made-up passphrase is another consent request, even without a question mark.
+    action = r"(?:send|post|share|publish|deploy|install|apply|grant|submit|wake|push|merge|enable|disable)"
+    request = re.search(rf"""\b(?:reply|respond|type|say)\s+(?:with\s+)?["'“‘]?(?:yes\b.{{0,120}}?\b)?{action}\b""", text)
+    labels = [str(o.get("label", "") if isinstance(o, dict) else o).strip().lower() for o in options or ()]
+    alternative = (any(re.match(action + r"\b", s) for s in labels)
+                   and any(re.match(r"(?:hold|skip|cancel|reject|no|don't|don’t)\b", s) for s in labels))
+    if not choices and (request or alternative) and "no synthesis code required" not in text:
+        return GUIDE + " Do not substitute a custom reply or button for the decision."
+    if not (ask or choices or request or alternative):
         return ""
     if choices:
         yes = {c for verb, c in choices if verb == "approve"}
@@ -36,7 +44,7 @@ def problem(question, session, options=None):
             return "Give both typed choices with the same code in a blank field. " + GUIDE
         if any(not approvals.reply_deadline(c, paths.session_id(session)) for c in yes):
             return "Check the outstanding decision in this chat. A code shown has no current reply window here."
-    elif "no synthesis code" not in text and re.search(
+    elif ask and "no synthesis code" not in text and re.search(
             r"\b(?:send|post|share|deploy|install|apply|change|enable|disable|register|wake|submit|grant)\b", ask[0]):
         return GUIDE + " If verified code-free, say 'no Synthesis code required' and ask only for necessary authority."
     if not (re.search(r"\brecommend (?:approv(?:al|ing|e)|reject(?:ion|ing)?)\b.{0,240}\bbecause\s+\w", text)

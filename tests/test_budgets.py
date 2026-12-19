@@ -4780,6 +4780,15 @@ PLUGIN_BUDGET += 5 + 25 + 2
 CORE_BUDGET += 7 + 3 + 7
 PLUGIN_BUDGET += 7 + 3 + 7
 
+# R3 and R8. decisions.problem detects an improvised consent phrase (3),
+# recognizes send/hold buttons (3) and explains the standard decision (2).
+CORE_BUDGET += 3 + 3 + 2
+PLUGIN_BUDGET += 3 + 3 + 2
+
+# R5. verify_transcripts.py locates complete contained recordings (4),
+# identifies failed sources (5), bounds gap samples (3) and shows both (4).
+PLUGIN_BUDGET += 4 + 5 + 3 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

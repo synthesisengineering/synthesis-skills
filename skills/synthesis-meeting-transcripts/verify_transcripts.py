@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.8.1"
+SCRIPT_VERSION = "1.8.2"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -263,11 +263,15 @@ def _match_source(content, primary, covered, ranges, matched=None):
         # A single, unambiguous contiguous portion needs no manual line numbers.
         text = "\n" + "\n".join(primary) + "\n"
         piece = "\n" + "\n".join(saved) + "\n"
+        # Only the joint check proves coverage of the rest of a longer saved conversation.
+        inside = matched is not None and len(primary) < len(saved)
+        if inside:
+            text, piece = piece, text
         pos = text.find(piece)
         if pos < 0 or pos != text.rfind(piece):
             return False
         start = text.count("\n", 0, pos) + 1
-        ranges = [[start, start + len(saved) - 1, 1]]
+        ranges = [[1, len(primary), start]] if inside else [[start, start + len(saved) - 1, 1]]
     if not isinstance(ranges, list) or not ranges or len(ranges) > len(saved):
         return False
     last_source = last_saved = 0
@@ -449,7 +453,8 @@ def _audit_sources(pairs):
         raise ValueError("a combined check requires two to 32 source transcripts")
     seen = set()
     hashes, coverage, results = {}, {}, {}
-    for source, manifest in pairs:
+    failed = {}
+    for number, (source, manifest) in enumerate(pairs, 1):
         path = Path(source)
         info = path.stat()
         identity = info.st_dev, info.st_ino
@@ -466,13 +471,20 @@ def _audit_sources(pairs):
         rows = audit_files(paths, expected_hashes=expected, source_ranges=ranges,
                            source_transcript=read_exact(path).decode("utf-8"), saved_coverage=coverage)
         for saved, row in zip(paths, rows):
+            if row["status"] == "INCOMPLETE":
+                failed.setdefault(saved, []).append(number)
             if saved not in results or row["status"] == "INCOMPLETE":
                 results[saved] = row
     for saved, row in results.items():
+        if saved in failed:
+            row["failed_sources"] = failed[saved]
         missing = coverage[saved].count(0)
-        if missing and row["status"] == "OK":
+        if missing:
+            from itertools import islice
+            gaps = re.finditer(b"\x00+", coverage[saved])
             row.update(status="INCOMPLETE", unmatched_saved_lines=missing,
-                       reason=f"{missing} saved verbatim line(s) unmatched across the supplied sources")
+                       unmatched_saved_ranges=[[m.start() + 1, m.end()] for m in islice(gaps, 10)])
+            row.setdefault("reason", f"{missing} saved verbatim line(s) unmatched across the supplied sources")
     return [results[path] for path in sorted(results)]
 
 
@@ -662,6 +674,10 @@ def main(argv=None) -> int:
             )
             if r.get("reason"):
                 print(f"  {r['reason']}")
+            if r.get("failed_sources"):
+                print(f"  Check source numbers {r['failed_sources']} in command order.")
+            if r.get("unmatched_saved_ranges"):
+                print(f"  {r['unmatched_saved_lines']} unverified saved lines. First ranges {r['unmatched_saved_ranges']}")
         if not listed:
             print("(none — no audited file matches the active listing filter)")
         print()

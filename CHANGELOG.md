@@ -9,9 +9,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 ### Added
 
 - A daily plan can cite the right message and reverse what someone asked. The daily review can now compare the action in each entry with a separate reading of the original conversation. It reports which requests are missing or different without printing their private text.
+- When two recorders capture overlapping parts of a meeting, the verifier can locate each complete recording that appears exactly once. If a comparison fails, it identifies the recordings to check and the first ten gaps in the saved conversation by line number.
 
 ### Fixed
 
+- An assistant could ask someone to reply with a phrase such as “send the report” and then ask for a code for the same action. The approval check now flags these instructions and equivalent pairs of buttons. Ordinary questions about dates and recipients stay available.
 - Recording why a project handoff failed could silence the reminder before the sender heard about it. The assistant now gets a chance to explain the failure. If the explanation is missing on the second attempt, the hook returns a warning. The assignment stays open until its destination has a receipt.
 - A meeting appendix could contain the only complete copy of a conversation. The verifier now checks the primary conversation before the appendix. It includes an opening or continuation from a second recorder in the original order and checks the speakers, timestamps and words against the supplied exports.
 
