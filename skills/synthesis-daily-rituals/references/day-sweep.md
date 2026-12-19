@@ -230,12 +230,59 @@ Review those entries against the source before claiming complete coverage.
 Leave the original plan intact.
 
 If the promise is open, keep its labeled owner, recipient, source and
-deadline. The check flags a missing label value and compares the deadline.
-Read the original to verify who and where. The check cannot establish that
-a name or link is correct. When a newer reply changes the deadline, supply
+deadline. The check flags a missing or changed role and compares the deadline.
+Read the original to verify who and where. Use a fresh role review when
+someone takes over. When a newer reply changes the deadline, supply
 the verified replacement with `--expect-deadline`. If the reply settles
 the promise, record the ID with a dated **Resolved:** line and a separate
 **Evidence:** line. Check the cited reply even if it came by another channel.
+
+### Check who owes a reply and who expects it
+
+An organizer introduces two guests and asks you to send next steps by
+Wednesday. The message leaves the recipient unclear. The organizer also
+asks you for an agenda in a different conversation. Only the agenda has a
+known recipient. A saved draft cannot settle the first question.
+
+When an introduction, forward or reassignment leaves room to confuse the
+two roles, record them from the conversation before reading the plan.
+Use the same stable IDs you counted. Keep the review in a private local
+JSON file in the correct workspace. Use a neutral filename. Keep names
+out of command arguments. For these two requests the file would contain
+
+```json
+{
+  "next": {"owner": "Principal", "recipient": "unknown"},
+  "agenda": {"owner": "Principal", "recipient": "Organizer"}
+}
+```
+
+In each plan entry, put **Owner:** and **Recipient:** on separate lines.
+**Who owes:** and **Who expects:** also work. Use one value per role. For a
+group, use one consistent description of the full group. The comparison
+uses the exact wording after stripping outer spaces. Preserve the question
+in the next action when using the literal value `unknown`.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-08 \
+  --plan 2026-12-08.md --ask next --ask agenda --source-count 2 \
+  --expect next open --expect agenda open --roles-from review.json --json
+```
+
+A later reply might name just the first guest. Read it, keep the evidence
+on the task and update the recipient for `next` in the review and the plan.
+The organizer still expects the agenda. A carried open task keeps its
+earlier labeled roles until a fresh review supplies the replacement.
+
+- `roles_checked` lists the selected IDs. Each needs both fields in the
+  review. A role missing from the plan, repeated or different appears in
+  `role_gaps` and returns 1. A second entry cannot supply a missing field.
+- `clarify` lists roles the source left unknown. A correct record of that
+  uncertainty can pass. Keep the task open and verify the recipient before
+  preparing a reply. A matching plan grants no authority to send.
+- The comparison reports IDs and field names. It checks only the IDs in the
+  role file. Read the original conversation to establish who is involved.
+  A second file, repeated key, empty value or unrelated ID stops the check.
 
 ### Keep the original conversation with the request
 

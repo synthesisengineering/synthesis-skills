@@ -4700,6 +4700,13 @@ CORE_BUDGET += 8 + 4 + 7
 PLUGIN_BUDGET += 8 + 4 + 7 + 4
 
 
+# day_sweep.py retains role values (1 net), reads the independent review (25),
+# checks carried roles (4), selects one file (3), checks type and identity (3 + 4),
+# associates each entry (2), compares both roles and flags unknowns (8),
+# exposes the option (2), and reports coverage and discrepancies (2 + 2 net).
+PLUGIN_BUDGET += 1 + 25 + 4 + 3 + 3 + 4 + 2 + 8 + 2 + 2 + 2
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 

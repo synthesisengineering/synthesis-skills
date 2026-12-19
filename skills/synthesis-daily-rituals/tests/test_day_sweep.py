@@ -373,6 +373,133 @@ def test_carry_source_navigation_on_both_days_is_not_evidence_of_a_lost_thread(t
     assert "original-message-id" not in result.stdout
 
 
+@pytest.mark.parametrize("replacement,gaps", [
+    ("Owner: Workshop\n  Recipient: Editor", ["recipient"]),
+    ("Owner: Editor\n  Recipient: Workshop", ["owner", "recipient"]),
+    ("Owner: Workshop\n  Recipient: unknown\n  **Who expects:** Editor", ["recipient"]),
+    ("Owner: Workshop\n  Recipient: unknown\n  Owner: Workshop", ["owner"]),
+])
+def test_carry_role_changes_need_an_independent_read(tmp_path, replacement, gaps):
+    prior, plan, args = carry_pair(tmp_path)
+    line = "## Open Actions\n- Next steps\n  **Decay ID:** intro\n  "
+    prior.write_text(line + "**Who owes:** Workshop\n  **Who expects:** unknown\n")
+    plan.write_text(line + "Owner: Workshop\n  Recipient: unknown\n")
+    assert run(tmp_path, *args).returncode == 0
+    plan.write_text(line + replacement + "\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["carry_gaps"] == [{"id": "intro", "fields": gaps}]
+    assert "Workshop" not in result.stdout and "Editor" not in result.stdout
+
+
+def test_actions_introduction_requires_clarification_then_follows_explicit_reply(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    roles.write_text(json.dumps({"intro": {"owner": "Workshop", "recipient": "unknown"}}))
+    review = ["--ask", "intro", "--source-count", "1", "--expect", "intro", "open", "--roles-from", str(roles)]
+    first = ["actions", "--day", prior.stem, "--plan", str(prior), *review]
+    day1 = ("## Open Actions\n- **Action**: Next steps\n  - **Owner**: Workshop\n"
+            "  - **Recipient**: unknown\n  - **Source**: entry-1\n  - **Decay ID:** intro\n")
+    for guess in ("Introducer", "Both readers", ""):
+        prior.write_text(day1.replace("unknown", guess))
+        wrong = run(tmp_path, *first, "--json")
+        assert wrong.returncode == 1
+        assert json.loads(wrong.stdout)["role_gaps"] == [{"id": "intro", "fields": ["recipient"]}]
+        assert not any(value in wrong.stdout + wrong.stderr for value in ("Workshop", "Introducer", "Both readers"))
+    prior.write_text(day1)
+    ok = run(tmp_path, *first)
+    assert ok.returncode == 0 and "intro: clarify recipient" in ok.stdout
+    plan.write_text(day1)
+    roles.write_text(json.dumps({"intro": {"owner": "Workshop", "recipient": "Editor"}}))
+    result = run(tmp_path, *args, *review)
+    assert result.returncode == 1 and "intro: check recipient" in result.stdout and "Editor" not in result.stdout
+    plan.write_text(day1.replace("unknown", "Editor"))
+    before = [p.read_bytes() for p in (prior, plan, roles)]
+    ok = run(tmp_path, *args, *review, "--json")
+    data = json.loads(ok.stdout)
+    assert ok.returncode == 0 and data["roles_checked"] == ["intro"] and data["role_gaps"] == data["carry_gaps"] == []
+    assert before == [p.read_bytes() for p in (prior, plan, roles)]
+
+
+def test_actions_introduction_is_separate_from_a_direct_request_by_the_same_sender(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    # The coordinator introduced two people without saying who should receive next steps.
+    # A different message asks for an agenda, and a later reply names just one reader.
+    roles = tmp_path / "roles.json"
+    source = {"intro": {"owner": "Principal", "recipient": "unknown"},
+              "agenda": {"owner": "Principal", "recipient": "Coordinator"}}
+    roles.write_text(json.dumps(source))
+    pair = ("## Open Actions\n**1. Send next steps**\n*   **Who owes:** Principal\n"
+            "*   **Who expects:** Both guests\n   **Decay ID:** intro\n"
+            "**2. Send agenda**\n*   **Who owes:** Principal\n"
+            "*   **Who expects:** Coordinator\n   **Decay ID:** agenda\n")
+    prior.write_text(pair)
+    review = ["--ask", "intro", "--ask", "agenda", "--source-count", "2", "--roles-from", str(roles), "--json"]
+    first = ["actions", "--day", prior.stem, "--plan", str(prior), *review]
+    wrong = run(tmp_path, *first)
+    assert wrong.returncode == 1
+    assert json.loads(wrong.stdout)["role_gaps"] == [{"id": "intro", "fields": ["recipient"]}]
+    prior.write_text(pair.replace("Both guests", "unknown"))
+    assert run(tmp_path, *first).returncode == 0
+    source["intro"]["recipient"] = "First guest"
+    roles.write_text(json.dumps(source))
+    plan.write_text(pair.replace("Both guests", "First guest"))
+    assert run(tmp_path, *args, *review).returncode == 0
+    plan.write_text(plan.read_text().replace("Principal", "First guest", 1))
+    assert json.loads(run(tmp_path, *args, *review).stdout)["role_gaps"] == [{"id": "intro", "fields": ["owner"]}]
+
+
+def test_actions_roles_apply_to_one_id_even_after_a_reply_in_another_channel(tmp_path):
+    _, plan, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    roles.write_text(json.dumps({"reply": {"owner": "Author", "recipient": "Editor"}}))
+    plan.write_text(plan.read_text().replace("## Answered", "  Owner: Author\n  Recipient: Editor\n## Answered"))
+    check = [*args[:-2], "--ask", "reply", "--roles-from", str(roles)]
+    wrong = run(tmp_path, *check, "--json")
+    assert wrong.returncode == 1
+    assert json.loads(wrong.stdout)["role_gaps"] == [{"id": "reply", "fields": ["owner", "recipient"]}]
+    plan.write_text(plan.read_text() + "  Owner: Author\n  Recipient: Editor\n")
+    assert run(tmp_path, *check).returncode == 0
+    plan.write_text(plan.read_text() + "- Duplicate\n  **Decay ID:** reply\n")
+    assert run(tmp_path, *check).returncode == 1
+
+
+def test_actions_private_roles_must_be_unambiguous_and_checked(tmp_path):
+    _, _, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    check = [*args, "--roles-from", str(roles)]
+    named = '{"owner":"Writer","recipient":"Editor"}'
+    valid = '{"print":' + named + '}'
+    for bad in ("{}", "[]", "null", "{", '{"print":null}', '{"print":{"owner":"Writer"}}',
+                valid.replace("print", "different"), valid.replace('"Editor"', '""'),
+                valid.replace('"Editor"', '["Editor"]'), valid.replace("Writer", "Writer\\nEditor"),
+                valid.replace('"owner"', '"owner":"Other","owner"'), '{"print":' + named + ',"print":' + named + '}'):
+        roles.write_text(bad)
+        result = run(tmp_path, *check)
+        assert result.returncode == 2 and "day_sweep: roles" in result.stderr
+        assert not any(name in result.stdout + result.stderr for name in ("Writer", "Editor", "Other", "different"))
+    roles.write_text(valid)
+    assert run(tmp_path, *check, "--roles-from", str(roles)).returncode == 2
+    link = tmp_path / "link.json"
+    link.symlink_to(roles)
+    assert run(tmp_path, *check[:-1], str(link)).returncode == 2
+
+
+def test_actions_stop_when_the_reviewed_roles_change(tmp_path, monkeypatch):
+    _, _, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    roles.write_text(json.dumps({"print": {"owner": "Writer", "recipient": "Editor"}}))
+    module = _load("day_sweep")
+    original = module.decay_sweep.commitments
+
+    def changed(*a, **kw):
+        roles.write_text(roles.read_text() + "\n")
+        return original(*a, **kw)
+
+    monkeypatch.setattr(module.decay_sweep, "commitments", changed)
+    with pytest.raises(SystemExit, match="changed during the comparison"):
+        module.main([*args, "--roles-from", str(roles)])
+
+
 def test_carry_source_labeled_inbox_cannot_verify_an_answer(tmp_path):
     prior, plan, args = carry_pair(tmp_path)
     prior.write_text("## Open Actions\n- Reply\n  **Decay ID:** reply\n")
