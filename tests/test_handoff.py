@@ -466,6 +466,114 @@ def test_records_only_refuses_an_invalid_selection_before_committing_any_file(re
     assert _git(records, "rev-parse", "HEAD") == head
 
 
+def test_one_handoff_reports_all_missing_claims_before_saving_and_checks_again_on_retry(records, tmp_path, monkeypatch, capsys):
+    from synthesis import cli
+    here, remote = records / "projects/alpha", tmp_path / "records.git"
+    names = ["CONTEXT.md"] + [f"notes/{i:02d}.md" for i in range(1, 29)]
+    (here / "notes").mkdir()
+    for name in names:
+        (here / name).write_text(f"private record {name}\n")
+    (here / "unselected.md").write_text("keep local")
+    peer = "projects/beta/CONTEXT.md"
+    (records / peer).write_text("staged")
+    _git(records, "add", peer)
+    (records / peer).write_text("working")
+    staged = _git(records, "diff", "--cached", "--binary")
+    before = _git(records, "rev-parse", "HEAD")
+    monkeypatch.setenv("SYNTHESIS_SESSION", "writer")
+    board.claim("writer", [str(here / name) for name in names[:21]], project="alpha")
+    board.claim("reader", [str(here / names[-1])], project="alpha")
+    reads, sessions = [], board.sessions
+
+    def count(*, strict=False):
+        reads.append(strict)
+        return sessions(strict=strict)
+
+    monkeypatch.setattr(board, "sessions", count)
+    command = ["handoff", "--records-only", *names, names[-1]]
+    assert cli.main(command) == 1
+    report = capsys.readouterr().out
+    assert all(report.count(name) == 1 for name in names[21:]), report
+    assert all(name not in report for name in names[:21] + ["unselected.md", "private record"])
+    assert "another session" in report.lower() and reads == [True]
+    assert _git(records, "rev-parse", "HEAD") == _git(remote, "rev-parse", "main") == before
+    assert _git(records, "diff", "--cached", "--binary") == staged
+    board.release("reader")
+    board.claim("writer", [str(here / "notes")], project="alpha")
+    assert cli.main(command) == 0
+    assert _git(remote, "rev-parse", "main") == _git(records, "rev-parse", "HEAD")
+    assert set(_git(remote, "diff", "--name-only", before, "main").splitlines()) == {"projects/alpha/" + n for n in names}
+    assert _git(records, "diff", "--cached", "--binary") == staged
+    assert (records / peer).read_text() == "working" and (here / "unselected.md").read_text() == "keep local"
+
+
+@pytest.mark.parametrize("event", ["lost claim", "unreadable board", "newer board", "different project", "empty listing"])
+def test_selected_records_need_current_verifiable_claims_after_path_checks(records, tmp_path, monkeypatch, event):
+    from synthesis import checkout
+    here = records / "projects/alpha"
+    first, last = here / "CONTEXT.md", here / "last.md"
+    first.write_text("new checkpoint")
+    last.write_text("last")
+    before = _git(records, "rev-parse", "HEAD")
+    board.claim("writer", [str(first), str(last)], project="alpha")
+    original = checkout.repo_of
+
+    def inspect(path):
+        if path == str(last):
+            if event == "lost claim":
+                board.release("writer", [str(first)])
+            elif event == "different project":
+                board.touch("writer", project="beta")
+            elif event == "empty listing":
+                monkeypatch.setattr(board, "sessions", lambda **kwargs: [])
+            else:
+                board._session_file("peer").write_text("{" if event == "unreadable board" else '{"schema": 9999}')
+        return original(path)
+
+    monkeypatch.setattr(checkout, "repo_of", inspect)
+    ok, lines = project.publish_records("writer", [first.name, last.name], "Update records")
+    assert not ok and "claim" in " ".join(lines).lower(), lines
+    assert _git(records, "rev-parse", "HEAD") == _git(tmp_path / "records.git", "rev-parse", "main") == before
+    assert not _git(records, "diff", "--cached", "--name-only")
+
+
+@pytest.mark.parametrize("diverged", [False, True])
+def test_selected_handoff_rechecks_the_claim_before_pushing_saved_work(records, tmp_path, monkeypatch, diverged):
+    from synthesis import integrate
+    path = records / "projects/alpha/CONTEXT.md"
+    remote = tmp_path / "records.git"
+    before = _git(remote, "rev-parse", "main")
+    if diverged:
+        (records / "draft").write_text("local")
+        _git(records, "add", "draft")
+        _git(records, "commit", "-qm", "Update draft")
+    board.claim("writer", [str(path)], project="alpha")
+    path.write_text("saved work")
+    original, calls = integrate._git, []
+
+    def transfer(where, *args, **kwargs):
+        result = original(where, *args, **kwargs)
+        if args[0] == "push":
+            calls.append("push")
+        if not calls and args[0] == ("commit" if diverged else "fetch") and (not diverged or str(where) != str(records)):
+            calls.append("transfer")
+            board.release("writer")
+            board.claim("reader", [str(path)], project="alpha")
+        return result
+
+    monkeypatch.setattr(integrate, "_git", transfer)
+    ok, lines = project.publish_records("writer", [path.name], "Update records")
+    assert not ok and calls == ["transfer"] and "another session" in " ".join(lines).lower(), lines
+    assert _git(remote, "rev-parse", "main") == before
+    local = _git(records, "rev-parse", "HEAD")
+    assert _git(records, "show", "HEAD:projects/alpha/CONTEXT.md") == "saved work"
+    board.release("reader")
+    board.claim("writer", [str(path)], project="alpha")
+    assert project.publish_records("writer", [path.name], "Update records")[0]
+    assert calls == ["transfer", "push"] and _git(records, "rev-parse", "HEAD") == local
+    assert _git(remote, "diff", "--name-only", before, "main") == "projects/alpha/CONTEXT.md"
+
+
 def test_records_only_never_publishes_an_earlier_commit_with_unselected_files(records, tmp_path):
     from synthesis import integrate
     here = records / "projects/alpha"

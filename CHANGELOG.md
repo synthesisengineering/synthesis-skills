@@ -15,6 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - A handoff to several projects checks each destination separately. A receipt from one project leaves any undelivered assignment to another visible. If an autopilot transfer is refused, the original writer keeps the plan claim.
 - A long board message stays unread until the inbox shows it in full. A handoff to another Mac can still carry the message. Short assignments show the same receipt in the prompt and inbox.
+- A selected project handoff reports all missing file claims together. It checks ownership before saving and again before each push, including when another computer published first. If a selected claim changes hands, the saved checkpoint stays local.
 - Workspace setup stops when Git cannot initialize the new repository. It checks the location before committing starter files so they cannot land in a parent repository. Shared checkout updates pause before changing protected project settings. Fresh clones and linked worktrees report which settings they omit.
 - A new Mac tracks each default branch listed for a repository. Repeating setup can restore a missing tracking branch without switching branches. The daily scan can check both tips, and setup reports an inactive branch with different history.
 - Organization enrollment keeps an interrupted clone for inspection. A refresh stops before replacing ignored files, leaving unpublished commits behind or changing protected project settings.

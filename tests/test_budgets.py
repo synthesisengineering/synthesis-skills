@@ -4707,6 +4707,15 @@ PLUGIN_BUDGET += 8 + 4 + 7 + 4
 PLUGIN_BUDGET += 1 + 25 + 4 + 3 + 3 + 4 + 2 + 8 + 2 + 2 + 2
 
 
+# D5 selected handoffs. project.py checks the live session against a strict board
+# (9), confirms the project and selected paths (10), compares claims and reports
+# missing or occupied files together (11) and separates the helper (2). Its caller
+# replaces three per-file lines with three for the batch. integrate.py repeats the
+# check before pushes from a clean checkout (5) or the original branch (4).
+CORE_BUDGET += 9 + 10 + 11 + 2 + 5 + 4
+PLUGIN_BUDGET += 9 + 10 + 11 + 2 + 5 + 4
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 

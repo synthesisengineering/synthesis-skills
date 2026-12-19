@@ -288,9 +288,17 @@ uncommitted edit in that file, covered by no claim, was lost. Five protections n
 ### Publish a checkpoint and continue in the same workspace
 
 Run `synthesis handoff --records-only CONTEXT.md sessions/YYYY-MM.md` from the current chat. Give literal
-file names relative to its bound canonical project. Claim the files first. The command commits the selected
-changes with the usual hooks, publishes just their commits, then reads back the remote branch and compares
-the selected files. When upstream has the exact starting contents and modes for a series of selected-only
+file names relative to its bound canonical project. Claim the files first. For a valid selection the command
+reports all missing claims together and distinguishes the files held by another session. Check the intended
+selection and coordinate with the holder before retrying. The command never takes a claim for you.
+
+The command checks the board before saving and again just before each push, including from an integration
+checkout. If the project or claims change during preparation, the local commit can exist even when the remote
+received nothing. Check the reported commit and remote branch before retrying the same selection.
+
+The command commits the selected changes with the usual hooks, publishes just their commits, then reads
+back the remote branch and compares the selected files. When upstream has the exact starting contents
+and modes for a series of selected-only
 commits, the command can publish the rest of that series and leave older mixed commits in place. A needed commit
 that includes an unselected file requires reconciliation. The refusal names that local commit. If a later
 checkpoint covers only selected files, the report identifies its parent and the fetched upstream revision,

@@ -609,6 +609,38 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
     return True, [line] + [said] * (not said.startswith("The checkout"))  # "already at" needs no line
 
 
+def record_claim_problem(repo: Path, records, session_id: str) -> str:
+    """Check the whole selection against one fresh board before saving and again before each push."""
+    try:
+        seats = board.sessions(strict=True)
+        current = board.load(session_id)
+        if not current or current.session != session_id or not current.reachable or Path(current.project).name != current.project:
+            return "Cannot verify this session's project claims."
+        if not any(s.session == session_id and s.project == current.project and s.claims == current.claims for s in seats):
+            return "Cannot confirm this session's current claims in the board listing."
+        folder = find(current.project)
+        if not folder:
+            return "Cannot verify claims without the bound project."
+        directory = folder.resolve()
+        selected = {}
+        for name in records:
+            path = Path(repo) / name
+            if path.resolve() != path or directory not in path.parents:
+                return "Cannot verify claims outside the current project."
+            selected[name] = str(path.relative_to(directory))
+        real, root = paths.real(repo), paths.codex_root(session_id)
+        own = set(board.covered([board.split_claim(c) for c in current.claims], real, records))
+        held = set()
+        for seat in seats:
+            if seat.claims and not seat.stale and not board.mine(seat, session_id, root):
+                held.update(board.covered([board.split_claim(c) for c in seat.claims], real, records))
+        return "\n".join(f"Another session holds the claim on {name!r}." if path in held else
+                         f"This session needs the active claim on {name!r}."
+                         for path, name in selected.items() if path in held or path not in own)
+    except (OSError, ValueError, TypeError) as exc:
+        return f"Cannot verify project claims: {exc}"
+
+
 def publish_records(session_id: str, names: list[str], message: str) -> tuple[bool, list[str]]:
     """Publish literal files of the bound project, from any workspace, keeping the chat, claims and inbox in place."""
     from synthesis import checkout
@@ -628,14 +660,14 @@ def publish_records(session_id: str, names: list[str], message: str) -> tuple[bo
         if (rel.is_absolute() or not rel.parts or ".." in rel.parts or any(p.casefold() == ".git" for p in rel.parts) or path.resolve() != path or
                 board.GLOB.intersection(name) or (path.exists() and not path.is_file()) or checkout.repo_of(str(path)) != str(repo)):
             return False, [f"Select a literal project-relative file in the canonical checkout: {name}"]
-        if (not any(board.overlaps(c, str(path)) for c in session.claims) or
-                board.holders(str(path), exclude=session_id, root=paths.codex_root(session_id))):
-            return False, [f"This session needs the active claim on {name}."]
         records.append(str(path.relative_to(repo)))
     changed = [path for _, path in _changed(repo, records)]
     for path in set(records) - set(changed):
         if not _out(repo, "log", "-1", "--format=%H", "--", path) and _git(repo, "ls-files", "--error-unmatch", "--", path, env=LITERAL).returncode:
             return False, [f"{path} has no tracked or pending record to publish."]
+    problem = record_claim_problem(repo, records, session_id)
+    if problem:
+        return False, [problem]
     return _handoff_repo(repo, changed, message, session, records=tuple(records))
 
 

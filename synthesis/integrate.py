@@ -153,7 +153,7 @@ def owned(repo, found: list, session: str, claims: list, branch: str, base: str)
     return mine
 
 
-def _integrate(repo, base: str, mine: list, remote: str, target: str, *, records=(), expected="") -> tuple:
+def _integrate(repo, base: str, mine: list, remote: str, target: str, *, session: str, records=(), expected="") -> tuple:
     """(how it went, what it says, commits applied): "pushed" with the commit pushed, "nothing" when every change is on
     `base` already, "refused" with why, or "push failed" with git's words. `mine` is applied oldest first on `base` in a
     temporary worktree of it, each change committed with `git commit -C` so every hook judges it, then pushed as a
@@ -193,6 +193,11 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, records
                                        "Nothing pushed. Compare both checkpoints and reconcile with the context owner."), 0
         if not applied:
             return "nothing", "", 0
+        if records:
+            from synthesis import project
+            problem = project.record_claim_problem(repo, records, session)
+            if problem:
+                return "refused", f"{problem} Nothing pushed.", 0
         pushed = _git(temp, "push", "--quiet", remote, f"HEAD:refs/heads/{target}")
         return ("pushed", _out(temp, "rev-parse", "HEAD"), applied) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
     finally:
@@ -272,10 +277,14 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
             return False, 0, True, (f"{repo}: {remote}/{target} does not exist yet, and {branch} holds commits that are not this "
                                     "session's; nothing pushed.")
         if alone:
+            if records:
+                problem = project.record_claim_problem(repo, records, session)
+                if problem:
+                    return False, 0, True, f"{problem} Nothing pushed."
             pushed = _git(repo, "push", "--quiet", remote, f"{head}:refs/heads/{target}")
             how, said, count = ("pushed", _out(repo, "rev-parse", head), len(mine)) if pushed.returncode == 0 else ("push failed", _said(pushed), 0)
         else:
-            how, said, count = _integrate(repo, base, mine, remote, target, records=records, expected=head)
+            how, said, count = _integrate(repo, base, mine, remote, target, session=session, records=records, expected=head)
         if how in ("refused", "nothing"):
             return how == "nothing", 0, alone, said
         _git(repo, "fetch", "--quiet", remote)
