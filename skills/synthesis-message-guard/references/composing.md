@@ -59,8 +59,8 @@ re-read. An email thread once moved eight minutes after it was read
 4. Map every factual claim to its source. A claim you cannot source becomes a
    question to the recipient or gets cut.
 5. Freeze the complete tool call, including recipients, subject, alternate parts and
-   threading fields. Make the call; fix anything the guard names; show the principal the
-   exact text for approval; repeat the identical call once they approve.
+   threading fields. Preview the call, correct any problems and show the principal the
+   exact text with both choices. Send the identical call once they approve.
 6. Read the draft or sent message back through the transport, and record it.
 
 ## Before you ask for approval: the checklist
@@ -183,11 +183,10 @@ for no other go-ahead (2026-11-17). Then make this identical call again.` The me
 prints "approve" and the code together, and no hook text does, so nothing an agent or a tool
 echoes can stand in for the principal's words.
 
-**One approval per send** (2026-11-17). The code is the principal's only approval of the
-message: make the call as soon as the text is final, and show them the text with its code
-in one message. Asking for a go-ahead on the draft first, then making the call, makes them
-approve twice, which is slower and harder on them; a change they ask for after reading
-means a new call and a new code, shown the same way.
+**One approval per send.** Preview the proposed action without invoking it. Follow
+[the procedure](procedure.md) for the exact text, recommendation and reason, both
+outcomes and the choice between approving and rejecting the same code. A change
+to the message needs a new preview. A question about it grants nothing.
 
 **Several calls, one message.** The principal can type the word once and the codes after it
 on the same line, separated by spaces, commas or "and": `approve <code> <code> <code>`. Each

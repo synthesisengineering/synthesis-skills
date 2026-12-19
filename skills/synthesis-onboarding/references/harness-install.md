@@ -278,10 +278,14 @@ at any depth. The original checkout keeps its files. The first sparse checkout
 can enable Git's per-worktree configuration in the shared repository. Check
 with the repository owner before changing shared settings.
 
-An existing checkout can handle edits and commits even when the sandbox blocks
-Git from creating sample hooks in a new repository. Check initialization and
-cloning separately. A clone can fail during initialization even if checkout is
-postponed. Keep the interrupted directory and report which step stopped.
+An existing checkout can handle edits and commits even when the sandbox
+blocks Git from creating its disabled example hooks. For a new repository,
+[workspace setup](new-mac.md#git-in-a-mac-sandbox) checks the installed
+launchers and the global and effective Git hook paths. It can omit the
+examples from a recognized default template. A custom template or an
+unverified configuration keeps Git's normal behavior. Test initialization
+and cloning separately. Keep an interrupted directory and report which
+step stopped. Direct Git commands still use their own templates.
 
 Before updating a shared checkout, Synthesis checks for changes to the reserved
 paths. If a change needs review, the checkout stays on its original commit.

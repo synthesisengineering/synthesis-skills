@@ -1,0 +1,127 @@
+"""Prepare an exact decision without invoking the proposed tool. Only the installed hook issues its code."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+
+from synthesis import approvals, paths
+
+FIELDS = {"tool", "input", "recommend", "why", "if_approved", "if_rejected"}
+LIMIT = 128 * 1024
+GUIDE = ("Ask once. Before asking about a guarded action, use synthesis approvals prepare with a private JSON file "
+         "(tool, input, recommend, why, if_approved, if_rejected), then its review command. Show the exact action "
+         "and deadline. Say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …'. "
+         "Offer both approve and reject with the same code, free text only. No preliminary yes. Never run an "
+         "action to find out whether it needs a code.")
+
+
+def problem(question, session, options=None):
+    """Flag a premature consent question. This presentation check grants no authority."""
+    text = re.sub(r"[*_\x60]", "", question).lower()
+    ask = re.search(r"\b(?:(?:may|can|should|shall) i (?:send|post|share|publish|deploy|install|update|apply|change|"
+                    r"run|open|push|merge|enable|disable|register|wake|ask|remove|submit|grant|allow)|"
+                    r"(?:do|would|will) you (?:approve|authorize)|please (?:approve|authorize))\b", text)
+    choices = re.findall(rf"\b(approve|reject)\s+({approvals.ONE})", text)
+    if options and re.search(rf"\b(?:approve|reject)\s+{approvals.ONE}", str(options), re.I):
+        return "Do not prefill a decision or put an approval code in a button. " + GUIDE
+    if not ask and not choices:
+        return ""
+    if choices:
+        yes = {c for verb, c in choices if verb == "approve"}
+        no = {c for verb, c in choices if verb == "reject"}
+        if options or yes != no:
+            return "Give both typed choices with the same code in a blank field. " + GUIDE
+        if any(not approvals.reply_deadline(c, paths.session_id(session)) for c in yes):
+            return "Check the outstanding decision in this chat. A code shown has no current reply window here."
+    elif "no synthesis code" not in text and re.search(
+            r"\b(?:send|post|share|deploy|install|apply|change|enable|disable|register|wake|submit|grant)\b", ask[0]):
+        return GUIDE + " If verified code-free, say 'no Synthesis code required' and ask only for necessary authority."
+    if not (re.search(r"\brecommend (?:approv(?:al|ing|e)|reject(?:ion|ing)?)\b.{0,240}\bbecause\s+\w", text)
+            and all(re.search(r"\bif you " + verb + r"\b[,: ]+\s*\w", text) for verb in ("approve", "reject"))):
+        return "Explain both outcomes and give your recommendation with a reason. " + GUIDE
+    return ""
+
+
+def card(given, session):
+    for item in given.get("questions", []):
+        issue = problem(str(item.get("title") or item.get("question") or ""), session, item.get("options"))
+        if issue:
+            return issue
+    return None
+
+
+def _unique(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return dict(pairs)
+
+
+def validate(data):
+    if (not isinstance(data, dict) or set(data) != FIELDS or not isinstance(data["input"], dict)
+            or not all(isinstance(data[k], str) and data[k].strip() and data[k].isprintable() for k in FIELDS - {"input"})
+            or not re.fullmatch(r"[\w.-]+", data["tool"]) or data["recommend"] not in ("approve", "reject")
+            or data["if_approved"].strip().casefold() == data["if_rejected"].strip().casefold()
+            or len(json.dumps(data, allow_nan=False)) > LIMIT):
+        raise ValueError("provide tool, input, recommend (approve or reject), why, if_approved and if_rejected as distinct outcomes")
+    return data
+
+
+def prepare(filename, session):
+    import stat
+    with os.fdopen(os.open(filename, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("use a private regular file")
+        raw = source.read(LIMIT + 1)
+    if len(raw) > LIMIT:
+        raise ValueError("proposal is too large to review")
+    data = validate(json.loads(raw, object_pairs_hook=_unique))
+    with approvals.issuing(session):
+        reference = approvals.stage_send("tool-preview", {"proposal": data, "cwd": os.path.realpath(os.getcwd())})
+    return shlex.join([str(paths.home() / "bin/synthesis"), "approvals", "review", reference])
+
+
+def review(reference, config, cwd, session):
+    """The outer call always stops. Inspect the proposed inputs without running them or reserving a grant."""
+    from synthesis import guards
+    sid = str(session.get("session_id") or "")
+    if approvals.CALL or not sid or approvals._muse(session):
+        raise ValueError("a preview needs the original chat in a harness that can approve")
+    staged = approvals.staged_send(reference, sid)
+    if staged["kind"] != "tool-preview" or staged["subject"]["cwd"] != os.path.realpath(cwd):
+        raise ValueError("review the original action in its original working directory")
+    data = validate(staged["subject"]["proposal"])
+    tool, given = data["tool"], data["input"]
+    if (not (guards.shell_tool(tool) or guards.file_tool(tool) or tool.startswith("mcp__")
+             or tool in guards.DSH_CHANGES or tool == "run_code")
+            or tool == guards.BROWSER + "select_browser" or guards.desktop_tool(tool).startswith("request_")
+            or tool in guards.STDIN_TOOLS or guards.code_mode_script(tool, given, session)):
+        raise ValueError("use a supported shell, file or connector action. Never try the action to find out if it runs")
+    if guards.shell_tool(tool):
+        command = guards.shell_command(given)
+        if not command or "approvals review" in command or "sends review" in command:
+            raise ValueError("review one action, never another review command")
+    with approvals.one_code(preview=True) as call:
+        reason = guards._check(tool, given, config, cwd, session)
+        if not reason:
+            return ("No Synthesis code required by this hook. Nothing ran. Check any separate installer or provider "
+                    "requirements. Ask once with both outcomes and a recommendation if permission is required.")
+        phrase = approvals.how(call["shown"])
+        if not call["entries"] or phrase not in reason:
+            return "No action taken. Resolve the hold before requesting consent. " + reason
+        if any(entry["kind"] in approvals.EFFECTS for entry in call["entries"]):
+            raise ValueError("use the original scope review command")
+        call["present"] = True
+    code = call["code"]
+    when = approvals.reply_deadline(code, sid)
+    if not when:
+        raise ValueError("no current decision verified")
+    return (f"Preview only. Nothing ran. Ask once. Reply by {when}. Type approve followed by the code {code} "
+            f"or reject followed by the same code in an empty field.\n"
+            f"I recommend {'approving' if data['recommend'] == 'approve' else 'rejecting'} because {data['why']}\n"
+            f"If you approve, {data['if_approved']}\nIf you reject, {data['if_rejected']}\n"
+            f"Exact {tool} input in {cwd}\n"
+            f"{json.dumps(given, ensure_ascii=False, allow_nan=False)}\n"
+            f"Guard checks\n{reason.replace(phrase, 'the same decision code')}")

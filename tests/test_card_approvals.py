@@ -261,15 +261,27 @@ def test_an_answer_that_began_its_own_turn_goes_through_end_to_end(tmp_path, cap
     assert _pre_tool_use(path) == ""
 
 
-def test_a_free_text_withdrawal_cancels_this_chats_pending_action_during_a_busy_turn(tmp_path, capsys):
+def test_a_rejection_cannot_come_from_an_option_or_a_board_notification(tmp_path, capsys):
     path = record(tmp_path, started(TURN, "queue"))
     session = {"session_id": SID, "turn_id": TURN, "transcript_path": path}
     code = guards.check(SLACK, CALL, {}, session=session).split("the code ")[1][:6]
-    title = f"This chat is holding the reviewed note. Type withdraw {code} to cancel it."
+    answer = f"reject {code}"
+    _append(path, asked("Send the note?", options=[answer]))
+    for prompt in (answer, reply(answer, question="Send the note?")):
+        hook.user_prompt_submit({**session, "prompt": prompt})
+        assert "Rejected" not in capsys.readouterr().out and code in approvals.pending()
+
+
+@pytest.mark.parametrize("word,expected", [("withdraw", "Withdrew approval"), ("reject", "Rejected")])
+def test_a_free_text_withdrawal_cancels_this_chats_pending_action_during_a_busy_turn(tmp_path, capsys, word, expected):
+    path = record(tmp_path, started(TURN, "queue"))
+    session = {"session_id": SID, "turn_id": TURN, "transcript_path": path}
+    code = guards.check(SLACK, CALL, {}, session=session).split("the code ")[1][:6]
+    title = f"This chat is holding the reviewed note. Type {word} {code} to cancel it."
     _append(path, asked(title))
-    answer = reply(f"withdraw {code}", question=title)
+    answer = reply(f"{word} {code}", question=title)
     hook.user_prompt_submit({**session, "prompt": answer})
-    assert f"Withdrew approval {code} before dispatch" in capsys.readouterr().out
+    assert f"{expected} {code} before dispatch" in capsys.readouterr().out
     assert code not in approvals.pending() and _pre_tool_use(path)
 
 

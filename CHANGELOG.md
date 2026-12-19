@@ -4,6 +4,17 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.61.0] - 2026-12-19
+
+### Added
+
+- An assistant can prepare an exact action for review without invoking the tool. The first approval question should show what changes with either answer, a recommendation and its reason. When the guard requires a code, the person can type `approve <code>` or `reject <code>` in the same chat. Rejection cancels the pending request or an unused grant before dispatch. It cannot undo a completed action.
+- The guard checks approval questions it receives from the client and asks for a correction when a decision is missing a choice, an outcome or a recommendation. The original deadline and the checks on the actual call still apply.
+
+### Fixed
+
+- When a sandbox blocks Git from creating disabled sample hooks, workspace setup can use the verified default template without those samples. It checks the installed hooks and the effective Git settings before proceeding. A custom template or unexpected hook path stops the operation.
+
 ## [5.60.0] - 2026-12-19
 
 ### Added
