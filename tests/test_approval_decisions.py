@@ -77,6 +77,37 @@ def test_system_command_has_one_decision_for_all_checks_and_decline_cancels_ever
     assert code(guards.check("exec_command", given, {}, session=sender_session)) != key
 
 
+def test_permission_and_interpreter_preview_is_one_write_decision_and_tracks_identity(
+        tmp_path, compiled_runtime, sender_session, principal):
+    import os
+    import sys
+
+    folder = tmp_path / "project"
+    folder.mkdir()
+    alias = folder / "python3"
+    alias.symlink_to(os.path.realpath(sys.executable))
+    name = shlex.quote(str(alias))
+    given = {"cmd": f"chmod +x {name} && {name} -c 'print(1)'"}
+    data = dict(NOTE, tool="exec_command", input=given, recommend="reject",
+                why="the interpreter's permissions would change before starting it.",
+                if_approved="the command can change the mode and start the interpreter.",
+                if_rejected="the interpreter's permissions stay as they are.")
+    line = prepare(tmp_path, sender_session, data)
+    first = shown(line, sender_session)
+    assert first.count("Reply by") == 1 and "cannot verify the code that will run" in first, first
+    assert "If it only reads" not in first and "If you reject" in first and "I recommend rejecting" in first
+    assert principal(first)
+    assert guards.check("exec_command", given, {}, session=sender_session) is None
+    second = shown(prepare(tmp_path, sender_session, data), sender_session)
+    assert code(second) != code(first) and principal(second)
+    replacement = folder / "changed"
+    replacement.write_bytes(b"\x7fELF" + bytes(60))
+    alias.rename(folder / "before")
+    alias.symlink_to(replacement)
+    later = guards.check("exec_command", given, {}, session=sender_session)
+    assert later and code(later) != code(second)
+
+
 def test_foreign_chat_wrong_folder_expiry_and_tampering_cannot_issue_a_code(
         tmp_path, compiled_runtime, sender_session, monkeypatch):
     line = prepare(tmp_path, sender_session)

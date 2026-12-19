@@ -21,6 +21,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - Older meeting files can use a separate heading for each part of a conversation. A reviewer can identify those sections in order and check them against the exact source exports. Notes and appendices cannot replace missing speech.
 - A travel replay can require the exact calendar snapshot used for the original result. The checker reports a mismatch before interpreting the events.
 - The installed planning command verifies that a requested Python alias selects its protected interpreter. The starter guide checker recognizes the new command.
+- When one shell command changes an interpreter’s permissions and then starts it, the guard requests approval for both actions together. An ordinary interpreter alias can still run without that extra request.
 
 ## [5.62.0] - 2026-12-19
 

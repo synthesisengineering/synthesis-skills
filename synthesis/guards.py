@@ -10932,6 +10932,8 @@ def _settings_hold(command: str, cwd: str, also: str | None, session: dict | Non
         return Unproven(said)
     subject = {"command": command, "runs_in": os.path.realpath(cwd), "scripts": sorted(_CALL["ran"].items()),
                "files": _named_files(command, cwd)}
+    if _CALL["looks"].get("changed-programs"):
+        subject["programs"] = sorted(_CALL["looks"]["changed-programs"])
     if approvals.consume(SETTINGS_KIND, subject, session):
         return None
     code = approvals.request(SETTINGS_KIND, subject, f"{re.sub(r'^may change ', '', said).split(' (')[0]}: {command[:140]}")
@@ -10940,6 +10942,31 @@ def _settings_hold(command: str, cwd: str, also: str | None, session: dict | Non
             f"puts in), and ask them to type {approvals.how(code)}; then run the identical command again from {cwd}. The code "
             "binds the command, the folder it runs in and each file it names as it stands now, so a file changed after the "
             "approval makes it a new command. Reading these files needs no code (cat, head, grep, jq, plutil -p).")
+
+
+def _permission_launch(word, where, targets, text, cwd):
+    """An earlier mode or ownership change can alter which program the shell runs. Check every PATH reading."""
+    paths_to_try = [[""]] if "/" in word else _search_paths(text, cwd)
+    reason = ""
+    for folders in paths_to_try:
+        for folder in folders:
+            path = os.path.join(where, folder, os.path.expanduser(word))
+            real = _real(path)
+            try:
+                info = os.stat(real)
+            except (OSError, ValueError):
+                info = None
+            if (real in targets or info and (info.st_dev, info.st_ino) in targets or
+                    any(paths.inside(real, parent) for parent in targets.get("recursive", ()))):
+                if (any(os.path.basename(p).casefold().startswith(("python", "pypy")) for p in (word, real))
+                        or _compiled(real) is True):
+                    identity = (info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns) if info else ()
+                    _CALL["looks"].setdefault("changed-programs", set()).add((path, real, identity))
+                    reason = f"changes permissions or ownership before invoking {word}, so the guard cannot verify the code that will run"
+                    break
+            if "/" in word or _runnable(path):
+                break
+    return reason
 
 
 def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: int = 0) -> str | None:
@@ -10974,6 +11001,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     asked = [(_led(os.path.expanduser(os.path.expandvars(t)), spot), spot) for t, w in redirects for spot in spots(w)]  # each write's target, and where it runs
     asked += [(t.strip("'\""), cwd) for t in re.findall(r">{1,2}\|?\s*([^\s;&|<>()]+)", text)] if names and not readable else []
     why, wheres, handed, links, made, linked, waits = "", {cwd}, [], [], [], [], None
+    permissions = {}
     if codes and re.search(r"(?i)\b(?:%s)\b" % "|".join(map(re.escape, codes)), command):  # how to record a hold without it (A10)
         why = ("carries a pending approval code (to see pending requests, run `synthesis approvals`), which a shell line may hand to "
                "a program that types into a session or writes its record. To record a hold, leave the code out: the call, the check "
@@ -11006,6 +11034,21 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             _CALL.setdefault("harness", []).append((changed, does))
             waits = waits or Unproven(changed)
         landed = _landing(words)  # a copy onto a note or a script that is the agent's own lands on it, not inside it
+        if _CALL.get("settings"):
+            if permissions and (launch := _permission_launch(words[0], where, permissions, text, cwd)):
+                _CALL.setdefault("harness", []).append((launch, "the changed executable can run with the caller's access"))
+                waits = waits or Unproven(launch)
+            if head in ("chmod", "chown", "chgrp"):
+                for raw in landed:
+                    path = _real(os.path.join(where, os.path.expanduser(raw.removesuffix(OVER))))
+                    if raw.endswith(OVER):
+                        permissions.setdefault("recursive", set()).add(path)
+                    permissions[path] = True
+                    try:
+                        info = os.stat(path)
+                        permissions[info.st_dev, info.st_ino] = True
+                    except (OSError, ValueError):
+                        continue
         firm = {w for w in landed if _own(_real(os.path.join(where, os.path.expanduser(w))))}
         roomy = {w for w in landed if head in COPIERS and _own(_real(os.path.join(where, os.path.expanduser(w))), True)
                  and w not in firm and any(os.path.dirname(x.rstrip("/")) == w.rstrip("/") for x in landed if x != w)}

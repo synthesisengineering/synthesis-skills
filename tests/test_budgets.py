@@ -4843,6 +4843,12 @@ PLUGIN_BUDGET += 29 + 35 + 22
 # Refuse an incomplete reader (3) or Messages guard (3) before taking action.
 PLUGIN_BUDGET += 3 + 3 + 3
 
+# R3, R7. Check each launch path against earlier permission changes (25).
+# Bind the executable to that decision (2), record direct, recursive and
+# same-file targets and require one informed write decision (16).
+CORE_BUDGET += 25 + 2 + 16
+PLUGIN_BUDGET += 25 + 2 + 16
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
