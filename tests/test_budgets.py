@@ -4663,6 +4663,12 @@ PLUGIN_BUDGET += 16 + 8 + 8 + 3 + 2 + 6
 # knowledge checkout itself (4 net). No core change.
 PLUGIN_BUDGET += 41 + 20 + 14 + 6 + 4
 
+# worktree.py shares the first checkout and its hook with new clones (5 net).
+# workspace.py verifies the initial checkout (10), selects the published
+# configuration for preview (14 net) and skips reserved workspace links (4).
+CORE_BUDGET += 5
+PLUGIN_BUDGET += 5 + 10 + 14 + 4
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

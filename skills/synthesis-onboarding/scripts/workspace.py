@@ -206,20 +206,30 @@ def clone_or_update(remote: str, target: Path, branches=(), extra_remotes=None, 
 
 def _clone(remote: str, target: Path, branches, extra_remotes=None, env=None) -> str:
     """A new knowledge clone (branches is None) supplies its own list of branches."""
+    from synthesis import worktree
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f"{target.name}.partial-", dir=target.parent))
-    proc = _git(["clone", "--quiet", "--origin", "origin", *(["--branch", branches[0]] if branches else []),
+    proc = _git(["clone", "--quiet", "--no-checkout", "--origin", "origin", *(["--branch", branches[0]] if branches else []),
                  "--", remote, str(staging)], env=env)
     if proc.returncode:
         raise setup.SetupError(f"{target.name}: clone failed in {staging}: {setup._tail(proc)}")
     _verify_checkout(staging, env)
     try:
+        rev = _git(["rev-parse", "--verify", "HEAD^{commit}"], staging, env)
+        if rev.returncode:
+            raise setup.SetupError(f"cannot verify the initial commit: {setup._tail(rev)}")
+        head = rev.stdout.strip()
+        omitted = worktree.select_checkout_files(str(staging), head, env)
+        worktree.first_checkout(str(staging), head, env)
+        current = _git(["rev-parse", "--verify", "HEAD^{commit}"], staging, env)
+        if current.returncode or current.stdout != rev.stdout or any(os.path.lexists(staging / p) for p in omitted):
+            raise setup.SetupError("initial checkout changed the inspected commit or materialized reserved settings")
         if branches is None:
             entries, _ = workspace_entries(staging, target.parent, published=True)
             branches = next((names for _, path, names, _ in entries if path == target), [])
         if branches:
             _restore_branches(staging, branches, branches[0], env, fresh=True)
-    except setup.SetupError as exc:
+    except (setup.SetupError, worktree.Refused, OSError, subprocess.TimeoutExpired) as exc:
         raise setup.SetupError(f"clone retained at {staging}: {exc}") from exc
     for name, url in (extra_remotes or {}).items():
         added = _git(["remote", "add", name, url], staging, env)
@@ -229,7 +239,7 @@ def _clone(remote: str, target: Path, branches, extra_remotes=None, env=None) ->
         _publish_clone(staging, target)
     except OSError as exc:
         raise setup.SetupError(f"{target}: clone retained at {staging}: {exc}") from exc
-    return "cloned"
+    return "cloned" + (" without reserved project settings: " + ", ".join(map(repr, omitted)) if omitted else "")
 
 
 def clone_all(entries: list, progress, env=None, auth_help: str = "", dry_run: bool = False) -> list:
@@ -310,7 +320,21 @@ def _published_config(url: str, dest: Path) -> None:
     if agents.returncode or (agents.stdout and not agents.stdout.startswith("040000 tree ")):
         raise setup.SetupError("cannot verify the published .agents directory")
     if agents.stdout:
-        restored = _git(["restore", "--source=HEAD", "--worktree", "--", ".agents"], dest)
+        from synthesis.integrate import reserved_setting
+        entries = _git(["ls-tree", "-z", "HEAD:.agents"], dest)
+        if entries.returncode or (entries.stdout and not entries.stdout.endswith("\0")):
+            raise setup.SetupError("cannot read the published configuration paths")
+        files = []
+        for entry in entries.stdout.split("\0")[:-1]:
+            mode, _, name = entry.partition("\t")
+            if name == "repos.yaml" and not mode.startswith(("100644 blob ", "100755 blob ")):
+                raise setup.SetupError("the published repository list must be a regular file, not a symbolic link")
+            if (mode.startswith(("100644 blob ", "100755 blob ")) and not reserved_setting({name})
+                    and (name == "workspace-AGENTS.md" or name.endswith((".yaml", ".json")))):
+                files.append(":(literal).agents/" + name)
+        if not files:
+            return
+        restored = _git(["restore", "--source=HEAD", "--worktree", "--", *files], dest)
         if restored.returncode:
             raise setup.SetupError(f"cannot read the published configuration: {setup._tail(restored)}")
 
@@ -483,8 +507,12 @@ def link_workspace(ws_root: Path, kb_dir: Path, adopt: bool, dry_run: bool = Fal
     """The workspace's instructions, and each config file in its knowledge repository's .agents/ (every *.yaml and *.json:
     repos.yaml, mailboxes.yaml, rituals.json and the rest), are links into that repository, so a new machine on any system
     reads them as the first one does (2026-11-19: only repos.yaml was linked here, the rest by the Mac-only mac-sync)."""
+    from synthesis.integrate import reserved_setting
     lines, source = [], kb_dir / ".agents" / "workspace-AGENTS.md"
     for found in sorted((kb_dir / ".agents").glob("*")) if (kb_dir / ".agents").is_dir() else []:
+        if reserved_setting({found.name}):
+            lines.append(f"reserved project setting left unlinked: {found.name!r}")
+            continue
         link = ws_root / ".agents" / found.name
         if found.suffix in (".yaml", ".json") and found.is_file() and not os.path.lexists(link):
             if not dry_run:

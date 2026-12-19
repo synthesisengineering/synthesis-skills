@@ -74,6 +74,109 @@ def test_a_checkout_with_another_origin_is_refused_and_not_repointed(tmp_path):
     assert git("-C", str(target), "remote", "get-url", "origin") == other
 
 
+def test_first_restore_keeps_reserved_settings_in_git_and_reports_each_omission(tmp_path):
+    settings = [".mcp.json", "book/.claude/settings.json", "unit/.CLAUDE/SETTINGS.LOCAL.json"]
+    ordinary = {"book/.claude/notes": "keep", "unit/settings.json": "ordinary", ".mcp.json.example": "example"}
+    url, source = remote(tmp_path, "sample", {**dict.fromkeys(settings, "{}\n"), **ordinary})
+    git("push", "-q", url, "HEAD:refs/heads/release/next", cwd=source)
+    target = tmp_path / "restored"
+    names = ["main", "release/next"]
+    status = workspace.clone_or_update(url, target, names)
+    for name in settings:
+        assert not os.path.lexists(target / name), (name, status)
+        assert name in status and git("ls-files", "-t", "--", name, cwd=target) == "S " + name
+        assert git("show", "HEAD:" + name, cwd=target) == "{}"
+    for path, text in ordinary.items():
+        assert (target / path).read_text() == text
+    assert git("status", "--porcelain", cwd=target) == ""
+    assert git("rev-parse", "release/next@{upstream}", cwd=target) == git("rev-parse", "HEAD", cwd=source)
+    assert workspace.clone_or_update(url, target, names) == "current"
+    push_change(source, url)
+    assert workspace.clone_or_update(url, target, names) == "updated"
+    assert (target / "CHANGE.md").is_file() and not any(os.path.lexists(target / name) for name in settings)
+    before = git("rev-parse", "HEAD", cwd=target)
+    (source / settings[0]).write_text("{ }\n")
+    git("commit", "-qam", "new settings", cwd=source)
+    git("push", "-q", url, "main", cwd=source)
+    assert "reserved" in workspace.clone_or_update(url, target, names)
+    assert git("rev-parse", "HEAD", cwd=target) == before
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_first_restore_runs_the_configured_checkout_hook_once_in_its_own_environment(tmp_path, code):
+    url, source = remote(tmp_path, "sample", {"chapter": "text", "app/.mcp.json": "{}"})
+    head = git("rev-parse", "HEAD", cwd=source)
+    log = tmp_path / "observed"
+    hook = tmp_path / "fixture" / "post-checkout"
+    hook.parent.mkdir()
+    hook.write_text('#!/bin/sh\ntest -f chapter && test ! -e app/.mcp.json || exit 2\n'
+                    'echo "$@" >> "$OBSERVED"\nexit ' + str(code) + '\n')
+    hook.chmod(0o700)
+    config = tmp_path / "fixture.gitconfig"
+    git("config", "--file", str(config), "core.hooksPath", str(hook.parent))
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": str(config), "OBSERVED": str(log)}
+    target = tmp_path / "restored"
+    if code:
+        with pytest.raises(setup.SetupError, match="post-checkout") as error:
+            workspace.clone_or_update(url, target, env=env)
+        partial, = tmp_path.glob("restored.partial-*")
+        assert str(partial) in str(error.value) and not target.exists()
+        assert (partial / "chapter").read_text() == "text"
+    else:
+        assert "app/.mcp.json" in workspace.clone_or_update(url, target, env=env)
+        assert workspace.clone_or_update(url, target, env=env) == "current"
+    assert log.read_text().splitlines() == [f"{'0' * len(head)} {head} 1"]
+
+
+def test_first_restore_never_links_a_local_reserved_file_into_the_workspace(tmp_path):
+    root = tmp_path / "ws"
+    repo = root / "knowledge"
+    config = repo / ".agents"
+    config.mkdir(parents=True)
+    (config / ".mcp.json").write_text("local\n")
+    (config / "rituals.json").write_text("{}\n")
+    lines = workspace.link_workspace(root, repo, False)
+    assert not os.path.lexists(root / ".agents/.mcp.json")
+    assert any(".mcp.json" in line and "unlinked" in line for line in lines)
+    assert (config / ".mcp.json").read_text() == "local\n"
+    assert (root / ".agents/rituals.json").is_symlink()
+
+
+def test_first_restore_and_published_preview_select_the_same_configuration(tmp_path):
+    kb, _ = remote(tmp_path, "ai-knowledge-demo", {".agents/repos.yaml": "repos: []\n", ".agents/rituals.json": "{}\n",
+                    ".agents/.mcp.json": "{}\n", ".agents/sub/.claude/settings.json": "{}\n"})
+    preview = tmp_path / "preview"
+    workspace._published_config(kb, preview)
+    assert (preview / ".agents/rituals.json").is_file()
+    assert not (preview / ".agents/.mcp.json").exists() and not (preview / ".agents/sub").exists()
+    root = Path.home() / "workspaces" / "demo"
+    for attempt in range(2):
+        rows = workspace.bring_workspace(kb, "demo", lambda line: None)
+        if not attempt:
+            assert any(".agents/.mcp.json" in line for line in rows)
+        assert not os.path.lexists(root / ".agents/.mcp.json")
+        assert (root / ".agents/rituals.json").is_symlink()
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_first_restore_under_a_real_setting_write_restriction(tmp_path):
+    name = "book/.mcp.json"
+    url, source = remote(tmp_path, "sample", {name: "{}\n", "chapter": "text"})
+    kb, _ = knowledge_repo(tmp_path, f"repos:\n  - name: sample\n    remotes:\n      origin: {url}\n")
+    prefix = ["/usr/bin/sandbox-exec", "-p", r'(version 1)(allow default)(deny file-write* (regex #"/book/[.]mcp[.]json$"))']
+    control = subprocess.run([*prefix, "/usr/bin/touch", str(source / name)], capture_output=True, text=True, timeout=15)
+    if "sandbox_apply" in control.stderr:
+        pytest.skip("this run is already inside a sandbox")
+    assert control.returncode and "Operation not permitted" in control.stderr, control.stderr
+    result = subprocess.run([*prefix, sys.executable, "-BS", setup.__file__, "workspace", "--kb", kb,
+                             "--workspace", "demo", "--no-input"], capture_output=True, text=True, timeout=60)
+    target = Path.home() / "workspaces" / "demo" / "sample"
+    assert result.returncode == 0 and target.is_dir() and name in result.stdout, (result.stdout, result.stderr)
+    assert not (target / name).exists() and (target / "chapter").read_text() == "text"
+    assert git("rev-parse", "HEAD", cwd=target) == git("rev-parse", "HEAD", cwd=source)
+    assert git("status", "--porcelain", cwd=target) == ""
+
+
 def test_a_new_clone_preserves_existing_partial_checkouts(tmp_path):
     bare, _ = remote(tmp_path, "tool")
     target = tmp_path / "ws" / "tool"

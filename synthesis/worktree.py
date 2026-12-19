@@ -24,14 +24,14 @@ class Refused(Exception):
 
 
 def _git(repo: str, *args: str, timeout: int = 120, raw: bool = False,
-         data: bytes | None = None) -> subprocess.CompletedProcess:
-    env = {**os.environ, "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"}
+         data: bytes | None = None, env=None) -> subprocess.CompletedProcess:
+    env = {**(os.environ if env is None else env), "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"}
     return subprocess.run(["git", "-C", repo, *args], input=data, capture_output=True, text=not raw,
                           errors=None if raw else "surrogateescape", env=env, timeout=timeout)
 
 
-def _out(repo: str, *args: str) -> str:
-    result = _git(repo, *args)
+def _out(repo: str, *args: str, env=None) -> str:
+    result = _git(repo, *args, env=env)
     if result.returncode != 0:
         raise Refused(f"git {' '.join(args)} failed in {repo}: {(result.stderr or result.stdout).strip()}")
     return result.stdout.strip()
@@ -139,14 +139,14 @@ def _status(path: str) -> list[str]:
     return lost
 
 
-def _exclude_settings(target: str, names: tuple) -> None:
+def _exclude_settings(target: str, names: tuple, env=None) -> None:
     """Keep exactly the checkout selection Git copied from the source, then remove the reserved files."""
-    enabled = _git(target, "config", "--bool", "--get", "core.sparseCheckout")
+    enabled = _git(target, "config", "--bool", "--get", "core.sparseCheckout", env=env)
     if enabled.returncode not in (0, 1):
         raise Refused(f"cannot read this worktree's sparse checkout configuration: {enabled.stderr.strip()}")
     patterns = b"/*\n"
     if enabled.stdout.strip() == "true":
-        filename = _out(target, "rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout")
+        filename = _out(target, "rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout", env=env)
         with open(filename, "rb") as source:
             patterns = source.read()
     if patterns and not patterns.endswith(b"\n"):
@@ -155,15 +155,15 @@ def _exclude_settings(target: str, names: tuple) -> None:
     for name in names:
         folded = re.sub(rb"[a-z]", lambda m: b"[" + m[0] + m[0].upper() + b"]", name.lower())
         patterns += b"!**/" + folded + b"\n"
-    done = _git(target, "sparse-checkout", "set", "--no-cone", "--stdin", raw=True, data=patterns)
+    done = _git(target, "sparse-checkout", "set", "--no-cone", "--stdin", raw=True, data=patterns, env=env)
     if done.returncode:
         raise Refused(f"git sparse-checkout set failed in {target}: {os.fsdecode(done.stderr).strip()}")
 
 
-def _select_worktree_files(target: str, head: str) -> list:
+def select_checkout_files(target: str, head: str, env=None) -> list:
     """Read Git's exact commit paths and configure any exclusions before populating the index."""
     from synthesis.sandbox import PROJECT
-    listing = _git(target, "ls-tree", "--full-tree", "-r", "-z", head, raw=True)
+    listing = _git(target, "ls-tree", "--full-tree", "-r", "-z", head, raw=True, env=env)
     if listing.returncode:
         raise Refused(f"git ls-tree failed in {target}: {os.fsdecode(listing.stderr).strip()}")
     names = tuple(os.fsencode(name) for name in PROJECT)
@@ -174,8 +174,14 @@ def _select_worktree_files(target: str, head: str) -> list:
         if (b"/" + name.lower()).endswith(tails) and mode.split()[1] == b"blob":
             omitted.append(os.fsdecode(name))
     if omitted:
-        _exclude_settings(target, names)
+        _exclude_settings(target, names, env)
     return omitted
+
+
+def first_checkout(target: str, head: str, env=None) -> None:
+    """Populate a new clone or linked worktree and run the post-checkout hook that --no-checkout postponed."""
+    _out(target, "read-tree", "-m", "-u", "--no-recurse-submodules", head, env=env)
+    _out(target, "hook", "run", "--ignore-missing", "post-checkout", "--", "0" * len(head), head, "1", env=env)
 
 
 def _remove_unpopulated(repo: str, target: str, had_directory: bool) -> bool:
@@ -288,12 +294,11 @@ def create(repo: str, path: str, branch: str, ref: str | None = None, *, session
         short = _out(target, "rev-parse", "--short", head)
         if not exists:
             new_settings = _branch_settings(repo, branch)
-        omitted = _select_worktree_files(target, head)
+        omitted = select_checkout_files(target, head)
         # --no-checkout skips Git's initial checkout and its hook. From here either can leave
         # user work in Git's private index even when no files appear in the working directory.
         checkout_started = True
-        _out(target, "read-tree", "-m", "-u", "--no-recurse-submodules", head)
-        _out(target, "hook", "run", "--ignore-missing", "post-checkout", "--", "0" * len(head), head, "1")
+        first_checkout(target, head)
     except (OSError, Refused, subprocess.TimeoutExpired) as exc:
         if registered:
             try:
