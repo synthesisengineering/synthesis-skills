@@ -167,7 +167,9 @@ delivery. Use the same project address and exact notice in these steps.
    uncertain, check status before retrying. A retry of the same assignment
    uses the original receipt. If delivery is blocked, record the reason with
    `synthesis assignment hold project:<id> "<notice>" --reason "<blocker>"`
-   and tell the principal what prevented delivery.
+   and tell the principal the destination and the exact blocker. The first reply
+   after a hold must report it even if the reply only mentions saving the brief.
+   Reporting the blocker leaves the assignment open. A new hold needs a new report.
 4. When the receiving chat accepts the work, it replies through
    `synthesis msg` to the original sender. Use `Acknowledged assignment <receipt>`
    as the first line, including the receipt's `.json` suffix. The sender's

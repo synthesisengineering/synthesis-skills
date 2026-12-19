@@ -4774,6 +4774,12 @@ PLUGIN_BUDGET += 7 + 4 + 13 + 4 + 6
 # and excludes appendices before locating the primary passage (2).
 PLUGIN_BUDGET += 5 + 25 + 2
 
+# R1/R2/R4 held assignment. Record the exact reported hold (7), expose its
+# blocked status and check it at turn end (3), then confirm a final reply
+# or warning only when the hook is through requesting revisions (7).
+CORE_BUDGET += 7 + 3 + 7
+PLUGIN_BUDGET += 7 + 3 + 7
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
