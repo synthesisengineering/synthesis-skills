@@ -60,6 +60,63 @@ def _git(args: list, cwd=None, env=None, timeout: float = 600):
     return setup.run(["git", *args], timeout, cwd=str(cwd) if cwd else None, env=env)
 
 
+def _uses_installed_hooks(cwd, env):
+    """Git can load different configuration once a new checkout has its own directory."""
+    from synthesis import doctor, paths
+    home = paths.home()
+    if doctor.check_hook_script(home).status != "ok":
+        return False
+    for scope in (["--global"], []):
+        hooks = _git(["config", *scope, "--path", "--get-all", "core.hooksPath"], cwd, env)
+        if hooks.returncode or hooks.stderr or hooks.stdout.splitlines() != [str(home / "git-hooks")]:
+            return False
+    configured = _git(["config", "--get-all", "init.templateDir"], cwd, env)
+    return configured.returncode == 1 and not configured.stderr
+
+
+def _stock_template(cwd, env):
+    """Only select the data files from Git's default template with the v5 commit checks in force."""
+    from synthesis import sandbox
+    if (sandbox.in_sandbox() is not True or "GIT_TEMPLATE_DIR" in env or "GIT_CONFIG" in env
+            or not _uses_installed_hooks(cwd, env)):
+        return None
+    default = _git(["config", "--path", "--default=%(prefix)/share/git-core/templates",
+                    "--get", "init.templateDir"], cwd, env)
+    root = Path(default.stdout.rstrip("\n"))
+    if default.returncode or default.stderr or not root.is_absolute() or root.is_symlink():
+        return None
+    try:
+        if ({p.name for p in root.iterdir()} != {"description", "info", "hooks"}
+                or any((root / name).is_symlink() for name in ("info", "hooks"))
+                or list((root / "info").iterdir()) != [root / "info/exclude"]):
+            return None
+        samples = list((root / "hooks").iterdir())
+        files = [root / "description", root / "info/exclude", *samples]
+        if (samples and all(p.is_file() and not p.is_symlink() for p in files)
+                and all(p.suffix == ".sample" for p in samples)):
+            return root
+    except OSError:
+        return None
+    return None
+
+
+def _create_repository(args, cwd=None, env=None, options=()):
+    """Git otherwise writes disabled hook examples even when the sandbox protects .git/hooks."""
+    stock = _stock_template(cwd, os.environ if env is None else env)
+    if stock is None:
+        return _git([*options, *args], cwd=cwd, env=env)
+    with tempfile.TemporaryDirectory(prefix="synthesis-template-") as folder:
+        target = Path(folder)
+        (target / "info").mkdir()
+        for name in ("description", "info/exclude"):
+            shutil.copy(stock / name, target / name)
+        result = _git([*options, args[0], f"--template={target}", *args[1:]], cwd=cwd, env=env)
+    repo = cwd if args[0] == "init" else args[-1]
+    if not result.returncode and not _uses_installed_hooks(repo, env):
+        raise setup.SetupError(f"{repo}: cannot verify the same Git hooks and template after creation. Inspect before retrying.")
+    return result
+
+
 def _verify_checkout(repo: Path, env=None) -> None:
     """An interrupted init can leave a .git folder while Git operates on an enclosing repository."""
     top = _git(["rev-parse", "--show-toplevel"], repo, env)
@@ -223,8 +280,8 @@ def _clone(remote: str, target: Path, branches, extra_remotes=None, env=None) ->
     from synthesis import worktree
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f"{target.name}.partial-", dir=target.parent))
-    proc = _git(["clone", "--quiet", "--no-checkout", "--origin", "origin", *(["--branch", branches[0]] if branches else []),
-                 "--", remote, str(staging)], env=env)
+    proc = _create_repository(["clone", "--quiet", "--no-checkout", "--origin", "origin",
+                               *(["--branch", branches[0]] if branches else []), "--", remote, str(staging)], env=env)
     if proc.returncode:
         raise setup.SetupError(f"{target.name}: clone failed in {staging}: {setup._tail(proc)}")
     _verify_checkout(staging, env)
@@ -328,8 +385,8 @@ def workspace_entries(kb_dir: Path, ws_root: Path, *, published=False) -> tuple:
 
 def _published_config(url: str, dest: Path) -> None:
     """Read the default branch's configuration without checking out the knowledge archive."""
-    cloned = _git(["clone", "--quiet", "--no-local", "--depth=1", "--filter=blob:none", "--no-checkout", "--",
-                   url, str(dest)])
+    cloned = _create_repository(["clone", "--quiet", "--no-local", "--depth=1", "--filter=blob:none",
+                                 "--no-checkout", "--", url, str(dest)])
     if cloned.returncode:
         raise setup.SetupError(f"cannot read the published workspace: {setup._tail(cloned)}")
     agents = _git(["ls-tree", "HEAD", "--", ".agents"], dest)
@@ -452,7 +509,7 @@ def new_workspace(name: str, remote: str = "", dry_run: bool = False) -> list:
         target.parent.mkdir(parents=True, exist_ok=True)
         repo = Path(tempfile.mkdtemp(prefix=f"{target.name}.partial-", dir=target.parent))
     if initialize:
-        init = _git(["init", "-q", "-b", "main"], repo)
+        init = _create_repository(["init", "-q", "-b", "main"], repo)
         if init.returncode:
             raise setup.SetupError(f"{repo}: git init failed: {setup._tail(init)}")
         _verify_checkout(repo)
@@ -672,7 +729,7 @@ def acquire_org(url: str, root: Path = None) -> tuple:
     if fresh:
         root.parent.mkdir(parents=True, exist_ok=True)
         repo = Path(tempfile.mkdtemp(prefix=f"{root.name}.partial-", dir=root.parent))
-        proc = _git(git + ["clone", "--quiet", "--no-checkout", "--", url, str(repo)], env=env)
+        proc = _create_repository(["clone", "--quiet", "--no-checkout", "--", url, str(repo)], env=env, options=git)
         if proc.returncode:
             raise setup.SetupError(f"organization repository: clone failed in {repo}: {setup._tail(proc)}")
     elif repo.is_symlink() or not (repo / ".git").is_dir():

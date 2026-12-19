@@ -4753,6 +4753,11 @@ CORE_BUDGET += 3 + 2 + 4
 PLUGIN_BUDGET += 3 + 2 + 4
 
 
+# H1, workspace.py. Verify installed launchers and Git configuration (14),
+# recognize the default data files and disabled examples (26), and use
+# those files for new repositories with a second check before checkout (17).
+PLUGIN_BUDGET += 14 + 26 + 17
+
 # R3/R7/R8 one decision. Inert preparation, review and question checks (127),
 # rejection and owner-only proposals (23), CLI (14), shared guard checks and
 # read-only previews (41), startup and reply guidance (11), send scopes (8).

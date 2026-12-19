@@ -1133,6 +1133,116 @@ def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path):
     assert (control.parent / "AGENTS.md").resolve() == control / ".agents/workspace-AGENTS.md"
 
 
+@pytest.mark.parametrize("change", ["custom hook", "link", "extra", "environment", "configured", "different hooks",
+                                     "unverified", "unknown sandbox", "outside sandbox", "local override", "stock"])
+def test_only_stock_disabled_hooks_can_be_omitted(tmp_path, monkeypatch, change):
+    from synthesis import doctor, paths, sandbox
+    root = tmp_path / "templates"
+    (root / "info").mkdir(parents=True)
+    (root / "hooks").mkdir()
+    (root / "description").write_text("example\n")
+    (root / "info/exclude").write_text("scratch\n")
+    (root / "hooks/pre-commit.sample").write_text("example\n")
+    monkeypatch.setattr(sandbox, "in_sandbox", lambda: {"unknown sandbox": None, "outside sandbox": False}.get(change, True))
+    monkeypatch.setattr(doctor, "check_hook_script", lambda home: doctor.Check(
+        "fail" if change == "unverified" else "ok", "hook script", "fixture"))
+    hooks = tmp_path / "custom" if change == "different hooks" else paths.home() / "git-hooks"
+    git("config", "--global", "core.hooksPath", str(hooks))
+    env = dict(os.environ)
+    env.pop("GIT_TEMPLATE_DIR", None)
+    if change == "custom hook":
+        (root / "hooks/post-checkout").write_text("custom")
+    if change == "link":
+        (root / "hooks/second.sample").symlink_to(root / "description")
+    if change == "extra":
+        (root / "info/other").write_text("custom")
+    if change == "environment":
+        env["GIT_TEMPLATE_DIR"] = str(root)
+    if change == "configured":
+        git("config", "--global", "init.templateDir", str(root))
+
+    run, launches = workspace._git, []
+
+    def observe(args, cwd=None, env=None):
+        if args[0] == "config" and any(arg.startswith("--default=") for arg in args):
+            return subprocess.CompletedProcess(args, 0, str(root) + "\n", "")
+        if args[0] != "config":
+            launches.append(args)
+        return run(args, cwd, env)
+
+    monkeypatch.setattr(workspace, "_git", observe)
+    dest = tmp_path / "new"
+    dest.mkdir()
+    args = ["init", "-q"]
+    if change == "local override":
+        override = tmp_path / "conditional"
+        git("config", "--file", str(override), "core.hooksPath", str(tmp_path / "other"))
+        git("config", "--global", f"includeIf.gitdir:{dest.resolve()}/.git.path", str(override))
+        with pytest.raises(setup.SetupError, match="after creation"):
+            workspace._create_repository(args, dest, env)
+        assert (dest / ".git").is_dir() and len(launches) == 1
+        return
+    assert workspace._create_repository(args, dest, env).returncode == 0
+    if change == "stock":
+        repo = tmp_path / "new/.git"
+        assert (repo / "info/exclude").read_text() == "scratch\n"
+        assert (repo / "description").read_text() == "example\n"
+        assert not (repo / "hooks").exists()
+        assert len(launches) == 1 and launches[0][1].startswith("--template=")
+    else:
+        assert launches == [args]
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_workspace_in_a_sandbox_keeps_the_installed_commit_check(tmp_path, isolated):
+    """Only disabled examples may be left out. A real refusal from the repository must still stop a commit."""
+    url, source = remote(tmp_path, "example")
+    if not (source / ".git/hooks/pre-commit.sample").exists():
+        pytest.skip("no Git hook samples installed")
+    home = setup.paths.home()
+    assert home == isolated / ".synthesis" / "v5" and tmp_path in home.parents
+    setup.install.install(setup.REPO, first_only=True)
+    git("config", "--global", "core.hooksPath", str(home / "git-hooks"))
+    assert setup.doctor.check_hook_script(home).status == "ok"
+    profile = r'(version 1)(allow default)(deny file-write* (regex #"/[.]git/hooks(/.*)?$"))'
+
+    def restricted(*args):
+        result = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, *args], cwd=tmp_path,
+                                capture_output=True, text=True, timeout=60)
+        if "sandbox_apply" in result.stderr:
+            pytest.skip("this run is already inside a sandbox")
+        return result
+
+    control = restricted("git", "init", "-q", "blocked")
+    assert control.returncode and "hooks" in control.stderr, control
+    create = [sys.executable, "-B", setup.__file__, "workspace", "--new"]
+    result = restricted(*create, "demo", "--no-input")
+    assert result.returncode == 0, result
+    repo = isolated / "workspaces/demo/ai-knowledge-demo"
+    head = git("rev-parse", "HEAD", cwd=repo)
+    assert git("status", "--porcelain", cwd=repo) == ""
+    copied = tmp_path / "copy"
+    clone = restricted(sys.executable, "-B", "-c",
+                       "import sys; sys.path.insert(0, sys.argv[1]); import workspace; from pathlib import Path; "
+                       "workspace.clone_or_update(sys.argv[2], Path(sys.argv[3]))",
+                       str(Path(setup.__file__).parent), url, str(copied))
+    assert clone.returncode == 0, clone
+    assert git("rev-parse", "HEAD", cwd=copied) == git("rev-parse", "HEAD", cwd=source)
+    for folder in repo, copied:
+        assert git("config", "--get", "core.hooksPath", cwd=folder) == str(home / "git-hooks")
+        assert not (folder / ".git/hooks").exists()
+        for relative in (".git/description", ".git/info/exclude"):
+            assert (folder / relative).read_bytes() == (source / relative).read_bytes()
+    veto = repo / ".githooks/pre-commit"
+    veto.parent.mkdir()
+    veto.write_text("#!/bin/sh\necho 'project refused' >&2\nexit 1\n")
+    veto.chmod(0o700)
+    refused = restricted("git", "-C", str(repo), "commit", "--allow-empty", "-m", "Update records")
+    assert refused.returncode and "project refused" in refused.stderr, refused
+    assert git("rev-parse", "HEAD", cwd=repo) == head
+    assert setup.doctor.check_hook_script(home).status == "ok"
+
+
 def test_first_workspace_keeps_a_destination_created_by_another_session(monkeypatch):
     target = Path.home() / "workspaces" / "demo" / "ai-knowledge-demo"
     original = workspace._git
