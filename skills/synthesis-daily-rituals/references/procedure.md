@@ -40,6 +40,8 @@ For each stated deadline, [compare the saved date and time with the source](day-
 
 When updating a daily plan, [compare prior open commitments](day-sweep.md#compare-prior-open-commitments) with `--carry-from`. A promise can still be open even if the thread has gone quiet. Keep the count of newly reviewed requests separate.
 
+[Keep the original conversation with its request](day-sweep.md#keep-the-original-conversation-with-the-request). Use a direct link or the saved record ID. An inbox or empty composer leaves a reviewed request unverified. When another channel supplies the answer, retain both references.
+
 **Desk** (only with a workers registry): `python3 -s <rituals>/scripts/ritual_workers.py coverage` prints the coverage line that opens every brief.
 
 Every script's exact command line, what it prints and its exit codes: [scripts.md](scripts.md).

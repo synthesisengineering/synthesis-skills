@@ -199,23 +199,52 @@ def deadline(value: str) -> str:
     return value[match.start("date"):]
 
 
-def action_entries(path, *, prior=False, details=False):
+def source_references(fields, line, label):
+    """Compare destinations locally. A link to the inbox cannot recover a particular conversation."""
+    links = set(re.findall(r"(?:^|[\s(<])(https://[^\s<>)]+)", label or line))
+    navigation = {url for url in links if re.fullmatch(
+        r"https://(?:(?:www\.)?linkedin\.com/messaging(?:/thread/new)?"
+        r"|(?:www\.)?(?:facebook\.com/messages|messenger\.com)(?:/(?:e2ee/)?t)?"
+        r"|(?:[a-z0-9-]+\.)+slack\.com/archives/[A-Z0-9]+"
+        r"|mail\.google\.com/mail/(?:u/[^/]+/)?#(?:inbox|all|sent|starred|drafts|trash|spam)"
+        r"|outlook\.(?:office|office365|live)\.com/mail(?:/inbox)?)/?(?:\?.*)?", url, re.I)}
+    if navigation:
+        fields["navigation"] = True
+    refs = fields.setdefault("sources", set())
+    if label:
+        refs.update(links - navigation if links else {label})
+        return
+    refs.update(url for url in links if re.match(
+        r"https://(?:(?:www\.)?linkedin\.com/messaging/thread/(?!new(?:[/?#]|$))[^/?#]+"
+        r"|(?:www\.)?(?:facebook\.com/messages|messenger\.com)/(?:e2ee/)?t/[^/?#]+"
+        r"|(?:[a-z0-9-]+\.)+slack\.com/archives/[A-Z0-9]+/p[0-9]{16}\b"
+        r"|mail\.google\.com/mail/(?:u/[^/]+/)?#(?:inbox|all|sent|starred|drafts|trash|spam)/[^/?#]+"
+        r"|outlook\.(?:office|office365|live)\.com/mail/(?:[^/?#]+/)*id/[^/?#]+)", url, re.I))
+
+
+def action_entries(path, *, prior=False):
     """Use the commitment reader's boundaries for both dates. Keep private field values off the command line."""
     blocks, entries = [], []
     open_lines = {r["line"] for r in decay_sweep.commitments(path, action_blocks=blocks)}
     # The plan parser hides inline code examples. A source value may itself be a backticked message reference.
-    raw = dict(enumerate(path.read_text(encoding="utf-8").splitlines(), 1)) if prior or details else {}
+    raw = dict(enumerate(path.read_text(encoding="utf-8").splitlines(), 1))
     for block, held in blocks:
         number, fields = block[0][0], {}
         for at, line in block:
             when = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*Deadline:\*\*|\*\*Deadline\*\*:|Deadline:)\s*(.*)", line, re.I)
             if when:
                 fields.setdefault("deadline", []).append(when[1].strip())
-            detail = raw and re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*|__)?(owner|who owes|recipient|who expects|source)"
-                                          r"(?:\*\*|__)?:(?:\*\*|__)?(.*)", raw.get(at, ""), re.I)
+            detail = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*|__)?(owner|who owes|recipient|who expects|source)"
+                                  r"(?:\*\*|__)?:(?:\*\*|__)?(.*)", raw.get(at, ""), re.I)
+            source = ""
             if detail and detail[2].strip():
                 name = detail[1].lower()
-                fields[{"who owes": "owner", "who expects": "recipient"}.get(name, name)] = True
+                if name == "source":
+                    source = detail[2].strip()
+                else:
+                    fields[{"who owes": "owner", "who expects": "recipient"}.get(name, name)] = True
+            if source or "https://" in line:
+                source_references(fields, line, source)
             field = decay_sweep.FIELD.search(line)
             if field:
                 fields.setdefault(field[1].lower(), []).append(field[2].strip())
@@ -241,8 +270,11 @@ def carried_requests(path):
     return carried
 
 
-def carry_gaps(previous, fields, new_deadline):
-    gaps = [field for field in ("owner", "recipient", "source") if field in previous and field not in fields]
+def carry_gaps(previous, fields, new_deadline, resolved):
+    gaps = ["source"] if previous.get("sources", set()) - fields.get("sources", set()) else []
+    if resolved:
+        return gaps
+    gaps.extend(field for field in ("owner", "recipient") if field in previous and field not in fields)
     if "deadline" in previous and not new_deadline:
         try:
             old, = previous["deadline"]
@@ -283,7 +315,7 @@ def actions(args) -> dict:
     if count is not None and count != len(expected):
         raise ValueError(f"source count {count}, IDs supplied {len(expected)}. Check grouped requests and later replies.")
 
-    carried = {}
+    reviewed, carried = set(expected), {}
     if args.carry_from:
         if any(prior.samefile(path) for path in files[1:-1]):
             raise ValueError("a prior plan cannot also supply a source list")
@@ -303,8 +335,8 @@ def actions(args) -> dict:
             due[key] = deadline(value)
         except ValueError as exc:
             raise ValueError(f"check the original deadline for {key}: {exc}") from exc
-    matches, saved, gaps = {key: [] for key in expected}, {}, []
-    for _, active, fields in action_entries(args.plan, details=bool(carried)):
+    matches, saved, gaps, navigation = {key: [] for key in expected}, {}, [], []
+    for _, active, fields in action_entries(args.plan):
         keys = fields.get("decay id", [])
         for key in keys:
             if key not in matches:
@@ -312,12 +344,16 @@ def actions(args) -> dict:
             status = "unclear"
             if len(keys) == 1 and active and not fields.get("resolved"):
                 status = "open"
-                if key in carried and (missing := carry_gaps(carried[key], fields, key in due)):
-                    gaps.append({"id": key, "fields": missing})
             elif len(keys) == 1 and len(fields.get("resolved", [])) == 1 and any(fields.get("evidence", [])):
                 stamp = fields["resolved"][0].removeprefix("✅").strip().split()
                 if stamp and datetime.fromisoformat(stamp[0].replace("Z", "+00:00")).date() <= day:
                     status = "resolved"
+            if key in carried and status != "unclear":
+                missing = carry_gaps(carried[key], fields, key in due, status == "resolved")
+                if missing:
+                    gaps.append({"id": key, "fields": missing})
+            if fields.get("navigation") and not fields.get("sources") and not carried.get(key, {}).get("sources"):
+                navigation.append(key)
             matches[key].append(status)
             if key in due and len(keys) == 1 and len(fields.get("deadline", [])) == 1:
                 try:
@@ -331,6 +367,8 @@ def actions(args) -> dict:
     result = {"open": [], "resolved": [], "missing": [], "unclear": []}
     if args.carry_from:
         result.update(carried=list(carried), carry_gaps=gaps)
+    if navigation:
+        result.update(source_review=list(dict.fromkeys(navigation)), unverified_sources=sorted(reviewed.intersection(navigation)))
     for key, states in matches.items():
         status = states[0] if len(states) == 1 else "unclear" if states else "missing"
         if status in ("open", "resolved") and key in wanted and status != wanted[key]:
@@ -525,10 +563,14 @@ def main(argv=None) -> int:
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
             + [f"{r['id']}: check {', '.join(r['fields'])}" for r in result.get("carry_gaps", [])]
+            + [f"{key}: check original message, only navigation found" +
+               (" (review incomplete)" if key in result["unverified_sources"] else " (carry only)")
+               for key in result.get("source_review", [])]
             + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]
             + [f"{r['id']}: expected deadline {r['expected']}, found {r['found'] or 'no single verified deadline'}"
                for r in different]))
-        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or result.get("carry_gaps") or different))
+        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or result.get("carry_gaps")
+                        or result.get("unverified_sources") or different))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

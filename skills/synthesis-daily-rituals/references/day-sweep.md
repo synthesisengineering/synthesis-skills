@@ -183,9 +183,9 @@ If the ID count differs in either direction, the command stops with exit 2.
 Check the conversations for a missing question or a duplicate. Keep the
 review partial until the counts agree and the entries match the evidence.
 
-For a spot check, omit the count. The text reports “IDs only” and JSON
-sets `source_count` to `null`. The `expected` field counts the supplied
-IDs. A successful spot check leaves the full review open.
+For a spot check, omit the count. JSON sets `source_count` to `null`.
+The `expected` field counts distinct IDs, including any earlier commitments
+you asked to check. A successful spot check leaves the full review open.
 
 For example, one message asks you to confirm a time, correct a map and send
 a badge list. A plan entry titled “Follow up” with the ID `time` can pass a
@@ -236,6 +236,38 @@ a name or link is correct. When a newer reply changes the deadline, supply
 the verified replacement with `--expect-deadline`. If the reply settles
 the promise, record the ID with a dated **Resolved:** line and a separate
 **Evidence:** line. Check the cited reply even if it came by another channel.
+
+### Keep the original conversation with the request
+
+An inbox link can help someone find new messages. It cannot identify
+the question you read yesterday. For example, LinkedIn's
+`/messaging/thread/new/` opens a blank composer. It gives the reader
+no particular conversation to inspect.
+
+Keep the original message link or a stable local record ID under
+`**Source:**` on the task itself. Give each source its own line. Keep it
+when moving the task to Answered Questions, alongside the reply in
+`**Evidence:**`. If a reply in a second channel answers only part of
+the request, keep the remaining action open.
+
+The comparison checks labeled source destinations or, in the absence of
+a web link, the exact text on each source line. It also recognizes common
+inline links to LinkedIn and Messenger threads, Slack messages, Gmail
+conversations and Outlook messages. Keep the whole destination, including
+the account, query and fragment. Link captions can change. Use a labeled
+record ID for other formats. The command reads no provider and reports
+only the task ID and field for a source gap.
+
+- A previous reference missing from the same ID appears in `carry_gaps`
+  and returns 1. Another task's link cannot fill that gap.
+- With only a recognized inbox, composer or channel link, `source_review`
+  identifies the row. For a request selected through `--ask` or
+  `--review-list`, this also appears in `unverified_sources` and returns 1.
+  When carried solely from a prior plan it is a reminder. A recurring
+  instruction to check an inbox can legitimately refer to the whole inbox.
+- An entry with no recognized link or label still needs a reader to
+  confirm its source. A successful comparison establishes neither access
+  to the message nor the accuracy of its contents.
 
 ### Compare a deadline with the original request
 

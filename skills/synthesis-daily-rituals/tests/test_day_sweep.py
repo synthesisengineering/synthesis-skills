@@ -296,6 +296,103 @@ def carry_pair(tmp_path):
     return prior, plan, ["actions", "--day", plan.stem, "--plan", str(plan), "--carry-from", str(prior)]
 
 
+@pytest.mark.parametrize("old,new", [
+    ("www.linkedin.com/messaging/thread/example-42/", "www.linkedin.com/messaging/"),
+    ("www.linkedin.com/messaging/thread/example-42/", "www.linkedin.com/messaging/thread/new/"),
+    ("www.linkedin.com/messaging/thread/example-42/", "www.linkedin.com/messaging/thread/example-43/"),
+    ("www.facebook.com/messages/t/42", "www.facebook.com/messages/t/"),
+    ("www.messenger.com/e2ee/t/42", "www.messenger.com/t/42"),
+    ("fixture.slack.com/archives/C123/p1700000100000000", "fixture.slack.com/archives/C123"),
+    ("test.enterprise.slack.com/archives/C123/p1700000100000001?thread_ts=1700000100.000000",
+     "test.enterprise.slack.com/archives/C123/p1700000100000000"),
+    ("mail.google.com/mail/u/0/#inbox/abc123", "mail.google.com/mail/u/1/#inbox/abc123"),
+    ("outlook.office.com/mail/inbox/id/abc123", "outlook.office.com/mail/inbox"),
+])
+def test_carry_source_lost_when_a_conversation_becomes_an_inbox_or_another_thread(tmp_path, old, new):
+    prior, plan, args = carry_pair(tmp_path)
+    template = "## Open Actions\n- Confirm [the room](https://%s)\n  **Decay ID:** room\n"
+    prior.write_text(template % old)
+    plan.write_text(template % new + "  [Map](https://example.org/map)\n"
+                    "- Supplies [other task](https://" + old + ")\n  **Decay ID:** supplies\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and not result.stderr and "https" not in result.stdout
+    out = json.loads(result.stdout)
+    assert out["open"] == ["room"] and out["carry_gaps"] == [{"id": "room", "fields": ["source"]}]
+    assert run(tmp_path, *args).stdout.splitlines()[-1] == "room: check source"
+    plan.write_text(plan.read_text().replace("the room", "a room").replace("  [Map]", "  [Request](https://" + old + ")\n  [Map]"))
+    assert run(tmp_path, *args).returncode == 0
+
+
+def test_carry_source_needs_the_original_alongside_a_reply_from_another_channel(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    ask = "https://www.linkedin.com/messaging/thread/example-42/"
+    reply = "https://fixture.slack.com/archives/C123/p1700000100000000"
+    prior.write_text(f"## Waiting on others\n- Confirm [room]({ask})\n  **Decay ID:** room\n")
+    answered = ("## Answered Questions\n- Confirmed\n  **Decay ID:** room\n  **Resolved:** 2026-12-09\n"
+                f"  **Evidence:** [confirmed]({reply})\n")
+    args += ["--ask", "room", "--source-count", "1", "--expect", "room", "resolved", "--json"]
+    for extra in ["", f"> [quote]({ask})\n", f"  `[sample]({ask})`\n", f"```\n{ask}\n```\n"]:
+        plan.write_text(answered + extra)
+        result = run(tmp_path, *args)
+        assert result.returncode == 1 and ask not in result.stdout and reply not in result.stdout
+        assert json.loads(result.stdout)["carry_gaps"] == [{"id": "room", "fields": ["source"]}]
+    plan.write_text(answered + f"  **Source:** [original]({ask})\n")
+    result = run(tmp_path, *args)
+    assert result.returncode == 0 and json.loads(result.stdout)["resolved"] == ["room"]
+
+
+def test_carry_source_keeps_all_references_including_labeled_local_records(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    thread = "https://www.messenger.com/t/42"
+    base = f"## Open Actions\n- Look at <{thread}>\n  **Decay ID:** room\n"
+    old = base + "  **Source:** `entry-a`\n  **Source:** `entry-b`\n"
+    prior.write_text(old)
+    for missing in (old.replace("entry-b", "entry-c"), old.replace(thread, "https://www.messenger.com/t/")):
+        plan.write_text(missing)
+        result = run(tmp_path, *args)
+        assert result.returncode == 1 and "entry-" not in result.stdout
+    plan.write_text(old + "  **Source:** `entry-c`\n")
+    assert run(tmp_path, *args).returncode == 0
+
+
+def test_carry_source_navigation_on_both_days_is_not_evidence_of_a_lost_thread(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    item = "## Personal follow-through\n- Follow up [inbox](https://www.linkedin.com/messaging/%s)\n  **Decay ID:** room\n"
+    prior.write_text(item % "thread/new/")
+    plan.write_text(item % "" + "  [Related post](https://www.linkedin.com/posts/topic/)\n")
+    result = run(tmp_path, *args, "--json")
+    data = json.loads(result.stdout)
+    assert result.returncode == 0 and data["carry_gaps"] == [] and data["source_review"] == ["room"]
+    assert "room: check original" in run(tmp_path, *args).stdout
+    result = run(tmp_path, *args, "--ask", "room", "--source-count", "1", "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["source_review"] == ["room"]
+    assert run(tmp_path, *args[:-2], "--ask", "room").returncode == 1
+    plan.write_text(plan.read_text() + "  **Source:** `original-message-id`\n")
+    result = run(tmp_path, *args, "--ask", "room", "--json")
+    assert result.returncode == 0 and not json.loads(result.stdout).get("source_review")
+    assert "original-message-id" not in result.stdout
+
+
+def test_carry_source_labeled_inbox_cannot_verify_an_answer(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    prior.write_text("## Open Actions\n- Reply\n  **Decay ID:** reply\n")
+    plan.write_text(plan.read_text() + "  **Source:** [Inbox](https://www.messenger.com/t/)\n")
+    result = run(tmp_path, *args, "--ask", "reply", "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["source_review"] == ["reply"]
+    assert "messenger" not in result.stdout
+
+
+def test_carry_source_ignores_navigation_and_unrelated_supporting_links(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    task = "## Open Actions\n- Check\n  **Decay ID:** room\n"
+    prior.write_text(task + "  [prior day](2026-12-07.md) [map](https://example.org/map)\n"
+                     "  [inbox](https://www.linkedin.com/messaging/thread/new/?inboxType=SECONDARY)\n"
+                     "  [topic](https://fixture.slack.com/archives/C123)\n"
+                     "  [inbox](https://www.facebook.com/messages/t/)\n")
+    plan.write_text(task)
+    assert run(tmp_path, *args).returncode == 0
+
+
 def test_carry_keeps_a_quiet_promise_separate_from_new_messages(tmp_path):
     prior, plan, args = carry_pair(tmp_path)
     args += ["--source-count", "2", "--ask", "call", "--ask", "reply", "--expect", "reply", "resolved"]

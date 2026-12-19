@@ -4687,6 +4687,12 @@ PLUGIN_BUDGET += 3 + 21 + 15 + 8 + 1
 PLUGIN_BUDGET += 46 + 14 + 4 + 7
 
 
+# day_sweep.py recognizes conversation links and navigation (23 net), collects
+# source references on each entry (6), compares them across both plans (3),
+# checks requests and resolutions (4), and reports review gaps (2 JSON, 4 CLI).
+PLUGIN_BUDGET += 23 + 6 + 3 + 4 + 2 + 4
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 
