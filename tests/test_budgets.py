@@ -4635,6 +4635,10 @@ PLUGIN_BUDGET += 10 + 8 + 4 + 5
 # and identify the extent of each check in JSON and text output (6 net).
 PLUGIN_BUDGET += 4 + 2 + 33 + 6 + 6
 
+# day_sweep.py checks the reader's independent request count before matching
+# IDs (5), accepts one total across all lists (2) and labels partial checks (3).
+PLUGIN_BUDGET += 5 + 2 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

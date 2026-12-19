@@ -16,7 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - A handoff to several projects checks each destination separately. A receipt from one project leaves any undelivered assignment to another visible. If an autopilot transfer is refused, the original writer keeps the plan claim.
 - Workspace setup stops when Git cannot initialize the new repository. It checks the location before committing starter files so they cannot land in a parent repository. Shared checkout updates pause before changing protected project settings. Linked worktrees report which settings they omit.
 - A weekly browser review can resume after an interruption. If the reserved tab has disappeared, the reviewer checks the browser inventory before recording the close. The reviewer leaves active tabs and unfinished drafts open.
-- A daily review now asks the reviewer to count separate requests in a conversation before comparing them with the saved plan. A single entry for a message with three requests can hide two missing actions.
+- A daily review checks the number of requests the reader counted in the original conversations. When one message asks for three things, supplying a single ID stops the comparison. A check without an independent count is labeled “IDs only.”
 - When the selected model changes in DeepSeek Harness, the adapter supplies the project brief with the first question, including when the model switch triggers a summary.
 
 ## [5.59.1] - 2026-12-18

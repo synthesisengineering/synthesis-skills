@@ -165,7 +165,7 @@ later asks about access in the same thread.
 
 ```sh
 python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-11-13 --plan 2026-11-13.md \
-  --review-list review.md 'Priority replies' time+place,door --ask access \
+  --source-count 4 --review-list review.md 'Priority replies' time+place,door --ask access \
   --expect door resolved --expect access open --json
 ```
 
@@ -175,13 +175,22 @@ Repeat `--review-list` for another list and `--ask` for each other request.
 For a mixed or nested source, enumerate each request from the full read
 with `--ask` and account separately for any items that need no action.
 
-Compare the reported request count with your count from the conversations,
-even when the command succeeds. The checker counts the IDs you supply.
-If the counts differ, keep the review partial and find the missing requests.
+Supply `--source-count` once for the entire review. In this example, time,
+place, entrance and access make four requests. Include answered questions
+in the count. Count a request once even when the reply comes through a
+second channel. Use the total you recorded before opening the plan.
+If the ID count differs in either direction, the command stops with exit 2.
+Check the conversations for a missing question or a duplicate. Keep the
+review partial until the counts agree and the entries match the evidence.
+
+For a spot check, omit the count. The text reports “IDs only” and JSON
+sets `source_count` to `null`. The `expected` field counts the supplied
+IDs. A successful spot check leaves the full review open.
 
 For example, one message asks you to confirm a time, correct a map and send
 a badge list. A plan entry titled “Follow up” with the ID `time` can pass a
-check for `time` alone. Check the source row as `time+map+badges`. Keep
+check for `time` alone. With `--source-count 3`, that same input stops
+before the plan comparison. Check the source row as `time+map+badges`. Keep
 `time` for the original time request and give the map and badge list their
 own entries. Carry each owner, source and deadline with that request.
 If the old ID covers the group and its original purpose is unclear, keep

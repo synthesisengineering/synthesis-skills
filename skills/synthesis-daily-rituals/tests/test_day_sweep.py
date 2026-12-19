@@ -75,7 +75,7 @@ def test_actions_look_from_the_linked_review_into_the_saved_plan_and_split_a_lat
     assert json.loads(dated.stdout)["status"] == "CLEAR"  # every recorded action already has a date or a resolution
     result = run(tmp_path, *args, "--json")
     assert result.returncode == 1, result.stderr
-    assert json.loads(result.stdout) == {"expected": 6, "open": ["time", "cost"], "resolved": ["door"],
+    assert json.loads(result.stdout) == {"expected": 6, "source_count": None, "open": ["time", "cost"], "resolved": ["door"],
                                          "missing": ["route", "call", "access"], "unclear": []}
     assert before == (plan.read_bytes(), review.read_bytes())
     plan.write_text(plan.read_text() + "## Open Actions\n" + "".join(
@@ -154,6 +154,47 @@ def test_actions_keep_the_source_count_when_splitting_a_grouped_plan_entry(tmp_p
         report = json.loads(result.stdout)
         assert report["expected"] == 3 and report["missing"] == missing
         assert report["open"] == list(entries)
+
+
+def test_actions_compare_the_readers_count_even_when_every_supplied_id_matches(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text("## Priority replies\n1. Confirm the time, correct the map and send the badge list.\n")
+    args[-1] = "time"
+    before = plan.read_bytes(), review.read_bytes()
+    subset = run(tmp_path, *args)
+    assert subset.returncode == 0 and "IDs only (1 supplied, source count unchecked)" in subset.stdout
+    for count, ids in ((3, "time"), (3, "time+map"), (2, "time+map+badges")):
+        args[-1] = ids
+        stopped = run(tmp_path, *args, "--source-count", str(count), "--json")
+        assert stopped.returncode == 2 and not stopped.stdout
+        assert f"source count {count}" in stopped.stderr and f"IDs supplied {len(ids.split('+'))}" in stopped.stderr
+    checked = run(tmp_path, *args, "--source-count", "3", "--json")
+    assert checked.returncode == 1 and json.loads(checked.stdout)["missing"] == ["map", "badges"]
+    assert before == (plan.read_bytes(), review.read_bytes())
+
+
+def test_actions_count_a_later_question_and_an_answer_across_sources(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text("## Priority replies\n1. Time and price?\n")
+    later = tmp_path / "later.md"
+    later.write_text("## Questions\n- Which door?\n")
+    plan.write_text(plan.read_text() + "## Waiting on Others\n- Access after hours?\n  **Decay ID:** access\n")
+    args[-1] = "time+cost"
+    args.extend(["--review-list", str(later), "Questions", "door", "--ask", "access", "--expect", "door", "resolved",
+                 "--expect", "access", "open", "--source-count", "4"])
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"source_count": 4, "expected": 4, "open": ["time", "cost", "access"],
+                                         "resolved": ["door"], "missing": [], "unclear": []}
+    assert "4 requests" in run(tmp_path, *args).stdout
+    wrong = args.copy()
+    wrong[wrong.index("resolved")] = "open"
+    mismatch = run(tmp_path, *wrong, "--json")
+    assert mismatch.returncode == 1
+    assert json.loads(mismatch.stdout)["mismatches"] == [{"id": "door", "expected": "open", "found": "resolved"}]
+    for invalid in (["0"], ["-1"], ["4", "--source-count", "4"], ["4", "--source-count", "3"], ["many"]):
+        stopped = run(tmp_path, *args[:-1], *invalid)
+        assert stopped.returncode == 2 and not stopped.stdout and "Traceback" not in stopped.stderr
 
 
 def test_actions_a_reused_id_cannot_hide_a_second_request(tmp_path):

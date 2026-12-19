@@ -9,7 +9,7 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
-    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -199,6 +199,11 @@ def actions(args) -> dict:
     expected = [key for path, title, ids in args.review_list for key in review_ids(Path(path), title, ids)] + args.ask
     if not expected or len(set(expected)) != len(expected) or not all(map(decay_sweep.ID.fullmatch, expected)):
         raise ValueError("give each request a distinct Decay ID, including a later question in the same conversation")
+    if args.source_count and (len(args.source_count) != 1 or args.source_count[0] < 1):
+        raise ValueError("supply one positive --source-count across all conversations and lists")
+    count = args.source_count[0] if args.source_count else None
+    if count is not None and count != len(expected):
+        raise ValueError(f"source count {count}, IDs supplied {len(expected)}. Check grouped requests and later replies.")
 
     wanted = dict(args.expect)
     if (len(wanted) != len(args.expect) or wanted.keys() - set(expected)
@@ -234,7 +239,7 @@ def actions(args) -> dict:
         if status in ("open", "resolved") and key in wanted and status != wanted[key]:
             result.setdefault("mismatches", []).append({"id": key, "expected": wanted[key], "found": status})
         result[status].append(key)
-    return dict(result, expected=len(expected))
+    return dict(result, expected=len(expected), source_count=count)
 
 
 def calendar(args) -> dict:
@@ -387,6 +392,8 @@ def main(argv=None) -> int:
     a = sub.add_parser("actions", help="check each source request against the saved plan")
     a.add_argument("--day", required=True)
     a.add_argument("--plan", type=Path, required=True)
+    a.add_argument("--source-count", type=int, action="append", metavar="N",
+                   help="total requests counted in the original conversations before reading the plan")
     a.add_argument("--review-list", nargs=3, action="append", default=[], metavar=("FILE", "HEADING", "IDS"),
                    help="one comma-separated ID group per source row, joining separate asks in one row with +")
     a.add_argument("--ask", action="append", default=[], help="a separate request's Decay ID, repeat for each")
@@ -400,8 +407,11 @@ def main(argv=None) -> int:
             result = actions(args)
         except (ValueError, OSError) as exc:
             stop(str(exc))
+        count = result["source_count"]
+        scope = (f"{count} request{'s' if count != 1 else ''}" if count is not None else
+                 f"IDs only ({result['expected']} supplied, source count unchecked)")
         print(json.dumps(result) if args.json else "\n".join(
-            [f"{result['expected']} requests, {len(result['open'])} open, {len(result['resolved'])} resolved"]
+            [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
             + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]))
         return int(bool(result["missing"] or result["unclear"] or result.get("mismatches")))
