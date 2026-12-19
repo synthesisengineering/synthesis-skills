@@ -4,6 +4,17 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.62.0] - 2026-12-19
+
+### Added
+
+- A daily plan can cite the right message and reverse what someone asked. The daily review can now compare the action in each entry with a separate reading of the original conversation. It reports which requests are missing or different without printing their private text.
+
+### Fixed
+
+- Recording why a project handoff failed could silence the reminder before the sender heard about it. The assistant now gets a chance to explain the failure. If the explanation is missing on the second attempt, the hook returns a warning. The assignment stays open until its destination has a receipt.
+- A meeting appendix could contain the only complete copy of a conversation. The verifier now checks the primary conversation before the appendix. It includes an opening or continuation from a second recorder in the original order and checks the speakers, timestamps and words against the supplied exports.
+
 ## [5.61.0] - 2026-12-19
 
 ### Added
