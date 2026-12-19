@@ -280,12 +280,16 @@ def user_prompt_submit(payload):
         pass
     # A typed code that matched nothing is said aloud, so no one assumes it took (2026-10-13)
     typed = [] if shut else approvals.counted(prompt, record, turn, codex)
-    notes += [f"Not granted: no pending request has the code {c}; it may have expired (15 minutes), been used, or "
-              "been mistyped. Run the call again for a new code." for c in typed if c not in waiting]
-    # So is a pending code that is in the message and was not approved (2026-11-11: eight of nine were passed over)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
     turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
-    recovery = [c for c in sorted(turned & waiting) if approvals._owned(paths.read_json(approvals._request_file(c)), paths.session_id(payload))]
+    notes += [f"Not granted: no pending request has the code {c}. It may have expired (15 minutes), been used or "
+              "been mistyped. Check the outcome before requesting a new preview." for c in [*typed, *sorted(turned)] if c not in waiting]
+    session_id = paths.session_id(payload)
+    missed = {c: approvals.reply_deadline(c, session_id) for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
+              if c in waiting and c not in typed}
+    notes += [f"Not granted: no current reply window verified here for {c}. Do not re-enter it. Check for a timely "
+              "answer and verify the outcome before requesting a fresh preview." for c, when in missed.items() if not when]
+    recovery = [f"{c} (reply by {when})" for c, when in missed.items() if when and c in turned]
     if recovery:
         notes.append("Keep the pending previews in this chat. Present them together in one confirmation card with an "
                      "empty answer field. Show the original full preview for each of these codes: " + ", ".join(recovery) +
@@ -302,9 +306,7 @@ def user_prompt_submit(payload):
                     "of whose options carries the code (a picked option is the agent's words), given in the turn that asked "
                     "it or in one a card's answer began (R12). Ask them to type the word and the code in the card's answer "
                     "or the main chat.")
-              for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
-              if c in waiting and c not in typed]
-    session_id = paths.session_id(payload)
+              for c, when in missed.items() if when]
     me = board.load(session_id) if session_id else None
     project_id = me.project if me else ""
     shown = []

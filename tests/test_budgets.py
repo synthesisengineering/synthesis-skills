@@ -4716,6 +4716,14 @@ CORE_BUDGET += 9 + 10 + 11 + 2 + 5 + 4
 PLUGIN_BUDGET += 9 + 10 + 11 + 2 + 5 + 4
 
 
+# H15. approvals.py reads the issuer, original deadline and answer marker for
+# display (12), then shows the deadline for a direct request (1 net). guards.py
+# waits for a grouped call's final code (3). hook.py separates current replies
+# from retained evidence before presenting a recovery card (2 net).
+CORE_BUDGET += 12 + 1 + 3 + 2
+PLUGIN_BUDGET += 12 + 1 + 3 + 2
+
+
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
 

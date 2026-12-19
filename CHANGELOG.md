@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Fixed
 
+- Approval requests show the original reply deadline and time zone, including when a command needs several checks. A busy Codex chat offers one confirmation card for the requests that can still be answered. A late arrival can still establish that someone replied in time.
 - A handoff to several projects checks each destination separately. A receipt from one project leaves any undelivered assignment to another visible. If an autopilot transfer is refused, the original writer keeps the plan claim.
 - A long board message stays unread until the inbox shows it in full. A handoff to another Mac can still carry the message. Short assignments show the same receipt in the prompt and inbox.
 - A selected project handoff reports all missing file claims together. It checks ownership before saving and again before each push, including when another computer published first. If a selected claim changes hands, the saved checkpoint stays local.

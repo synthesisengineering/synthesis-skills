@@ -16598,6 +16598,9 @@ def _one_code(checks, deep=None) -> str | None:
             waits += [reason] if reason and reason not in waits else []
     if call["code"]:  # the code they share, known once the call's requests are filed (an outer call files them itself)
         waits = [w.replace(call["shown"], call["code"]) for w in waits]
+        when = approvals.reply_deadline(call["code"], approvals._issuer())
+        if waits and when:
+            waits[-1] += f" Reply by {when}."
     if len(waits) > 1:
         return f"This waits on {len(waits)} of the guard's checks. Each names the same code, so it is typed once:\n" + "\n".join(
             f"{n}. {w}" for n, w in enumerate(waits, 1))
