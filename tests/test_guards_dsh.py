@@ -204,9 +204,10 @@ DSH = {"session_id": SID, "transcript_path": "", "dsh": {"sandbox": {"mode": "wo
 
 @pytest.mark.parametrize("tool, asked", [
     ("cua_run_code", {"code": "await click({ x: 10, y: 10 })"}), ("cua", {"method": "click", "x": 10, "y": 10}),
-    ("workflow", {"script": "await agent('audit the invented ledger')"}), ("ralph", {"objective": "finish the ledger", "maxRounds": 3}),
-    ("change_host", {"host": "invented-host"}), ("invented-host_bash", {"command": "ls"}), ("pwsh", {"command": "Get-ChildItem"}),
-    ("enter_worktree", {"name": "ledger"}), ("load_workspace_dependencies", {}), ("invented_ledger_tool", {}),
+    ("workflow", {"script": "await agent('audit the invented ledger')"}), ("pwsh", {"command": "Get-ChildItem"}),
+    ("change_host", {"host": "invented-host"}), ("invented-host_bash", {"command": "ls"}),
+    ("enter_worktree", {"name": "ledger"}), ("exit_worktree", {}), ("load_workspace_dependencies", {}),
+    ("invented_ledger_tool", {}),
 ])
 def test_in_a_dsh_session_a_tool_outside_its_catalog_waits_for_the_principals_code(dsh_home, tmp_path, tool, asked):
     """0.3.0 added tools that run a program (workflow, cua_run_code), drive the desktop (cua) or move the session to another
@@ -224,6 +225,28 @@ def test_in_a_dsh_session_a_tool_outside_its_catalog_waits_for_the_principals_co
 ])
 def test_in_a_dsh_session_the_tools_of_its_catalog_are_judged_as_they_were(dsh_home, tmp_path, tool, asked):
     assert check(tool, asked, tmp_path, session=dict(DSH)) is None
+
+
+def test_in_a_dsh_session_ralph_which_only_starts_child_agents_passes(dsh_home, tmp_path):
+    """`ralph` hands dsh's own fixed script an objective and a round limit, and nothing that is a path, a command or code.
+    The script starts one child agent a round, as `subagent` does, and each child's call reaches the guard as a call of
+    its own; the tool's own code touches no file, shell or other program."""
+    assert check("ralph", {"objective": "finish the invented ledger", "maxRounds": 3}, tmp_path, session=dict(DSH)) is None
+
+
+NOT_SHIPPED = ("lsp list_session list_workspace subagent_oar stagehand_act stagehand_extract stagehand_navigate stagehand_observe "
+               "stagehand_screenshot stagehand_tabs im_history im_members im_read im_read_file im_read_image im_reply im_send "
+               "im_send_file")
+
+
+@pytest.mark.parametrize("tool", NOT_SHIPPED.split())
+def test_in_a_dsh_session_a_tool_whose_package_the_app_does_not_carry_waits_for_the_principals_code(dsh_home, tmp_path, tool):
+    """dsh's own tool catalog document describes these, some as reads, but the desktop app's engine at 0.3.0-rc.4 holds none
+    of their packages and no bundle of it names one: the guard has no code of theirs to read. Such a tool reaches a dsh
+    session only as a plugin someone adds, in whatever version that is, so its name waits like any other the guard does not
+    know."""
+    reason = check(tool, {}, tmp_path, session=dict(DSH))
+    assert reason and WAITS in reason and tool in reason and "does not know" in reason, reason
 
 
 def test_a_scheduled_prompt_is_automation_that_prompts_later_and_waits_for_the_principals_code(dsh_home, tmp_path):
