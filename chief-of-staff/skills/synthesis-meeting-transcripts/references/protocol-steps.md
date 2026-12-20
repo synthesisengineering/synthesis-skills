@@ -156,6 +156,49 @@ A mismatch can leave a whole span unverified. Inspect the join against the
 originals and retain both if uncertain. Generated notes remain separate. Recheck after any change to a
 file or its ranges. The named Google fetch verifies its own source only.
 
+**What the check compares, and what a reviewer may set aside.** Each line is compared by its speaker label,
+its time and its words. Formatting is not compared: bold marks around a label, a heading mark before a time,
+Markdown's backslash before punctuation, zero-width characters and runs of spaces. A changed word, punctuation
+mark, capital letter, time or speaker still fails. The result names the two line numbers and the part that
+differs, never the text. A line with no letter or digit needs no entry on either side.
+
+Four more fields on a manifest row record what the reviewer checked. Each holds line numbers, never text.
+
+- `source_context` lists inclusive `[first, last]` pairs of export lines that are the provider's own title,
+  date, closing line or notice. An export may have 8 such lines. A turn, or a line that starts with a time,
+  is refused.
+- `second_account` lists `[first, last]` pairs of export lines that are a second recording of speech the
+  file already carries from another export. Two recorders never write one exchange letter for letter, so the
+  exchange is saved once and the other account is declared. It belongs to the joint check only. In every
+  stretch of 40 words, starting at each word, at least 30 percent of the account's runs of three words must
+  also appear in lines the other exports carry. Where they do not, `uncorroborated_source_ranges` lists the
+  lines. Carry those lines into the file: no field waives them. An account of fewer than 40 words is too
+  short to compare, so carry it. The measure finds a passage of about 30 words that no other export
+  carries. A shorter one can pass, so read the second account for anything said only there. Keep the
+  original export. Where the two accounts differ on a name, a number or a decision, carry both versions.
+- `speaker_names` gives the reviewed names of a recorder's numbered speaker, such as
+  `{"Speaker 2": ["Ada Quill"]}`. One numbered speaker can be several people. A saved label that cites a
+  number, such as `Ada Quill (Plaud Speaker 2, mapped)`, needs no entry and must cite the number the
+  recorder gave. A name the recorder itself gave cannot change.
+- `saved_context` lists `[first, last]` pairs of saved verbatim lines that are the filer's own, such as a
+  list of sources or a table of speakers. A line that starts with a time, or a turn of any speaker in the
+  filing, is refused.
+
+A recorder can write a turn's time on the line above it. The saved turn may carry that time itself when the
+time, the speaker and the words are the same. An export with no speech takes `"source_ranges": []` beside
+`source_context`.
+
+`--propose` drafts these rows. Give it the same exports, and manifests with only `path` and `sha256` (and
+the reviewed sections, where a file has them). It pairs turns by their words and prints `manifest_rows`, the
+line numbers it could not place under `review`, and `counts`. It verifies nothing and writes nothing. Check
+each boundary against the originals before copying a row into a manifest. `--control-source` adds a transcript
+of another meeting, to show how much wording unrelated speech shares with this filing. `counts` holds numbers
+only. The other two parts can hold names from the saved file.
+
+In the result, `accounting` counts every saved line (carried, reviewed context, without a letter or digit)
+and every line of each source, with the lowest shared wording of each second account. The
+`unverified_remainder` says what the reviewed fields leave to the reviewer.
+
 In an older filing, count speech in a Plaud opening, the Google Meet conversation and a
 Plaud continuation in that order. Exclude the three section headings from line numbers.
 Use one heading level for all three. Leave speaker names, timestamps and speech exactly
@@ -166,6 +209,15 @@ the saved files before replacing that receipt using the previous digest as descr
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
 and the source snapshot. Commit the private filing record it returns together with the meeting files.
 The record uses filenames relative to the meetings folder, so it can move with the archive to another Mac.
+
+To try a registration first, run the named fetch with `--check-filing <saved-manifest.json>` in place of
+`--record-filing`. It runs the same checks, reports `checked-only` and writes nothing. A failed check lists
+what to look at for each file under `file_reasons`, by line number. The named fetch reads the document as
+Markdown. When the saved copy came from a plain export, its first line differs: run `--propose` with the
+Markdown the fetch returns and list that line under `source_context`. For a file with reviewed sections,
+the row's `source_sha256` is the 64 digits of the fetch's source snapshot line, and the filing record keeps
+the sections. A second account belongs to the joint check, so the named fetch refuses it. A filing record
+that holds reviewed fields needs this release or a later one to read it.
 
 **An older filing may name the Google document and lack a source snapshot line.** Leave its bytes intact.
 Run the named fetch and inspect the returned document ID, `canonical_files` and `source_snapshot`.

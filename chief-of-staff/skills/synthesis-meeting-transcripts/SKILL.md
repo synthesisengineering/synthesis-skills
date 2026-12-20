@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "1.9.0"
+  version: "1.10.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -27,7 +27,7 @@ These rules keep the record honest, so they hold when a request asks otherwise: 
 5. **Select the transcript by the document's stable tab ID** from a complete tab list, and record that ID; position or a regular expression only guesses, so neither selects. A title selects only when exactly one tab in a complete list carries it. Only a complete tab list establishes `transcript-tab-absent`.
 6. **Verify the exact saved file before calling a meeting fetched:** `verify_transcripts.py --file <saved file> --json` must show both halves landed. A directory scan reports on the corpus, not on this file.
    For short meetings, include `--source-transcript` with the archived primary export. Follow [the filing procedure](references/protocol-steps.md#when-recordings-overlap) for a source spanning several meetings or an earlier filing without a receipt.
-   For a meeting assembled from multiple recordings, check all archived exports together with `--also-source` before filing. Every saved verbatim line must match at least one source.
+   For a meeting assembled from multiple recordings, check all archived exports together with `--also-source` before filing. Every saved verbatim line must match a source in speaker, time and words, or be listed as reviewed context.
 7. **Add the `<!-- VERIFIER: no-source-transcript -->` marker only when the source has no transcript,** as a complete tab list or the doc itself shows, with a one-line reason beside it. A failed or partial fetch is an open gap (rule 2), not a missing transcript.
 8. **Take who acted from the verbatim transcript.** Who decided, warned, approved, asked, promised or owns an action comes from the transcript's speaker lines, whether fetched or pasted by the user; when a line names the actor, attribute directly. A tool summary, decisions section or action-item list says what happened, never who did or owns it, because the summarizer drops the actor: if the transcript is silent, keep the passive form or say the actor is unknown.
 9. **Confirm scanner candidates with the principal.** Lines the commitment scanner (`extract_commitments.py`) flags are candidates, since it matches phrasing, not obligations: show each (timestamp, speaker, quote) for the principal to confirm in the same turn, create nothing from scanner output alone, and stamp each confirmed one with exactly one owner. This rule covers scanner output only; a commitment read from transcript lines to say who owns what is attribution (rule 8) and needs no confirmation.
@@ -41,7 +41,7 @@ These rules keep the record honest, so they hold when a request asks otherwise: 
 - [references/protocol-steps.md](references/protocol-steps.md): Steps 1 to 6 for one meeting with every command (`verify_transcripts.py`, `extract_commitments.py`): find, fetch by tab ID, save, verify, attribute, commitments, commit; date checks; the daily-rituals hand-off. Read it before fetching or filing a meeting, and for each member of a sweep.
 - [references/transcript-primary-and-commit-gate.md](references/transcript-primary-and-commit-gate.md): what counts as primary evidence, how summaries are kept, and the transcripts repository's pre-commit gate. Read it before citing a meeting record, and when setting up a transcripts repo.
 - [references/setup.md](references/setup.md): the `.agents/meeting-transcripts.yaml` schema (required: `workspace`, `google_account`, `transcripts_repo`, `transcripts_path`), prerequisites, multi-account options and what `start.sh` sets for the server. Read it when a project has no config, a config is refused, or an account is unreachable.
-- [references/release-notes.md](references/release-notes.md) and [references/earlier-version-history.md](references/earlier-version-history.md) contain the release notes from v0.2.0 to 1.9.0. Read them when a result differs from what an earlier version did.
+- [references/release-notes.md](references/release-notes.md) and [references/earlier-version-history.md](references/earlier-version-history.md) contain the release notes from v0.2.0 to 1.10.0. Read them when a result differs from what an earlier version did.
 - [optional-workspace-mcp/README.md](optional-workspace-mcp/README.md): the optional self-hosted multi-account server: `fetch-meeting.py`, `mcp_client.py`, the service scripts and `doctor.sh`. Read it when the project uses that server.
 - [references/coverage-map.md](references/coverage-map.md): where each rule of 1.2.1, and of 0.14.0, lives now. Read it to check a rewrite.
 - [references/preserved.md](references/preserved.md): text retired in 1.3.0 and in M3, word for word, with reasons. Read it only to review a rewrite.

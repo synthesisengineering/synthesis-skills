@@ -298,7 +298,7 @@ def record_filing(path, note, replaces):
         return hashlib.sha256(data).hexdigest()
 
 
-def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces, reviewed_snapshot=None):
+def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces, reviewed_snapshot=None, check_only=False):
     paths, identified = {}, set()
     for path, lines, ids in filed_headers(target.parent):
         if file_id in ids or path == target:
@@ -313,8 +313,10 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
     receipt = f"**Source snapshot:** google-drive:{file_id} sha256:{snapshot}"
     report = {"verification": "reconcile-source", "canonical_files": list(paths), "source_snapshot": receipt,
               "filing_record": str(record), "filing_sha256": revision, "file_verdicts": []}
+    sections = {}
     if manifest:
-        expected, ranges = verify_transcripts.saved_file_hashes(manifest)
+        # A row for reviewed sections names this fetch by the digest in its source snapshot line.
+        expected, ranges = verify_transcripts.saved_file_hashes(manifest, sections=sections, source_sha256=snapshot)
         if set(expected) != set(paths):
             return dict(report, reason="reviewed file list differs from the current meeting set")
         if reviewed_snapshot is not None and reviewed_snapshot != snapshot:
@@ -337,6 +339,11 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
         if not isinstance(spans, dict) or spans.keys() - names:
             return dict(report, reason="invalid source ranges in the filing")
         ranges = {p: spans[Path(p).name] for p in paths if Path(p).name in spans}
+        kept = prior.get("sections", {})
+        if not isinstance(kept, dict) or kept.keys() - names:
+            return dict(report, reason="invalid sections in the filing")
+        sections = {p: ((kept[Path(p).name]["primary_sections"], kept[Path(p).name].get("introduction_sha256"))
+                        if Path(p).name in kept else None, set()) for p in paths}
     # A reviewed filing can carry the source snapshot for an older archive. A filename
     # match alone cannot identify the document, and an existing snapshot must agree.
     if archived and (not source or identified != set(paths)):
@@ -349,17 +356,25 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
             return dict(report, reason="a meeting lacks the current source snapshot")
     try:
         checked = verify_transcripts.audit_files([Path(p) for p in paths], expected_hashes=expected,
-                                                 source_transcript=source or None, source_ranges=ranges)
+                                                 source_transcript=source or None, source_ranges=ranges, sections=sections)
     except (OSError, ValueError) as exc:
         return dict(report, reason=str(exc))
     report["file_verdicts"] = [row["status"] for row in checked]
     accepted = {"OK"} if source else {"OK", "OK (no-source-transcript)"}
     if not all(status in accepted for status in report["file_verdicts"]):
-        return dict(report, reason="a filed transcript needs source verification")
+        # What to look at, by line number. Never the words.
+        return dict(report, reason="a filed transcript needs source verification",
+                    file_reasons=[row.get("reason", "") for row in checked])
+    if manifest and check_only:
+        return dict(report, verification="checked-only")  # the checks of a registration, and nothing written
     if manifest:
         note = {"account": account, "source": file_id, "snapshot": snapshot, "coverage": "full-v1",
                 "source_ranges": {Path(p).name: r for p, r in ranges.items()},
                 "files": {Path(p).name: digest for p, digest in expected.items()}}
+        reviewed = {Path(p).name: dict(primary_sections=found[0][0], **(
+            {"introduction_sha256": found[0][1]} if found[0][1] else {})) for p, found in sections.items() if found[0]}
+        if reviewed:
+            note["sections"] = reviewed
         if archived:
             note["archived_snapshot"] = True
         report["filing_sha256"] = record_filing(record, note, replaces)
@@ -478,15 +493,19 @@ def main(argv=None) -> int:
                    help="list the window and recheck declared filings against their Google document contents")
     p.add_argument("--force", action="store_true", help="Replace a saved transcript (the old one is kept as .old-*.md)")
     p.add_argument("--record-filing", metavar="MANIFEST", help="register the exact saved-manifest from the reviewed filing")
+    p.add_argument("--check-filing", metavar="MANIFEST", help="run the registration's checks on a saved-manifest and record nothing")
     p.add_argument("--reviewed-snapshot", metavar="SHA256", help="bind an older archive to the reviewed source snapshot")
     p.add_argument("--replace-filing", metavar="SHA256", help="expected digest of the filing being deliberately amended")
     p.add_argument("--port", type=int, default=int(os.environ.get("WORKSPACE_MCP_PORT", 8765)))
     args = p.parse_args(argv)
-    if args.reviewed_snapshot is not None and (not args.record_filing or not re.fullmatch("[0-9a-f]{64}", args.reviewed_snapshot)):
-        p.error("--reviewed-snapshot requires --record-filing and the reviewed source SHA-256")
     if args.replace_filing and (not args.record_filing or not re.fullmatch("[0-9a-f]{64}", args.replace_filing)):
         p.error("--replace-filing requires --record-filing and the previous receipt's SHA-256")
-    if args.record_filing and (args.window or args.force):
+    if args.check_filing and (args.record_filing or args.replace_filing):
+        p.error("--check-filing records nothing, so it takes neither --record-filing nor --replace-filing")
+    if args.reviewed_snapshot is not None and (not (args.record_filing or args.check_filing)
+                                               or not re.fullmatch("[0-9a-f]{64}", args.reviewed_snapshot)):
+        p.error("--reviewed-snapshot requires --record-filing and the reviewed source SHA-256")
+    if (args.record_filing or args.check_filing) and (args.window or args.force):
         p.error("--record-filing requires a named fetch without --force")
     try:
         cfg = load_config(find_config())
@@ -540,10 +559,11 @@ def main(argv=None) -> int:
     out_file = Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings" / f"{slugify(args.meeting)}-{target_date}.md"
     try:
         filed = filed_elsewhere(out_file, account, file_id, snapshot, selected["transcript"],
-                                args.record_filing, args.replace_filing, args.reviewed_snapshot)
+                                args.record_filing or args.check_filing, args.replace_filing, args.reviewed_snapshot,
+                                check_only=bool(args.check_filing))
         if filed is not None:
             print(json.dumps(filed))
-            return 0 if filed["verification"] == "already-filed" else 1
+            return 0 if filed["verification"] in ("already-filed", "checked-only") else 1
         if not out_file.exists() or not matches_export(out_file, account, file_id, selected, snapshot, title):
             save(out_file, export_text(title, account, file_id, selected, snapshot, dt.date.today()), args.force)
     except (OSError, ValueError, KeyError, TypeError) as exc:
