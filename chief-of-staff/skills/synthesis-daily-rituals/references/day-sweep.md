@@ -196,6 +196,13 @@ had IDs can hold every request in prose and still report all of them
 missing. Give each entry the ID of its request from the source, then run
 the comparison again. The exit status stays 1 until no ID is missing.
 
+A comparison that passes gives the same two counts when some entries carry
+no ID, and the text output says so in one line, such as `3 of 45 plan
+entries carry no Decay ID.` Every ID compared has its own entry there, so
+an entry with no ID is outside the comparison. Read those entries yourself
+where one could hold a request. When every entry carries an ID, a passing
+result adds nothing.
+
 An ID can also stand in the plan where the check does not read. It reads
 entries under a heading for tasks, things waited on or things carried
 ([decay-sweep.md](decay-sweep.md), "Which headings"). An entry under any
@@ -203,8 +210,48 @@ other heading, a draft included, or above the first heading is reported as
 `unread` with the line where it starts and the line of its heading, and its
 ID is left out of `missing`. The request is in the plan, so it is not a
 missed one, and it is neither open nor resolved until the check can read
-it. Rename the heading or move the entry, then run the comparison again.
-The exit status stays 1 while any entry is unread.
+it. Rename the heading, move the entry, or name the heading as one to
+read, then run the comparison again. The exit status stays 1 while any
+entry is unread.
+
+**To have a further heading read**, name it with `--read-heading`, once for
+each heading:
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-11-13 --plan 2026-11-13.md \
+  --read-heading 'Reminders' --review-list review.md 'Priority replies' time,door --ask pass
+```
+
+Name a heading by its whole text. Its case, its spacing and the marks
+around it (emphasis, a colon, an emoji) are set aside. Part of a heading's
+text does not name it. A named heading is read at any level, the plan's
+title included. It then works as a heading of tasks does: the entries under
+it are compared like any other, a heading of things finished beneath it
+still holds none, and a heading you did not name stays unread. Two shapes
+of entry are read under it:
+
+- a list row, with a task box or without;
+- a heading whose own lines carry a `**Decay ID:**`, as the plan format
+  writes a deadline: the named heading itself or a deeper one. It is one
+  entry up to the next heading. A bullet beneath it is its detail, such as
+  its owner, its source or a note. A bullet that is an entry with a Decay
+  ID of its own stays an entry.
+
+Write such a heading's ID line directly beneath the heading, flush or as a
+bullet, above its other bullets. An ID line that follows another bullet, an
+owner or a note for example, is reported as unread. A deeper heading is
+read this way where the named heading is the nearest one that says what its
+entries are. Under a built-in heading for tasks, use list rows.
+
+The named headings are read in the `--carry-from` plan too. An open
+reminder in the earlier plan is carried like any other open entry, and one
+with no Decay ID stops the comparison and gives its line, as under a
+heading of tasks. The result says where each named heading was read. JSON
+lists each name under `headings_read` with its `lines` in the plan and,
+with an earlier plan, its `prior_lines`. The text output prints `also read:
+Reminders (plan line 14)`, or `no such heading: Reminders (plan)` when no
+heading has that text. A name the plan does not have fails nothing by
+itself: an entry it was meant to cover stays unread.
 
 For example, one message asks you to confirm a time, correct a map and send
 a badge list. A plan entry titled “Follow up” with the ID `time` can pass a
@@ -257,6 +304,31 @@ the list number or bullet and folds whitespace. It preserves Markdown,
 punctuation and case. The report identifies the affected IDs without printing
 the private sentences. A match cannot detect an omission made in every
 source read or decide whether a paraphrase is accurate.
+
+**A relative link is compared by the file it leads to.** A request's row
+and the plan's row are often read in different folders, where one file is
+written two ways: `../../shared/notes.md` in a list two folders down and
+`../shared/notes.md` in the plan. Each link is read from the folder of the
+file its row stands in. For the entry that is the plan's folder. For the
+request it is the folder of the `--review-list` file that gives its ID. For
+a request given with `--ask`, name the file its row was read in:
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-09 \
+  --plan 2026-12-09.md --source-actions requests.json --source-count 2 \
+  --ask first --ask later --source-file lists/week.md first,later
+```
+
+Separate the IDs with commas and repeat `--source-file` for each file.
+Without it, the links of a request given with `--ask` are compared as
+written. Only the destination of an inline link is read this way,
+`[text](destination)` with or without angle brackets, up to any `#` or `?`.
+The link's text, its title, an anchor, an address with a scheme such as
+`https:`, a path from the root and every other word are compared as
+written. So a link to another file, a changed link text and any other
+difference in wording still fail. Two rows that are the same as written
+match as before. JSON lists the IDs matched this way under
+`actions_matched_by_link`, and the text output counts them.
 
 **When a saved plan uses different wording**, keep the independent inventory
 unchanged. Compare each flagged entry with the original question and any later
