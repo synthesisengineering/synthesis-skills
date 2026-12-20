@@ -463,8 +463,10 @@ def actions(args) -> dict:
             raise ValueError(f"check the original deadline for {key}: {exc}") from exc
     pairs = reviewed_pairs(review, wording, wanted, due)
     matches, saved, gaps, navigation = {key: [] for key in expected}, {}, [], []
+    entries = unlabelled = 0
     for _, active, fields in action_entries(args.plan):
         keys = fields.get("decay id", [])
+        entries, unlabelled = entries + 1, unlabelled + (not keys)
         for key in keys:
             if key not in matches:
                 continue
@@ -520,6 +522,8 @@ def actions(args) -> dict:
         if status in ("open", "resolved") and key in wanted and status != wanted[key]:
             result.setdefault("mismatches", []).append({"id": key, "expected": wanted[key], "found": status})
         result[status].append(key)
+    if result["missing"]:  # an entry with no ID may hold the request: a missing ID is then not a missed request
+        result.update(plan_entries=entries, entries_without_id=unlabelled)
     if due:
         result["deadlines"] = [{"id": key, "expected": value, "found": saved.get(key) if len(matches[key]) == 1 else None}
                                for key, value in due.items()]
@@ -537,6 +541,17 @@ def actions(args) -> dict:
             result.update(action_differences=differences, wording_reviewed=checked,
                           action_gaps=[k for k in wording if (k in differences or k in pairs) and k not in checked])
     return dict(result, expected=len(expected), source_count=count)
+
+
+def unlabelled_note(result) -> str:
+    """Whether a missing ID can be a request the plan holds without its ID (two owners' plans, 2026-12-19)."""
+    entries, bare = result["plan_entries"], result["entries_without_id"]
+    if not entries:
+        return "This plan has no action entry the check can read. Compare it with the request list by reading."
+    if not bare:
+        return "Every plan entry carries a Decay ID. Each missing ID is a request this plan does not hold."
+    return (f"{bare} of {entries} plan {'entry carries' if entries == 1 else 'entries carry'} no Decay ID. A missing ID may be "
+            "one of them, so it does not show a missed request. Give each entry its request's ID, then compare again.")
 
 
 def calendar(args) -> dict:
@@ -733,6 +748,7 @@ def main(argv=None) -> int:
         print(json.dumps(result) if args.json else "\n".join(
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
+            + ([unlabelled_note(result)] if result["missing"] else [])
             + [f"{key}: check action" for key in result.get("action_gaps", [])]
             + [f"{r['id']}: check {', '.join(r['fields'])}"
                for r in result.get("carry_gaps", []) + result.get("role_gaps", []) + result.get("reference_gaps", [])]

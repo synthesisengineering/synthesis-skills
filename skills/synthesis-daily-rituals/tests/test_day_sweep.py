@@ -76,12 +76,42 @@ def test_actions_look_from_the_linked_review_into_the_saved_plan_and_split_a_lat
     result = run(tmp_path, *args, "--json")
     assert result.returncode == 1, result.stderr
     assert json.loads(result.stdout) == {"expected": 6, "source_count": None, "open": ["time", "cost"], "resolved": ["door"],
-                                         "missing": ["route", "call", "access"], "unclear": []}
+                                         "missing": ["route", "call", "access"], "unclear": [],
+                                         "plan_entries": 4, "entries_without_id": 0}
     assert before == (plan.read_bytes(), review.read_bytes())
     plan.write_text(plan.read_text() + "## Open Actions\n" + "".join(
         f"- Check {key}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-16\n" for key in ("route", "call", "access")))
     result = run(tmp_path, *args)
     assert result.returncode == 0 and "5 open" in result.stdout and "1 resolved" in result.stdout
+
+
+def test_actions_tell_a_missing_id_from_a_missed_request(tmp_path):
+    """Two owners' plans (2026-12-19): one grouped a request under another entry, one predated request IDs. All nine
+    of its requests read as missing, though the plan held them in entries with no ID."""
+    plan, review, args = action_plan(tmp_path)
+    labelled = run(tmp_path, *args)
+    assert labelled.returncode == 1 and "missing: route" in labelled.stdout
+    assert "Every plan entry carries a Decay ID. Each missing ID is a request this plan does not hold." in labelled.stdout
+    plan.write_text(plan.read_text() + "## Open Actions\n- Send the route and call back\n- Check access\n  **Decays:** 2026-11-16\n")
+    grouped = run(tmp_path, *args, "--json")
+    found = json.loads(grouped.stdout)
+    assert grouped.returncode == 1 and found["missing"] == ["route", "call"]
+    assert (found["plan_entries"], found["entries_without_id"]) == (6, 2)
+    said = run(tmp_path, *args).stdout
+    assert "2 of 6 plan entries carry no Decay ID. A missing ID may be one of them, so it does not show a missed request." in said
+    plan.write_text("## Personal follow-through\n- Confirm the time\n- Confirm the price\n- Ask which door\n"
+                    "- Plan the route\n- Return the call\n", encoding="utf-8")
+    older = run(tmp_path, *args, "--json")
+    found = json.loads(older.stdout)
+    assert older.returncode == 1 and found["missing"] == ["time", "cost", "door", "route", "call"]
+    assert (found["plan_entries"], found["entries_without_id"]) == (5, 5) and not found["open"]
+    plan.write_text("We agreed to confirm the time and the price.\n", encoding="utf-8")
+    prose = run(tmp_path, *args)
+    assert prose.returncode == 1 and "This plan has no action entry the check can read." in prose.stdout
+    plan.write_text("## Open Actions\n" + "".join(f"- Check {key}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-16\n"
+                                                   for key in ("time", "cost", "door", "route", "call")), encoding="utf-8")
+    whole = run(tmp_path, *args, "--json")
+    assert whole.returncode == 0 and "plan_entries" not in json.loads(whole.stdout)  # nothing missing, nothing to explain
 
 
 def test_actions_keep_two_asks_from_one_source_row_and_a_separate_reply_visible(tmp_path):

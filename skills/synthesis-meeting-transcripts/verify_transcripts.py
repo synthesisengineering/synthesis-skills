@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.9.0"
+SCRIPT_VERSION = "1.10.0"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -162,6 +162,14 @@ UNVERIFIED_REMAINDER = [
 ]
 
 
+# What a reviewed manifest sets aside is the reviewer's statement. The check bounds it and counts it.
+REVIEWED_REMAINDER = [
+    "whether the reviewed name of a numbered speaker is the person who spoke",
+    "the exact wording of a second account the file does not carry; keep its original export",
+    "whether a line set aside as context belongs to the meeting",
+]
+
+
 def count_timestamps(content: str) -> int:
     return len(TIMESTAMP_RE.findall(content))
 
@@ -206,8 +214,127 @@ def _lines(text):
     return [line for line in text.splitlines() if line.strip()]
 
 
-# Older filings label the same sections differently. Allow a source annotation after
-# a recognized heading. Never look for a matching sentence anywhere in the notes.
+_TIMES = re.compile(_TS)
+_STAMP = rf"\[\s*{_TS}(?:\s*[-–—]\s*{_TS})?\s*\]"
+_TIME_LINE = re.compile(rf"\[?\s*{_TS}(?:\s*[-–—]\s*{_TS})?\s*\]?")
+_LABEL = re.compile(r"\*\*(?P<label>[^*\n]{1,300}?)(?::[ \t]*\*\*|\*\*[ \t]*:)[ \t]*(?P<words>.*)")
+_WHOLE = re.compile(r"(?P<mark>\*{1,3}|_{1,3})(?P<body>[^*_\s](?:.*[^*_\s])?)(?P=mark)")
+_TURN = re.compile(rf"(?P<stamp>{_STAMP}\s*)?(?P<name>[^:\[\]()\n]{{1,100}}?)\s*(?P<note>\([^()\n]{{1,200}}\))?: (?P<words>.+)")
+_PLACEHOLDER = re.compile(r"(?i)speaker \d{1,3}")
+_META = re.compile(r"(?i)(?:date|time|duration|participants|attendees|invited|recordings?|sources?|provider|meeting|"
+                   r"location|document|speakers|title|transcript)(?: \d{1,3})?")
+# A provider's title, date, closing line and notice. Never a stretch of speech.
+CONTEXT_LINES = 8
+# A second account of speech the file already carries shares its wording: of each stretch of about 60
+# words, at least this share of its three-word runs. Set from the owners' filings (release notes, 1.10.0).
+SECOND_ACCOUNT_RUN, SECOND_ACCOUNT_WORDS, SECOND_ACCOUNT_PERCENT = 3, 60, 25
+REVIEWED = ("source_context", "second_account", "saved_context", "speaker_names")
+
+
+def _key(line):
+    """What a line says apart from formatting: its speaker label, its time and its words.
+
+    An export and a saved copy can write one turn as `**Ada: **Hello`, `**Ada:** Hello` or `Ada: Hello`, and
+    one time as `### 00:05:00` or `00:05:00`. Only those marks, Markdown's backslash before punctuation,
+    zero-width characters and runs of spaces are set aside. No name, time or word is."""
+    text = re.sub("[\u200b\u200c\u200d\u2060\ufeff]", "", line).replace("\u00a0", " ")
+    text = re.sub(r"\\([^\sA-Za-z0-9])", r"\1", text)
+    text = re.sub(r"^[ \t]*#{1,6}[ \t]+", "", text).strip()
+    label = _LABEL.fullmatch(text)
+    whole = None if label else _WHOLE.fullmatch(text)
+    text = f"{label['label']}: {label['words']}" if label else whole["body"] if whole else text
+    return " ".join(text.split())
+
+
+def _wordless(line):
+    return not any(ch.isalnum() for ch in line)
+
+
+def _turn(key):
+    """The times, speaker, annotation and words of a turn. None for any other line."""
+    found = _TURN.fullmatch(key)
+    return found and (tuple(_TIMES.findall(found["stamp"] or "")), found["name"].strip(), found["note"] or "", found["words"])
+
+
+def _join(above, below):
+    """A time on its own line and the untimed turn under it, read as one timed turn."""
+    turn = _turn(below)
+    return (tuple(_TIMES.findall(above)),) + turn[1:] if _TIME_LINE.fullmatch(above) and turn and not turn[0] else None
+
+
+def _same(source, saved, names):
+    """1 when the lines agree. 2 when only a numbered speaker carries its reviewed name. Otherwise 0."""
+    if source == saved:
+        return 1
+    theirs, mine = source if isinstance(source, tuple) else _turn(source), _turn(saved)
+    if not theirs or not mine or theirs[0] != mine[0] or theirs[3] != mine[3]:
+        return 0
+    if theirs[1:3] == mine[1:3]:
+        return 1
+    if theirs[2] or not _PLACEHOLDER.fullmatch(theirs[1]):
+        return 0  # a name the recorder gave stays as given
+    cited = re.search(r"(?i)(?<![^\W_])" + re.escape(theirs[1]) + r"(?!\d)", mine[2])
+    return 2 if cited or mine[1] in names.get(theirs[1], ()) else 0
+
+
+def _differs(source, saved):
+    """Which part of two lines disagrees, for the reviewer. Never the text."""
+    theirs, mine = _turn(source), _turn(saved)
+    if not theirs or not mine:
+        return "the line"
+    return " and ".join(part for part, a, b in (("the time", theirs[0], mine[0]), ("the speaker label", theirs[1:3], mine[1:3]),
+                                                 ("the words", theirs[3], mine[3])) if a != b) or "the line"
+
+
+def _aside(key, speakers=None):
+    """Whether a reviewer may set this line aside as context. It never starts with a time.
+
+    In an export it is no turn, apart from a provider's own label such as Date. In the saved file, where
+    `speakers` holds every speaker the filing knows, it is no turn of one of them."""
+    for cell in key.split("|"):
+        text = _key(re.sub(r"^(?:\s*(?:[>+*-]|\d+[.)])[ \t]+)+", "", cell))
+        turn = _turn(text)
+        if _TIME_LINE.match(text) or turn and (turn[0] or (
+                not _META.fullmatch(turn[1]) if speakers is None else turn[1].casefold() in speakers)):
+            return False
+    return True
+
+
+def _pairs(spans, size, name):
+    """Reviewed line numbers: ascending inclusive [first, last] pairs inside the text."""
+    last = 0
+    for first, end in spans:
+        if not last < first <= end <= size:
+            return f"{name} needs ascending [first, last] line numbers inside the text"
+        last = end
+    return ""
+
+
+def _words(key):
+    turn = _turn(key)
+    return re.findall(r"[^\W\d_]+", (turn[3] if turn else key).casefold())
+
+
+def _shared(lines, reference, run=SECOND_ACCOUNT_RUN, size=SECOND_ACCOUNT_WORDS):
+    """How much of each stretch of one account another account also says.
+
+    `lines` holds (line number, key) in order and `reference` the other account's words. Returns
+    [first line, last line, percent of the stretch's word runs the reference holds] per stretch."""
+    words = [(number, word) for number, key in lines for word in _words(key)]
+    cuts = list(range(0, len(words), size))
+    if len(cuts) > 1 and len(words) - cuts[-1] < size // 2:
+        cuts.pop()
+    known, found = {}, []
+    for begin, stop in zip(cuts, cuts[1:] + [len(words)]):
+        chunk = words[begin:stop]
+        width = min(run, len(chunk))
+        if width not in known:
+            known[width] = set(zip(*(reference[n:] for n in range(width))))
+        runs = list(zip(*([word for _, word in chunk][n:] for n in range(width))))
+        found.append([chunk[0][0], chunk[-1][0], 100 * sum(item in known[width] for item in runs) // len(runs)])
+    return found
+
+
 SPEECH_HEADING = re.compile(
     r"(?im)^#{1,6}[ \t]+(?:📖[ \t]*)?(?:(?:full|verbatim|primary|gemini|plaud)[ \t]+){0,3}"
     r"(?:(?:transcript|conversation) from Google Meet|transcript(?: as returned)?"
@@ -291,57 +418,100 @@ def _reviewed_passage(content, headings, introduction_sha256=None):
     return "\n".join(chunks)
 
 
-def _match_source(content, primary, covered, ranges, matched=None, selection=None):
-    """Check this file's part of a filing. Only verbatim lines can discharge source lines."""
+def _passage(content, selection):
+    """The saved verbatim section the check reads, or "" when the file has none it can read."""
     # An appendix can reproduce the complete original even if the filed conversation is empty.
     body = APPENDIX.split(content, maxsplit=1)[0]
-    if not primary:
-        return False
     if selection:
-        if matched is None or not ranges:
-            return False
-        passage = _reviewed_passage(body, *selection)
-    else:
-        speech = SPEECH_HEADING.search(body)
-        if not speech or SPEECH_HEADING.search(body, speech.end()):
-            return False
-        passage = _verbatim_passage(body, speech)
-    saved = _lines(passage)
-    if not saved:
-        return False
+        return _reviewed_passage(body, *selection)
+    speech = SPEECH_HEADING.search(body)
+    if not speech or SPEECH_HEADING.search(body, speech.end()):
+        return ""
+    return _verbatim_passage(body, speech)
+
+
+def _match_source(content, theirs, covered, ranges, matched=None, selection=None, review=None, found=None):
+    """Check this file's part of a filing. Only verbatim lines can discharge source lines.
+
+    `theirs` holds the export's lines as keys. Returns "" or what the reviewer should look at. In `covered`
+    1 marks a carried line, 3 reviewed context and 4 a reviewed second account. In `matched` 1 marks a
+    saved line this export carries."""
+    review = review or {}
+    if not theirs:
+        return "the export has no lines"
+    if selection and ranges is None:
+        return "reviewed sections need source_ranges on every row"
+    if review.get("second_account") and matched is None:
+        return "second_account needs the joint check with --also-source"
+    passage = _passage(content, selection)
+    mine = [_key(line) for line in _lines(passage)]
+    if not mine:
+        return "no verbatim section the check can read"
+    if found is not None:
+        found.update(saved=mine, context=review.get("saved_context") or [], names=review.get("speaker_names") or {})
     if matched is not None and not matched:
-        matched.extend(bytearray(len(saved)))
+        matched.extend(bytearray(len(mine)))
     if ranges is None:
         # A single, unambiguous contiguous portion needs no manual line numbers.
-        text = "\n" + "\n".join(primary) + "\n"
-        piece = "\n" + "\n".join(saved) + "\n"
+        text = "\n" + "\n".join(theirs) + "\n"
+        piece = "\n" + "\n".join(mine) + "\n"
         # Only the joint check proves coverage of the rest of a longer saved conversation.
-        inside = matched is not None and len(primary) < len(saved)
+        inside = matched is not None and len(theirs) < len(mine)
         if inside:
             text, piece = piece, text
         pos = text.find(piece)
         if pos < 0 or pos != text.rfind(piece):
-            return False
-        start = text.count("\n", 0, pos) + 1
-        ranges = [[1, len(primary), start]] if inside else [[start, start + len(saved) - 1, 1]]
-    if not isinstance(ranges, list) or not ranges or len(ranges) > len(saved):
-        return False
-    last_source = last_saved = 0
+            return "no single placement of this export in the saved conversation. List source_ranges. --propose suggests them"
+        at = text.count("\n", 0, pos) + 1
+        ranges = [[1, len(theirs), at]] if inside else [[at, at + len(mine) - 1, 1]]
+    shape = "source_ranges needs ascending [first source line, last source line, first saved line] triples inside both texts"
+    if not isinstance(ranges, list) or len(ranges) > len(mine):
+        return shape
+    names = review.get("speaker_names") or {}
+    last_source = last_saved = renamed = joined = 0
+    carried = []
     for span in ranges:
         if not isinstance(span, list) or len(span) != 3 or not all(type(n) is int for n in span):
-            return False
+            return shape
         first, last, at = span
-        end = at + last - first
-        if not (last_source < first <= last <= len(primary) and last_saved < at <= end <= len(saved)):
-            return False
-        if any(covered[first-1:last]) or primary[first-1:last] != saved[at-1:end]:
-            return False
+        if not (last_source < first <= last <= len(theirs) and last_saved < at <= len(mine)):
+            return shape
+        if any(covered[first-1:last]):
+            return f"a source line from {first} to {last} is already accounted for"
+        line, to = first, at
+        while line <= last:
+            if to > len(mine):
+                return shape
+            kind, step = _same(theirs[line-1], mine[to-1], names), 1
+            if not kind and line < last:
+                # A recorder can put a turn's time on the line above it. One saved line may carry both.
+                both = _join(theirs[line-1], theirs[line])
+                kind, step = (_same(both, mine[to-1], names), 2) if both else (0, 1)
+            if not kind:
+                return f"source line {line} and saved line {to} differ in " + _differs(theirs[line-1], mine[to-1])
+            renamed, joined, line, to = renamed + (kind == 2), joined + (step == 2), line + step, to + 1
         covered[first-1:last] = b"\x01" * (last - first + 1)
         if matched is not None:
-            matched[at-1:end] = covered[first-1:last]
-        last_source, last_saved = last, end
-    return bool(count_timestamps(passage) and count_speaker_lines(passage)
-                or count_standalone_timestamp_lines(passage) >= DENSE_STANDALONE_TS_LINES)
+            matched[at-1:to-1] = b"\x01" * (to - at)
+        carried.append([at - 1, to - 1])
+        last_source, last_saved = last, to - 1
+    for name, mark in (("source_context", 3), ("second_account", 4)):
+        spans = review.get(name) or []
+        problem = _pairs(spans, len(theirs), name)
+        if problem:
+            return problem
+        for first, last in spans:
+            if any(covered[first-1:last]):
+                return f"{name} lists a source line from {first} to {last} that is already accounted for"
+            if mark == 3 and not all(_wordless(key) or _aside(key) for key in theirs[first-1:last]):
+                return f"source_context lists a turn or a time from source line {first} to {last}"
+            covered[first-1:last] = bytes([mark]) * (last - first + 1)
+    if found is not None:
+        found.update(carried=carried, renamed=renamed, joined=joined)
+    if not (count_timestamps(passage) and count_speaker_lines(passage)
+            or count_standalone_timestamp_lines(passage) >= DENSE_STANDALONE_TS_LINES):
+        return "the saved conversation needs times with speaker lines, or a running transcript"
+    return ""
 
 
 MAX_FILE_BYTES = 16 * 1024 * 1024
@@ -373,8 +543,8 @@ def read_exact(path: Path) -> bytes:
     return b"".join(chunks)
 
 
-def saved_file_hashes(manifest, *, sections=None, source_sha256=None):
-    """Read the unique, absolute paths and digests recorded at filing."""
+def saved_file_hashes(manifest, *, sections=None, source_sha256=None, draft=False):
+    """Read the unique, absolute paths and digests recorded at filing. A draft has no line numbers yet."""
     def unique(items):
         if len(dict(items)) != len(items):
             raise ValueError("duplicate saved manifest key")
@@ -393,12 +563,26 @@ def saved_file_hashes(manifest, *, sections=None, source_sha256=None):
             raise ValueError("saved manifest needs one SHA-256 per unique path")
         expected[path] = digest
         names = row.get("primary_sections")
+        for key in REVIEWED[:3]:
+            if key in row and not (isinstance(row[key], list) and len(row[key]) <= 10000 and all(
+                    isinstance(span, list) and len(span) == 2 and all(type(n) is int for n in span) for span in row[key])):
+                raise ValueError(f"{key} needs [first, last] line-number pairs")
+        given = row.get("speaker_names", {})
+        if not isinstance(given, dict) or len(given) > 100 or not all(
+                isinstance(label, str) and _PLACEHOLDER.fullmatch(label) and isinstance(people, list) and 0 < len(people) <= 8
+                and all(isinstance(name, str) and name.strip() == name != "" for name in people) for label, people in given.items()):
+            raise ValueError("speaker_names lists the reviewed names of each numbered speaker, such as Speaker 2")
         if "primary_sections" in row:
-            if (sections is None or not source_sha256 or row.get("source_sha256") != source_sha256
-                    or not row.get("source_ranges") or not isinstance(names, list) or not 2 <= len(names) <= 32
-                    or not all(isinstance(s, str) and re.fullmatch(r"## [^\r\n]+", s) for s in names)
-                    or len(set(names)) != len(names)):
-                raise ValueError("primary_sections needs a joint check, exact source digest, ranges and distinct ## headings")
+            wrong = ("the joint check with --also-source" if sections is None or not source_sha256 else
+                     "source_sha256 equal to the SHA-256 of this row's export" if row.get("source_sha256") != source_sha256 else
+                     "source_ranges, or for an export with no speech an empty list beside source_context or second_account"
+                     if not (draft or isinstance(row.get("source_ranges"), list)
+                             and (row["source_ranges"] or row.get("source_context") or row.get("second_account"))) else
+                     "two to 32 distinct ## headings" if not isinstance(names, list) or not 2 <= len(names) <= 32
+                     or not all(isinstance(s, str) and re.fullmatch(r"## [^\r\n]+", s) for s in names)
+                     or len(set(names)) != len(names) else "")
+            if wrong:
+                raise ValueError(f"primary_sections needs {wrong}")
         intro = row.get("introduction_sha256")
         if "introduction_sha256" in row and (not names or not isinstance(intro, str) or not re.fullmatch(r"[0-9a-f]{64}", intro)):
             raise ValueError("introduction_sha256 requires reviewed sections and an exact digest")
@@ -407,9 +591,13 @@ def saved_file_hashes(manifest, *, sections=None, source_sha256=None):
             previous, exports = sections.setdefault(path, (selection, set()))
             if previous != selection:
                 raise ValueError("source manifests disagree on the reviewed primary sections")
-            if names:
-                exports.add(source_sha256)
-        if "source_ranges" in row:
+            if names and (draft or row["source_ranges"]):
+                exports.add(source_sha256)  # an export that carries no speech into the file is no second recording
+        reviewed = {key: row[key] for key in REVIEWED if key in row}
+        if reviewed:
+            # The filing keeps what the reviewer set aside together with the ranges it belongs to.
+            ranges[path] = dict(reviewed, **({"source_ranges": row["source_ranges"]} if "source_ranges" in row else {}))
+        elif "source_ranges" in row:
             ranges[path] = row["source_ranges"]
     return expected, ranges
 
@@ -426,6 +614,7 @@ def audit_files(
     source_ranges=None,
     saved_coverage=None,
     sections=None,
+    detail=None,
 ):
     """Verify exactly this saved set; no glob, prefix skip, or stale neighbor can substitute."""
     results = []
@@ -437,7 +626,8 @@ def audit_files(
     ):
         raise ValueError("exact saved files must be a nonempty bounded unique list")
     primary = _lines(redact_image_keys(source_transcript)) if source_transcript is not None else None
-    covered = bytearray(len(primary or []))
+    theirs = [_key(line) for line in primary or []]
+    covered = bytearray(len(theirs))
     ranges = {} if source_ranges is None else source_ranges
     if not isinstance(ranges, dict) or ranges.keys() - {str(p) for p in normalized}:
         raise ValueError("source ranges must belong to the reviewed files")
@@ -493,14 +683,21 @@ def audit_files(
         # Undiarized case: enough standalone-timestamp lines (running transcript with no speaker labels).
         # A Details-SUMMARY passes neither — it has few speaker lines and ~0 standalone-timestamp lines,
         # even when it carries many inline timestamps and a misleading "Verbatim transcript" heading.
+        problem = ""
         if primary is None:
             ok = content_complete(content, min_markers, min_speakers)
         else:
-            spans = (ranges[str(path)] or []) if str(path) in ranges else None
+            entry = ranges.get(str(path))
+            review = entry if isinstance(entry, dict) else {}
+            spans = None if str(path) not in ranges or (review and "source_ranges" not in review) else (
+                review["source_ranges"] if review else entry) or []
             matched = saved_coverage.setdefault(path, bytearray()) if saved_coverage is not None else None
-            ok = (NO_SOURCE_TRANSCRIPT_MARKER not in content and
-                  (expected_hashes is not None or len(normalized) == 1) and
-                  _match_source(content, primary, covered, spans, matched, sections[str(path)][0] if sections else None))
+            found = detail.setdefault(path, {}) if detail is not None else None
+            problem = ("the file is marked as having no source transcript" if NO_SOURCE_TRANSCRIPT_MARKER in content else
+                       "several files need the saved manifest" if expected_hashes is None and len(normalized) != 1 else
+                       _match_source(content, theirs, covered, spans, matched,
+                                     sections[str(path)][0] if sections else None, review, found))
+            ok = not problem
         results.append(
             {
                 "file": path.name,
@@ -514,11 +711,20 @@ def audit_files(
             }
         )
         if not ok:
-            results[-1]["reason"] = ("below the structural thresholds. Check the exact file with --source-transcript"
-                                     if primary is None else "check the verbatim section, speaker labels, times and ranges")
-    if primary is not None and (not covered or not all(covered)):
-        for result in results:
-            result.update(status="INCOMPLETE", reason="saved set does not cover the full source transcript")
+            results[-1]["reason"] = problem or "below the structural thresholds. Check the exact file with --source-transcript"
+    if primary is not None:
+        for index, line in enumerate(primary):
+            if not covered[index] and _wordless(line):
+                covered[index] = 2  # no letter or digit: nothing spoken, named or timed
+        left = covered.count(0)
+        problem = (f"{left} source line(s) unaccounted for. The saved set does not cover the full source transcript"
+                   if left or not covered else
+                   f"source_context lists more than {CONTEXT_LINES} lines" if covered.count(3) > CONTEXT_LINES else "")
+        for result in results if problem else ():
+            result["reason"] = result.get("reason") if result["status"] == "INCOMPLETE" and result.get("reason") else problem
+            result["status"] = "INCOMPLETE"
+        if detail is not None:
+            detail[None] = dict(keys=theirs, covered=covered)
     return results
 
 
@@ -528,7 +734,7 @@ def _audit_sources(pairs):
         raise ValueError("a combined check requires two to 32 source transcripts")
     seen = set()
     hashes, coverage, results, sections = {}, {}, {}, {}
-    failed = {}
+    failed, problems, details = {}, {}, []
     for number, (source, manifest) in enumerate(pairs, 1):
         path = Path(source)
         info = path.stat()
@@ -544,29 +750,257 @@ def _audit_sources(pairs):
         if len(hashes) > 10000:
             raise ValueError("too many saved files across source manifests")
         paths = sorted(map(Path, expected))
-        rows = audit_files(paths, expected_hashes=expected, source_ranges=ranges,
-                           source_transcript=export.decode("utf-8"), saved_coverage=coverage, sections=sections)
+        details.append({})
+        rows = audit_files(paths, expected_hashes=expected, source_ranges=ranges, source_transcript=export.decode("utf-8"),
+                           saved_coverage=coverage, sections=sections, detail=details[-1])
         for saved, row in zip(paths, rows):
             if row["status"] == "INCOMPLETE":
                 failed.setdefault(saved, []).append(number)
+                problems.setdefault(saved, []).append(f"source {number}: {row.get('reason', 'check this export')}")
             if saved not in results or row["status"] == "INCOMPLETE":
                 results[saved] = row
+
+    def fail(saved, number, text):
+        if number not in failed.setdefault(saved, []):
+            failed[saved].append(number)
+        problems.setdefault(saved, []).append(f"source {number}: {text}")
+        results[saved]["status"] = "INCOMPLETE"
+
+    files = [(number, saved, info) for number, detail in enumerate(details, 1)
+             for saved, info in detail.items() if saved is not None and "saved" in info]
+    # Every speaker the filing knows: in an export, in a reviewed name, on a carried line.
+    speakers = {turn[1].casefold() for detail in details for key in detail[None]["keys"] for turn in [_turn(key)] if turn}
+    for _, _, info in files:
+        speakers.update(name.casefold() for people in info["names"].values() for name in people)
+        speakers.update(turn[1].casefold() for begin, stop in info.get("carried", ())
+                        for key in info["saved"][begin:stop] for turn in [_turn(key)] if turn)
+    for number, saved, info in files:
+        marks, spans = coverage[saved], info["context"]
+        problem = _pairs(spans, len(marks), "saved_context")
+        for first, last in () if problem else spans:
+            if 1 in marks[first-1:last]:
+                problem = f"saved_context lists a carried line from saved line {first} to {last}"
+            elif not all(_wordless(key) or _aside(key, speakers) for key in info["saved"][first-1:last]):
+                problem = f"saved_context lists a time, or a turn of a speaker in this filing, from saved line {first} to {last}"
+            else:
+                marks[first-1:last] = b"\x03" * (last - first + 1)
+        if problem:
+            fail(saved, number, problem)
+    shared = {}
+    for number, detail in enumerate(details, 1):
+        source = detail[None]
+        account = [(at + 1, key) for at, key in enumerate(source["keys"]) if source["covered"][at] == 4]
+        if not account:
+            continue
+        # Only a line another export carries can stand for this one. Its own lines cannot.
+        reference = [word for other, saved, info in files if other != number
+                     for begin, stop in info.get("carried", ()) for key in info["saved"][begin:stop] for word in _words(key)]
+        stretches = _shared(account, reference)
+        weak = [stretch[:2] for stretch in stretches if stretch[2] < SECOND_ACCOUNT_PERCENT]
+        shared[number] = min(stretch[2] for stretch in stretches) if stretches else 0
+        for saved in [name for name in detail if name is not None] if weak or not stretches else ():
+            fail(saved, number, f"{len(weak)} of {len(stretches)} stretch(es) of the second account share too little wording "
+                                "with what the other exports carry. Carry those lines, or check them against the other recording")
+            results[saved].setdefault("uncorroborated_source_ranges", {})[str(number)] = weak[:10]
     for saved, row in results.items():
         selection, exports = sections[str(saved)]
         if selection:
             if len(exports) < 2:
-                raise ValueError("reviewed sections need at least two distinct contributing exports")
+                raise ValueError("reviewed sections need at least two distinct exports that carry speech")
             row["reviewed_sections"] = len(selection[0])
         if saved in failed:
-            row["failed_sources"] = failed[saved]
-        missing = coverage[saved].count(0)
+            row["failed_sources"] = sorted(failed[saved])
+            row["reason"] = ". ".join(dict.fromkeys(problems[saved]))
+        marks = coverage[saved]
+        mine = [info for _, name, info in files if name == saved]
+        for at, key in enumerate(mine[0]["saved"] if mine and len(mine[0]["saved"]) == len(marks) else ()):
+            if not marks[at] and _wordless(key):
+                marks[at] = 2  # no letter or digit: nothing spoken, named or timed
+        row["accounting"] = dict(
+            saved_lines=len(marks), carried=marks.count(1), context=marks.count(3), wordless=marks.count(2),
+            renamed_speakers=sum(info.get("renamed", 0) for info in mine),
+            joined_time_lines=sum(info.get("joined", 0) for info in mine),
+            sources=[dict(source=number, lines=len(detail[None]["covered"]), carried=detail[None]["covered"].count(1),
+                          context=detail[None]["covered"].count(3), second_account=detail[None]["covered"].count(4),
+                          wordless=detail[None]["covered"].count(2), lowest_shared_percent=shared.get(number))
+                     for number, detail in enumerate(details, 1) if saved in detail])
+        missing = marks.count(0)
         if missing:
             from itertools import islice
-            gaps = re.finditer(b"\x00+", coverage[saved])
+            gaps = re.finditer(b"\x00+", marks)
             row.update(status="INCOMPLETE", unmatched_saved_lines=missing,
                        unmatched_saved_ranges=[[m.start() + 1, m.end()] for m in islice(gaps, 10)])
             row.setdefault("reason", f"{missing} saved verbatim line(s) unmatched across the supplied sources")
     return [results[path] for path in sorted(results)]
+
+
+def _spans(numbers):
+    """Ascending line numbers as inclusive [first, last] pairs."""
+    spans = []
+    for number in numbers:
+        if spans and spans[-1][1] == number - 1:
+            spans[-1][1] = number
+        else:
+            spans.append([number, number])
+    return spans
+
+
+def _spread(values):
+    """How a list of percentages is spread, for choosing a threshold. None when there is nothing to measure."""
+    ordered = sorted(values)
+    pick = lambda share: ordered[int(share * (len(ordered) - 1))]
+    return dict(stretches=len(ordered), lowest=ordered[0], tenth=pick(0.1), middle=pick(0.5), ninetieth=pick(0.9),
+                highest=ordered[-1]) if ordered else None
+
+
+def propose(pairs, controls=()):
+    """Line numbers for a reviewer to check against the originals and copy into the manifests.
+
+    It verifies nothing and records nothing. Turns pair in order by their words, so a numbered speaker
+    meets the name the saved file gives, and a time on the line above meets the saved turn that carries it.
+    What it cannot place is listed by line number for the reviewer. `counts` holds numbers only."""
+    from collections import Counter
+    from difflib import SequenceMatcher
+    if not 1 <= len(pairs) <= 32:
+        raise ValueError("a proposal takes one to 32 source transcripts")
+    sections, digests, sources = {}, {}, []
+    for source, manifest in pairs:
+        export = read_exact(Path(source))
+        expected, _ = saved_file_hashes(manifest, sections=sections, source_sha256=hashlib.sha256(export).hexdigest(), draft=True)
+        for name, digest in expected.items():
+            if digests.setdefault(name, digest) != digest:
+                raise ValueError("source manifests disagree on the saved file digest")
+        sources.append(([_key(line) for line in _lines(redact_image_keys(export.decode("utf-8")))], sorted(expected)))
+    saved = {}
+    for name in sorted(digests):
+        payload = read_exact(Path(name))
+        if hashlib.sha256(payload).hexdigest() != digests[name]:
+            raise ValueError(f"newly saved file digest mismatch: {Path(name).name}")
+        saved[name] = [_key(line) for line in _lines(_passage(payload.decode("utf-8"), sections[name][0]))]
+        if not saved[name]:
+            raise ValueError(f"no verbatim section the check can read: {Path(name).name}")
+
+    def loose(key):
+        turn = _turn(key)
+        return turn[3] if turn else "\0" + key  # a turn pairs by its words, any other line by all of it
+
+    carriers = {name: [set() for _ in lines] for name, lines in saved.items()}
+    plans = []
+    for number, (theirs, names) in enumerate(sources, 1):
+        state, where, rows, tally = bytearray(len(theirs)), {}, {}, Counter()
+        for name in names:
+            mine, ranges, ends, people = saved[name], [], [], {}
+            left = [None if state[at] else loose(key) for at, key in enumerate(theirs)]
+            matcher = SequenceMatcher(None, left, [loose(key) for key in mine], autojunk=False)
+            for i, j, size in matcher.get_matching_blocks():
+                for at, to in zip(range(i, i + size), range(j, j + size)):
+                    kind, first, a, b = _same(theirs[at], mine[to], {}), at, _turn(theirs[at]), _turn(mine[to])
+                    if not kind and a and b:
+                        above = _join(theirs[at-1], theirs[at]) if at and not state[at-1] and not a[0] and b[0] else None
+                        if above and above[0] == b[0]:
+                            a, first = above, at - 1
+                        if a[0] != b[0]:
+                            tally["time_added" if not a[0] else "time_removed" if not b[0] else "time_changed"] += 1
+                            tally["time_added_is_the_start_of_the_time_above"] += bool(above and above[0][:1] == b[0])
+                        elif a[1:3] == b[1:3]:
+                            kind = 1
+                        elif a[2] or not _PLACEHOLDER.fullmatch(a[1]):
+                            tally["named_speaker_differs"] += 1
+                        elif not (a[0] or size > 1):
+                            tally["numbered_speaker_on_a_lone_untimed_line"] += 1
+                        else:
+                            kind = 2
+                            if not _same(a, mine[to], {}) and b[1] not in people.setdefault(a[1], []):
+                                people[a[1]].append(b[1])
+                    if not kind:
+                        continue
+                    tally["renamed"] += kind == 2
+                    tally["joined_time_lines"] += first != at
+                    for line in range(first, at + 1):
+                        state[line], where[line] = 1, (name, to)
+                    carriers[name][to].add(number)
+                    if ranges and ranges[-1][1] == first and ends[-1] == to:
+                        ranges[-1][1], ends[-1] = at + 1, to + 1
+                    else:
+                        ranges.append([first + 1, at + 1, to + 1])
+                        ends.append(to + 1)
+            for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+                for at, to in zip(range(i1, i2), range(j1, j2)) if tag == "replace" and i2 - i1 == j2 - j1 else ():
+                    a, b = _turn(theirs[at]), _turn(mine[to])
+                    if a and b and a[:3] == b[:3] and not state[at]:
+                        close = SequenceMatcher(None, a[3], b[3], autojunk=False).ratio() >= 0.8
+                        tally["words_differ_slightly" if close else "words_differ"] += 1
+            rows[name] = dict(source_ranges=ranges, **({"speaker_names": people} if people else {}))
+        rest = [at for at in range(len(theirs)) if not state[at] and not _wordless(theirs[at])]
+        context = [at for at in rest if _aside(theirs[at])]
+        for at in rest:
+            state[at] = 3 if at in context and len(context) <= CONTEXT_LINES else 4 if len(sources) > 1 else 0
+        plans.append((theirs, names, state, where, rows, tally))
+
+    def spreads(account, reference):
+        return {f"runs_of_{run}_words_in_stretches_of_{size}": _spread([row[2] for row in _shared(account, reference, run, size)])
+                for run in (3, 4) for size in (40, 60, 100)}
+
+    speakers = {turn[1].casefold() for theirs, *_ in plans for key in theirs for turn in [_turn(key)] if turn}
+    speakers.update(turn[1].casefold() for name, lines in saved.items() for at, key in enumerate(lines)
+                    if carriers[name][at] for turn in [_turn(key)] if turn)
+    report, manifest_rows, review = [], [], dict(sources=[], files=[])
+    for number, (theirs, names, state, where, rows, tally) in enumerate(plans, 1):
+        reference = [word for name in sorted(saved) for at, key in enumerate(saved[name])
+                     if carriers[name][at] - {number} for word in _words(key)]
+        account = [(at + 1, key) for at, key in enumerate(theirs) if state[at] == 4]
+        own = [(at + 1, key) for at, key in enumerate(theirs)
+               if state[at] == 1 and carriers[where[at][0]][where[at][1]] == {number}]
+        measured = dict(second_account=spreads(account, reference), own_lines_no_other_export_carries=spreads(own, reference))
+        stretches = _shared(account, reference)
+        for first, last, percent in stretches:
+            for at in range(first - 1, last) if percent < SECOND_ACCOUNT_PERCENT else ():
+                state[at] = 0 if state[at] == 4 else state[at]
+        row = rows[names[0]]
+        for field, mark in (("source_context", 3), ("second_account", 4)):
+            spans = _spans([at + 1 for at in range(len(theirs)) if state[at] == mark])
+            if spans:
+                row[field] = spans
+        todo = _spans([at + 1 for at in range(len(theirs)) if not state[at] and not _wordless(theirs[at])])
+        report.append(dict(
+            source=number, lines=len(theirs), carried=state.count(1), context=state.count(3), second_account=state.count(4),
+            wordless=sum(not state[at] and _wordless(key) for at, key in enumerate(theirs)),
+            to_review=sum(last - first + 1 for first, last in todo),
+            numbered_speakers_named=len({label for item in rows.values() for label in item.get("speaker_names", ())}),
+            most_names_for_one_numbered_speaker=max(
+                [len(people) for item in rows.values() for people in item.get("speaker_names", {}).values()], default=0),
+            lowest_shared_percent=min((stretch[2] for stretch in stretches), default=None),
+            differences=dict(sorted(tally.items())), shared_wording=measured))
+        manifest_rows.append(dict(source=number, rows={Path(name).name: item for name, item in rows.items()}))
+        review["sources"].append(dict(source=number, lines=todo))
+    for index, name in enumerate(sorted(saved), 1):
+        lines = saved[name]
+        rest = [at for at in range(len(lines)) if not carriers[name][at] and not _wordless(lines[at])]
+        context = [at for at in rest if _aside(lines[at], speakers)]
+        todo = [at for at in rest if at not in context]
+        if context:
+            next(item["rows"][Path(name).name] for item in manifest_rows
+                 if Path(name).name in item["rows"])["saved_context"] = _spans([at + 1 for at in context])
+        report.append(dict(
+            file=index, saved_lines=len(lines), carried=sum(map(bool, carriers[name])), context=len(context),
+            wordless=sum(not carriers[name][at] and _wordless(key) for at, key in enumerate(lines)), to_review=len(todo),
+            to_review_starting_with_a_time=sum(bool(_TIME_LINE.match(lines[at])) for at in todo),
+            to_review_turns=sum(bool(_turn(lines[at])) for at in todo)))
+        review["files"].append(dict(file=Path(name).name, lines=_spans([at + 1 for at in todo])))
+    unrelated = []
+    for control in controls:
+        text = read_exact(Path(control)).decode("utf-8")
+        lines = [(at + 1, _key(line)) for at, line in enumerate(_lines(redact_image_keys(text)))]
+        everything = [word for name in sorted(saved) for at, key in enumerate(saved[name]) if carriers[name][at]
+                      for word in _words(key)]
+        unrelated.append(spreads(lines, everything))
+    return dict(script_version=SCRIPT_VERSION, proposal_only=True, issues_authority_receipt=False,
+                note="Nothing is verified. Check each boundary against the originals before copying a row into its "
+                     "manifest. manifest_rows and review can hold names from the saved file. counts holds numbers only.",
+                counts=dict(sources=[row for row in report if "source" in row], files=[row for row in report if "file" in row],
+                            another_meeting=unrelated, threshold=dict(
+                                run=SECOND_ACCOUNT_RUN, words=SECOND_ACCOUNT_WORDS, percent=SECOND_ACCOUNT_PERCENT)),
+                manifest_rows=manifest_rows, review=review)
 
 
 def audit_dir(
@@ -629,11 +1063,27 @@ def main(argv=None) -> int:
                              "counting nonblank speech lines continuously across all sections. For introductory "
                              "recording context include introduction_sha256 of all saved bytes from the start of the "
                              "file up to but excluding the first ## speech heading, including original line endings.")
+    parser.add_argument("--propose", action="store_true",
+                        help="with --source-transcript, --saved-manifest and any --also-source: print line numbers "
+                             "for the reviewer to check and copy into the manifests. Verifies and records nothing")
+    parser.add_argument("--control-source", action="append", default=[], metavar="TRANSCRIPT",
+                        help="with --propose: an export of another meeting, to measure how much wording unrelated "
+                             "speech shares with this filing (repeatable)")
     args = parser.parse_args(argv)
 
     if args.version:
         print(SCRIPT_VERSION)
         return 0
+    if args.propose:
+        try:
+            if args.file or args.meetings_dir or not (args.source_transcript and args.saved_manifest):
+                raise ValueError("--propose requires --source-transcript and --saved-manifest")
+            plan = propose([(args.source_transcript, args.saved_manifest), *args.also_source], args.control_source)
+        except (OSError, ValueError, UnicodeError, KeyError, TypeError) as exc:
+            print(f"ERROR: no proposal: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(plan, indent=2, ensure_ascii=False))
+        return int(any(row["to_review"] for kind in ("sources", "files") for row in plan["counts"][kind]))
 
     if not args.meetings_dir and not args.file and not args.saved_manifest:
         print(
@@ -699,6 +1149,12 @@ def main(argv=None) -> int:
         if args.only_incomplete
         else results
     )
+    counts = [r["accounting"] for r in results if "accounting" in r]
+    remainder = UNVERIFIED_REMAINDER + [text for text, used in (
+        (REVIEWED_REMAINDER[0], any(row["renamed_speakers"] for row in counts)),
+        (REVIEWED_REMAINDER[1], any(source["second_account"] for row in counts for source in row["sources"])),
+        (REVIEWED_REMAINDER[2], any(row["context"] or any(source["context"] for source in row["sources"]) for row in counts)),
+    ) if used]
 
     if args.json:
         print(
@@ -712,7 +1168,7 @@ def main(argv=None) -> int:
                         if incomplete_count == 0
                         else "incomplete-corpus"
                     ),
-                    "unverified_remainder": UNVERIFIED_REMAINDER,
+                    "unverified_remainder": remainder,
                     "dir": str(meetings_dir) if meetings_dir else None,
                     "scope": "exact-saved-files" if exact else "directory",
                     "source_count": int(bool(args.source_transcript)) + len(args.also_source),
@@ -764,6 +1220,18 @@ def main(argv=None) -> int:
                 print(f"  Check source numbers {r['failed_sources']} in command order.")
             if r.get("unmatched_saved_ranges"):
                 print(f"  {r['unmatched_saved_lines']} unverified saved lines. First ranges {r['unmatched_saved_ranges']}")
+            if r.get("uncorroborated_source_ranges"):
+                print(f"  Second account not found in the saved conversation, by source: {r['uncorroborated_source_ranges']}")
+            if r.get("accounting"):
+                a = r["accounting"]
+                print(f"  Saved lines: {a['carried']} carried ({a['renamed_speakers']} with a reviewed speaker name, "
+                      f"{a['joined_time_lines']} with the time from the line above), "
+                      f"{a['context']} reviewed context, {a['wordless']} without a letter or digit, of {a['saved_lines']}.")
+                for source in a["sources"]:
+                    print(f"  Source {source['source']}: {source['carried']} carried, {source['context']} reviewed context, "
+                          f"{source['second_account']} second account"
+                          + (f" (lowest shared wording {source['lowest_shared_percent']}%)" if source["second_account"] else "")
+                          + f", {source['wordless']} without a letter or digit, of {source['lines']}.")
         if not listed:
             print("(none — no audited file matches the active listing filter)")
         print()
@@ -778,7 +1246,7 @@ def main(argv=None) -> int:
             + ("complete-corpus" if incomplete_count == 0 else "incomplete-corpus")
         )
         print("Unverified remainder:")
-        for item in UNVERIFIED_REMAINDER:
+        for item in remainder:
             print(f"- {item}")
         if keyed_files:
             print()
