@@ -46,6 +46,13 @@ When no doc matches, widen the search in this order:
 When several docs match, take the one whose name contains the date exactly; if more than one remains, list them
 and ask the user to pick.
 
+With workspace-mcp, `fetch-meeting.py` runs this search by name and modified date. A Drive shortcut is a pointer,
+and the search does not show what it points at, so the fetch never takes one for a document. It reads the document
+when exactly one matches and tells how many shortcuts it set aside. No document, more than one, or a search with
+more results than one page stays open. Review the document and run the named fetch with `--document-id <ID>`: that
+reads the reviewed document with no search. It is refused when the saved meeting names another Google document or
+another transcript tab, and when the document no longer holds the saved tab.
+
 ### Step 3: Fetch the doc content
 
 Fetch the whole doc with the session's Drive file-read tool. A Gemini notes doc usually has two tabs:
@@ -234,6 +241,19 @@ even when read on another day. A different account cannot replace the export wit
 The daily window rechecks the Google document for a reviewed filing or ordinary export. A
 `local-only` result locates an earlier file for review. It cannot verify the original words.
 Run the joint check above for any additional recordings.
+
+**Google signs a new address for the same image from time to time.** The digest in a snapshot line covers
+those addresses, so an earlier read's digest can stop matching while the notes and the speech are unchanged.
+The fetch tells the cases apart. When only image addresses differ, the saved copy stays as it is and the
+result carries `image_links`: how many addresses the document has, and how many of them the saved copy or
+the filing record does not hold. The window lists the document under `image_links_changed`. The meeting
+still counts as saved and a filing stays filed. Changed notes or changed speech keep the filing open, as
+before. A filing whose header carries an earlier read's stamp passes its first check only when the saved
+files hold the document's notes word for word apart from those addresses. Registration then records that
+stamp, and the difference is told at every read until a registration records the document as it is. No
+image is fetched or compared. A changed access key alone counts as no changed address, because a key is
+never kept. A filing record written before this release holds no digest that sets addresses aside: after
+a changed address it stays open until it is renewed with `--replace-filing`.
 
 A changed word, a missing meeting or an extra meeting that names
 the source requires reconciliation. A window sweep keeps a registered source on its unsaved list if a
