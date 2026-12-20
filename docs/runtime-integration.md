@@ -1695,10 +1695,10 @@ child in its own chat, which 0.3.0 allows and records there with an `rpcId`.
   knows 0.3.0-rc.4's catalog: the tools above, and those that only read or act inside the session (`read`, `glob`,
   `grep`, the terminal and job readers, `todo_write`, `skill`, `web_search`, `web_fetch`, the session searches, goals,
   team tasks, `subagent` and `subagent_fork`, whose child is judged call by call, `ralph`, which starts such children
-  by dsh's own fixed script, `plugin_market`). A name beyond it waits: a program (`workflow`, `cua_run_code`, `pwsh`),
-  the desktop (`cua`), another host or folder (`change_host`, a host's own copies of a tool, `enter_worktree`,
-  `exit_worktree`), a write under dsh's home (`load_workspace_dependencies`, which takes no input and copies dsh's
-  bundled runtime there the first time), a plugin's own tool, or a later release's.
+  by dsh's own fixed script, `load_workspace_dependencies`, which takes no input and copies the app's own runtime to
+  its fixed folder under dsh's home the first time, `plugin_market`). A name beyond it waits: a program (`workflow`,
+  `cua_run_code`, `pwsh`), the desktop (`cua`), another host or folder (`change_host`, a host's own copies of a tool,
+  `enter_worktree`, `exit_worktree`), a plugin's own tool, or a later release's.
 - dsh's own command in a shell (`dsh`, the desktop app's CLI, `npx @deepseek-ai/dsh`, `pnpm dsh`) starts a session
   where only the desktop and web profiles carry the adapter, or changes dsh's plugins and profiles: it waits for the
   code, its `--version` and `--help` aside. `dsh` is among the harness programs whose write waits for the code.

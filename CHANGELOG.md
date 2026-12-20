@@ -15,7 +15,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 ### Changed
 
 - DeepSeek Harness 0.3.0 is the supported line (`>=0.3.0-rc.4 <0.3.1-0`). The adapter, setup, the doctor, the record reader and the guard are written for it, and the offline engine test runs on 0.3.0-rc.4. An adapter written for 0.2.2 does not load on 0.3.0: install this release before opening a DeepSeek chat there.
-- In a DeepSeek chat, a call that names another execution host is held, and a chat whose record shows that it moved over a sealed folder is granted nothing. A tool the guard has no entry for waits for the person’s code. `ralph`, which starts child agents by dsh’s own script, is known. A tool whose package the app does not carry waits like any other name the guard does not know.
+- In a DeepSeek chat, a call that names another execution host is held, and a chat whose record shows that it moved over a sealed folder is granted nothing. A tool the guard has no entry for waits for the person’s code. `ralph`, which starts child agents by dsh’s own script, and `load_workspace_dependencies`, which copies the app’s own runtime to its fixed folder, pass. A tool whose package the app does not carry waits like any other name the guard does not know.
 
 ### Fixed
 

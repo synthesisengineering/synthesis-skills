@@ -206,8 +206,7 @@ DSH = {"session_id": SID, "transcript_path": "", "dsh": {"sandbox": {"mode": "wo
     ("cua_run_code", {"code": "await click({ x: 10, y: 10 })"}), ("cua", {"method": "click", "x": 10, "y": 10}),
     ("workflow", {"script": "await agent('audit the invented ledger')"}), ("pwsh", {"command": "Get-ChildItem"}),
     ("change_host", {"host": "invented-host"}), ("invented-host_bash", {"command": "ls"}),
-    ("enter_worktree", {"name": "ledger"}), ("exit_worktree", {}), ("load_workspace_dependencies", {}),
-    ("invented_ledger_tool", {}),
+    ("enter_worktree", {"name": "ledger"}), ("exit_worktree", {}), ("invented_ledger_tool", {}),
 ])
 def test_in_a_dsh_session_a_tool_outside_its_catalog_waits_for_the_principals_code(dsh_home, tmp_path, tool, asked):
     """0.3.0 added tools that run a program (workflow, cua_run_code), drive the desktop (cua) or move the session to another
@@ -232,6 +231,14 @@ def test_in_a_dsh_session_ralph_which_only_starts_child_agents_passes(dsh_home, 
     The script starts one child agent a round, as `subagent` does, and each child's call reaches the guard as a call of
     its own; the tool's own code touches no file, shell or other program."""
     assert check("ralph", {"objective": "finish the invented ledger", "maxRounds": 3}, tmp_path, session=dict(DSH)) is None
+
+
+def test_in_a_dsh_session_the_tool_that_copies_the_apps_own_runtime_passes(dsh_home, tmp_path):
+    """`load_workspace_dependencies` takes no input: the first call copies the runtime the app carries to the app's fixed
+    folder under dsh's home, and later calls only check it. It runs no program. Its folder is set in the app's own
+    configuration, which a model changes only through `plugin_manager`, whose changes wait for the code. dsh's Office skill
+    calls it before any document script, so a hold here would stop every document task for a code."""
+    assert check("load_workspace_dependencies", {}, tmp_path, session=dict(DSH)) is None
 
 
 NOT_SHIPPED = ("lsp list_session list_workspace subagent_oar stagehand_act stagehand_extract stagehand_navigate stagehand_observe "
