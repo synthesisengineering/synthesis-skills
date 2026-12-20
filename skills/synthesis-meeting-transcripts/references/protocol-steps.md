@@ -169,11 +169,14 @@ Markdown's backslash before punctuation, zero-width characters and runs of space
 mark, capital letter, time or speaker still fails. The result names the two line numbers and the part that
 differs, never the text. A line with no letter or digit needs no entry on either side.
 
-Four more fields on a manifest row record what the reviewer checked. Each holds line numbers, never text.
+Five more fields on a manifest row record what the reviewer checked. Each holds line numbers, never text.
 
 - `source_context` lists inclusive `[first, last]` pairs of export lines that are the provider's own title,
   date, closing line or notice. An export may have 8 such lines. A turn, or a line that starts with a time,
-  is refused.
+  is refused, with two exceptions. A title that reads as a turn only for its colon passes when it stands
+  above the export's speech, no other line of the export has its label, and no one speaks under that label
+  anywhere in the filing. A line that starts with a time passes when what follows introduces a source:
+  under a provider's label such as `Source` or `Recording`, or with a link.
 - `second_account` lists `[first, last]` pairs of export lines that are a second recording of speech the
   file already carries from another export. Two recorders never write one exchange letter for letter, so the
   exchange is saved once and the other account is declared. It belongs to the joint check only. In every
@@ -183,17 +186,37 @@ Four more fields on a manifest row record what the reviewer checked. Each holds 
   short to compare, so carry it. The measure finds a passage of about 30 words that no other export
   carries. A shorter one can pass, so read the second account for anything said only there. Keep the
   original export. Where the two accounts differ on a name, a number or a decision, carry both versions.
+  Next to the lines the file carries from the same export, the account must go on with the words the file
+  holds there. Where it holds three or more words first, the result names the source line and the saved
+  line. Those words are in no line of the file, so carry that line. `second_account_differences` counts
+  each place where the account and the file say something else, by line number and size, and lists the
+  first 20. `second_account_speakers` lists each turn whose words the file gives to another speaker. A
+  numbered speaker is compared once it has a reviewed name. `second_account_labels_not_in_the_file` gives
+  the first line of each name the file does not have. None of the three fails the check. Read each place
+  in both originals. Times in a second account are not compared.
+- `split_turns` lists `[source line, saved line]` pairs for a turn that a saved line holds in part: a
+  recording that starts or stops inside a turn, a turn the file writes on two lines, or one saved line that
+  one export begins and another ends. The part is the beginning or the end of the turn, word for word and
+  under the same speaker. A saved line that begins the turn keeps its time. List a source line twice when
+  two saved lines hold it between them: they must hold every word once. Parts from two exports must cover
+  every word of their saved line and share at least three words where they meet. The words of the turn
+  that the saved line leaves out must be the file's next words on that side. A word missing at the cut
+  fails, and so do words written on both sides of it. It belongs to the joint check only.
 - `speaker_names` gives the reviewed names of a recorder's numbered speaker, such as
   `{"Speaker 2": ["Ada Quill"]}`. One numbered speaker can be several people. A saved label that cites a
   number, such as `Ada Quill (Plaud Speaker 2, mapped)`, needs no entry and must cite the number the
   recorder gave. A name the recorder itself gave cannot change.
 - `saved_context` lists `[first, last]` pairs of saved verbatim lines that are the filer's own, such as a
   list of sources or a table of speakers. A line that starts with a time, or a turn of any speaker in the
-  filing, is refused.
+  filing, is refused, with two exceptions. A line that starts with a time and introduces a source passes,
+  as in `source_context`. So does a row of a table that compares the exports. Each cell that starts with a
+  time, or is a turn of a speaker in the filing, must quote an export word for word, and the row must hold
+  one such quotation. A quotation may run across turns and time blocks. Who said the words, and when,
+  stays with the reviewer.
 
 A recorder can write a turn's time on the line above it. The saved turn may carry that time itself when the
-time, the speaker and the words are the same. An export with no speech takes `"source_ranges": []` beside
-`source_context`.
+time, the speaker and the words are the same. The same holds for a turn in `split_turns`. An export with no
+speech takes `"source_ranges": []` beside `source_context`.
 
 `--propose` drafts these rows. Give it the same exports, and manifests with only `path` and `sha256` (and
 the reviewed sections, where a file has them). It pairs turns by their words and prints `manifest_rows`, the
@@ -202,8 +225,17 @@ each boundary against the originals before copying a row into a manifest. `--con
 of another meeting, to show how much wording unrelated speech shares with this filing. `counts` holds numbers
 only. The other two parts can hold names from the saved file.
 
+Under `review`, each source also lists where an export and the file differ, by line number:
+`lines_that_differ` pairs a source line with the saved line that holds its words and names the part that
+differs (the time, the speaker label or the words), and `second_account_differences` and
+`second_account_speakers` list the places in a second account. Add `--readings` to print both readings of
+each place with the two lines either side of it. Those are the meeting's own words, so keep that output on
+this machine. The proposal sets a title aside only above speech that carries a time. In an export with no
+time, the line stays with the reviewer.
+
 In the result, `accounting` counts every saved line (carried, reviewed context, without a letter or digit)
-and every line of each source, with the lowest shared wording of each second account. The
+and every line of each source, with the lowest shared wording of each second account. It also counts the
+saved lines that hold a turn in part and the context lines that compare the exports. The
 `unverified_remainder` says what the reviewed fields leave to the reviewer.
 
 In an older filing, count speech in a Plaud opening, the Google Meet conversation and a

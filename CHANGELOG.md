@@ -4,6 +4,19 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.66.0] - 2026-12-20
+
+### Added
+
+- A reviewer can record a turn that a recording starts or stops inside. The saved line holds the beginning or the end of the turn word for word, and the rest must be the file’s next words on that side. One saved line can hold a turn that one recording begins and another ends, where the two share at least three words.
+- The joint check lists each place where a second recording and the saved file say something else, by line number: a name, one changed word, a short turn that only one recording holds, a turn given to another speaker. A draft of the line numbers can print both readings with the two lines either side of each, for the reviewer’s own machine.
+
+### Fixed
+
+- A turn that only one recording held could pass as a second recording of speech the file already carries when it stood at a join. Next to the lines the file carries from a recording, the rest of that recording must now go on with the file’s next words. More than two words that the recording holds first fail, and the result names both lines.
+- A provider’s title that contains a colon was read as a turn and held a filing open. A reviewer can record it as a title when it stands above the recording’s speech and no one in the filing speaks under its label.
+- A line that starts with a time and introduces a source was refused as the filer’s own line, and so was a row of a table that compares the recordings. Each now passes on a reviewer’s entry: the first under a provider’s label or with a link, the second when its cells quote a recording word for word.
+
 ## [5.65.0] - 2026-12-20
 
 ### Added

@@ -4885,6 +4885,21 @@ PLUGIN_BUDGET += 15 + 33 + 83 + 6
 # each tab (2).
 CORE_BUDGET += 8 + 23 + 5 + 2
 PLUGIN_BUDGET += 8 + 23 + 5 + 2
+# Joins between recordings (1.12.0 of the transcripts skill). What a reviewer may set aside takes 49 lines: the
+# cells of a table row and a time that introduces a source (12), a comparison row that quotes an export (16), a
+# title that reads as a turn (17), and a link's pattern with the remainder texts (4). A turn held in part takes
+# 56: how a source turn and a saved line share it (22), reading split_turns on a row (32) and its shape in a
+# manifest (2). The joint check adds 129: which export carries each line and who speaks (10), a title's label
+# and the exports' words (8), a comparison row among saved context (1), a split line covered by its parts (29),
+# each export's words in its own order (16), the stretches it alone holds (9), the rule at a join (29), the
+# places that differ (5), labels the file lacks (11), turns given to another speaker (5) and the counts in the
+# result (6). Comparing words takes 71: letters and runs (10), agreement beside a join (15), the places two
+# accounts differ with the lines that agree (34), and two speakers on one stretch (12). The proposal adds 61: a
+# turn held in part (13), a title (7), the pairs that differ (2), both readings and which pairs stay open (12),
+# the exports' words and the saved labels (2), the listed differences and speakers (21), counts and rows (3) and
+# the note (1). Options and output are 21: --readings (5), the remainder (1), the printed differences, speakers
+# and labels (13) and the counts (2).
+PLUGIN_BUDGET += 49 + 56 + 129 + 71 + 61 + 21
 
 
 def test_core_stays_within_its_budget():

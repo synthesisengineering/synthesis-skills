@@ -1,10 +1,11 @@
-# Release notes for 1.11.0, 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.12.0, 1.11.0, 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.12.0 — check the joins between recordings, and list where two accounts differ
 - 1.11.0 — read a reviewed document, and tell a changed image address from changed words
 - 1.10.0 — compare recordings by speaker, time and words
 - 1.9.0 — verify older recordings split across named sections
@@ -30,6 +31,45 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.12.0 — check the joins between recordings, and list where two accounts differ
+
+A hand comparison of filings with their exports showed two faults. The joint check held a filing open
+over a line it could not read, and it passed a join it should have stopped. Four kinds of line now pass on
+a reviewer's entry: [what a reviewer may set aside](protocol-steps.md#when-recordings-overlap) gives each
+one's rule.
+
+- A provider's title that contains a colon read as a turn. It is listed under `source_context` when it
+  stands above the export's speech, no other line of the export has its label, and no one speaks under
+  that label in the filing.
+- A turn that a recording starts or stops inside could not be placed. `split_turns` pairs the source line
+  with the saved line that holds part of it. The part is the beginning or the end of the turn, word for
+  word, and the rest must be the file's next words on that side. One saved line may hold a turn that one
+  export begins and another ends, where the two share at least three words.
+- A line that starts with a time and introduces a source was refused as context. It passes under a
+  provider's label such as `Source`, or with a link. A time alone, a time with other words and a timed
+  turn are still speech.
+- A row of a table that compares the exports was refused as saved context. It passes when each cell that
+  starts with a time, or is a speaker's turn, quotes an export word for word.
+
+A second account was checked for shared wording in stretches of 40 words and for nothing else. A turn that
+only one recording held could be listed as a second account at a join and pass. The check now reads each
+join. Next to the lines the file carries from an export, that export's second account must go on with the
+words the file holds there. More than two words that the export holds first fail, and the result names the
+source line and the saved line. At a cut inside a turn, one missing word fails, and so do words written on
+both sides of the cut.
+
+The check also lists what it left unseen. `second_account_differences` counts each place where a second
+account and the file say something else: a name, one changed word, a short turn that only one recording
+holds. `second_account_speakers` lists each turn whose words the file gives to another speaker, and
+`second_account_labels_not_in_the_file` each name the file does not have. None of them fails the check.
+`--propose` lists the same places under `review`, with the carried lines that differ, by line number. With
+`--readings` it prints both readings of each place and the two lines either side. Those are the meeting's
+own words, so that output stays on the machine.
+
+Three limits remain. Times in a second account are not compared. A numbered speaker in a second account is
+compared only once a reviewer has named it. A join is read where the file's lines adjoin: where a file
+places one recording's passages apart, only the stretch check covers them.
 
 ## 1.11.0 — read a reviewed document, and tell a changed image address from changed words
 
