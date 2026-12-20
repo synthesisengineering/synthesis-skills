@@ -4900,6 +4900,19 @@ PLUGIN_BUDGET += 8 + 23 + 5 + 2
 # the note (1). Options and output are 21: --readings (5), the remainder (1), the printed differences, speakers
 # and labels (13) and the counts (2).
 PLUGIN_BUDGET += 49 + 56 + 129 + 71 + 61 + 21
+# The daily review (3.32.0 of the rituals skill). A further heading read by name takes 65 lines. The plan's reader
+# has 42 of them: a heading's words as a caller names them (5) and what a named heading says (1), what the nearest
+# heading says apart from whether it holds entries (3), a named heading and a heading that is itself an entry (9),
+# the bullets beneath such a heading as its detail (2), its entry closed at the next heading and at the plan's end
+# (8), one place that makes an entry of a list row or of a heading (2), whether a block carries a Decay ID (5) and
+# the reader's own account of all this (7). The comparison has 23: the names given and a name with no word in it
+# (6), where each was read (3), the lines that say so (11), the option (2) and printing them (1). The count of
+# entries with no ID on a passing comparison takes 10: one rule for the exit status, which the comparison now needs
+# before it returns (5), carrying the count (2) and its sentence (3). A relative link compared by its file takes 33:
+# the link pattern and the file a destination leads to (15), its import (1), the folder of each list and of a file
+# named for an asked request (8), the rows matched that way (4), the option (3) and counting them in the output
+# (2). The usage text is 2.
+PLUGIN_BUDGET += 65 + 10 + 33 + 2
 
 
 def test_core_stays_within_its_budget():
