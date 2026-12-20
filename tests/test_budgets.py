@@ -4879,6 +4879,12 @@ PLUGIN_BUDGET += 28
 # aside and the count of changed ones (36), what a filing check accepts and records (30), a saved export beside
 # the document (7), the window (5) and the fetch's own result (5). Its usage text is 6.
 PLUGIN_BUDGET += 15 + 33 + 83 + 6
+# Tabs a batch creates. Reading a batch's result by position takes 38 lines: the batch's name, the pattern of a
+# step's own part and whether a batch holds a create step (8), the tabs a batch created (23), a call's input kept
+# beside its name with each call answering as a tuple of numbers (5), and starting on such a batch and recording
+# each tab (2).
+CORE_BUDGET += 8 + 23 + 5 + 2
+PLUGIN_BUDGET += 8 + 23 + 5 + 2
 
 
 def test_core_stays_within_its_budget():
