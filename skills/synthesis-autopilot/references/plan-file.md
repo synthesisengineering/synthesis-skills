@@ -189,6 +189,15 @@ contact a provider. An omitted ready ID, an outside ID, an ambiguous record or
 an unclassified row returns `review` and a nonzero exit. Reconcile the record.
 Keep unrelated work and each approval boundary intact.
 
+When a project specifies a Python name or path, use the installed launcher for this check.
+Run `"$HOME/.synthesis/v5/bin/synthesis" candidate --project-python python3 --backlog <path>`
+with the project's actual name or path and the same planning options. The launcher checks the
+first matching file on the caller's search path or the exact path supplied. It runs the planner
+in its isolated process only when that file selects the same protected program and base environment.
+A shell function, a project virtual environment or a changed selection needs the usual separate
+verification and approval. On refusal (exit 2), keep the project’s choice and report the mismatch.
+The command never starts an alias or switches to another interpreter.
+
 Record each full candidate's first submission under `## Build history` in
 that same file as `- YYYY-MM-DD <full Git tree ID> <evidence or reason>`.
 Use one project day and the same timezone on every machine. Reconcile with

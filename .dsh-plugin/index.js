@@ -8,8 +8,10 @@
 
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const name = 'synthesis-skills-dsh'
 export const inject = ['tools']
@@ -25,18 +27,61 @@ const KEPT = 4096 // verdicts kept for calls whose guard has not run yet
 
 export function apply (ctx) {
   createAdapter(ctx)
-  ctx.inject(['commands'], (interactive) => interactive.commands.register({
-    name: 'synthesis-workspace',
-    description: 'Compare this chat’s current folder, starting folder and file sandbox',
-    recordInput: false,
-    handler: ({ agent, rawInput }) => rawInput.trim()
-      ? { kind: 'error', text: 'This command takes no arguments.' }
-      : { kind: 'success', text: workspaceStatus(ctx, agent.session) },
-  }))
+  const register = (name, description, report) => ctx.inject(['commands'], (interactive) =>
+    interactive.commands.register({
+      name, description, recordInput: false,
+      handler: ({ agent, rawInput }) => rawInput.trim()
+        ? { kind: 'error', text: 'This command takes no arguments.' }
+        : report(agent.session),
+    }))
+  register('synthesis-catalog', 'Check the loaded skills against this profile’s package without asking a model',
+    async session => ({ kind: 'success', text: await catalogStatus(ctx, session) }))
+  register('synthesis-workspace', 'Compare this chat’s current folder, starting folder and file sandbox',
+    session => ({ kind: 'success', text: workspaceStatus(ctx, session) }))
 }
 
 function reportedPath (value) {
   return typeof value === 'string' && isAbsolute(value) && !value.includes('\0')
+}
+
+// A complete package can still be missing a skill in the host's registry. Only read bytes from
+// this adapter's package. Another provider can supply the same name, even with the same text.
+async function catalogStatus (ctx, session) {
+  const unknown = 'The skill catalog is unverified. Check this profile’s package and registry in a fresh session.'
+  try {
+    const cwd = reportedFolder(ctx, session)
+    const profile = ctx.get('profileContext')
+    if (!reportedPath(cwd) || !reportedPath(profile?.dir) || !['desktop', 'web'].includes(profile.name)) return unknown
+    const root = await realpath(join(profile.dir, 'node_modules', name))
+    if (join(root, 'index.js') !== await realpath(fileURLToPath(import.meta.url))) return unknown
+    const folder = join(root, 'skills')
+    if (!(await lstat(folder)).isDirectory()) return unknown
+    const dirs = await readdir(folder, { withFileTypes: true })
+    if (!dirs.length || dirs.some(d => !d.isDirectory())) return unknown
+    const registry = ctx.get('skills')
+    const catalog = await registry.snapshot({ cwd })
+    if (catalog?.complete !== true || !Array.isArray(catalog.skills)) return unknown
+    let missing = 0
+    let different = 0
+    for (const skill of dirs) {
+      const path = join(folder, skill.name, 'SKILL.md')
+      if (!(await lstat(path)).isFile()) return unknown
+      const rows = catalog.skills.filter(row => row.name === skill.name)
+      if (!rows.length) {
+        missing++
+        continue
+      }
+      const loaded = await registry.get(skill.name, { cwd })
+      const source = await readFile(path, 'utf8')
+      const header = /^---\r?\n[\s\S]*?^---\r?\n/m.exec(source)
+      if (rows.length !== 1 || loaded?.provider !== 'synthesis' || loaded.path !== path ||
+          header?.index !== 0 || loaded.content !== source.slice(header[0].length).trim()) different++
+    }
+    if (reportedFolder(ctx, session) !== cwd) return unknown
+    return 'The ' + profile.name + ' registry matches ' + (dirs.length - missing - different) + ' of ' + dirs.length +
+      ' packaged skills. Missing ' + missing + '. Different or ambiguous ' + different +
+      '. Model visibility and guard behavior need separate checks.'
+  } catch { return unknown }
 }
 
 // The native command's result is logged. Use fixed descriptions and a count, never the paths or session ID.

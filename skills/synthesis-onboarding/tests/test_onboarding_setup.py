@@ -612,6 +612,103 @@ def test_the_install_reference_says_how_the_two_files_are_installed_and_what_the
         assert said in reference, said
 
 
+@pytest.fixture
+def pilot(tmp_path, monkeypatch):
+    seat = Path.home() / ".claude-test"
+    seat.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(seat))
+    binary, log = fake_cli(tmp_path, "claude", {"auth status --json": (0, {"loggedIn": True}), "--settings": (17, "")})
+    monkeypatch.setenv("SYNTHESIS_CLAUDE_BIN", binary)
+    return seat / "projects", log
+
+
+def test_pilot_diagnoses_an_empty_profile_without_creating_a_record(pilot, system, capsys):
+    root, log = pilot
+    assert setup.main(["sandbox-pilot", "--start", "--dry-run"]) == 0
+    assert not root.exists() and not log.exists()
+    assert setup.main(["sandbox-pilot"]) == 0
+    assert "No pilot started" in capsys.readouterr().out
+    assert calls(log) == ["auth status --json"]
+    assert not root.exists() and not setup.sandbox.staged("claude").exists() and not system.exists()
+
+
+def test_pilot_rechecks_in_launching_terminal_and_preserves_session_settings(pilot, system, monkeypatch):
+    root, log = pilot
+    root.mkdir()
+    existing = root / "existing.jsonl"
+    existing.write_text("untouched")
+    for stream in (sys.stdin, sys.stdout):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+    assert setup.main(["sandbox-pilot"]) == 0
+    assert setup.main(["sandbox-pilot", "--start"]) == 17
+    before, settings = log.read_text().split("--settings ")
+    assert before.splitlines() == ["auth status --json"] * 2
+    assert settings == setup.sandbox.expected("claude") + "\n"
+    assert list(root.iterdir()) == [existing] and existing.read_text() == "untouched"
+    assert not setup.sandbox.staged("claude").exists() and not system.exists()
+
+
+@pytest.mark.parametrize("status", [(0, {"loggedIn": False}), (1, {"loggedIn": True}), (0, {"loggedIn": "true"}),
+                                    (0, {"email": "private-address"}), (0, "unreadable")])
+def test_pilot_reports_both_failures_in_the_restricted_process(pilot, tmp_path, monkeypatch, capsys, status):
+    root, log = pilot
+    (Path.home() / ".claude" / "projects").mkdir(parents=True)  # a different accessible profile
+    fake_cli(tmp_path, "claude", {"auth status --json": status})
+    for stream in (sys.stdin, sys.stdout):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+
+    def blocked(*args, **kwargs):
+        assert kwargs["dir"] == root
+        raise PermissionError()
+
+    monkeypatch.setattr(setup.tempfile, "mkdtemp", blocked)
+    assert setup.main(["sandbox-pilot", "--start"]) == 1
+    out = capsys.readouterr().out
+    assert "sign-in" in out and "transcript folder" in out and "No pilot started" in out and "private-address" not in out
+    assert not root.exists() and calls(log) == ["auth status --json"]
+
+
+def test_pilot_refuses_a_redirected_transcript_folder_and_a_noninteractive_start(pilot, tmp_path, monkeypatch, capsys):
+    root, log = pilot
+    other = tmp_path / "other"
+    other.mkdir()
+    root.symlink_to(other, target_is_directory=True)
+    assert setup.main(["sandbox-pilot"]) == 1
+    assert "transcript folder" in capsys.readouterr().out and not list(other.iterdir())
+    root.rename(root.parent / "saved")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert setup.main(["sandbox-pilot", "--start"]) == 1
+    assert "interactive terminal" in capsys.readouterr().out and calls(log) == ["auth status --json"] * 2
+
+
+def test_pilot_holds_changed_sign_in_and_failed_probe_before_launch(pilot, tmp_path, monkeypatch, capsys):
+    root, log = pilot
+    for stream in (sys.stdin, sys.stdout):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+    assert setup.main(["sandbox-pilot"]) == 0
+    fake_cli(tmp_path, "claude", {"auth status --json": (0, {"loggedIn": False})})
+    assert setup.main(["sandbox-pilot", "--start"]) == 1
+    assert "could not confirm sign-in" in capsys.readouterr().out
+    fake_cli(tmp_path, "claude", {"auth status --json": (0, {"loggedIn": True})})
+
+    def blocked(dir):
+        assert Path(dir).parent == root
+        raise PermissionError()
+
+    monkeypatch.setattr(setup.tempfile, "NamedTemporaryFile", blocked)
+    assert setup.main(["sandbox-pilot", "--start"]) == 1
+    assert "transcript folder" in capsys.readouterr().out and not root.exists()
+    assert calls(log) == ["auth status --json"] * 3
+
+
+def test_pilot_rejects_incomplete_settings_before_calling_the_client(pilot, capsys):
+    root, log = pilot
+    setup.paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+    setup.paths.config_file().write_text('{"claude_homes": ["relative-folder"]}')
+    assert setup.main(["sandbox-pilot"]) == 1
+    assert "absolute" in capsys.readouterr().out and not root.exists() and not log.exists()
+
+
 def stat_mode(path):
     return path.stat().st_mode & 0o777
 

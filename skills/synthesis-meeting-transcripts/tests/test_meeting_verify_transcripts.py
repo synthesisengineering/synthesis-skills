@@ -522,6 +522,158 @@ def _paired_check(first, second, *options):
                    "--also-source", *second, "--json", *options])
 
 
+def _named_meetings(folder, three):
+    import hashlib
+
+    names = (["## Morning session", "## Second call", "## Afternoon continuation"] if three else
+             ["## Opening recorded by Plaud", "## Remaining conversation"])
+    words = ["00:00:01\nAda: Which route?", "00:00:12\nBea: East.", "00:00:22\nAda: Thank you."][:len(names)]
+    saved = folder / "record.md"
+    head = "# Review\n> Sources: two recordings\n**Date:** 2026-12-12\n"
+    speech = [name + "\n" + text + "\n" for name, text in zip(names, words)]
+    tail = "## Notes\n## Follow-up\n" + "\n".join(words) + "\n## Other notes\n"
+    record = head + "".join(speech) + tail
+    first = _write(folder, "one.txt", "\r\n".join(words[::2]))
+    second = _write(folder, "two.txt", words[1])
+
+    def digest(file):
+        return hashlib.sha256(file.read_bytes()).hexdigest()
+
+    def prepare(body=record, labels=names, intro_digest=None):
+        saved.write_text(body)
+        row = dict(path=str(saved), sha256=digest(saved), primary_sections=labels)
+        if intro_digest is not None:
+            row["introduction_sha256"] = intro_digest
+        left = dict(row, source_sha256=digest(first), source_ranges=[[1, 2, 1], [3, 4, 5]] if three else [[1, 2, 1]])
+        right = dict(row, source_sha256=digest(second), source_ranges=[[1, 2, 3]])
+        a = _write(folder, "one.json", json.dumps([left]))
+        b = _write(folder, "two.json", json.dumps([right]))
+        return [str(first), str(a)], [str(second), str(b)]
+
+    return saved, prepare, names, speech, record
+
+
+def test_reviewed_sections_match_only_in_a_joint_source_check(tmp_path, capsys):
+    for three in (False, True):
+        saved, prepare, names, _, _ = _named_meetings(tmp_path, three)
+        one, two = prepare()
+        before = {f: f.read_bytes() for f in tmp_path.iterdir()}
+        assert v.main(["--source-transcript", one[0], "--file", str(saved), "--json"]) == 1
+        assert v.main(["--source-transcript", one[0], "--saved-manifest", one[1], "--json"]) == 2
+        capsys.readouterr()
+        for a, b in ((one, two), (two, one)):
+            assert _paired_check(a, b) == 0
+            raw = capsys.readouterr().out
+            report = json.loads(raw)
+            assert report["source_count"] == 2 and report["issues_authority_receipt"] is False
+            assert report["results"][0]["reviewed_sections"] == len(names)
+            assert all(name not in raw for name in names) and "Which route?" not in raw
+        assert before == {f: f.read_bytes() for f in tmp_path.iterdir()}
+
+
+def test_reviewed_recording_context_requires_an_exact_independent_digest_and_cannot_hide_speech(tmp_path, capsys):
+    import hashlib
+
+    for three in (False, True):
+        saved, prepare, names, _, record = _named_meetings(tmp_path, three)
+        body = record[record.index(names[0]):]
+        intro = "# Review\n> Sources: two recordings\n> **Date:** 2026-12-12\n\n"
+        if three:
+            intro += ("The operator started the recorder at 09:30 local time.\n\n"
+                      "The second device captured the call between sessions.\n\n"
+                      "The same two speakers returned for the continuation.\n\n")
+        else:
+            intro += ("The first recorder captured the opening.\n\n"
+                      "The [source list](https://example.invalid/archive) identifies both speakers.\n\n")
+            heading = "## Remainder captured by Device Name"
+            body = body.replace(names[1], heading)
+            names = [names[0], heading]
+
+        def digest(prefix):
+            return hashlib.sha256(prefix.encode("utf-8")).hexdigest()
+
+        assert _paired_check(*prepare(intro + body, names)) == 1
+        assert _paired_check(*prepare(intro + body, names, "0" * 64)) == 1
+        assert _paired_check(*prepare(intro + body, names, digest(intro))) == 0
+        if not three:
+            for subject, expected in (("Discussion", 0), ("Summary", 1), ("Notes", 1)):
+                alternative = heading.replace("Remainder", subject)
+                assert _paired_check(*prepare(intro + body.replace(heading, alternative),
+                                              [names[0], alternative], digest(intro))) == expected
+        assert _paired_check(*prepare(intro + "\n" + body, names, digest(intro))) == 1
+        crlf = intro.replace("\n", "\r\n")
+        assert _paired_check(*prepare(crlf + body, names, digest(intro))) == 1
+        assert _paired_check(*prepare(crlf + body, names, digest(crlf))) == 0
+        assert saved.read_bytes() == (crlf + body).encode()
+        for hidden in ("00:00:00", "Ada: A missing turn.", "**Bo:** A turn.", "> [00:01] Ada: A turn.",
+                       "## Unlisted call\n00:01:00\nAda: A line.", "## Notes\nA summary.", "Summary: A decision.",
+                       "## Appendix\n## Earlier conversation", "00:09:15 Speaker 1: A turn."):
+            prefix = intro + hidden + "\n\n"
+            assert _paired_check(*prepare(prefix + body, names, digest(prefix))) == 1
+        assert _paired_check(*prepare(intro + body.replace("East.", "West.", 1), names, digest(intro))) == 1
+        a, b = prepare(intro + body, names, digest(intro))
+        other = pathlib.Path(b[1])
+        data = json.loads(other.read_bytes())
+        del data[0]["introduction_sha256"]
+        other.write_text(json.dumps(data))
+        assert _paired_check(a, b) == 2
+        capsys.readouterr()
+
+
+def test_reviewed_sections_cannot_skip_speech_or_take_notes_or_an_appendix(tmp_path, capsys):
+    for three in (False, True):
+        saved, prepare, names, speech, record = _named_meetings(tmp_path, three)
+        for broken in (record.replace(speech[1], "", 1), record.replace(speech[1], "## Appendix\n" + speech[1], 1),
+                       record.replace(speech[1], "## Generated notes\n" + speech[1], 1),
+                       record.replace("East.", "West.", 1), record.replace("Bea:", "Ada:", 1),
+                       record.replace("00:00:12", "00:00:13", 1), record.replace(speech[0], speech[0] * 2, 1),
+                       record.replace(names[0], names[0].lower()), record.replace(names[0], "#" + names[0]),
+                       record.replace(names[1], "## Extra conversation\n" + names[1]),
+                       record.replace(names[1], "Bea: Another line.\n" + names[1]),
+                       record.replace(names[0], "00:00:00\nAda: A missing line.\n" + names[0]),
+                       record.replace(names[0], "```\n" + names[0]) + "```\n"):
+            assert _paired_check(*prepare(broken)) == 1
+            capsys.readouterr()
+        for fake in ("## Notes for the call", "## Morning session summary", "## Appendix · conversation",
+                     "## Action items from the session", "## Discussion"):
+            assert _paired_check(*prepare(record.replace(names[0], fake), [fake, *names[1:]])) == 1
+        assert _paired_check(*prepare(labels=names[::-1])) == 1
+        if three:
+            assert _paired_check(*prepare(labels=names[::2])) == 1
+        capsys.readouterr()
+
+
+def test_reviewed_sections_bind_the_selection_to_both_exports_ranges_and_filing(tmp_path, capsys):
+    saved, prepare, names, _, record = _named_meetings(tmp_path, True)
+    for key, value in (("source_sha256", "0" * 64), ("source_sha256", None), ("source_ranges", None),
+                       ("primary_sections", None), ("primary_sections", [names[0], names[0]]),
+                       ("primary_sections", names[::-1]), ("primary_sections", names[::2])):
+        a, b = prepare()
+        right = pathlib.Path(b[1])
+        row, = json.loads(right.read_bytes())
+        if value is None:
+            del row[key]
+        else:
+            row[key] = value
+        right.write_text(json.dumps([row]))
+        assert _paired_check(a, b) == 2
+    a, b = prepare()
+    assert _paired_check([a[0], b[1]], [b[0], a[1]]) == 2
+    saved.write_text(record + "\n")
+    assert _paired_check(a, b) == 2
+    a, b = prepare()
+    manifest = pathlib.Path(a[1])
+    row, = json.loads(manifest.read_bytes())
+    row["source_ranges"] = [[1, 2, 1]]
+    manifest.write_text(json.dumps([row]))
+    capsys.readouterr()
+    assert _paired_check(a, b) == 1
+    result, = json.loads(capsys.readouterr().out)["results"]
+    assert result["failed_sources"] == [1] and result["unmatched_saved_ranges"] == [[5, 6]]
+    pathlib.Path(b[0]).write_text("00:00:12\nBea: West.")
+    assert _paired_check(*prepare()) == 1
+
+
 def test_recorder_sections_count_toward_the_joint_check_in_file_order(tmp_path):
     import hashlib
 

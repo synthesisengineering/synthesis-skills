@@ -214,9 +214,19 @@ cannot change. Every `plugin` or full run of setup stages the exact bytes of eac
 is installed); setup never installs either, and never writes `/Library` or `/etc`.
 
 Install them in the sandbox's rollout, never because an ordinary setup or doctor run names
-them. First a pilot: one Claude Code session started with the managed settings' content as
-its `--settings`, running `synthesis doctor --seal` and a day's work, then a session in the
-desktop app's Code tab. Then a check that Codex runs the guard's hooks inside its sandbox.
+them. Start the pilot from the intended checkout in the person's interactive terminal.
+`setup.py sandbox-pilot` checks Claude Code's native sign-in in this process's profile
+and creates and removes a temporary directory and file under its transcript root. In
+a new profile the probe removes the root it created if still empty. No chat starts.
+If a scheduled process reports a failure, check that process's access separately. A
+successful check elsewhere cannot clear it. Keep the existing work and protections.
+
+Only `setup.py sandbox-pilot --start` opens Claude Code. It repeats both checks in
+the launching terminal and passes this release's managed settings directly as
+`--settings` for that session. It sends no prompt and writes no settings. Neither a
+preflight nor a clean exit proves the sandbox held. Run `synthesis doctor --seal`
+in the session and verify a day's ordinary work. Then check a session in the
+desktop app's Code tab and confirm that Codex runs the guard's hooks inside its sandbox.
 Only then run `setup.py sandbox`. It makes the Codex profile in `config.toml` read-only where
 the guard trusts it, and it alone prints the one command that installs each file. Each
 command first checks the staged file's SHA-256 against the bytes setup staged, so a copy

@@ -33,6 +33,15 @@ def test_executable_components_match_the_skill_version() -> None:
     assert _script_version("extract_commitments.py") == skill
 
 
+def test_verifier_reports_the_same_version_to_the_owner() -> None:
+    import subprocess
+    import sys
+
+    checked = subprocess.run([sys.executable, "-B", str(HERE / "verify_transcripts.py"), "--version"],
+                             check=True, text=True, capture_output=True)
+    assert checked.stdout.strip() == _frontmatter_version()
+
+
 def _releases() -> list:
     """The release each section of release-notes.md is for, newest first, as its heading writes it."""
     notes = (HERE / "references" / "release-notes.md").read_text(encoding="utf-8")

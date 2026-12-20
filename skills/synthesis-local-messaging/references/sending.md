@@ -25,6 +25,12 @@ text is in [preserved.md](preserved.md).
 python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --to +15551234567 --text-file reply.txt --current-draft current.json --readings readings.json [--account ACCOUNT_ID]
 ```
 
+To check a draft without sending it, include `--check-draft` on the command above. Use the
+intended account and conversation. The check reads the route in Messages, compares the
+reviewed words and checks any required calendar evidence for this call. It never asks
+for or spends send permission. A subsequent send repeats these checks with its own
+call and follows the ordinary approval process.
+
 The sender names no session. When the guard lets a command that runs `messages_send.py` by name through, it files a
 one-use ticket for the session its hook names, and only on the granting session's ticket, taken within a minute, can
 a send spend an entry of a reviewed batch (synthesis-message-guard, references/config.md, "Batches"). A run the guard
@@ -130,6 +136,7 @@ python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts
 
 | status | exit | means | next |
 |---|---|---|---|
+| `draft-checked` | 0 | The draft check succeeded. Nothing was authorized or sent. | Keep the exact draft for review. |
 | `dispatched` | 0 | Every send call returned; `parts` names them (`photo`, `text`). Delivery and acknowledgement stay unknown. | Note it in the plan with the time. A repeat of the same text to the same person is refused. |
 | `not-sent` | 3 | The fixed script stopped before its send call (for example the account went offline). | Fix the cause; the spent approval does not carry over, so the principal approves again. |
 | `uncertain` | 3 | Anything else: a timeout, a lost process, an error after the call. It may have sent. | Never resend. Tell the principal; they check the conversation in Messages and send by hand if needed. |

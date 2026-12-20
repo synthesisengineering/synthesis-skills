@@ -531,3 +531,128 @@ def test_missing_tab_requires_one_live_inventory_and_a_control(monkeypatch):
             tab_use.missing_release(db, profile, {"fixture-run/102"}, "chrome")
         # The browser process changed between reads. No tab has been reserved or retired.
         assert tab_use.status(db, profile, "fixture-run/101") == {"state": "released"}
+
+
+@pytest.fixture
+def client_check(tmp_path, monkeypatch, capsys):
+    """Run the CLI with an isolated chat, board, extension record and simulated Mac process."""
+    from synthesis import board, paths
+    seats = {"codex": "CODEX_THREAD_ID", "claude-code": "CLAUDE_CODE_SESSION_ID",
+             "muse": "MUSE_SESSION_ID", "dsh": "DSH_SESSION_ID"}
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "extension-home"))
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "fixture-run")
+
+    def check(client, data=None, *, workspace="office", browser="chrome", profile="Work", compare=None, error=None):
+        for name in ("SYNTHESIS_SESSION", "CLAUDECODE", *seats.values()):
+            monkeypatch.delenv(name, raising=False)
+        session = client + "-chat"
+        monkeypatch.setenv(seats[client], session)
+        root = Path(os.environ["SYNTHESIS_WORKSPACES"]) / workspace
+        board.touch(session, cwd=str(root / "subject"))
+        args = [str(SCRIPT), "--workspace", workspace, "--profile", profile, "--browser", browser,
+                "--ritual", "client-check"]
+        if data is not None:
+            args.extend(["--read", str(write(tmp_path / "private", data))])
+        if compare is not None:
+            args.extend(["--compare", str(write(tmp_path / "peer", compare))])
+        monkeypatch.setattr(sys, "argv", args)
+        with pytest.raises(SystemExit) as done:
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        stdout, stderr = capsys.readouterr()
+        if error:
+            assert done.value.code == 2 and error in stderr and not stdout
+            return
+        assert done.value.code == 0, stderr
+        result = json.loads(stdout)
+        assert result["action"] == "client-check" and result["client"] == client
+        return result
+
+    return check
+
+
+def test_client_check_reads_the_guard_selection_without_confirming_it(client_check):
+    from synthesis import guards, paths
+    check = client_check
+    root = str(Path(os.environ["SYNTHESIS_WORKSPACES"]) / "office")
+    route = {"device": "local-extension"}
+    config = {"browser_routing": {"workspaces": {root: route}}}
+    paths.write_json(paths.config_file(), config)
+    assert check("claude-code")["route"] == "device-only"
+    route["local_tab_profile"] = "Work"
+    paths.write_json(paths.config_file(), config)
+    assert check("codex")["route"] == "explicit-client"
+    assert check("claude-code", profile="Other")["hold"] == "wait"
+    projects = paths.transcript_roots()["claude-code"]
+    projects.mkdir(parents=True)
+    record = projects / "claude-code-chat.jsonl"
+    record.touch()
+    paths.write_json(paths.approvals() / "records" / "claude-code-chat.json",
+                     {"path": str(record), "folders": {"claude-code": str(projects)}})
+    selection = guards._selection("")
+    saved = {"device": route["device"], "session": "claude-code-chat", "call": "selected", "confirmed": True}
+    for change in ({"confirmed": False}, {"session": "another"}, {"agent": "helper"}, {"device": "other"}):
+        paths.write_json(selection, dict(saved, **change))
+        assert check("claude-code")["route"] == "selection-unverified"
+        assert paths.read_json(selection) == dict(saved, **change)
+    paths.write_json(selection, saved)
+    result = check("claude-code")
+    assert result["route"] == "selection-confirmed"
+    data = read_for(result["scope"], [tab("w1/1")], observed_on=date.today().isoformat())
+    assert check("claude-code", data)["hold"] == "check-mine"
+    config["browser_routing"]["workspaces"][root + "-two"] = dict(route, device="other")
+    paths.write_json(paths.config_file(), config)
+    assert check("claude-code", data)["hold"] == "explicit-tab"
+    assert paths.read_json(selection) == saved
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+@pytest.mark.parametrize("second", ["claude-code", "muse", "dsh"])
+def test_compare_client_inventories_across_workspaces(client_check, browser, second):
+    check = client_check
+    first = check("codex", browser=browser)["scope"]
+    options = dict(workspace="studio", browser=browser)
+    here = check(second, **options)["scope"]
+    draft, popup = tab("w1/1", "draft", unsaved=True), tab("w2/1", handed_off=True)
+    read = read_for(first, [draft, popup], observed_on=date.today().isoformat(),
+                    window_tabs={"normal": ["w1/1"], "popup": ["w2/1"]}, final_read=True)
+    other = check("codex", read, browser=browser)
+    assert set(other) == {"action", "client", "route", "hold", "views", "comparison"}
+    assert other["comparison"] == "unpaired"
+    assert all(len(v) == 64 for v in other["views"].values())
+    # New handles and list order, same physical draft and popup. No pages, titles, handles or task IDs travel.
+    local = dict(read, scope=here, tabs=[dict(popup, id="pop"), dict(draft, id="doc")],
+                 window_tabs={"normal": ["doc"], "popup": ["pop"]})
+    result = check(second, local, **options, compare=other)
+    assert result["comparison"] == "same-native-tabs" and result["hold"] == "explicit-tab"
+    check(second, local, **options, compare=result, error="another client")
+    check(second, read, **options, error="verified profile")
+    check(second, dict(local, verified_profile="Other"), **options, error="verified profile")
+    check(second, dict(local, window_tabs={"normal": ["doc"]}), **options, error="popup")
+    check(second, dict(local, observed_on="2000-01-01"), **options, error="verified profile")
+    # Neither equal addresses nor identical provider handles can stand in for a missing or replaced native ID.
+    for change in (dict(window_tabs={"normal": ["pop"], "popup": ["doc"]}),
+                   dict(tabs=[local["tabs"][1]], tab_count=1, window_tabs={"normal": ["doc"], "popup": []}),
+                   dict(tabs=[dict(popup, id="pop", native=tab("w2/2")["native"]), local["tabs"][1]])):
+        held = check(second, dict(local, **change), **options, compare=other)
+        assert held["comparison"] == "different-or-incomplete" and held["hold"] == "profile"
+    local["tabs"][0]["native"] = {"kind": "provider", "id": 201}
+    assert check(second, local, **options, compare=other)["reason"] == "missing-native-id"
+    local["tabs"][0]["native"] = dict(popup["native"], instance="restarted")
+    assert check(second, local, **options, compare=other)["reason"] == "changed-lifetime"
+    with tab_use.ledger() as db:
+        assert tab_use.status(db, tab_use.scope_id(browser, "Work"), "fixture-run/201") == {"state": "released"}
+
+
+def test_client_check_never_completes_an_interrupted_close(client_check):
+    check = client_check
+    scope = check("codex")["scope"]
+    data = read_for(scope, [tab("w1/2", "draft")], observed_on=date.today().isoformat(), final_read=True)
+    peer = check("muse", data)
+    assert check("codex", data, compare=peer)["comparison"] == "no-live-popup"
+    profile = tab_use.scope_id("chrome", "Work")
+    with tab_use.ledger(write=True) as db:
+        saved = tab_use.change(db, "reserve", profile, "fixture-run/101", "codex-chat", None)
+    result = check("codex", data, compare=peer)
+    assert result["hold"] == "wait" and result["reason"] == "pending-close" and "views" not in result
+    with tab_use.ledger() as db:
+        assert tab_use.review_access(db, profile, "fixture-run/101", weekly=True) == ("closing", saved["read_id"])

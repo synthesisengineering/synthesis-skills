@@ -366,6 +366,10 @@ def cmd_sessions(args) -> int:
     def out(rec: dict, line: str) -> None:
         print(json.dumps(rec, ensure_ascii=False, default=str) if args.json else line)
 
+    recover = args.resume_request is not None or args.verify_resume is not None
+    if recover and (args.action != "workspace" or not args.json or args.resume_request == "" or args.verify_resume == ""):
+        print("Recovery requires sessions workspace THREAD --json and a citation or receipt.", file=sys.stderr)
+        return 2
     if args.compare is not None and args.action != "workspace":
         print("--compare is available with sessions workspace.", file=sys.stderr)
         return 2
@@ -404,17 +408,23 @@ def cmd_sessions(args) -> int:
             found = sessions.workspace_archives(args.target) if args.action == "workspace" else sessions.find(args.target)
         except (OSError, ValueError) as exc:
             print(f"Cannot read session archives: {exc}", file=sys.stderr)
-            return 2 if args.compare is not None else 1
+            return 2 if args.compare is not None or recover else 1
         if len(found) != 1:
             print(f"{len(found)} sessions match {args.target!r}; give more of the id", file=sys.stderr)
-            return 2 if args.compare is not None else 1
+            return 2 if args.compare is not None or recover else 1
         if args.action == "workspace":
             try:
                 thread, archives = found[0]
+                if recover and args.target != thread:
+                    raise ValueError("Recovery requires the exact logical thread id.")
                 rows = sessions.in_time([row for archive in archives for row in sessions.workspace_history(archive, thread)])
+                if recover:
+                    info = sessions.workspace_recovery(thread, archives, rows, before=args.resume_request, receipt=args.verify_resume)
+                    out(info, "")
+                    return {"prepared": 0, "match": 0, "different": 1, "incomplete": 2}[info["result"]]
             except (OSError, ValueError) as exc:
                 print(f"Cannot read workspace history: {exc}", file=sys.stderr)
-                return 2 if args.compare is not None else 1
+                return 2 if args.compare is not None or recover else 1
             if args.compare is not None:
                 try:
                     comparison = sessions.workspace_comparison(rows, *args.compare, show_directories=args.show_directories)
@@ -683,10 +693,40 @@ def cmd_version(args) -> int:
     return 0
 
 
+def add_candidate(sub, *, check_python: bool) -> None:
+    """Both the Autopilot helper and the installed launcher use the same read-only project command."""
+    s = sub.add_parser("candidate", help="review a whole project backlog before a build, without starting a run")
+    if check_python:
+        s.add_argument("--project-python", required=True, action="append",
+                       help="verify this Python name or path against the running launcher")
+    s.add_argument("--backlog", required=True)
+    s.add_argument("--include", nargs="+", help="compare the proposed outcome IDs with all compatible work")
+    s.add_argument("--tree", default="", help="exact source tree for reuse and daily planning")
+    s.add_argument("--reason", default="", help="why a third candidate cannot share an earlier cut or wait")
+    s.set_defaults(fn=cmd_candidate)
+
+
+def cmd_candidate(args) -> int:
+    if hasattr(args, "project_python"):
+        from synthesis import install
+        try:
+            if len(args.project_python) != 1:
+                raise ValueError("select one project interpreter")
+            install.verify_project_python(args.project_python[0])
+        except (OSError, ValueError, AttributeError) as exc:
+            print(f"candidate refused: {exc}", file=sys.stderr)
+            return 2
+    from synthesis.autopilot import candidate
+    result = candidate(Path(args.backlog).expanduser(), args.tree, args.include, args.reason)
+    print(json.dumps(result))
+    return int(result["decision"] in ("review", "hold", "explain third"))
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="synthesis", description=__doc__)
     p.add_argument("--session", default="", help="session id (default: the harness's own)")
     sub = p.add_subparsers(dest="command", required=True)
+    add_candidate(sub, check_python=True)
     s = sub.add_parser("tabs", help="coordinate a browser tab across chats")
     s.add_argument("action", choices=("opened", "hold", "finish", "keep", "status", "reserve", "cancel", "closed", "mine", "instance", "retire"),
                    help="finish releases a task. keep hands the tab to the person. retire ends a pending review or close after restart")
@@ -792,7 +832,10 @@ def parser() -> argparse.ArgumentParser:
                    "and is gone, as the doctor names it; an agent needs the principal's code")
     s.add_argument("--no-push", action="store_true", help="sync: commit in each sessions repo but do not push")
     s.add_argument("--seq", type=int, help="show: the cited record, whole, and three either side")
-    s.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="workspace: compare two record numbers or ARCHIVE#NUMBER citations")
+    mode = s.add_mutually_exclusive_group()
+    mode.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="workspace: compare two record numbers or ARCHIVE#NUMBER citations")
+    mode.add_argument("--resume-request", metavar="BEFORE", help="workspace: prepare a private Codex resume request without moving a chat")
+    mode.add_argument("--verify-resume", metavar="RECEIPT", help="workspace: compare a fresh Codex turn with a prepared request")
     s.add_argument("--show-directories", action="store_true", help="workspace --compare: include the two recorded directory paths")
     s.add_argument("--date", default="", help="prompts: the day, YYYY-MM-DD (default today)")
     s.add_argument("--records", action="append", default=[], metavar="FOLDER",

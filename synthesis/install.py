@@ -161,6 +161,11 @@ def pinned_git() -> str:
     return ""
 
 
+def _launcher_path() -> str:
+    git = pinned_git()
+    return (os.path.dirname(git) + ":" if git else "") + SAFE_PATH
+
+
 def launcher_text(python: str, target: str, git_hook: bool = False, home: Path = None) -> str:
     """A launcher that runs `target` (shell words) with the pinned `python`, isolated, with only the named variables
     that are set (one left unset stays unset), its own synthesis home whatever the caller exports (review round 2,
@@ -170,8 +175,7 @@ def launcher_text(python: str, target: str, git_hook: bool = False, home: Path =
     kept = " ".join(f'${{{name}+"{name}=${name}"}}' for name in KEPT + (GIT_KEPT if git_hook else ()))
     hook = ' SYNTHESIS_GIT_HOOK="$(basename "$0")"' if git_hook else ""
     own = f" SYNTHESIS_HOME={shlex.quote(str(home))}" if home else ""
-    git = pinned_git()
-    path = (os.path.dirname(git) + ":" if git else "") + SAFE_PATH
+    path = _launcher_path()
     return (f"#!/bin/sh\n# A synthesis entry point: the interpreter pinned at install, isolated, with a fixed environment.\n"
             f"exec /usr/bin/env -i {kept}{hook}{own} PATH=\"{path}${{PATH:+:$PATH}}\" {shlex.quote(python)} -I -S {target} \"$@\"\n")
 
@@ -211,6 +215,74 @@ def pinned(home: Path) -> str:
     except (OSError, ValueError, IndexError):
         return ""
     return words[words.index("-I") - 1] if words[:1] == ["exec"] and "-I" in words else ""
+
+
+def _project_alias(name: str, pin: str) -> tuple:
+    """Read the project's choice, before the system folders the launcher added. Never run the alias."""
+    if os.path.basename(name) not in ("python", "python3", f"python3.{sys.version_info.minor}"):
+        raise ValueError("name a Python alias matching the installed interpreter")
+    search = os.environ.get("PATH", "")
+    prefix = _launcher_path() + ":"
+    if "/" not in name and not search.startswith(prefix):
+        raise ValueError("cannot verify the project's original search path")
+    for folder in ([""] if "/" in name else search[len(prefix):].split(os.pathsep)):
+        path = Path.cwd() / folder / name
+        try:
+            entry = path.lstat()
+        except FileNotFoundError:
+            continue
+        if ".." in path.parts or os.path.realpath(path) != pin or not os.path.samefile(path, pin):
+            raise ValueError("the project alias does not select the pinned Python")
+        # Even an alias of the same binary can choose a different environment before any Python code runs.
+        if path.parent.parent.name in (".venv", "venv"):
+            raise ValueError("cannot use a project virtual environment as a base interpreter")
+        for setting in (path.parent / "pyvenv.cfg", path.parent.parent / "pyvenv.cfg", path.parent / "activate",
+                        path.with_suffix("._pth"), Path(str(path) + "._pth")):
+            try:
+                setting.lstat()
+            except FileNotFoundError:
+                continue
+            raise ValueError("the alias has its own startup settings. Use the project's approval path")
+        return path, entry.st_dev, entry.st_ino, entry.st_ctime_ns
+    raise ValueError("the project's Python was not found")
+
+
+def _python_program() -> str:
+    """Ask the OS which program is running, independently of Python's argv[0]."""
+    if sys.platform == "darwin":
+        import ctypes
+        buf = ctypes.create_string_buffer(4096)
+        size = ctypes.c_uint32(len(buf))
+        if not ctypes.CDLL(None)._NSGetExecutablePath(buf, ctypes.byref(size)):
+            return os.fsdecode(buf.value)
+    elif sys.platform.startswith("linux"):
+        return "/proc/self/exe"
+    raise ValueError("the running program cannot be verified on this host")
+
+
+def verify_project_python(name: str) -> None:
+    """Only run in the already isolated CLI when the project selects this very interpreter and environment."""
+    home = paths.home()
+    pin = pinned(home)
+    if (not pin or interpreter_problems(pin) or sys.executable != pin or not sys.flags.isolated or not sys.flags.no_site
+            or not (3, 9) <= sys.version_info[:2] <= TESTED or sys.version_info.releaselevel != "final"
+            or (sys.platform == "darwin" and pin.startswith("/usr/bin/"))
+            or not _written(home / "bin" / "synthesis", launcher(home, pin, "synthesis"))):
+        raise ValueError("the installed Python launcher and its isolation could not be verified")
+    chosen = _project_alias(name, pin)
+    base = Path(pin).parent.parent
+    actual = _python_program()
+    program = pin
+    if sys.platform == "darwin" and not os.path.samefile(actual, pin):
+        program = str(base / "Resources/Python.app/Contents/MacOS/Python")
+    if interpreter_problems(program) or not os.path.samefile(actual, program):
+        raise ValueError("the running program differs from the installed Python")
+    if (not all(os.path.samefile(p, base) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix))
+            or not sys.path or not os.path.samefile(sys.path[0], home / "current")
+            or any(not paths.inside(os.path.realpath(p), str(base)) for p in sys.path[1:])):
+        raise ValueError("the running Python environment differs from the project's base interpreter")
+    if _project_alias(name, pin) != chosen:
+        raise ValueError("the project's Python changed during launch")
 
 
 def _home() -> Path:

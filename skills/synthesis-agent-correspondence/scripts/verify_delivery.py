@@ -192,6 +192,21 @@ def _unique(pairs):
     return result
 
 
+def read_capture(path):
+    return json.loads(path.read_bytes(), object_pairs_hook=_unique)
+
+
+def provider_observation(review, attempt, capture):
+    service = _text(review, "service")
+    if service == "gmail":
+        from gmail_observation import observe
+    elif service == "slack":
+        from slack_observation import observe
+    else:
+        raise ValueError("provider")
+    return observe(review, attempt, capture)
+
+
 def main(argv=None):
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("review", type=Path)
@@ -208,7 +223,7 @@ def main(argv=None):
     if chosen.fingerprint and (chosen.attempt or chosen.observation):
         args.error("a fingerprint takes only the review")
     try:
-        captures = [json.loads(p.read_bytes(), object_pairs_hook=_unique) for p in (chosen.review, chosen.attempt, chosen.observation) if p]
+        captures = [read_capture(p) for p in (chosen.review, chosen.attempt, chosen.observation) if p]
         if chosen.fingerprint:
             readback = _readback_for_review(captures[0])
             digest = fingerprint(captures[0])
@@ -217,14 +232,7 @@ def main(argv=None):
             return 0
         review, attempt, observation = captures
         if chosen.provider_readback:
-            service = _text(review, "service")
-            if service == "gmail":
-                from gmail_observation import observe
-            elif service == "slack":
-                from slack_observation import observe
-            else:
-                raise ValueError("provider")
-            observation = observe(review, attempt, observation)
+            observation = provider_observation(review, attempt, observation)
         outcome, reasons = assess(review, attempt, observation)
     except (AttributeError, HeaderParseError, IndexError, KeyError, OSError, TypeError, ValueError):
         outcome, reasons = "EVIDENCE_INCOMPLETE", ["incomplete_capture"]

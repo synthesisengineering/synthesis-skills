@@ -1750,8 +1750,10 @@ def test_the_sender_hands_the_guard_its_own_run(monkeypatch, recipient_check_fil
                         captured.update(run=run) or {"status": "refused"})
     (FOLDER / "reply.txt").write_text(REPLY, encoding="utf-8")
     monkeypatch.chdir(FOLDER)
-    module.main(list(TO_A))
-    assert captured["run"] == {"argv": list(TO_A)}
+    for argv, checking in ((list(TO_A), False), ([*TO_A, "--check-draft"], True)):
+        captured.clear()
+        module.main(argv)
+        assert captured["run"] == {"argv": argv, "check_draft": checking}
 
 
 def _reported(sent_it: bool, call: str) -> None:

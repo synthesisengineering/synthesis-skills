@@ -35,18 +35,19 @@ def node() -> str:
     return ""
 
 
-def test_the_adapter_passes_its_own_tests():
+def test_the_adapter_passes_its_own_tests(tmp_path):
     found = node()
     if not found:
         if os.environ.get("SYNTHESIS_REQUIRE_NODE") == "1":
             pytest.fail(f"no Node {NODE_FLOOR[0]} or later was found, and SYNTHESIS_REQUIRE_NODE=1 requires one")
         pytest.skip(f"no Node {NODE_FLOOR[0]} or later on this machine; CI requires it")
     env = {key: value for key, value in os.environ.items() if not key.startswith("NODE_")}
+    env.update(HOME=str(tmp_path), DSH_HOME=str(tmp_path / "dsh"), TMPDIR=str(tmp_path))
     done = subprocess.run([found, "--test", "--test-reporter=tap", str(PLUGIN / "tests" / "adapter.test.mjs")],
                           capture_output=True, text=True, timeout=300, env=env, cwd=str(PLUGIN))
     assert done.returncode == 0, done.stdout[-8000:] + done.stderr[-4000:]
     ran = re.search(r"(?m)^# pass (\d+)$", done.stdout)
-    assert ran and int(ran[1]) >= 15 and re.search(r"(?m)^# fail 0$", done.stdout), done.stdout[-3000:]  # none passed unrun
+    assert ran and int(ran[1]) >= 26 and re.search(r"(?m)^# fail 0$", done.stdout), done.stdout[-3000:]  # includes both catalog checks
 
 
 def test_the_adapter_names_no_absolute_path_and_imports_only_node_s_own_modules():

@@ -83,7 +83,71 @@ runs. A corrected script is a different call. Where the connector accepts a comp
 review that exact text, audience and immutable attachments. The sending hook checks the approval at dispatch.
 If a separate read fails earlier, it can be repeated while the send has yet to start.
 
-The [delivery verifier](../scripts/verify_delivery.py) compares three private captures. Run it with the review,
+#### Track one send across interruptions
+
+Use the [sender command](../scripts/track_delivery.py) when one authenticated transport controls every
+attempt to send a Gmail draft or complete a Slack share with one file. It records whether dispatch could
+have started. It makes no provider calls and cannot grant, extend or restore approval. An independent
+browser click or a send through another client falls outside its record. If either could have happened,
+check the provider before taking any further action.
+
+Keep each immutable review under a distinct name in one persistent private folder on the sender's machine.
+All workers must use that folder. The command manages `.delivery/attempts.sqlite3` there. It stores
+fingerprints, phases and provider IDs. Keep the original evidence private and intact. Never start a new
+record to recover an earlier attempt, including after a move, a missing record or a damaged database.
+
+Use the [recipient read](#recipient-read) before presenting the message. The sender checks the same
+`CURRENT` and `READINGS` inputs again against the provider review. Include `--filed-body FILE` on every
+check if you filed the text. A first contact needs a reading of the context visible in the message.
+
+- For Gmail, set `channel` to `gmail`, `account` to the mailbox and `thread` to the draft's thread ID.
+  Include each To, Cc and Bcc address in `recipients`, the exact subject when present and all MIME filenames
+  in order. Repeat `--reader CURRENT READINGS` for each plain-text and HTML body in MIME order. Use the
+  decoded text with its original line endings, including the HTML markup for an HTML part. Base findings
+  on what the recipient can see when it renders. If filed, supply one `--filed-body FILE` per body in that order.
+- For a Slack group post, use the channel ID as both `channel` and the addressed key in `recipients`.
+  Set `account` to `TEAM_ID/ACTOR_ID`. Set `thread` to the parent timestamp for a reply and omit it for a
+  top-level post. Put the exact comment in `body` and the file's name in `attachment_names`. Verify who can
+  see the channel live. The command checks the channel ID and cannot establish its current membership.
+
+From this skill's directory, register the review before any possible dispatch. After staging, supply the
+authenticated [provider capture](#compare-provider-evidence) as `STAGED`. For Gmail it contains only
+`profile` and `draft`. For Slack it includes the accepted upload and the exact proposed share.
+
+    python3 scripts/track_delivery.py start REVIEW --reader CURRENT READINGS
+    python3 scripts/track_delivery.py check REVIEW STAGED --reader CURRENT READINGS
+
+After an interrupted check, run `python3 scripts/track_delivery.py status REVIEW`. If it returns
+`BEFORE_DISPATCH` and the sender can rule out other attempts, repeat the read with fresh evidence.
+`STAGED_MATCH` means the saved draft or uploaded bytes and destination matched. A changed message,
+audience or file needs fresh review and approval. The guard owns expiry and withdrawal.
+
+At the point where the sender has verified the exact approval and is about to submit, check the current
+provider state again. Use the fresh capture and the same reader inputs. The sender must bind the actual
+submission to that checked revision or file and destination.
+
+    python3 scripts/track_delivery.py attempt REVIEW STAGED --reader CURRENT READINGS
+
+Only the worker receiving exit 0 **and** `ATTEMPT_RECORDED` from this invocation may proceed to the
+one guarded submission. Even a lost reply from this command leaves the operation uncertain if the record
+committed. A second worker cannot enter the same attempt. If the command fails or the sender stops here,
+inspect `status`. Never infer an unused approval from a matching draft or a successful upload.
+
+When the provider acknowledges submission, save its ID immediately with `ack`. Supply a private JSON object
+containing only the original `review_sha256` and Gmail's `sent_id` or Slack's `ts`. If the acknowledgment
+was lost, skip `ack` and collect the complete search described below. In either case, check the actual delivery.
+
+    python3 scripts/track_delivery.py ack REVIEW RECEIPT
+    python3 scripts/track_delivery.py readback REVIEW FRESH_PROVIDER_CAPTURE
+
+`RECEIPT_RECORDED` still needs readback. Only `DELIVERY_MATCHED` closes the operation. An incomplete or
+ambiguous result leaves it open for another read. Once dispatch could have started, the sender never retries
+the send. Use `status` to recover the recorded outcome after a restart.
+
+#### Compare provider evidence
+
+The sender command uses the [delivery verifier](../scripts/verify_delivery.py) and maintains the attempt record
+automatically. For an independent comparison of a transport's existing records, run the verifier with the review,
 the sender's attempt record and a fresh provider read, in that order. Before asking for approval, give it
 the review and `--fingerprint --explain`. It checks the saved draft or file bytes and prints the review digest
 and the provider evidence the sender will need if the response is lost. Use `--fingerprint` alone for the digest.
@@ -139,8 +203,9 @@ ties the allocation and upload to the prepared share.
   call shares the file and can be made only once. [Slack upload](https://docs.slack.dev/reference/methods/files.getUploadURLExternal/)
   · [Slack completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/)
 
-`STAGED_MATCH` allows the workflow to return to the original, still-valid guarded send. A content or audience
-change needs a fresh review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPLETE` keep the send on hold.
+`STAGED_MATCH` describes the supplied captures. Confirm the sender's current pre-dispatch state and the
+original grant's validity before returning to the guarded send. A content or audience change needs a fresh
+review and grant. `READBACK_REQUIRED` and `EVIDENCE_INCOMPLETE` keep the send on hold.
 `DELIVERY_MATCHED` closes it with the provider receipt. These statuses compare supplied evidence. Only a
 trusted sender can establish dispatch and only the authenticated provider can establish delivery.
 
