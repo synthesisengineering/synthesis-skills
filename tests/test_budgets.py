@@ -4913,6 +4913,18 @@ PLUGIN_BUDGET += 49 + 56 + 129 + 71 + 61 + 21
 # named for an asked request (8), the rows matched that way (4), the option (3) and counting them in the output
 # (2). The usage text is 2.
 PLUGIN_BUDGET += 65 + 10 + 33 + 2
+# 5.67.0. DeepSeek Harness 0.3.0 takes 18 lines of the core: the line's floor and the two events that move a chat's
+# folder, with the refusal of a move that names no folder or crosses a sealed one (3 in dsh.py), and in the guard
+# the tools a DeepSeek chat is known to offer, the rule that any other name waits for the code (14) and one more
+# line of the note that says which names wait and why (1). The daily release check takes 218: the check, its cache,
+# the session-start line, the choice of install line and the command (180 in update.py, one of them the onboarding
+# line printed under the launcher's), the doctor's line (25), the subcommand (7), the hook's note (5) and its name
+# among the checks the machine review does not run (1). The whole plugin has 4 more in setup, the note on an
+# organization's text that names 4.x's command, and 53 in the root conftest for tests on a sandboxed runner: its
+# description (6), the kernel's answer (7), need_sandbox (10), headless_shell_flags (7), the selection hook and its
+# receipt (18) and the summary line (5).
+CORE_BUDGET += 18 + 218
+PLUGIN_BUDGET += 18 + 218 + 4 + 53
 
 
 def test_core_stays_within_its_budget():
