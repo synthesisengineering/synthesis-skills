@@ -1752,10 +1752,10 @@ def _blocks(line: str) -> list:
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
-def _said(result: dict) -> str:
-    """The text of a tool's result."""
+def _said(result: dict, between: str = "\n") -> str:
+    """The text of a tool's result, its parts joined by `between`: "" reads them as the tool wrote them."""
     content = result.get("content")
-    return "\n".join(str(p.get("text", "")) for p in content if isinstance(p, dict)) if isinstance(content, list) else str(content or "")
+    return between.join(str(p.get("text", "")) for p in content if isinstance(p, dict)) if isinstance(content, list) else str(content or "")
 
 
 _TAILS: dict = {}

@@ -416,10 +416,14 @@ def local_chrome(space, monkeypatch, capsys):
     return use, main, payload, config
 
 
-def creation(record, key, tab=81, *, reply=None, failed=False, name="tabs_create_mcp"):
+def creation(record, key, tab=81, *, reply=None, failed=False, name="tabs_create_mcp", parts=2):
+    """A create call and its result as Claude Code records it: the extension's words and its tab context as two text
+    parts (150 of 150 results in 60 days of records, none as one part). `parts=1` writes them as one."""
     call = {"type": "tool_use", "id": key, "name": guards.BROWSER + name, "input": {}}
     text = reply or f"Created new tab. Tab ID: {tab}\n\nTab Context:\n- Executed on tabId: {tab}\n- Available tabs:\n"
-    result = {"type": "tool_result", "tool_use_id": key, "is_error": failed, "content": [{"type": "text", "text": text}]}
+    cut = text.find("\n\nTab Context:") if parts == 2 else -1
+    texts = [text[:cut], text[cut:]] if cut > 0 else [text]
+    result = {"type": "tool_result", "tool_use_id": key, "is_error": failed, "content": [{"type": "text", "text": t} for t in texts]}
     with record.open("a") as f:
         for role, block in (("assistant", call), ("user", result)):
             f.write(json.dumps({"type": role, "message": {"content": [block]}}) + "\n")
@@ -578,6 +582,32 @@ def test_a_close_reservation_prevents_partial_batch_registration(local_chrome):
         tab_use.change(db, "cancel", *key, "S2", None)
     assert not use("browser_batch", "free", tool_input=batch).get("permissionDecision")
     assert [r["tab"] for r in automatic_holds()] == ["lifetime/81", "lifetime/82"]
+
+
+@pytest.mark.parametrize("parts", [1, 2])
+def test_native_creation_reads_the_result_as_the_extension_wrote_it(local_chrome, parts):
+    """The first real use (December 20, 2026) recorded no created tab: the result's two text parts were read with a
+    line break between them, so the extension's own words never matched. They are read as written, in one part or two."""
+    use, main, _, _ = local_chrome
+    use("tabs_create_mcp", "first")
+    creation(main, "first", parts=parts)
+    assert "New Chrome tabs recorded" in use("tabs_context_mcp", "list")["additionalContext"]
+    row, = automatic_holds()
+    assert row["tab"] == "lifetime/81"
+
+
+@pytest.mark.parametrize("texts", [["Created new tab. Tab ID: 81", "\n", "\n\nTab Context:\n- Executed on tabId: 81"],
+                                   ["\n\nTab Context:\n- Executed on tabId: 81", "Created new tab. Tab ID: 81"],
+                                   ["Created new tab. Tab ID: 81"], ["Page said: ", "Created new tab. Tab ID: 81\n\nTab Context:\n- Executed on tabId: 81"]])
+def test_native_creation_needs_the_extensions_parts_whole_and_in_order(local_chrome, texts):
+    use, main, _, _ = local_chrome
+    use("tabs_create_mcp", "first")
+    with main.open("a") as f:
+        for role, block in (("assistant", {"type": "tool_use", "id": "first", "name": guards.BROWSER + "tabs_create_mcp", "input": {}}),
+                            ("user", {"type": "tool_result", "tool_use_id": "first", "content": [{"type": "text", "text": t} for t in texts]})):
+            f.write(json.dumps({"type": role, "message": {"content": [block]}}) + "\n")
+    assert "New Chrome tabs recorded" not in use("tabs_context_mcp", "list").get("additionalContext", "")
+    assert not automatic_holds()
 
 
 def test_reading_the_new_tab_reuses_its_creation_hold(local_chrome):

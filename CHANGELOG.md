@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.65.0] - 2026-12-20
+
+### Fixed
+
+- Claude Code never recorded a Chrome tab it created. The extension returns its result as two parts of text, and the check read them with a line break between them, so the extension’s own words never matched. The result is now read as the extension wrote it. A tab opened another way, such as the first tab of an empty group, is recorded by hand before the first page call in it.
+
 ## [5.64.0] - 2026-12-20
 
 ### Added
