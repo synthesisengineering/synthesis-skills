@@ -1,6 +1,6 @@
 {
   "name": "synthesis-skills-dsh",
-  "version": "5.66.0",
+  "version": "5.67.0",
   "description": "synthesis's adapter for DeepSeek Harness: synthesis's hooks for each session start, prompt, tool call and turn end, run by synthesis's own launcher, and synthesis's skills. synthesis claims no protection in dsh until its live run passes.",
   "license": "Apache-2.0 AND CC0-1.0",
   "repository": "https://github.com/synthesisengineering/synthesis-skills",
@@ -14,7 +14,7 @@
   },
   "files": ["index.js", "client.js", "cordis.patch.yml", "locale/en.json", "skills", "LICENSE-APACHE", "LICENSE-CC0"],
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.2.3-0"
+    "dsh": ">=0.3.0-rc.4 <0.3.1-0"
   },
   "dsh": {
     "manifestVersion": 1,

@@ -1362,11 +1362,60 @@ approval policy. If the harness or the person then declines the call, the approv
 gone, and the next identical call asks again (M5 finding 4: Codex with
 `approval_policy = never`). Single use is kept because it fails safe.
 
+## A newer release
+
+Synthesis finds a newer release by itself and offers it; it never installs one by itself (A88). The three parts are
+in `synthesis/update.py`:
+
+- **The check.** One `git ls-remote --tags --refs https://github.com/synthesisengineering/synthesis-skills.git
+  refs/tags/v*`, through [the git runner](#the-git-the-hook-runs) (no configuration, no credential helper, no prompt,
+  five seconds at most), at most once a day for a synthesis home. The highest `vX.Y.Z` tag is the latest release. What
+  it read and when are kept in `~/.synthesis/v5/state/update.json`: `asked` (when the last check began), `latest` and
+  `checked` (the release last read, and when), `error` (why the last check read none) and `offered` (when a session
+  was last told to offer the update). No hook runs the check. SessionStart reads the file alone; when `asked` is a day
+  old it writes the new time under a lock, so that sessions starting together begin one check, and starts
+  `~/.synthesis/v5/bin/synthesis update` detached (a session of its own, with no stdin, stdout or stderr), which it
+  does not wait for. A check that fails or runs out of time changes only `asked` and `error`: the release read before
+  it stands, and `synthesis doctor` shows the reason on its `release check` line (`unknown`; `warn` while this Mac is
+  behind, `ok` when it is not, `info` before any check). Nothing is kept in a home with no runtime, and a home in a
+  temporary folder starts no check. `"update_check": false` in the config turns the check and the line off; so does a
+  config that cannot be read.
+- **The line.** While `latest` is newer than the running runtime, SessionStart adds one line to `additionalContext`,
+  the same in Claude Code, Codex and Muse, and never as a `systemMessage`. Once a day, the first session to start gets
+  the line that tells the agent to offer the update:
+
+  > synthesis 5.66.0 is released, and this Mac runs 5.65.0. Offer the person the update once. On their yes, run this
+  > line alone, with nothing else on it: `~/.synthesis/v5/bin/synthesis-release --install-only --tag v5.66.0`. Install
+  > nothing without their yes. If the line refuses, `synthesis update` names the line for this Mac.
+
+  Every other session that day gets:
+
+  > synthesis 5.66.0 is released, and this Mac runs 5.65.0. Do not offer the update in this session: one session a
+  > day is told to. If the person asks, `synthesis update` prints the line that installs it.
+
+  Of the file, only a version's digits reach the line. A session whose plugin is newer than the runtime gets that
+  note in its place, which names the same launcher line, and an unbound DeepSeek Harness session gets no release line.
+- **`synthesis update`.** Asks GitHub now, whatever the switch says, and prints `installed:`, `latest release:` and
+  the one line that installs it. With stdin and stdout both a terminal it asks `Install <version> now? [y/N]` and on
+  yes runs that line; with either piped, as in an agent's shell, it only prints. The guard asks nothing of
+  `synthesis update`, as of the CLI's other reading commands.
+
+The line is one the project already documents. Where the release launcher is installed and the Mac holds the whole
+set, it is `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>` ([Releases](../AGENTS.md#releases)):
+the one line the guard lets an agent run alone with no code, granting one install of that tag. Run any other way,
+from `synthesis update` in a terminal included, the launcher's runtime step waits for the person's code, as it does
+for that line however it is started. The launcher reads CI with `gh` and installs the whole set, so where
+`synthesis update` finds no `gh` on PATH, or collections are installed, or no launcher is, the line is the onboarding
+skill's update, which the person runs in their own terminal and `synthesis update` never starts:
+`curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin`.
+SessionStart does not look for `gh`, since the agent's shell has a PATH of its own.
+
 ## Compaction
 
 The SessionStart output is the project brief: local time, the active project's
 `PRIME-DIRECTIVE.md` and current-state block, the session's autopilot run, one
-ritual line, and the unread-message count. Re-injecting it after compaction is
+ritual line, the unread-message count and, while GitHub has a release newer than
+the runtime, one line about it ([a newer release](#a-newer-release)). Re-injecting it after compaction is
 what lets a long session keep its directive. Claude Code and Codex rerun
 SessionStart after compacting (M5: Claude Code's `/compact`, Codex's automatic
 compaction). An adapter for a harness that does not must say so; a session there
@@ -1537,7 +1586,8 @@ DeepSeek Harness (`dsh`) is DeepSeek's MIT-licensed harness, a developer preview
 included, is a Cordis plugin. synthesis's adapter for it is `.dsh-plugin/`, an npm bundle that runs in dsh's own
 process. **synthesis claims no protection in DeepSeek Harness until the adapter's live run passes**: `synthesis doctor`
 says so on every run that finds dsh, setup's install line says so, and this page claims nothing more. The adapter is
-written against dsh 0.2.2-rc.5. The compaction checks below use its released engine with an in-memory model.
+written against dsh 0.3.0-rc.4 (`engines.dsh` is `>=0.3.0-rc.4 <0.3.1-0`). The compaction and tool-call checks below use
+its released engine, the same source as the desktop app's own, with an in-memory model.
 The conformance audit's checklist for the desktop run is in `skills/synthesis-agent-conformance/references/audit.md`.
 
 ### The adapter
@@ -1556,26 +1606,31 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
 - **The first request after compaction.** After a successful `compaction/end`, the adapter waits for the compact
   brief at the next accepted step and includes it with that step's input. DeepSeek has already collected its queued
   messages by then. After a real context-overflow failure, the adapter records the brief before DeepSeek's accepted
-  retry of the same step. With rc.5, an in-memory model received the brief exactly once on its first request after
+  retry of the same step. With 0.3.0-rc.4, an in-memory model received the brief exactly once on its first request after
   manual compaction, automatic pressure compaction and overflow recovery. The fixture uses invented history and a
   delayed hook. A failed compaction requests no brief. [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent-loop/src/agent.ts)
-- **Switching models.** In rc.5 a smaller model can trigger a summary after accepting a step, before recording
+- **Switching models.** A smaller model can trigger a summary after accepting a step, before recording
   its input. The adapter compares the selected provider and model with the previous request. A change brings a
   fresh brief into the accepted input alongside the question, even if the host ends up keeping the entire history.
   It reuses a startup or compaction brief already entering that step. When the host records that exact note in
-  the same session, the adapter knows it survived the summary. The offline engine test checks that the smaller
+  the same session, the adapter knows it survived the summary. The offline engine test checks, on 0.3.0-rc.4, that the smaller
   model sees one copy on its first request and one in the history on the next. The adapter uses `agent/pre-step`.
   [Compaction engine](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/compaction/compaction-basic/src/index.ts) · [Request lifecycle](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent/src/runtime-types.ts)
 - **It fails closed.** A `pre-tool-use` hook that cannot start, crashes, prints what is no JSON object or answers past 5
   seconds holds the call, and its process group is killed. Each verdict is kept by the call's token, and a guard of
   dsh's own (`ctx.tools.guard`), which has no allow, so no later listener can undo it, holds any call the adapter did not
   judge: one a listener before it decided, or one dsh hands no token. A session start or a prompt whose hook fails goes
-  on, and the failure is logged; a turn end whose hook fails goes on.
+  on, and the failure is logged; a turn end whose hook fails goes on. The engine test runs a tool call through
+  0.3.0-rc.4's own pipeline: a denied call never runs, the model reads `Error:` and the reason as the call's result, and
+  the guard holds a call a listener ahead of the adapter let through.
+- **A call on another execution host is held.** From 0.3.0 a call can name a host other than this computer
+  (`call.host`). The hook judges a call by this computer's folders and files, so the adapter holds such a call before
+  the hook, in its listener and in its guard; the local host is the only one synthesis reads.
 - **What it hands the hook** is the payload above, in Claude Code's shape: `session_id` (the header's id),
   `transcript_path` empty, `cwd`, `hook_event_name`, the event's own fields, and `dsh.sandbox`:
   the mode, working root and other writable roots `ctx.sandboxPolicy` resolved for the session, `null` where it could
   not. Its environment is dsh's own with no other harness's variables, `DSH_SHELL` and dsh's other `DSH_*` replaced by
-  `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps. The native rc.5 JSONL backend
+  `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps. The native JSONL backend
   can return an optional log location for an already written session. The Synthesis hook finds the
   authorized record under the sessions root that setup recorded, as described below.
   [Native persistence contract](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/session/session-persistence/src/index.ts#L193-L203)
@@ -1604,9 +1659,10 @@ No prompt in a dsh session carries an approval, and the spend says which of thes
 
 - the session runs in a profile other than `desktop` or `web` (`DSH_PROFILE`): `sdk`, `sdk-minimal`, `acp` and
   `headless` have no person typing at a composer;
-- its working folder, the working root dsh resolved for the call, or another writable root it names holds the
-  synthesis home, dsh's home or its sessions root, or lies in one of them: dsh's sandbox lets the session's shells write
-  there;
+- its working folder, a folder its log shows it moved to (`working-directory/change`, and from 0.3.0
+  `workspace-root/change`, a move that names no folder included), the working root dsh resolved for the call, or another
+  writable root it names holds the synthesis home, dsh's home or its sessions root, or lies in one of them: dsh's
+  sandbox lets the session's shells write there;
 - its log shows a turn at `danger-full-access`, or dsh resolved the call at full access, or the adapter could not say
   how the session's sandbox is set;
 - the log cannot be read whole: the interpreter the launcher pins has no `compression.zstd` (Apple's 3.9 has none), a
@@ -1614,7 +1670,8 @@ No prompt in a dsh session carries an approval, and the spend says which of thes
   fork's log names no seed marker where its own history begins.
 
 The prompt hook says "Not granted" with that reason, and grants nothing. A subagent's call is judged in its own session,
-whose log holds no prompt the principal typed, so a code typed in the parent does not approve it.
+so a code typed in the parent does not approve it; its log holds a typed prompt only where the principal continued that
+child in its own chat, which 0.3.0 allows and records there with an `rpcId`.
 
 ### The guard's reading of dsh's tools
 
@@ -1629,11 +1686,19 @@ whose log holds no prompt the principal typed, so a code typed in the parent doe
 - `run_code` runs its program in a Node process of its own with Node's APIs, under the session's sandbox, unlike
   Codex's isolate, so it is judged as the `node -e` line that runs it; each tool it calls is judged as a call of its own.
 - `plugin_manager`'s `install_bundle`, `remove_bundle`, `set_plugin`, `set_bundle` and `set_version_exemption` wait
-  for the code; its lists pass. Creator mode's Cordis tools past `cordis_inspect_list` and `cordis_inspect_query` (at
-  0.2.2-rc.5 no model tool defines or runs a dynamic plugin) wait too.
+  for the code; its lists pass. Creator mode's Cordis tools past `cordis_inspect`, which only reads (0.3.0 made it of
+  `cordis_inspect_list` and `cordis_inspect_query`; at 0.3.0-rc.4 no model tool defines or runs a dynamic plugin), wait too.
 - `schedule_create`, and `schedule_edit` but its `delete`, wait: a scheduled task is a prompt dsh delivers later as the
   person's, with no one asking. `schedule_list` and `schedule_view` pass.
 - `mcp__<server>__<tool>` as in Claude Code.
+- Any other name in a dsh session, which the adapter's payload marks, waits for the code of exactly that call. The guard
+  knows 0.3.0-rc.4's catalog: the tools above, and those that only read or act inside the session (`read`, `glob`,
+  `grep`, the terminal and job readers, `todo_write`, `skill`, `web_search`, `web_fetch`, the session searches, goals,
+  team tasks, `subagent` and `subagent_fork`, whose child is judged call by call, `ralph`, which starts such children
+  by dsh's own fixed script, `load_workspace_dependencies`, which takes no input and copies the app's own runtime to
+  its fixed folder under dsh's home the first time, `plugin_market`). A name beyond it waits: a program (`workflow`,
+  `cua_run_code`, `pwsh`), the desktop (`cua`), another host or folder (`change_host`, a host's own copies of a tool,
+  `enter_worktree`, `exit_worktree`), a plugin's own tool, or a later release's.
 - dsh's own command in a shell (`dsh`, the desktop app's CLI, `npx @deepseek-ai/dsh`, `pnpm dsh`) starts a session
   where only the desktop and web profiles carry the adapter, or changes dsh's plugins and profiles: it waits for the
   code, its `--version` and `--help` aside. `dsh` is among the harness programs whose write waits for the code.
@@ -1643,7 +1708,7 @@ whose log holds no prompt the principal typed, so a code typed in the parent doe
 Only when asked. With an initialized desktop profile, `setup.py dsh` prefers the command inside the desktop app.
 Quit the app before adding or removing desktop plugins. The standalone npm command manages web plugins.
 `SYNTHESIS_DSH_BIN` selects an explicit command. Setup refuses a release outside the line
-the adapter declares in `engines.dsh` (from 0.2.2-rc.5 to the next patch line), builds the bundle as npm packs one, with
+the adapter declares in `engines.dsh` (from 0.3.0-rc.4 to the next patch line), builds the bundle as npm packs one, with
 `tarfile`, so the same files give the same bytes, and waits for the principal's code before changing a profile. A verified repeat reads the installed state. Setup installs the bundle into
 the `desktop` and `web` profiles that are here with `dsh plugin --profile <p> add <tarball>`, reads the installed bytes
 back from `$DSH_HOME/profiles/<p>/node_modules/synthesis-skills-dsh/`, keeps the adapter's row on in
@@ -1669,6 +1734,7 @@ only with `--dsh`, from its own clone, through the same path and the same code.
 | G11 | dsh uploads each session's log to DeepSeek's API by default with the official API. | The principal's setting; the doctor reports it. |
 | G12 | dsh loads `~/.agents/skills` by default, with no guard where no adapter is installed. | The doctor warns while the adapter is not installed. |
 | G13 | Every dsh release is a prerelease, and breaking changes are announced. | `engines.dsh` pins the line; setup refuses and the doctor warns outside it. |
+| G14 | From 0.3.0 a call can run on another execution host, a session's folder can move, and the catalog grew tools that run a program or drive the desktop. | The adapter holds a call on another host; a log that shows a move over a sealed folder grants nothing; a tool outside the catalog the guard knows waits for the code. |
 
 ## The git the hook runs
 

@@ -93,7 +93,7 @@ def spec():
     }
 
 
-def drive(current, block_storage, before_driver=""):
+def drive(flags, current, block_storage, before_driver=""):
     page = bp.build(current)
     prelude = PRELUDE + (BLOCK_STORAGE if block_storage else "")
     page = page.replace('<script type="application/json"', prelude + '<script type="application/json"', 1)
@@ -104,7 +104,7 @@ def drive(current, block_storage, before_driver=""):
         probe = work / "probe.html"
         probe.write_text(page, encoding="utf-8")
         env = dict(os.environ, TMPDIR=str(work))
-        result = subprocess.run([CHROMIUM, "--headless", "--disable-gpu", "--no-first-run",
+        result = subprocess.run([CHROMIUM, "--headless", *flags, "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions",
                                  "--disable-background-networking", f"--user-data-dir={work / 'profile'}",
                                  "--dump-dom", probe.as_uri()], capture_output=True, text=True, timeout=60, env=env)
@@ -126,9 +126,9 @@ def awkward(current):
 
 @pytest.mark.parametrize("block_storage, change", [(False, None), (True, None), (False, awkward)],
                          ids=["storage", "storage-blocked", "awkward-ids-and-script-text"])
-def test_e42_e45_e47_e48_the_real_page(block_storage, change):
+def test_e42_e45_e47_e48_the_real_page(block_storage, change, headless_shell_flags):
     current = change(spec()) if change else spec()
-    seen = drive(current, block_storage)
+    seen = drive(headless_shell_flags, current, block_storage)
     assert seen["errors"] == [] and seen["injected"] is False  # E48: spec text stayed text
     # E42: nothing pressed when the page opens; the recommended option is marked on its control.
     assert all(row["pressed"] == ["false", "false"] for row in seen["fresh"])
@@ -171,7 +171,7 @@ def _text(aid, kind, text, **extra):
             "content": {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}}
 
 
-def test_dp_ux_the_reading_path_in_a_real_page():
+def test_dp_ux_the_reading_path_in_a_real_page(headless_shell_flags):
     """DP-UX, 2026-10-08: a change is shown against the reviewed version, a message in HTML as its words,
     shared material once, and reference material folded away; choices, notes and the paste still work."""
     before = "Hello.\n\nThe launch is on Monday.\n\nOne.\n\nTwo.\n\nThree.\n\nRegards."
@@ -186,7 +186,7 @@ def test_dp_ux_the_reading_path_in_a_real_page():
               "sha256": hashlib.sha256(before.encode("utf-8")).hexdigest()}),
         _text("wire", "correspondence", markup, format="html"), dict(shared)])
     current["rows"][1].update(envelope, review_assets=[dict(shared), _text("source", "code", markup, reference=True)])
-    seen = drive(current, False, READING)
+    seen = drive(headless_shell_flags, current, False, READING)
     assert seen["errors"] == []
     letter, wire, first = seen["reading"][0]
     assert letter["ins"] == ["Tuesday."] and letter["del"] == ["Monday."] and "unchanged paragraph" in letter["gap"]
@@ -205,14 +205,14 @@ window.reading = Array.from(document.querySelectorAll('li')).map(function (li) {
 </script>"""
 
 
-def test_a_wrapped_markdown_list_item_stays_one_item():
+def test_a_wrapped_markdown_list_item_stays_one_item(headless_shell_flags):
     """2026-10-20: a list item wrapped onto an indented second line rendered that line as a new paragraph."""
     text = "Intro.\n\n- First fixture item, which wraps\n  onto a second line.\n- Second fixture item.\n\nAfter."
     current = spec()
     current["rows"][0].update({"revision": "r1", "delivery": {"format": "Article", "destinations": ["Fixture site"],
                                                             "attachments": []}},
                               review_assets=[_text("md", "markdown", text)])
-    seen = drive(current, False, LIST_ITEMS)
+    seen = drive(headless_shell_flags, current, False, LIST_ITEMS)
     assert seen["errors"] == []
     assert seen["reading"] == ["First fixture item, which wraps onto a second line.", "Second fixture item."]
 
@@ -231,7 +231,7 @@ window.reading = (function () {
 </script>"""
 
 
-def test_a_blind_scoring_packet_reads_cleanly_in_a_real_page():
+def test_a_blind_scoring_packet_reads_cleanly_in_a_real_page(headless_shell_flags):
     """2026-10-27, the principal: formatting codes showed literally, text ran on without line breaks, and every
     answer sat under four lines of delivery detail it never had. Now Markdown renders, context keeps its breaks,
     material read only here carries no delivery block, and a blind packet shows no recommendation counts."""
@@ -245,7 +245,7 @@ def test_a_blind_scoring_packet_reads_cleanly_in_a_real_page():
                          "revision": "pilot-1", "delivery": {"format": "Reviewed here only", "destinations": [],
                                                              "attachments": []},
                          "review_assets": [_text("answer", "markdown", answer)]} for i in range(5)]}
-    seen = drive(current, False, BLIND)
+    seen = drive(headless_shell_flags, current, False, BLIND)
     assert seen["errors"] == []
     r = seen["reading"]
     assert "Took the recommendation" not in r["cards"] and "Overrode it" not in r["cards"]

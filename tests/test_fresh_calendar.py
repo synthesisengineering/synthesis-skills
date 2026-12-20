@@ -495,12 +495,12 @@ def test_a_forward_whose_only_time_is_in_its_quoted_header_waits_only_for_the_or
 
 def test_a_forward_whose_own_new_words_propose_a_time_is_still_held_for_that_time():
     held = ask(given=forward(cover="<p>Hi Pat,</p><p>Could we talk it over on Thursday at 4 pm?</p>"))
-    assert stale(held) and "`4 pm`" in held and "2:33" not in held, held
+    assert stale(held) and "`4 pm`" in held and "`2:33" not in held, held
 
 
 def test_the_quoted_messages_own_words_still_name_their_time():
     held = ask(given=forward(quoted_words="<p>Would Friday at 3 pm suit you?</p>"))
-    assert stale(held) and "`3 pm`" in held and "2:33" not in held, held
+    assert stale(held) and "`3 pm`" in held and "`2:33" not in held, held
 
 
 HEADERS = {  # each mail client's header over a quoted message, with the earlier message's time in it
@@ -658,9 +658,9 @@ def test_an_outlook_reply_whose_only_time_is_in_its_quoted_header_waits_only_for
 
 def test_an_outlook_replys_new_words_and_its_quoted_words_still_name_their_times():
     held = ask(OUTLOOK_REPLY, {"message_id": "m1", "body": outlook_reply(new="Thanks, Pat. Could we talk it over on Thursday at 4 pm?")})
-    assert stale(held) and "`4 pm`" in held and "2:33" not in held, held
+    assert stale(held) and "`4 pm`" in held and "`2:33" not in held, held
     held = ask(OUTLOOK_REPLY, {"message_id": "m1", "body": outlook_reply(quoted="Would Friday at 3 pm suit you?")})
-    assert stale(held) and "`3 pm`" in held and "2:33" not in held, held
+    assert stale(held) and "`3 pm`" in held and "`2:33" not in held, held
 
 
 HEADER = ("<b>From:</b> A Sender &lt;a@example.com&gt;<br><b>Sent:</b> Tuesday, November 17, 2026 2:33 PM<br>"

@@ -1,4 +1,4 @@
-"""C9, step 3: the guard reads DeepSeek Harness's tools by their own names and fields (dsh-v0.2.2-rc.5's tool catalog).
+"""C9, step 3: the guard reads DeepSeek Harness's tools by their own names and fields (dsh-v0.3.0-rc.4's tool catalog).
 
 dsh's adapter runs the hook for every tool, so each of these reaches the guard: `bash` (one-shot or persistent) by its
 `command` and `workdir`, its escalation field `sandbox_permissions`, `terminal_send` as text typed into a shell, the
@@ -188,14 +188,72 @@ def test_reading_dshs_plugins_needs_no_code(dsh_home, tmp_path, action):
 
 
 def test_creator_modes_tools_that_are_no_reads_wait_for_the_principals_code(dsh_home, tmp_path):
-    """At 0.2.2-rc.5 Creator mode's model tools only read (cordis_inspect_list, cordis_inspect_query) and no model tool
-    defines or runs a dynamic plugin; any other Cordis tool a later release adds waits for the code until the guard
-    knows what it does."""
-    assert check("cordis_inspect_list", {}, tmp_path) is None
+    """At 0.3.0-rc.4 Creator mode's one model tool only reads (cordis_inspect: the providers with no query, one provider's
+    read with one; before 0.3.0 it was cordis_inspect_list and cordis_inspect_query) and no model tool defines or runs a
+    dynamic plugin; any other Cordis tool, the two former names among them, waits for the code until the guard knows what
+    it does."""
+    assert check("cordis_inspect", {}, tmp_path) is None
     query = {"platform": "host", "provider": "Tool", "method": "listTools", "input": {}}
-    assert check("cordis_inspect_query", query, tmp_path) is None
-    for tool in ("cordis_define", "cordis_run", "cordis_dynamic_plugin"):
+    assert check("cordis_inspect", {"query": query}, tmp_path) is None
+    for tool in ("cordis_define", "cordis_run", "cordis_dynamic_plugin", "cordis_inspect_list", "cordis_inspect_query"):
         assert WAITS in check(tool, {"code": "export function apply() {}"}, tmp_path), tool
+
+
+DSH = {"session_id": SID, "transcript_path": "", "dsh": {"sandbox": {"mode": "workspace-write", "workspaceRoot": "/work/project"}}}
+
+
+@pytest.mark.parametrize("tool, asked", [
+    ("cua_run_code", {"code": "await click({ x: 10, y: 10 })"}), ("cua", {"method": "click", "x": 10, "y": 10}),
+    ("workflow", {"script": "await agent('audit the invented ledger')"}), ("pwsh", {"command": "Get-ChildItem"}),
+    ("change_host", {"host": "invented-host"}), ("invented-host_bash", {"command": "ls"}),
+    ("enter_worktree", {"name": "ledger"}), ("exit_worktree", {}), ("invented_ledger_tool", {}),
+])
+def test_in_a_dsh_session_a_tool_outside_its_catalog_waits_for_the_principals_code(dsh_home, tmp_path, tool, asked):
+    """0.3.0 added tools that run a program (workflow, cua_run_code), drive the desktop (cua) or move the session to another
+    host or folder, and a later release will add more. In a dsh session, which the adapter's payload marks, a name the guard
+    does not know waits for the code of exactly that call. Outside dsh the name is another harness's, judged as before."""
+    reason = check(tool, asked, tmp_path, session=dict(DSH))
+    assert reason and WAITS in reason and tool in reason and "does not know" in reason, reason
+    assert check(tool, asked, tmp_path) is None
+
+
+@pytest.mark.parametrize("tool, asked", [
+    ("bash", {"command": "ls"}), ("read", {"file_path": "README.md"}), ("glob", {"pattern": "*.md"}), ("todo_write", {"todos": []}),
+    ("subagent", {"description": "audit", "prompt": "audit the invented ledger"}), ("plugin_market", {"action": "list_plugins"}),
+    ("cordis_inspect", {}), ("schedule_list", {}), ("plugin_manager", {"action": "list_plugins"}),
+])
+def test_in_a_dsh_session_the_tools_of_its_catalog_are_judged_as_they_were(dsh_home, tmp_path, tool, asked):
+    assert check(tool, asked, tmp_path, session=dict(DSH)) is None
+
+
+def test_in_a_dsh_session_ralph_which_only_starts_child_agents_passes(dsh_home, tmp_path):
+    """`ralph` hands dsh's own fixed script an objective and a round limit, and nothing that is a path, a command or code.
+    The script starts one child agent a round, as `subagent` does, and each child's call reaches the guard as a call of
+    its own; the tool's own code touches no file, shell or other program."""
+    assert check("ralph", {"objective": "finish the invented ledger", "maxRounds": 3}, tmp_path, session=dict(DSH)) is None
+
+
+def test_in_a_dsh_session_the_tool_that_copies_the_apps_own_runtime_passes(dsh_home, tmp_path):
+    """`load_workspace_dependencies` takes no input: the first call copies the runtime the app carries to the app's fixed
+    folder under dsh's home, and later calls only check it. It runs no program. Its folder is set in the app's own
+    configuration, which a model changes only through `plugin_manager`, whose changes wait for the code. dsh's Office skill
+    calls it before any document script, so a hold here would stop every document task for a code."""
+    assert check("load_workspace_dependencies", {}, tmp_path, session=dict(DSH)) is None
+
+
+NOT_SHIPPED = ("lsp list_session list_workspace subagent_oar stagehand_act stagehand_extract stagehand_navigate stagehand_observe "
+               "stagehand_screenshot stagehand_tabs im_history im_members im_read im_read_file im_read_image im_reply im_send "
+               "im_send_file")
+
+
+@pytest.mark.parametrize("tool", NOT_SHIPPED.split())
+def test_in_a_dsh_session_a_tool_whose_package_the_app_does_not_carry_waits_for_the_principals_code(dsh_home, tmp_path, tool):
+    """dsh's own tool catalog document describes these, some as reads, but the desktop app's engine at 0.3.0-rc.4 holds none
+    of their packages and no bundle of it names one: the guard has no code of theirs to read. Such a tool reaches a dsh
+    session only as a plugin someone adds, in whatever version that is, so its name waits like any other the guard does not
+    know."""
+    reason = check(tool, {}, tmp_path, session=dict(DSH))
+    assert reason and WAITS in reason and tool in reason and "does not know" in reason, reason
 
 
 def test_a_scheduled_prompt_is_automation_that_prompts_later_and_waits_for_the_principals_code(dsh_home, tmp_path):
@@ -213,7 +271,7 @@ def test_a_scheduled_prompt_is_automation_that_prompts_later_and_waits_for_the_p
     "dsh --profile headless 'send the report'",
     "dsh web --no-open",
     "dsh --profile desktop --dump-config",
-    "npx @deepseek-ai/dsh@0.2.2-rc.5 headless 'run the tests'",
+    "npx @deepseek-ai/dsh@0.3.0-rc.4 headless 'run the tests'",
     "'/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' plugin --profile web add ./x.tgz",
     "cd /tmp && DSH_PERMISSION_MODE=danger-full-access dsh web",
     "node '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh' web",

@@ -17,8 +17,9 @@ import os_sandbox  # noqa: E402
 
 
 @pytest.fixture
-def need_sandbox():
-    """Skip where no OS sandbox exists; fail instead when CI says it must exist."""
+def need_sandbox(need_sandbox):
+    """Skip where no OS sandbox exists; fail instead when CI says it must exist. The repository's fixture of this name
+    answers first where the run is already inside a sandbox, and its name is how a job leaves these tests to another."""
     if os_sandbox.sandbox_available():
         return
     if os.environ.get("SYNTHESIS_REQUIRE_SANDBOX") == "1":

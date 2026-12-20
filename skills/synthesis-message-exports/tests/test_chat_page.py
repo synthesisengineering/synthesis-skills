@@ -425,7 +425,7 @@ def article_html(entry) -> str:
 
 
 @pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
-def test_the_extractor_on_a_page_shaped_like_a_chat_saves_what_save_reads():
+def test_the_extractor_on_a_page_shaped_like_a_chat_saves_what_save_reads(headless_shell_flags):
     page = ("<!doctype html><html><head><meta charset=\"utf-8\"><title>Messenger | Facebook</title></head><body>"
             "<div role=\"grid\" aria-label=\"Chats\"><div role=\"row\"><a href=\"/messages/e2ee/t/4004/\">Alex Sample</a>"
             "</div></div><div role=\"main\"><div role=\"log\" aria-label=\"Messages in conversation with Alex Sample\">"
@@ -436,7 +436,7 @@ def test_the_extractor_on_a_page_shaped_like_a_chat_saves_what_save_reads():
     try:
         probe = work / "probe.html"
         probe.write_text(page, encoding="utf-8")
-        done = subprocess.run([CHROMIUM, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+        done = subprocess.run([CHROMIUM, "--headless", *headless_shell_flags, "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                                "--disable-extensions", "--disable-background-networking", f"--user-data-dir={work / 'profile'}",
                                "--dump-dom", probe.as_uri()], capture_output=True, text=True, timeout=60,
                               env=dict(os.environ, TMPDIR=str(work)))

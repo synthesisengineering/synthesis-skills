@@ -4,6 +4,26 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.67.0] - 2026-12-20
+
+### Added
+
+- Synthesis finds a newer release by itself. Once a day a session start begins one `git ls-remote` of the public repository’s tags in the background and waits for nothing. `synthesis doctor` shows what the last check read, or why it read nothing, on a `release check` line. `"update_check": false` in the config turns the check off.
+- While GitHub has a release newer than the runtime, each session start says so in one line, the same in Claude Code, Codex and Muse. One session a day is told to offer the update once and, on the person’s yes, to run the documented install line alone. Nothing installs by itself.
+- `synthesis update` asks GitHub now and prints the installed version, the latest release and the line that installs it, with the onboarding line under it for a Mac where the first refuses. In a terminal it asks, and on yes runs the first line. An organization’s text that still names 4.x’s `synthesis update` gets a setup note.
+
+### Changed
+
+- DeepSeek Harness 0.3.0 is the supported line (`>=0.3.0-rc.4 <0.3.1-0`). The adapter, setup, the doctor, the record reader and the guard are written for it, and the offline engine test runs on 0.3.0-rc.4. An adapter written for 0.2.2 does not load on 0.3.0: install this release before opening a DeepSeek chat there.
+- In a DeepSeek chat, a call that names another execution host is held, and a chat whose record shows that it moved over a sealed folder is granted nothing. A tool the guard has no entry for waits for the person’s code. `ralph`, which starts child agents by dsh’s own script, and `load_workspace_dependencies`, which copies the app’s own runtime to its fixed folder, pass. A tool whose package the app does not carry waits like any other name the guard does not know.
+
+### Fixed
+
+- On a maintainer’s Mac whose runner runs inside the operating system’s sandbox, 17 browser tests failed, because Chrome’s headless shell could not start a sandbox of its own inside another. A browser test now starts the shell without its own sandbox where the kernel says the run is already inside one, and never on GitHub’s machines.
+- There, 46 tests that start a sandbox of their own could not run, and four more skipped with no failure. Such a test now asks for one fixture, `need_sandbox`. A job on that Mac leaves those tests to a job on GitHub’s Mac in the same run, so each test runs once for each system and Python, and each job’s last lines say how many and what the kernel answered.
+- A test that needs a sandbox of its own no longer skips itself when the system refuses a second one: under `SYNTHESIS_REQUIRE_SANDBOX=1` it fails. The `ci` check fails an attempt that sends a group to the Mac while the job that runs the sandbox tests stayed skipped.
+- Three calendar tests failed in any minute when the digits of the reply deadline held the time a quoted header names. They now look for that time as the guard writes it.
+
 ## [5.66.0] - 2026-12-20
 
 ### Added

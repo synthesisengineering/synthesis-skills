@@ -57,6 +57,7 @@ NOT_RUN = {  # each doctor check this review does not run, and why; a test holds
     "check_unsaved": "the repositories' own states say what is uncommitted or unpushed, claimed or not",
     "check_codex_instructions": "it is about the folder one session runs in",
     "check_git_hooks_path": "it only reports, and never fails or warns",
+    "check_update": "it shows the daily release check's cache, and with --fetch this review reads the stable release itself",
 }
 NOT_SAID = ("Not run here, since each starts a harness's own program or the hook, tries a write or asks a model: each harness's "
             "plugin, package, hooks and their approval, Claude Code's version, Codex's skill catalog and instruction chain, the "

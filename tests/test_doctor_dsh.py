@@ -26,7 +26,7 @@ def mac(tmp_path, monkeypatch):
     return home
 
 
-def fake_dsh(tmp_path, version="0.2.2-rc.5") -> str:
+def fake_dsh(tmp_path, version="0.3.0-rc.4") -> str:
     tool = tmp_path / "bin" / "dsh"
     tool.parent.mkdir(parents=True, exist_ok=True)
     tool.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
@@ -70,7 +70,7 @@ def test_dsh_found_with_nothing_installed_claims_no_protection_and_names_the_ski
         (mac / ".agents" / "skills" / name / "SKILL.md").write_text("---\nname: x\n---\n")
     found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path)))
     assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(dsh.NOT_PROTECTED)
-    assert "not installed" in found["dsh"].detail and "0.2.2-rc.5" in found["dsh"].detail
+    assert "not installed" in found["dsh"].detail and "0.3.0-rc.4" in found["dsh"].detail
     assert found["dsh version"].status == "ok"
     assert found["dsh skill roots"].status == "warn" and "2 skills" in found["dsh skill roots"].detail
     assert "dsh plugin" not in found
@@ -124,7 +124,7 @@ def test_a_recorded_digest_with_no_readable_package_version_cannot_verify_a_prof
     assert result.status == "fail" and "desktop unknown" in result.detail
 
 
-@pytest.mark.parametrize("version", ["0.2.2-rc.1", "0.2.3-alpha.3"])
+@pytest.mark.parametrize("version", ["0.3.0-rc.3", "0.3.1-alpha.1", "0.2.2-rc.5"])
 def test_a_dsh_outside_the_line_the_adapter_is_written_for_is_named(mac, tmp_path, version):
     found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path, version)))
     assert found["dsh version"].status == "warn" and version in found["dsh version"].detail and dsh.ENGINES in found["dsh version"].detail

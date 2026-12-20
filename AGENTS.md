@@ -76,6 +76,14 @@ parts by file name and the skills' in three by the skill's name, so that no job 
 ten-minute limit even on a slow runner; a lint test holds that together they run each test
 file once.
 
+A test that starts an operating-system sandbox of its own asks for the `need_sandbox` fixture,
+and a browser test passes `headless_shell_flags` when it starts Chrome's headless shell. The
+system starts no second sandbox inside a first. So where the kernel says a run is already
+inside one, a `need_sandbox` test skips, or fails under `SYNTHESIS_REQUIRE_SANDBOX=1`, and the
+shell starts with `--no-sandbox`; nowhere else. `SYNTHESIS_SANDBOX_TESTS=elsewhere` leaves the
+`need_sandbox` tests out of a run and `=only` runs no others. CI uses the two to run those tests
+on GitHub's Mac when their group runs on a self-hosted one (below).
+
 That covers the v5 core (`synthesis/`), every skill's own tests wherever they live
 (beside its scripts, at its root or in `tests/`), the format check for
 v5 skills (`tests/test_skill_format.py`), the budgets and hook latency
@@ -113,6 +121,27 @@ Other jobs use GitHub’s machines. A pull request can rewrite `.github/workflow
 - never push another person's unreviewed commits to a branch of this repository;
 - never add a `pull_request_target` or `workflow_run` workflow that checks out pull request
   code, a job that asks for more than `contents: read`, or a secret a CI job could read.
+
+The runner on that Mac runs inside the operating system's sandbox, and the system starts no
+second sandbox inside it. Two kinds of test therefore run differently when the groups go there:
+
+- Tests that start a sandbox of their own (local messaging's reader and its worker, and the
+  onboarding tests that reproduce a refused write) ask for `need_sandbox`. A job on the Mac
+  leaves them out (`SYNTHESIS_SANDBOX_TESTS=elsewhere`), and the `need-sandbox` job runs only
+  them on GitHub's Mac in the same run, on each Python the groups run on. Where the groups run
+  on GitHub's machines, their own jobs run every test and that job is skipped. Either way each
+  test runs once for each system and Python: lint tests count it, and hold that the job's
+  condition agrees with the groups' routing.
+- Browser tests start Chrome's headless shell with `--no-sandbox` there, since the shell's own
+  sandbox would be a second one: only where the kernel says the run is inside a sandbox, and
+  never on GitHub's machines. The pages are the tests' own files, and the runner's sandbox
+  still holds the shell.
+
+A job's log ends with its receipt: how many sandbox tests it left to the other job, or ran
+alone, and the kernel's answer, as in `sandbox tests: 50 left to the job that runs only them;
+the kernel says this run is inside a sandbox`. The `ci` check fails an attempt that sends a
+group to the Mac while the `need-sandbox` job stayed skipped, which a re-run of the failed jobs
+alone can do after the variable changes: run every job again.
 
 ## Releases
 

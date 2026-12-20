@@ -13,16 +13,14 @@ import { createAdapter } from '../index.js'
 
 const packageRoot = process.env.SYNTHESIS_TEST_DSH_RUNTIME
 const skip = packageRoot ? false : 'supply the isolated engine packages with SYNTHESIS_TEST_DSH_RUNTIME'
-const registries = {
-  '0.2.2-rc.5': 'dsh-tool-executor-native',
-  '0.2.3-alpha.3': 'dsh-tool-registry-native',
-  '0.2.3-alpha.4': 'dsh-tool-registry-native',
-}
+const SUPPORTED = '0.3.0-rc.4' // the release tests/fixtures/deepseek-compaction pins, the floor of the adapter's engines.dsh
+const registry = 'dsh-tool-registry-native'
+const store = 'dsh-session-store'
 const marker = 'The invented work order uses apricot paper.'
 const startingNote = 'Local time supplied by the session-start hook.'
 
-// A bounded delayed hook, using the same pipes and JSON as the production launcher.
-function launcher (hookCalls) {
+// A bounded delayed hook, using the same pipes and JSON as the production launcher. `answer` gives a tool call's verdict.
+function launcher (hookCalls, answer = () => '{}') {
   return (_executable, [event]) => {
     const child = new EventEmitter()
     child.stdout = new PassThrough()
@@ -33,10 +31,10 @@ function launcher (hookCalls) {
       final (done) {
         const payload = JSON.parse(Buffer.concat(chunks))
         const compact = event === 'session-start' && ['compact', 'model-switch'].includes(payload.source)
-        hookCalls.push({ event, source: payload.source, id: payload.session_id })
+        hookCalls.push({ event, source: payload.source, id: payload.session_id, payload })
         setTimeout(() => {
           const additionalContext = compact ? marker : startingNote
-          child.stdout.end(event === 'session-start' ? JSON.stringify({ hookSpecificOutput: { additionalContext } }) : '{}')
+          child.stdout.end(event === 'session-start' ? JSON.stringify({ hookSpecificOutput: { additionalContext } }) : answer(event, payload))
           child.emit('close', 0)
         }, compact ? 100 : 0)
         done()
@@ -46,24 +44,49 @@ function launcher (hookCalls) {
   }
 }
 
+// The released engine's own agent loop, session store, tool registry and token meter, with session data kept in memory.
+async function engine () {
+  const published = createRequire(resolve(packageRoot, 'package.json'))
+  const versionOf = name => JSON.parse(readFileSync(published.resolve('@deepseek-ai/' + name + '/package.json'), 'utf8')).version
+  const version = versionOf('dsh-agent-loop')
+  assert.equal(version, SUPPORTED, `No reference fixture for DeepSeek ${version}`)
+  for (const name of ['dsh-compaction-basic', 'dsh-llm', 'dsh-token-meter', 'dsh-tools', registry, store, 'dsh-agent-loop-testkit']) {
+    assert.equal(versionOf(name), version, `${name} must match the agent loop`)
+  }
+  const load = (name) => import(pathToFileURL(published.resolve('@deepseek-ai/' + name)).href)
+  const { Context } = await load('cordis')
+  const llm = await load('dsh-llm')
+  const ctx = new Context()
+  const mount = async () => {
+    await ctx.plugin(llm.default)
+    // The live store is a package of its own. The release's testkit supplies session data in memory.
+    await ctx.plugin((await load('dsh-agent-loop-testkit')).MemorySessionDataService)
+    for (const name of [store, 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-agent']) {
+      await ctx.plugin((await load(name)).default)
+    }
+    await ctx.plugin(await load(registry))
+    await ctx.plugin((await load('dsh-agent-loop')).default, { agents: [] })
+    await ctx.plugin((await load('dsh-token-meter')).default)
+    assert.equal(ctx.get('sessionPersistence'), undefined)
+  }
+  // One whole turn: the message goes in as a person's follow-up, and the turn must end completed.
+  const sender = (agent) => async (text) => {
+    const idle = new Promise((done) => {
+      const off = ctx.on('agent/status', ({ agent: who, status }) => {
+        if (who === agent && status === 'idle') { off(); done() }
+      })
+    })
+    agent.followup(llm.createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+    await idle
+    const last = agent.session.snapshotEvents().at(-1)
+    assert.equal(last?.data?.reason?.kind, 'completed', JSON.stringify(last?.data))
+  }
+  return { ctx, llm, load, version, mount, sender }
+}
+
 for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
   test(`DeepSeek engine reads the compact brief after ${mode} compaction`, { skip, timeout: 8000 }, async (t) => {
-    const published = createRequire(resolve(packageRoot, 'package.json'))
-    const versionOf = name => JSON.parse(readFileSync(published.resolve('@deepseek-ai/' + name + '/package.json'), 'utf8')).version
-    const version = versionOf('dsh-agent-loop')
-    const registry = registries[version]
-    assert.ok(registry, `No reference fixture for DeepSeek ${version}`)
-    const splitSession = version === '0.2.3-alpha.4'
-    const store = splitSession ? 'dsh-session-store' : 'dsh-session'
-    const pinned = ['dsh-compaction-basic', 'dsh-llm', 'dsh-token-meter', registry, store]
-    if (splitSession) pinned.push('dsh-agent-loop-testkit')
-    for (const name of pinned) {
-      assert.equal(versionOf(name), version, `${name} must match the agent loop`)
-    }
-    const load = (name) => import(pathToFileURL(published.resolve('@deepseek-ai/' + name)).href)
-    const { Context } = await load('cordis')
-    const llm = await load('dsh-llm')
-    const ctx = new Context()
+    const { ctx, llm, load, version, mount, sender } = await engine()
     const requests = [], hookCalls = [], compactEnds = []
     let summaries = 0, overflow = false
     class Model extends llm.LlmAdapter {
@@ -87,35 +110,14 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
       }
     }
     try {
-      await ctx.plugin(llm.default)
-      if (splitSession) {
-        // Alpha.4 moved the live store into its own package. Its testkit supplies session data in memory.
-        await ctx.plugin((await load('dsh-agent-loop-testkit')).MemorySessionDataService)
-      }
-      for (const name of [store, 'dsh-session-projection', 'dsh-system-prompt', 'dsh-tools', 'dsh-agent']) {
-        await ctx.plugin((await load(name)).default)
-      }
-      await ctx.plugin(await load(registry))
-      await ctx.plugin((await load('dsh-agent-loop')).default, { agents: [] })
-      await ctx.plugin((await load('dsh-token-meter')).default)
-      assert.equal(ctx.get('sessionPersistence'), undefined)
+      await mount()
       ctx.llm.registerAdapter(['offline'], new Model())
       createAdapter(ctx, { launch: launcher(hookCalls) })
       const agent = await ctx.agentLoop.create('in-memory-' + mode, { provider: 'offline', model: 'fixture' })
       ctx.on('session/event', (session, event) => {
         if (session === agent.session && event.type === 'compaction/end' && !event.data.error) compactEnds.push(event.data)
       })
-      const send = async (text) => {
-        const idle = new Promise((done) => {
-          const off = ctx.on('agent/status', ({ agent: who, status }) => {
-            if (who === agent && status === 'idle') { off(); done() }
-          })
-        })
-        agent.followup(llm.createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
-        await idle
-        const last = agent.session.snapshotEvents().at(-1)
-        assert.equal(last?.data?.reason?.kind, 'completed', JSON.stringify(last?.data))
-      }
+      const send = sender(agent)
       const question = 'Synthetic green notebook. '.repeat(120)
       await send(question)
       const initial = requests[0].text
@@ -163,3 +165,70 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
     }
   })
 }
+
+// The engine's own tool pipeline: every call reaches the hook with its name, arguments, call id and session; a denied
+// call never runs and its reason is the result the model reads; and a call a listener ahead of the adapter let through
+// without it is held by the adapter's guard, which the engine consults after every listener.
+test('DeepSeek engine hands each tool call to the hook, holds a denied or unjudged call and tells the model why', { skip, timeout: 8000 }, async () => {
+  const { ctx, llm, load, mount, sender } = await engine()
+  const held = 'The invented ledger is closed for the day.'
+  const hookCalls = [], requests = [], asked = []
+  let ran = 0
+  class Model extends llm.LlmAdapter {
+    async resolveModel (provider, id) { return { provider, id, name: id, context: { contextWindow: 16000 } } }
+    async * stream (options) {
+      requests.push(JSON.stringify(options.messages))
+      const call = asked.shift()
+      if (call) {
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: call, name: 'invented_ledger', arguments: JSON.stringify({ line: 'apricot paper' }) } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      } else {
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Recorded.' } }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+  }
+  const verdict = (event, payload) => event === 'pre-tool-use' && payload.tool_use_id === 'call-held'
+    ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: held } })
+    : '{}'
+  try {
+    await mount()
+    const { defineTool } = await load('dsh-tools')
+    ctx.tools.register(defineTool({
+      name: 'invented_ledger',
+      description: 'Record one line in an invented ledger.',
+      parameters: { line: { type: 'string', required: true } },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      async execute () { ran++; return 'ledger line recorded' },
+    }))
+    ctx.llm.registerAdapter(['offline'], new Model())
+    createAdapter(ctx, { launch: launcher(hookCalls, verdict) })
+    const agent = await ctx.agentLoop.create('in-memory-tools', { provider: 'offline', model: 'fixture' })
+    const send = sender(agent)
+    const judged = () => hookCalls.filter(c => c.event === 'pre-tool-use').map(c => c.payload)
+
+    asked.push('call-held')
+    await send('Record the apricot line.')
+    assert.equal(ran, 0, 'a denied call never runs')
+    assert.deepEqual(judged().map(p => [p.hook_event_name, p.tool_name, p.tool_use_id, p.session_id]),
+      [['PreToolUse', 'invented_ledger', 'call-held', agent.session.id]])
+    assert.deepEqual(judged()[0].tool_input, { line: 'apricot paper' })
+    assert.ok(requests.at(-1).includes('Error: ' + held), 'the model reads the reason as the result of the call')
+
+    asked.push('call-clear')
+    await send('Record it again.')
+    assert.equal(ran, 1, 'a call the hook cleared runs')
+    assert.ok(requests.at(-1).includes('ledger line recorded'))
+
+    ctx.on('tools/pre-execute', () => ({ kind: 'allow' }), { prepend: true }) // decides alone: the adapter never sees the call
+    asked.push('call-unjudged')
+    await send('Record it once more.')
+    assert.equal(ran, 1, 'the guard holds a call the hook never judged')
+    assert.equal(judged().length, 2)
+    assert.ok(requests.at(-1).includes('Error: synthesis guard did not judge this call'))
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
