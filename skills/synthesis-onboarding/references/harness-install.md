@@ -600,7 +600,7 @@ Setup never installs it on its own; `setup.py dsh` does, and only:
    With an initialized desktop profile on a Mac, setup prefers the command bundled in the app
    (`/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`). Quit DeepSeek Desktop before
    installing or removing its plugins. The standalone npm command can manage the web profile. A release
-   outside the line the adapter declares in `engines.dsh` (`>=0.2.2-rc.5 <0.2.3-0`) is refused before anything changes.
+   outside the line the adapter declares in `engines.dsh` (`>=0.3.0-rc.4 <0.3.1-0`) is refused before anything changes.
 2. Builds the adapter bundle from the plugin folder: `.dsh-plugin/` (its tests left out), synthesis's skills and both
    licenses, packed as npm packs a tarball, with `tarfile`, so the same files give the same bytes.
 3. On a repeat, checks the recorded version, enabled profiles, retained archive, installed files and home settings.
@@ -631,7 +631,7 @@ keeping its `workspace-write` default, since full access voids approvals there. 
 
 ### Trying DeepSeek Web in a disposable workspace
 
-Before entering a test prompt, check which directory the Web session will use. DeepSeek Harness rc.5 creates its first
+Before entering a test prompt, check which directory the Web session will use. DeepSeek Harness creates its first
 default workspace under the **Web host's** Documents directory. This can be on a different machine from the browser.
 On macOS, a Web process launched with a temporary home and working directory can still use the account's real Documents
 folder. For an interactive trial, pick an empty test directory on the host, open the chat in that workspace and confirm

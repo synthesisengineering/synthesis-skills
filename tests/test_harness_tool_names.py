@@ -61,7 +61,7 @@ def test_every_other_glob_over_tool_names_reads_both_spellings():
 
 @pytest.mark.parametrize("tool", ["mcp__workspace-mcp__send_message", "mcp__workspace_mcp__send_message"])
 def test_dshs_name_for_a_connectors_tool_reaches_its_approval_as_claude_codes_does(tool, tmp_path, monkeypatch):
-    """C9: DeepSeek Harness's MCP client registers a server's tools as mcp__<server>__<tool> (dsh-v0.2.2-rc.5), and its
+    """C9: DeepSeek Harness's MCP client registers a server's tools as mcp__<server>__<tool> (dsh-v0.3.0-rc.4), and its
     adapter hands the hook every call by that name: the glob the config writes with the server's own name reads it."""
     monkeypatch.setenv("DSH_SESSION_ID", "session-1")
     monkeypatch.setenv("DSH_PROFILE", "desktop")
