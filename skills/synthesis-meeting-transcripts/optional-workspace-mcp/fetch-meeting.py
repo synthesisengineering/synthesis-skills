@@ -298,7 +298,7 @@ def record_filing(path, note, replaces):
         return hashlib.sha256(data).hexdigest()
 
 
-def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces, reviewed_snapshot=None, record=True):
+def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces, reviewed_snapshot=None, check_only=False):
     paths, identified = {}, set()
     for path, lines, ids in filed_headers(target.parent):
         if file_id in ids or path == target:
@@ -365,8 +365,8 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
         # What to look at, by line number. Never the words.
         return dict(report, reason="a filed transcript needs source verification",
                     file_reasons=[row.get("reason", "") for row in checked])
-    if manifest and not record:
-        return dict(report, verification="checked-only")
+    if manifest and check_only:
+        return dict(report, verification="checked-only")  # the checks of a registration, and nothing written
     if manifest:
         note = {"account": account, "source": file_id, "snapshot": snapshot, "coverage": "full-v1",
                 "source_ranges": {Path(p).name: r for p, r in ranges.items()},
@@ -560,7 +560,7 @@ def main(argv=None) -> int:
     try:
         filed = filed_elsewhere(out_file, account, file_id, snapshot, selected["transcript"],
                                 args.record_filing or args.check_filing, args.replace_filing, args.reviewed_snapshot,
-                                record=not args.check_filing)
+                                check_only=bool(args.check_filing))
         if filed is not None:
             print(json.dumps(filed))
             return 0 if filed["verification"] in ("already-filed", "checked-only") else 1

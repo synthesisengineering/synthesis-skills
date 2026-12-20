@@ -221,6 +221,7 @@ _LABEL = re.compile(r"\*\*(?P<label>[^*\n]{1,300}?)(?::[ \t]*\*\*|\*\*[ \t]*:)[ 
 _WHOLE = re.compile(r"(?P<mark>\*{1,3}|_{1,3})(?P<body>[^*_\s](?:.*[^*_\s])?)(?P=mark)")
 _TURN = re.compile(rf"(?P<stamp>{_STAMP}\s*)?(?P<name>[^:\[\]()\n]{{1,100}}?)\s*(?P<note>\([^()\n]{{1,200}}\))?: (?P<words>.+)")
 _PLACEHOLDER = re.compile(r"(?i)speaker \d{1,3}")
+_CITED = re.compile(r"(?i)(?<![^\W_])speaker \d{1,3}(?!\d)")
 _META = re.compile(r"(?i)(?:date|time|duration|participants|attendees|invited|recordings?|sources?|provider|meeting|"
                    r"location|document|speakers|title|transcript)(?: \d{1,3})?")
 # A provider's title, date, closing line and notice. Never a stretch of speech.
@@ -262,6 +263,17 @@ def _join(above, below):
     return (tuple(_TIMES.findall(above)),) + turn[1:] if _TIME_LINE.fullmatch(above) and turn and not turn[0] else None
 
 
+def _label(theirs, mine, names):
+    """1 when two turns have one speaker label. 2 when a numbered speaker carries its reviewed name. Otherwise 0."""
+    if theirs[1:3] == mine[1:3]:
+        return 1
+    if theirs[2] or not _PLACEHOLDER.fullmatch(theirs[1]):
+        return 0  # a name the recorder gave stays as given
+    cited = [label.casefold() for label in _CITED.findall(mine[2])]
+    # An annotation that cites a numbered speaker must cite this one. Otherwise the reviewed names decide.
+    return 2 if (theirs[1].casefold() in cited if cited else mine[1] in names.get(theirs[1], ())) else 0
+
+
 def _same(source, saved, names):
     """1 when the lines agree. 2 when only a numbered speaker carries its reviewed name. Otherwise 0."""
     if source == saved:
@@ -269,21 +281,19 @@ def _same(source, saved, names):
     theirs, mine = source if isinstance(source, tuple) else _turn(source), _turn(saved)
     if not theirs or not mine or theirs[0] != mine[0] or theirs[3] != mine[3]:
         return 0
-    if theirs[1:3] == mine[1:3]:
-        return 1
-    if theirs[2] or not _PLACEHOLDER.fullmatch(theirs[1]):
-        return 0  # a name the recorder gave stays as given
-    cited = re.search(r"(?i)(?<![^\W_])" + re.escape(theirs[1]) + r"(?!\d)", mine[2])
-    return 2 if cited or mine[1] in names.get(theirs[1], ()) else 0
+    return _label(theirs, mine, names)
 
 
-def _differs(source, saved):
+def _differs(source, saved, names, joined=None):
     """Which part of two lines disagrees, for the reviewer. Never the text."""
-    theirs, mine = _turn(source), _turn(saved)
+    if _TIME_LINE.fullmatch(source) and _TIME_LINE.fullmatch(saved):
+        return "the time"
+    mine = _turn(saved)
+    theirs = _turn(source) or (joined if mine and mine[0] else None)
     if not theirs or not mine:
         return "the line"
-    return " and ".join(part for part, a, b in (("the time", theirs[0], mine[0]), ("the speaker label", theirs[1:3], mine[1:3]),
-                                                 ("the words", theirs[3], mine[3])) if a != b) or "the line"
+    return " and ".join(part for part, same in (("the time", theirs[0] == mine[0]), ("the speaker label", _label(theirs, mine, names)),
+                                                 ("the words", theirs[3] == mine[3])) if not same) or "the line"
 
 
 def _aside(key, speakers=None):
@@ -316,23 +326,34 @@ def _words(key):
 
 
 def _shared(lines, reference, run=SECOND_ACCOUNT_RUN, size=SECOND_ACCOUNT_WORDS):
-    """How much of each stretch of one account another account also says.
+    """How much of one account another account also says, in every stretch of `size` words.
 
-    `lines` holds (line number, key) in order and `reference` the other account's words. Returns
-    [first line, last line, percent of the stretch's word runs the reference holds] per stretch."""
+    `lines` holds (line number, key) in order and `reference` the other account's words. A stretch starts
+    at each word, so no boundary can hide a passage. Returns [first line, last line, percent of the
+    stretch's runs of `run` words that the reference holds] per stretch. Fewer words make one stretch."""
     words = [(number, word) for number, key in lines for word in _words(key)]
-    cuts = list(range(0, len(words), size))
-    if len(cuts) > 1 and len(words) - cuts[-1] < size // 2:
-        cuts.pop()
-    known, found = {}, []
-    for begin, stop in zip(cuts, cuts[1:] + [len(words)]):
-        chunk = words[begin:stop]
-        width = min(run, len(chunk))
-        if width not in known:
-            known[width] = set(zip(*(reference[n:] for n in range(width))))
-        runs = list(zip(*([word for _, word in chunk][n:] for n in range(width))))
-        found.append([chunk[0][0], chunk[-1][0], 100 * sum(item in known[width] for item in runs) // len(runs)])
+    if not words:
+        return []
+    width = min(run, len(words))
+    known = set(zip(*(reference[n:] for n in range(width))))
+    hits = [gram in known for gram in zip(*([word for _, word in words][n:] for n in range(width)))]
+    span = min(size, len(words)) - width + 1  # the runs in one stretch
+    total, found = sum(hits[:span]), []
+    for begin in range(len(hits) - span + 1):
+        total += hits[begin + span - 1] - hits[begin - 1] if begin else 0
+        found.append([words[begin][0], words[begin + span + width - 2][0], 100 * total // span])
     return found
+
+
+def _weak(stretches, percent=SECOND_ACCOUNT_PERCENT):
+    """The lines of every stretch under `percent`, as [first line, last line] with touching stretches merged."""
+    spans = []
+    for first, last, share in stretches:
+        if share < percent and spans and first <= spans[-1][1] + 1:
+            spans[-1][1] = max(spans[-1][1], last)
+        elif share < percent:
+            spans.append([first, last])
+    return spans
 
 
 SPEECH_HEADING = re.compile(
@@ -482,13 +503,13 @@ def _match_source(content, theirs, covered, ranges, matched=None, selection=None
         while line <= last:
             if to > len(mine):
                 return shape
-            kind, step = _same(theirs[line-1], mine[to-1], names), 1
+            kind, step, both = _same(theirs[line-1], mine[to-1], names), 1, None
             if not kind and line < last:
                 # A recorder can put a turn's time on the line above it. One saved line may carry both.
                 both = _join(theirs[line-1], theirs[line])
                 kind, step = (_same(both, mine[to-1], names), 2) if both else (0, 1)
             if not kind:
-                return f"source line {line} and saved line {to} differ in " + _differs(theirs[line-1], mine[to-1])
+                return f"source line {line} and saved line {to} differ in " + _differs(theirs[line-1], mine[to-1], names, both)
             renamed, joined, line, to = renamed + (kind == 2), joined + (step == 2), line + step, to + 1
         covered[first-1:last] = b"\x01" * (last - first + 1)
         if matched is not None:
@@ -766,6 +787,7 @@ def _audit_sources(pairs):
         problems.setdefault(saved, []).append(f"source {number}: {text}")
         results[saved]["status"] = "INCOMPLETE"
 
+    unplaced = {saved: set(numbers) for saved, numbers in failed.items()}
     files = [(number, saved, info) for number, detail in enumerate(details, 1)
              for saved, info in detail.items() if saved is not None and "saved" in info]
     # Every speaker the filing knows: in an export, in a reviewed name, on a carried line.
@@ -790,17 +812,19 @@ def _audit_sources(pairs):
     for number, detail in enumerate(details, 1):
         source = detail[None]
         account = [(at + 1, key) for at, key in enumerate(source["keys"]) if source["covered"][at] == 4]
-        if not account:
-            continue
+        if not account or any(unplaced.get(saved, set()) - {number} for saved in detail if saved is not None):
+            continue  # compared once the other exports are placed: the lines they carry are the reference
         # Only a line another export carries can stand for this one. Its own lines cannot.
         reference = [word for other, saved, info in files if other != number
                      for begin, stop in info.get("carried", ()) for key in info["saved"][begin:stop] for word in _words(key)]
         stretches = _shared(account, reference)
-        weak = [stretch[:2] for stretch in stretches if stretch[2] < SECOND_ACCOUNT_PERCENT]
+        weak = _weak(stretches)
         shared[number] = min(stretch[2] for stretch in stretches) if stretches else 0
+        text = ("second_account lists no words to compare" if not stretches else
+                f"the second account shares too little wording with what the other exports carry in {len(weak)} "
+                "place(s). Carry those lines into the file")
         for saved in [name for name in detail if name is not None] if weak or not stretches else ():
-            fail(saved, number, f"{len(weak)} of {len(stretches)} stretch(es) of the second account share too little wording "
-                                "with what the other exports carry. Carry those lines, or check them against the other recording")
+            fail(saved, number, text)
             results[saved].setdefault("uncorroborated_source_ranges", {})[str(number)] = weak[:10]
     for saved, row in results.items():
         selection, exports = sections[str(saved)]
@@ -849,7 +873,8 @@ def _spread(values):
     """How a list of percentages is spread, for choosing a threshold. None when there is nothing to measure."""
     ordered = sorted(values)
     pick = lambda share: ordered[int(share * (len(ordered) - 1))]
-    return dict(stretches=len(ordered), lowest=ordered[0], tenth=pick(0.1), middle=pick(0.5), ninetieth=pick(0.9),
+    return dict(stretches=len(ordered), lowest=ordered[0], first=pick(0.01), fifth=pick(0.05), tenth=pick(0.1),
+                middle=pick(0.5), ninetieth=pick(0.9), ninety_fifth=pick(0.95), ninety_ninth=pick(0.99),
                 highest=ordered[-1]) if ordered else None
 
 
@@ -906,11 +931,13 @@ def propose(pairs, controls=()):
                             kind = 1
                         elif a[2] or not _PLACEHOLDER.fullmatch(a[1]):
                             tally["named_speaker_differs"] += 1
+                        elif _CITED.search(b[2]) and not _label(a, b, {}):
+                            tally["saved_label_cites_another_numbered_speaker"] += 1
                         elif not (a[0] or size > 1):
                             tally["numbered_speaker_on_a_lone_untimed_line"] += 1
                         else:
                             kind = 2
-                            if not _same(a, mine[to], {}) and b[1] not in people.setdefault(a[1], []):
+                            if not _label(a, b, {}) and b[1] not in people.setdefault(a[1], []):
                                 people[a[1]].append(b[1])
                     if not kind:
                         continue
@@ -939,7 +966,7 @@ def propose(pairs, controls=()):
 
     def spreads(account, reference):
         return {f"runs_of_{run}_words_in_stretches_of_{size}": _spread([row[2] for row in _shared(account, reference, run, size)])
-                for run in (3, 4) for size in (40, 60, 100)}
+                for run in (2, 3) for size in (20, 30, 40, 60)}
 
     speakers = {turn[1].casefold() for theirs, *_ in plans for key in theirs for turn in [_turn(key)] if turn}
     speakers.update(turn[1].casefold() for name, lines in saved.items() for at, key in enumerate(lines)
@@ -953,8 +980,8 @@ def propose(pairs, controls=()):
                if state[at] == 1 and carriers[where[at][0]][where[at][1]] == {number}]
         measured = dict(second_account=spreads(account, reference), own_lines_no_other_export_carries=spreads(own, reference))
         stretches = _shared(account, reference)
-        for first, last, percent in stretches:
-            for at in range(first - 1, last) if percent < SECOND_ACCOUNT_PERCENT else ():
+        for first, last in _weak(stretches):
+            for at in range(first - 1, last):
                 state[at] = 0 if state[at] == 4 else state[at]
         row = rows[names[0]]
         for field, mark in (("source_context", 3), ("second_account", 4)):
@@ -1221,7 +1248,7 @@ def main(argv=None) -> int:
             if r.get("unmatched_saved_ranges"):
                 print(f"  {r['unmatched_saved_lines']} unverified saved lines. First ranges {r['unmatched_saved_ranges']}")
             if r.get("uncorroborated_source_ranges"):
-                print(f"  Second account not found in the saved conversation, by source: {r['uncorroborated_source_ranges']}")
+                print(f"  Second account lines to carry, by source number: {r['uncorroborated_source_ranges']}")
             if r.get("accounting"):
                 a = r["accounting"]
                 print(f"  Saved lines: {a['carried']} carried ({a['renamed_speakers']} with a reviewed speaker name, "
