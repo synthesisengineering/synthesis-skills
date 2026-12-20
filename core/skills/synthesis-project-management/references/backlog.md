@@ -77,7 +77,7 @@ principal chooses what waits.
 
 For software, finish, ship and install the widest compatible set together.
 Before each build, use the [delivery method](../../synthesis-thinking-framework/references/delivery.md)
-and the [candidate check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.64.0/skills/synthesis-autopilot/references/plan-file.md#ready-work)
+and the [candidate check](https://github.com/synthesisengineering/synthesis-skills/blob/v5.65.0/skills/synthesis-autopilot/references/plan-file.md#ready-work)
 on the whole list. Bring the board, open work and installed results into the
 same decision. Advance independent acceptance during waits. Account for new
 requests and reopenings alongside verified closures. When the list stays flat

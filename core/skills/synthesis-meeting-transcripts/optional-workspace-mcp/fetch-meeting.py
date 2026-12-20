@@ -15,6 +15,7 @@ Examples:
   fetch-meeting.py standup --date 2026-04-21
   fetch-meeting.py "PDE Leadership"     # uses generic_pattern from config
   fetch-meeting.py standup --account me@work.example.com   # override account
+  fetch-meeting.py standup --date 2026-04-21 --document-id DOC_ID   # a reviewed document, with no search
   fetch-meeting.py --window 2026-10-01 2026-10-05
 
 Config: reads .agents/meeting-transcripts.yaml starting from CWD and walking up.
@@ -24,6 +25,11 @@ The transcript is chosen by the document's own tab ID (`--transcript-tab-id`, or
 `transcript_tab_id`), else by a tab title (config `transcript_tab_title`, default "Transcript")
 that exactly one tab in a complete tab list carries. A tool error is "unknown", never "no
 transcript". Exit 0 saved and verified; 1 not found, unknown or incomplete; 2 bad usage.
+
+The search reads names and modified dates, and a shortcut is never taken for a document: exactly one
+document must match. `--document-id` reads a reviewed document instead, after checking it against the
+saved header and transcript tab. A Google image address that changed is reported apart from changed
+notes or speech: Google signs a new address for the same image, and no image is ever compared.
 """
 
 from __future__ import annotations
@@ -54,6 +60,7 @@ except ImportError as exc:  # no runtime beside this copy; one that fails otherw
     sys.exit(2)
 
 DOC_TYPE = "application/vnd.google-apps.document"
+SHORTCUT_TYPE = "application/vnd.google-apps.shortcut"
 PAGE_SIZE = 100
 call = lambda url, account, tool, **args: mcp_client.call_tool(tool, {"user_google_email": account, **args}, url, "fetch-meeting.py")
 modified_in = lambda start, through: f'modifiedTime > "{start}T00:00:00" and modifiedTime < "{through + dt.timedelta(days=1)}T00:00:00"'
@@ -189,6 +196,67 @@ SOURCE_ROW = re.compile(r"^[ \t]*(?:>[ \t]*)?(?:\*\*)?Sources?:(?:\*\*)?[ \t]*",
 LABELED_GOOGLE_ID = re.compile(
     r'\b(?:(?:Gemini(?: notes?)?|Google) doc(?:ument)?(?: "[^"\n]+",? (?:Google )?Drive)?(?: ID)?|Google Drive ID)'
     r"[ \t]*:?[ \t]*`([A-Za-z0-9_-]+)`", re.I)
+TAB_LINE = re.compile(r"^[ \t>]*\**Transcript tab ID:?\**:?[ \t]*`?([A-Za-z0-9._-]+)`?[ \t]*$", re.I)
+# Google signs a new address for the same Docs image from time to time, so an address is no part of what a document says.
+IMAGE_LINK = re.compile(r"https?://(?:(?:[A-Za-z0-9-]+\.)*googleusercontent\.com|docs\.google\.com/docs-images-rt)/[^\s)\"'<>]*")
+plain = lambda text: IMAGE_LINK.sub("google-image", text.replace("\r\n", "\n"))
+
+
+def candidates(listing: str) -> tuple:
+    """The search's rows as (documents, shortcuts). A shortcut is a pointer whose target the search does not show, so it
+    never stands for a document. A row whose type the listing leaves out counts as a document."""
+    kinds = {m["id"]: m["type"] for m in ROW.finditer(listing)}
+    ids = sorted(set(re.findall(r"ID:\s*([A-Za-z0-9_-]+)", listing)))
+    return [i for i in ids if kinds.get(i) in (None, DOC_TYPE)], [i for i in ids if kinds.get(i) == SHORTCUT_TYPE]
+
+
+def reviewed_document(out_file: Path, file_id: str, tab_id) -> tuple:
+    """(the transcript tab the saved headers name for this document, why a reviewed ID is refused). Only saved text is checked."""
+    tabs = set()
+    for path, lines, ids in filed_headers(out_file.parent):
+        if file_id in ids:
+            tabs.update(tab for line in lines for tab in TAB_LINE.findall(line) if tab.casefold() != "none")
+        elif path == out_file and ids:
+            return None, f"{out_file.name} names another Google document ({', '.join(sorted(ids))})"
+    if len(tabs) > 1:
+        return None, f"the saved headers name {len(tabs)} transcript tabs for this document"
+    saved = next(iter(tabs), None)
+    if saved and tab_id and saved != tab_id:
+        return None, f"the saved header names transcript tab {saved}, not {tab_id}"
+    return saved, None
+
+
+def source_text(selected: dict) -> str:
+    """The digest of what the document says, its Google image addresses set aside."""
+    said = {key: plain(value) if key in ("notes", "transcript") else value for key, value in selected.items()}
+    return hashlib.sha256(json.dumps(said, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def image_links(text: str) -> list:
+    """Each Google image address as a short digest, its access key left out: a key is never kept."""
+    return [hashlib.sha256(address.encode("utf-8")).hexdigest()[:16]
+            for address in IMAGE_LINK.findall(verify_transcripts.redact_image_keys(text))]
+
+
+def images_now(selected: dict, kept: list) -> dict:
+    """The document's image addresses, and how many of them `kept` does not hold. A changed key alone counts as none."""
+    now, left, changed = image_links(selected["notes"] + "\n" + selected["transcript"]), list(kept), 0
+    for link in now:
+        if link in left:
+            left.remove(link)
+        else:
+            changed += 1
+    return {"in_source": len(now), "changed": changed}
+
+
+def earlier_read(paths, selected: dict):
+    """What the saved copies show about a read whose digest differs from the document now: the image count when the
+    document has a Google image address and the copies hold its notes word for word apart from such addresses; else None."""
+    notes = plain(verify_transcripts.redact_image_keys(selected["notes"])).strip()
+    saved = [verify_transcripts.read_exact(Path(path)).decode("utf-8", "replace") for path in paths]
+    found = images_now(selected, [link for text in saved for link in image_links(text)])
+    held = not notes or any(notes in plain(text) for text in saved)
+    return found if found["in_source"] and held else None
 
 
 def filed_headers(meetings: Path):
@@ -298,7 +366,9 @@ def record_filing(path, note, replaces):
         return hashlib.sha256(data).hexdigest()
 
 
-def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces, reviewed_snapshot=None, check_only=False):
+def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replaces, reviewed_snapshot=None, check_only=False,
+                    selected=None):
+    selected = selected or {"notes": "", "transcript": source}
     paths, identified = {}, set()
     for path, lines, ids in filed_headers(target.parent):
         if file_id in ids or path == target:
@@ -313,22 +383,39 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
     receipt = f"**Source snapshot:** google-drive:{file_id} sha256:{snapshot}"
     report = {"verification": "reconcile-source", "canonical_files": list(paths), "source_snapshot": receipt,
               "filing_record": str(record), "filing_sha256": revision, "file_verdicts": []}
-    sections = {}
+    sections, known, superseded = {}, {snapshot}, set()
+
+    def earlier(reason):
+        """A read with another digest is this document when the saved copies show that only image addresses changed."""
+        shown = earlier_read(paths, selected)
+        if shown is None:
+            return dict(report, reason=reason)
+        report.setdefault("image_links", shown)  # reported at every check until a registration records the document as it is
+
     if manifest:
         # A row for reviewed sections names this fetch by the digest in its source snapshot line.
         expected, ranges = verify_transcripts.saved_file_hashes(manifest, sections=sections, source_sha256=snapshot)
         if set(expected) != set(paths):
             return dict(report, reason="reviewed file list differs from the current meeting set")
         if reviewed_snapshot is not None and reviewed_snapshot != snapshot:
-            return dict(report, reason="source differs from the reviewed snapshot")
+            refused = earlier("source differs from the reviewed snapshot")
+            if refused:
+                return refused
         archived = reviewed_snapshot is not None
     else:
         if prior is None:
             return dict(report, reason="no reviewed filing record")
         if prior.get("coverage") != "full-v1":
             return dict(report, reason="verify all source lines before renewing this earlier filing")
-        if prior.get("source") != file_id or prior.get("account") != account or prior.get("snapshot") != snapshot:
+        if prior.get("source") != file_id or prior.get("account") != account:
             return dict(report, reason="source differs from the reviewed filing")
+        if prior.get("snapshot") != snapshot:
+            if prior.get("text") != source_text(selected):
+                return dict(report, reason="source differs from the reviewed filing")
+            links = prior.get("image_links")
+            report["image_links"] = images_now(selected, links if isinstance(links, list) else [])
+        stamped = prior.get("earlier_snapshots")
+        known.update([prior.get("snapshot"), *(stamped if isinstance(stamped, list) else [])])
         archived = prior.get("archived_snapshot") is True
         names = {Path(p).name for p in paths}
         if set(prior["files"]) != names:
@@ -351,9 +438,17 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
     for lines in paths.values():
         stamps = [line for line in lines if line.startswith(f"**Source snapshot:** google-drive:{file_id} ")]
         if stamps and stamps != [receipt]:
-            return dict(report, reason="conflicting source snapshot in a meeting header")
+            digest = stamps[0].removeprefix(f"**Source snapshot:** google-drive:{file_id} sha256:")
+            if len(stamps) > 1 or not re.fullmatch("[0-9a-f]{64}", digest):
+                return dict(report, reason="conflicting source snapshot in a meeting header")
+            if digest not in known:
+                superseded.add(digest)  # the stamp of an earlier read: the file is evidence and is never rewritten
         if not stamps and not archived:
             return dict(report, reason="a meeting lacks the current source snapshot")
+    if superseded:
+        refused = earlier("conflicting source snapshot in a meeting header")
+        if refused:
+            return refused
     try:
         checked = verify_transcripts.audit_files([Path(p) for p in paths], expected_hashes=expected,
                                                  source_transcript=source or None, source_ranges=ranges, sections=sections)
@@ -369,6 +464,7 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
         return dict(report, verification="checked-only")  # the checks of a registration, and nothing written
     if manifest:
         note = {"account": account, "source": file_id, "snapshot": snapshot, "coverage": "full-v1",
+                "text": source_text(selected), "image_links": image_links(selected["notes"] + "\n" + selected["transcript"]),
                 "source_ranges": {Path(p).name: r for p, r in ranges.items()},
                 "files": {Path(p).name: digest for p, digest in expected.items()}}
         reviewed = {Path(p).name: dict(primary_sections=found[0][0], **(
@@ -377,6 +473,8 @@ def filed_elsewhere(target, account, file_id, snapshot, source, manifest, replac
             note["sections"] = reviewed
         if archived:
             note["archived_snapshot"] = True
+        if superseded:
+            note["earlier_snapshots"] = sorted(superseded)
         report["filing_sha256"] = record_filing(record, note, replaces)
     return dict(report, verification="already-filed")
 
@@ -400,17 +498,24 @@ def export_text(title, account, file_id, selected, snapshot, fetched):
             f"**Fetched via:** workspace-mcp ({account}) — {fetched}\n\n---\n\n{body}")
 
 
-def matches_export(path, account, file_id, selected, snapshot, title=None):
-    """Reproduce an ordinary export with its original fetch date. Never rewrite that date just to repeat a read."""
+def saved_export(path, account, file_id, selected, snapshot, title=None) -> str:
+    """How a saved ordinary export stands beside the document now: `same`, `image-links` (only Google image addresses, and
+    so the snapshot line, differ) or `differs`. Reproduces the export with its original fetch date and never rewrites it."""
     text = verify_transcripts.read_exact(path).decode("utf-8")
     header = text.partition("\n\n---\n\n")[0]
     try:
         fetched = dt.date.fromisoformat(header.rpartition(" — ")[2])
     except ValueError:
-        return False
+        return "differs"
     heading = title or header.partition("\n")[0]
-    expected = export_text(heading, account, file_id, selected, snapshot, fetched)
-    return heading.startswith("# ") and text == verify_transcripts.redact_image_keys(expected)
+    if not heading.startswith("# "):
+        return "differs"
+    expected = verify_transcripts.redact_image_keys(export_text(heading, account, file_id, selected, snapshot, fetched))
+    if text == expected:
+        return "same"
+    stamp = re.compile(rf"^\*\*Source snapshot:\*\* google-drive:{re.escape(file_id)} sha256:[0-9a-f]{{64}}$", re.M)
+    apart = lambda copy: stamp.sub("", plain(copy), count=1)
+    return "image-links" if IMAGE_LINK.search(expected) and apart(text) == apart(expected) else "differs"
 
 
 def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, now: dt.datetime | None = None) -> dict:
@@ -438,17 +543,20 @@ def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, 
             item["source_reason"] = selected["reason"]
             return False
         digest = source_digest(selected)
-        current = (note.get("snapshot") == digest if note is not None else
-                   matches_export(path, account, doc_id, selected, digest))
-        item["source_check"] = "verified" if current else "changed"
-        return current
+        if note is None:
+            state = saved_export(path, account, doc_id, selected, digest)
+        else:
+            state = ("same" if note.get("snapshot") == digest else
+                     "image-links" if note.get("text") == source_text(selected) else "differs")
+        item["source_check"] = {"same": "verified", "image-links": "image-links-changed"}.get(state, "changed")
+        return state != "differs"
 
     saved = saved_ids(Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings", account, docs, recheck=recheck)
     for doc_id, item in docs.items():
         item["saved"] = saved.get(doc_id)
         if item["saved"]:
             item.setdefault("source_check", "local-only")
-        elif item.get("source_check") == "verified":
+        elif item.get("source_check") in ("verified", "image-links-changed"):
             item["source_check"] = "changed"  # a filed portion failed its local digest check
     listed = sorted(docs.values(), key=lambda d: d["modified"] or "")
     review = [d["id"] for d in listed if d["pattern"] in patterns and d.get("source_check") == "local-only"]
@@ -465,7 +573,9 @@ def window(url: str, cfg: dict, account: str, start: dt.date, through: dt.date, 
             "scope": f"Only these patterns were searched: {', '.join(patterns)}. A doc none of them matches is not in `documents` "
                      "and advance_through does not cover it; `undeclared` lists the Gemini notes docs no declared pattern found.",
             "documents": [d for d in listed if d["pattern"] in patterns], "unsaved": [d["id"] for d in unsaved],
-            "review_required": review, "undeclared": [d for d in listed if d["pattern"] not in patterns],
+            "review_required": review,
+            "image_links_changed": [d["id"] for d in listed if d.get("source_check") == "image-links-changed"],
+            "undeclared": [d for d in listed if d["pattern"] not in patterns],
             "bounded_patterns": bounded,
             "advance_through": at and at.astimezone(now.tzinfo).replace(microsecond=0).isoformat(), "advance_reason": why,
             "note": "the search shows what Drive returned; it cannot prove the listing complete"}
@@ -489,6 +599,8 @@ def main(argv=None) -> int:
     p.add_argument("--date", default=None, help="YYYY-MM-DD (default: today)")
     p.add_argument("--account", default=None, help="Override google_account from config")
     p.add_argument("--transcript-tab-id", help="the document's own stable tab ID, never a title match")
+    p.add_argument("--document-id", metavar="ID", help="read this reviewed Google document, with no search by name and date, "
+                   "after checking it against the saved header and transcript tab")
     p.add_argument("--window", nargs=2, metavar=("FROM", "THROUGH"),
                    help="list the window and recheck declared filings against their Google document contents")
     p.add_argument("--force", action="store_true", help="Replace a saved transcript (the old one is kept as .old-*.md)")
@@ -507,6 +619,8 @@ def main(argv=None) -> int:
         p.error("--reviewed-snapshot requires --record-filing and the reviewed source SHA-256")
     if (args.record_filing or args.check_filing) and (args.window or args.force):
         p.error("--record-filing requires a named fetch without --force")
+    if args.document_id and (args.window or not re.fullmatch("[A-Za-z0-9_-]+", args.document_id)):
+        p.error("--document-id takes one Google document ID for a named fetch")
     try:
         cfg = load_config(find_config())
     except (FileNotFoundError, ValueError) as e:
@@ -530,47 +644,70 @@ def main(argv=None) -> int:
 
     target_date = args.date or dt.date.today().isoformat()
     start = dt.date.fromisoformat(target_date)
-    pattern = resolve_pattern(cfg, args.meeting)
-    query = f"{pattern} and {modified_in(start, start)}"
-    print(f"Searching Drive ({account}) for: {args.meeting} on {target_date}")
-    print(f"  Pattern: {pattern}")
-    try:
-        search = call(mcp_url, account, "search_drive_files", query=query, page_size=5)
-    except ValueError as exc:
-        print(f"ERROR: search failed, coverage unknown: {exc}", file=sys.stderr)
-        return 1
-    ids = sorted(set(re.findall(r"ID:\s*([A-Za-z0-9_-]+)", search)))
-    if len(ids) != 1:
-        print(f"{'No matching doc' if not ids else 'More than one doc'} found for '{args.meeting}' on {target_date} "
-              f"in {account}'s Drive: {', '.join(ids) or 'none'}", file=sys.stderr)
-        print(f"Query tried: {query}", file=sys.stderr)
-        return 1
-    file_id = ids[0]
-    print(f"Found doc: {file_id}")
-    selected = fetch_document(mcp_url, account, file_id, args.transcript_tab_id or cfg.get("transcript_tab_id"),
-                              cfg.get("transcript_tab_title"))
+    out_file = Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings" / f"{slugify(args.meeting)}-{target_date}.md"
+    tab_id, saved_tab = args.transcript_tab_id or cfg.get("transcript_tab_id"), None
+    if args.document_id:
+        file_id = args.document_id
+        saved_tab, refusal = reviewed_document(out_file, file_id, args.transcript_tab_id)
+        if refusal:
+            print(f"ERROR: the reviewed document ID does not match what is saved: {refusal}", file=sys.stderr)
+            return 1
+        tab_id = args.transcript_tab_id or saved_tab or tab_id
+        print(f"Reading the reviewed document {file_id} ({account}) for: {args.meeting} on {target_date}")
+    else:
+        pattern = resolve_pattern(cfg, args.meeting)
+        query = f"{pattern} and {modified_in(start, start)}"
+        print(f"Searching Drive ({account}) for: {args.meeting} on {target_date}")
+        print(f"  Pattern: {pattern}")
+        try:
+            search = call(mcp_url, account, "search_drive_files", query=query, page_size=5)
+        except ValueError as exc:
+            print(f"ERROR: search failed, coverage unknown: {exc}", file=sys.stderr)
+            return 1
+        documents, shortcuts = candidates(search)
+        aside = f" ({len(shortcuts)} shortcut(s) with a matching name set aside: {', '.join(shortcuts)})" if shortcuts else ""
+        more = "nextPageToken:" in search or "incompleteSearch" in search  # one page cannot show there is only one
+        if len(documents) != 1 or more:
+            print(f"{'No matching doc' if not documents else 'More than one doc'} found for '{args.meeting}' on {target_date} "
+                  f"in {account}'s Drive: {', '.join(documents) or 'none'}{', and the search has more' if more else ''}{aside}",
+                  file=sys.stderr)
+            print(f"Query tried: {query}", file=sys.stderr)
+            print("The search reads names and modified dates, and it does not show what a shortcut points at. "
+                  "To read one document, review it and pass --document-id ID.", file=sys.stderr)
+            return 1
+        file_id = documents[0]
+        print(f"Found doc: {file_id}{aside}")
+    selected = fetch_document(mcp_url, account, file_id, tab_id, cfg.get("transcript_tab_title"))
     if selected["status"] == "unknown":
         print(json.dumps({k: v for k, v in selected.items() if k not in ("notes", "transcript")}), file=sys.stderr)
+        return 1
+    if saved_tab and selected.get("transcript_tab_id") != saved_tab:
+        print(f"ERROR: the saved header names transcript tab {saved_tab}, which the reviewed document does not hold",
+              file=sys.stderr)
         return 1
     if selected["status"] == "no-source":
         print(f"WARNING: {selected['reason']}; the saved notes are not primary transcript evidence.", file=sys.stderr)
     human = f"{start.strftime('%A')}, {start.strftime('%B')} {start.day}, {start.year}"
     snapshot, title = source_digest(selected), f"# {args.meeting.title()} — {human}"
-    out_file = Path(cfg["transcripts_repo"]) / cfg["transcripts_path"] / "meetings" / f"{slugify(args.meeting)}-{target_date}.md"
     try:
         filed = filed_elsewhere(out_file, account, file_id, snapshot, selected["transcript"],
                                 args.record_filing or args.check_filing, args.replace_filing, args.reviewed_snapshot,
-                                check_only=bool(args.check_filing))
+                                check_only=bool(args.check_filing), selected=selected)
         if filed is not None:
             print(json.dumps(filed))
             return 0 if filed["verification"] in ("already-filed", "checked-only") else 1
-        if not out_file.exists() or not matches_export(out_file, account, file_id, selected, snapshot, title):
+        state = saved_export(out_file, account, file_id, selected, snapshot, title) if out_file.exists() else "absent"
+        if state in ("absent", "differs") or (state == "image-links" and args.force):
             save(out_file, export_text(title, account, file_id, selected, snapshot, dt.date.today()), args.force)
+            state = "same"
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     audit = verify_transcripts.audit_files([out_file], source_transcript=selected["transcript"] or None)[0]
-    print(json.dumps({"saved": str(out_file), "verification": audit["status"]}))
+    told = {"saved": str(out_file), "verification": audit["status"]}
+    if state == "image-links":  # the saved copy is evidence and stays as it is; the difference is told at every read
+        told["image_links"] = images_now(selected, image_links(out_file.read_text(encoding="utf-8")))
+    print(json.dumps(told))
     return 0 if audit["status"] in ("OK", "OK (no-source-transcript)") else 1
 
 
