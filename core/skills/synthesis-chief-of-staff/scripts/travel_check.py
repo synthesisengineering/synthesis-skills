@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import html
 import json
 import re
@@ -991,6 +992,7 @@ def judge(args, config: dict, read: dict) -> dict:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--events", required=True, type=Path, help="the saved calendar read, with the days it covers")
+    parser.add_argument("--events-sha256", action="append", help="require exactly this earlier calendar snapshot for a replay")
     parser.add_argument("--from", dest="start", help="the first day to judge, YYYY-MM-DD; defaults to today")
     parser.add_argument("--days", type=int, default=7, help="how many days to judge, the first included")
     parser.add_argument("--today", help="YYYY-MM-DD; defaults to today in the principal's zone")
@@ -1005,11 +1007,16 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as exc:
         stop(f"the principal's preferences cannot be read ({exc}); no preferences, no check")
     try:
-        read = json.loads(args.events.read_text(encoding="utf-8"))
+        original = args.events.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        if args.events_sha256 is not None and args.events_sha256 != [digest]:
+            stop("the calendar read must match one original SHA-256. Check the earlier result before replaying it")
+        read = json.loads(original.decode("utf-8"))
     except (OSError, ValueError) as exc:
         stop(f"the calendar read cannot be read ({exc})")
     result = judge(args, config if isinstance(config, dict) else {}, read)
     if args.json:
+        result["events_sha256"] = digest
         print(json.dumps(result, indent=2))
         return 1 if result["flagged"] else 0
     count, flagged = result["in_person"], result["flagged"]

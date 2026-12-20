@@ -682,6 +682,19 @@ def _claude_records(row: dict, s: _Session):
                       "data": {k: v for k, v in row.items() if k not in ("type", "sessionId", "timestamp")}})
 
 
+def _codex_workspace(p: dict) -> dict:
+    """Use the same projection for an archived transition and a fresh native observation."""
+    workspace = {k: p[k] for k in ("cwd", "workspace_roots") if k in p}
+    policies = {k: p[k] for k in ("permission_profile", "sandbox_policy", "approval_policy") if k in p}
+    if policies:
+        workspace["policy_sha256"] = hashlib.sha256(json.dumps(policies, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    profile = p.get("permission_profile")
+    fs = profile.get("file_system") if isinstance(profile, dict) else None
+    if isinstance(fs, dict) and isinstance(fs.get("entries"), list):
+        workspace["write_entries"] = [e["path"] for e in fs["entries"] if isinstance(e, dict) and e.get("access") == "write" and "path" in e]
+    return workspace
+
+
 def _codex(row: dict, s: _Session):
     t, at, p = row.get("type"), row.get("timestamp"), row.get("payload") if isinstance(row.get("payload"), dict) else {}
     kind = p.get("type")
@@ -705,14 +718,7 @@ def _codex(row: dict, s: _Session):
         s.model = p.get("model") or s.model
         if isinstance(p.get("cwd"), str) and p["cwd"]:
             # Preserve a return to an earlier workspace too. The usual once() records each distinct value only once.
-            workspace = {k: p[k] for k in ("cwd", "workspace_roots") if k in p}
-            policies = {k: p[k] for k in ("permission_profile", "sandbox_policy", "approval_policy") if k in p}
-            if policies:
-                workspace["policy_sha256"] = hashlib.sha256(json.dumps(policies, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-            profile = p.get("permission_profile")
-            fs = profile.get("file_system") if isinstance(profile, dict) else None
-            if isinstance(fs, dict) and isinstance(fs.get("entries"), list):
-                workspace["write_entries"] = [e["path"] for e in fs["entries"] if isinstance(e, dict) and e.get("access") == "write" and "path" in e]
+            workspace = _codex_workspace(p)
             if s.meta.get("last_codex_workspace") != workspace:
                 s.meta["last_codex_workspace"] = workspace
                 yield {"at": at, "kind": "meta", "source": "workspace", "turn_id": p.get("turn_id"), "data": workspace}
@@ -1242,19 +1248,20 @@ def workspace_history(meta: dict, thread: str = "") -> list:
     return history
 
 
+def _workspace_index(rows: list, value) -> int:
+    segment, separator, number = str(value).rpartition("#")
+    seq = int(number) if re.fullmatch(r"[0-9]{1,9}", number) else None
+    matches = [i for i, row in enumerate(rows) if seq == row["seq"] and (not separator or segment == row["session"])]
+    if len(matches) != 1:
+        raise ValueError("Select distinct workspace observations. Each record number must occur once. "
+                         "Use ARCHIVE#NUMBER when multiple archives contain that number.")
+    return matches[0]
+
+
 def workspace_comparison(rows: list, before, after, *, show_directories: bool = False) -> dict:
     """Compare only what the two native observations recorded, in their event order."""
-    indices, citations = [], []
-    for value in (before, after):
-        segment, separator, number = str(value).rpartition("#")
-        seq = int(number) if re.fullmatch(r"[0-9]{1,9}", number) else None
-        matches = [i for i, row in enumerate(rows) if seq == row["seq"]
-                   and (not separator or segment == row["session"])]
-        if len(matches) != 1:
-            raise ValueError("Select two distinct workspace observations. Each record number must occur once. "
-                             "Use ARCHIVE#NUMBER when multiple archives contain that number.")
-        indices.append(matches[0])
-        citations.append(str(value) if separator else rows[matches[0]]["seq"])
+    indices = [_workspace_index(rows, value) for value in (before, after)]
+    citations = [str(value) if "#" in str(value) else int(value) for value in (before, after)]
     if indices[0] >= indices[1]:
         raise ValueError("Select two distinct workspace observations in event order.")
     first, last = (rows[i] for i in indices)
@@ -1262,6 +1269,10 @@ def workspace_comparison(rows: list, before, after, *, show_directories: bool = 
         earlier, later = _when(first.get("at")), _when(last.get("at"))
         if (earlier is None or later is None or earlier.tzinfo is None or later.tzinfo is None or earlier >= later):
             raise ValueError("Two archives need distinct recorded times to order their workspace observations.")
+    return _workspace_delta(first, last, citations, show_directories)
+
+
+def _workspace_delta(first, last, citations, show_directories=False):
     left, right = first["workspace"], last["workspace"]
     fields = (["cwd", "workspace_roots", "write_entries", "policy_sha256"] if first["harness"] == "codex"
               else ["cwd", "permissionMode"])
@@ -1279,6 +1290,143 @@ def workspace_comparison(rows: list, before, after, *, show_directories: bool = 
     if show_directories:
         comparison["directories"] = {"before": left["cwd"], "after": right["cwd"]}
     return comparison
+
+
+def _codex_recovery_turns(thread, archive):
+    """Read this chat's local turn metadata, including repeated workspaces and unexported continuations."""
+    store = paths.transcript_roots()["codex"].resolve(strict=True)
+    pattern = re.compile(rf"rollout-[0-9T-]+-{thread}(?:_{_UUID_PART})?\.jsonl")
+
+    def sources():
+        files = {}
+        for path in store.rglob(f"rollout-*-{thread}*.jsonl"):
+            if not pattern.fullmatch(path.name) or path.resolve(strict=True) != path or not path.is_file():
+                raise ValueError("Unrecognized local Codex rollout.")
+            info = path.stat()
+            files[path] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+        return files
+
+    files, turns = sources(), []
+    if (not isinstance(archive.get("native"), str) or Path(archive["native"]).resolve(strict=True) not in files
+            or _identity("codex", Path(archive["native"])) != archive["session"]):
+        raise ValueError("The selected archive needs its original local Codex rollout.")
+    for native in files:
+        owned = False
+        with native.open("rb") as stream:
+            for line in stream:
+                if not line.endswith(b"\n"):
+                    raise ValueError("A native rollout is still being written.")
+                row = json.loads(line)
+                if not isinstance(row, dict) or not isinstance(row.get("type"), str):
+                    raise ValueError("Invalid native record.")
+                p = row.get("payload")
+                if row["type"] == "session_meta":
+                    owned = (isinstance(p, dict) and p.get("id") == thread and p.get("session_id", thread) == thread
+                             and not p.get("parent_thread_id") and not (isinstance(p.get("source"), dict)
+                                                                      and "subagent" in p["source"]))
+                if not owned:
+                    raise ValueError("Cannot establish the owning Codex thread.")
+                if row["type"] != "turn_context":
+                    continue
+                when = _when(row.get("timestamp"))
+                if not isinstance(p, dict) or not when or not when.tzinfo or not isinstance(p.get("cwd"), str) or not p["cwd"]:
+                    raise ValueError("Cannot order the native workspace observations.")
+                workspace = _codex_workspace(p)
+                if (not isinstance(p.get("approval_policy"), (str, dict)) or not p["approval_policy"]
+                        or not isinstance(p.get("sandbox_policy"), dict) or not p["sandbox_policy"]):
+                    workspace.pop("policy_sha256", None)
+                roots = workspace.get("workspace_roots")
+                if not isinstance(roots, list) or not all(isinstance(r, str) and os.path.isabs(r) for r in roots):
+                    workspace.pop("workspace_roots", None)
+                turns.append({"harness": "codex", "thread": thread, "session": _identity("codex", native),
+                              "turn_id": p.get("turn_id"), "at": when, "workspace": workspace})
+        if not owned:
+            raise ValueError("Missing local Codex session header.")
+    if sources() != files:
+        raise ValueError("The native conversation changed during the read.")
+    return sorted(turns, key=lambda t: t["at"])
+
+
+def workspace_recovery(thread, archives, rows, *, before=None, receipt=None):
+    """Prepare one private request or check its next native turn. Neither operation contacts a client."""
+    if not re.fullmatch(_UUID_PART, thread) or (receipt is None) == (before is None):
+        raise ValueError("Select one recovery operation with the complete Codex thread ID.")
+    if receipt is not None:
+        saved = json.loads(Path(receipt).read_text(encoding="utf-8"))
+        before = saved.get("before") if isinstance(saved, dict) else None
+    selected = rows[_workspace_index(rows, before)]
+    owners = [a for a in archives if a["session"] == selected["session"] and a["harness"] == "codex"]
+    if (len(owners) != 1 or selected.get("thread", selected["session"]) != thread
+            or selected["source"] not in ("turn_context", "legacy_turn_context")
+            or owners[0].get("role") in ("reviewer", "subagent") or owners[0].get("parent")):
+        raise ValueError("Select a turn of the owning Codex chat before its workspace changed.")
+    turns = _codex_recovery_turns(thread, owners[0])
+    target = selected["workspace"]["cwd"]
+    matches = [i for i, t in enumerate(turns) if t["session"] == selected["session"] and t["at"] == _when(selected.get("at"))
+               and t["turn_id"] == selected.get("turn_id", t["turn_id"])
+               and all(t["workspace"].get(k) == v for k, v in selected["workspace"].items())]
+    prior = len(turns) - (2 if receipt is not None else 1)
+    if len(matches) != 1 or matches[0] >= prior or turns[prior]["workspace"]["cwd"] == target:
+        raise ValueError("The original turn and a later displaced workspace must both be present.")
+    # Legacy archives keep the first observation of a directory. Use the actual last turn before it changed.
+    end = matches[0]
+    while end < prior and turns[end + 1]["workspace"]["cwd"] == target:
+        end += 1
+    original, current = turns[end], turns[prior]
+    if selected["source"] == "turn_context" and original["workspace"] != turns[matches[0]]["workspace"]:
+        raise ValueError("Select the last permission change before the move.")
+    for turn in (original, current, turns[-1]):
+        key = turn["turn_id"]
+        if (not isinstance(key, str) or not key or sum(t["turn_id"] == key for t in turns) != 1
+                or sum(t["at"] == turn["at"] for t in turns) != 1):
+            raise ValueError("Recovery requires distinct, ordered native turn IDs.")
+    if not Path(target).is_dir() or str(Path(target).resolve(strict=True)) != target or target == "/":
+        raise ValueError("The exact original workspace must still exist.")
+
+    def evidence(turn):
+        work = turn["workspace"]
+        if not work.get("policy_sha256") or not work.get("write_entries") or any(
+                _write_target(entry) is None for entry in work["write_entries"]):
+            raise ValueError("Native permission evidence is incomplete.")
+        return {"turn_id": turn["turn_id"], "policy_sha256": work["policy_sha256"],
+                "workspace_sha256": hashlib.sha256(json.dumps(work, sort_keys=True).encode()).hexdigest()}
+
+    plan = {"result": "prepared", "before": f"{selected['session']}#{selected['seq']}",
+            "original": evidence(original), "current": dict(evidence(current), cwd=current["workspace"]["cwd"]),
+            "request": {"method": "thread/resume", "params": {"threadId": thread, "cwd": target}}}
+    if receipt is None:
+        return plan
+    if plan != saved:
+        raise ValueError("The saved request must match the chat and immediately precede one fresh turn.")
+    return _workspace_delta(original, turns[-1], [original["turn_id"], turns[-1]["turn_id"]])
+
+
+def resume_codex_workspace(thread: str, plan: dict, request) -> dict:
+    """For the exclusive, initialized owner of an idle app-server thread. Never start a process or a turn."""
+    if not re.fullmatch(_UUID_PART, thread) or not isinstance(plan, dict) or not isinstance(plan.get("before"), str):
+        raise ValueError("The owner must select the exact chat and a prepared request.")
+    found = workspace_archives(thread)
+    if len(found) != 1 or found[0][0] != thread:
+        raise ValueError("Cannot establish the owning thread.")
+    archives = found[0][1]
+    rows = in_time([row for archive in archives for row in workspace_history(archive, thread)])
+    fresh = workspace_recovery(thread, archives, rows, before=plan["before"])
+    if plan != fresh:
+        raise ValueError("The prepared request changed or is stale.")
+    reply = request("thread/read", {"threadId": thread, "includeTurns": True})
+    live = reply.get("thread") if isinstance(reply, dict) else None
+    turns = live.get("turns") if isinstance(live, dict) else None
+    if (not isinstance(turns, list) or not turns or not isinstance(turns[-1], dict)
+            or live.get("id") != thread or live.get("cwd") != fresh["current"]["cwd"]
+            or live.get("status") != {"type": "idle"} or turns[-1].get("status") != "completed"
+            or turns[-1].get("id") != fresh["current"]["turn_id"]):
+        raise ValueError("The owner must confirm the same idle chat and last completed turn.")
+    cwd = fresh["request"]["params"]["cwd"]
+    reply = request("thread/resume", fresh["request"]["params"])
+    live = reply.get("thread") if isinstance(reply, dict) else None
+    if not isinstance(live, dict) or live.get("id") != thread or live.get("cwd") != cwd or reply.get("cwd") != cwd:
+        raise ValueError("Unconfirmed resume. Inspect the owning client before another attempt.")
+    return {"result": "awaiting_native_turn", "session": thread}
 
 
 # `<session> #<seq>`, or a range of them, as a record cites what the principal typed. A dash joins on the line of

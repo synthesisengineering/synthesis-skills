@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.8.2"
+SCRIPT_VERSION = "1.9.0"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -246,14 +246,66 @@ def _verbatim_passage(body, speech):
     return "\n".join(chunks) if all(chunk.strip() for chunk in chunks) else ""
 
 
-def _match_source(content, primary, covered, ranges, matched=None):
+def _reviewed_introduction(prefix, digest):
+    """Bind the title, metadata and recording context to the original bytes. A digest cannot exempt speech."""
+    if digest is not None and hashlib.sha256(prefix.encode("utf-8")).hexdigest() != digest:
+        return False
+    prose = []
+    for raw in prefix.lstrip().splitlines()[1:]:
+        line = raw.lstrip(" \t>").strip()
+        if not line or re.match(r"(?i)^(?:[-*_]{3,}$|(?:\*\*)?(?:date|time|duration|participants|attendees|"
+                                r"recordings?|sources?|provider|meeting|location|document|speakers|source snapshot):)", line):
+            continue
+        plain = line.strip("*_")
+        if (not digest or count_speaker_lines(line) or count_standalone_timestamp_lines(line)
+                or re.match(r"(?i)^(?:#|[-+*]\s|\d+[.)]\s|\[?\d{1,2}:\d\d|\[?speaker\b.*?:|"
+                            r"[^:\n]{1,80}:(?:\*\*)?\s|(?:notes?|appendix|summary|highlights?|action items?|decisions?)\b)", plain)):
+            return False
+        prose.append(plain)
+    return not prose or bool(re.search(r"(?i)\b(?:record\w*|captur\w*|speakers?|transcri\w*|sources?)\b", " ".join(prose)))
+
+
+def _reviewed_passage(content, headings, introduction_sha256=None):
+    """One title, then every reviewed level-two speech section in order, before any notes."""
+    body = NOTES_HEADING.split(content, maxsplit=1)[0]
+    if SPEECH_HEADING.search(body) or re.search(r"(?m)^[ \t]*(?:```|~~~|<!--|<details\b)", body):
+        return ""
+    marks = list(re.finditer(r"(?m)^[ \t]*#{1,6}(?=[ \t]|\r?$)[^\r\n]*", body))
+    if (not marks or not marks[0][0].startswith("# ") or body[:marks[0].start()].strip()
+            or [m[0] for m in marks[1:]] != headings):
+        return ""
+    if not _reviewed_introduction(body[:marks[1].start()], introduction_sha256):
+        return ""
+    chunks = []
+    for mark, end in zip(marks[1:], [m.start() for m in marks[2:]] + [len(body)]):
+        if (not re.search(r"(?i)(?:\b(?:session|call|opening|continuation|conversation|dialogue|transcript|verbatim)\b"
+                          r"|^## (?:remainder|discussion) captured by \S)", mark[0])
+                or re.search(r"(?i)\b(?:appendix|appendices|notes?|summar\w*|highlights?|minutes|decisions?|"
+                             r"action items?|recap|agenda|analysis|excerpt\w*|paraphras\w*|edited|generated)\b", mark[0])):
+            return ""
+        chunk = body[mark.end():end]
+        if not (count_timestamps(chunk) and count_speaker_lines(chunk)
+                or count_standalone_timestamp_lines(chunk) >= DENSE_STANDALONE_TS_LINES):
+            return ""
+        chunks.append(chunk)
+    return "\n".join(chunks)
+
+
+def _match_source(content, primary, covered, ranges, matched=None, selection=None):
     """Check this file's part of a filing. Only verbatim lines can discharge source lines."""
     # An appendix can reproduce the complete original even if the filed conversation is empty.
     body = APPENDIX.split(content, maxsplit=1)[0]
-    speech = SPEECH_HEADING.search(body)
-    if not primary or not speech or SPEECH_HEADING.search(body, speech.end()):
+    if not primary:
         return False
-    passage = _verbatim_passage(body, speech)
+    if selection:
+        if matched is None or not ranges:
+            return False
+        passage = _reviewed_passage(body, *selection)
+    else:
+        speech = SPEECH_HEADING.search(body)
+        if not speech or SPEECH_HEADING.search(body, speech.end()):
+            return False
+        passage = _verbatim_passage(body, speech)
     saved = _lines(passage)
     if not saved:
         return False
@@ -321,9 +373,14 @@ def read_exact(path: Path) -> bytes:
     return b"".join(chunks)
 
 
-def saved_file_hashes(manifest):
+def saved_file_hashes(manifest, *, sections=None, source_sha256=None):
     """Read the unique, absolute paths and digests recorded at filing."""
-    rows = json.loads(read_exact(Path(manifest)))
+    def unique(items):
+        if len(dict(items)) != len(items):
+            raise ValueError("duplicate saved manifest key")
+        return dict(items)
+
+    rows = json.loads(read_exact(Path(manifest)), object_pairs_hook=unique)
     if not isinstance(rows, list) or not 0 < len(rows) <= 10000:
         raise ValueError("saved manifest must be a nonempty bounded list")
     expected, ranges = {}, {}
@@ -335,6 +392,23 @@ def saved_file_hashes(manifest):
         if path in expected or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("saved manifest needs one SHA-256 per unique path")
         expected[path] = digest
+        names = row.get("primary_sections")
+        if "primary_sections" in row:
+            if (sections is None or not source_sha256 or row.get("source_sha256") != source_sha256
+                    or not row.get("source_ranges") or not isinstance(names, list) or not 2 <= len(names) <= 32
+                    or not all(isinstance(s, str) and re.fullmatch(r"## [^\r\n]+", s) for s in names)
+                    or len(set(names)) != len(names)):
+                raise ValueError("primary_sections needs a joint check, exact source digest, ranges and distinct ## headings")
+        intro = row.get("introduction_sha256")
+        if "introduction_sha256" in row and (not names or not isinstance(intro, str) or not re.fullmatch(r"[0-9a-f]{64}", intro)):
+            raise ValueError("introduction_sha256 requires reviewed sections and an exact digest")
+        if sections is not None:
+            selection = (names, intro) if names else None
+            previous, exports = sections.setdefault(path, (selection, set()))
+            if previous != selection:
+                raise ValueError("source manifests disagree on the reviewed primary sections")
+            if names:
+                exports.add(source_sha256)
         if "source_ranges" in row:
             ranges[path] = row["source_ranges"]
     return expected, ranges
@@ -351,6 +425,7 @@ def audit_files(
     source_transcript=None,
     source_ranges=None,
     saved_coverage=None,
+    sections=None,
 ):
     """Verify exactly this saved set; no glob, prefix skip, or stale neighbor can substitute."""
     results = []
@@ -425,7 +500,7 @@ def audit_files(
             matched = saved_coverage.setdefault(path, bytearray()) if saved_coverage is not None else None
             ok = (NO_SOURCE_TRANSCRIPT_MARKER not in content and
                   (expected_hashes is not None or len(normalized) == 1) and
-                  _match_source(content, primary, covered, spans, matched))
+                  _match_source(content, primary, covered, spans, matched, sections[str(path)][0] if sections else None))
         results.append(
             {
                 "file": path.name,
@@ -452,7 +527,7 @@ def _audit_sources(pairs):
     if not 2 <= len(pairs) <= 32:
         raise ValueError("a combined check requires two to 32 source transcripts")
     seen = set()
-    hashes, coverage, results = {}, {}, {}
+    hashes, coverage, results, sections = {}, {}, {}, {}
     failed = {}
     for number, (source, manifest) in enumerate(pairs, 1):
         path = Path(source)
@@ -461,7 +536,8 @@ def _audit_sources(pairs):
         if identity in seen:
             raise ValueError("each source transcript must be a distinct file")
         seen.add(identity)
-        expected, ranges = saved_file_hashes(manifest)
+        export = read_exact(path)
+        expected, ranges = saved_file_hashes(manifest, sections=sections, source_sha256=hashlib.sha256(export).hexdigest())
         for name, digest in expected.items():
             if hashes.setdefault(name, digest) != digest:
                 raise ValueError("source manifests disagree on the saved file digest")
@@ -469,13 +545,18 @@ def _audit_sources(pairs):
             raise ValueError("too many saved files across source manifests")
         paths = sorted(map(Path, expected))
         rows = audit_files(paths, expected_hashes=expected, source_ranges=ranges,
-                           source_transcript=read_exact(path).decode("utf-8"), saved_coverage=coverage)
+                           source_transcript=export.decode("utf-8"), saved_coverage=coverage, sections=sections)
         for saved, row in zip(paths, rows):
             if row["status"] == "INCOMPLETE":
                 failed.setdefault(saved, []).append(number)
             if saved not in results or row["status"] == "INCOMPLETE":
                 results[saved] = row
     for saved, row in results.items():
+        selection, exports = sections[str(saved)]
+        if selection:
+            if len(exports) < 2:
+                raise ValueError("reviewed sections need at least two distinct contributing exports")
+            row["reviewed_sections"] = len(selection[0])
         if saved in failed:
             row["failed_sources"] = failed[saved]
         missing = coverage[saved].count(0)
@@ -542,7 +623,12 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--source-transcript", help="match all spoken lines in the archived primary transcript exactly once")
     parser.add_argument("--also-source", nargs=2, action="append", default=[], metavar=("TRANSCRIPT", "MANIFEST"),
-                        help="include another export and its manifest, checking every saved line too (repeatable)")
+                        help="include another export and its manifest, checking every saved line too (repeatable). "
+                             "For older named sections, list every exact ## speech heading in primary_sections in order "
+                             "on each manifest row. Include source_sha256 of that export and explicit source_ranges "
+                             "counting nonblank speech lines continuously across all sections. For introductory "
+                             "recording context include introduction_sha256 of all saved bytes from the start of the "
+                             "file up to but excluding the first ## speech heading, including original line endings.")
     args = parser.parse_args(argv)
 
     if args.version:

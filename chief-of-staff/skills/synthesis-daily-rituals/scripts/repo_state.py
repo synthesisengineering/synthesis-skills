@@ -15,7 +15,7 @@ Every repository lands in exactly one state, worst first:
   BLIND        a branch with no upstream, or a detached HEAD (our defect; it once
                hid seven repos and 39 commits for weeks)
   DIRTY        uncommitted changes (listed; never pulled over)
-  DECISION     ahead, diverged, or Git refused a requested fast-forward; the branch records why
+  DECISION     ahead, diverged, claimed or a refused fast-forward. The branch records why.
   BEHIND       behind only: `--ff` preserves ignored files and branches in other worktrees. Counted
                by content: a commit whose copy a handoff published from a clean checkout is
                `published`, never ahead, and `synthesis worktree land` lands such a branch
@@ -36,7 +36,11 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # the plugin root, which holds synthesis/
+root = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(root))
+runtime = Path(os.environ.get("SYNTHESIS_HOME") or Path.home() / ".synthesis" / "v5") / "current"
+if not (root / "synthesis" / "board.py").is_file() and (runtime / "synthesis" / "board.py").is_file():
+    sys.path.insert(0, str(runtime))  # A collection ships its YAML reader, but claims live in the installed core.
 try:
     from synthesis.yamlish import load  # noqa: E402
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
@@ -175,6 +179,30 @@ def discovered(root: Path) -> list[dict]:
     return [{"name": str(p.relative_to(root)), "path": p, "excluded": False, "branches": None} for p in found]
 
 
+def forward(repo, branch, current, local, upstream, remote):
+    """A peer can claim a clean checkout while the fetch is running. Serialize the local move with claims."""
+    try:
+        from synthesis import board, paths
+        with board._claim_lock():
+            root = paths.real(repo)
+            for seat in board.sessions(strict=True):
+                if not seat.stale and board.covered([board.split_claim(c) for c in seat.claims], root, []):
+                    raise RuntimeError(f"active claim by {board.short_name(seat.session)}. Coordinate before updating")
+            ref = f"refs/heads/{branch}"
+            if (git(repo, "branch", "--show-current") != current or
+                    git(repo, "rev-parse", ref, f"{upstream}^{{commit}}").split() != [local, remote] or
+                    git(repo, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")):
+                raise RuntimeError("checkout or branch changed during the scan")
+            if branch == current:
+                git(repo, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", remote)
+            else:  # Git refuses a non-fast-forward or a branch checked out in another worktree.
+                git(repo, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", ".", f"{remote}:{ref}")
+            if git(repo, "rev-parse", ref) != remote:
+                raise RuntimeError("cannot confirm updated branch. Inspect it before retrying")
+    except (ImportError, OSError, ValueError, TypeError, AttributeError) as exc:
+        raise RuntimeError("cannot verify checkout and claims") from exc
+
+
 def check(row: dict, fetch: bool, ff: bool) -> dict:
     out = {"name": row["name"], "path": str(row["path"]), "branches": []}
     if row["excluded"]:
@@ -199,13 +227,9 @@ def check(row: dict, fetch: bool, ff: bool) -> dict:
             published = int(git(row["path"], "rev-list", "--count", f"{remote}..{local}")) - ahead  # such copies (R15)
             item.update(upstream=upstream, ahead=ahead, behind=behind, **({"published": published} if published else {}),
                         state="DECISION" if ahead else "BEHIND" if behind else ("CURRENT" if fetch else "CACHED"))
-            if ff and item["state"] == "BEHIND" and not published and not (branch == current and dirty):
+            if ff and item["state"] == "BEHIND" and not published and not dirty:
                 try:
-                    if branch == current:
-                        git(row["path"], "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", remote)
-                    else:  # Fetch from this clone. Git refuses a non-fast-forward or a branch checked out elsewhere.
-                        git(row["path"], "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-                            ".", f"{remote}:refs/heads/{branch}")
+                    forward(row["path"], branch, current, local, upstream, remote)
                 except RuntimeError as exc:
                     item.update(state="DECISION", reason=f"fast-forward refused: {exc}")
                 else:

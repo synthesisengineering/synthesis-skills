@@ -647,8 +647,12 @@ def _receive(code, me, transcript_path, ended, held):
             continue
         effect = entry["kind"] in EFFECTS and digest(entry["kind"], entry.get("subject")) == entry["digest"]
         target = _decision_file("effects" if effect else "grants", entry["digest"], me)
-        if target.exists() and (not verified or not _owned(paths.read_json(target), me)):
-            continue  # delayed evidence cannot replace another decision already waiting for this action
+        if target.exists():
+            previous = paths.read_json(target)
+            if not _owned(previous, me) or (not verified and not (
+                    _same_decision(previous, me, entry["kind"], entry["digest"]) and
+                    now > previous["asked"] + 2 * TTL_SECONDS)):
+                continue  # a delayed reply can replace only a decision past both possible windows
         paths.write_json(target, {**(entry if effect else {}), "kind": entry["kind"], "digest": entry["digest"],
                                   "summary": entry.get("summary", ""), **decision})
         if verified:
@@ -1045,16 +1049,26 @@ def _spend(path: Path) -> bytes | None:
         spent.unlink(missing_ok=True)
 
 
+def _same_decision(data, me, kind, key):
+    return (me and data.get("session") == me and data.get("kind") == kind and data.get("digest") == key
+            and type(data.get("asked")) in (float, int) and data["asked"] > 0 and not _withdrawn(data))
+
+
 def consume(kind: str, subject, session: dict | None = None) -> bool:
     """True once for a live grant of exactly this subject that the principal's own prompt backs. The
     grant is read before it is spent, so a deadline that ends the read leaves it for the identical retry (2026-11-15:
     two grants were spent, then the read ran past the hook's 4 s); a grant that does not hold, or that the record does
     not back, is spent all the same, and for the latter the request is filed again and this raises."""
     me = paths.session_id(session) or _issuer()
-    path = _decision_file("grants", digest(kind, subject), me)
+    key = digest(kind, subject)
+    path = _decision_file("grants", key, me)
     if previewing():
         if path.exists():
-            raise ValueError("A decision already exists. Check synthesis approvals and the result before any retry.")
+            # A late answer may have reached the hook before the native record. Reading it never spends a decision.
+            data = paths.read_json(path)
+            if (not _same_decision(data, me, kind, key) or time.time() <= data["asked"] + TTL_SECONDS
+                    or _backing(data, session)[2] != EXPIRED):
+                raise ValueError("A decision already exists. Check synthesis approvals and the result before any retry.")
         return False
     try:
         before = path.read_bytes()

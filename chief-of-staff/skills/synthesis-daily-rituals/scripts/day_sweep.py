@@ -9,7 +9,7 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
-    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--carry-from PRIOR.md] [--source-count N] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--review-from FILE] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--carry-from PRIOR.md] [--source-count N] [--source-actions FILE] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--review-from FILE] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -324,7 +324,7 @@ def read_review(path, expected):
     if not isinstance(review, dict) or not review or review.keys() - set(expected):
         raise ValueError("review needs one or more IDs in the comparison")
     for row in review.values():
-        if not isinstance(row, dict) or not row or row.keys() - set(ROLES + REFERENCES):
+        if not isinstance(row, dict) or not row or row.keys() - set(ROLES + REFERENCES + ("reviewed_wording",)):
             raise ValueError("review needs roles or message references for each selected ID")
         if any(k in row for k in ROLES) and not all(
                 isinstance(v, str) and v.strip() and v == v.strip() and len(v.splitlines()) == 1
@@ -339,6 +339,29 @@ def read_review(path, expected):
                 if not row[key]:
                     raise ValueError("review each message using a distinct destination or local record ID")
     return review
+
+
+def reviewed_pairs(review, wording, wanted, due):
+    """An independently checked paraphrase applies to these two exact sentences and this evidence alone."""
+    pairs = {}
+    for key, row in review.items():
+        if "reviewed_wording" not in row:
+            continue
+        pair = row["reviewed_wording"]
+        if (key not in wording or not {"source", *ROLES} <= row.keys() or not isinstance(pair, dict)
+                or pair.keys() != {"request", "entry", "state", "deadline"}
+                or any(not isinstance(v, str) or not v.strip() for v in pair.values())):
+            raise ValueError("reviewed wording needs the independent action, roles, source, both sentences, state and deadline")
+        state, when = pair["state"], deadline(pair["deadline"])
+        if (state not in ("open", "resolved") or (state == "resolved") != ("evidence" in row)
+                or row["source"].intersection(row.get("evidence", ()))
+                or wanted.setdefault(key, state) != state or due.setdefault(key, when) != when):
+            raise ValueError("check the reviewed wording against the request, answer, state and deadline")
+        request, entry = (" ".join(pair[name].split()) for name in ("request", "entry"))
+        if request == entry:
+            raise ValueError("use reviewed wording only for two different sentences")
+        pairs[key] = request, entry
+    return pairs
 
 
 def carry_gaps(previous, fields, new_deadline, resolved, reviewed_roles):
@@ -438,6 +461,7 @@ def actions(args) -> dict:
             due[key] = deadline(value)
         except ValueError as exc:
             raise ValueError(f"check the original deadline for {key}: {exc}") from exc
+    pairs = reviewed_pairs(review, wording, wanted, due)
     matches, saved, gaps, navigation = {key: [] for key in expected}, {}, [], []
     for _, active, fields in action_entries(args.plan):
         keys = fields.get("decay id", [])
@@ -470,10 +494,6 @@ def actions(args) -> dict:
         if before != (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns):
             raise ValueError("a review or plan changed during the comparison")
     result = {"open": [], "resolved": [], "missing": [], "unclear": []}
-    if wording:
-        result.update(actions_checked=list(wording), action_gaps=[
-            key for key, value in wording.items()
-            if len(matches[key]) != 1 or saved_entries.get(key, {}).get("action") != " ".join(value.split())])
     if args.carry_from:
         result.update(carried=list(carried), carry_gaps=gaps)
     if roles:
@@ -489,7 +509,7 @@ def actions(args) -> dict:
         for key, row in references.items():
             entry = saved_entries.get(key, {}) if len(matches[key]) == 1 else {}
             missing = [k for k in REFERENCES if k in row and reference_set(entry.get("review_" + k, [])) != row[k]]
-            if matches[key] == ["resolved"] and "evidence" not in row:
+            if (matches[key] == ["resolved"] or key in pairs and entry.get("review_evidence")) and "evidence" not in row:
                 missing.append("evidence")
             if missing:
                 result["reference_gaps"].append({"id": key, "fields": missing})
@@ -503,6 +523,19 @@ def actions(args) -> dict:
     if due:
         result["deadlines"] = [{"id": key, "expected": value, "found": saved.get(key) if len(matches[key]) == 1 else None}
                                for key, value in due.items()]
+    if wording:
+        compared = {key: (" ".join(value.split()), saved_entries.get(key, {}).get("action") if len(matches[key]) == 1 else None)
+                    for key, value in wording.items()}
+        differences = [key for key, (request, entry) in compared.items() if request != entry]
+        result.update(actions_checked=list(wording), action_gaps=differences)
+        if pairs:
+            blocked = {r["id"] for group in ("role_gaps", "reference_gaps", "carry_gaps", "mismatches")
+                       for r in result.get(group, [])}
+            blocked.update(result.get("unverified_sources", []))
+            checked = [key for key, pair in pairs.items() if key not in blocked and compared[key] == pair
+                       and matches[key] == [wanted[key]] and saved.get(key) == due[key]]
+            result.update(action_differences=differences, wording_reviewed=checked,
+                          action_gaps=[k for k in wording if (k in differences or k in pairs) and k not in checked])
     return dict(result, expected=len(expected), source_count=count)
 
 
@@ -670,7 +703,7 @@ def main(argv=None) -> int:
     a.add_argument("--expect-deadline", nargs=2, action="append", default=[], metavar=("ID", "WHEN"),
                    help="source deadline as '[Weekday] YYYY-MM-DD [HH:MM [ZONE]]' or none, separate from a review date")
     a.add_argument("--review-from", type=Path, action="append", metavar="FILE",
-                   help="private JSON mapping IDs to owner and recipient, source references or both, with optional answer evidence")
+                   help="private JSON by ID for roles, message references, answer evidence and explicitly reviewed wording")
     for each in (p, c, r, a):
         each.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -694,6 +727,8 @@ def main(argv=None) -> int:
             scope += f", {len(result['references_checked'])} checked for message references"
         scope += (f", {len(result['actions_checked'])} actions compared" if "actions_checked" in result
                   else ", action wording unchecked")
+        if "wording_reviewed" in result:
+            scope += f", {len(result['action_differences'])} differences, {len(result['wording_reviewed'])} reviewed"
         different = [row for row in deadlines if row["found"] != row["expected"]]
         print(json.dumps(result) if args.json else "\n".join(
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]

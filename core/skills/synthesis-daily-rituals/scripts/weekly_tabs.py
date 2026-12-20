@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Review a single finished task or a Friday profile. Browser actions use the normal browser UI."""
+"""Check a browser connection or review a finished task or Friday profile. Browser actions use the normal UI."""
 import argparse
+import hashlib
 import json
 import os
 import sqlite3
@@ -103,10 +104,92 @@ def review_step(db, tab, scope, profile_key, key, use, day, single):
     return "close" if read_id and tab.get("read_id") == read_id else "inspect"
 
 
-def review(workspace, browser, profile, ritual, day, receipt=None, inventory=None):
+def read_inventory(path, scope, day, single=False):
+    data = read_record(path)
+    if (data.get("scope") != scope or data.get("verified_profile") != scope["profile"]
+            or data.get("observed_on") != day.isoformat() or (not single and data.get("all_normal_windows") is not True)):
+        raise ValueError("a current complete read of this verified profile's ordinary windows is required")
+    return data, tab_use.inventory(data, scope["profile"], single=single)
+
+
+def chrome_route(scope, client, session):
+    """Check the existing hook's selection without selecting or confirming a browser."""
+    from synthesis import approvals, guards, paths
+    config = paths.config()
+    payload = {"session_id": session, "cwd": os.getcwd()}
+    found = guards._browser_workspace(config, payload["cwd"], payload)
+    if not found or not text(found[1].get("device")):
+        return "no-device"
+    root, route = found
+    if Path(root).name != scope["workspace"]:
+        return "different-workspace"
+    if not text(route.get("local_tab_profile")):
+        return "device-only"
+    if route["local_tab_profile"] != scope["profile"]:
+        return "different-profile"
+    if client != "claude-code":
+        return "explicit-client"
+    payload["transcript_path"] = approvals.transcript(payload)
+    return "selection-confirmed" if tab_use._chrome_route(payload, config) else "selection-unverified"
+
+
+def client_check(scope, inventory, compare):
+    """Compare native IDs without passing browsing data between workspaces. Never issue a review action."""
+    from synthesis import paths
+    client, session = paths.harness(), tab_use.native_session()
+    browser, profile = scope["browser"], scope["profile"]
+    route = chrome_route(scope, client, session) if browser == "chrome" else "explicit-browser"
+    out = dict(action="client-check", client=client, route=route)
+    if route in ("different-workspace", "different-profile"):
+        return dict(out, hold="wait", reason=route)
+    if not inventory:
+        return dict(out, scope=scope, hold="verify-profile")
+    today = date.today()
+    data, tabs = read_inventory(inventory, scope, today)
+    keys = {tab["id"]: key for tab, key in tabs}
+    if not keys or not all(keys.values()):
+        return dict(out, hold="profile", reason="missing-native-id")
+    try:
+        instance = tab_use.browser_instance(browser)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return dict(out, hold="profile", reason="unverified-lifetime")
+    if any(key.partition("/")[0] != instance for key in keys.values()):
+        return dict(out, hold="profile", reason="changed-lifetime")
+    profile_key = tab_use.scope_id(browser, profile)
+    with tab_use.ledger() as db:
+        states = {tab_use.status(db, profile_key, key)["state"] for key in keys.values()}
+        if "closing" in states or tab_use.unconfirmed_close(db, profile_key, set(keys.values())):
+            return dict(out, hold="wait", reason="pending-close")
+        if states.intersection(("profile-mismatch", "closed", "retired")):
+            return dict(out, hold="wait", reason="board-disagrees")
+    # Handles can differ across tools. Bind each window type to the same local profile, date and browser run.
+    views = {}
+    for kind, handles in data["window_tabs"].items():
+        identity = [profile_key, today.isoformat(), kind, sorted(keys[h] for h in handles)]
+        views[kind] = hashlib.sha256(json.dumps(identity).encode()).hexdigest() if handles else None
+    out.update(views=views, hold="check-mine" if route == "selection-confirmed" else "explicit-tab")
+    if not compare:
+        return dict(out, comparison="unpaired")
+    other = read_record(compare)
+    if (other.get("action") != "client-check" or other.get("client") == client
+            or other.get("client") not in ("codex", "claude-code", "muse", "dsh")):
+        raise ValueError("compare with a fresh client check from another client")
+    if views != other.get("views"):
+        return dict(out, hold="profile", comparison="different-or-incomplete")
+    missing = next((kind for kind, digest in views.items() if not digest), None)
+    return dict(out, comparison="no-live-" + missing if missing else "same-native-tabs")
+
+
+def review(workspace, browser, profile, ritual, day, receipt=None, inventory=None, compare=None):
     if not text(workspace) or not text(profile):
         raise ValueError("a named workspace and browser profile are required")
     scope = {"workspace": workspace, "browser": browser, "profile": profile, "host": rituals.host()}
+    if ritual == "client-check":
+        if receipt or day != date.today() or (compare and not inventory):
+            raise ValueError("check today's connection without a receipt and supply --read when comparing")
+        return client_check(scope, inventory, compare)
+    if compare:
+        raise ValueError("--compare is only for a read-only client check")
     single = ritual == "task-complete"
     out = {"scope": scope}
     if single:
@@ -126,11 +209,7 @@ def review(workspace, browser, profile, ritual, day, receipt=None, inventory=Non
             return dict(out, action="already-complete")
     if not inventory:
         return dict(out, action="read-tab" if single else "inventory")
-    data = read_record(inventory)
-    if (data.get("scope") != scope or data.get("verified_profile") != profile
-            or data.get("observed_on") != day.isoformat() or (not single and data.get("all_normal_windows") is not True)):
-        raise ValueError("a current complete read of this verified profile's ordinary windows is required")
-    tabs = tab_use.inventory(data, profile, single=single)
+    data, tabs = read_inventory(inventory, scope, day, single)
     if single and len(tabs) != 1:
         raise ValueError("task completion reviews exactly one tab")
     choices = []
@@ -172,13 +251,14 @@ def main():
     parser.add_argument("--browser", required=True, choices=("chrome", "safari"))
     parser.add_argument("--profile", required=True)
     parser.add_argument("--ritual", required=True, choices=("day-start", "day-end", "day-sweep", "midday", "weekly-review",
-                                                           "task-complete"))
+                                                           "task-complete", "client-check"))
     parser.add_argument("--day", type=date.fromisoformat, default=date.today(), help="local day (defaults to today)")
     parser.add_argument("--receipt", type=Path, help="a completed profile review saved in the workspace")
     parser.add_argument("--read", type=Path, help="the live profile inventory read for this pass")
+    parser.add_argument("--compare", type=Path, help="another client's client-check result for the same live profile")
     args = parser.parse_args()
     try:
-        result = review(args.workspace, args.browser, args.profile, args.ritual, args.day, args.receipt, args.read)
+        result = review(args.workspace, args.browser, args.profile, args.ritual, args.day, args.receipt, args.read, args.compare)
     except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
         parser.exit(2, f"tab review: {exc}\n")
     print(json.dumps(result, ensure_ascii=False))

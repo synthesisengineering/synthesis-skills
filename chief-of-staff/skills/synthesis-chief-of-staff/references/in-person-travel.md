@@ -345,6 +345,12 @@ python3 -s <cos>/scripts/travel_check.py --events read.json [--from YYYY-MM-DD] 
 ```
 
 `read.json` is the calendar read `slot_check.py` takes, each event with its `location` and `description`.
+The JSON result includes `events_sha256` for the exact bytes checked. For an incident
+replay, keep the original read in the authorized private workspace with its result
+under that workspace’s retention rules. Supply the earlier result’s digest with
+`--events-sha256` and repeat the original window and evaluation time. A different
+snapshot stops the replay. Check the preferences, inventory and arrangements separately.
+The digest alone cannot reconstruct a missing read.
 
 Travel follows the principal's actual attendance. `--inventory <store>`, the workspace's readiness folder, reads its
 forward inventory ([forward-inventory.md](forward-inventory.md)). An event the read itself shows cancelled, or declined

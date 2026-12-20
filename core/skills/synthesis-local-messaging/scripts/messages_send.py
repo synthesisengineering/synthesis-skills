@@ -5,6 +5,9 @@ Run: python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/sc
      python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-local-messaging/scripts/messages_send.py" --members HANDLE[,HANDLE...] --text-file FILE --current-draft CURRENT --readings READINGS [--photo PATH] [--service iMessage|SMS]
                               [--account ID]
 
+--check-draft checks the exact text, recipient review, Messages route and applicable calendar evidence.
+It exits before the approval and transport steps. No approval is created, consumed or implied.
+
 --photo adds one photo (2026-10-22, the principal's ruling: iMessage and SMS photos send directly). The approval
 names it by SHA-256 along with the text, the photo goes first and the text after it as its caption, and the text
 may be left out for a photo alone.
@@ -28,7 +31,7 @@ every member, and the send stops if the chat's members or service changed since.
 Prints one JSON object. status: dispatched (the send call returned: delivery and
 acknowledgement stay unknown), not-sent (stopped before the send call), uncertain (anything
 else: it may have sent, so it is never retried), refused or needs-approval (nothing was sent).
-Exit 0 dispatched; 2 refused or needs-approval; 3 not-sent or uncertain.
+Exit 0 dispatched or draft-checked (local check only), 2 refused or needs-approval, 3 not-sent or uncertain.
 """
 
 from __future__ import annotations
@@ -208,6 +211,28 @@ def _reviewed_route(to, text, attachment, editorial):
     return draft.routing
 
 
+def _check_draft(guards, config, tool, given, run):
+    """Use only this command's launch ticket. The ordinary sender rechecks every condition separately."""
+    try:
+        from synthesis import approvals, sends
+    except ImportError as exc:
+        raise Refused("the guard runtime is incomplete. Cannot check the draft") from exc
+    with approvals.alone():
+        session = sends.ticket(run)
+    problems = guards.message_problems(tool, given, config, session=session if isinstance(session, sends._SenderContext) else None)
+    if problems:
+        raise Refused("; ".join(problems[:6]))
+    texts = [text for _, text in guards._strings(given)]
+    calendar = guards._time_without_calendar(texts, config, session)
+    if calendar or (calendar == "" and not session):
+        if calendar and calendar.startswith("fresh_calendar"):
+            raise Refused(calendar)
+        raise Refused("no verified calendar read covering this time for this invocation. Read the calendar "
+                      "in this chat, check the time and check the draft again. Nothing was sent")
+    return {"status": "draft-checked", "calendar": "verified" if calendar == "" else "not-required",
+            "sent": False, "authorized": False}
+
+
 def _send(to, text: str, key: str, resolve, tool: str, subject, attachment: dict | None = None, run: dict | None = None,
           editorial=None) -> dict:
     """The shared path: refuse a repeat, find the chat, ask the guard, record, then one send call per part. `run` holds
@@ -236,6 +261,8 @@ def _send(to, text: str, key: str, resolve, tool: str, subject, attachment: dict
     # on the ticket that command filed for this run (its file, its arguments, its folder), which no other run takes.
     mine = {"program": str(Path(__file__).resolve()), "argv": [str(a) for a in (run or {}).get("argv") or []],
             "cwd": str(Path.cwd().resolve())}
+    if (run or {}).get("check_draft"):
+        return _check_draft(guards, config, tool, subject(route), mine)
     reason = guards.check_send(tool, subject(route), config, run=mine)
     if reason:
         return {"status": "needs-approval" if "approve " in reason else "refused", "reason": reason}
@@ -292,7 +319,9 @@ def main(argv=None) -> int:
     parser.add_argument("--photo", help="one photo to send first, approved by its SHA-256 with the text")
     parser.add_argument("--service", choices=("iMessage", "SMS"), help="with --members, when chats on both match")
     parser.add_argument("--account", help="the Messages account id, when more than one has a matching chat")
-    args, run = parser.parse_args(argv), {"argv": list(sys.argv[1:] if argv is None else argv)}
+    parser.add_argument("--check-draft", action="store_true", help="check the reviewed draft without asking or sending")
+    args = parser.parse_args(argv)
+    run = {"argv": list(sys.argv[1:] if argv is None else argv), "check_draft": args.check_draft}
     try:
         if not args.text_file and not args.photo:
             raise Refused("pass --text-file, --photo, or both")
@@ -309,7 +338,7 @@ def main(argv=None) -> int:
     except (Refused, OSError, ValueError) as exc:
         result = {"status": "refused", "reason": str(exc)}
     print(json.dumps(result, ensure_ascii=False))
-    return {"dispatched": 0, "refused": 2, "needs-approval": 2}.get(result["status"], 3)
+    return {"dispatched": 0, "draft-checked": 0, "refused": 2, "needs-approval": 2}.get(result["status"], 3)
 
 
 if __name__ == "__main__":

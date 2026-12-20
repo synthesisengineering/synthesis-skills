@@ -9,7 +9,7 @@ Contents: Working on both Macs · Leaving a Mac · Arriving on a Mac · What nev
 ## Working on both Macs
 
 Keep one writer for the shared project records while both chats continue.
-Follow [Two machines working at once](https://github.com/synthesisengineering/synthesis-skills/blob/v5.62.0/skills/synthesis-project-management/references/coordination.md#two-machines-working-at-once)
+Follow [Two machines working at once](https://github.com/synthesisengineering/synthesis-skills/blob/v5.63.0/skills/synthesis-project-management/references/coordination.md#two-machines-working-at-once)
 to publish the writer's key and verify the contributor's note path. Each
 machine must see the same published writer before parallel editing begins.
 Keep one branch per independent source change. When a Mac is offline, save

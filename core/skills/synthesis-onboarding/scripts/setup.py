@@ -6,6 +6,7 @@ and optionally a workspace's repositories or an organization's configuration.
     python3 setup.py plugin --collections writing[,engineering]   # those collections, the core and its guard; again adds
     python3 setup.py workspace [--kb URL|PATH] [--workspace NAME]   # new Mac: clone repos.yaml
     python3 setup.py org --org-repo URL [--personal-source PATH]
+    python3 setup.py sandbox-pilot [--start]  # check this Claude Code profile. Only --start opens a session.
     python3 setup.py sandbox [--dry-run]  # stage the guard's two administrator files; prints the command for each
     python3 setup.py dsh [--remove] [--dry-run]   # synthesis's adapter into DeepSeek Harness, only when asked (C9)
     python3 setup.py codex-hooks --plugin-root PATH   # the guard's hooks declared in Codex's own hooks.json (a release's)
@@ -1270,6 +1271,54 @@ def remove_collections(client: str, binary: str, dry_run: bool = False) -> list:
 
 # ---- the guard's sandbox: the two administrator files, staged (design note 22.9, 4.2 and 4.3) ----------------------
 
+def _pilot_storage(root: Path) -> None:
+    """Test folder and file creation by the launching process. Never open a transcript or remove someone else's files."""
+    if not root.is_absolute() or not root.parent.is_dir() or root.is_symlink():
+        raise OSError("invalid transcript root")
+    made = None
+    if not root.exists():
+        root.mkdir(mode=0o700)
+        made = root.stat()
+    try:
+        probe = Path(tempfile.mkdtemp(prefix=".synthesis-pilot-", dir=root))
+        try:
+            with tempfile.NamedTemporaryFile(dir=probe) as handle:
+                handle.write(b"test")
+                handle.flush()
+        finally:
+            probe.rmdir()
+    finally:
+        if made and os.path.samestat(made, root.lstat()):
+            root.rmdir()  # only our still-empty folder in a new profile
+
+
+def sandbox_pilot(start: bool) -> int:
+    """Check the active seat here. A check made from another shell cannot authorize a launch."""
+    binary = doctor.find_client("claude")
+    if not binary:
+        raise SetupError("Claude Code is unavailable here. Use the terminal and profile for the pilot.")
+    paths.claude_dirs(paths.config(), strict=True)
+    settings = sandbox.expected("claude")
+    issues = []
+    status = run([binary, "auth", "status", "--json"], 15)
+    account = _json(status.stdout)
+    if status.returncode or not isinstance(account, dict) or account.get("loggedIn") is not True:
+        issues.append("Claude Code could not confirm sign-in here")
+    try:
+        _pilot_storage(paths.transcript_roots()["claude-code"])
+    except OSError:
+        issues.append("this process could not verify writing and removing a probe in the active transcript folder")
+    if start and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        issues.append("the pilot needs an interactive terminal")
+    if issues:
+        raise SetupError(". ".join(issues) + ". Check the active Claude profile in the terminal where you will work. "
+                         "Keep the trial checkout and sandbox protections in place. No pilot started.")
+    if not start:
+        print("Claude Code confirmed sign-in and the transcript folder probe passed here. No pilot started.")
+        return 0
+    return subprocess.run([binary, "--settings", settings]).returncode
+
+
 def stage_sandbox(clients: list, dry_run: bool = False, seal: bool = False) -> list:
     """Stage each administrator file of the guard's sandbox for the harnesses named: the exact bytes, in the synthesis
     home's sealed install folder, and the one command that installs it, which the principal runs with his password (his
@@ -1837,7 +1886,8 @@ def client_selection(value: str) -> list:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="setup.py", description=__doc__.split("\n\n")[0], allow_abbrev=False)
     parser.add_argument("command", nargs="?", default="all", choices=("all", "plugin", "workspace", "org", "uninstall", "sandbox", "dsh",
-                                                                    "codex-hooks"))
+                                                                    "codex-hooks", "sandbox-pilot"))
+    parser.add_argument("--start", action="store_true", help="sandbox-pilot: check this terminal and start Claude Code here")
     parser.add_argument("--clients", type=client_selection, help="default claude,codex,muse (or what the organization asks for)")
     parser.add_argument("--ref", default="", help="marketplace ref: stable (default for new installs), main or vX.Y.Z")
     parser.add_argument("--git-hooks", action="store_true", help="run the commit check for every repository")
@@ -1866,6 +1916,10 @@ def main(argv=None) -> int:
     parser.add_argument("--plugin-root", default="", help="codex-hooks: the Codex plugin folder whose hooks/hooks.json it declares")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.start and (args.command != "sandbox-pilot" or args.no_input):
+        parser.error("--start is only for an interactive sandbox-pilot")
+    if args.command == "sandbox-pilot" and (args.clients not in (None, ["claude"]) or args.workspace):
+        parser.error("sandbox-pilot uses Claude Code in the current directory")
     if args.clients == []:
         parser.error("setup requires at least one app when --clients is given")
     if args.command == "dsh" and args.clients is not None:
@@ -1899,6 +1953,11 @@ def main(argv=None) -> int:
     def say(lines):  # each step's lines as soon as it finishes, so a long run never looks hung
         print("\n".join(lines), flush=True)
     try:  # a dry run writes only in scratch, which it removes: repositories are read through clones there
+        if args.command == "sandbox-pilot":
+            if args.dry_run:
+                say(["Would check Claude Code sign-in and transcript storage. Dry run: nothing was changed."])
+                return 0
+            return sandbox_pilot(args.start)
         if args.org_repo and args.command == "all":  # the organization's clients and release, unless given here
             import workspace
             org_clients, org_ref = workspace.org_preferences(args.org_repo, scratch)
