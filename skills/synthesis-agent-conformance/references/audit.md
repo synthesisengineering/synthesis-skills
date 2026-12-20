@@ -276,6 +276,11 @@ there with no item here fails:
   one `judge` warn, and a probe that could not be run is one `judge` line, `unknown`;
 - `latest release`: only with `--latest`, whether an installed harness is behind the
   published release; a release that cannot be read is `unknown`;
+- `release check`: what the daily check for a newer release last kept, read from the runtime's
+  state folder and never from GitHub: the latest release and when it was read, a `warn` while
+  this Mac runs an older one, `unknown` with the reason when the last check read none or kept
+  no answer, `info` before any check, and that the check is off where the config's
+  `update_check` is false;
 - `git hooks`: the global `core.hooksPath` (report only);
 - `hook interpreter`: the Python the hooks run, read from the hook launcher, and any newer
   final python.org version, up to the newest the checks test, that the installer passed over,

@@ -1724,25 +1724,36 @@ def test_workspace_dry_runs_write_nothing(tmp_path, temp_root, capsys):
 # ---- what the generated instructions tell agents to run (reported 2026-10-20) ---------
 
 def test_generated_instructions_say_how_to_update_and_check_health_with_real_commands():
-    """An organization's instructions told agents to run `synthesis update`, which v5 does not have. The
-    public baseline written first into every organization workspace now names the commands that exist."""
+    """An organization's instructions told agents to run `synthesis update`, which v5 did not have then and which now
+    finds a newer release and leaves the workspace as it is (A88). The public baseline written first into every
+    organization workspace names the commands that update it."""
     from synthesis import cli
     commands = set(next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction)).choices)
     public = workspace.render_instructions("Team rules.\n").split("## Organization")[0]
     named = set(re.findall(r"`synthesis ([a-z][\w-]*)", public))
     assert {"doctor", "claim", "who", "msg"} <= named <= commands
-    assert "update" not in commands and "has no update command" in public
+    assert "update" in commands and "it does not update this workspace" in public
     for phrase in ("onboard.sh | sh -s -- --org-repo URL", "setup.py org --org-repo URL", "HTTPS or SSH URL",
                    "a local path is refused", "--dry-run", "`synthesis doctor --latest`"):
         assert phrase in public
 
 
 def test_enrollment_notes_commands_the_organizations_text_names_that_v5_lacks(tmp_path, local_git):
+    text = "Run `synthesis repair` after it merges; `synthesis doctor` checks health.\n"
+    lines = workspace.enroll(org_repo(tmp_path, instructions=text), lambda line: None)
+    notes = [line for line in lines if line.startswith("note:")]
+    assert len(notes) == 1 and "`synthesis repair`" in notes[0] and "doctor" not in notes[0]
+    assert not [line for line in workspace.enroll(org_repo(tmp_path / "plain"), lambda line: None) if line.startswith("note:")]
+
+
+def test_enrollment_notes_an_organizations_text_that_names_the_update_command_4x_had(tmp_path, local_git):
+    """4.x's `synthesis update` updated the workspace; v5's finds a newer release and leaves the workspace as it is
+    (A88). A source that still names it gets a note that says so, and no note that the command is missing."""
     text = "Run `synthesis update` after it merges; `synthesis doctor` checks health.\n"
     lines = workspace.enroll(org_repo(tmp_path, instructions=text), lambda line: None)
     notes = [line for line in lines if line.startswith("note:")]
-    assert len(notes) == 1 and "`synthesis update`" in notes[0] and "doctor" not in notes[0]
-    assert not [line for line in workspace.enroll(org_repo(tmp_path / "plain"), lambda line: None) if line.startswith("note:")]
+    assert len(notes) == 1 and "`synthesis update`, which in synthesis v5 finds a newer release" in notes[0]
+    assert "does not have" not in notes[0]
 
 
 # ---- the compaction brief -------------------------------------------------------

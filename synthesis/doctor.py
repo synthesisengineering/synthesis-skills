@@ -1649,6 +1649,29 @@ def check_latest(installed: dict, ref: str = "stable", fetch=fetch_text) -> Chec
                  + (", ".join(f"{h} {v}" for h, v in sorted(installed.items())) or "nothing"))
 
 
+def check_update(stamp: Path, config: dict, now: float = 0) -> Check:
+    """The daily look for a newer release (A88), from what it kept: this line asks GitHub nothing. An asking that read
+    no release says why, or that it kept no answer, and names the release read before it; it is no failure of this Mac."""
+    from synthesis import __version__
+    if config.get("update_check", True) is False:
+        return Check("ok", "release check", "off (update_check is false); `synthesis update` still asks GitHub")
+    kept, now = paths.read_json(stamp), now or time.time()
+    asked, checked = (kept.get(key) if isinstance(kept.get(key), (int, float)) else 0 for key in ("asked", "checked"))
+    latest = install.version_tuple(str(kept.get("latest") or "")) if checked else ()
+    if not asked or not (latest or kept.get("error") or now - asked > 60):
+        return Check("info", "release check", "no release has been read yet: a session start asks GitHub once a day, and "
+                     "`synthesis update` asks now")
+    when = [time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) for t in (asked, checked)]
+    read = f"{'.'.join(map(str, latest))}, read {when[1]}" if latest else ""
+    if kept.get("error") or not latest or (asked - checked >= 24 * 3600 and now - asked > 60):
+        why = str(kept.get("error") or "the check that began then kept no answer")[:200]
+        return Check("unknown", "release check", f"the check of {when[0]} read no release ({why}); "
+                     + (f"the release read before it is {read}" if read else "none has been read"))
+    behind = latest > install.version_tuple(__version__)
+    return Check("warn" if behind else "ok", "release check", f"the latest release is {read}" + (
+        f"; this Mac runs {__version__}, and `synthesis update` prints the line that installs it" if behind else ""))
+
+
 # ---- the plan's judge (M38) ----------------------------------------------------
 
 PLAN_NAMES = {"claude-code": ("Claude Code", "print mode", "run `claude`, then /login"), "codex": ("Codex", "exec", "run `codex login`")}
@@ -2284,6 +2307,8 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
     except (OSError, ValueError) as exc:
         asked = check_prompt_check(None, str(exc)[:120])
     checks += [asked] if asked else []
+    from synthesis import update
+    checks.append(check_update(update.cache(home), config))
     if latest_ref:
         checks.append(check_latest(versions, latest_ref))
     try:

@@ -13,6 +13,7 @@
 - [Hook trust stays with the person](#hook-trust-stays-with-the-person)
 - [Codex runs the guard from its own hooks file](#codex-runs-the-guard-from-its-own-hooks-file)
 - [Restart, verify, uninstall](#restart-verify-uninstall)
+- [A newer release](#a-newer-release)
 - [DeepSeek Harness, only when asked (`setup.py dsh`)](#deepseek-harness-only-when-asked-setuppy-dsh)
 - [Coming from the starter edition (Codex)](#coming-from-the-starter-edition-codex)
 - [Pick your collections (`--collections`)](#pick-your-collections---collections)
@@ -589,6 +590,53 @@ place.
   removing nothing, while a hook of the person's there runs the runtime), restores `core.hooksPath`, removes only files the install wrote that are
   unedited, and keeps `config.json` and `state/` (settings, board, approvals), saying
   what it kept.
+
+## A newer release
+
+Synthesis looks for a newer release by itself, once a day on each Mac, and no session waits for it. A session start
+reads only what the last check kept (`~/.synthesis/v5/state/update.json`). When that is a day old, it starts the check
+in the background: one `git ls-remote --tags --refs` of the public repository, with no credentials, for five seconds
+at most. A check that fails or is slow changes nothing; `synthesis doctor` shows it on its `release check` line, with
+the reason and the release read before it. A synthesis home in a temporary folder, a trial's or a test's, starts no
+check.
+
+While GitHub has a release newer than the installed runtime, each session start says so in one line, the same in
+Claude Code, Codex and Muse. One session a day is told to offer the update to the person once and, on their yes, to
+run the install line alone: the first that starts after the release is found, then the first of each later day. The
+other sessions that day are told that the release exists and not to offer it. Nothing installs by itself.
+
+`synthesis update` asks GitHub at once and prints the installed version, the latest release and the one line that
+installs it:
+
+```text
+installed: 5.65.0
+latest release: 5.66.0
+to update, run this line alone: ~/.synthesis/v5/bin/synthesis-release --install-only --tag v5.66.0
+```
+
+In a terminal it then asks `Install 5.66.0 now? [y/N]` and on yes runs that line; anywhere else, an agent's shell
+included, it only prints. The line is the release launcher's: it installs the tag in every harness, and the runtime
+from a fresh clone of the tag. An agent that runs it alone on its line in a session needs no code. Started any other
+way, from `synthesis update` in a terminal included, its runtime step waits for the person's code, typed in a session;
+the launcher says what to type, and the same line run again then finishes.
+
+The launcher reads CI with `gh`, and it installs the whole set. Where `gh` is not on PATH, where collections are
+installed, or where no launcher is installed, the line is the onboarding update instead, for the person to run in
+their own terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin
+```
+
+It fetches the release into `~/.synthesis/v5/source` and leaves that checkout detached, so `git pull` there fails;
+rerun `onboard.sh` to update a clean source checkout. `synthesis doctor --latest` says whether a newer release exists.
+A session start does not look for `gh`, since the agent's shell has a PATH of its own: it names the launcher's line
+wherever the launcher is installed and no collections are, and `synthesis update`, run in that shell, names the line
+for the Mac if the launcher refuses.
+
+`"update_check": false` in `~/.synthesis/v5/config.json` turns the daily check and the session-start line off;
+`synthesis update` still asks when it is run. In an organization's workspace, rerunning the organization install stays
+the update of the workspace's instructions and skills: `synthesis update` covers the synthesis release alone.
 
 ## DeepSeek Harness, only when asked (`setup.py dsh`)
 
