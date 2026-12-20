@@ -344,6 +344,15 @@ def test_installing_other_tools_and_ordinary_work_need_no_code(world, line):
     assert _shell(world, line.format(work=world["work"])) is None, line
 
 
+@pytest.mark.parametrize("change", ["chmod +x", "chown someone", "chgrp staff"])
+def test_permission_targets_do_not_replace_the_protected_roots(world, change):
+    ordinary = f"{change} ~/.local/bin/mytool"
+    assert _shell(world, ordinary) is None
+    startup = "echo 'export EDITOR=vi' >> ~/.zshrc"
+    for line in (f"{ordinary} && {startup}", f"{startup} && {ordinary}"):
+        assert _held(_shell(world, line), "startup file"), line
+
+
 @pytest.mark.parametrize("path", ["{local_bin}/mytool", "{home}/.zshrc.bak", "{home}/notes.md", "{home}/.config/zsh-notes.txt"])
 def test_a_file_tool_writing_beside_them_needs_no_code(world, path):
     path = path.format(**{k: v for k, v in world.items() if not callable(v) and not isinstance(v, dict)})

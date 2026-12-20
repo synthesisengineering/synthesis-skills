@@ -11039,9 +11039,9 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
                 _CALL.setdefault("harness", []).append((launch, "the changed executable can run with the caller's access"))
                 waits = waits or Unproven(launch)
             if head in ("chmod", "chown", "chgrp"):
-                for raw in landed:
-                    path = _real(os.path.join(where, os.path.expanduser(raw.removesuffix(OVER))))
-                    if raw.endswith(OVER):
+                for permission_target in landed:
+                    path = _real(os.path.join(where, os.path.expanduser(permission_target.removesuffix(OVER))))
+                    if permission_target.endswith(OVER):
                         permissions.setdefault("recursive", set()).add(path)
                     permissions[path] = True
                     try:
