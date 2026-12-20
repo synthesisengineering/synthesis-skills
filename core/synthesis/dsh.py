@@ -1,6 +1,6 @@
 """DeepSeek Harness (dsh): the record an approval made there rests on, and what setup and the doctor read of it (C9).
 
-dsh keeps each session as an append-only log (dsh-session-persistence-jsonl, read at dsh-v0.2.2-rc.5): a header line,
+dsh keeps each session as an append-only log (dsh-session-persistence-jsonl, read at dsh-v0.3.0-rc.4): a header line,
 then one event a line ({type, data, seq, time}), at <root>/--<project>--/<the id, escaped>/session.v<N>.jsonl, the
 highest N current, and by default each append batch a checksummed Zstandard frame of its own (.jsonl.zstd). The
 principal's typed prompt is a user/message whose source is `user` with an rpcId and no principal; injected, automated,
@@ -26,10 +26,11 @@ from synthesis import approvals, paths
 
 PACKAGE = "synthesis-skills-dsh"  # the bundle's npm name, and its row's id
 PROFILES = ("desktop", "web")  # the profiles with a person at the composer: an approval counts only there
-FLOOR, NEXT = "0.2.2-rc.5", "0.2.3"  # the line the adapter is written for, from the release the research read
+FLOOR, NEXT = "0.3.0-rc.4", "0.3.1"  # the line the adapter is written for, from the release the research read
 ENGINES = f">={FLOOR} <{NEXT}-0"  # its engines.dsh, by which dsh admits the bundle
 FORMATS = (4,)  # the log formats read here; another is refused until synthesis reads it
 FULL = "danger-full-access"
+MOVES = ("working-directory/change", "workspace-root/change")  # the events that move a session's folder, and its writes with it
 NOT_PROTECTED = ("synthesis claims no protection in DeepSeek Harness until its live run passes (docs/runtime-integration.md, "
                  "DeepSeek Harness)")
 LOG = re.compile(r"session(?:\.v([1-9][0-9]*))?\.jsonl(\.zstd)?")
@@ -188,8 +189,9 @@ def _overlap(folder: str, sealed: list) -> str:
 
 def refusal(header: dict | None, events: list, session: dict | None) -> str:
     """Why no prompt in this session carries an approval ('' where one may): a profile with no person typing, a working
-    folder that holds a sealed folder or lies in one, a log that shows full access, or, where the adapter hands the hook
-    the sandbox dsh resolved for the call, one at full access, one with such a writable folder, or none it could say."""
+    folder, its first or one its log shows it moved to, that holds a sealed folder or lies in one, a log that shows full
+    access, or, where the adapter hands the hook the sandbox dsh resolved for the call, one at full access, one with such
+    a writable folder, or none it could say."""
     profile = os.environ.get("DSH_PROFILE", "")
     if profile not in PROFILES:
         return (f"this DeepSeek Harness session runs in the {profile or 'unnamed'} profile, where no prompt is the principal "
@@ -198,9 +200,10 @@ def refusal(header: dict | None, events: list, session: dict | None) -> str:
     sandbox = facts.get("sandbox") if isinstance(facts, dict) else {}
     given = sandbox if isinstance(sandbox, dict) else {}
     extra = given.get("additionalWritableRoots") if isinstance(given.get("additionalWritableRoots"), list) else []
-    if header is not None and not isinstance(header.get("cwd"), str):
+    moved = [e["data"].get("cwd") if isinstance(e.get("data"), dict) else None for e in events if e.get("type") in MOVES]
+    if (header is not None and not isinstance(header.get("cwd"), str)) or not all(isinstance(folder, str) for folder in moved):
         return "dsh's log of this session names no working folder, so where its shells may write is unknown"
-    for folder, said in [((header or {}).get("cwd"), "working folder"), (given.get("workspaceRoot"), "working folder")] + [
+    for folder, said in [(one, "working folder") for one in [(header or {}).get("cwd"), given.get("workspaceRoot")] + moved] + [
             (root, "writable folder") for root in extra]:
         held = _overlap(folder, sealed) if isinstance(folder, str) and folder else ""
         if held:

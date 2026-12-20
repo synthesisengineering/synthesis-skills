@@ -23,7 +23,8 @@ what the available evidence does and does not establish.
 
 ## Setup, updates and health
 
-- Synthesis v5 has no update command. Where text below says to run synthesis update,
+- `synthesis update` finds a newer synthesis release and prints the line that installs
+  it; it does not update this workspace. Where text below says to run synthesis update,
   use these commands instead. To update synthesis and regenerate this workspace's
   `AGENTS.md` and `CLAUDE.md` from the organization's tracked instructions, rerun the
   organization install with its repository's HTTPS or SSH URL (a local path is refused):

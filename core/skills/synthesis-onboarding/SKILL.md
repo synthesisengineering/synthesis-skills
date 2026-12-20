@@ -35,7 +35,7 @@ proves each part.
 ## Contents
 
 - **Procedure** (below): new install, new Mac, organization member, update, uninstall.
-- [references/harness-install.md](references/harness-install.md): each harness's commands and edge cases, Codex settings, runtime, commit check, first config, hook trust, uninstall, picking collections (`--collections`), each with the core and its guard, in place of the whole set, and DeepSeek Harness's adapter, installed only on `setup.py dsh`. Read before installing or when a harness line fails.
+- [references/harness-install.md](references/harness-install.md): each harness's commands and edge cases, Codex settings, runtime, commit check, first config, hook trust, finding and installing a newer release, uninstall, picking collections (`--collections`), each with the core and its guard, in place of the whole set, and DeepSeek Harness's adapter, installed only on `setup.py dsh`. Read before installing or when a harness line fails.
 - [references/new-mac.md](references/new-mac.md): cloning a workspace from `repos.yaml`, what is skipped and why, workspace instructions, the 2026-09-20 lesson. Read when bringing a workspace onto a Mac.
 - [references/org-manifest.md](references/org-manifest.md): the schema-2 manifest, migration from schema 1, checking a manifest, enrollment, repository and instruction rules. Read for any organization.
 - [references/kernel.example.md](references/kernel.example.md): the public instruction baseline setup writes first into an organization workspace's `AGENTS.md`. Read when changing it.
@@ -79,7 +79,7 @@ manifest), or `python3 "$S" org --org-repo URL` on an existing one. Add
 `--personal-source PATH` for a private instruction layer. A repository line marked
 `needs action` shows the organization's sign-in help; fix access and rerun. `URL` is the
 repository's HTTPS or SSH URL; a local path is refused. Rerunning `org` is the update and
-regenerates the workspace's `AGENTS.md`; v5 has no `synthesis update`.
+regenerates the workspace's `AGENTS.md`; `synthesis update` covers the release alone.
 
 ### Previewing any command
 
@@ -89,12 +89,12 @@ into a temporary folder it removes. The last line is "Dry run: nothing was chang
 
 ### Update
 
-Rerun `onboard.sh` with `plugin`:
+A session start says when a newer release is out, and `synthesis update` prints the line
+that installs it: [a newer release](references/harness-install.md#a-newer-release). Or
+rerun `onboard.sh` with `plugin`:
 `curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin`
-(`| SYNTHESIS_REF=vX.Y.Z sh -s -- plugin` takes another source ref). It fetches the release
-into `~/.synthesis/v5/source` and leaves that checkout detached, so `git pull` there fails;
-rerun `onboard.sh` to update a clean source checkout. An install following a channel keeps it; `--ref vX.Y.Z`
-pins one. `synthesis doctor --latest` says whether a newer release exists.
+(`| SYNTHESIS_REF=vX.Y.Z sh -s -- plugin` takes another source ref). An install following a channel keeps it; `--ref vX.Y.Z`
+pins one.
 
 If a DeepSeek profile update stops partway, run the same setup again. It checks both profiles, keeps each verified installation and finishes the remaining work.
 
