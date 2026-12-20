@@ -165,7 +165,8 @@ def main(fetch=None, tty=None, read=input, run=None) -> int:
         print(f"to update, run this line in your own terminal: {text}\nThe release launcher's line is for a Mac with the "
               "runtime installed, `gh` on PATH and the whole set, not collections. This one is the onboarding skill's update.")
         return 0
-    print(f"to update, run this line alone: {text}")
+    print(f"to update, run this line alone: {text}\nif it refuses (it reads CI with `gh`, signed in to GitHub), run this "
+          f"one in your own terminal: {ONBOARD}")
     if not ((sys.stdin.isatty() and sys.stdout.isatty()) if tty is None else tty):
         return 0
     try:

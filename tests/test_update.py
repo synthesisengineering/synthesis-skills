@@ -29,7 +29,8 @@ ASK = (f"{SAID} Offer the person the update once. On their yes, run this line al
        "this Mac.")
 PLAIN = (f"{SAID} Do not offer the update in this session: one session a day is told to. If the person asks, "
          "`synthesis update` prints the line that installs it.")
-PRINTED = f"installed: {HERE}\nlatest release: {NEWER}\nto update, run this line alone: {LAUNCHER_LINE}\n"
+PRINTED = (f"installed: {HERE}\nlatest release: {NEWER}\nto update, run this line alone: {LAUNCHER_LINE}\n"
+           f"if it refuses (it reads CI with `gh`, signed in to GitHub), run this one in your own terminal: {update.ONBOARD}\n")
 
 
 @pytest.fixture(autouse=True)

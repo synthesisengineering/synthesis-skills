@@ -612,6 +612,7 @@ installs it:
 installed: 5.65.0
 latest release: 5.66.0
 to update, run this line alone: ~/.synthesis/v5/bin/synthesis-release --install-only --tag v5.66.0
+if it refuses (it reads CI with `gh`, signed in to GitHub), run this one in your own terminal: curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin
 ```
 
 In a terminal it then asks `Install 5.66.0 now? [y/N]` and on yes runs that line; anywhere else, an agent's shell
@@ -632,7 +633,8 @@ It fetches the release into `~/.synthesis/v5/source` and leaves that checkout de
 rerun `onboard.sh` to update a clean source checkout. `synthesis doctor --latest` says whether a newer release exists.
 A session start does not look for `gh`, since the agent's shell has a PATH of its own: it names the launcher's line
 wherever the launcher is installed and no collections are, and `synthesis update`, run in that shell, names the line
-for the Mac if the launcher refuses.
+for the Mac if the launcher refuses. Under the launcher's line it always prints the onboarding one, for a launcher
+that refuses because `gh` is not signed in to GitHub.
 
 `"update_check": false` in `~/.synthesis/v5/config.json` turns the daily check and the session-start line off;
 `synthesis update` still asks when it is run. In an organization's workspace, rerunning the organization install stays
