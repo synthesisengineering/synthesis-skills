@@ -10,12 +10,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 - A reviewer can record a turn that a recording starts or stops inside. The saved line holds the beginning or the end of the turn word for word, and the rest must be the file’s next words on that side. One saved line can hold a turn that one recording begins and another ends, where the two share at least three words.
 - The joint check lists each place where a second recording and the saved file say something else, by line number: a name, one changed word, a short turn that only one recording holds, a turn given to another speaker. A draft of the line numbers can print both readings with the two lines either side of each, for the reviewer’s own machine.
+- The daily review can read a further heading of the plan by name. An entry under a heading it does not read was reported as unread, however many stood there. `--read-heading` names each further heading. A list row under it is an entry, and so is a heading that carries an ID of its own. The result says where each named heading was read and names one the plan does not have.
 
 ### Fixed
 
 - A turn that only one recording held could pass as a second recording of speech the file already carries when it stood at a join. Next to the lines the file carries from a recording, the rest of that recording must now go on with the file’s next words. More than two words that the recording holds first fail, and the result names both lines.
 - A provider’s title that contains a colon was read as a turn and held a filing open. A reviewer can record it as a title when it stands above the recording’s speech and no one in the filing speaks under its label.
 - A line that starts with a time and introduces a source was refused as the filer’s own line, and so was a row of a table that compares the recordings. Each now passes on a reviewer’s entry: the first under a provider’s label or with a link, the second when its cells quote a recording word for word.
+- A daily review that passed said nothing of plan entries with no ID. A passing comparison now gives the number of entries it read and how many carry no ID.
+- The exact comparison of an action failed when the plan and the review list wrote one file relative to two folders. A relative link is now compared by the file it leads to. A link to another file, an address with a scheme and every other word are still compared as written.
+- Claude Code recorded no Chrome tab that a batch created, since only a create call made alone was read. A batch now records each tab its create steps opened when every step’s part of the result reads as the extension writes it. Any other result records nothing, and that tab is recorded by hand.
 
 ## [5.65.0] - 2026-12-20
 
