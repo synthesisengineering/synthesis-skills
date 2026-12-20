@@ -1019,3 +1019,201 @@ def test_a_google_document_with_no_speech_registers_as_reviewed_context(monkeypa
     spoken = FakeDrive(TABS, {**TEXTS, "t.k2": empty + "\nAda: One more thing."}, listing=row("doc1", "2026-10-05T15:00:00Z"))
     assert run_main(monkeypatch, tmp_path, spoken, "standup", "--date", "2026-10-05") == 1
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["reason"] == "source differs from the reviewed filing"
+
+
+# --- 1.11.0: a shortcut is no document, a reviewed document ID, an image address apart from notes and speech -----
+
+SHORTCUT = "application/vnd.google-apps.shortcut"
+MEETINGS = "repo/transcripts/meetings"
+NAMED = ("standup", "--date", "2026-10-05")
+LISTED = row("doc1", "2026-10-05T15:00:00Z")
+IMAGE = "![](https://lh7-rt.googleusercontent.com/docsz/AD_4nX{token}?key={key})"
+PICTURED = {"t.notes": "Summary of the meeting.\n\n" + IMAGE.format(token="first", key="k1"), "t.k2": DIALOGUE}
+RESIGNED = {**PICTURED, "t.notes": "Summary of the meeting.\n\n" + IMAGE.format(token="second", key="k2")}
+last_line = lambda capsys: json.loads(capsys.readouterr().out.splitlines()[-1])
+
+
+def test_named_fetch_sets_a_shortcut_aside_and_reads_the_one_document(monkeypatch, tmp_path, capsys):
+    """An operations owner, 2026-12-20: five named fetches returned a document and a shortcut and stopped as two documents."""
+    listing = LISTED + row("link1", "2026-10-05T15:00:00Z", kind=SHORTCUT)
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, TEXTS, listing=listing), *NAMED) == 0
+    assert "Found doc: doc1 (1 shortcut(s) with a matching name set aside: link1)" in capsys.readouterr().out
+    assert "**Source ID:** google-drive:doc1" in (tmp_path / MEETINGS / "standup-2026-10-05.md").read_text()
+
+
+@pytest.mark.parametrize("listing,word", [
+    (row("link1", "2026-10-05T15:00:00Z", kind=SHORTCUT), "No matching doc"),  # a shortcut alone
+    (LISTED + row("doc2", "2026-10-05T16:00:00Z") + row("link1", "2026-10-05T15:00:00Z", kind=SHORTCUT), "More than one doc"),
+    (LISTED + "nextPageToken: more\n", "More than one doc"),  # one page cannot show there is only one
+])
+def test_named_fetch_keeps_an_ambiguous_match_open(monkeypatch, tmp_path, capsys, listing, word):
+    drive = FakeDrive(TABS, TEXTS, listing=listing)
+    assert run_main(monkeypatch, tmp_path, drive, *NAMED) == 1
+    err = capsys.readouterr().err
+    assert word in err and "--document-id" in err
+    assert not (tmp_path / MEETINGS).exists() and [tool for tool, _ in drive.calls] == ["search_drive_files"]
+
+
+def test_a_reviewed_document_id_reads_that_document_with_no_search(monkeypatch, tmp_path, capsys):
+    """The same owner: a shortcut alone matched, because the document had a later modified date. A reviewed ID reads it."""
+    drive = FakeDrive(TABS, TEXTS, listing=LISTED + row("doc2", "2026-10-05T16:00:00Z"))
+    assert run_main(monkeypatch, tmp_path, drive, *NAMED, "--document-id", "doc2") == 0
+    assert "search_drive_files" not in [tool for tool, _ in drive.calls]
+    assert {a["document_id"] for tool, a in drive.calls if tool == "inspect_doc_structure"} == {"doc2"}
+    assert "**Source ID:** google-drive:doc2" in (tmp_path / MEETINGS / "standup-2026-10-05.md").read_text()
+    assert last_line(capsys)["verification"] == "OK"
+    for bad in (["--document-id", "not an id"], ["--document-id", "doc2", "--window", "2026-10-05", "2026-10-05"]):
+        with pytest.raises(SystemExit):
+            run_main(monkeypatch, tmp_path, drive, "standup", *bad)
+
+
+def test_a_reviewed_document_id_is_checked_against_the_saved_header_and_tab(monkeypatch, tmp_path, capsys):
+    reviewed = (*NAMED, "--document-id")
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, TEXTS), *reviewed, "doc1") == 0
+    saved = tmp_path / MEETINGS / "standup-2026-10-05.md"
+    before = saved.read_bytes()
+    capsys.readouterr()
+    # The saved meeting names doc1 and its transcript tab. Another document or another tab is refused before any read.
+    for options, word in ((["doc2"], "names another Google document (doc1)"),
+                          (["doc1", "--transcript-tab-id", "t.notes"], "names transcript tab t.k2, not t.notes")):
+        refused = FakeDrive(TABS, TEXTS)
+        assert run_main(monkeypatch, tmp_path, refused, *reviewed, *options) == 1
+        assert word in capsys.readouterr().err and refused.calls == [] and saved.read_bytes() == before
+    # The saved tab ID finds the transcript, whatever the tab is now called.
+    retitled = [TABS[0], {"tab_id": "t.k2", "title": "Recording"}]
+    assert run_main(monkeypatch, tmp_path, FakeDrive(retitled, TEXTS), *reviewed, "doc1") == 0
+    assert last_line(capsys)["verification"] == "OK" and saved.read_bytes() == before
+    # A document that no longer holds the saved tab is not the saved meeting's source.
+    gone = [TABS[0], {"tab_id": "t.new", "title": "Transcript"}]
+    assert run_main(monkeypatch, tmp_path, FakeDrive(gone, {**TEXTS, "t.new": DIALOGUE}), *reviewed, "doc1") == 1
+    assert "which the reviewed document does not hold" in capsys.readouterr().err and saved.read_bytes() == before
+
+
+def test_a_changed_image_address_is_told_apart_from_changed_notes_and_speech(monkeypatch, tmp_path, capsys):
+    """The same owner: 18 image addresses in the notes of five documents had changed, and two filings failed the whole
+    snapshot check. Google signs a new address for the same image. The saved copy is evidence and stays as it is."""
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, PICTURED, listing=LISTED), *NAMED) == 0
+    saved = tmp_path / MEETINGS / "standup-2026-10-05.md"
+    before = saved.read_bytes()
+    assert b"key=REDACTED" in before and b"key=k1" not in before and "image_links" not in last_line(capsys)
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, RESIGNED, listing=LISTED), *NAMED) == 0
+    told = last_line(capsys)
+    assert told["verification"] == "OK" and told["image_links"] == {"in_source": 1, "changed": 1}
+    # A new key on the same address changes the digest too. No key is kept, so there is none to count it by.
+    rekeyed = {**PICTURED, "t.notes": PICTURED["t.notes"].replace("key=k1", "key=k9")}
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, rekeyed, listing=LISTED), *NAMED) == 0
+    assert last_line(capsys)["image_links"] == {"in_source": 1, "changed": 0}
+    # Changed notes, a changed word of speech and a removed image are no image address: the fetch stops, as before.
+    for texts in ({**RESIGNED, "t.notes": RESIGNED["t.notes"].replace("Summary", "Amended summary")},
+                  {**RESIGNED, "t.k2": DIALOGUE.replace("reply 1.", "reply one.")},
+                  {**PICTURED, "t.notes": "Summary of the meeting."}):
+        assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, texts, listing=LISTED), *NAMED) == 1
+        assert "exists with different content" in capsys.readouterr().err
+    assert saved.read_bytes() == before and list(saved.parent.iterdir()) == [saved]
+
+
+def test_window_counts_a_meeting_saved_when_only_an_image_address_changed(monkeypatch, tmp_path, capsys):
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, PICTURED, listing=LISTED), *NAMED) == 0
+    capsys.readouterr()
+    window = ("--window", "2026-10-05", "2026-10-05")
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, RESIGNED, listing=LISTED), *window) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["unsaved"] == [] and result["review_required"] == [] and result["image_links_changed"] == ["doc1"]
+    assert result["documents"][0]["source_check"] == "image-links-changed"
+    amended = {**RESIGNED, "t.notes": RESIGNED["t.notes"] + " Amendment."}
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, amended, listing=LISTED), *window) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["unsaved"] == ["doc1"] and result["image_links_changed"] == []
+    assert result["documents"][0]["source_check"] == "changed"
+
+
+def test_a_registered_filing_reports_a_changed_image_address_and_stays_filed(monkeypatch, tmp_path, capsys):
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, PICTURED, listing=LISTED), *NAMED) == 0
+    meetings = tmp_path / MEETINGS
+    initial, = meetings.iterdir()
+    stamp, = [line for line in initial.read_text().splitlines() if line.startswith("**Source snapshot:**")]
+    one, two = meetings / "first.md", meetings / "second.md"
+    initial.rename(one)
+    middle = DIALOGUE.index("00:06:00")
+    for path, part in ((one, DIALOGUE[:middle]), (two, DIALOGUE[middle:])):
+        path.write_text("# Two sources\n> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n"
+                        + stamp + "\n---\n## Verbatim transcript\n" + part)
+    manifest = tmp_path / "saved.json"
+    manifest.write_text(json.dumps([{"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in (one, two)]))
+    capsys.readouterr()
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, PICTURED, listing=LISTED), *NAMED, "--record-filing", str(manifest)) == 0
+    registered = last_line(capsys)
+    note = json.loads(Path(registered["filing_record"]).read_text())
+    assert "image_links" not in registered and len(note["text"]) == 64 and len(note["image_links"]) == 1
+    assert "earlier_snapshots" not in note and "googleusercontent" not in json.dumps(note)
+    before = tree(tmp_path / "repo")
+    # Google signs a new address: the filing stays filed, the difference is told at every read, and nothing is rewritten.
+    for _ in range(2):
+        assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, RESIGNED, listing=LISTED), *NAMED) == 0
+        report = last_line(capsys)
+        assert report["verification"] == "already-filed" and report["image_links"] == {"in_source": 1, "changed": 1}
+    # Changed notes or speech are no image address.
+    for texts in ({**RESIGNED, "t.notes": RESIGNED["t.notes"] + " Amendment."},
+                  {**RESIGNED, "t.k2": DIALOGUE.replace("reply 1.", "reply one.")}):
+        assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, texts, listing=LISTED), *NAMED) == 1
+        report = last_line(capsys)
+        assert report["verification"] == "reconcile-source" and report["reason"] == "source differs from the reviewed filing"
+    # The window reads the same record.
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, RESIGNED, listing=LISTED), "--window", "2026-10-05", "2026-10-05") == 0
+    assert json.loads(capsys.readouterr().out)["image_links_changed"] == ["doc1"]
+    assert tree(tmp_path / "repo") == before
+
+
+def test_a_first_check_accepts_an_earlier_stamp_only_when_the_saved_copy_shows_why(monkeypatch, tmp_path, capsys):
+    """A header's stamp is the digest of an earlier read. Once an address changed, no read gives that digest again."""
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, PICTURED, listing=LISTED), *NAMED) == 0
+    meetings = tmp_path / MEETINGS
+    initial, = meetings.iterdir()
+    record = initial.rename(meetings / "kept.md")
+    manifest = tmp_path / "saved.json"
+    manifest.write_text(json.dumps([{"path": str(record), "sha256": hashlib.sha256(record.read_bytes()).hexdigest()}]))
+    before = tree(tmp_path / "repo")
+    capsys.readouterr()
+
+    def check(texts, *options):
+        return run_main(monkeypatch, tmp_path, FakeDrive(TABS, texts, listing=LISTED), *NAMED, *options), last_line(capsys)
+
+    rc, report = check(RESIGNED, "--check-filing", str(manifest))
+    assert rc == 0 and report["verification"] == "checked-only" and report["image_links"] == {"in_source": 1, "changed": 1}
+    # Notes that changed, or a document with no image address to explain the other digest, keep the conflict.
+    for texts in ({**RESIGNED, "t.notes": RESIGNED["t.notes"].replace("Summary", "Amended summary")}, TEXTS):
+        rc, report = check(texts, "--check-filing", str(manifest))
+        assert rc == 1 and report["reason"] == "conflicting source snapshot in a meeting header"
+    assert tree(tmp_path / "repo") == before
+    # Registration records the earlier stamp: the reviewed difference is told once, and the record then stands.
+    rc, report = check(RESIGNED, "--record-filing", str(manifest))
+    assert rc == 0 and report["image_links"] == {"in_source": 1, "changed": 1}
+    note = json.loads(Path(report["filing_record"]).read_text())
+    assert len(note["earlier_snapshots"]) == 1 and note["earlier_snapshots"][0] in record.read_text()
+    rc, report = check(RESIGNED)
+    assert rc == 0 and report["verification"] == "already-filed" and "image_links" not in report
+    assert record.read_bytes() == before["transcripts/meetings/kept.md"]
+
+
+def test_a_reviewed_snapshot_from_before_an_address_changed_still_binds_the_archive(monkeypatch, tmp_path, capsys):
+    words = "00:04:00\nAda: What time?\nRay: At noon.\nAda: See you then."
+    meetings = tmp_path / MEETINGS
+    meetings.mkdir(parents=True)
+    record, manifest = meetings / "short.md", tmp_path / "saved.json"
+    record.write_text("> Sources: Gemini doc `doc1` and Plaud recording `rec1`\n---\n## Verbatim transcript — primary source\n"
+                      + words + "\n## Generated notes\n### Notes\n\nSummary of the meeting.\n\n"
+                      + IMAGE.format(token="first", key="REDACTED") + "\n")
+    manifest.write_text(json.dumps([{"path": str(record), "sha256": hashlib.sha256(record.read_bytes()).hexdigest()}]))
+
+    def fetch(texts, *options):
+        drive = FakeDrive(TABS, {**texts, "t.k2": words}, listing=LISTED)
+        return run_main(monkeypatch, tmp_path, drive, *NAMED, *options), last_line(capsys)
+
+    reviewed = ("--check-filing", str(manifest), "--reviewed-snapshot", fetch(PICTURED)[1]["source_snapshot"].split("sha256:")[-1])
+    assert fetch(PICTURED, *reviewed)[0] == 0
+    # The address changed after the review, and the saved notes show that nothing else did.
+    rc, report = fetch(RESIGNED, *reviewed)
+    assert rc == 0 and report["verification"] == "checked-only" and report["image_links"] == {"in_source": 1, "changed": 1}
+    # Changed notes are another source than the one reviewed.
+    rc, report = fetch({**RESIGNED, "t.notes": RESIGNED["t.notes"].replace("Summary", "Amended summary")}, *reviewed)
+    assert rc == 1 and report["reason"] == "source differs from the reviewed snapshot"

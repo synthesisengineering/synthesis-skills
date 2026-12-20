@@ -197,7 +197,8 @@ REGISTERED = "New Chrome tabs recorded. Read synthesis tabs mine before finishin
 
 
 def _created(record, expected):
-    """Read one bounded transcript tail for all calls. Require an ordered pair, never quoted page content."""
+    """Read one bounded transcript tail for all calls. Require an ordered pair, never quoted page content. Claude Code
+    records the extension's words and its tab context as two text parts: they are read as written, with nothing between."""
     from synthesis import guards
     calls = {key: [] for key in expected}
     for line in guards._tail(record):
@@ -223,7 +224,7 @@ def _created(record, expected):
         if len(pair) != 2 or pair[0] != guards.BROWSER + expected[key] or not isinstance(pair[1], dict):
             continue
         match = re.match(r"Created new tab\. Tab ID: ([1-9][0-9]{0,9})\r?\n\r?\nTab Context:\r?\n"
-                         r"- Executed on tabId: \1(?:\r?\n|$)", guards._said(pair[1]))
+                         r"- Executed on tabId: \1(?:\r?\n|$)", guards._said(pair[1], ""))
         if match and not pair[1].get("is_error"):
             results[key] = int(match[1])
     return results

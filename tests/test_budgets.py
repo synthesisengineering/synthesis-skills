@@ -4875,6 +4875,14 @@ PLUGIN_BUDGET += 20 + 16
 # read (2), where a wanted ID stands outside them (16), the note that says what to do (4), carrying the result (3)
 # and printing it (3).
 PLUGIN_BUDGET += 28
+# The named fetch (1.11.0 of the transcripts skill). A shortcut is no document: 15 lines to tell the search's rows
+# apart (9) and to keep no document, several, or more than one page of results open (6). A reviewed document ID
+# takes 33: reading the saved headers for the document and its transcript tab (17), the option and its check (4),
+# the branch that reads it with no search (8), and refusing a document that no longer holds the saved tab (4). An
+# image address told apart from notes and speech takes 83: the address pattern, the digest that sets addresses
+# aside and the count of changed ones (36), what a filing check accepts and records (30), a saved export beside
+# the document (7), the window (5) and the fetch's own result (5). Its usage text is 6.
+PLUGIN_BUDGET += 15 + 33 + 83 + 6
 
 
 def test_core_stays_within_its_budget():
