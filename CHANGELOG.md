@@ -6,8 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.65.0] - 2026-12-20
 
+### Added
+
+- A named fetch can read a reviewed Google document by its ID, with no search by name and date. The fetch first checks the ID against the document and the transcript tab the saved meeting names.
+
 ### Fixed
 
+- A named fetch stopped as two documents when a Drive shortcut carried the meeting’s name. A shortcut is now set aside and counted, and the fetch reads the document when exactly one matches. More than one document, or more results than one page, stays open.
+- A saved meeting failed its source check after Google signed a new address for an image in its notes, with the notes and the speech unchanged. The fetch now reports a changed image address apart from changed notes or speech and leaves the saved copy as it is. No image is compared.
 - Claude Code never recorded a Chrome tab it created. The extension returns its result as two parts of text, and the check read them with a line break between them, so the extension’s own words never matched. The result is now read as the extension wrote it. A tab opened another way, such as the first tab of an empty group, is recorded by hand before the first page call in it.
 
 ## [5.64.0] - 2026-12-20

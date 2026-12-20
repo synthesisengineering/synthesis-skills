@@ -1,10 +1,11 @@
-# Release notes for 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.11.0, 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.11.0 — read a reviewed document, and tell a changed image address from changed words
 - 1.10.0 — compare recordings by speaker, time and words
 - 1.9.0 — verify older recordings split across named sections
 - 1.8.2 — locate overlapping recordings and gaps in a saved conversation
@@ -29,6 +30,25 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.11.0 — read a reviewed document, and tell a changed image address from changed words
+
+The named fetch found a meeting's document by name and modified date and took every match for a document.
+A Drive shortcut with the meeting's name stopped it as two documents, and a document modified on a later
+day was not found. The fetch now reads each row's type. A shortcut is set aside and counted, and the fetch
+reads the document when exactly one matches. No document, more than one, or a search with more results
+than one page stays open. `--document-id <ID>` reads a reviewed document with no search, after checking it
+against the saved meeting: [Step 2](protocol-steps.md#step-2-find-the-gemini-meeting-doc) gives the rule.
+
+Google signs a new address for the same image from time to time, and the digest in a snapshot line covers
+those addresses. A saved meeting could fail its source check with its notes and its speech unchanged. The
+fetch now reports a changed image address under `image_links` and the window under `image_links_changed`.
+The saved copy stays as it is, the meeting counts as saved and a filing stays filed. Changed notes or
+changed speech keep a filing open, as before. A header that carries an earlier read's stamp passes its
+first check only when the saved files hold the document's notes word for word apart from those addresses.
+No image is fetched or compared. A filing record written by an earlier release is renewed with
+`--replace-filing` to gain the digest that sets addresses aside:
+[when recordings overlap](protocol-steps.md#when-recordings-overlap) gives the rule.
 
 ## 1.10.0 — compare recordings by speaker, time and words
 
