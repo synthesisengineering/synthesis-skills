@@ -165,7 +165,8 @@ UNVERIFIED_REMAINDER = [
 # What a reviewed manifest sets aside is the reviewer's statement. The check bounds it and counts it.
 REVIEWED_REMAINDER = [
     "whether the reviewed name of a numbered speaker is the person who spoke",
-    "the exact wording of a second account the file does not carry; keep its original export",
+    "the exact wording of a second account the file does not carry, and any passage of under about 30 words "
+    "that only it holds; keep its original export",
     "whether a line set aside as context belongs to the meeting",
 ]
 
@@ -226,9 +227,10 @@ _META = re.compile(r"(?i)(?:date|time|duration|participants|attendees|invited|re
                    r"location|document|speakers|title|transcript)(?: \d{1,3})?")
 # A provider's title, date, closing line and notice. Never a stretch of speech.
 CONTEXT_LINES = 8
-# A second account of speech the file already carries shares its wording: of each stretch of about 60
-# words, at least this share of its three-word runs. Set from the owners' filings (release notes, 1.10.0).
-SECOND_ACCOUNT_RUN, SECOND_ACCOUNT_WORDS, SECOND_ACCOUNT_PERCENT = 3, 60, 25
+# A second account of speech the file already carries shares its wording: of each stretch of 40 words,
+# at least this share of its three-word runs. Set from counts on real filings (release notes, 1.10.0): two
+# recordings of one meeting shared half or more in 99 of 100 stretches, different meetings 31 percent or less.
+SECOND_ACCOUNT_RUN, SECOND_ACCOUNT_WORDS, SECOND_ACCOUNT_PERCENT = 3, 40, 30
 REVIEWED = ("source_context", "second_account", "saved_context", "speaker_names")
 
 
@@ -354,6 +356,22 @@ def _weak(stretches, percent=SECOND_ACCOUNT_PERCENT):
         elif share < percent:
             spans.append([first, last])
     return spans
+
+
+def _uncorroborated(account, reference):
+    """The lines of a second account to carry instead, as [first, last] pairs, its lowest shared percent, and why.
+
+    Fewer words than one stretch cannot be compared at all: a few words agree with any meeting."""
+    stretches = _shared(account, reference)
+    lowest = min((stretch[2] for stretch in stretches), default=0)
+    count = sum(len(_words(key)) for _, key in account)
+    if count < SECOND_ACCOUNT_WORDS:
+        return _spans([number for number, _ in account]), lowest, (
+            f"the second account has {count} word(s), too few to compare with the other exports (it takes "
+            f"{SECOND_ACCOUNT_WORDS}). Carry those lines into the file")
+    weak = _weak(stretches)
+    return weak, lowest, (f"the second account shares too little wording with what the other exports carry in "
+                          f"{len(weak)} place(s). Carry those lines into the file" if weak else "")
 
 
 SPEECH_HEADING = re.compile(
@@ -817,13 +835,8 @@ def _audit_sources(pairs):
         # Only a line another export carries can stand for this one. Its own lines cannot.
         reference = [word for other, saved, info in files if other != number
                      for begin, stop in info.get("carried", ()) for key in info["saved"][begin:stop] for word in _words(key)]
-        stretches = _shared(account, reference)
-        weak = _weak(stretches)
-        shared[number] = min(stretch[2] for stretch in stretches) if stretches else 0
-        text = ("second_account lists no words to compare" if not stretches else
-                f"the second account shares too little wording with what the other exports carry in {len(weak)} "
-                "place(s). Carry those lines into the file")
-        for saved in [name for name in detail if name is not None] if weak or not stretches else ():
+        weak, shared[number], text = _uncorroborated(account, reference)
+        for saved in [name for name in detail if name is not None] if text else ():
             fail(saved, number, text)
             results[saved].setdefault("uncorroborated_source_ranges", {})[str(number)] = weak[:10]
     for saved, row in results.items():
@@ -979,8 +992,8 @@ def propose(pairs, controls=()):
         own = [(at + 1, key) for at, key in enumerate(theirs)
                if state[at] == 1 and carriers[where[at][0]][where[at][1]] == {number}]
         measured = dict(second_account=spreads(account, reference), own_lines_no_other_export_carries=spreads(own, reference))
-        stretches = _shared(account, reference)
-        for first, last in _weak(stretches):
+        weak, lowest, _ = _uncorroborated(account, reference)
+        for first, last in weak:
             for at in range(first - 1, last):
                 state[at] = 0 if state[at] == 4 else state[at]
         row = rows[names[0]]
@@ -996,7 +1009,7 @@ def propose(pairs, controls=()):
             numbered_speakers_named=len({label for item in rows.values() for label in item.get("speaker_names", ())}),
             most_names_for_one_numbered_speaker=max(
                 [len(people) for item in rows.values() for people in item.get("speaker_names", {}).values()], default=0),
-            lowest_shared_percent=min((stretch[2] for stretch in stretches), default=None),
+            lowest_shared_percent=lowest if account else None,
             differences=dict(sorted(tally.items())), shared_wording=measured))
         manifest_rows.append(dict(source=number, rows={Path(name).name: item for name, item in rows.items()}))
         review["sources"].append(dict(source=number, lines=todo))
@@ -1089,7 +1102,9 @@ def main(argv=None) -> int:
                              "on each manifest row. Include source_sha256 of that export and explicit source_ranges "
                              "counting nonblank speech lines continuously across all sections. For introductory "
                              "recording context include introduction_sha256 of all saved bytes from the start of the "
-                             "file up to but excluding the first ## speech heading, including original line endings.")
+                             "file up to but excluding the first ## speech heading, including original line endings. "
+                             "A row can also record what a reviewer checked, by line number: source_context, "
+                             "second_account, speaker_names and saved_context (references/protocol-steps.md).")
     parser.add_argument("--propose", action="store_true",
                         help="with --source-transcript, --saved-manifest and any --also-source: print line numbers "
                              "for the reviewer to check and copy into the manifests. Verifies and records nothing")

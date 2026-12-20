@@ -544,7 +544,7 @@ def actions(args) -> dict:
 
 
 def unlabelled_note(result) -> str:
-    """Whether a missing ID can be a request the plan holds without its ID (two owners' plans, 2026-12-19)."""
+    """Whether a missing ID can be a request the plan holds without its ID (plans older than the IDs, 2026-12-19)."""
     entries, bare = result["plan_entries"], result["entries_without_id"]
     if not entries:
         return "This plan has no action entry the check can read. Compare it with the request list by reading."

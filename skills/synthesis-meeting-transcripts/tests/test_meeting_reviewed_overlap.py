@@ -1,7 +1,7 @@
 """Recordings that overlap (1.10.0): what a reviewer may set aside, and what the check still refuses.
 
-Two owners' filings could not pass the joint check of 1.9.0, which wanted every line of every export
-in the saved file, letter for letter. Only counts of those filings were reported. These invented
+Real filings could not pass the joint check of 1.9.0, which wanted every line of every export in the
+saved file, letter for letter. Only counts of those filings were reported. These invented
 meetings have their shapes: a Meet transcript with a title, a date and closing lines, written
 `**Name: **words`; a second recorder that hears the same speech in other words, numbers its speakers,
 and can put a turn's time on the line above it; a saved file with the filer's own list or table."""
@@ -270,7 +270,8 @@ def test_a_second_account_must_share_wording_with_what_the_other_exports_carry(t
     (tmp_path / "d").mkdir()
     filing = Filing(tmp_path / "d", saved, [transcript, ["00:00:01", "00:00:05"] + one_line(later, 2400)])
     code, row, _ = filing.check(declared(["00:00:01", "00:00:05"]))
-    assert code == 1 and "second_account lists no words to compare" in row["reason"]
+    assert code == 1 and "the second account has 0 word(s), too few to compare" in row["reason"]
+    assert row["uncorroborated_source_ranges"]["2"] == [[1, 2]]
 
 
 def test_shared_wording_is_measured_in_every_stretch():
@@ -285,7 +286,8 @@ def test_shared_wording_is_measured_in_every_stretch():
     short = v._shared([(4, "Ben Orrin: The report."), (9, "Ben Orrin: The budget.")], ["the", "report", "the", "budget"])
     assert short == [[4, 9, 100]]  # fewer words than a stretch: one stretch, and the lines it runs from and to
     assert v._shared([(4, "Ben Orrin: Fine.")], ["fine"]) == [[4, 4, 100]] and v._shared([(4, "Ben Orrin: Fine.")], []) == [[4, 4, 0]]
-    assert v._weak([[1, 3, 10], [2, 4, 90], [5, 6, 0], [9, 9, 24], [9, 12, 25]]) == [[1, 3], [5, 6], [9, 9]]
+    low = v.SECOND_ACCOUNT_PERCENT - 1
+    assert v._weak([[1, 3, 10], [2, 4, 90], [5, 6, 0], [9, 9, low], [9, 12, low + 1]]) == [[1, 3], [5, 6], [9, 9]]
     assert v._weak([[1, 3, 10], [2, 4, 90], [4, 6, 0]]) == [[1, 6]]
 
 
@@ -313,11 +315,69 @@ def test_a_passage_no_other_export_carries_fails_wherever_it_sits(tmp_path):
         # The proposal leaves those lines for the reviewer.
         code, plan, _ = filing.propose()
         assert code == 1 and plan["review"]["sources"][1]["lines"] == [[low, high]]
+        # Carried into the file, as the result asks, they are checked word for word and the rest is a second account.
+        filing = Filing(folder, saved[:-2] + recorder[low - 1:high] + saved[-2:], [transcript, recorder])
+        rest = [pair for pair in ([1, low - 1], [high + 1, len(recorder)]) if pair[0] <= pair[1]]
+        rows = [{"source_ranges": [[3, len(transcript) - 2, 1]], "source_context": [[1, 2], [len(transcript) - 1, len(transcript)]]},
+                {"source_ranges": [[low, high, len(transcript) - 3]], "second_account": rest}]
+        code, row, _ = filing.check(rows)
+        assert code == 0 and row["accounting"]["sources"][1]["carried"] == high - low + 1, (at, row)
     # Without the passage the same recorder is a second account.
     (tmp_path / "whole").mkdir()
     filing = Filing(tmp_path / "whole", saved, [transcript, one_line(heard)])
     filing.review()
     assert filing.check()[0] == 0
+
+
+def test_a_second_account_too_short_to_compare_is_carried(tmp_path):
+    """A recorder whose lines are all carried but one, of six words the meeting transcript also has."""
+    first, opening = speech(1, 30), speech(2, 8)
+    transcript, before = meet(first), one_line(opening)
+    echo = f"**[02:20] Speaker {NUMBER[first[0][0]]}:** {say(first[0][1][:6])}"
+    assert len(v._words(v._key(echo))) == 6
+    head = ["# Desk sync", "", "## Verbatim transcript", ""]
+    meeting = lambda at: {"source_ranges": [[3, len(transcript) - 2, at]],
+                          "source_context": [[1, 2], [len(transcript) - 1, len(transcript)]]}
+    filing = Filing(tmp_path, head + before + transcript[2:-2] + ["", "## Notes"], [transcript, before + [echo]])
+    code, row, raw = filing.check([meeting(9), {"source_ranges": [[1, 8, 1]], "second_account": [[9, 9]]}])
+    assert code == 1 and row["failed_sources"] == [2] and row["uncorroborated_source_ranges"] == {"2": [[9, 9]]}
+    assert row["reason"] == (f"source 2: the second account has 6 word(s), too few to compare with the other exports "
+                             f"(it takes {v.SECOND_ACCOUNT_WORDS}). Carry those lines into the file")
+    assert row["accounting"]["sources"][1]["lowest_shared_percent"] == 100 and not any(word in raw for word in PRIVATE)
+    # Every run of its words is in the transcript, and so would a few words of any meeting be.
+    code, plan, _ = filing.propose()
+    assert code == 1 and plan["review"]["sources"][1]["lines"] == [[9, 9]]
+    assert "second_account" not in plan["manifest_rows"][1]["rows"]["meeting.md"]
+    # Carried, the line is checked word for word like any other.
+    (tmp_path / "carried").mkdir()
+    filing = Filing(tmp_path / "carried", head + before + [echo] + transcript[2:-2] + ["", "## Notes"], [transcript, before + [echo]])
+    code, row, _ = filing.check([meeting(10), {"source_ranges": [[1, 9, 1]]}])
+    assert code == 0 and row["accounting"]["sources"][1] == {
+        "source": 2, "lines": 9, "carried": 9, "context": 0, "second_account": 0, "wordless": 0, "lowest_shared_percent": None}
+
+
+def test_the_shortest_passage_the_measure_finds():
+    """What the documents say the measure finds, and the passage short enough to pass among shared words."""
+    size, run, percent = v.SECOND_ACCOUNT_WORDS, v.SECOND_ACCOUNT_RUN, v.SECOND_ACCOUNT_PERCENT
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    shared = [f"s{a}{b}" for a in letters for b in letters][:300]
+    new = [f"n{a}{b}" for a in letters for b in letters]
+    runs = size - run + 1
+    most = max(hits for hits in range(runs + 1) if 100 * hits // runs < percent)  # the most shared runs a weak stretch has
+    found = runs - most  # words no other export has that leave a stretch that few, even at either end of the account
+    assert (size, run, percent, found) == (40, 3, 30, 27)
+    account = lambda passage, at: [(n, word) for n, word in enumerate(shared[:at] + new[:passage] + shared[at:], 1)]
+    for at in (0, 1, 2, 13, 150, 298, 299, 300):
+        assert v._weak(v._shared(account(found, at), shared)), at
+        assert v._weak(v._shared(account(size, at), shared)), at
+    # In the middle, among words every one of which the other export has, a shorter passage passes.
+    assert not v._weak(v._shared(account(found - 3, 150), shared)) and v._weak(v._shared(account(found - 2, 150), shared))
+    told = lambda name: " ".join((pathlib.Path(v.__file__).parent / "references" / name).read_text(encoding="utf-8").split())
+    steps = told("protocol-steps.md")
+    assert f"In every stretch of {size} words" in steps and f"at least {percent} percent" in steps
+    assert f"fewer than {size} words" in steps and "a passage of about 30 words" in steps
+    notes = told("release-notes.md")
+    assert f"Each stretch of {size} words" in notes and f"at least {percent} percent" in notes
 
 
 def test_context_is_never_a_turn_or_a_time(tmp_path):
@@ -484,11 +544,11 @@ def test_the_proposal_records_nothing_and_keeps_names_out_of_its_counts(tmp_path
     assert code == 0 and plan["proposal_only"] is True and plan["issues_authority_receipt"] is False
     counts = json.dumps(plan["counts"])
     assert not any(word in counts for word in PRIVATE + ("meeting.md", str(tmp_path)))
-    measure = "runs_of_3_words_in_stretches_of_60"
+    measure = f"runs_of_{v.SECOND_ACCOUNT_RUN}_words_in_stretches_of_{v.SECOND_ACCOUNT_WORDS}"
     recorder = plan["counts"]["sources"][1]["shared_wording"]
     assert recorder["second_account"][measure]["lowest"] >= 60 > 10 > recorder["own_lines_no_other_export_carries"][measure]["highest"]
     assert plan["counts"]["another_meeting"][0][measure]["highest"] < 10
-    assert plan["counts"]["threshold"] == {"run": 3, "words": 60, "percent": 25}
+    assert plan["counts"]["threshold"] == {"run": 3, "words": 40, "percent": 30}
     assert plan["counts"]["files"] == [{"file": 1, "saved_lines": 87, "carried": 84, "context": 3, "wordless": 0, "to_review": 0,
                                         "to_review_starting_with_a_time": 0, "to_review_turns": 0}]
     # It needs the exports and their manifests, and no other mode.

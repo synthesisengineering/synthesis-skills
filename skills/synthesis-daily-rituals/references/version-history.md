@@ -16,6 +16,16 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.31.0 — A missing ID is told apart from a missed request
+
+On 2026-12-19 an operations seat compared two older plans with their requests: nine requests, nine missing IDs, both
+times. Both plans were written before requests carried IDs and held their commitments in prose, so the result read as
+nine missed requests when the plans may have held all nine. The seat asked for the two to be told apart. When an ID is
+missing, `day_sweep.py actions` now counts the plan's action entries and those with no Decay ID (`plan_entries`,
+`entries_without_id`), and says whether a missing ID can be one of them. The exit status and every other field are
+unchanged: a missing ID still fails the comparison until each entry carries its request's ID
+([day-sweep.md](day-sweep.md), "After saving, check the plan against those IDs").
+
 ## v3.26.0 — The day-start sets each refused answer right
 
 The first review of A63 (2026-12-02) found that meeting prep's brief reference asked the day-start to set each `REFUSE`

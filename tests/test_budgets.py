@@ -4855,6 +4855,19 @@ PLUGIN_BUDGET += 25 + 2 + 16
 CORE_BUDGET += 5 + 4 + 5
 PLUGIN_BUDGET += 5 + 4 + 5
 
+# Overlapping recordings (1.10.0 of the transcripts skill). The verifier compares a line by its speaker
+# label, time and words: 53 lines for the key, a turn's parts, a time on the line above, numbered speakers
+# and naming what differs, and 60 for their patterns, constants and comments. Reviewed fields on a manifest
+# row add 97 lines: reading them (18), their line pairs (8), which lines can be context (12), the saved
+# passage (10), placing an export around them (31) and carrying them through each file (18). A second
+# account takes 50: the share of wording in every stretch (18), the places under it (9), the lines to carry
+# and the account too short to compare (14), and line spans (9). The joint check adds 57 to account for
+# every line of every file and export. The proposal for a reviewer is 157, and its options and output 36.
+PLUGIN_BUDGET += 53 + 60 + 97 + 50 + 57 + 157 + 36
+# The named fetch adds 20 lines to check a registration without recording it and to keep reviewed sections.
+# The daily review adds 16 to count plan entries without an ID and say whether a missing ID can be one.
+PLUGIN_BUDGET += 20 + 16
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
