@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 VERSION = "0.1.0"
 CLI = "synthesis-calendar-sync"
 GUI = CLI + "-desktop"
-APP = "Synthesis Calendar Sync.app"
+APP = "Synthesis Calendar.app"
 BASE = "https://github.com/synthesisengineering/synthesis-calendar-sync/releases/download"
 MAX_ARCHIVE = 384 * 1024 * 1024
 
@@ -214,14 +214,16 @@ def layout(target_name: str) -> tuple[Path, dict, list]:
     user = Path.home()
     if target_name.endswith("msvc"):
         local = Path(os.environ.get("LOCALAPPDATA") or user / "AppData/Local")
-        app = local / "Programs/Synthesis Calendar Sync"
-        return app, {}, [app]
+        app = local / "Programs/Synthesis Calendar"
+        return app, {}, [app, local / "Programs/Synthesis Calendar Sync"]
     commands = user / ".local/bin"
     if target_name.endswith("darwin"):
         lib = user / "Library/Application Support/Synthesis Work/Programs/Calendar Sync"
         app = user / "Applications" / APP
         links = {app: ".", commands / CLI: f"Contents/MacOS/{CLI}"}
-        return lib, links, [app, Path("/Applications") / APP]
+        candidates = [folder / title for folder in (app.parent, Path("/Applications"))
+                      for title in (APP, "Synthesis Calendar Sync.app")]
+        return lib, links, candidates
     data = Path(os.environ.get("XDG_DATA_HOME") or user / ".local/share")
     if not data.is_absolute():
         raise InstallError("Calendar Sync requires an absolute XDG_DATA_HOME")

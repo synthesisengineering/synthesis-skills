@@ -195,6 +195,45 @@ def assert_refused(result, reason):
     assert result["status"] == "refused" and reason in result["reason"], result
 
 
+def test_check_draft_neither_requests_nor_spends_permission(messages, tmp_path, capsys):
+    body = tmp_path / "reply.txt"
+    body.write_text(TEXT, encoding="utf-8")
+    current, readings = messages.editorial_files([DEST], TEXT)
+    argv = ["--to", DEST, "--text-file", str(body), "--current-draft", current, "--readings", readings]
+    check = [*argv, "--check-draft"]
+    assert messages.main(check) == 0
+    checked = json.loads(capsys.readouterr().out)
+    assert checked == {"status": "draft-checked", "calendar": "not-required", "sent": False, "authorized": False}
+    assert pending_requests() == [] and not messages.sends
+    assert messages.main(argv) == 2
+    approve(json.loads(capsys.readouterr().out))
+    assert messages.main(check) == 0
+    assert json.loads(capsys.readouterr().out) == checked
+    assert messages.sends == [] and all(name == "messages_route.js" for name, _ in messages.invocations)
+    body.write_text(TEXT + " changed", encoding="utf-8")
+    assert messages.main(check) == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "refused"
+    body.write_text(TEXT, encoding="utf-8")
+    assert messages.main(argv) == 0
+    assert messages.sends == [{"text": TEXT, "chat": "chat-1"}]
+
+
+def test_check_draft_requires_read_for_clock_time_without_offering_an_override(messages, tmp_path, capsys):
+    from synthesis import paths
+    paths.config_file().parent.mkdir(exist_ok=True, parents=True)
+    paths.config_file().write_text(json.dumps({"fresh_calendar": {}}), encoding="utf-8")
+    body = tmp_path / "reply.txt"
+    text = "We can meet at 3:30 pm."
+    body.write_text(text, encoding="utf-8")
+    current, readings = messages.editorial_files([DEST], text)
+    argv = ["--to", DEST, "--text-file", str(body), "--current-draft", current, "--readings", readings, "--check-draft"]
+    assert messages.main(argv) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert_refused(result, "calendar read")
+    assert "approve" not in result["reason"] and "{code}" not in result["reason"]
+    assert not pending_requests() and not messages.sends
+
+
 def test_send_waits_for_exact_approval_then_sends_once(messages):
     first = messages.send(DEST, TEXT)
     assert messages.sends == [] and "approve" in first["reason"]

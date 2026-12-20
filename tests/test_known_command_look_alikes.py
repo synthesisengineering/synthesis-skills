@@ -203,13 +203,42 @@ def test_a_look_alike_the_line_copies_into_place_and_runs_waits(world):
 
 def test_a_compiled_program_the_line_links_or_copies_into_place_is_judged_as_what_it_copies(world):
     """The replay's one ordinary case (2026-11-16): a line that links a real interpreter into a folder and runs it there.
-    A link or a copy is what it copies; a file made only executable keeps what it holds."""
+    A link or copy to a known program is distinct from changing an existing executable's permissions."""
     world["link"](world["tools"] / "python3-made-earlier", PYTHON)
     for line in (f"mkdir -p venv/bin && ln -s {PYTHON} venv/bin/python3 && venv/bin/python3 -c 'print(1)'",
                  f"mkdir -p bin && cp {PYTHON} bin/python3 && ./bin/python3 -c 'print(1)'",
-                 "cd tools && ln -sf python3-made-earlier python3 && ./python3 -c 'print(1)'",
-                 f"chmod +x {world['tools']}/python3-made-earlier && {world['tools']}/python3-made-earlier -c 'print(1)'"):
+                 "cd tools && ln -sf python3-made-earlier python3 && ./python3 -c 'print(1)'"):
         assert world["verdict"](line) is None, line
+
+
+def test_permission_change_and_launch_need_one_informed_write_decision(world):
+    alias = world["link"](world["tools"] / "python3-made-earlier", PYTHON)
+    other = world["link"](world["tools"] / "python3", PYTHON)
+    world["first_on_path"](world["tools"])
+    command = f"{alias} -c 'print(1)'"
+    assert world["verdict"](command) is None
+    after = world["verdict"](f"{command} && chmod +x {alias}")
+    # A separate setting may protect the target. This particular check only applies before a launch.
+    assert "before invoking" not in (after or ""), after
+    assert world["verdict"](f"chmod +x unrelated && {command}") is None
+    for line in (f"chmod +x {alias} && {command}", f"chmod 755 {alias} && python3 -V",
+                 f"chmod 755 unrelated {alias} && {command}", f"chmod +x {alias} && {PYTHON} -V",
+                 f"cd tools && chmod 755 python3-made-earlier && ./python3 -V",
+                 f"chmod +x {alias} && {other} -c 'print(1)'"):
+        reason = world["verdict"](line)
+        assert reason and reason.count(HELD) == 1 and "cannot verify the code that will run" in reason, reason
+        assert "generated file" not in reason and "If it only reads" not in reason
+    assert not (world["work"] / "unrelated").exists()
+
+
+def test_permission_check_follows_shared_executable_identity(world):
+    original = world["work"] / "mode-target"
+    original.write_bytes(b"\x7fELF" + bytes(60))
+    alias = world["tools"] / "python3"
+    os.link(original, alias)
+    for change in ("chmod 755 mode-target", "chmod -R 755 tools", "chown nobody mode-target"):
+        reason = world["verdict"](f"{change} && tools/python3 -V")
+        assert reason and "cannot verify the code that will run" in reason, reason
 
 
 def test_a_script_the_line_copies_into_place_is_read_as_the_script_it_copies(world):

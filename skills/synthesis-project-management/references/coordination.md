@@ -347,7 +347,7 @@ Each archive needs a distinct, time-zoned observation to order a cross-file comp
 Older turn records report the directory alone. The other Mac can resolve a continued chat
 after the originating Mac syncs the archive with a version that records the chat ID.
 
-The command reads the exported archive without opening conversation blobs or changing the chat. An older or
+The listing and comparison read the exported archive without opening conversation blobs or changing the chat. An older or
 partial archive can lack turns. Consult the original native records when a needed observation is missing. The source
 repository on a worktree attachment can sit inside the original workspace. Confirm the binding, claims and unread
 mail through Synthesis separately. A changed directory and an intact project binding can occur together.
@@ -360,10 +360,33 @@ Moving its sidebar entry or changing a shell's directory cannot establish recove
 Codex CLI can request a working root with `codex resume --cd <original-directory> <session-id>`. Confirm the other
 client is idle and inspect a fresh native turn before relying on it. This does not restore the desktop attachment.
 
-A Codex app-server client can resume the existing thread by ID with the recorded directory and the user's
-selected permission settings. Verify the thread ID, directory, roots and effective permissions in a new
-turn before resuming writes. A desktop worktree picker must offer the same enclosing workspace to do this
-in the desktop chat. [Codex app-server protocol](https://developers.openai.com/codex/app-server/)
+**For the client that owns the Codex chat**, use the following checks on the Mac with the original
+rollouts. Keep the chat idle. Record the project binding, claims, unread mail, index and working files
+before the move. Leave the publication checkout in place. The person chooses whether to return.
+
+1. Run `synthesis sessions workspace THREAD --json --resume-request 'ARCHIVE#NUMBER'` with the full
+   chat ID and the archived turn before the move. Keep the returned JSON privately as a receipt.
+   It contains both directories. Preparation reads local rollout metadata for this chat, including
+   continuations. It finds the last turn in the selected directory before the move and the latest
+   displaced turn, even when the export omitted repeats. Check both turn IDs and the exact target.
+   A prepared request grants no authority and changes nothing.
+2. Only the initialized app-server client with exclusive control of this idle chat can use
+   `synthesis.sessions.resume_codex_workspace(thread, plan, request)`. Pass the approved chat ID,
+   the reviewed JSON object and the owner's synchronous `request(method, params)` returning the
+   protocol result. The helper rechecks the plan and `thread/read` before one `thread/resume` with
+   only `threadId` and `cwd`. It leaves permission choices to the client. A matching reply still
+   awaits a native turn. If the outcome is uncertain, inspect that client before any retry. Do not
+   start a competing server, change permission settings or use a Git handoff to approximate this move.
+3. Have the owner inspect one fresh turn without writes. Run
+   `synthesis sessions workspace THREAD --json --verify-resume RECEIPT` with the unmodified saved
+   file. The previous turn must be the one named in the request. Check the original and fresh native
+   turn IDs. Exit 0 means the recorded workspace fields match. Exit 1 means a difference. Exit 2 covers
+   stale requests and incomplete evidence, including absent roots. Check missing fields in the owning
+   client. Verify the project, claims, inbox and other writers' files separately before resuming work.
+
+The desktop chat still needs a native control that selects the enclosing workspace on that same
+thread. A result from another client cannot establish its desktop attachment.
+[Codex app-server protocol](https://developers.openai.com/codex/app-server/)
 
 Claude Code can locate a session by ID with `claude --resume <session-id>` from another directory.
 Its `/cd` command moves the session into the destination's project storage. Confirm the owning

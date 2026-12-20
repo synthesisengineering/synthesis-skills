@@ -426,6 +426,90 @@ def test_source_actions_detect_substitution_and_an_omission_in_both_counts(tmp_p
     assert missing.returncode == 2 and "inventory" in missing.stderr and "map" not in missing.stderr
 
 
+@pytest.fixture
+def reviewed_actions(tmp_path):
+    _, plan, _ = carry_pair(tmp_path)
+    inventory, review = tmp_path / "requests.json", tmp_path / "review.json"
+    inventory.write_text(json.dumps({"time": "Confirm the start time.", "room": "Decide whether to add another room."}))
+    plan.write_text("## Answered Questions\n- The time is confirmed.\n  **Decay ID:** time\n"
+                    "  Owner: Host\n  Recipient: Editor\n  Source: ask-1\n  **Evidence:** reply-2\n"
+                    "  **Resolved:** 2026-12-08\n  Deadline: none\n"
+                    "## Open Actions\n- Decide on a second\n  room.\n  **Decay ID:** room\n"
+                    "  Owner: Host\n  Recipient: unknown\n  Source: ask-1\n  Deadline: 2026-12-10 10:00 UTC\n")
+    review.write_text(json.dumps({
+        "time": {"owner": "Host", "recipient": "Editor", "source": "ask-1", "evidence": "reply-2",
+                 "reviewed_wording": {"request": "Confirm the start time.", "entry": "The time is confirmed.",
+                                      "state": "resolved", "deadline": "none"}},
+        "room": {"owner": "Host", "recipient": "unknown", "source": "ask-1",
+                 "reviewed_wording": {"request": "Decide whether to add another room.", "entry": "Decide on a second room.",
+                                      "state": "open", "deadline": "Thursday 2026-12-10 10:00 UTC"}}}))
+    args = ["actions", "--day", plan.stem, "--plan", str(plan), "--source-count", "2", "--ask", "time", "--ask", "room",
+            "--source-actions", str(inventory), "--review-from", str(review)]
+    return plan, inventory, review, args
+
+
+def test_reviewed_wording_keeps_the_independent_check_and_unknown_recipient(tmp_path, reviewed_actions):
+    plan, inventory, review, args = reviewed_actions
+    before = [p.read_bytes() for p in (plan, inventory, review)]
+    strict = run(tmp_path, *args[:-2], "--json")
+    assert strict.returncode == 1 and json.loads(strict.stdout)["action_gaps"] == ["time", "room"]
+    reviewed = run(tmp_path, *args, "--json")
+    result = json.loads(reviewed.stdout)
+    assert reviewed.returncode == 0 and result["action_gaps"] == []
+    assert result["action_differences"] == result["wording_reviewed"] == ["time", "room"]
+    assert result["open"] == ["room"] and result["resolved"] == ["time"]
+    assert result["clarify"] == [{"id": "room", "fields": ["recipient"]}]
+    assert "2 differences, 2 reviewed" in run(tmp_path, *args).stdout
+    assert [p.read_bytes() for p in (plan, inventory, review)] == before
+    data = json.loads(review.read_text())
+    del data["room"]["reviewed_wording"]
+    review.write_text(json.dumps(data))
+    partial = run(tmp_path, *args, "--json")
+    assert partial.returncode == 1 and json.loads(partial.stdout)["action_gaps"] == ["room"]
+
+
+@pytest.mark.parametrize("field,old,new,key", [
+    ("plan", "Decide on a second", "Cancel the second", "room"),
+    ("inventory", "Decide whether to add another room.", "Reject the second room.", "room"),
+    ("inventory", "Decide whether to add another room.", "Decide on a second room.", "room"),
+    ("plan", "Recipient: unknown", "Recipient: Editor", "room"),
+    ("plan", "Host\n  Recipient: unknown", "Editor\n  Recipient: unknown", "room"),
+    ("plan", "10:00 UTC", "11:00 UTC", "room"),
+    ("plan", "ask-1\n  Deadline", "ask-3\n  Deadline", "room"),
+    ("plan", "reply-2", "reply-4", "time"),
+    ("plan", "**Resolved:** 2026-12-08", "", "time"),
+    ("plan", "10:00 UTC", "10:00 UTC\n  Evidence: reply-5", "room"),
+])
+def test_reviewed_wording_is_bound_to_both_sentences_and_evidence(tmp_path, reviewed_actions, field, old, new, key):
+    plan, inventory, _, args = reviewed_actions
+    changed = plan if field == "plan" else inventory
+    changed.write_text(changed.read_text().replace(old, new))
+    checked = run(tmp_path, *args, "--json")
+    assert checked.returncode == 1 and json.loads(checked.stdout)["action_gaps"] == [key]
+    assert key not in json.loads(checked.stdout)["wording_reviewed"]
+    for private in ("Decide", "second", "Editor", "Host", "reply-2", "ask-1"):
+        assert private not in checked.stdout + checked.stderr
+
+
+def test_reviewed_wording_requires_exact_independent_inputs_and_explicit_state(tmp_path, reviewed_actions):
+    _, _, review, args = reviewed_actions
+    for changed in (args[:-4] + args[-2:], [*args, "--expect", "room", "resolved"],
+                    [*args, "--expect-deadline", "room", "none"]):
+        assert run(tmp_path, *changed).returncode == 2
+    initial = review.read_text()
+    for key in ("source", "owner", "recipient", "evidence", "state", "deadline", "request", "entry"):
+        data = json.loads(initial)
+        row = data["time"]
+        del (row if key in row else row["reviewed_wording"])[key]
+        review.write_text(json.dumps(data))
+        assert run(tmp_path, *args).returncode == 2
+    for invalid in (True, {}, {"approved": True}):
+        data = json.loads(initial)
+        data["time"]["reviewed_wording"] = invalid
+        review.write_text(json.dumps(data))
+        assert run(tmp_path, *args).returncode == 2
+
+
 def test_source_actions_keep_independent_ids_and_check_only_fresh_requests(tmp_path):
     prior, plan, args = carry_pair(tmp_path)
     requests = tmp_path / "requests.json"

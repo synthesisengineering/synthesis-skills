@@ -37,10 +37,10 @@ def release(name=LINUX, kind=".tar.gz"):
     elif kind == ".zip":
         with zipfile.ZipFile(buffer, "w") as out:
             for binary in (native.CLI, native.GUI):
-                item = zipfile.ZipInfo(native.APP + "/Contents/MacOS/" + binary)
+                item = zipfile.ZipInfo("Synthesis Calendar.app/Contents/MacOS/" + binary)
                 item.external_attr = (stat.S_IFREG | 0o755) << 16
                 out.writestr(item, "#!/bin/sh\nexit 0\n")
-            out.writestr(native.APP + "/Contents/Info.plist", "<plist/>")
+            out.writestr("Synthesis Calendar.app/Contents/Info.plist", "<plist/>")
     else:
         buffer.write(b"synthetic Windows installer for subprocess fixture")
     asset = stem + kind
@@ -171,11 +171,34 @@ def test_independent_and_modified_installations_are_preserved(monkeypatch):
     assert cli.read_text() == "user supplied program"
 
 
+@pytest.mark.parametrize("target,suffix", [(MAC, ".app"), (WINDOWS, "")])
+@pytest.mark.parametrize("title", ["Synthesis Calendar", "Synthesis Calendar Sync"])
+def test_keep_the_independently_installed_desktop_and_cli(monkeypatch, isolated, target, suffix, title):
+    monkeypatch.setenv("LOCALAPPDATA", str(isolated / "AppData/Local"))
+    _, seen = transport(monkeypatch, target, ".zip" if suffix else "-setup.exe")
+    parent = isolated / ("Applications" if suffix else "AppData/Local/Programs")
+    original = parent / (title + suffix)
+    base, links, candidates = native.layout(target)
+    assert original in candidates
+    if suffix:
+        assert Path("/Applications") / (title + suffix) in candidates
+        assert isolated / "Applications/Synthesis Calendar.app" in links
+    for binary in native.binaries(original, target):
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(b"independently installed")
+    # Do not inspect real system applications.
+    local = [p for p in candidates if p.parent == parent]
+    monkeypatch.setattr(native, "layout", lambda name: (base, links, local))
+    assert "independently" in native.ensure(receipt())
+    assert not seen and not receipt().exists()
+    assert all(p.read_bytes() == b"independently installed" for p in native.binaries(original, target))
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS unpacks real signed bundles with ditto")
 def test_macos_installs_a_finder_app_and_cli_from_a_real_zip(monkeypatch, isolated):
     transport(monkeypatch, MAC, ".zip")
     native.ensure(receipt())
-    app = isolated / "Applications" / native.APP
+    app = isolated / "Applications" / "Synthesis Calendar.app"
     assert app.resolve().suffix == ".app"
     assert all(os.access(p, os.X_OK) for p in native.binaries(app, MAC))
     assert (isolated / ".local/bin" / native.CLI).resolve() == native.binaries(app.resolve(), MAC)[0]
@@ -187,6 +210,7 @@ def test_windows_uses_verified_current_user_installer_and_uninstaller(monkeypatc
     _, fetched = transport(monkeypatch, WINDOWS, "-setup.exe")
     monkeypatch.setenv("LOCALAPPDATA", str(isolated / "AppData/Local"))
     root, _, _ = native.layout(WINDOWS)
+    assert root == isolated / "AppData/Local/Programs/Synthesis Calendar"
     called = []
     def native_exe(args):
         called.append(args)

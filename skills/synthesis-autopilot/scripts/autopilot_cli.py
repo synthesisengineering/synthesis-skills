@@ -30,7 +30,8 @@ except ImportError as exc:  # no runtime beside this copy; one that fails otherw
 try:
     from synthesis.autopilot import (  # noqa: E402
         FIELD, FIRST_WAKE_GRACE, LIST, OPEN, WINDOW, Plan, _continuation_problems, _pointer_file, _read_pointer,
-        _write_pointer, candidate, close_problems, load, stop_line, tally)
+        _write_pointer, close_problems, load, stop_line, tally)
+    from synthesis.cli import add_candidate  # noqa: E402
 except ImportError as exc:  # no runtime beside this copy; one that fails otherwise as it loads keeps its traceback
     print(f"{__file__} needs the synthesis runtime, which cannot be imported ({exc}), so nothing ran. Run it from the "
           "installed synthesis-skills plugin or a checkout of it", file=sys.stderr)
@@ -162,12 +163,6 @@ def cmd_engage(args) -> int:
 def _questions(plan: Plan) -> list[str]:
     return [m.group(2) for m in map(LIST.match, plan.sections.get("questions for the principal", []))
             if m and m.group(2) and m.group(1) in (None, " ")]
-
-
-def cmd_candidate(args) -> int:
-    result = candidate(Path(args.backlog).expanduser(), args.tree, args.include, args.reason)
-    print(json.dumps(result))
-    return int(result["decision"] in ("review", "hold", "explain third"))
 
 
 def cmd_status(args) -> int:
@@ -407,12 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="autopilot_cli.py", description="Autopilot plan helpers (synthesis v5).")
     p.add_argument("--session", default="", help="session id (default: the harness's own)")
     sub = p.add_subparsers(dest="command", required=True)
-    s = sub.add_parser("candidate", help="review a whole project backlog before a build, without starting a run")
-    s.add_argument("--backlog", required=True)
-    s.add_argument("--include", nargs="+", help="compare the proposed outcome IDs with all compatible work")
-    s.add_argument("--tree", default="", help="exact source tree for reuse and daily planning")
-    s.add_argument("--reason", default="", help="why a third candidate cannot share an earlier cut or wait")
-    s.set_defaults(fn=cmd_candidate)
+    add_candidate(sub, check_python=False)
     s = sub.add_parser("engage", help="take ownership of a plan file and turn on the turn-end check")
     s.add_argument("--plan", required=True)
     s.set_defaults(fn=cmd_engage)

@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     inject: ['sessions', 'commandUi'],
     apply (ctx) {
       ctx.on('command/executed', (sessionId, name, result) => {
-        if (name !== 'synthesis-workspace' || result.kind !== 'success' || !result.text) return
+        if (!['synthesis-workspace', 'synthesis-catalog'].includes(name) || result.kind !== 'success' || !result.text) return
         const scope = ctx.get('sessions').scope(sessionId)
         const input = scope?.get('conversation')?.input
         if (input) input.for(scope).notify('info', result.text)

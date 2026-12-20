@@ -82,6 +82,7 @@ def test_local_tip_inventory_detects_missing_branches_and_rejects_ambiguous_path
 
 @pytest.fixture(autouse=True)
 def git_identity(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNTHESIS_HOME", str(tmp_path / "local-state"))
     config = tmp_path / "gitconfig"
     config.write_text("[user]\n\temail = test@example.com\n\tname = test\n[init]\n\tdefaultBranch = main\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
@@ -157,6 +158,76 @@ def test_duplicate_or_missing_names_are_refused(tmp_path: Path) -> None:
     root = manifest(tmp_path, "repos:\n  - name: one\n  - name: one\n")
     done = subprocess.run([sys.executable, str(SCRIPT), "--workspace-root", str(root)], capture_output=True, text=True)
     assert done.returncode == 2 and "unique names" in done.stderr
+
+
+@pytest.mark.parametrize("bad_record", [False, True])
+def test_sync_checks_claims_at_the_update_even_when_no_skip_was_supplied(tmp_path, bad_record):
+    origin, clone = origin_and_clone(tmp_path, "reserved")
+    other, free = origin_and_clone(tmp_path, "free")
+    commit(origin, "incoming")
+    git(origin, "switch", "-q", "develop")
+    commit(origin, "second")
+    commit(other, "incoming")
+    root = manifest(tmp_path, "repos:\n  - name: reserved\n    ritual_sync: yes\n    default_branches: [main, develop]\n"
+                              "  - name: free\n    ritual_sync: yes\n    default_branches: [main]\n")
+    folder = Path(os.environ["SYNTHESIS_HOME"]) / "board" / "sessions"
+    folder.mkdir(parents=True)
+    record = folder / "worker.json"
+    record.write_text("{" if bad_record else json.dumps(
+        {"session": "worker", "claims": [str(clone / "incoming")]}))
+    before = git(clone, "rev-parse", "main", "develop")
+    status, report = run("--workspace-root", str(root), "--fetch", "--ff")
+    assert status == 1 and report["reserved"]["state"] == "DECISION"
+    assert all("claim" in b["reason"] and "forwarded" not in b for b in report["reserved"]["branches"])
+    assert git(clone, "rev-parse", "main", "develop") == before and not (clone / "incoming").exists()
+    assert (free / "incoming").exists() == (not bad_record)
+    record.write_text(json.dumps({"session": "worker", "claims": []}))
+    status, report = run("--workspace-root", str(root), "--fetch", "--ff")
+    assert status == 0 and git(clone, "rev-parse", "main", "develop") == git(origin, "rev-parse", "main", "develop")
+    assert (clone / "incoming").read_text() == "incoming" and (free / "incoming").exists()
+
+
+def test_split_install_can_read_alone_and_needs_a_claim_reader_to_advance(tmp_path):
+    import shutil
+
+    origin, clone = origin_and_clone(tmp_path, "one")
+    commit(origin, "incoming")
+    root = manifest(tmp_path, "repos:\n  - name: one\n    ritual_sync: yes\n    default_branches: [main]\n")
+    script = tmp_path / "collection" / "skills" / "daily" / "scripts" / SCRIPT.name
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(SCRIPT, script)
+    package = tmp_path / "collection" / "synthesis"
+    package.mkdir()
+    for name in ("__init__.py", "yamlish.py"):
+        shutil.copyfile(SCRIPT.parents[3] / "synthesis" / name, package / name)
+
+    def check(*actions):
+        result = subprocess.run([sys.executable, "-I", "-B", str(script), "--workspace-root", str(root),
+                                 "--fetch", "--json", *actions], capture_output=True, text=True)
+        assert "Traceback" not in result.stderr
+        return json.loads(result.stdout)["repositories"][0]["state"]
+
+    assert check() == "BEHIND"
+    assert check("--ff") == "DECISION" and not (clone / "incoming").exists()
+    runtime = Path(os.environ["SYNTHESIS_HOME"]) / "current"
+    runtime.parent.mkdir(exist_ok=True)
+    runtime.symlink_to(SCRIPT.parents[3], target_is_directory=True)
+    assert check("--ff") == "CURRENT" and (clone / "incoming").is_file()
+
+
+def test_secondary_branch_stays_put_in_a_repository_with_uncommitted_work(tmp_path):
+    origin, clone = origin_and_clone(tmp_path, "local")
+    git(origin, "switch", "-q", "develop")
+    commit(origin, "second")
+    root = manifest(tmp_path, "repos:\n  - name: local\n    ritual_sync: yes\n    default_branches: [main, develop]\n")
+    (clone / "first").write_text("staged version")
+    git(clone, "add", "first")
+    (clone / "first").write_text("current version")
+    tip = git(clone, "rev-parse", "develop")
+    code, report = run("--workspace-root", str(root), "--fetch", "--ff")
+    assert code == 1 and report["local"]["state"] == "DIRTY"
+    assert git(clone, "rev-parse", "develop") == tip
+    assert git(clone, "show", ":first") == "staged version" and (clone / "first").read_text() == "current version"
 
 
 def test_ff_forwards_clean_branches_checked_out_or_not(tmp_path: Path) -> None:

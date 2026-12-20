@@ -65,6 +65,24 @@ def check(tmp_path, events, *args, config=CONFIG, window=("2026-11-11", "2026-11
     return done.returncode, (json.loads(done.stdout) if done.stdout.strip().startswith("{") else done.stdout + done.stderr)
 
 
+def test_replay_requires_the_exact_original_calendar_bytes(tmp_path):
+    import hashlib
+    events = [GOING, RESOLVED, RETURNING]
+    code, report = check(tmp_path, events)
+    assert code == 0
+    original = (tmp_path / "events.json").read_bytes()
+    digest = hashlib.sha256(original).hexdigest()
+    assert report["events_sha256"] == digest
+    assert check(tmp_path, events, "--events-sha256", digest) == (code, report)
+    for wrong in (digest[:-1], "", hashlib.sha256(original + b"\n").hexdigest()):
+        status, reason = check(tmp_path, events, "--events-sha256", wrong)
+        assert status == 2 and "SHA-256" in reason
+    status, reason = check(tmp_path, events[:-1], "--events-sha256", digest)
+    assert status == 2 and "SHA-256" in reason and RESOLVED["summary"] not in reason
+    status, reason = check(tmp_path, events, "--events-sha256", "0" * 64, "--events-sha256", digest)
+    assert status == 2 and "SHA-256" in reason
+
+
 def lacks(report, summary="Book launch at the Grand Theatre") -> list:
     return next(e["lacks"] for e in report["events"] if e["summary"] == summary)
 

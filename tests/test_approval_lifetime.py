@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from synthesis import approvals, cli, guards, hook, paths
+from synthesis import approvals, cli, decisions, guards, hook, paths
 
 
 @pytest.fixture
@@ -37,7 +37,116 @@ def desk(tmp_path, monkeypatch):
 
 
 def code(reason):
+    assert reason and "the code " in reason, reason
     return reason.split("the code ")[1][:6]
+
+
+def preview(desk, tmp_path, action):
+    _, session, _, _ = desk
+    tool, given = action
+    request = {"tool": tool, "input": given, "recommend": "approve",
+               "why": "the test recipient needs the update.", "if_approved": "the request proceeds.",
+               "if_rejected": "the change stays local."}
+    source = tmp_path / "proposal.json"
+    source.write_text(json.dumps(request))
+    line = decisions.prepare(source, session)
+    return guards.check("Bash", {"command": line}, {}, session=session)
+
+
+SEND = ("mcp__stubslack__slack_send_message", {"channel_id": "fixture", "message": "Receipt one"})
+COMMAND = ("exec_command", {"cmd": "git status", "sandbox_permissions": "require_escalated"})
+
+
+def test_one_late_reply_to_two_previews_allows_new_decisions_without_dispatch(desk, tmp_path, compiled_runtime):
+    now, session, review, message = desk
+    actions = [COMMAND, SEND]
+    original = [code(preview(desk, tmp_path, action)) for action in actions]
+    now[0] += 950
+    reply = "approve " + " ".join(original)
+    hook.user_prompt_submit({**session, "prompt": reply})
+    assert all("already exists" in preview(desk, tmp_path, action) for action in actions)
+    assert not approvals.pending()
+    message(reply, when=now[0] - 1, deliver=False)
+    assert {state for _, state, *_ in approvals.outstanding(session)} == {"Approval expired"}
+    fresh = [code(preview(desk, tmp_path, action)) for action in actions]
+    assert len(set(original + fresh)) == 4
+    assert set(approvals.pending()) == set(fresh)
+    assert fresh == [code(preview(desk, tmp_path, action)) for action in actions]
+    now[0] += 1
+    message(reply)
+    assert code(review("Receipt one")) == fresh[1]
+    assert code(guards.check(*COMMAND, {}, session=session)) == fresh[0]
+    now[0] += 1
+    message("approve " + " ".join(fresh))
+    for action in actions:
+        assert guards.check(*action, {}, session=session) is None
+        assert guards.check(*action, {}, session=session)
+
+
+def test_only_the_expired_part_of_a_combined_reply_gets_a_replacement(desk, tmp_path, compiled_runtime):
+    now, session, review, message = desk
+    first = code(preview(desk, tmp_path, COMMAND))
+    now[0] += 100
+    second = code(preview(desk, tmp_path, SEND))
+    now[0] += 830
+    reply = f"approve {first} {second}"
+    hook.user_prompt_submit({**session, "prompt": reply})
+    message(reply, deliver=False)
+    replacement = code(preview(desk, tmp_path, COMMAND))
+    assert replacement not in (first, second)
+    assert "already exists" in preview(desk, tmp_path, SEND)
+    assert approvals.pending() == [replacement]
+    now[0] += 1
+    message(f"reject {replacement}")
+    assert not approvals.pending()
+    assert review("Receipt one") is None
+    assert review("Receipt one") is not None
+    assert guards.check(*COMMAND, {}, session=session)
+
+
+def test_timely_record_after_hook_keeps_its_original_start_limit(desk, tmp_path, compiled_runtime):
+    now, session, review, message = desk
+    key = code(preview(desk, tmp_path, SEND))
+    start = now[0]
+    now[0] += 920
+    hook.user_prompt_submit({**session, "prompt": "approve " + key})
+    assert "already exists" in preview(desk, tmp_path, SEND)
+    message("approve " + key, when=start + 890, deliver=False)
+    now[0] = start + 1789
+    assert "already exists" in preview(desk, tmp_path, SEND)
+    assert not approvals.pending()
+    assert approvals.outstanding(session)[0][1] == "Approved · start by"
+    now[0] += 2
+    replacement = code(preview(desk, tmp_path, SEND))
+    assert replacement != key and code(review("Receipt one")) == replacement
+
+
+def test_phone_reply_can_itself_be_delayed_after_the_first_pair_expired(desk, tmp_path, compiled_runtime):
+    from test_card_approvals import LATER, SID, TURN, _append, answered, started
+
+    now, session, _, _ = desk
+    record = tmp_path / "rollout-phone.jsonl"
+    session.update(session_id=SID, transcript_path=str(record))
+    actions = (COMMAND, SEND)
+
+    def answer(keys, turn, submitted):
+        reply = "approve " + " ".join(keys)
+        _append(record, started(turn, "remote_ios", submitted))
+        hook.user_prompt_submit({**session, "turn_id": turn, "prompt": reply})
+        assert all("already exists" in preview(desk, tmp_path, action) for action in actions)
+        _append(record, answered(reply, when=submitted, turn=turn))
+
+    old = [code(preview(desk, tmp_path, action)) for action in actions]
+    now[0] += 930
+    answer(old, TURN, now[0])
+    new = [code(preview(desk, tmp_path, action)) for action in actions]
+    assert len(set(old + new)) == 4
+    now[0] += 930
+    answer(new, LATER, now[0] - 40)
+    assert {row[0] for row in approvals.outstanding(session) if row[1] == "Approved · start by"} == set(new)
+    for action in actions:
+        assert guards.check(*action, {}, session=session) is None
+        assert guards.check(*action, {}, session=session)
 
 
 def test_identical_retry_keeps_first_preview_and_expiry(desk):

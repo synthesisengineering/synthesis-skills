@@ -248,3 +248,89 @@ def test_a_python_says_its_version_only_when_it_is_a_final_release(tmp_path):
     assert install.final_version(_fake(tmp_path, "py315", "3 15 final")) == (3, 15)
     assert install.final_version(_fake(tmp_path, "py315b", "3 15 beta")) is None
     assert install.final_version(str(tmp_path / "missing")) is None
+
+
+@pytest.fixture
+def project_command(tmp_path, isolated_home):
+    """Exercise the actual launcher and candidate without an installation or a user's project."""
+    python = _trusted()
+    current = isolated_home / "current" / "synthesis"
+    shutil.copytree(ROOT / "synthesis", current, ignore=shutil.ignore_patterns("__pycache__"))
+    launch = isolated_home / "bin" / "synthesis"
+    launch.parent.mkdir()
+    for name in ("synthesis", "synthesis-hook"):
+        script = launch.parent / name
+        script.write_text(install.launcher(isolated_home, python, name), encoding="utf-8")
+        script.chmod(0o755)
+    project = tmp_path / "project with spaces"
+    alias = project / "bin" / "python3"
+    alias.parent.mkdir(parents=True)
+    alias.symlink_to(python)
+    backlog = project / "BACKLOG.md"
+    backlog.write_text("# Example\n- [ ] A [ready: one] Read\n- [ ] B [ready: two] Check\n- [ ] C [field: owner] Confirm\n")
+    env = {"HOME": str(tmp_path), "PATH": str(alias.parent) + os.pathsep + str(Path(python).parent),
+           "PYTHONHOME": str(project), "PYTHONPATH": str(project)}
+    (project / "json.py").write_text("raise RuntimeError('project import before verification')\n")
+
+    def run(selected="python3", *extra):
+        return subprocess.run([str(launch), "candidate", "--project-python", str(selected), "--backlog", str(backlog),
+                               *extra], cwd=project, env=env, stdin=subprocess.DEVNULL, text=True,
+                              capture_output=True, timeout=15)
+
+    return run, alias, current
+
+
+def test_candidate_uses_the_active_protected_program_without_starting_the_alias(project_command):
+    run, alias, _ = project_command
+    for name in ("python3", "./bin/python3", alias):
+        proc = run(name, "--include", "B", "A", "--tree", "a" * 40)
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(proc.stdout)
+        assert (result["decision"], result["open"], result["omitted"], result["field"]) == ("combine", 3, [], {"owner": ["C"]})
+    partial = run("python3", "--include", "A")
+    assert partial.returncode == 1 and json.loads(partial.stdout)["omitted"] == ["B"]
+    assert run("python3", "--project-python", "python3").returncode == 2
+    assert run("python3", "-c", "print(42)").returncode == 2
+
+
+def test_candidate_refuses_unknown_and_venv_aliases_before_loading_the_planner(project_command):
+    run, alias, current = project_command
+    (current / "autopilot.py").write_text("raise RuntimeError('planner reached')\n")
+    marker = alias.parent / "ran"
+    wrong = alias.parent / "other"
+    wrong.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
+    wrong.chmod(0o755)
+    alias.rename(alias.parent / "saved")
+    for target in (wrong, alias.parent / "absent"):
+        alias.symlink_to(target)
+        proc = run()
+        assert proc.returncode == 2 and "candidate refused" in proc.stderr and not proc.stdout
+        alias.rename(alias.parent / (target.name + "-link"))
+    assert not marker.exists()
+    assert run(alias).returncode == 2
+    (alias.parent / "saved").rename(alias)
+    config = alias.parent.parent / "pyvenv.cfg"
+    config.write_text(f"home = {alias.resolve().parent}\ninclude-system-site-packages = false\n")
+    proc = run()
+    assert proc.returncode == 2 and "startup settings" in proc.stderr and not proc.stdout
+    missing_config = alias.parent.parent / ".venv" / "bin" / "python3"
+    missing_config.parent.mkdir(parents=True)
+    missing_config.symlink_to(alias.resolve())
+    proc = run(missing_config)
+    assert proc.returncode == 2 and "virtual environment" in proc.stderr and not proc.stdout
+
+
+@pytest.mark.parametrize("change, message", [
+    ("return '/usr/bin/env'", "running program differs"),
+    ("sys.prefix = os.getcwd()", "environment differs"),
+    ("Path('pyvenv.cfg').write_text('home = changed')", "startup settings"),
+    ("p = Path('bin/python3'); p.rename('first'); p.symlink_to(Path('first').resolve())", "changed during launch"),
+])
+def test_candidate_rechecks_the_actual_program_environment_and_selected_alias(project_command, change, message):
+    run, _, current = project_command
+    # Inject the observation or concurrent change in this disposable runtime at the OS read, after resolving the alias.
+    with (current / "install.py").open("a") as script:
+        script.write(f"\n_program = _python_program\ndef _python_program():\n    {change}\n    return _program()\n")
+    (current / "autopilot.py").write_text("raise RuntimeError('planner reached')\n")
+    proc = run()
+    assert proc.returncode == 2 and message in proc.stderr and not proc.stdout, proc.stderr

@@ -4812,8 +4812,52 @@ CORE_BUDGET += 4 + 3 + 2
 PLUGIN_BUDGET += 4 + 3 + 2
 
 # Full onboarding adds ten lines for the choice, normal install and uninstall.
-# The per-user app installer verifies pinned releases, owns only its files and recovers interrupted installs.
-PLUGIN_BUDGET += 10 + 449
+# Verify each release, protect independent installations under both app names and recover interrupted installs.
+PLUGIN_BUDGET += 10 + 451
+
+
+# R2, R3, R7, R8, R13.5. Verify the claim registry even on a failed listing
+# or invalid claim list (12). Resolve the protected launcher's program, alias
+# and prefixes (72). Enter the shared planner (30) and dispatch original
+# workspace requests (13). Reconstruct native evidence and verify an idle
+# owning thread, original folder, policy and next turn (148).
+CORE_BUDGET += 12 + 72 + 30 + 13 + 148
+PLUGIN_BUDGET += 12 + 72 + 30 + 13 + 148
+
+# R3, R5, R8. Bind a provider draft to its checked and filed copies (87),
+# store the single attempt with its restart and concurrency checks (99),
+# reconcile the provider result (30), command line (24), shared verifier
+# (8). Local Messages checks the draft without spending permission (26).
+PLUGIN_BUDGET += 87 + 99 + 30 + 24 + 8 + 26
+
+# R1, R2, R4, R5, R7, R8, R13. Compare browser identities and popup
+# inventories (80), check claims and exact tips at sync (21), bind reviewed
+# wording to the original assignment (35), verify a calendar replay (7).
+# Check transcript storage (21), pilot launch (27) and options (11).
+# The shared planner removes the second argument parser (10).
+PLUGIN_BUDGET += 80 + 21 + 35 + 7 + 21 + 27 + 11 - 10
+
+# R5. Verify every named speech section before the notes, including each
+# section boundary and primary markers (29). Bind the ordered sections to
+# the exact saved file, source digests and all source ranges (35).
+# Check the reviewed introduction separately so it cannot hide speech (22).
+PLUGIN_BUDGET += 29 + 35 + 22
+
+# R1, R3, R5. Select the installed claims runtime for collection users (3).
+# Refuse an incomplete reader (3) or Messages guard (3) before taking action.
+PLUGIN_BUDGET += 3 + 3 + 3
+
+# R3, R7. Check each launch path against earlier permission changes (25).
+# Bind the executable to that decision (2), record direct, recursive and
+# same-file targets and require one informed write decision (16).
+CORE_BUDGET += 25 + 2 + 16
+PLUGIN_BUDGET += 25 + 2 + 16
+
+# R3, R8. Match the prior decision to the chat and exact action (5).
+# Accept a delayed replacement only after both earlier windows end (4).
+# Allow a new preview after verified expiry without spending the grant (5).
+CORE_BUDGET += 5 + 4 + 5
+PLUGIN_BUDGET += 5 + 4 + 5
 
 
 def test_core_stays_within_its_budget():

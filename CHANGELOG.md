@@ -4,11 +4,31 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.63.0] - 2026-12-19
+## [5.64.0] - 2026-12-19
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.63.0] - 2026-12-19
+
+### Added
+
+- A sender can record a reviewed Gmail draft or Slack file upload before dispatch. After an interruption, a second process can check the original recipients, words and files. A possible send requires provider readback before the sender can report success.
+- The Messages draft check compares the text, conversation and calendar evidence without requesting or using send permission. Sending repeats the checks.
+- A client that owns a Codex chat can prepare a request for the original working directory and compare the next turn with the saved permissions. The check requires evidence from the original chat. It leaves Desktop chats in place.
+- Two clients can compare the tabs they see in the same running browser, including popup windows. A comparison never grants permission to close a tab.
+- The DeepSeek catalog check reports whether the active client can find the packaged skills. The Claude Code sandbox pilot checks sign-in and transcript storage from the terminal that will run it.
+
+### Fixed
+
+- When a late reply arrived before the chat recorded its time, an expired approval could block a fresh request. A new preview is available once expiration is confirmed. A timely reply keeps its original deadline to start the action.
+- A repository could acquire a claim while its update was fetching. The updater checks again immediately before moving a branch. Uncommitted work in the main checkout also protects secondary branches.
+- The daily review can record a checked paraphrase while keeping the original request intact. A changed owner, deadline or source requires another review.
+- Older meeting files can use a separate heading for each part of a conversation. A reviewer can identify those sections in order and check them against the exact source exports. Notes and appendices cannot replace missing speech.
+- A travel replay can require the exact calendar snapshot used for the original result. The checker reports a mismatch before interpreting the events.
+- The installed planning command verifies that a requested Python alias selects its protected interpreter. The starter guide checker recognizes the new command.
+- When one shell command changes an interpreter’s permissions and then starts it, the guard requests approval for both actions together. An ordinary interpreter alias can still run without that extra request.
 
 ## [5.62.0] - 2026-12-19
 

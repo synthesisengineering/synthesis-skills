@@ -5,9 +5,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { DEFAULTS, HOOK, LIMITS, apply, createAdapter, inject, name } from '../index.js'
 
@@ -459,7 +460,7 @@ function workspaceCommand ({ initial = '/private-fixture/start', current = initi
   let command
   ctx.inject = (services, callback) => {
     assert.deepEqual(services, ['commands'])
-    callback({ commands: { register (definition) { command = definition } } })
+    callback({ commands: { register (definition) { if (definition.name === 'synthesis-workspace') command = definition } } })
   }
   ctx.get = get ?? ((name) => {
     if (name === 'workingDirectory') return { get: (s) => { assert.equal(s, session); return current } }
@@ -528,6 +529,79 @@ test('workspace command discards unexpected text and accepts whitespace without 
   assert.equal(workspaceCommand({ input: '  ' }).kind, 'success')
 })
 
+async function catalogCommand (profileName) {
+  const { ctx } = harness()
+  const profile = { name: profileName, dir: realpathSync(mkdtempSync(join(tmpdir(), 'synthesis-catalog-'))) }
+  const folder = join(profile.dir, 'node_modules', name)
+  mkdirSync(folder, { recursive: true })
+  for (const file of ['index.js', 'package.json']) {
+    writeFileSync(join(folder, file), readFileSync(new URL('../' + file, import.meta.url)))
+  }
+  const source = fileURLToPath(new URL('../../skills/', import.meta.url))
+  const loaded = new Map()
+  for (const skill of readdirSync(source)) {
+    const document = join(source, skill, 'SKILL.md')
+    if (!existsSync(document)) continue
+    const text = readFileSync(document, 'utf8')
+    const path = join(folder, 'skills', skill, 'SKILL.md')
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text)
+    loaded.set(skill, { name: skill, provider: 'synthesis', path, content: text.slice(text.indexOf('\n---\n') + 5).trim() })
+  }
+  const snapshot = { complete: true, skills: Array.from(loaded.keys(), name => ({ name })) }
+  const services = {
+    profileContext: profile,
+    workingDirectory: { get: () => '/private-fixture/work' },
+    skills: {
+      snapshot: async ({ cwd }) => { assert.equal(cwd, '/private-fixture/work'); return snapshot },
+      get: async (name, { cwd }) => { assert.equal(cwd, '/private-fixture/work'); return loaded.get(name) },
+    },
+  }
+  let command
+  ctx.get = key => services[key]
+  ctx.inject = (_, callback) => callback({ commands: {
+    register (entry) { if (entry.name === 'synthesis-catalog') command = entry },
+  } })
+  const adapter = await import(pathToFileURL(join(folder, 'index.js')))
+  adapter.apply(ctx)
+  assert.equal(command.recordInput, false)
+  const check = async (rawInput = '') => {
+    const result = await command.handler({ agent: agent(), rawInput })
+    assert.doesNotMatch(result.text, /private-fixture|synthesis-clean-text|SKILL\.md|node_modules/)
+    return result
+  }
+  return { check, services, snapshot, loaded }
+}
+
+test('the native catalog command detects a silent omission even when the complete package is on disk', async () => {
+  const { check, snapshot, loaded } = await catalogCommand('desktop')
+  const total = loaded.size
+  assert.ok(total > 1 && loaded.has('synthesis-clean-text'))
+  assert.ok((await check()).text.includes('desktop registry matches ' + total + ' of ' + total))
+  snapshot.skills = snapshot.skills.filter(row => row.name !== 'synthesis-clean-text')
+  snapshot.skills.push({ name: 'private-fixture' }) // the count alone still matches
+  assert.ok((await check()).text.includes((total - 1) + ' of ' + total + ' packaged skills. Missing 1.'))
+  snapshot.complete = false
+  assert.match((await check()).text, /unverified/)
+  assert.equal((await check('private-fixture')).kind, 'error')
+})
+
+test('another provider, directory, stale body or duplicate cannot verify a packaged skill', async () => {
+  const { check, loaded, services, snapshot } = await catalogCommand('web')
+  const entries = [...loaded.values()]
+  entries[0].provider = 'private-fixture'
+  entries[1].path = '/private-fixture/SKILL.md'
+  entries[2].content = 'private-fixture'
+  snapshot.skills.push({ name: entries[3].name })
+  const result = await check()
+  assert.match(result.text, /web registry matches .*Different or ambiguous 4\./)
+  services.skills.snapshot = () => { throw new Error('private-fixture') }
+  assert.match((await check()).text, /unverified/)
+  services.skills.snapshot = () => snapshot
+  services.profileContext.dir = '/private-fixture/other'
+  assert.match((await check()).text, /unverified/)
+})
+
 test('the published adapter installs its ordinary hooks without an interactive command registry', () => {
   const { ctx, guards } = harness()
   const events = []
@@ -558,8 +632,9 @@ test('a human command result reaches only its requesting live composer, includin
   })
   const success = { kind: 'success', text: 'This chat is in its starting folder.' }
   listener('open', 'synthesis-workspace', success)
+  listener('open', 'synthesis-catalog', { kind: 'success', text: 'The catalog is unverified.' })
   listener('closed', 'synthesis-workspace', success)
   listener('open', 'another-command', success)
   listener('open', 'synthesis-workspace', { kind: 'error', text: 'unrelated error' })
-  assert.deepEqual(notices, [['info', success.text]])
+  assert.deepEqual(notices, [['info', success.text], ['info', 'The catalog is unverified.']])
 })
