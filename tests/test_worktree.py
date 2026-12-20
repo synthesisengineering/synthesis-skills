@@ -618,7 +618,7 @@ def advance_remote_main(repo):
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_reserved_file_protected_by_the_os_allows_a_linked_checkout_but_holds_landing(repo):
+def test_reserved_file_protected_by_the_os_allows_a_linked_checkout_but_holds_landing(repo, need_sandbox):
     """The same sandbox that refuses a direct edit must stay in force through both CLI operations."""
     main, linked = Path(repo.main), Path(repo.wt)
     name = "app/.mcp.json"
@@ -631,8 +631,6 @@ def test_reserved_file_protected_by_the_os_allows_a_linked_checkout_but_holds_la
     denied = " ".join(f'(literal "{p / name}")' for p in (main, linked))
     prefix = ["/usr/bin/sandbox-exec", "-p", f"(version 1)(allow default)(deny file-write* {denied})"]
     control = subprocess.run([*prefix, "/usr/bin/touch", str(main / name)], capture_output=True, text=True, timeout=15)
-    if "sandbox_apply" in control.stderr:
-        pytest.skip("this run is already inside a sandbox")
     assert control.returncode and "Operation not permitted" in control.stderr, control.stderr
     cli = [*prefix, sys.executable, "-BS", "-m", "synthesis.cli", "--session", "S1", "worktree"]
     root = Path(__file__).resolve().parents[1]

@@ -10,8 +10,10 @@ example, because a guard that refuses to run without config blocks a new user.
 """
 
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -376,7 +378,8 @@ def test_ci_runs_the_local_command_in_jobs_that_together_run_each_test_once():
     macOS runner and over 10 on a slower one beside it. On 2026-11-17 the second of two halves of 5.24.0's core tests
     was cancelled at the limit on every macOS runner, and the skills' job once; on 2026-12-02 one of four parts was,
     on Apple's Python on GitHub's runner. Together the jobs run what `python3 -m pytest -q tests/ skills/` runs, each
-    test file once."""
+    test file once. Where a self-hosted Mac takes the skills' groups, the tests that need a sandbox of their own run in
+    a job of their own instead (the tests of the need-sandbox job, below)."""
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     parts = re.findall(r'"([^"]+)"', re.search(r"^\s+part: \[(.+)\]$", workflow, re.M).group(1))
     core, skills = [p for p in parts if p.startswith("tests/")], [p for p in parts if p.startswith("skills/")]
@@ -570,18 +573,28 @@ def test_the_expression_reader_reads_as_github_does():
             github_expression(unread, contexts)
 
 
-def route(*, os: str = "macos-latest", event: str = "pull_request", head="org/repo", actor: str = "maintainer",
-          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[a-cm-n]*"):
-    """Where the test job runs, for a run started by `actor` and this attempt of it by `again` (a re-run), from a pull
+def a_run(*, os: str = "macos-latest", event: str = "pull_request", head="org/repo", actor: str = "maintainer",
+          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[a-cm-n]*") -> dict:
+    """What GitHub tells a job of a run started by `actor`, this attempt of it by `again` (a re-run), from a pull
     request whose code is on `head` (None: GitHub sent no pull request payload) or from a push."""
     github = {"event_name": event, "actor": actor, "triggering_actor": again or actor, "repository": "org/repo",
               "event": {"pull_request": {"head": {"repo": {"full_name": head}}}} if event == "pull_request" and head else {}}
     variables = {} if listed is None else {"SELF_HOSTED_MAC_SKILL_ACTORS": listed}
-    contexts = {"matrix": {"os": os, "part": part}, "github": github, "vars": variables}
-    return github_expression(ci_workflow()["jobs"]["test"]["runs-on"], contexts)
+    return {"matrix": {"os": os, "part": part}, "github": github, "vars": variables}
 
 
-@pytest.mark.parametrize("why, run, runs_on", [
+def route(**run):
+    """Where the test job of that run runs."""
+    return github_expression(ci_workflow()["jobs"]["test"]["runs-on"], a_run(**run))
+
+
+def sandbox_job_runs(**run) -> bool:
+    """Whether the need-sandbox job of that run runs. GitHub gives a job's `if` no matrix."""
+    contexts = {name: value for name, value in a_run(**run).items() if name != "matrix"}
+    return github_expression(ci_workflow()["jobs"]["need-sandbox"]["if"], contexts) not in (None, False, "", 0)
+
+
+ROUTES = [
     ("a listed maintainer's push to main or v5", dict(event="push", head=None), SELF_HOSTED_MAC),
     ("a listed maintainer's pull request from a branch of this repository", {}, SELF_HOSTED_MAC),
     ("logins compare ignoring case, as GitHub's do", dict(actor="Maintainer"), SELF_HOSTED_MAC),
@@ -594,7 +607,10 @@ def route(*, os: str = "macos-latest", event: str = "pull_request", head="org/re
     ("no variable set", dict(event="push", head=None, listed=None), "macos-latest"),
     ("an empty variable", dict(event="push", head=None, listed=""), "macos-latest"),
     ("an empty list", dict(event="push", head=None, listed="[]"), "macos-latest"),
-])
+]
+
+
+@pytest.mark.parametrize("why, run, runs_on", ROUTES)
 def test_only_a_listed_maintainers_own_macos_skill_jobs_are_routed_to_a_self_hosted_mac(why, run, runs_on):
     """Routing only, never a control: a pull request can rewrite the workflow, so what keeps other people's code off
     the Mac lives in the repository's settings and on the Mac. The routing keeps to the rule that what anyone else
@@ -616,6 +632,216 @@ def test_only_the_three_verified_skill_parts_use_the_headless_mac():
 def test_a_malformed_list_of_maintainers_fails_the_run_instead_of_routing_it():
     with pytest.raises(ValueError):
         route(listed="maintainer")
+    with pytest.raises(ValueError):
+        sandbox_job_runs(listed="maintainer")
+
+
+# ---- On a self-hosted Mac the runner is inside a sandbox: what cannot run there runs on GitHub's Mac in the same run ---
+
+@pytest.mark.parametrize("why, run, runs_on", ROUTES)
+def test_the_need_sandbox_job_runs_exactly_when_the_skill_groups_go_to_the_mac(why, run, runs_on):
+    """The job's `if` and the groups' runs-on are two expressions, since GitHub gives a job's `if` no matrix. They agree
+    for every run the routing is tested with and for each of the three groups, so the tests a job on the Mac leaves out
+    always have a job that runs them in the same run, and no job runs them twice where the groups stay on GitHub's."""
+    on_the_mac = route(**{**run, "os": "macos-latest"}) == SELF_HOSTED_MAC
+    assert sandbox_job_runs(**run) == on_the_mac, why
+    for part in ("skills/synthesis-[d-hs-z]*", "skills/synthesis-[i-lo-r]*"):
+        assert (route(**{**run, "os": "macos-latest", "part": part}) == SELF_HOSTED_MAC) == on_the_mac, (why, part)
+
+
+def test_each_test_runs_once_for_each_system_and_python_wherever_the_skill_groups_run():
+    """A self-hosted Mac's runner is inside the operating system's sandbox, and the system starts no second sandbox
+    inside a first (2026-12-20, the three groups run inside it: 46 tests that ask for `need_sandbox` could not start and
+    four more skipped themselves). A job there leaves those tests out (SYNTHESIS_SANDBOX_TESTS=elsewhere) and the
+    need-sandbox job runs only them (=only) on GitHub's Mac, on each Python the macOS groups run on. Counted here for
+    every system, Python and part, with the groups on the Mac and on GitHub's machines: a test that needs a sandbox
+    of its own runs once, as every other test does in its part's job."""
+    jobs = ci_workflow()["jobs"]
+    matrix, extra = jobs["test"]["strategy"]["matrix"], jobs["need-sandbox"]
+    left_out = {(entry["os"], entry["python"]) for entry in matrix["exclude"]}
+    pairs = [(o, p) for o in matrix["os"] for p in matrix["python"] if (o, p) not in left_out]
+    group, = [step for step in jobs["test"]["steps"] if "python -m pytest" in step.get("run", "")]
+    said = {where: github_expression(group["env"]["SYNTHESIS_SANDBOX_TESTS"], {"runner": {"environment": where}})
+            for where in ("self-hosted", "github-hosted")}
+    assert said == {"self-hosted": "elsewhere", "github-hosted": ""}
+    only = extra["steps"][-1]
+    assert only["run"] == "python -m pytest -q skills/"  # every part that can go to the Mac lies under it
+    assert only["env"] == {"SYNTHESIS_REQUIRE_SANDBOX": "1", "SYNTHESIS_SANDBOX_TESTS": "only"}
+    assert extra["runs-on"] == "macos-latest" and extra["timeout-minutes"] == 10  # never a Mac whose sandbox holds the run
+    assert sum("SYNTHESIS_SANDBOX_TESTS" in str(step) for job in jobs.values() for step in job["steps"]) == 2
+    for why, run in (("on the Mac", dict(event="push", head=None)), ("on GitHub's machines", dict(event="push", head=None, listed="[]"))):
+        runs = sandbox_job_runs(**run)
+        assert runs == (why == "on the Mac")
+        for os_name, python in pairs:
+            for part in matrix["part"]:
+                in_its_part = route(os=os_name, part=part, **run) != SELF_HOSTED_MAC  # on the Mac the job says `elsewhere`
+                in_the_job = (runs and os_name == "macos-latest" and python in extra["strategy"]["matrix"]["python"]
+                              and part.startswith("skills/"))
+                assert in_its_part + in_the_job == 1, (why, os_name, python, part)
+
+
+def test_the_need_sandbox_job_sets_python_up_as_the_groups_jobs_do_and_fetches_nothing_else():
+    jobs = ci_workflow()["jobs"]
+    mine, theirs = jobs["need-sandbox"]["steps"], jobs["test"]["steps"]
+
+    def step(steps: list, mark: str) -> dict:
+        return next(s for s in steps if mark in str(s.get("uses", "")) + str(s.get("name", "")))
+    for mark in ("actions/checkout@", "Apple's /usr/bin/python3", "The test runner, with a floor"):
+        assert step(mine, mark) == step(theirs, mark), mark
+    setup, groups = step(mine, "actions/setup-python@"), step(theirs, "actions/setup-python@")
+    assert {**setup, "if": ""} == {**groups, "if": ""} and setup["if"] == "matrix.python != 'apple'"  # GitHub's machine always
+    assert len(mine) == 5  # no Chrome and no connector packages: no test it runs needs either
+    matrix = jobs["test"]["strategy"]["matrix"]
+    left_out = {(entry["os"], entry["python"]) for entry in matrix["exclude"]}
+    assert jobs["need-sandbox"]["strategy"] == {"fail-fast": False, "matrix": {
+        "python": [p for p in matrix["python"] if ("macos-latest", p) not in left_out]}}
+
+
+@pytest.mark.parametrize("result, on_the_mac, passes", [
+    ("success", True, True), ("skipped", False, True), ("skipped", True, False), ("failure", True, False),
+    ("cancelled", True, False), ("failure", False, False),
+    ("success", False, True),  # an attempt that sent the groups to the Mac ran them, and this one sends them to GitHub's
+])
+def test_the_gate_fails_an_attempt_that_sends_a_group_to_the_mac_with_no_job_running_the_sandbox_tests(result, on_the_mac, passes):
+    """A re-run of the failed jobs alone leaves a skipped job skipped. After the variable changes, such a re-run can send
+    a group to the Mac, which leaves the sandbox tests out, while the job that runs them stays skipped from the first
+    attempt. The one required check then fails, and running every job again puts it right."""
+    gate = ci_workflow()["jobs"]["ci"]
+    assert gate["needs"] == ["test", "need-sandbox"] and gate["if"] == "always()"
+    assert gate["steps"][0]["run"] == 'test "${{ needs.test.result }}" = success' and len(gate["steps"]) == 2
+    expression = re.fullmatch(r'test "(\$\{\{.+\}\})" = true', gate["steps"][1]["run"], re.S).group(1)
+    contexts = a_run(event="push", head=None, listed='["maintainer"]' if on_the_mac else "[]")
+    contexts["needs"] = {"test": {"result": "success"}, "need-sandbox": {"result": result}}
+    assert sandbox_job_runs(event="push", head=None, listed='["maintainer"]' if on_the_mac else "[]") is on_the_mac
+    assert github_expression(expression, contexts) is passes
+
+
+SPLIT_SUITE = '''import pytest
+
+
+@pytest.fixture
+def worker(need_sandbox):  # a skill's own fixture that asks for it, as local messaging's does
+    return "confined"
+
+
+def test_plain():
+    pass
+
+
+def test_asks_for_it(need_sandbox):
+    pass
+
+
+def test_through_a_fixture_of_its_own(worker):
+    assert worker == "confined"
+
+
+@pytest.mark.parametrize("case", ["one", "two"])
+def test_each_case(need_sandbox, case):
+    pass
+
+
+def test_flags(headless_shell_flags):
+    print("flags:", headless_shell_flags)
+'''
+KERNEL_SAYS = {True: "is inside a sandbox", False: "is in no sandbox"}
+
+
+def split_suite(tmp_path, *more, prefix=(), **settings) -> tuple:
+    """What pytest prints, and its exit code, for a small suite under a copy of the repository's conftest, run with the
+    settings given and none of their kind from the shell: a plain test, the browser's flags, and four tests that ask
+    for `need_sandbox`, one of them through a fixture of its own."""
+    (tmp_path / "conftest.py").write_text((ROOT / "conftest.py").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "test_split.py").write_text(SPLIT_SUITE, encoding="utf-8")
+    unset = ("SYNTHESIS_SANDBOX_TESTS", "SYNTHESIS_REQUIRE_SANDBOX", "RUNNER_ENVIRONMENT", "PYTEST_ADDOPTS")
+    env = {**{name: value for name, value in os.environ.items() if name not in unset}, **settings, "PYTHONPATH": str(ROOT)}
+    done = subprocess.run([*prefix, sys.executable, "-B", "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", *more, str(tmp_path)],
+                          cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    return done.stdout + done.stderr, done.returncode
+
+
+def test_the_two_settings_split_a_suite_so_that_each_test_runs_in_exactly_one_job(tmp_path):
+    """`only` keeps the tests that ask for `need_sandbox`, through a fixture of their own too, and `elsewhere` keeps every
+    other test: between them every test once. Unset, the local command runs them all, as it did."""
+    def collected(**settings) -> set:
+        said, code = split_suite(tmp_path, "--collect-only", **settings)
+        assert code == 0, said
+        return {line.split("::", 1)[1] for line in said.splitlines() if "::" in line}
+    every, only, elsewhere = collected(), collected(SYNTHESIS_SANDBOX_TESTS="only"), collected(SYNTHESIS_SANDBOX_TESTS="elsewhere")
+    assert only == {"test_asks_for_it", "test_through_a_fixture_of_its_own", "test_each_case[one]", "test_each_case[two]"}
+    assert elsewhere == {"test_plain", "test_flags"}
+    assert only | elsewhere == every and not only & elsewhere and len(every) == 6
+
+
+def test_a_run_that_leaves_tests_to_another_job_says_how_many_and_what_the_kernel_answers(tmp_path):
+    """The last lines of a job's log are the receipt: how many tests it left to the other job, or ran alone, and whether
+    the kernel says the run is inside a sandbox. The local command, which sets nothing, prints as it did."""
+    from synthesis import sandbox
+    kernel = KERNEL_SAYS.get(sandbox.in_sandbox(), "cannot be asked about a sandbox")
+    said, code = split_suite(tmp_path, SYNTHESIS_SANDBOX_TESTS="elsewhere")
+    assert code == 0 and f"sandbox tests: 4 left to the job that runs only them; the kernel says this run {kernel}\n" in said, said
+    assert "2 passed, 4 deselected" in said
+    said, code = split_suite(tmp_path, SYNTHESIS_SANDBOX_TESTS="only")
+    assert code == 0 and f"sandbox tests: only these 4 run here; the kernel says this run {kernel}\n" in said, said
+    assert ("4 skipped, 2 deselected" if sandbox.in_sandbox() is True else "4 passed, 2 deselected") in said
+    said, code = split_suite(tmp_path)
+    assert code == 0 and "sandbox tests:" not in said and "deselected" not in said, said
+
+
+def test_a_setting_the_split_does_not_know_stops_the_run_before_any_test(tmp_path):
+    said, code = split_suite(tmp_path, SYNTHESIS_SANDBOX_TESTS="some")
+    assert code == 4 and "SYNTHESIS_SANDBOX_TESTS is 'some'" in said and "passed" not in said, said
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_inside_a_real_sandbox_the_kernels_answer_decides_the_skips_the_failures_and_the_browsers_flag(tmp_path, need_sandbox):
+    """The same suite outside a sandbox and inside one this test starts. Outside, nothing changes. Inside, the tests that
+    need a sandbox of their own skip, or fail where CI requires the sandbox, and never pass unrun; the browser is given
+    --no-sandbox, except on one of GitHub's machines; and a job that leaves the sandbox tests elsewhere passes."""
+    inside = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"]
+    said, code = split_suite(tmp_path)
+    assert code == 0 and "flags: []" in said and "6 passed" in said, said
+    said, code = split_suite(tmp_path, prefix=inside)
+    assert code == 0 and "flags: ['--no-sandbox']" in said and "2 passed, 4 skipped" in said, said
+    said, code = split_suite(tmp_path, prefix=inside, SYNTHESIS_REQUIRE_SANDBOX="1")
+    assert code == 1 and "2 passed, 4 errors" in said, said
+    assert "SYNTHESIS_REQUIRE_SANDBOX=1 but this run is already inside a sandbox" in said
+    said, code = split_suite(tmp_path, prefix=inside, RUNNER_ENVIRONMENT="github-hosted")
+    assert code == 0 and "flags: []" in said and "flags: ['--no-sandbox']" not in said, said
+    said, code = split_suite(tmp_path, prefix=inside, SYNTHESIS_SANDBOX_TESTS="elsewhere", SYNTHESIS_REQUIRE_SANDBOX="1")
+    assert code == 0 and "2 passed, 4 deselected" in said, said
+    assert "sandbox tests: 4 left to the job that runs only them; the kernel says this run is inside a sandbox\n" in said
+
+
+def test_every_start_of_the_headless_shell_takes_the_flags_the_kernels_answer_decides():
+    """Chrome's headless shell starts a sandbox of its own, which the system refuses inside another: on 2026-12-20 all 17
+    browser tests failed inside a self-hosted runner's ('sandbox initialization failed: Operation not permitted'). The
+    root conftest's `headless_shell_flags` gives --no-sandbox only where the kernel says the run is inside a sandbox, and
+    never on one of GitHub's machines. Every test that starts the shell passes those flags, and none names the flag."""
+    rule = '["--no-sandbox"] if in_a_sandbox() is True and os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" else []'
+    assert (ROOT / "conftest.py").read_text(encoding="utf-8").count("--no-sandbox") == 2 and rule in (ROOT / "conftest.py").read_text(encoding="utf-8")
+    this, starts = Path(__file__).resolve(), []
+    for path in sorted([*(ROOT / "tests").rglob("*.py"), *(ROOT / "skills").rglob("*.py")]):
+        text = path.read_text(encoding="utf-8")
+        if path.resolve() == this:
+            continue
+        assert "--no-sandbox" not in text, path
+        if '"--headless"' in text:
+            assert len(re.findall(r'"--headless", \*(?:flags|headless_shell_flags),', text)) == text.count('"--headless"'), path
+            assert "headless_shell_flags" in text, path
+            starts.append(path.relative_to(ROOT).as_posix())
+    assert starts and all(Path(name).name.startswith("test_") for name in starts), starts
+
+
+def test_no_test_reads_for_itself_that_the_system_refused_its_sandbox():
+    """Six tests once skipped themselves on the system's refusal ("sandbox_apply: Operation not permitted"), whatever
+    SYNTHESIS_REQUIRE_SANDBOX said: on a self-hosted Mac four of them were lost with no failure. They ask for
+    `need_sandbox` now, the one name a job can leave to another, and a test that starts a sandbox without asking fails
+    there instead of skipping."""
+    this = Path(__file__).resolve()
+    for path in sorted([*(ROOT / "tests").rglob("*.py"), *(ROOT / "skills").rglob("*.py")]):
+        if path.resolve() != this and (path.name.startswith("test_") or path.name.endswith("_test.py") or path.name == "conftest.py"):
+            assert "sandbox_apply" not in path.read_text(encoding="utf-8"), path
 
 
 def test_ci_jobs_get_a_token_that_only_reads_no_secret_and_no_base_branch_trigger():

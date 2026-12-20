@@ -66,8 +66,10 @@ Line counts are `wc -l`. Verdicts from the v5 code evaluation (tool scripts, loc
 | An undecodable link or attachment row is marked, not held; unreadable text still holds | `test_undecodable_link_and_attachment_rows_carry_a_marker_and_do_not_hold_the_window`, `test_a_row_whose_text_is_genuinely_unreadable_still_holds_the_window` |
 | A by-hand review closes a page's gaps only with the principal's approval of exactly those rows | `test_a_principal_approved_review_closes_the_gaps_it_names_and_is_recorded`, `test_a_review_names_exactly_the_pages_gaps_and_a_grant_alone_closes_nothing` |
 
-Sandbox tests skip where neither `sandbox-exec` nor `bwrap` can run a probe,
-and fail instead when `SYNTHESIS_REQUIRE_SANDBOX=1` is set (CI sets it).
+Sandbox tests skip where neither `sandbox-exec` nor `bwrap` can run a probe, or where
+the run is itself inside a sandbox (the system starts no second one), and fail instead
+when `SYNTHESIS_REQUIRE_SANDBOX=1` is set (CI sets it). A CI job on a self-hosted Mac,
+whose runner is inside one, leaves them to a job on GitHub's Mac in the same run.
 
 ## Fixes of 2026-10-13
 

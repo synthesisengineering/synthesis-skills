@@ -13,6 +13,13 @@ name: CI
 # A pull request can rewrite its workflow. What keeps other people's code off a self-hosted machine holds whatever the file
 # says: the repository's setting that every outside contributor's run waits for a maintainer, who approves it only
 # after reading what the pull request changes under .github/, and a check on the machine itself before each job.
+#
+# The runner on that Mac is inside the operating system's sandbox, and the system starts no second sandbox inside a
+# first. So a job there leaves the tests that start a sandbox of their own (they ask for the need_sandbox fixture) to
+# the need-sandbox job, which runs only them on GitHub's Mac in the same run, for each Python the groups run on. Where
+# the groups run on GitHub's machines their own jobs run every test and that job is skipped: either way each test runs
+# once for each system and Python. The browser tests start Chrome's headless shell without its own sandbox only where
+# the kernel says the run is inside one, and never on GitHub's machines.
 
 on:
   pull_request:
@@ -60,6 +67,9 @@ jobs:
         # 245 seconds that way (a-c 204, d-h 203, i-o 217, p-r before u 212, p-r from u 209, s-z 241; skills a-l 205,
         # m-o 245, p-z 153). On December 5, m-o hit the hosted Mac limit twice. Separate meeting prep, onboarding
         # and the skills manager. The longest group in two local suites fell from 316 to 237 and 312 to 224 seconds.
+        # On 2026-12-20 the three skills' groups, side by side on a maintainer's Mac with Python 3.12, took
+        # 257, 265 and 271 seconds outside the runner's sandbox and 262, 272 and 261 inside it, where the tests that
+        # need a sandbox of their own are left to the need-sandbox job: under five minutes of the ten there.
         part: ["tests/test_[a-c]*.py", "tests/test_[d-h]*.py", "tests/test_[i-o]*.py", "tests/test_[p-r][a-t]*.py", "tests/test_[p-r][u-z]*.py", "tests/test_[s-z]*.py", "skills/synthesis-[a-cm-n]*", "skills/synthesis-[d-hs-z]*", "skills/synthesis-[i-lo-r]*"]
         exclude:
           # Apple's own /usr/bin/python3 (3.9). Until 2026-11-11 a Linux job on setup-python's 3.9 stood in for it. That day
@@ -160,13 +170,64 @@ jobs:
           SYNTHESIS_REQUIRE_SANDBOX: "1"  # sandbox tests fail instead of skipping
           SYNTHESIS_REQUIRE_CHROMIUM: "1"  # browser tests fail instead of skipping
           SYNTHESIS_REQUIRE_NODE: "1"  # the DeepSeek Harness adapter's own tests (node --test) fail instead of skipping
+          # On a self-hosted Mac the sandbox tests are left to the need-sandbox job; the run's last lines count them.
+          SYNTHESIS_SANDBOX_TESTS: ${{ runner.environment == 'self-hosted' && 'elsewhere' || '' }}
+
+  need-sandbox:
+    # Only when the three skill groups go to a self-hosted Mac, by the same three conditions as their runs-on (a lint
+    # test holds that the two agree): the tests those jobs leave out, on GitHub's Mac, where no sandbox holds the run.
+    # It collects all of skills/, since every group that can go to the Mac is there, and runs the tests that ask for
+    # need_sandbox: 50 of them on 2026-12-20, 15 seconds on a maintainer's Mac, so about two minutes on GitHub's Mac
+    # with its setup. It needs no Chrome and no connector packages: it runs no test that does.
+    if: >-
+      ${{ contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.actor)
+      && contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.triggering_actor)
+      && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.15", "apple"]  # the two the macOS groups run on
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false  # no token left in .git/config for a test, or a self-hosted runner's next job, to read
+      - uses: actions/setup-python@v5
+        if: matrix.python != 'apple'
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Apple's /usr/bin/python3 as `python`
+        if: matrix.python == 'apple'
+        run: |
+          /usr/bin/python3 -c 'import sys; print(sys.version); assert sys.version_info[:2] == (3, 9), "Apple no longer ships Python 3.9: the floor this job checks has moved"'
+          mkdir -p "$RUNNER_TEMP/apple-python"
+          printf '#!/bin/sh\nexec /usr/bin/python3 "$@"\n' > "$RUNNER_TEMP/apple-python/python"  # a link would break Xcode's shim
+          chmod +x "$RUNNER_TEMP/apple-python/python"
+          echo "$RUNNER_TEMP/apple-python" >> "$GITHUB_PATH"
+      - name: The test runner, with a floor
+        run: python -m pip install "pytest>=9; python_version >= '3.10'" "pytest>=8.4; python_version < '3.10'"
+      - name: Run the tests that need a sandbox of their own
+        run: python -m pytest -q skills/
+        env:
+          SYNTHESIS_REQUIRE_SANDBOX: "1"  # a sandbox that cannot start fails the test instead of skipping it
+          SYNTHESIS_SANDBOX_TESTS: only
 
   ci:
     # The one check branch protection requires on main and stable: it runs after every test job, even when one fails,
     # and passes only when all of them passed, so the matrix can change without touching the repository's settings.
     if: always()
-    needs: [test]
+    needs: [test, need-sandbox]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.test.result }}" = success
+      - name: The sandbox tests ran on GitHub's Mac if this attempt sends the groups to a self-hosted one
+        # A re-run of the failed jobs alone leaves a skipped job skipped. If the variable changed since the first
+        # attempt, such a re-run can send a group to the Mac with no job running the tests it leaves out: then this
+        # fails, and running every job again puts it right. Skipped is right only where no group goes to the Mac.
+        run: >-
+          test "${{ needs.need-sandbox.result == 'success' || needs.need-sandbox.result == 'skipped'
+          && !(contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.actor)
+          && contains(fromJSON(vars.SELF_HOSTED_MAC_SKILL_ACTORS || '[]'), github.triggering_actor)
+          && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) }}" = true
