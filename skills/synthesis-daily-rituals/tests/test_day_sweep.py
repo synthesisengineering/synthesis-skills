@@ -46,6 +46,732 @@ def run(tmp_path: Path, *argv: str, env=None) -> subprocess.CompletedProcess:
                           env={**os.environ, "HOME": str(tmp_path / "home"), **(env or {})})
 
 
+# A link in the plan can stand in for five requests. Counting plan entries alone misses lost requests.
+ACTION_DAY = "2026-11-13"
+
+
+def action_plan(tmp_path):
+    plan, review = tmp_path / f"{ACTION_DAY}.md", tmp_path / "review.md"
+    review.write_text("# Review\n## Priority replies\n1. Time\n2. Price\n3. Door\n4. Route\n5. Call\n\n"
+                      "> 6. Quoted example\n\n## Other\n- Unrelated\n", encoding="utf-8")
+    plan.write_text("## Personal follow-through\n- See the [review](review.md#priority-replies)\n"
+                    "  **Decay ID:** group\n  **Decays:** 2026-11-15\n"
+                    "- Confirm the time\n  **Decay ID:** time\n  **Decays:** 2026-11-15\n"
+                    "- Confirm the price\n  **Decay ID:** cost\n  **Decays:** 2026-11-15\n"
+                    "## Answered questions\n- Which door?\n  **Decay ID:** door\n"
+                    "  **Resolved:** 2026-11-12\n  **Evidence:** Sent message 7, east door\n", encoding="utf-8")
+    return plan, review, ["actions", "--day", ACTION_DAY, "--plan", str(plan), "--review-list", str(review),
+                          "Priority replies", "time,cost,door,route,call"]
+
+
+def test_actions_look_from_the_linked_review_into_the_saved_plan_and_split_a_later_question(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    # The older answer concerns the door. The same thread now asks about access.
+    args.extend(["--ask", "access"])
+    before = plan.read_bytes(), review.read_bytes()
+    dated = subprocess.run([sys.executable, str(SCRIPTS / "decay_sweep.py"), "--as-of", ACTION_DAY,
+                            "--plans-dir", str(tmp_path), "--json"], capture_output=True, text=True,
+                           env={**os.environ, "SYNTHESIS_HOME": str(tmp_path / "empty")}, check=True)
+    assert json.loads(dated.stdout)["status"] == "CLEAR"  # every recorded action already has a date or a resolution
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1, result.stderr
+    assert json.loads(result.stdout) == {"expected": 6, "source_count": None, "open": ["time", "cost"], "resolved": ["door"],
+                                         "missing": ["route", "call", "access"], "unclear": []}
+    assert before == (plan.read_bytes(), review.read_bytes())
+    plan.write_text(plan.read_text() + "## Open Actions\n" + "".join(
+        f"- Check {key}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-16\n" for key in ("route", "call", "access")))
+    result = run(tmp_path, *args)
+    assert result.returncode == 0 and "5 open" in result.stdout and "1 resolved" in result.stdout
+
+
+def test_actions_keep_two_asks_from_one_source_row_and_a_separate_reply_visible(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text(review.read_text().replace("1. Time", "1. Time and place"))
+    args[-1] = "time+place,cost,door,route,call"
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["missing"] == ["place", "route", "call"]
+    result = run(tmp_path, *args[:5], "--ask", "time", "--ask", "new-question", "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["missing"] == ["new-question"]
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "quote", "fence", "heading", "nested", "section",
+                                    "empty", "date", "alias", "same", "table", "no-input"])
+def test_actions_refuse_uncertain_source_coverage(tmp_path, change):
+    plan, review, args = action_plan(tmp_path)
+    if change == "missing":
+        args[-1] = "time,cost,door"
+    elif change == "duplicate":
+        args.extend(["--ask", "door"])
+    elif change == "heading":
+        review.write_text(review.read_text() + "\n## Priority replies\n1. New\n")
+    elif change == "nested":
+        review.write_text(review.read_text().replace("4. Route", "4. Route\n   - Another question"))
+    elif change in ("section", "table"):
+        review.write_text(review.read_text().replace("## Other", "### Other" if change == "section" else "| Ask |"))
+    elif change == "same":
+        args[-3:] = [str(plan), "Personal follow-through", "time,cost,door"]
+    elif change == "no-input":
+        args = args[:5]
+    elif change == "date":
+        args[2] = "2026-11-12"
+    elif change == "alias":
+        alias = tmp_path / "alias.md"
+        alias.symlink_to(review)
+        args[-3] = str(alias)
+    else:
+        content = review.read_text()
+        review.write_text({"quote": "> " + content.replace("\n", "\n> "), "fence": "~~~\n" + content + "~~~\n",
+                           "empty": "## Priority replies\n"}[change])
+    result = run(tmp_path, *args)
+    assert result.returncode == 2 and "day_sweep:" in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("extra", ["", "  **Sent:** 2026-11-12\n", "  **Resolved:** 2026-11-12\n",
+                                   "  **Resolved:** 2026-11-14\n  **Evidence:** Message 6\n"])
+def test_actions_require_a_dated_resolution_with_evidence_and_never_use_a_draft(tmp_path, extra):
+    plan, _, args = action_plan(tmp_path)
+    plan.write_text(plan.read_text() + "- Return the call\n  **Decay ID:** call\n" + extra +
+                    "## Draft\n- Send directions\n  **Decay ID:** route\n  **Decays:** 2026-11-14\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1
+    report = json.loads(result.stdout)
+    assert report["resolved"] == ["door"] and report["unclear"] == ["call"] and report["missing"] == ["route"]
+
+
+def test_actions_keep_the_source_count_when_splitting_a_grouped_plan_entry(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text("## Priority replies\n1. Confirm the time, correct the map and send the badge list.\n")
+    args[-1] = "time+map+badges"
+    args.extend(["--expect", "time", "open", "--expect", "map", "open", "--expect", "badges", "open", "--json"])
+    requests = {"time": "Confirm the time.", "map": "Correct the map.", "badges": "Send the badge list."}
+    for entries, missing in (({"time": "Confirm the time and correct the map."}, ["map", "badges"]),
+                             ({"time": requests["time"], "map": requests["map"]}, ["badges"]),
+                             (requests, [])):
+        plan.write_text("## Open Actions\n" + "".join(
+            f"- {text}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-14\n" for key, text in entries.items()))
+        result = run(tmp_path, *args)
+        assert result.returncode == int(bool(missing)), result.stderr
+        report = json.loads(result.stdout)
+        assert report["expected"] == 3 and report["missing"] == missing
+        assert report["open"] == list(entries)
+
+
+def test_actions_compare_the_readers_count_even_when_every_supplied_id_matches(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text("## Priority replies\n1. Confirm the time, correct the map and send the badge list.\n")
+    args[-1] = "time"
+    before = plan.read_bytes(), review.read_bytes()
+    subset = run(tmp_path, *args)
+    assert subset.returncode == 0 and "IDs only (1 supplied, source count unchecked)" in subset.stdout
+    for count, ids in ((3, "time"), (3, "time+map"), (2, "time+map+badges")):
+        args[-1] = ids
+        stopped = run(tmp_path, *args, "--source-count", str(count), "--json")
+        assert stopped.returncode == 2 and not stopped.stdout
+        assert f"source count {count}" in stopped.stderr and f"IDs supplied {len(ids.split('+'))}" in stopped.stderr
+    checked = run(tmp_path, *args, "--source-count", "3", "--json")
+    assert checked.returncode == 1 and json.loads(checked.stdout)["missing"] == ["map", "badges"]
+    assert before == (plan.read_bytes(), review.read_bytes())
+
+
+def test_actions_count_a_later_question_and_an_answer_across_sources(tmp_path):
+    plan, review, args = action_plan(tmp_path)
+    review.write_text("## Priority replies\n1. Time and price?\n")
+    later = tmp_path / "later.md"
+    later.write_text("## Questions\n- Which door?\n")
+    plan.write_text(plan.read_text() + "## Waiting on Others\n- Access after hours?\n  **Decay ID:** access\n")
+    args[-1] = "time+cost"
+    args.extend(["--review-list", str(later), "Questions", "door", "--ask", "access", "--expect", "door", "resolved",
+                 "--expect", "access", "open", "--source-count", "4"])
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"source_count": 4, "expected": 4, "open": ["time", "cost", "access"],
+                                         "resolved": ["door"], "missing": [], "unclear": []}
+    assert "4 requests" in run(tmp_path, *args).stdout
+    wrong = args.copy()
+    wrong[wrong.index("resolved")] = "open"
+    mismatch = run(tmp_path, *wrong, "--json")
+    assert mismatch.returncode == 1
+    assert json.loads(mismatch.stdout)["mismatches"] == [{"id": "door", "expected": "open", "found": "resolved"}]
+    for invalid in (["0"], ["-1"], ["4", "--source-count", "4"], ["4", "--source-count", "3"], ["many"]):
+        stopped = run(tmp_path, *args[:-1], *invalid)
+        assert stopped.returncode == 2 and not stopped.stdout and "Traceback" not in stopped.stderr
+
+
+def test_actions_a_reused_id_cannot_hide_a_second_request(tmp_path):
+    plan, _, args = action_plan(tmp_path)
+    plan.write_text(plan.read_text() + "## Open Actions\n- New question\n  **Decay ID:** door\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["unclear"] == ["door"]
+
+
+def test_actions_compare_later_evidence_even_when_every_request_has_an_entry(tmp_path):
+    plan, _, args = action_plan(tmp_path)
+    args = args[:5] + ["--ask", "time", "--ask", "door", "--expect", "time", "resolved", "--expect", "door", "open"]
+    before = plan.read_bytes()
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["mismatches"] == [
+        {"id": "time", "expected": "resolved", "found": "open"},
+        {"id": "door", "expected": "open", "found": "resolved"},
+    ]
+    assert "time: expected resolved, found open" in run(tmp_path, *args).stdout
+    assert plan.read_bytes() == before
+    assert run(tmp_path, *args[:-6], "--expect", "time", "open", "--expect", "door", "resolved").returncode == 0
+    for key, state in [("offer", "open"), ("time", "open"), ("time", "maybe")]:
+        bad = args if state == "open" else args[:-6]
+        assert run(tmp_path, *bad, "--expect", key, state).returncode != 0
+
+
+def test_actions_check_the_source_weekday_even_if_count_and_open_state_match(tmp_path):
+    # The writer gave both a Thursday meeting and a separate decision due earlier that day.
+    plan = tmp_path / "2026-12-08.md"
+    args = ["actions", "--day", plan.stem, "--plan", str(plan), "--ask", "room", "--ask", "time", "--source-count", "2",
+            "--expect", "room", "open", "--expect", "time", "resolved"]
+    text = ("## Open Actions\n- **Decide on a second room**\n  - **Owner:** Organizer\n"
+            "  - **Source:** mail-2\n  - **Deadline:** 2026-12-09 10:00 UTC\n  **Decay ID:** room\n"
+            "  **Decays:** 2026-12-09\n## Answered Questions\n- Confirm the time\n  **Decay ID:** time\n"
+            "  **Resolved:** 2026-12-08\n  **Evidence:** Chat reply 7 confirms Thursday at 14:00 UTC.\n")
+    plan.write_text(text)
+    assert run(tmp_path, *args).returncode == 0  # no independent deadline supplied
+    args += ["--expect-deadline", "room", "Thursday 2026-12-10 10:00 UTC"]
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1, result.stderr
+    review = json.loads(result.stdout)
+    assert review["open"] == ["room"] and review["resolved"] == ["time"]
+    assert review["deadlines"] == [{"id": "room", "expected": "2026-12-10 10:00 UTC",
+                                    "found": "2026-12-09 10:00 UTC"}]
+    assert "room: expected deadline 2026-12-10 10:00 UTC, found 2026-12-09 10:00 UTC" in run(tmp_path, *args).stdout
+    assert plan.read_text() == text
+    assert run(tmp_path, *args[:-1], "Thursday 2026-12-09 10:00 UTC").returncode == 2
+    plan.write_text(text.replace("12-09 10:00", "12-10 10:00"))
+    assert run(tmp_path, *args).returncode == 0  # earlier review reminder stays in place
+    assert "1 deadline check," in run(tmp_path, *args).stdout
+
+
+def test_actions_deadline_needs_one_matching_field_on_the_right_request(tmp_path):
+    plan, _, args = action_plan(tmp_path)
+    args = [*args[:5], "--ask", "room", "--ask", "map", "--expect-deadline", "map", "none",
+            "--expect-deadline", "room", "2026-12-10 10:00 UTC"]
+    base = ("## Open Actions\n- Get the map\n  **Decay ID:** map\n  **Deadline:** none\n"
+            "  **Decays:** 2026-12-10\n- Book the room\n  **Decay ID:** room\n  **Decays:** 2026-12-10\n")
+    field = "  **Deadline:** 2026-12-10 10:00 UTC\n"
+    for extra in ("", field * 2, field + "  Deadline: 2026-12-11\n", "> " + field, "```\n" + field + "```\n",
+                  field.replace("10:00", "14:00"), field.replace("UTC", "EST"),
+                  field.replace("12-10", "12-17"), field.replace("12-10", "02-30"),
+                  field.replace("2026-12-10", "Wednesday 2026-12-10"),
+                  field.replace("2026-12-10 10:00 UTC", "private note")):
+        plan.write_text(base + extra)
+        result = run(tmp_path, *args, "--json")
+        assert result.returncode == 1 and "private note" not in result.stdout, result
+        assert json.loads(result.stdout)["deadlines"][0] == {"id": "map", "expected": "none", "found": "none"}
+    plan.write_text(base + field)
+    assert run(tmp_path, *args).returncode == 0
+    plan.write_text(base + field.replace(" 10:00 UTC", ""))
+    assert run(tmp_path, *args[:-1], "2026-12-10").returncode == 0
+    plan.write_text((base + field).replace("**Deadline:** none", "**Deadline:** 2026-12-10"))
+    assert run(tmp_path, *args).returncode == 1
+
+
+def test_actions_stop_on_an_invalid_or_contradictory_source_deadline(tmp_path):
+    _, _, args = action_plan(tmp_path)
+    for value in ("Thursday 2026-12-09 10:00 UTC", "tomorrow", "2026-02-29", "2026-12-10 24:15 UTC",
+                  "2026-12-10 02:60", "2026-12-10 14:00 UTC extra"):
+        result = run(tmp_path, *args, "--expect-deadline", "door", value)
+        assert result.returncode == 2 and "check the original deadline for door" in result.stderr
+    for ids in (["different"], ["door", "door"]):
+        result = run(tmp_path, *args, *(arg for key in ids for arg in ("--expect-deadline", key, "none")))
+        assert result.returncode == 2 and "once per reviewed ID" in result.stderr
+
+
+def carry_pair(tmp_path):
+    prior, plan = tmp_path / "2026-12-08.md", tmp_path / "2026-12-09.md"
+    prior.write_text("## Open Actions\n- Reply to the introduction\n  **Decay ID:** reply\n"
+                     "## Waiting On Others\n- Printed copies\n  **Decay ID:** print\n"
+                     "  **Owner:** Other reader\n  **Source:** `thread-5`\n  **Deadline:** Thursday 2026-12-10 11:00 UTC\n"
+                     "  **Decays:** 2026-12-09\n## Answered Questions\n- Which door?\n"
+                     "  **Decay ID:** door\n  **Resolved:** 2026-12-08\n  **Evidence:** Earlier message\n")
+    plan.write_text("## Open Actions\n- Follow up\n  **Decay ID:** call\n"
+                    "## Answered Questions\n- Introduction\n  **Decay ID:** reply\n"
+                    "  **Resolved:** 2026-12-09\n  **Evidence:** Chat reply on Wednesday\n")
+    return prior, plan, ["actions", "--day", plan.stem, "--plan", str(plan), "--carry-from", str(prior)]
+
+
+@pytest.mark.parametrize("old,new", [
+    ("www.linkedin.com/messaging/thread/example-42/", "www.linkedin.com/messaging/"),
+    ("www.linkedin.com/messaging/thread/example-42/", "www.linkedin.com/messaging/thread/new/"),
+    ("www.linkedin.com/messaging/thread/example-42/", "www.linkedin.com/messaging/thread/example-43/"),
+    ("www.facebook.com/messages/t/42", "www.facebook.com/messages/t/"),
+    ("www.messenger.com/e2ee/t/42", "www.messenger.com/t/42"),
+    ("fixture.slack.com/archives/C123/p1700000100000000", "fixture.slack.com/archives/C123"),
+    ("test.enterprise.slack.com/archives/C123/p1700000100000001?thread_ts=1700000100.000000",
+     "test.enterprise.slack.com/archives/C123/p1700000100000000"),
+    ("mail.google.com/mail/u/0/#inbox/abc123", "mail.google.com/mail/u/1/#inbox/abc123"),
+    ("outlook.office.com/mail/inbox/id/abc123", "outlook.office.com/mail/inbox"),
+])
+def test_carry_source_lost_when_a_conversation_becomes_an_inbox_or_another_thread(tmp_path, old, new):
+    prior, plan, args = carry_pair(tmp_path)
+    template = "## Open Actions\n- Confirm [the room](https://%s)\n  **Decay ID:** room\n"
+    prior.write_text(template % old)
+    plan.write_text(template % new + "  [Map](https://example.org/map)\n"
+                    "- Supplies [other task](https://" + old + ")\n  **Decay ID:** supplies\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and not result.stderr and "https" not in result.stdout
+    out = json.loads(result.stdout)
+    assert out["open"] == ["room"] and out["carry_gaps"] == [{"id": "room", "fields": ["source"]}]
+    assert run(tmp_path, *args).stdout.splitlines()[-1] == "room: check source"
+    plan.write_text(plan.read_text().replace("the room", "a room").replace("  [Map]", "  [Request](https://" + old + ")\n  [Map]"))
+    assert run(tmp_path, *args).returncode == 0
+
+
+def test_carry_source_needs_the_original_alongside_a_reply_from_another_channel(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    ask = "https://www.linkedin.com/messaging/thread/example-42/"
+    reply = "https://fixture.slack.com/archives/C123/p1700000100000000"
+    prior.write_text(f"## Waiting on others\n- Confirm [room]({ask})\n  **Decay ID:** room\n")
+    answered = ("## Answered Questions\n- Confirmed\n  **Decay ID:** room\n  **Resolved:** 2026-12-09\n"
+                f"  **Evidence:** [confirmed]({reply})\n")
+    args += ["--ask", "room", "--source-count", "1", "--expect", "room", "resolved", "--json"]
+    for extra in ["", f"> [quote]({ask})\n", f"  `[sample]({ask})`\n", f"```\n{ask}\n```\n"]:
+        plan.write_text(answered + extra)
+        result = run(tmp_path, *args)
+        assert result.returncode == 1 and ask not in result.stdout and reply not in result.stdout
+        assert json.loads(result.stdout)["carry_gaps"] == [{"id": "room", "fields": ["source"]}]
+    plan.write_text(answered + f"  **Source:** [original]({ask})\n")
+    result = run(tmp_path, *args)
+    assert result.returncode == 0 and json.loads(result.stdout)["resolved"] == ["room"]
+
+
+def test_carry_source_keeps_all_references_including_labeled_local_records(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    thread = "https://www.messenger.com/t/42"
+    base = f"## Open Actions\n- Look at <{thread}>\n  **Decay ID:** room\n"
+    old = base + "  **Source:** `entry-a`\n  **Source:** `entry-b`\n"
+    prior.write_text(old)
+    for missing in (old.replace("entry-b", "entry-c"), old.replace(thread, "https://www.messenger.com/t/")):
+        plan.write_text(missing)
+        result = run(tmp_path, *args)
+        assert result.returncode == 1 and "entry-" not in result.stdout
+    plan.write_text(old + "  **Source:** `entry-c`\n")
+    assert run(tmp_path, *args).returncode == 0
+
+
+def test_carry_source_navigation_on_both_days_is_not_evidence_of_a_lost_thread(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    item = "## Personal follow-through\n- Follow up [inbox](https://www.linkedin.com/messaging/%s)\n  **Decay ID:** room\n"
+    prior.write_text(item % "thread/new/")
+    plan.write_text(item % "" + "  [Related post](https://www.linkedin.com/posts/topic/)\n")
+    result = run(tmp_path, *args, "--json")
+    data = json.loads(result.stdout)
+    assert result.returncode == 0 and data["carry_gaps"] == [] and data["source_review"] == ["room"]
+    assert "room: check original" in run(tmp_path, *args).stdout
+    result = run(tmp_path, *args, "--ask", "room", "--source-count", "1", "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["source_review"] == ["room"]
+    assert run(tmp_path, *args[:-2], "--ask", "room").returncode == 1
+    plan.write_text(plan.read_text() + "  **Source:** `original-message-id`\n")
+    result = run(tmp_path, *args, "--ask", "room", "--json")
+    assert result.returncode == 0 and not json.loads(result.stdout).get("source_review")
+    assert "original-message-id" not in result.stdout
+
+
+@pytest.mark.parametrize("replacement,gaps", [
+    ("Owner: Workshop\n  Recipient: Editor", ["recipient"]),
+    ("Owner: Editor\n  Recipient: Workshop", ["owner", "recipient"]),
+    ("Owner: Workshop\n  Recipient: unknown\n  **Who expects:** Editor", ["recipient"]),
+    ("Owner: Workshop\n  Recipient: unknown\n  Owner: Workshop", ["owner"]),
+])
+def test_carry_role_changes_need_an_independent_read(tmp_path, replacement, gaps):
+    prior, plan, args = carry_pair(tmp_path)
+    line = "## Open Actions\n- Next steps\n  **Decay ID:** intro\n  "
+    prior.write_text(line + "**Who owes:** Workshop\n  **Who expects:** unknown\n")
+    plan.write_text(line + "Owner: Workshop\n  Recipient: unknown\n")
+    assert run(tmp_path, *args).returncode == 0
+    plan.write_text(line + replacement + "\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["carry_gaps"] == [{"id": "intro", "fields": gaps}]
+    assert "Workshop" not in result.stdout and "Editor" not in result.stdout
+
+
+def test_source_actions_detect_substitution_and_an_omission_in_both_counts(tmp_path):
+    _, plan, _ = carry_pair(tmp_path)
+    inventory, review = tmp_path / "requests.json", tmp_path / "roles.json"
+    inventory.write_text(json.dumps({"first": "Approve the old map.", "later": "Do not approve the new map."}))
+    details = {"first": {"source": "request-1", "evidence": "answer-1"},
+               "later": {"source": "request-2", "owner": "Editor", "recipient": "Printer"}}
+    review.write_text(json.dumps(details))
+    older = ("## Answered Questions\n- Approve the old map.\n  **Decay ID:** first\n  **Source:** request-1\n"
+             "  **Resolved:** 2026-12-08\n  **Evidence:** answer-1\n")
+    newer = ("## Open Actions\n- Do not approve\n  the new map.\n  **Decay ID:** later\n  **Source:** request-2\n"
+             "  **Owner:** Editor\n  **Recipient:** Printer\n  **Deadline:** none\n")
+    plan.write_text(older + newer)
+    common = ["actions", "--day", plan.stem, "--plan", str(plan), "--review-from", str(review),
+              "--ask", "first", "--source-actions", str(inventory)]
+    args = [*common, "--ask", "later", "--source-count", "2", "--expect-deadline", "later", "none"]
+    good = run(tmp_path, *args, "--json")
+    assert good.returncode == 0 and json.loads(good.stdout)["action_gaps"] == []
+    assert json.loads(good.stdout)["actions_checked"] == ["first", "later"]
+    for text, changed in ((newer.replace("Do not approve", "Approve"), "later"),
+                          (newer.replace("new map", "old map"), "later"),
+                          (newer + "  Send the proof.\n", "later"),
+                          (newer.replace("approve", "approve `today`"), "later")):
+        plan.write_text(older + text)
+        failed = run(tmp_path, *args)
+        assert failed.returncode == 1 and f"{changed}: check action" in failed.stdout
+        assert "map" not in failed.stdout + failed.stderr
+    plan.write_text(older.replace("Approve", "Cancel") + newer)
+    mismatch = run(tmp_path, *args, "--json")
+    assert mismatch.returncode == 1 and json.loads(mismatch.stdout)["action_gaps"] == ["first"]
+    plan.write_text(older)
+    review.write_text(json.dumps({"first": details["first"]}))
+    missing = run(tmp_path, *common, "--source-count", "1")
+    assert missing.returncode == 2 and "inventory" in missing.stderr and "map" not in missing.stderr
+
+
+def test_source_actions_keep_independent_ids_and_check_only_fresh_requests(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    requests = tmp_path / "requests.json"
+    plan.write_text(plan.read_text().replace("- Follow up", "**1. Follow up**") +
+                    "## Open Actions\n- Printed copies\n  **Decay ID:** print\n  **Owner:** Other reader\n"
+                    "  **Source:** `thread-5`\n  **Deadline:** Thursday 2026-12-10 11:00 UTC\n")
+    common = [*args, "--source-actions", str(requests), "--ask", "call"]
+    requests.write_text('{"call":"**Follow up**"}')
+    assert run(tmp_path, *common).returncode == 2
+    check = [*common, "--source-count", "1", "--json"]
+    good = run(tmp_path, *check)
+    assert good.returncode == 0 and json.loads(good.stdout)["actions_checked"] == ["call"]
+    assert run(tmp_path, *check, "--source-actions", str(requests)).returncode == 2
+    for bad in ('{"other":"private"}', '{"call":""}', '{"call":"private","call":"**Follow up**"}',
+                '{"call":null}', '{"call":["private"]}', '[]', '{}', 'null'):
+        requests.write_text(bad)
+        result = run(tmp_path, *check)
+        assert result.returncode == 2 and "private" not in result.stdout + result.stderr
+
+
+def test_actions_introduction_requires_clarification_then_follows_explicit_reply(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    roles.write_text(json.dumps({"intro": {"owner": "Workshop", "recipient": "unknown"}}))
+    review = ["--ask", "intro", "--source-count", "1", "--expect", "intro", "open", "--review-from", str(roles)]
+    first = ["actions", "--day", prior.stem, "--plan", str(prior), *review]
+    day1 = ("## Open Actions\n- **Action**: Next steps\n  - **Owner**: Workshop\n"
+            "  - **Recipient**: unknown\n  - **Source**: entry-1\n  - **Decay ID:** intro\n")
+    for guess in ("Introducer", "Both readers", ""):
+        prior.write_text(day1.replace("unknown", guess))
+        wrong = run(tmp_path, *first, "--json")
+        assert wrong.returncode == 1
+        assert json.loads(wrong.stdout)["role_gaps"] == [{"id": "intro", "fields": ["recipient"]}]
+        assert not any(value in wrong.stdout + wrong.stderr for value in ("Workshop", "Introducer", "Both readers"))
+    prior.write_text(day1)
+    ok = run(tmp_path, *first)
+    assert ok.returncode == 0 and "intro: clarify recipient" in ok.stdout
+    plan.write_text(day1)
+    roles.write_text(json.dumps({"intro": {"owner": "Workshop", "recipient": "Editor"}}))
+    result = run(tmp_path, *args, *review)
+    assert result.returncode == 1 and "intro: check recipient" in result.stdout and "Editor" not in result.stdout
+    plan.write_text(day1.replace("unknown", "Editor"))
+    before = [p.read_bytes() for p in (prior, plan, roles)]
+    ok = run(tmp_path, *args, *review, "--json")
+    data = json.loads(ok.stdout)
+    assert ok.returncode == 0 and data["roles_checked"] == ["intro"] and data["role_gaps"] == data["carry_gaps"] == []
+    assert before == [p.read_bytes() for p in (prior, plan, roles)]
+
+
+def test_actions_introduction_is_separate_from_a_direct_request_by_the_same_sender(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    # The coordinator introduced two people without saying who should receive next steps.
+    # A different message asks for an agenda, and a later reply names just one reader.
+    roles = tmp_path / "roles.json"
+    source = {"intro": {"owner": "Principal", "recipient": "unknown"},
+              "agenda": {"owner": "Principal", "recipient": "Coordinator"}}
+    roles.write_text(json.dumps(source))
+    pair = ("## Open Actions\n**1. Send next steps**\n*   **Who owes:** Principal\n"
+            "*   **Who expects:** Both guests\n   **Decay ID:** intro\n"
+            "**2. Send agenda**\n*   **Who owes:** Principal\n"
+            "*   **Who expects:** Coordinator\n   **Decay ID:** agenda\n")
+    prior.write_text(pair)
+    review = ["--ask", "intro", "--ask", "agenda", "--source-count", "2", "--review-from", str(roles), "--json"]
+    first = ["actions", "--day", prior.stem, "--plan", str(prior), *review]
+    wrong = run(tmp_path, *first)
+    assert wrong.returncode == 1
+    assert json.loads(wrong.stdout)["role_gaps"] == [{"id": "intro", "fields": ["recipient"]}]
+    prior.write_text(pair.replace("Both guests", "unknown"))
+    assert run(tmp_path, *first).returncode == 0
+    source["intro"]["recipient"] = "First guest"
+    roles.write_text(json.dumps(source))
+    plan.write_text(pair.replace("Both guests", "First guest"))
+    assert run(tmp_path, *args, *review).returncode == 0
+    plan.write_text(plan.read_text().replace("Principal", "First guest", 1))
+    assert json.loads(run(tmp_path, *args, *review).stdout)["role_gaps"] == [{"id": "intro", "fields": ["owner"]}]
+
+
+def test_actions_roles_apply_to_one_id_even_after_a_reply_in_another_channel(tmp_path):
+    _, plan, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    roles.write_text(json.dumps({"reply": {"owner": "Author", "recipient": "Editor"}}))
+    plan.write_text(plan.read_text().replace("## Answered", "  Owner: Author\n  Recipient: Editor\n## Answered"))
+    check = [*args[:-2], "--ask", "reply", "--review-from", str(roles)]
+    wrong = run(tmp_path, *check, "--json")
+    assert wrong.returncode == 1
+    assert json.loads(wrong.stdout)["role_gaps"] == [{"id": "reply", "fields": ["owner", "recipient"]}]
+    plan.write_text(plan.read_text() + "  Owner: Author\n  Recipient: Editor\n")
+    assert run(tmp_path, *check).returncode == 0
+    plan.write_text(plan.read_text() + "- Duplicate\n  **Decay ID:** reply\n")
+    assert run(tmp_path, *check).returncode == 1
+
+
+def test_actions_private_roles_must_be_unambiguous_and_checked(tmp_path):
+    _, _, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    check = [*args, "--review-from", str(roles)]
+    named = '{"owner":"Writer","recipient":"Editor"}'
+    valid = '{"print":' + named + '}'
+    for bad in ("{}", "[]", "null", "{", '{"print":null}', '{"print":{"owner":"Writer"}}',
+                valid.replace("print", "different"), valid.replace('"Editor"', '""'),
+                valid.replace('"Editor"', '["Editor"]'), valid.replace("Writer", "Writer\\nEditor"),
+                valid.replace('"owner"', '"owner":"Other","owner"'), '{"print":' + named + ',"print":' + named + '}'):
+        roles.write_text(bad)
+        result = run(tmp_path, *check)
+        assert result.returncode == 2 and "day_sweep: review" in result.stderr
+        assert not any(name in result.stdout + result.stderr for name in ("Writer", "Editor", "Other", "different"))
+    roles.write_text(valid)
+    assert run(tmp_path, *check, "--review-from", str(roles)).returncode == 2
+    link = tmp_path / "link.json"
+    link.symlink_to(roles)
+    assert run(tmp_path, *check[:-1], str(link)).returncode == 2
+
+
+def test_actions_stop_when_the_reviewed_roles_change(tmp_path, monkeypatch):
+    _, _, args = carry_pair(tmp_path)
+    roles = tmp_path / "roles.json"
+    roles.write_text(json.dumps({"print": {"owner": "Writer", "recipient": "Editor"}}))
+    module = _load("day_sweep")
+    original = module.decay_sweep.commitments
+
+    def changed(*a, **kw):
+        roles.write_text(roles.read_text() + "\n")
+        return original(*a, **kw)
+
+    monkeypatch.setattr(module.decay_sweep, "commitments", changed)
+    with pytest.raises(SystemExit, match="changed during the comparison"):
+        module.main([*args, "--review-from", str(roles)])
+
+
+def test_actions_checks_the_question_and_reply_even_when_counts_and_statuses_match(tmp_path):
+    _, plan, args = carry_pair(tmp_path)
+    review = tmp_path / "review.json"
+    reply = "https://fixture.slack.com/archives/C123/p1700000100000000"
+    ask = "https://mail.google.com/mail/u/0/#inbox/one"
+    second = "https://mail.google.com/mail/u/0/#inbox/two"
+    checked = {"first": {"source": ask, "evidence": reply, "owner": "Editor", "recipient": "Writer"},
+               "later": {"source": second}}
+    review.write_text(json.dumps(checked))
+    saved = ("## Open Actions\n- Another question\n  **Decay ID:** later\n"
+             f"  **Source:** [new]({second})\n## Answered Questions\n- Earlier question\n"
+             "  **Decay ID:** first\n  **Owner:** Editor\n  Recipient: Writer\n"
+             f"  **Source:** [original]({ask})\n  **Resolved:** 2026-12-08\n  **Evidence:** [reply]({reply})\n")
+    check = [*args[:-2], "--source-count", "2", "--ask", "first", "--ask", "later",
+             "--expect", "later", "open", "--review-from", str(review)]
+    plan.write_text(saved)
+    before = plan.read_bytes(), review.read_bytes()
+    good = run(tmp_path, *check, "--json")
+    data = json.loads(good.stdout)
+    assert good.returncode == 0 and data["references_checked"] == ["first", "later"]
+    assert data["role_gaps"] == data["reference_gaps"] == [] and data["roles_checked"] == ["first"]
+    assert before == (plan.read_bytes(), review.read_bytes())
+    assert run(tmp_path, *check, "--expect", "first", "open").returncode == 2
+    for wrong, fields in (
+            (saved.replace(ask, "PLACE").replace(second, ask).replace("PLACE", second),
+             [("first", "source"), ("later", "source")]),
+            (saved.replace(reply, second), [("first", "evidence")]),
+            (saved.replace(ask, second).replace(reply, ask), [("first", "source"), ("first", "evidence")]),
+            (saved.replace(second, second + "?copy=1"), [("later", "source")]),
+            (saved.replace("**Source:** [new]", "[new]"), [("later", "source")]),
+            (saved + "  **Evidence:** extra\n", [("first", "evidence")])):
+        plan.write_text(wrong)
+        result = run(tmp_path, *check, "--json")
+        out = json.loads(result.stdout)
+        assert result.returncode == 1 and out["open"] == ["later"] and out["resolved"] == ["first"]
+        assert [(r["id"], k) for r in out["reference_gaps"] for k in r["fields"]] == fields
+        assert all(s not in result.stdout + result.stderr for s in (ask, reply, second, "Editor", "extra"))
+    assert "first: check evidence" in run(tmp_path, *check).stdout
+    plan.write_text(saved)
+    del checked["first"]["evidence"]
+    review.write_text(json.dumps(checked))
+    missing = run(tmp_path, *check, "--json")
+    assert missing.returncode == 1
+    assert json.loads(missing.stdout)["reference_gaps"] == [{"id": "first", "fields": ["evidence"]}]
+
+
+def test_actions_local_message_number_identifies_the_request_at_the_start_of_the_action(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    review = tmp_path / "review.json"
+    check = [*args[:-2], "--ask", "update", "--expect", "update", "open", "--review-from", str(review)]
+    task = "## Open Actions\n- **Another update.** Answer WhatsApp 124 on timing.\n  **Decay ID:** update\n"
+    plan.write_text(task)
+    for message in ("WhatsApp 12", "WhatsApp 123", "iMessage 124"):
+        review.write_text(json.dumps({"update": {"source": message}}))
+        result = run(tmp_path, *check)
+        assert result.returncode == 1 and "update: check source" in result.stdout
+        assert "WhatsApp" not in result.stdout and message not in result.stdout
+    review.write_text(json.dumps({"update": {"source": "WhatsApp 124"}}))
+    assert run(tmp_path, *check).returncode == 0
+    prior.write_text(task)
+    for changed in (task.replace("124", "1240"), task.replace("Answer", "Example: Answer"),
+                    task.replace("124", "124-copy"), task + "  **Source:** WhatsApp 123\n"):
+        plan.write_text(changed)
+        assert run(tmp_path, *check).returncode == 1
+    assert run(tmp_path, *args).returncode == 1
+    plan.write_text(task.replace("Answer WhatsApp 124", "Ask").replace("  **Decay", "  Source: WhatsApp 124\n  **Decay"))
+    assert run(tmp_path, *args, "--review-from", str(review)).returncode == 0
+
+
+def test_actions_multiple_reviewed_answers_and_carried_owner(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    ref = tmp_path / "review.json"
+    entry = "## Open Actions\n- Question\n  **Decay ID:** check\n  Owner: Writer\n  Source: local-1\n"
+    prior.write_text(entry)
+    plan.write_text(entry.replace("Writer", "Editor"))
+    ref.write_text(json.dumps({"check": {"source": "local-1"}}))
+    check = [*args, "--review-from", str(ref)]
+    wrong = run(tmp_path, *check, "--json")
+    assert wrong.returncode == 1 and json.loads(wrong.stdout)["carry_gaps"] == [{"id": "check", "fields": ["owner"]}]
+    ref.write_text(json.dumps({"check": {"source": "local-1", "evidence": ["chat-2", "mail-3"]}}))
+    answers = "  **Evidence:** mail-3\n  **Evidence:** chat-2\n"
+    plan.write_text(entry + answers)
+    assert run(tmp_path, *check).returncode == 1
+    resolved = entry + "  **Resolved:** 2026-12-08\n" + answers
+    plan.write_text(resolved)
+    assert run(tmp_path, *check).returncode == 0
+    plan.write_text(resolved.replace("mail-3", "chat-2"))
+    assert run(tmp_path, *check).returncode == 1
+    for bad in ({"source": "local-1", "evidence": []}, {"evidence": "chat-2"}, {"source": ["a", "a"]},
+                {"source": "unknown\nrecord"}, {"source": 1}, {"source": "https://www.linkedin.com/messaging/thread/new/"},
+                {"source": ["local-1", None]}, {"source": "local-1", "replies": "mail-3"}):
+        ref.write_text(json.dumps({"check": bad}))
+        result = run(tmp_path, *check)
+        assert result.returncode == 2 and "local-1" not in result.stderr and "linkedin" not in result.stderr
+
+
+def test_carry_source_labeled_inbox_cannot_verify_an_answer(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    prior.write_text("## Open Actions\n- Reply\n  **Decay ID:** reply\n")
+    plan.write_text(plan.read_text() + "  **Source:** [Inbox](https://www.messenger.com/t/)\n")
+    result = run(tmp_path, *args, "--ask", "reply", "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["source_review"] == ["reply"]
+    assert "messenger" not in result.stdout
+
+
+def test_carry_source_ignores_navigation_and_unrelated_supporting_links(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    task = "## Open Actions\n- Check\n  **Decay ID:** room\n"
+    prior.write_text(task + "  [prior day](2026-12-07.md) [map](https://example.org/map)\n"
+                     "  [inbox](https://www.linkedin.com/messaging/thread/new/?inboxType=SECONDARY)\n"
+                     "  [topic](https://fixture.slack.com/archives/C123)\n"
+                     "  [inbox](https://www.facebook.com/messages/t/)\n")
+    plan.write_text(task)
+    assert run(tmp_path, *args).returncode == 0
+
+
+def test_carry_keeps_a_quiet_promise_separate_from_new_messages(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    args += ["--source-count", "2", "--ask", "call", "--ask", "reply", "--expect", "reply", "resolved"]
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1, result.stderr
+    out = json.loads(result.stdout)
+    assert out["source_count"] == 2 and out["expected"] == 3 and out["carried"] == ["reply", "print"]
+    assert out["open"] == ["call"] and out["resolved"] == ["reply"] and out["missing"] == ["print"]
+    assert "missing: print" in run(tmp_path, *args).stdout
+    args[args.index("2")] = "3"
+    assert run(tmp_path, *args).returncode == 2  # the old promise cannot stand in for an unread request
+
+
+def test_carry_only_preserves_the_original_deadline_and_named_fields(tmp_path):
+    prior, plan, args = carry_pair(tmp_path)
+    plan.write_text(plan.read_text() + "## Waiting On Others\n- Printed copies\n  **Decay ID:** print\n"
+                    "  **Decays:** 2026-12-10\n  **Deadline:** 2026-12-09 11:00 UTC\n  **Owner:** \n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and "Other reader" not in result.stdout and "thread-5" not in result.stdout
+    assert json.loads(result.stdout)["carry_gaps"] == [{"id": "print", "fields": ["deadline", "owner", "source"]}]
+    assert "print: check deadline, owner, source" in run(tmp_path, *args).stdout
+    plan.write_text(plan.read_text().replace("  **Owner:** \n", "  Owner: Other reader\n  **Source:** `thread-5`\n"))
+    assert run(tmp_path, *args).returncode == 1
+    assert run(tmp_path, *args, "--expect-deadline", "print", "2026-12-09 11:00 UTC").returncode == 0
+    plan.write_text(plan.read_text().replace("12-09 11:", "12-10 11:"))
+    before = plan.read_bytes(), prior.read_bytes()
+    result = run(tmp_path, *args)
+    assert result.returncode == 0 and "2 carried" in result.stdout and "1 resolved" in result.stdout
+    assert before == (plan.read_bytes(), prior.read_bytes())
+
+
+def test_carry_keeps_an_unsupported_resolution_and_a_duplicate_unclear(tmp_path):
+    _, plan, args = carry_pair(tmp_path)
+    plan.write_text(plan.read_text().split("  **Evidence:**")[0] + "## Open Actions\n" +
+                    "- First\n  **Decay ID:** print\n- Second\n  **Decay ID:** print\n")
+    result = run(tmp_path, *args, "--json")
+    assert result.returncode == 1 and json.loads(result.stdout)["unclear"] == ["reply", "print"]
+
+
+@pytest.mark.parametrize("extra", ["- Check the price\n", "- Same\n  **Decay ID:** print\n",
+                                   "- Two\n  **Decay ID:** one\n  **Decay ID:** two\n",
+                                   "| Task | Owner |\n| --- | --- |\n| Check | Vendor |\n",
+                                   "- Invalid\n  **Decay ID:** bad word\n"])
+def test_carry_never_loses_an_unidentified_prior_action(tmp_path, extra):
+    prior, _, args = carry_pair(tmp_path)
+    prior.write_text(prior.read_text() + "## Personal follow-through\n" + extra)
+    result = run(tmp_path, *args)
+    assert result.returncode == 2 and "prior" in result.stderr and "line" in result.stderr
+
+
+@pytest.mark.parametrize("case", ["future", "other", "linked", "multiple", "current", "review"])
+def test_carry_requires_a_distinct_earlier_plan_in_the_same_folder(tmp_path, case):
+    prior, plan, args = carry_pair(tmp_path)
+    if case == "future":
+        args[-1] = str(prior.rename(tmp_path / "2026-12-10.md"))
+    elif case == "other":
+        (tmp_path / "other").mkdir()
+        args[-1] = str(prior.rename(tmp_path / "other" / prior.name))
+    elif case == "linked":
+        earlier = tmp_path / "2026-12-07.md"
+        earlier.symlink_to(prior)
+        args[-1] = str(earlier)
+    elif case == "current":
+        args[-1] = str(plan)
+    elif case == "review":
+        args += ["--review-list", str(prior), "Open Actions", "reply"]
+    else:
+        args += ["--carry-from", str(prior)]
+    result = run(tmp_path, *args)
+    assert result.returncode == 2 and "day_sweep:" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_carry_stops_if_prior_changes_during_the_read(tmp_path, monkeypatch):
+    prior, plan, args = carry_pair(tmp_path)
+    module = _load("day_sweep")
+    original = module.decay_sweep.commitments
+
+    def changed(path, **kw):
+        if path == plan:
+            prior.write_text(prior.read_text() + "\nNew note\n")
+        return original(path, **kw)
+
+    monkeypatch.setattr(module.decay_sweep, "commitments", changed)
+    with pytest.raises(SystemExit, match="changed during the comparison"):
+        module.main(args)
+
+
+def test_actions_refuse_a_source_that_changed_while_reading_the_plan(tmp_path, monkeypatch):
+    _, review, args = action_plan(tmp_path)
+    module = _load("day_sweep")
+    original = module.decay_sweep.commitments
+
+    def changed(*a, **kw):
+        review.write_text(review.read_text() + "\nMore text\n")
+        return original(*a, **kw)
+
+    monkeypatch.setattr(module.decay_sweep, "commitments", changed)
+    with pytest.raises(SystemExit, match="changed during the comparison"):
+        module.main(args)
+
+
 # --- the plan: every declared source from its last verified read --------------------------------------------------
 
 MANIFEST = ("workspace: desk\naccounts:\n  - address: pat@example.com\n    transport: gmail\n    role: primary\n"

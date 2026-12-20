@@ -123,7 +123,7 @@ Keep the saved manifest from filing, with the absolute path and SHA-256 of each 
 For a single exchange or a split, keep the exact passage under `## Verbatim transcript` in each file.
 The fetcher matches each passage to the source regardless of the order of the filenames.
 
-When a meeting combines sources, the same exchange repeats, or another meeting interrupts this one,
+When the same exchange repeats, one source contributes separate passages or another meeting interrupts this one,
 identify which lines of the primary source each file preserves. Supply `source_ranges` on that file's
 manifest entry for the source being verified. Each triple gives the first and last source lines inclusive
 and the first matching line in the saved verbatim section. Count nonblank lines starting at 1 on each
@@ -134,13 +134,56 @@ and check additional material against its own primary export. The check establis
 selected source alone. Keep ambiguous passages open. Neither an added sentence in the notes nor
 a new digest of a shortened file can supply missing speech.
 
+Before filing a meeting that combines recordings, check the exports together. For the example above,
+the recorder's manifest lists only the first meeting. If its export has just the two additional lines,
+its range is `[[1, 2, 7]]`. Both manifests must use the same absolute path and SHA-256 for that file.
+From the folder with the archived exports and reviewed manifests, run the installed verifier.
+
+```sh
+python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-meeting-transcripts/verify_transcripts.py" \
+  --source-transcript call.txt --saved-manifest call.json \
+  --also-source recorder.txt recorder.json --json
+```
+
+Repeat `--also-source` once per additional recording, up to 32 sources in total. Check `source_count`
+against the inventory. Each export must be fully accounted for. Two exports may point to the same
+saved line. When an entire export occurs exactly once in the saved conversation, the joint check
+can locate it without a range. It still checks every line on both sides. For an incomplete file,
+`failed_sources` identifies failed checks by source number, starting at 1 in command order.
+When the verifier can locate the conversation, `unmatched_saved_lines` counts lines without
+verified coverage. `unmatched_saved_ranges` lists the first ten gaps as inclusive line numbers.
+A mismatch can leave a whole span unverified. Inspect the join against the
+originals and retain both if uncertain. Generated notes remain separate. Recheck after any change to a
+file or its ranges. The named Google fetch verifies its own source only.
+
+In an older filing, count speech in a Plaud opening, the Google Meet conversation and a
+Plaud continuation in that order. Exclude the three section headings from line numbers.
+Use one heading level for all three. Leave speaker names, timestamps and speech exactly
+as recorded. A quotation in an appendix or in the recorder notes cannot fill a gap.
+
 An earlier filing receipt without this check stays open in a sweep. Review the original export and
 the saved files before replacing that receipt using the previous digest as described below. Run the
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
 and the source snapshot. Commit the private filing record it returns together with the meeting files.
 The record uses filenames relative to the meetings folder, so it can move with the archive to another Mac.
 
-A repeat fetch checks that private record. A changed word, a missing meeting or an extra meeting that names
+**An older filing may name the Google document and lack a source snapshot line.** Leave its bytes intact.
+Run the named fetch and inspect the returned document ID, `canonical_files` and `source_snapshot`.
+Compare the selected tab and notes against the archived originals. Confirm that each file names this
+document in its source header. Review all the saved hashes, passages and ranges before registering.
+With `--record-filing`, add `--reviewed-snapshot` followed by the 64 hexadecimal digits after `sha256:`
+from the reviewed snapshot. The private filing record can then hold that snapshot for these files.
+Registration requires the same source on the new read and full transcript coverage. A conflicting
+snapshot, missing transcript, changed source or missing provider ID keeps the filing open.
+The normal rule for replacing a previous receipt still applies. Repeat reads need no extra options.
+
+A repeat fetch checks that private record. An unchanged ordinary export keeps its original fetch date,
+even when read on another day. A different account cannot replace the export with `--force`.
+The daily window rechecks the Google document for a reviewed filing or ordinary export. A
+`local-only` result locates an earlier file for review. It cannot verify the original words.
+Run the joint check above for any additional recordings.
+
+A changed word, a missing meeting or an extra meeting that names
 the source requires reconciliation. A window sweep keeps a registered source on its unsaved list if a
 file is missing or its bytes changed. For older combined files without a record, recover the originals and
 verify all their intervals before registering the set. To amend an established filing, keep its history,
@@ -181,6 +224,10 @@ verifying the exact set.
 The verifier counts timestamps and speaker lines. A short conversation can fall below both thresholds.
 For an exact file check, `--source-transcript <primary-export.txt>` compares the entire verbatim section
 with the archived primary transcript, including its timestamps and speaker labels.
+The check recognizes earlier headings such as `## Full transcript` and `## Transcript (verbatim)`
+and stops before a separate notes or summary section. Two transcript headings are ambiguous.
+Keep new filings under `## Verbatim transcript`. A low count alone calls for a comparison with
+the original before adding anything to a short file.
 Do not use a count of speakers or timestamps to conclude that all the words survived.
 A saved manifest lets the check cover several files in one pass. Each can hold a distinct passage.
 The verifier compares all nonblank lines in order within each passage, including timestamps and

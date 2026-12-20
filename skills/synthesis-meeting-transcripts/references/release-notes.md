@@ -1,10 +1,14 @@
-# Release notes for 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.8.2 — locate overlapping recordings and gaps in a saved conversation
+- 1.8.1 — check the saved conversation before the appendix
+- 1.8.0 — check a meeting against all its recordings together
+- 1.7.0 — verify earlier meeting files in place
 - 1.6.0 — check every source line at the first filing
 - 1.5.0 — verify the complete filing on a repeat import
 - 1.4.0: the connector's autostart runs the runtime's sealed copy
@@ -23,6 +27,39 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.8.2 — locate overlapping recordings and gaps in a saved conversation
+
+The joint check can place a whole export that appears exactly once inside a longer saved
+conversation. The check identifies the source numbers that need review and the first ten
+unverified stretches of saved lines. Repeated passages still need explicit line numbers.
+
+## 1.8.1 — check the saved conversation before the appendix
+
+An appendix can quote a complete export while the saved conversation is missing a turn.
+The comparison now stops before appendices and recorder or source notes. It recognizes
+older top-level transcript headings, the original returned transcript and the conversation
+from Google Meet. A normal export can still put tool notes before the verbatim section.
+The joint check includes the words in a Plaud opening and continuation in saved line order.
+Unmatched speakers, times and words require review against the original recordings.
+
+## 1.8.0 — check a meeting against all its recordings together
+
+Two recordings can share an exchange. Saving the exchange once is enough. A duplicated turn at
+the join can pass separate checks of both exports. The [joint check](protocol-steps.md#when-recordings-overlap)
+reports any saved speech that the reviewed passages leave unexplained. Each meeting counts once,
+even when several exports name it. The reviewer still establishes who spoke and where each meeting ends.
+
+The daily sweep checks current Google documents against their reviewed filings and ordinary
+exports. A changed sentence under the same document ID reopens the item. A header alone points
+to an earlier filing for review. An unchanged export keeps its original fetch date on repeat reads.
+
+## 1.7.0 — verify earlier meeting files in place
+
+An intact short conversation can fall below the structural thresholds. Compare it against the archived
+transcript before attempting a repair. The verifier recognizes more transcript and notes headings.
+For [an earlier filing](protocol-steps.md#when-recordings-overlap), the reviewed receipt can carry
+the source snapshot without changing the saved meeting.
 
 ## 1.6.0 — check every source line at the first filing
 

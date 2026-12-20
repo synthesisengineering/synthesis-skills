@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.6.0"
+SCRIPT_VERSION = "1.8.2"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -206,24 +206,72 @@ def _lines(text):
     return [line for line in text.splitlines() if line.strip()]
 
 
-def _match_source(content, primary, covered, ranges):
+# Older filings label the same sections differently. Allow a source annotation after
+# a recognized heading. Never look for a matching sentence anywhere in the notes.
+SPEECH_HEADING = re.compile(
+    r"(?im)^#{1,6}[ \t]+(?:📖[ \t]*)?(?:(?:full|verbatim|primary|gemini|plaud)[ \t]+){0,3}"
+    r"(?:(?:transcript|conversation) from Google Meet|transcript(?: as returned)?"
+    r"(?:[ \t]+(?:\([^\n]*\)|[-–—:][ \t]+[^\n]+))?)[ \t]*\r?$")
+NOTES_HEADING = re.compile(
+    r"(?im)^#{1,6}[ \t]+(?:📝[ \t]*)?(?:(?:ai[- ]generated|generated|tool|gemini|plaud|ai|source|recorder)[ \t]+){0,2}"
+    r"(?:appendix|appendices|notes|summary)\b")
+APPENDIX = re.compile(r"(?im)^#{1,6}[ \t]+(?:appendix|appendices|source notes|recorder notes|gemini notes)\b")
+RECORDER_SECTION = re.compile(
+    r"(?im)^(#{1,6})[ \t]+(opening|continuation) (?:from|captured by|recorded by) Plaud[ \t]*\r?$")
+
+
+def _verbatim_passage(body, speech):
+    """Include each recorder section in saved-line numbering, with its exact labels and times."""
+    depth = len(speech[0].split()[0])
+    before = list(NOTES_HEADING.finditer(body, 0, speech.start()))
+    if any(len(m[0].split()[0]) < depth for m in before):
+        return ""
+    end = NOTES_HEADING.search(body, speech.end())
+    stop = end.start() if end else len(body)
+    sections = list(RECORDER_SECTION.finditer(body, 0, stop))
+    parts = [speech]
+    for section in sections:
+        if len(section[1]) != depth:
+            return ""
+        if section[2].lower() == "opening" and section.start() < speech.start() and parts[0] is speech:
+            if before and before[-1].start() > section.start():
+                return ""
+            parts.insert(0, section)
+        elif section[2].lower() == "continuation" and section.start() > speech.start() and parts[-1] is speech:
+            parts.append(section)
+        else:
+            return ""
+    ends = [m.start() for m in parts[1:]] + [stop]
+    chunks = [body[m.end():limit] for m, limit in zip(parts, ends)]
+    return "\n".join(chunks) if all(chunk.strip() for chunk in chunks) else ""
+
+
+def _match_source(content, primary, covered, ranges, matched=None):
     """Check this file's part of a filing. Only verbatim lines can discharge source lines."""
-    sections = re.split(r"(?im)^##[ \t]+Verbatim transcript(?:[ \t]+\([^\n]*\))?[ \t]*\r?$", content)
-    if len(sections) != 2 or not primary:
+    # An appendix can reproduce the complete original even if the filed conversation is empty.
+    body = APPENDIX.split(content, maxsplit=1)[0]
+    speech = SPEECH_HEADING.search(body)
+    if not primary or not speech or SPEECH_HEADING.search(body, speech.end()):
         return False
-    passage = re.split(r"(?im)^##[ \t]+(?:Generated notes|Tool notes)\b", sections[1], maxsplit=1)[0]
+    passage = _verbatim_passage(body, speech)
     saved = _lines(passage)
     if not saved:
         return False
+    if matched is not None and not matched:
+        matched.extend(bytearray(len(saved)))
     if ranges is None:
         # A single, unambiguous contiguous portion needs no manual line numbers.
         text = "\n" + "\n".join(primary) + "\n"
         piece = "\n" + "\n".join(saved) + "\n"
+        # Only the joint check proves coverage of the rest of a longer saved conversation.
+        inside = matched is not None and len(primary) < len(saved)
+        if inside:
+            text, piece = piece, text
         pos = text.find(piece)
         if pos < 0 or pos != text.rfind(piece):
             return False
         start = text.count("\n", 0, pos) + 1
-        ranges = [[start, start + len(saved) - 1, 1]]
+        ranges = [[1, len(primary), start]] if inside else [[start, start + len(saved) - 1, 1]]
     if not isinstance(ranges, list) or not ranges or len(ranges) > len(saved):
         return False
     last_source = last_saved = 0
@@ -237,6 +285,8 @@ def _match_source(content, primary, covered, ranges):
         if any(covered[first-1:last]) or primary[first-1:last] != saved[at-1:end]:
             return False
         covered[first-1:last] = b"\x01" * (last - first + 1)
+        if matched is not None:
+            matched[at-1:end] = covered[first-1:last]
         last_source, last_saved = last, end
     return bool(count_timestamps(passage) and count_speaker_lines(passage)
                 or count_standalone_timestamp_lines(passage) >= DENSE_STANDALONE_TS_LINES)
@@ -300,6 +350,7 @@ def audit_files(
     expected_hashes=None,
     source_transcript=None,
     source_ranges=None,
+    saved_coverage=None,
 ):
     """Verify exactly this saved set; no glob, prefix skip, or stale neighbor can substitute."""
     results = []
@@ -371,9 +422,10 @@ def audit_files(
             ok = content_complete(content, min_markers, min_speakers)
         else:
             spans = (ranges[str(path)] or []) if str(path) in ranges else None
+            matched = saved_coverage.setdefault(path, bytearray()) if saved_coverage is not None else None
             ok = (NO_SOURCE_TRANSCRIPT_MARKER not in content and
                   (expected_hashes is not None or len(normalized) == 1) and
-                  _match_source(content, primary, covered, spans))
+                  _match_source(content, primary, covered, spans, matched))
         results.append(
             {
                 "file": path.name,
@@ -386,10 +438,54 @@ def audit_files(
                 "keyed_image_links": len(KEYED_IMAGE.findall(content)),
             }
         )
+        if not ok:
+            results[-1]["reason"] = ("below the structural thresholds. Check the exact file with --source-transcript"
+                                     if primary is None else "check the verbatim section, speaker labels, times and ranges")
     if primary is not None and (not covered or not all(covered)):
         for result in results:
             result.update(status="INCOMPLETE", reason="saved set does not cover the full source transcript")
     return results
+
+
+def _audit_sources(pairs):
+    """A source line belongs to one saved interval. Several recordings can support one saved line."""
+    if not 2 <= len(pairs) <= 32:
+        raise ValueError("a combined check requires two to 32 source transcripts")
+    seen = set()
+    hashes, coverage, results = {}, {}, {}
+    failed = {}
+    for number, (source, manifest) in enumerate(pairs, 1):
+        path = Path(source)
+        info = path.stat()
+        identity = info.st_dev, info.st_ino
+        if identity in seen:
+            raise ValueError("each source transcript must be a distinct file")
+        seen.add(identity)
+        expected, ranges = saved_file_hashes(manifest)
+        for name, digest in expected.items():
+            if hashes.setdefault(name, digest) != digest:
+                raise ValueError("source manifests disagree on the saved file digest")
+        if len(hashes) > 10000:
+            raise ValueError("too many saved files across source manifests")
+        paths = sorted(map(Path, expected))
+        rows = audit_files(paths, expected_hashes=expected, source_ranges=ranges,
+                           source_transcript=read_exact(path).decode("utf-8"), saved_coverage=coverage)
+        for saved, row in zip(paths, rows):
+            if row["status"] == "INCOMPLETE":
+                failed.setdefault(saved, []).append(number)
+            if saved not in results or row["status"] == "INCOMPLETE":
+                results[saved] = row
+    for saved, row in results.items():
+        if saved in failed:
+            row["failed_sources"] = failed[saved]
+        missing = coverage[saved].count(0)
+        if missing:
+            from itertools import islice
+            gaps = re.finditer(b"\x00+", coverage[saved])
+            row.update(status="INCOMPLETE", unmatched_saved_lines=missing,
+                       unmatched_saved_ranges=[[m.start() + 1, m.end()] for m in islice(gaps, 10)])
+            row.setdefault("reason", f"{missing} saved verbatim line(s) unmatched across the supplied sources")
+    return [results[path] for path in sorted(results)]
 
 
 def audit_dir(
@@ -445,6 +541,8 @@ def main(argv=None) -> int:
         help="JSON list of exact absolute path and sha256 pairs from this save",
     )
     parser.add_argument("--source-transcript", help="match all spoken lines in the archived primary transcript exactly once")
+    parser.add_argument("--also-source", nargs=2, action="append", default=[], metavar=("TRANSCRIPT", "MANIFEST"),
+                        help="include another export and its manifest, checking every saved line too (repeatable)")
     args = parser.parse_args(argv)
 
     if args.version:
@@ -462,7 +560,11 @@ def main(argv=None) -> int:
         Path(args.meetings_dir).expanduser().resolve() if args.meetings_dir else None
     )
     try:
-        if exact:
+        if args.also_source:
+            if args.file or meetings_dir is not None or not (args.source_transcript and args.saved_manifest):
+                raise ValueError("--also-source requires --source-transcript and --saved-manifest only")
+            results = _audit_sources([(args.source_transcript, args.saved_manifest), *args.also_source])
+        elif exact:
             if meetings_dir is not None or (args.file and args.saved_manifest):
                 raise ValueError("choose a directory, exact files, or saved manifest")
             expected, ranges = None, {}
@@ -527,6 +629,9 @@ def main(argv=None) -> int:
                     "unverified_remainder": UNVERIFIED_REMAINDER,
                     "dir": str(meetings_dir) if meetings_dir else None,
                     "scope": "exact-saved-files" if exact else "directory",
+                    "source_count": int(bool(args.source_transcript)) + len(args.also_source),
+                    "coverage": ("sources-and-saved-lines" if args.also_source else
+                                 "selected-source" if args.source_transcript else "structure"),
                     "min_markers": args.min_markers,
                     "min_speakers": args.min_speakers,
                     "total_files": len(results),  # the corpus that was audited
@@ -547,9 +652,13 @@ def main(argv=None) -> int:
             f"Detector version: {SCRIPT_VERSION} (must match SKILL.md frontmatter — if you expected a newer fix and don't see it, you're running a stale copy)"
         )
         print(f"Control class: {CONTROL_CLASS}; authority receipt: no")
-        print(
-            f"Thresholds: ≥{args.min_markers} timestamps + ≥{args.min_speakers} speaker lines"
-        )
+        if args.also_source:
+            print(f"Checking {len(args.also_source) + 1} sources and every saved verbatim line together.")
+        elif args.source_transcript:
+            print("Matching every nonblank source line against the saved verbatim sections.")
+            print("For a combined meeting, include each other export and its manifest with --also-source.")
+        else:
+            print(f"Thresholds: ≥{args.min_markers} timestamps + ≥{args.min_speakers} speaker lines")
         print(
             f"Skip prefixes: {SKIP_PREFIXES} · No-source-transcript marker: {NO_SOURCE_TRANSCRIPT_MARKER}"
         )
@@ -563,6 +672,12 @@ def main(argv=None) -> int:
             print(
                 f"{r['status']:<25} {r['timestamps']:<8} {r['speakers']:<6} {heading:<5} {r['size_kb']:<9} {r['file']}"
             )
+            if r.get("reason"):
+                print(f"  {r['reason']}")
+            if r.get("failed_sources"):
+                print(f"  Check source numbers {r['failed_sources']} in command order.")
+            if r.get("unmatched_saved_ranges"):
+                print(f"  {r['unmatched_saved_lines']} unverified saved lines. First ranges {r['unmatched_saved_ranges']}")
         if not listed:
             print("(none — no audited file matches the active listing filter)")
         print()
@@ -585,9 +700,7 @@ def main(argv=None) -> int:
             print("Replace each key with REDACTED (verify_transcripts.redact_image_keys) before committing.")
         if incomplete_count:
             print()
-            print("Incomplete files need backfill: re-fetch the source Google Doc")
-            print("with the full transcript content and append under a")
-            print("'## 📖 Full Gemini Notes + Verbatim Transcript' section.")
+            print("Check the archived primary export and the saved transcript before changing any file.")
 
     return 1 if incomplete_count or keyed_files else 0
 

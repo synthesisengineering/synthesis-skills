@@ -61,12 +61,22 @@ The value is written in the run's local time with its offset, because
 `sync_watermark.py` reads a time without an offset as local time, and Python 3.9
 cannot read a trailing `Z`.
 
-A document counts as saved when the meeting record names its Google source in the
+The inventory finds a local meeting when the record names its Google source in the
 first 4,000 characters of the header. The reader recognizes `google-drive:<id>`,
 a Google Docs link, or a source line that labels a backticked ID as a Gemini
 document or Google Drive ID. A combined record can name several Google documents
 and a Plaud recording in either order. Each Google document counts separately.
 Links in the transcript and identifiers belonging to other recorders do not count.
+
+For each declared document with a reviewed filing or ordinary export, the sweep reads
+the current document once, including its notes and transcript tabs. It compares the
+source and saved files without changing them. A changed document appears in
+`unsaved` even if its ID stayed the same. If a source read fails, `source_check`
+is `unknown` and `advance_through` is empty. An older header match alone is
+`local-only`. Its ID appears in `review_required` and the command exits 1.
+Keep the watermark where it is until the [filing review](../references/protocol-steps.md#when-recordings-overlap)
+and another sweep succeed. The sweep reads no contents from undeclared documents.
+
 Drive's listing cannot prove itself complete. A full page, a `nextPageToken` line or
 Drive's `incompleteSearch` warning on a declared pattern's search names that pattern
 in `bounded_patterns` and leaves `advance_through` empty. The listing is what Drive
@@ -83,8 +93,8 @@ search appears as `(undeclared)` in `bounded_patterns` and does not hold the
 watermark either. With no patterns declared, the generic pattern is the only search,
 named `(generic)`.
 
-The command exits 0 when every declared doc is saved and `advance_through` is set,
-and 1 otherwise.
+The command exits 0 when every declared document is verified, `review_required`
+is empty and `advance_through` is set. An exit of 1 means the sweep is incomplete.
 
 ## When the MCP tools go missing
 

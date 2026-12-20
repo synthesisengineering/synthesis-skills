@@ -175,6 +175,115 @@ def test_discovery_requires_the_workspace_domain(tmp_path: Path) -> None:
     assert result.returncode == 2 and "slack_workspace_domain" in result.stderr
 
 
+ENTERPRISE = ("\nslack_workspace_domain: fixture.slack.com\nslack_workspace_id: T0HOME01\n"
+              "slack_enterprise_domain: example.enterprise.slack.com\n")
+
+
+def test_enterprise_links_match_workspace_and_conversation(tmp_path):
+    config = write_config(tmp_path, CONFIG.replace(
+        "    dm_id: D0EXAMPLE02", "    dm_id: D0EXAMPLE02\n    active: false"
+    ) + ENTERPRISE)
+    before = config.read_bytes()
+    context = tmp_path / "conversations.json"
+    ids = ["D0FOUND01", "D0THANKS02", "G0FOUND03", "D0EXAMPLE02"]
+    context.write_text(json.dumps([{"id": i, "context_team_id": "T0HOME01",
+                                    "is_im": i.startswith("D"), "is_mpim": i.startswith("G")} for i in ids]))
+    args = ["--config", str(config), "--conversation-context", str(context), "--json"]
+    for i in ids + ids[:1]:
+        args.extend(["--dm-link" if i.startswith("D") else "--group-dm-link",
+                     f"https://example.enterprise.slack.com/archives/{i}/p1700000100000000?thread_ts=1699400000.000000"])
+    result = run_cli(*args)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["slack"] == [
+        "C0EXAMPLE01", "C0EXAMPLE02", "D0EXAMPLE01", "C0EXAMPLE03", *ids[:3]
+    ]
+    assert config.read_bytes() == before
+
+
+@pytest.mark.parametrize("case", [
+    "unconfigured", "different enterprise", "lookalike", "missing workspace", "wrong workspace",
+    "wrong conversation", "wrong kind", "duplicate", "empty", "no context", "malformed", "wrong field",
+])
+def test_shared_host_never_authorizes_discovery_alone(tmp_path, case):
+    setup = ENTERPRISE
+    if case == "unconfigured":
+        setup = setup.split("slack_enterprise_domain")[0]
+    if case == "missing workspace":
+        setup = setup.replace("slack_workspace_id: T0HOME01", "")
+    host = {"different enterprise": "else.enterprise.slack.com",
+            "lookalike": "example.enterprise.slack.com.example.org"}.get(case, "example.enterprise.slack.com")
+    args = ["--config", str(write_config(tmp_path, CONFIG + setup)), "--dm-link",
+            f"https://{host}/archives/D0FOUND01/p1700000100000000", "--json"]
+    row = {"id": "D0FOUND01", "context_team_id": "T0HOME01", "is_im": True}
+    row.update({"wrong workspace": {"context_team_id": "T0OTHER01"},
+                "wrong conversation": {"id": "D0OTHER01"},
+                "wrong kind": {"is_im": False}, "wrong field": {"is_im": "true"}}.get(case, {}))
+    if case != "no context":
+        context = tmp_path / "conversations.json"
+        rows = {"duplicate": [row, row], "empty": []}.get(case, [row])
+        context.write_text("[" if case == "malformed" else json.dumps(rows))
+        args.extend(["--conversation-context", str(context)])
+    result = run_cli(*args)
+    assert result.returncode == 2 and not result.stdout and "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    "direct", "group", "unapproved", "wrong organization", "other team", "two teams",
+    "more pages", "missing cursor", "failed", "malformed", "no workspace list",
+    "wrong type", "not shared", "external", "unconfirmed", "wrong enterprise field",
+    "wrong link", "other conversation", "inactive", "wrong target after good one",
+    "wrong team context", "contradictory team", "missing team", "explicit more", "org used as team",
+])
+def test_org_scoped_messages_require_explicit_routing_and_one_workspace(tmp_path, case):
+    config = CONFIG + ENTERPRISE
+    if case != "unapproved":
+        config += "slack_shared_dm_enterprise_id: E0ORG01\n"
+    if case == "missing team":
+        config = config.replace("slack_workspace_id: T0HOME01", "")
+    group = case == "group"
+    cid = "G0GROUP01" if group else "D0FOUND01"
+    if case == "inactive":
+        config = config.replace("    dm_id: D0EXAMPLE02", f"    dm_id: {cid}\n    active: false")
+    row = {"id": cid, "context_team_id": "E0ORG01", "is_org_shared": True, "is_shared": True,
+           "is_mpim" if group else "is_im": True}
+    row.update({"wrong organization": {"context_team_id": "E0ELSE01"},
+                "wrong team context": {"context_team_id": "T0OTHER01"},
+                "contradictory team": {"context_team_id": "T0HOME01"},
+                "wrong enterprise field": {"enterprise_id": "E0ELSE01"},
+                "other conversation": {"id": "D0OTHER01"}, "wrong type": {"is_mpim": True},
+                "not shared": {"is_shared": False}, "external": {"is_ext_shared": True},
+                "unconfirmed": {"is_org_shared": "true"}}.get(case, {}))
+    ctx = tmp_path / "conversations.json"
+    ctx.write_text(json.dumps([row]))
+    host = "wrong" if case == "wrong link" else "example"
+    url = f"https://{host}.enterprise.slack.com/archives/{cid}/p1700000100000000"
+    out = tmp_path / "targets.json"
+    args = ["--config", str(write_config(tmp_path, config)), "--conversation-context", str(ctx),
+            "--group-dm-link" if group else "--dm-link", url, "--out", str(out), "--json"]
+    if case == "wrong target after good one":
+        args.extend(["--dm-link", url.replace(cid, "D0OTHER01")])
+    if case != "no workspace list":
+        workspace = tmp_path / "workspace.json"
+        teams = [{"id": "T0OTHER01" if case in {"other team", "contradictory team"} else "T0HOME01"}]
+        if case == "org used as team":
+            teams = [{"id": "E0ORG01"}]
+        if case == "two teams":
+            teams.append({"id": "T0OTHER01"})
+        page = {} if case == "missing cursor" else {"next_cursor": "more" if case == "more pages" else ""}
+        reply = {"ok": case != "failed", "teams": teams, "response_metadata": page}
+        if case == "explicit more":
+            reply["has_more"] = True
+        workspace.write_text("[" if case == "malformed" else json.dumps(reply))
+        args.extend(["--workspace-context", str(workspace)])
+    result = run_cli(*args)
+    if case in {"direct", "group", "inactive"}:
+        assert result.returncode == 0, result.stderr
+        assert json.loads(out.read_text())["slack"].count(cid) == int(case != "inactive")
+    else:
+        assert result.returncode == 2 and not result.stdout and "Traceback" not in result.stderr
+        assert not out.exists()
+
+
 def test_unidentified_inactive_dm_holds_new_targets(tmp_path: Path) -> None:
     config = write_config(tmp_path, CONFIG.replace("    dm_id: D0EXAMPLE02", "    active: false")
                           + "\nslack_workspace_domain: fixture.slack.com\n")

@@ -353,6 +353,21 @@ def test_each_entry_sends_once_and_the_ledger_names_the_batch_and_the_entry():
     assert guards.check(SLACK, other, CONFIG, session=SESSION) is None
 
 
+def test_preview_of_a_covered_send_reserves_no_batch_entry():
+    import shlex
+    from synthesis import decisions
+    data = granted([CALL])
+    draft = FOLDER / "preview.json"
+    draft.write_text(json.dumps({**CALL, "recommend": "approve", "why": "the answer is due.",
+                                 "if_approved": "the reply goes out.", "if_rejected": "the question stays open."}))
+    line = decisions.prepare(draft, SESSION)
+    with pytest.raises(ValueError, match="already covers"):
+        decisions.review(shlex.split(line)[-1], CONFIG, str(Path.cwd()), SESSION)
+    assert not sends.batches()[0]["spent"] and not today() and not approvals.pending()
+    assert guards.check(SLACK, SAID, CONFIG, session=SESSION) is None
+    assert today()[-1]["how"] == f"batch:{data['digest'][:12]}:0"
+
+
 def test_racing_calls_for_one_entry_send_it_once():
     granted([CALL])
     results, start = [], threading.Barrier(6)
@@ -2255,6 +2270,65 @@ def codex(monkeypatch):
 
 def left(name="replies-1") -> str:
     return sends.describe_batch(next(b for b in sends.batches() if b["batch"] == name))
+
+
+def _draft_proposal(tool):
+    return {"tool": tool, "input": {"repository_full_name": "example/manual", "head": "codex/tables",
+                                    "base": "main", "draft": True, "title": "Check tables", "body": "Review alignment."},
+            "recommend": "approve", "why": "the change is ready for review.",
+            "if_approved": "the draft opens.", "if_rejected": "the branch stays without a draft."}
+
+
+@pytest.mark.parametrize("listed,wire", [
+    ("github_create_pull_request", "github__create_pull_request"),
+    ("google_calendar_create_event", "google_calendar__create_event"),
+    ("slack.slack_send_message", "slack__slack_send_message"),
+])
+def test_one_action_checks_the_hook_name_before_preparation_and_again_at_review(codex, tmp_path, listed, wire):
+    from synthesis import decisions
+    proposal = _draft_proposal(sends.APPS + listed)
+    draft = tmp_path / "draft.json"
+    draft.write_text(json.dumps(proposal))
+    with pytest.raises(ValueError, match=sends.APPS + wire):
+        decisions.prepare(draft, CODEX)
+    # A preview staged by an older shell must fail before the hook files a request.
+    with approvals.issuing(CODEX):
+        ref = approvals.stage_send("tool-preview", {"proposal": proposal, "cwd": os.path.realpath(os.getcwd())})
+    with pytest.raises(ValueError, match=sends.APPS + wire):
+        decisions.review(ref, CONFIG, os.getcwd(), CODEX)
+    assert not approvals.pending() and not today()
+
+
+def test_a_codex_app_preview_needs_the_originating_harness(tmp_path, monkeypatch, sender_session):
+    from synthesis import decisions
+    draft = tmp_path / "draft.json"
+    draft.write_text(json.dumps(_draft_proposal(sends.APPS + "github__create_pull_request")))
+    monkeypatch.setenv("CODEX_THREAD_ID", "S-inherited")
+    with pytest.raises(ValueError, match="Claude Code"):
+        decisions.prepare(draft, sender_session)
+    with pytest.raises(ValueError, match="Codex chat"):
+        decisions.prepare(draft, {"session_id": "missing", "transcript_path": str(tmp_path / "unknown")})
+    assert not approvals.pending()
+
+
+def test_one_codex_preview_covers_only_the_exact_draft_once(codex, tmp_path, monkeypatch):
+    import shlex
+    from synthesis import decisions
+    wire = sends.APPS + "github__create_pull_request"
+    proposal = _draft_proposal(wire)
+    draft = tmp_path / "draft.json"
+    draft.write_text(json.dumps(proposal))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    line = decisions.prepare(draft, CODEX)
+    session = {**CODEX, "transcript_path": approvals.transcript(CODEX)}
+    preview = decisions.review(shlex.split(line)[-1], CONFIG, os.getcwd(), session)
+    assert wire in preview and len(approvals.pending()) == 1
+    codex(preview)
+    given = proposal["input"]
+    assert guards.check(wire, dict(given, base="other"), CONFIG, session=session)
+    assert guards.check(wire.replace("github__", "github_"), given, CONFIG, session=session)
+    assert guards.check(wire, given, CONFIG, session=session) is None
+    assert guards.check(wire, given, CONFIG, session=session)
 
 
 def test_the_spelling_codexs_code_mode_lists_is_refused_before_any_code_and_the_hooks_name_is_given(codex):

@@ -1,13 +1,26 @@
 # Slack sync — version history and rationale
 
 Contents:
-- Releases, newest first: v4.2.0, v4.1.0, v4.0.0, v3.14.0, v3.13.0, v3.11.0, v3.10.0, v3.9.0, v3.8.0, v3.7.0, v3.6.0, v3.5.0, v3.4.0, v3.3.1, v3.3.0, v3.2.0, v3.1.0, v3.0.0
+- Releases, newest first: v4.4.0, v4.3.0, v4.2.0, v4.1.0, v4.0.0, v3.14.0, v3.13.0, v3.11.0, v3.10.0, v3.9.0, v3.8.0, v3.7.0, v3.6.0, v3.5.0, v3.4.0, v3.3.1, v3.3.0, v3.2.0, v3.1.0, v3.0.0
 - Why Each Step Matters
 
 The sync protocol lives in [SKILL.md](../SKILL.md). This file keeps the
 release-by-release record of why each rule exists — the incidents and the
 design choices — so the main document stays within the repository's
 500-line budget without losing the reasoning. Newest first.
+
+## v4.4.0 — Verify routing for organization-wide direct messages
+
+Slack can return an organization ID for a shared direct message. Preflight requires
+the owner's explicit routing choice, the sharing flags for that conversation and an
+independent list showing a single authorized workspace. A missing required field or
+conflicting workspace leaves the review open.
+
+## v4.3.0 — Check Enterprise permalinks against the workspace
+
+The same conversation can appear under a workspace address and a shared Enterprise address.
+Preflight checks the configured Enterprise host and compares the conversation ID, type and
+workspace ID with metadata from the current sweep. Each eligible conversation appears once.
 
 ## v4.2.0 — Rewritten to the skill-writing standard
 

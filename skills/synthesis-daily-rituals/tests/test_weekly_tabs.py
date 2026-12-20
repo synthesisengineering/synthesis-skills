@@ -1,6 +1,8 @@
 """Exercise the Friday and weekend ritual through its command, using invented browser reads."""
+from datetime import date
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -53,7 +55,8 @@ def write(path, data):
 
 def read_for(scope, tabs, **extra):
     return dict(scope=scope, verified_profile=scope["profile"], observed_on=FRIDAY, all_normal_windows=True,
-                tab_count=len(tabs), tabs=tabs, **extra)
+                window_tabs={"normal": [t["id"] for t in tabs], "popup": []},
+                tab_count=len(tabs), tabs=tabs) | extra
 
 
 def tab(identity, status="completed", **changes):
@@ -61,6 +64,8 @@ def tab(identity, status="completed", **changes):
                 native=dict(kind="browser.tabs", instance="fixture-run", id=native_id(identity)),
                 completion="The owner accepted the issue.", url="https://example.org/ticket",
                 current_url="https://example.org/ticket")
+    for flag in ("active", "pinned", "audible", "unsaved", "sensitive", "handed_off", "uploading", "downloading", "in_call"):
+        item[flag] = False
     return dict(item, **changes)
 
 
@@ -86,7 +91,7 @@ def test_review_saves_then_closes_only_completed_tabs_and_asks_one_at_a_time(tmp
     useful["current_url"] = "https://example.org/new-draft"
     assert step()["action"] == "inspect"
     useful["current_url"] = useful["url"]
-    assert step() == dict(scope=scope, friday=FRIDAY, action="close", tab="w2/1")
+    assert step() == dict(scope=scope, friday=FRIDAY, action="reserve", tab="w2/1")
     todo.pop(2)  # simulated readback after closing exactly the reviewed tab
     assert step() == dict(scope=scope, friday=FRIDAY, action="ask", tab="w1/1")
     todo[0]["status"] = "keep"
@@ -94,7 +99,7 @@ def test_review_saves_then_closes_only_completed_tabs_and_asks_one_at_a_time(tmp
     todo[3]["status"] = "keep"
     assert step()["action"] == "verify-profile"
     receipt = step(final_read=True)
-    assert receipt == dict(scope=scope, friday=FRIDAY, action="complete", reviewed=5)
+    assert receipt == dict(scope=scope, friday=FRIDAY, action="complete", reviewed=5, popup_tabs_reviewed=0)
     saved = write(tmp_path / "receipt.json", receipt)
     assert output(browser=browser, ritual="day-start", day="2026-12-05", receipt=saved)["action"] == "already-complete"
     assert output(browser=browser, day="2026-12-11", receipt=saved)["action"] == "inventory"
@@ -111,6 +116,30 @@ def test_friday_close_and_weekend_catch_up(day, ritual, action):
     assert output(day=day, ritual=ritual)["action"] == action
 
 
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_weekly_review_includes_popups_and_weekend_needs_the_new_receipt(tmp_path, browser):
+    scope = output(browser=browser)["scope"]
+    path = tmp_path / "review"
+    normal, popup = tab("w1/1", "draft"), tab("w2/1", "active")
+    data = read_for(scope, [normal], final_read=True)
+    del data["window_tabs"]
+    assert run(browser=browser, read=write(path, data)).returncode == 2
+    data["window_tabs"] = dict(normal=["w1/1"], popup=["w2/1"])
+    assert run(browser=browser, read=write(path, data)).returncode == 2
+    duplicate = json.dumps(data).replace('"popup": ["w2/1"]', '"popup": ["w2/1"], "popup": []')
+    path.write_text(duplicate, encoding="utf-8")
+    assert "twice" in run(browser=browser, read=path).stderr
+    data.update(tabs=[normal, popup], tab_count=2)
+    receipt = output(browser=browser, read=write(path, data))
+    assert receipt == dict(scope=scope, friday=FRIDAY, action="complete", reviewed=2, popup_tabs_reviewed=1)
+    weekend = dict(browser=browser, ritual="day-start", day="2026-12-05")
+    assert output(**weekend, receipt=write(path, receipt))["action"] == "already-complete"
+    del receipt["popup_tabs_reviewed"]
+    assert output(**weekend, receipt=write(path, receipt))["action"] == "inventory"
+    for count in (-1, 3, True):
+        assert output(**weekend, receipt=write(path, dict(receipt, popup_tabs_reviewed=count)))["action"] == "inventory"
+
+
 def test_incomplete_or_mixed_inventory_cannot_issue_a_close(tmp_path):
     scope = output()["scope"]
     valid = tab("w1/2")
@@ -123,7 +152,9 @@ def test_incomplete_or_mixed_inventory_cannot_issue_a_close(tmp_path):
         data = dict(read_for(scope, [valid]), **change)
         result = run(read=write(tmp_path / "read", data))
         assert result.returncode == 2 and not result.stdout
-    assert output(read=write(tmp_path / "read", read_for(scope, [valid])))["action"] == "close"
+    assert output(read=write(tmp_path / "read", read_for(scope, [valid])))["action"] == "inspect"
+    control = tab("w2/1", status="keep")
+    assert output(read=write(tmp_path / "read", read_for(scope, [valid, control])))["action"] == "reserve"
     for change in ({"completion": ""}, {"useful": None}, {"protected": None}):
         data = read_for(scope, [dict(valid, **change)])
         assert output(read=write(tmp_path / "read", data))["action"] == "ask"
@@ -140,7 +171,7 @@ def test_an_unverified_save_does_not_block_another_finished_tab(tmp_path):
     scope = output()["scope"]
     items = [tab("w1/1", useful=True, saved={}), tab("w1/2", "unclear"), tab("w1/3")]
     result = output(read=write(tmp_path / "read", read_for(scope, items)))
-    assert (result["action"], result["tab"]) == ("close", "w1/3")
+    assert (result["action"], result["tab"]) == ("reserve", "w1/3")
 
 
 @pytest.mark.parametrize("browser", ["chrome", "safari"])
@@ -150,14 +181,38 @@ def test_an_old_completed_task_can_still_have_a_tab_in_use(tmp_path, browser):
     path = tmp_path / "profile.json"
 
     def step():
-        write(path, read_for(scope, [monitor], final_read=True))
+        write(path, read_for(scope, [monitor, tab("w1/2", "draft")], final_read=True))
         return output(browser=browser, read=path)["action"]
 
     assert step() == "complete"  # reviewed and kept while another chat needs it
     del monitor["in_use"]
     assert step() == "ask"
     monitor["in_use"] = False  # the owner finished and the fresh read confirms the tab is free
-    assert step() == "close"
+    assert step() == "reserve"
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_explicit_handoff_is_kept_when_another_workspace_finishes(tmp_path, browser):
+    scope = output(browser=browser, workspace="elsewhere")["scope"]
+    profile = tab_use.scope_id(browser, "Work")
+    key = tab_use.target("fixture-run", 101)
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, key, "original-chat", "review")
+        tab_use.change(db, "hold", profile, key, "second-chat", "verify")
+        tab_use.change(db, "keep", profile, key, "original-chat", "review")
+        tab_use.change(db, "finish", profile, key, "second-chat", "verify")
+    # Same page in two tabs. Only the disposable copy is eligible.
+    path = write(tmp_path / "read", read_for(scope, [tab("w1/1"), tab("w1/2")]))
+    result = output(browser=browser, workspace="elsewhere", read=path)
+    assert (result["action"], result["tab"]) == ("reserve", "w1/2")
+
+
+@pytest.mark.parametrize("field", ["active", "pinned", "audible", "unsaved", "sensitive", "handed_off"])
+def test_live_protection_wins_over_stale_completion(tmp_path, field):
+    scope = output()["scope"]
+    item = tab("w1/1", **{field: True})
+    path = write(tmp_path / "read", read_for(scope, [item]))
+    assert output(read=path)["action"] == "verify-profile"
 
 
 def test_owner_answer_drives_review_across_workspaces_and_provider_id_changes(tmp_path):
@@ -166,7 +221,7 @@ def test_owner_answer_drives_review_across_workspaces_and_provider_id_changes(tm
     path = tmp_path / "read"
 
     def step():
-        return output(workspace="second-project", read=write(path, read_for(scope, [item])))
+        return output(workspace="second-project", read=write(path, read_for(scope, [item, tab("w1/2", "draft")])))
 
     key, profile = tab_use.target("fixture-run", 101), tab_use.scope_id("chrome", "Work")
     with tab_use.ledger(write=True) as db:
@@ -185,7 +240,7 @@ def test_owner_answer_drives_review_across_workspaces_and_provider_id_changes(tm
     assert step()["action"] == "ask"
     with tab_use.ledger(write=True) as db:
         tab_use.change(db, "finish", profile, key, "another-chat", "reading")
-    assert step()["action"] == "close"
+    assert step()["action"] == "reserve"
     item["native"]["instance"] = "reopened-browser"
     assert step()["action"] == "ask"
     item["native"] = dict(kind="window-position", id=101)
@@ -208,3 +263,271 @@ def test_an_unmapped_tool_holds_the_profile_and_a_duplicate_native_id_refuses(tm
         assert tab_use.status(db, profile, key)["state"] == "released"
     result = run(read=write(path, read_for(scope, [item, dict(item, id="different-ui-handle")])))
     assert result.returncode == 2 and "physical tab" in result.stderr
+
+
+def test_finish_one_task_never_counts_as_the_friday_review(tmp_path):
+    today = date.today().isoformat()
+    options = dict(ritual="task-complete", day=today)
+    result = output(**options)
+    assert result["action"] == "read-tab" and "friday" not in result
+    scope, path = result["scope"], tmp_path / "read"
+    for batch in ([], [tab("w1/1"), tab("w1/2")]):
+        data = read_for(scope, batch, observed_on=today)
+        assert run(read=write(path, data), **options).returncode == 2
+    assert run(receipt=write(path, dict(scope=scope, action="complete", reviewed=10)), **options).returncode == 2
+    data = read_for(scope, [tab("w1/1")], observed_on="2000-01-01")
+    assert run(read=write(path, data), **options).returncode == 2
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+@pytest.mark.parametrize("harness", ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"])
+def test_task_completion_only_rechecks_the_openers_released_tab(tmp_path, monkeypatch, browser, harness):
+    for key in ("SYNTHESIS_SESSION", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(harness, "original-chat")
+    monkeypatch.setattr(tab_use, "browser_instance", lambda name: "fixture-run" if name == browser else "")
+    review = runpy.run_path(str(SCRIPT))["review"]
+    today = date.today()
+    args = ("office", browser, "Work", "task-complete", today)
+    scope = review(*args)["scope"]
+    profile, target = tab_use.scope_id(browser, "Work"), "fixture-run/101"
+    fields = ("active", "pinned", "audible", "unsaved", "sensitive", "handed_off", "uploading", "downloading", "in_call")
+    item = tab("w1/1", **dict.fromkeys(fields, False))
+
+    def step(page=item):
+        data = read_for(scope, [page], observed_on=today.isoformat(), all_normal_windows=False)
+        del data["window_tabs"]
+        return review(*args, inventory=write(tmp_path / "read", data))["action"]
+
+    assert step() == "reserve"
+    assert step(dict(item, useful=True)) == "save"
+    assert step(dict(item, native={"kind": "provider", "id": 101})) == "keep"
+    assert step(dict(item, native={"kind": "browser.tabs", "instance": "restored", "id": 101})) == "keep"
+    assert step(dict(item, current_url="https://example.org/different")) == "inspect"
+    assert step({k: v for k, v in item.items() if k != "unsaved"}) == "keep"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, "", "second-chat", "read")
+    assert step() == "keep"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, "", "second-chat", "read")
+    monkeypatch.setenv(harness, "second-chat")
+    assert step() == "keep"
+    monkeypatch.setenv(harness, "original-chat")
+    with tab_use.ledger(write=True) as db:
+        reserved = tab_use.change(db, "reserve", profile, target, "original-chat", None)
+    assert step() == "inspect"  # a read taken before the reservation cannot confirm it
+    item["read_id"] = reserved["read_id"]
+    assert step() == "close"
+    for field in fields:
+        assert step(dict(item, **{field: True})) == "cancel"
+    assert step(dict(item, useful=True)) == "cancel"
+    assert step(dict(item, current_url="https://example.org/new")) == "cancel"
+    monkeypatch.setenv(harness, "second-chat")
+    assert step() == "keep"
+    monkeypatch.setenv(harness, "original-chat")
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "cancel", profile, target, "original-chat", None)
+        fresh = tab_use.change(db, "reserve", profile, target, "original-chat", None)
+    assert fresh["read_id"] != item["read_id"] and step() == "inspect"
+    item["read_id"] = fresh["read_id"]
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "other-lifetime")
+    assert step() == "retire"
+    with tab_use.ledger() as db:
+        assert tab_use.status(db, profile, target)["state"] == "closing"  # the checker never closes a tab
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+@pytest.mark.parametrize("harness", ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"])
+@pytest.mark.parametrize("ritual,day", [("day-end", FRIDAY), ("day-start", "2026-12-05")])
+def test_weekly_reviewer_can_resume_its_own_reservation_across_workspaces(tmp_path, monkeypatch, browser, harness, ritual, day):
+    for key in ("SYNTHESIS_SESSION", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(harness, "reviewing-chat")
+    monkeypatch.setattr(tab_use, "browser_instance", lambda name: "fixture-run" if name == browser else "")
+    script = runpy.run_path(str(SCRIPT))
+    review = script["review"]
+
+    clock = date.fromisoformat(day)
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return clock
+
+    monkeypatch.setitem(review.__globals__, "date", Today)
+    when = Today.today()
+    args = ("second-workspace", browser, "Work", ritual, when)
+    scope = review(*args)["scope"]
+    profile, target = tab_use.scope_id(browser, "Work"), "fixture-run/101"
+    item = tab("w1/1", **dict.fromkeys(script["PROTECTION"], False))
+    ordinary = tab("w1/2", status="draft")
+    windows = {"normal": [ordinary["id"]], "popup": [item["id"]]}
+
+    def step(page=item, others=()):
+        layout = dict(windows, normal=[ordinary["id"], *(t["id"] for t in others)])
+        data = read_for(scope, [ordinary, *others, page], observed_on=day, window_tabs=layout, final_read=True)
+        return review(*args, inventory=write(tmp_path / "read", data))["action"]
+
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, target, "reader", "verify")
+    assert step() == "check-owner"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, target, "reader", "verify")
+    first = step()
+    with tab_use.ledger(write=True) as db:
+        reservation = tab_use.change(db, "reserve", profile, target, "reviewing-chat", None)
+    interrupted = step()
+    item["read_id"] = reservation["read_id"]
+    assert (first, interrupted, step()) == ("reserve", "inspect", "close")
+    assert step(others=[tab("w1/3", useful=True)]) == "close"
+    for field in script["PROTECTION"]:
+        assert step(dict(item, **{field: True})) == "cancel"
+        assert step({k: v for k, v in item.items() if k != field}) == "cancel"
+    assert step(dict(item, current_url="https://example.org/changed")) == "cancel"
+    assert step(dict(item, status="draft")) == "cancel"
+    assert step(dict(item, useful=True)) == "cancel"
+    live = ordinary.pop("native")
+    assert step() == "cancel"
+    ordinary["native"] = dict(live, instance="another-lifetime")
+    assert step() == "cancel"
+    ordinary["native"] = live
+    monkeypatch.setenv(harness, "original-chat")
+    assert step() == "check-owner"
+    monkeypatch.setenv(harness, "reviewing-chat")
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "cancel", profile, target, "reviewing-chat", None)
+    assert step({k: v for k, v in item.items() if k != "unsaved"}) == "inspect"
+    with tab_use.ledger(write=True) as db:
+        fresh = tab_use.change(db, "reserve", profile, target, "reviewing-chat", None)
+    assert fresh["read_id"] != item["read_id"] and step() == "inspect"
+    item["read_id"] = fresh["read_id"]
+    assert step() == "close"
+    clock = date(2026, 12, 6)
+    assert step() == "inspect"
+    clock = when
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "restored-browser")
+    assert step() == "retire"
+    with tab_use.ledger() as db:
+        assert tab_use.status(db, profile, target)["state"] == "closing"  # no automatic release or browser write
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+def test_weekly_receipt_waits_for_its_interrupted_close_after_the_popup_is_gone(tmp_path, monkeypatch, browser):
+    for name in ("SYNTHESIS_SESSION", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "reviewer")
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "fixture-run")
+    review = runpy.run_path(str(SCRIPT))["review"]
+    args = ("sibling", browser, "Work", "day-start", date(2026, 12, 5))
+    scope = review(*args)["scope"]
+    profile, target = tab_use.scope_id(browser, "Work"), "fixture-run/101"
+    with tab_use.ledger(write=True) as db:
+        held = tab_use.change(db, "reserve", profile, target, "reviewer", None)
+    data = read_for(scope, [tab("w1/2", status="draft")], observed_on="2026-12-05", final_read=True)
+    path = write(tmp_path / "read", data)
+    result = review(*args, inventory=path)
+    assert result["action"] == "verify-close" and result["native"] == tab("w1/1")["native"]
+    assert "read_id" not in result
+    with tab_use.ledger() as db:
+        assert tab_use.status(db, profile, target)["state"] == "closing"
+    # The normal command must first confirm the new read against the reserved identity.
+    from types import SimpleNamespace
+    data.update(observed_on=date.today().isoformat(), read_id=held["read_id"], control_id=102)
+    options = SimpleNamespace(action="closed", browser=browser, profile="Work", instance="fixture-run",
+                              tab=101, task=None, session="", read=write(tmp_path / "final", data))
+    assert tab_use.command(options) == {"state": "closed"}
+    assert review(*args, inventory=path)["action"] == "complete"
+
+
+@pytest.mark.parametrize("browser", ["chrome", "safari"])
+@pytest.mark.parametrize("harness", ["CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"])
+def test_browser_closed_first_across_workspaces(tmp_path, monkeypatch, browser, harness):
+    """The original chat can finish before a second reader lets go and the tab disappears."""
+    from types import SimpleNamespace
+    for key in ("SYNTHESIS_SESSION", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "MUSE_SESSION_ID", "DSH_SESSION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(harness, "reviewer")
+    monkeypatch.setattr(tab_use, "browser_instance", lambda _: "live")
+    review = runpy.run_path(str(SCRIPT))["review"]
+
+    class Saturday(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 12, 5)
+
+    monkeypatch.setitem(review.__globals__, "date", Saturday)
+    args = ("second-workspace", browser, "Work", "day-start", Saturday.today())
+    scope = review(*args)["scope"]
+    profile = tab_use.scope_id(browser, "Work")
+    original, control, popup = (tab(t, status="draft") for t in ("w1/1", "w1/2", "w2/1"))
+    for t in (original, control, popup):
+        t["native"]["instance"] = "live"
+    data = read_for(scope, [control, popup], observed_on="2026-12-05", final_read=True,
+                    window_tabs={"normal": [control["id"]], "popup": [popup["id"]]})
+
+    def step():
+        return review(*args, inventory=write(tmp_path / "read", data))
+
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "opened", profile, "live/101", "opener", "finished")
+        tab_use.change(db, "hold", profile, "live/101", "reader", "borrowed")
+        tab_use.change(db, "finish", profile, "live/101", "opener", "finished")
+        # Disappeared tabs from another profile or lifetime, borrowed tabs and handoffs stay untouched.
+        for other, key, start, finish in ((tab_use.scope_id(browser, "Other"), "live/96", "opened", "finish"),
+                                          (profile, "earlier/97", "opened", "finish"),
+                                          (profile, "live/98", "hold", "finish"),
+                                          (profile, "live/99", "opened", "keep")):
+            tab_use.change(db, start, other, key, "opener", "task")
+            tab_use.change(db, finish, other, key, "opener", "task")
+    assert step()["action"] == "complete"  # another holder still has the task
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", profile, "", "reader", "profile")
+        tab_use.change(db, "finish", profile, "live/101", "reader", "borrowed")
+    assert step()["action"] == "complete"
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "finish", profile, "", "reader", "profile")
+    result = step()
+    assert result == dict(scope=scope, friday=FRIDAY, action="reserve-missing", native=original["native"])
+    with tab_use.ledger(write=True) as db:
+        assert tab_use.status(db, profile, "live/101") == {"state": "released"}
+        # Discovery does not reserve a tab. A new holder can still arrive.
+        tab_use.change(db, "hold", profile, "live/101", "reader", "returned")
+        with pytest.raises(ValueError, match="released"):
+            tab_use.change(db, "reserve", profile, "live/101", "reviewer", None)
+        tab_use.change(db, "finish", profile, "live/101", "reader", "returned")
+        reservation = tab_use.change(db, "reserve", profile, "live/101", "reviewer", None)
+    assert step()["action"] == "verify-close"
+    # A stale inventory and a reappearing target cannot confirm the close.
+    data.update(observed_on=date.today().isoformat(), control_id=102)
+    options = SimpleNamespace(action="closed", browser=browser, profile="Work", instance="live",
+                              tab=101, task=None, session="", read=write(tmp_path / "final", data))
+    with pytest.raises(ValueError, match="reservation"):
+        tab_use.command(options)
+    data["read_id"] = reservation["read_id"]
+    visible = read_for(scope, [original, control], observed_on=data["observed_on"], control_id=102,
+                       read_id=data["read_id"], final_read=True)
+    write(options.read, visible)
+    with pytest.raises(ValueError, match="still present"):
+        tab_use.command(options)
+    write(options.read, data)
+    assert tab_use.command(options) == {"state": "closed"}
+    data["observed_on"] = "2026-12-05"
+    assert step()["action"] == "complete"
+    with tab_use.ledger() as db:
+        assert not any(row["tab"] == "live/101" for row in tab_use.owned(db, "opener"))
+        assert tab_use.status(db, profile, "live/98")["state"] == "borrowed"
+        assert tab_use.status(db, profile, "live/99")["state"] == "kept"
+        assert tab_use.status(db, profile, "earlier/97")["state"] == "released"
+        assert tab_use.status(db, tab_use.scope_id(browser, "Other"), "live/96")["state"] == "released"
+
+
+def test_missing_tab_requires_one_live_inventory_and_a_control(monkeypatch):
+    profile = tab_use.scope_id("chrome", "Work")
+    with tab_use.ledger() as db:
+        for keys in (set(), {""}, {"fixture-run/102", ""}, {"fixture-run/102", "another/103"}):
+            assert tab_use.missing_release(db, profile, keys, "chrome") is None
+        monkeypatch.setattr(tab_use, "browser_instance", lambda _: "restarted")
+        with pytest.raises(ValueError, match="restarted"):
+            tab_use.missing_release(db, profile, {"fixture-run/102"}, "chrome")
+        # The browser process changed between reads. No tab has been reserved or retired.
+        assert tab_use.status(db, profile, "fixture-run/101") == {"state": "released"}

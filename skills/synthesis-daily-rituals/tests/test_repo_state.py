@@ -14,6 +14,72 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "repo_state.py"
 
 
+def tips(root, *extra):
+    result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--local-tips", str(root), *extra],
+                            text=True, capture_output=True)
+    assert "secret" not in result.stdout + result.stderr and str(root) not in result.stdout + result.stderr
+    return result.returncode, json.loads(result.stdout)
+
+
+def test_tip_comparison_includes_manual_and_secondary_branches_without_touching_a_clone(tmp_path):
+    import hashlib
+    origin, clone = origin_and_clone(tmp_path, "secret")
+    manifest(tmp_path, "status: active\nrepos:\n  - name: secret\n    ritual_sync: no\n"
+                       "    default_branches: [main, develop]\n  - name: old\n    status: archived\n")
+    dormant = tmp_path / "idle" / ".agents"
+    dormant.mkdir(parents=True)
+    (dormant / "repos.yaml").write_text("status: dormant\nrepos:\n  - name: ignored\n")
+    key = lambda branch: hashlib.sha256(("ws/secret:" + branch).encode()).hexdigest()[:16]
+    code, report = tips(tmp_path)
+    assert code == 0 and report["workspaces"] == report["repositories"] == 1
+    assert report["tips"] == sorted([[key(b), git(clone, "rev-parse", b), "clean",
+                                      "checked-out" if b == "main" else "other"] for b in ("main", "develop")])
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps(report))
+    code, same = tips(tmp_path, "--compare-tips", str(other))
+    assert code == 0 and same["comparison"]["matching"] == 2
+    git(clone, "switch", "-q", "develop")
+    commit(clone, "pending")
+    commit(origin, "remote")
+    (clone / "untracked-secret").write_text("private")
+    index = clone / ".git" / "index"
+    before = index.read_bytes(), git(clone, "show-ref")
+    code, result = tips(tmp_path, "--compare-tips", str(other))
+    assert code == 1 and result["comparison"]["different"] == [key("develop")]
+    assert result["comparison"]["worktree_differences"] == sorted([key("main"), key("develop")])
+    assert result["comparison"]["matching"] == 1 and result["dirty_repositories"] == 1
+    assert all(t[2] == "dirty" for t in result["tips"])
+    assert (index.read_bytes(), git(clone, "show-ref")) == before
+    assert git(clone, "rev-parse", "origin/main") != git(origin, "rev-parse", "main")
+    report["tips"].pop()
+    other.write_text(json.dumps(report))
+    assert tips(tmp_path, "--compare-tips", str(other))[1]["comparison"]["only_local"]
+    report["tips"] *= 2
+    other.write_text(json.dumps(report))
+    assert tips(tmp_path, "--compare-tips", str(other))[0] == 2
+    for option in ("--fetch", "--ff", "--skip=secret"):
+        assert tips(tmp_path, option)[0] == 2
+    assert (index.read_bytes(), git(clone, "show-ref")) == before
+
+
+def test_local_tip_inventory_detects_missing_branches_and_rejects_ambiguous_paths(tmp_path):
+    _, clone = origin_and_clone(tmp_path, "secret")
+    git(clone, "switch", "-q", "-c", "feature")
+    listing = "status: active\nrepos:\n  - name: secret\n    default_branches: [main, absent]\n"
+    root = manifest(tmp_path, listing)
+    code, result = tips(tmp_path)
+    assert code == 2 and result["other_checkouts"] == 1
+    assert len(result["tips"]) == 2 and sum(t[1] is None for t in result["tips"]) == 1
+    (root / "alias").symlink_to(clone)
+    for bad in ("alias", "../origins/secret", "secret/../secret"):
+        manifest(tmp_path, listing.replace("name: secret", "name: secret\n    path: " + bad))
+        assert tips(tmp_path)[0] == 2
+    manifest(tmp_path, listing.replace("main, absent", "main, main"))
+    assert tips(tmp_path)[0] == 2
+    manifest(tmp_path, listing.replace("active", "dormant"))
+    assert tips(tmp_path)[0] == 2
+
+
 @pytest.fixture(autouse=True)
 def git_identity(tmp_path, monkeypatch):
     config = tmp_path / "gitconfig"

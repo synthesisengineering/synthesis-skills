@@ -71,10 +71,17 @@ def hold(sender: str, target: str, notice: str, reason: str) -> None:
     if not reason.strip() or not _file(sender).is_file():
         raise board.AddressError("record an expected assignment and a concrete delivery blocker first")
     with _transaction(sender) as db:
-        changed = db.execute("UPDATE assignments SET stage='blocked', reason=? WHERE target=? AND digest=? "
+        changed = db.execute("UPDATE assignments SET stage='unreported', reason=? WHERE target=? AND digest=? "
                              "AND stage!='delivered'", (reason.strip(), target, _digest(notice)))
         if not changed.rowcount:
             raise board.AddressError("no outstanding assignment matches this destination and notice")
+
+
+def reported(sender: str, blockers: list) -> None:
+    """Silence only a blocker included in the final reply or its second-stop warning."""
+    with _transaction(sender) as db:
+        db.executemany("UPDATE assignments SET stage='blocked' WHERE stage='unreported' "
+                       "AND receipt=? AND reason=?", blockers)
 
 
 def matches(sender: str, target: str, notice: str) -> bool:
@@ -164,7 +171,8 @@ def status(sender: str, target: str, notice: str) -> dict:
     if row is None:
         raise board.AddressError("no assignment matches this chat, project and exact notice")
     file, present = _readback(sender, row)
-    result = {"target": target, "stage": "delivered" if present else row["stage"], "reason": "" if present else row["reason"],
+    stage = "blocked" if row["stage"] == "unreported" else row["stage"]
+    result = {"target": target, "stage": "delivered" if present else stage, "reason": "" if present else row["reason"],
               "receipt": file.name if present else None, "acknowledgment": None}
     if present:
         for reply in board._box(sender).glob("*.json"):
@@ -176,51 +184,69 @@ def status(sender: str, target: str, notice: str) -> dict:
     return result
 
 
-def prepared_for(sender: str, reply: str) -> str:
-    """A named project is a cue to check delivery. It never authorizes a send."""
+def prepared_for(sender: str, reply: str) -> list[str]:
+    """Named destinations are cues to check delivery. They never authorize a send."""
     from synthesis import project
 
-    for sentence in re.split(r"[.!?;\n]", reply):
+    recipients = []
+    for sentence in re.split(r"[!?;\n]|\.(?=\s|$)", reply):
         if not re.search(r"\b(?:saved|filed|prepared|wrote|recorded|drafted)\b", sentence, re.I):
             continue
         if re.search(r"\b(?:draft only|for your review|for you to review)\b", sentence, re.I):
             continue
-        match = re.search(r"\bfor\s+(?:the\s+)?(project:)?([\w-]+(?:[ \t]+[\w-]+){0,7})", sentence, re.I)
-        if match:
-            name = re.split(r"\s+(?:project|team|to|so|and|but)\b", match[2], maxsplit=1, flags=re.I)[0]
-            name = "-".join(name.lower().split())
-            if match[1] or project.locate(name):
-                seat = board.load(sender)
-                if not seat or seat.project != name:
-                    return "project:" + name
-    return ""
+        for phrase in re.split(r"\bfor[ \t]+", sentence, flags=re.I)[1:]:
+            parts = re.split(r",\s*(?:and\s+)?|\s+(?:and|&)\s+", phrase, flags=re.I)
+            for index, part in enumerate(parts):
+                match = re.match(r"(?:the\s+)?`?project:([\w-]+(?:\.[\w-]+)*)\b", part, re.I)
+                if match:
+                    name = match[1].lower()
+                else:
+                    words = re.match(r"(?:the\s+)?([\w-]+(?:[ \t]+[\w-]+){0,7})", part, re.I)
+                    if not words or index and not re.search(r"\b(?:project|team)\b", words[1], re.I):
+                        continue
+                    name = re.split(r"\s+(?:project|team|to|so|but)\b", words[1], maxsplit=1, flags=re.I)[0]
+                    name = "-".join(name.lower().split())
+                    if not project.locate(name):
+                        continue
+                recipients.append(name)
+    if not recipients:
+        return []
+    seat = board.load(sender)
+    return ["project:" + name for name in dict.fromkeys(recipients) if not seat or seat.project != name]
 
 
-def turn_notice(sender: str, reply: str, remembered: dict) -> tuple[str, dict]:
-    """Return what the user needs to know and which receipt to recheck on the second Stop."""
-    recipient = remembered.get("recipient", "") or prepared_for(sender, reply)
+def turn_notice(sender: str, reply: str, remembered: dict, blockers: list) -> tuple[str, dict]:
+    """Recheck each destination independently, even if a revised reply omits its name."""
+    recipients = dict.fromkeys(prepared_for(sender, reply), 0)
+    recipients.update(remembered.get("recipients", {}))
     cited = re.findall(r"(?<![\d-])(" + board.MESSAGE_ID + r"\.json)\b", reply)
     missing = []
     if sender and _file(sender).is_file():
         with _reader(sender) as db:
             for row in db.execute("SELECT * FROM assignments WHERE stage!='delivered'"):
-                if row["stage"] == "blocked":
-                    concerns_this_handoff = row["target"] in remembered.get("expected", ()) or row["target"] == recipient
-                    if not concerns_this_handoff or row["reason"] in reply:
+                target = row["target"]
+                if row["stage"] in ("unreported", "blocked"):
+                    if row["stage"] == "unreported":
+                        blockers.append((row["receipt"], row["reason"]))
+                    elif target not in remembered.get("expected", ()) and target not in recipients:
+                        continue
+                    if row["reason"] in reply:
+                        recipients.pop(target, None)
                         continue
                 if not _readback(sender, row)[1]:
                     reason = row["reason"] or "The destination inbox has no verified delivery receipt."
-                    missing.append((row["target"], reason))
-            for receipt in cited if recipient else ():
-                row = db.execute("SELECT * FROM assignments WHERE receipt=? AND target=?", (receipt, recipient)).fetchone()
-                if (row and int(receipt.split("-", 1)[0]) >= remembered.get("since", 0)
+                    missing.append((target, reason))
+                    recipients.pop(target, None)  # tracked by exact notice in the ledger
+            for receipt in cited if recipients else ():
+                row = db.execute("SELECT * FROM assignments WHERE receipt=?", (receipt,)).fetchone()
+                if (row and row["target"] in recipients and int(receipt.split("-", 1)[0]) >= recipients[row["target"]]
                         and _readback(sender, row)[1]):
-                    recipient = ""
-                    break
-    if missing:
-        note = "\n".join(dict.fromkeys(f"Unsent assignment to {target}. {reason}" for target, reason in missing))
-        return note, {"expected": [target for target, _ in missing]}
-    if recipient:
-        note = f"A brief was prepared for {recipient}. This chat has not verified a receipt for that handoff in the destination inbox."
-        return note, {"recipient": recipient, "since": remembered.get("since") or time.time_ns()}
-    return "", {}
+                    del recipients[row["target"]]
+    notes = [f"Unsent assignment to {target}. {reason}" for target, reason in dict.fromkeys(missing)]
+    notes.extend(f"A brief was prepared for {target}. This chat has not verified a receipt for that handoff in the destination inbox."
+                 for target in recipients)
+    if not notes:
+        return "", {}
+    since = time.time_ns()
+    return "\n".join(notes), {"expected": [target for target, _ in missing],
+                             "recipients": {target: start or since for target, start in recipients.items()}}

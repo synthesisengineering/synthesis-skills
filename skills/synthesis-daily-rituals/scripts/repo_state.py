@@ -3,6 +3,7 @@
 
     repo_state.py --workspace-root W [--fetch] [--ff] [--skip NAME] [--json]   # .agents/repos.yaml
     repo_state.py --discover ROOT    [--fetch] [--ff] [--skip NAME] [--json]   # every repo under ROOT
+    repo_state.py --local-tips ROOT [--compare-tips PEER_JSON]   # read-only across active workspaces
 
 Declared mode reads `W/.agents/repos.yaml` (the declared list is the complete
 decision; no judgment about which repos feel active) and checks each declared
@@ -57,8 +58,12 @@ def git(repo: Path, *args: str, timeout: int = 60) -> str:
     return done.stdout.rstrip("\n")
 
 
-def declared(root: Path) -> list[dict]:
+def declared(root: Path, *, inventory=False) -> list[dict]:
     data = load((root / ".agents" / "repos.yaml").read_text(encoding="utf-8")) or {}
+    if inventory and data.get("status") == "dormant":
+        return []
+    if inventory and data.get("status") != "active":
+        raise ValueError("workspace status required")
     rows = data.get("repos") or []
     rows = [{"name": k, **(v or {})} for k, v in rows.items()] if isinstance(rows, dict) else rows
     names = [r.get("name") for r in rows]
@@ -69,7 +74,100 @@ def declared(root: Path) -> list[dict]:
         path = Path(str(row.get("path") or row["name"])).expanduser()
         row.update(path=path if path.is_absolute() else root / path, excluded=excluded,
                    branches=row.get("default_branches") or None)
-    return rows
+    return [row for row in rows if row.get("status") not in ("archived", "dormant")] if inventory else rows
+
+
+def local_tips(root, peer):
+    """Compare declared local refs only. Never emit names, Git diagnostics, remotes or untracked paths."""
+    import hashlib
+    import re
+    from datetime import datetime, timezone
+    root = root.expanduser().resolve(strict=True)
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def inventory():
+        rows = {}
+        for workspace in sorted(root.iterdir()):
+            if not workspace.is_dir():
+                continue
+            manifest = workspace / ".agents" / "repos.yaml"
+            try:
+                manifest.lstat()
+            except FileNotFoundError:
+                continue
+            if not manifest.resolve(strict=True).is_relative_to(workspace):
+                raise ValueError("ambiguous workspace")
+            for row in declared(workspace, inventory=True):
+                repo, names = row["path"], row["branches"]
+                if (repo.parent != workspace or repo.resolve() != repo or repo in rows or
+                        not isinstance(names, list) or not names or len(set(names)) != len(names) or
+                        any(not isinstance(b, str) or not b for b in names)):
+                    raise ValueError("ambiguous inventory")
+                rows[repo] = names
+        return rows
+
+    entries = inventory()
+    if not entries:
+        raise ValueError("empty inventory")
+    tips, dirty, other = [], 0, 0
+    for repo, names in entries.items():
+        def read(*args):
+            return git(repo, "--no-lazy-fetch", *args)
+        def snapshot():
+            heads = read("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+            return read("branch", "--show-current"), dict(line.split(" ", 1) for line in heads.splitlines())
+        try:
+            if not (repo / ".git").exists() or Path(read("rev-parse", "--show-toplevel")).resolve() != repo:
+                raise ValueError("no checkout")
+            current, refs = snapshot()
+            changed = bool(read("status", "--porcelain=v1", "--untracked-files=normal"))
+            if (current, refs) != snapshot():
+                raise ValueError("concurrent checkout change")
+            state = "dirty" if changed else "clean"
+            dirty += changed
+            other += current not in names
+        except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired):
+            current, refs, state = None, {}, "unknown"
+        for name in names:
+            key = hashlib.sha256(f"{repo.relative_to(root)}:{name}".encode()).hexdigest()[:16]
+            tips.append([key, refs.get("refs/heads/" + name), state, "checked-out" if current == name else "other"])
+    if entries != inventory():
+        raise ValueError("inventory changed while reading")
+    result = dict(started=started, finished=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  workspaces=len({p.parent for p in entries}), repositories=len(entries),
+                  dirty_repositories=dirty, other_checkouts=other, tips=sorted(tips))
+
+    def indexed(rows):
+        values = {}
+        for key, sha, state, position in rows:
+            if (not re.fullmatch("[0-9a-f]{16}", key) or key in values or
+                    sha is not None and not re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", sha) or
+                    state not in ("clean", "dirty", "unknown") or position not in ("checked-out", "other")):
+                raise ValueError("invalid comparison")
+            values[key] = sha if state != "unknown" else None
+        if not values:
+            raise ValueError("empty comparison")
+        return values
+
+    ours = indexed(tips)
+    status = int(bool(dirty or other))
+    if peer:
+        if not peer.is_file() or peer.stat().st_size > 8 * 1024 * 1024:
+            raise ValueError("peer report required")
+        remote = json.loads(peer.read_text(encoding="utf-8"))["tips"]
+        theirs = indexed(remote)
+        shared = {k for k in ours.keys() & theirs.keys() if ours[k] and theirs[k]}
+        different = sorted(k for k in shared if ours[k] != theirs[k])
+        positions = {key: (state, checkout) for key, _, state, checkout in tips}
+        changed = sorted(k for k, _, s, c in remote if k in shared and positions[k] != (s, c))
+        result["comparison"] = dict(matching=len(shared) - len(different), different=different,
+                                    worktree_differences=changed,
+                                    only_local=sorted(ours.keys() - theirs.keys()), only_peer=sorted(theirs.keys() - ours.keys()),
+                                    unavailable=sorted((ours.keys() & theirs.keys()) - shared))
+        status |= int(bool(different or changed or ours.keys() != theirs.keys()))
+        if None in theirs.values():
+            status = 2
+    return result, 2 if None in ours.values() else status
 
 
 def discovered(root: Path) -> list[dict]:
@@ -127,11 +225,22 @@ def main(argv: list[str] | None = None) -> int:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--workspace-root", type=Path)
     source.add_argument("--discover", type=Path)
+    source.add_argument("--local-tips", type=Path)
+    parser.add_argument("--compare-tips", type=Path)
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--ff", action="store_true", help="fast-forward BEHIND branches whose tree is clean")
     parser.add_argument("--skip", action="append", default=[], help="repo name to leave untouched (a live claim)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    if args.local_tips or args.compare_tips:
+        try:
+            if not args.local_tips or args.fetch or args.ff or args.skip:
+                raise ValueError("incompatible options")
+            report, status = local_tips(args.local_tips, args.compare_tips)
+        except (OSError, ValueError, AttributeError, KeyError, TypeError, RuntimeError):
+            report, status = {"error": "Check the active manifests, local paths, peer inventory and read-only options."}, 2
+        print(json.dumps(report))
+        return status
     try:
         rows = declared(args.workspace_root.expanduser()) if args.workspace_root else discovered(args.discover.expanduser())
     except (OSError, ValueError) as exc:

@@ -383,7 +383,8 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
 8. `plugin_manager set_plugin synthesis-skills-dsh` with `enabled: false`, and `dsh plugin --profile desktop remove
    synthesis-skills-dsh` from the agent's shell, are each held for the code.
 9. The first model request after manual, automatic, overflow and model-switch compaction must receive the refreshed brief once.
-   The rc.5 engine can deliver the refreshed brief one request late when switching to a smaller model.
+   On rc.5, switch to a smaller model with enough history to trigger a summary. Verify the first request
+   includes the original question and one fresh brief. Check that the next request retains just one copy.
    In 0.2.3-alpha.3 and 0.2.3-alpha.4, the first request received the brief once in all four cases.
    CI runs all four cases on the supported rc.5 release in one Linux job with Node 24. The test uses an
    in-memory model. The vendor's engine uses `Promise.withResolvers` and needs Node 22 or newer.

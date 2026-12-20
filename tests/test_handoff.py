@@ -466,6 +466,114 @@ def test_records_only_refuses_an_invalid_selection_before_committing_any_file(re
     assert _git(records, "rev-parse", "HEAD") == head
 
 
+def test_one_handoff_reports_all_missing_claims_before_saving_and_checks_again_on_retry(records, tmp_path, monkeypatch, capsys):
+    from synthesis import cli
+    here, remote = records / "projects/alpha", tmp_path / "records.git"
+    names = ["CONTEXT.md"] + [f"notes/{i:02d}.md" for i in range(1, 29)]
+    (here / "notes").mkdir()
+    for name in names:
+        (here / name).write_text(f"private record {name}\n")
+    (here / "unselected.md").write_text("keep local")
+    peer = "projects/beta/CONTEXT.md"
+    (records / peer).write_text("staged")
+    _git(records, "add", peer)
+    (records / peer).write_text("working")
+    staged = _git(records, "diff", "--cached", "--binary")
+    before = _git(records, "rev-parse", "HEAD")
+    monkeypatch.setenv("SYNTHESIS_SESSION", "writer")
+    board.claim("writer", [str(here / name) for name in names[:21]], project="alpha")
+    board.claim("reader", [str(here / names[-1])], project="alpha")
+    reads, sessions = [], board.sessions
+
+    def count(*, strict=False):
+        reads.append(strict)
+        return sessions(strict=strict)
+
+    monkeypatch.setattr(board, "sessions", count)
+    command = ["handoff", "--records-only", *names, names[-1]]
+    assert cli.main(command) == 1
+    report = capsys.readouterr().out
+    assert all(report.count(name) == 1 for name in names[21:]), report
+    assert all(name not in report for name in names[:21] + ["unselected.md", "private record"])
+    assert "another session" in report.lower() and reads == [True]
+    assert _git(records, "rev-parse", "HEAD") == _git(remote, "rev-parse", "main") == before
+    assert _git(records, "diff", "--cached", "--binary") == staged
+    board.release("reader")
+    board.claim("writer", [str(here / "notes")], project="alpha")
+    assert cli.main(command) == 0
+    assert _git(remote, "rev-parse", "main") == _git(records, "rev-parse", "HEAD")
+    assert set(_git(remote, "diff", "--name-only", before, "main").splitlines()) == {"projects/alpha/" + n for n in names}
+    assert _git(records, "diff", "--cached", "--binary") == staged
+    assert (records / peer).read_text() == "working" and (here / "unselected.md").read_text() == "keep local"
+
+
+@pytest.mark.parametrize("event", ["lost claim", "unreadable board", "newer board", "different project", "empty listing"])
+def test_selected_records_need_current_verifiable_claims_after_path_checks(records, tmp_path, monkeypatch, event):
+    from synthesis import checkout
+    here = records / "projects/alpha"
+    first, last = here / "CONTEXT.md", here / "last.md"
+    first.write_text("new checkpoint")
+    last.write_text("last")
+    before = _git(records, "rev-parse", "HEAD")
+    board.claim("writer", [str(first), str(last)], project="alpha")
+    original = checkout.repo_of
+
+    def inspect(path):
+        if path == str(last):
+            if event == "lost claim":
+                board.release("writer", [str(first)])
+            elif event == "different project":
+                board.touch("writer", project="beta")
+            elif event == "empty listing":
+                monkeypatch.setattr(board, "sessions", lambda **kwargs: [])
+            else:
+                board._session_file("peer").write_text("{" if event == "unreadable board" else '{"schema": 9999}')
+        return original(path)
+
+    monkeypatch.setattr(checkout, "repo_of", inspect)
+    ok, lines = project.publish_records("writer", [first.name, last.name], "Update records")
+    assert not ok and "claim" in " ".join(lines).lower(), lines
+    assert _git(records, "rev-parse", "HEAD") == _git(tmp_path / "records.git", "rev-parse", "main") == before
+    assert not _git(records, "diff", "--cached", "--name-only")
+
+
+@pytest.mark.parametrize("diverged", [False, True])
+def test_selected_handoff_rechecks_the_claim_before_pushing_saved_work(records, tmp_path, monkeypatch, diverged):
+    from synthesis import integrate
+    path = records / "projects/alpha/CONTEXT.md"
+    remote = tmp_path / "records.git"
+    before = _git(remote, "rev-parse", "main")
+    if diverged:
+        (records / "draft").write_text("local")
+        _git(records, "add", "draft")
+        _git(records, "commit", "-qm", "Update draft")
+    board.claim("writer", [str(path)], project="alpha")
+    path.write_text("saved work")
+    original, calls = integrate._git, []
+
+    def transfer(where, *args, **kwargs):
+        result = original(where, *args, **kwargs)
+        if args[0] == "push":
+            calls.append("push")
+        if not calls and args[0] == ("commit" if diverged else "fetch") and (not diverged or str(where) != str(records)):
+            calls.append("transfer")
+            board.release("writer")
+            board.claim("reader", [str(path)], project="alpha")
+        return result
+
+    monkeypatch.setattr(integrate, "_git", transfer)
+    ok, lines = project.publish_records("writer", [path.name], "Update records")
+    assert not ok and calls == ["transfer"] and "another session" in " ".join(lines).lower(), lines
+    assert _git(remote, "rev-parse", "main") == before
+    local = _git(records, "rev-parse", "HEAD")
+    assert _git(records, "show", "HEAD:projects/alpha/CONTEXT.md") == "saved work"
+    board.release("reader")
+    board.claim("writer", [str(path)], project="alpha")
+    assert project.publish_records("writer", [path.name], "Update records")[0]
+    assert calls == ["transfer", "push"] and _git(records, "rev-parse", "HEAD") == local
+    assert _git(remote, "diff", "--name-only", before, "main") == "projects/alpha/CONTEXT.md"
+
+
 def test_records_only_never_publishes_an_earlier_commit_with_unselected_files(records, tmp_path):
     from synthesis import integrate
     here = records / "projects/alpha"
@@ -575,6 +683,89 @@ def test_publish_a_selected_checkpoint_after_a_mixed_local_history(records, tmp_
     assert _git(records, "diff", "--cached", "--binary") == staged
     assert (records / "projects/beta/CONTEXT.md").read_text() == "unstaged addition"
     assert (records / "other-untracked").read_text() == "in progress"
+
+
+@pytest.mark.parametrize("peer_change", ["unrelated", "decision", "mode", "deletion"])
+def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(records, tmp_path, peer_change):
+    from synthesis import integrate
+    remote, peer = tmp_path / "records.git", tmp_path / "peer"
+    page, note = "projects/alpha/CONTEXT.md", "projects/alpha/decision.md"
+    names = ["CONTEXT.md", "decision.md"]
+    board.claim("S1", [str(records / "projects/alpha")], project="alpha")
+    _git(tmp_path, "clone", "-q", str(remote), str(peer))
+    (peer / "elsewhere").write_text("first peer edit")
+    _git(peer, "add", "elsewhere")
+    _git(peer, "commit", "-qm", "Save other work")
+    _git(peer, "push", "-q", "origin", "main")
+    (records / page).write_text("first checkpoint")
+    (records / note).write_text("shared decision")
+    assert integrate.checkpoint(records, [page, note], "Save records", "S1")[0]
+    (records / page).write_text("second checkpoint")
+    ok, lines = project.publish_records("S1", names, "Save records")
+    assert ok, lines
+    second = _git(records, "rev-parse", "HEAD")
+    assert second != _git(remote, "rev-parse", "main")
+    _git(peer, "pull", "--ff-only", "-q")
+    assert (peer / page).read_text() == "second checkpoint"
+    assert (peer / note).read_text() == "shared decision"
+
+    (peer / "elsewhere").write_text("second peer edit")
+    _git(peer, "add", "elsewhere")
+    if peer_change == "decision":
+        (peer / note).write_text("a different decision")
+        _git(peer, "add", note)
+    elif peer_change == "mode":
+        _git(peer, "update-index", "--chmod=+x", note)
+    elif peer_change == "deletion":
+        _git(peer, "rm", "-q", note)
+    _git(peer, "commit", "-qm", "Save more work")
+    _git(peer, "push", "-q", "origin", "main")
+    upstream = _git(remote, "rev-parse", "main")
+    other = records / "projects/beta/CONTEXT.md"
+    other.write_text("staged")
+    _git(records, "add", "projects/beta/CONTEXT.md")
+    other.write_text("working")
+    (records / page).write_text("third checkpoint")
+    ok, lines = project.publish_records("S1", names, "Save records")
+    if peer_change == "unrelated":
+        assert ok, lines
+        assert _git(remote, "rev-parse", "main^") == upstream
+        assert _git(remote, "diff", "--name-only", upstream, "main") == page
+        assert _git(remote, "show", "main:" + page) == "third checkpoint"
+        delivered = _git(remote, "rev-parse", "main")
+        assert project.publish_records("S1", names, "Save records")[0]
+        assert _git(remote, "rev-parse", "main") == delivered
+    else:
+        assert not ok and _git(remote, "rev-parse", "main") == upstream
+    assert _git(remote, "show", "main:elsewhere") == "second peer edit"
+    assert _git(records, "rev-parse", "HEAD^") == second
+    assert _git(records, "show", "HEAD:" + page) == "third checkpoint"
+    assert _git(records, "show", ":projects/beta/CONTEXT.md") == "staged"
+    assert other.read_text() == "working"
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_batch_output_alone_never_authorizes_skipping_a_checkpoint(records, monkeypatch, status):
+    from synthesis import integrate
+    page = "projects/alpha/CONTEXT.md"
+    base = _git(records, "rev-parse", "HEAD")
+    for text in ("one", "two", "three"):
+        (records / page).write_text(text)
+        _git(records, "commit", "-qam", "Update records")
+    mine = integrate.commits(records, base + "..HEAD")
+    run = integrate._git
+    calls = []
+
+    def empty_batch(repo, *args, **kwargs):
+        calls.append(args[0])
+        if args[0] == "diff-tree":
+            return subprocess.CompletedProcess(args, status, stdout="", stderr="")
+        return run(repo, *args, **kwargs)
+
+    monkeypatch.setattr(integrate, "_git", empty_batch)
+    assert integrate._selected_start(records, mine, base, [page], 0) == 0
+    assert calls == ["diff-tree", "diff", "diff"]
+    assert integrate._selected_start(records, mine, mine[0]["sha"], [page], 0) == 1
 
 
 def test_records_only_requires_remote_readback_and_recovers_without_a_duplicate_commit(records, tmp_path, monkeypatch):
@@ -697,6 +888,113 @@ def test_a_bound_session_learns_of_messages_carried_after_it_bound(records, caps
     assert "1 message(s) carried in this project's records" in capsys.readouterr().out
     hook.user_prompt_submit({"session_id": "S5", "prompt": "go on", "cwd": str(records)})
     assert "carried in this project's records" not in capsys.readouterr().out  # once for each new message
+
+
+def test_a_long_assignment_survives_the_prompt_and_a_two_mac_handoff(records, tmp_path, monkeypatch, capsys):
+    from synthesis import assignments, cli, hook, paths
+    text = "Review the plan. " + "details " * 210 + "Do not publish."
+    board.touch("S1", project="alpha")
+    board.claim("S1", [f"{records}/projects/alpha/**"], project="alpha")
+    assignments.expect("S9", "project:alpha", text)
+    message = board.message("project:alpha", "S9", text, durable=True)
+    hook.user_prompt_submit({"session_id": "S1", "prompt": "continue", "cwd": str(records)})
+    notice = capsys.readouterr().out
+    pending = [m["id"] for m in board.undelivered("alpha")]
+    assert project.handoff("S1")[-1].startswith("READY")
+    assert f"projects/alpha/inbox/{message.stem}.md" in _git(tmp_path / "records.git", "ls-tree", "-r", "--name-only", "main")
+    assert pending == [message.stem] and "synthesis inbox" in notice and "Review the plan" not in notice
+    delivered = _git(tmp_path / "records.git", "show", f"main:projects/alpha/inbox/{message.stem}.md")
+    assert delivered.endswith(text)
+    assert assignments.status("S9", "project:alpha", text)["stage"] == "delivered"
+    assert not board.undelivered("alpha")
+    second = tmp_path / "second-checkout"
+    _git(tmp_path, "clone", "-q", str(tmp_path / "records.git"), str(second))
+    monkeypatch.setenv("SYNTHESIS_HOME", str(tmp_path / "second-home"))
+    paths.write_json(paths.config_file(), {"knowledge_roots": [str(second)]})
+    board.touch("S2", project="alpha")
+    capsys.readouterr()
+    assert cli.main(["--session", "S2", "inbox", "--peek"]) == 0
+    peeked = capsys.readouterr().out
+    assert f"    > {text}" in peeked and "assignment receipt" not in peeked
+    assert cli.main(["--session", "S2", "inbox"]) == 0 and capsys.readouterr().out == peeked
+    assert cli.main(["--session", "S2", "inbox"]) == 0 and not capsys.readouterr().out
+
+
+def test_interrupted_carried_output_stays_unread(records):
+    import sys
+    from unittest.mock import patch
+    from synthesis import cli
+    board.touch("S1", project="alpha")
+    folder = records / "projects" / "alpha"
+    _carried_file(folder / "inbox", 0, "Review both drafts.")
+    _carried_file(folder / "inbox", 1, "Do not publish.")
+    with patch.object(sys.stdout, "flush", side_effect=[None, BrokenPipeError()]), pytest.raises(BrokenPipeError):
+        cli.main(["--session", "S1", "inbox"])
+    messages, errors = board.carried("alpha", folder)
+    assert not errors and [m["text"] for m in messages] == ["Do not publish."]
+
+
+@pytest.mark.parametrize("interruption", ["push", "readback", "missing_file"])
+def test_carried_mail_requires_a_verified_upstream_copy_before_marking_it_done(records, tmp_path, monkeypatch, interruption):
+    remote = tmp_path / "records.git"
+    baseline = _git(remote, "rev-parse", "main")
+    first = board.message("project:alpha", "S9", "Only review the proposal.\nNo publication.", durable=True)
+    second = board.message("project:alpha", "S9", "Keep the draft.", durable=True)
+    board.claim("S1", [str(records / "projects/alpha")], project="alpha")
+    original = board.undelivered("alpha")
+    expected = {f"projects/alpha/inbox/{m['id']}.md": board.carried_text(m) for m in original}
+    assert set(m["id"] for m in original) == {first.stem, second.stem}
+    hook = records / ".git/hooks/pre-push"
+    with monkeypatch.context() as change:
+        if interruption == "push":
+            hook.write_text("#!/bin/sh\nexit 1\n")
+            hook.chmod(0o755)
+        else:
+            read = project._out
+            reply = "" if interruption == "readback" else baseline + "\trefs/heads/main"
+            change.setattr(project, "_out", lambda repo, *args: reply if args[0] == "ls-remote" else read(repo, *args))
+        report = project.handoff("S1")
+    local = _git(records, "rev-parse", "HEAD")
+    assert local != baseline and not _git(records, "status", "--porcelain")
+    assert _git(remote, "rev-parse", "main") == (baseline if interruption == "push" else local)
+    assert report[-1].startswith("NOT READY"), report
+    assert not any("project alpha: carried" in line for line in report)
+    assert board.undelivered("alpha") == original
+    if interruption == "push":
+        hook.unlink()
+    report = project.handoff("S1")
+    assert report[-1].startswith("READY") and any("project alpha: carried 2" in line for line in report), report
+    assert _git(remote, "rev-parse", "main") == _git(records, "rev-parse", "HEAD") == local
+    for name, text in expected.items():
+        assert _git(remote, "show", "main:" + name) == text.rstrip()
+    assert not board.undelivered("alpha")
+
+
+@pytest.mark.parametrize("obstacle", ["partial", "link", "ignored"])
+def test_handoff_preserves_unverified_carried_mail_and_reports_the_hold(records, tmp_path, obstacle):
+    remote = tmp_path / "records.git"
+    before = _git(remote, "rev-parse", "main")
+    message = board.message("project:alpha", "S9", "Keep the whole brief. Do not send.", durable=True)
+    here = records / "projects/alpha"
+    board.claim("S1", [str(here)], project="alpha")
+    file = here / "inbox" / (message.stem + ".md")
+    file.parent.mkdir()
+    outside = tmp_path / "outside"
+    if obstacle == "partial":
+        file.write_text("Keep the whole brief.")
+    elif obstacle == "link":
+        file.symlink_to(outside)
+    else:
+        (records / ".git/info/exclude").write_text("projects/alpha/inbox/\n")
+    report = project.handoff("S1")
+    if obstacle == "partial":
+        assert file.read_text() == "Keep the whole brief."
+    elif obstacle == "link":
+        assert file.is_symlink() and not outside.exists()
+    assert _git(remote, "rev-parse", "main") == before
+    assert report[-1].startswith("NOT READY") and any("inbox" in line for line in report), report
+    assert not any("project alpha: carried" in line for line in report)
+    assert [m["id"] for m in board.undelivered("alpha")] == [message.stem]
 
 
 def test_a_message_counts_as_carried_only_once_its_file_is_committed(records, tmp_path):

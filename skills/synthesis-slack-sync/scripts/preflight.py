@@ -105,7 +105,62 @@ def _load_config(path: Path) -> dict:
     return payload
 
 
-def resolve_targets(config: dict, *, dm_links=(), group_dm_links=()) -> list[Target]:
+def _conversation_context(path: Path) -> dict:
+    """Index a single sweep's Slack conversation metadata. Never derive context from a link."""
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ConfigError("cannot read the Slack conversation context") from exc
+    if not isinstance(rows, list) or not rows:
+        raise ConfigError("expected a nonempty list of Slack conversation objects")
+    index = {}
+    for row in rows:
+        cid = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(cid, str) or not re.fullmatch(r"[CDG][A-Z0-9]+", cid) or cid in index:
+            raise ConfigError("expected one context per Slack conversation ID")
+        index[cid] = row
+    return index
+
+
+def _sole_workspace(path: Path) -> str:
+    """Require the complete, unfiltered workspace list from the same installation."""
+    if path.suffix != ".json":
+        raise ConfigError("expected the Slack workspace list as JSON")
+    reply = _load_config(path)
+    teams, page = reply.get("teams"), reply.get("response_metadata")
+    if (reply.get("ok") is not True or reply.get("has_more", False) is not False
+            or not isinstance(page, dict) or page.get("next_cursor") != ""
+            or not isinstance(teams, list) or len(teams) != 1 or not isinstance(teams[0], dict)
+            or not isinstance(teams[0].get("id"), str) or not re.fullmatch(r"T[A-Z0-9]{2,}", teams[0]["id"])):
+        raise ConfigError("organization DMs require exactly one authenticated workspace on a complete page")
+    return teams[0]["id"]
+
+
+def _check_host(host, domain, config, row, kind, sole_workspace):
+    if host == domain and not host.endswith(".enterprise.slack.com"):
+        return
+    enterprise = config.get("slack_enterprise_domain")
+    team = config.get("slack_workspace_id")
+    if (not isinstance(enterprise, str) or host != enterprise.strip().lower()
+            or not re.fullmatch(r"[a-z0-9-]+\.enterprise\.slack\.com", host)):
+        raise ConfigError(f"the {kind} permalink must be a message in the configured Slack workspace")
+    flag, other = ("is_im", "is_mpim") if kind == "dm" else ("is_mpim", "is_im")
+    if (not isinstance(team, str) or not re.fullmatch(r"T[A-Z0-9]{2,}", team)
+            or (sole_workspace is not None and sole_workspace != team)
+            or row.get(flag) is not True or row.get(other, False) is not False):
+        raise ConfigError("Enterprise links need slack_workspace_id and matching --conversation-context for each DM")
+    context = row.get("context_team_id")
+    if context == team:
+        return
+    org = config.get("slack_shared_dm_enterprise_id")
+    if (not isinstance(org, str) or not re.fullmatch(r"E[A-Z0-9]{2,}", org) or context != org
+            or row.get("enterprise_id", org) != org or row.get("is_org_shared") is not True
+            or row.get("is_shared") is not True or row.get("is_ext_shared", False) is not False
+            or sole_workspace is None):
+        raise ConfigError("verify the DM workspace or supply the approved shared DM organization and --workspace-context")
+
+
+def resolve_targets(config: dict, *, dm_links=(), group_dm_links=(), context=None, sole_workspace=None) -> list[Target]:
     """Resolve configured targets and verified conversation links found in this sweep."""
     targets: list[Target] = []
     excluded = set()
@@ -150,10 +205,11 @@ def resolve_targets(config: dict, *, dm_links=(), group_dm_links=()) -> list[Tar
                 except ValueError as exc:
                     raise ConfigError("invalid Slack message permalink") from exc
                 match = re.fullmatch(r"/archives/([CDG][A-Z0-9]+)/p[0-9]{16}/?", url.path)
-                if (url.scheme != "https" or url.netloc.lower() != domain.strip().lower()
-                        or not match or not match[1].startswith(prefixes)):
+                if url.scheme != "https" or not match or not match[1].startswith(prefixes):
                     raise ConfigError(f"the {kind} permalink must be a message in the configured Slack workspace")
                 conversation = match[1]
+                _check_host(url.netloc.lower(), domain.strip().lower(), config, (context or {}).get(conversation, {}),
+                            kind, sole_workspace)
                 if conversation in seen:
                     continue
                 if kind in unidentified_exclusions:
@@ -209,11 +265,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", help="also write the declared set JSON to this file (sync_watermark.py status --targets-from)")
     parser.add_argument("--dm-link", action="append", default=[], help="message permalink from this workspace's direct-message discovery")
     parser.add_argument("--group-dm-link", action="append", default=[], help="message permalink from a result identified as a group DM")
+    parser.add_argument("--conversation-context", type=Path, help="JSON list of Slack conversation objects for Enterprise links")
+    parser.add_argument("--workspace-context", type=Path, help="complete Slack workspace listing for approved organization DMs")
     args = parser.parse_args(argv)
 
     try:
         config = _load_config(Path(args.config).expanduser())
-        targets = resolve_targets(config, dm_links=args.dm_link, group_dm_links=args.group_dm_link)
+        context = _conversation_context(args.conversation_context.expanduser()) if args.conversation_context else None
+        team = _sole_workspace(args.workspace_context.expanduser()) if args.workspace_context else None
+        targets = resolve_targets(config, dm_links=args.dm_link, group_dm_links=args.group_dm_link,
+                                  context=context, sole_workspace=team)
         who = principal(config)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)

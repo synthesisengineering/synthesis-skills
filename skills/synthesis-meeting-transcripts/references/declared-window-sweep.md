@@ -24,8 +24,20 @@ It prints JSON: `documents`, every doc the declared patterns find, each marked s
 `advance_through`, the moment the watermark may move to, with `advance_reason`; `scope`, which names the only
 patterns searched; `undeclared`, the Gemini notes docs no declared pattern finds (declare a recurring one in
 `meeting_patterns` to cover it); and `bounded_patterns`, the searches that may hide more docs. It exits 0 when
-every declared doc is saved and `advance_through` is set, and 1 otherwise. A tool error prints
-`{"coverage": "unknown", ...}` and exits 1.
+every declared doc is saved, `review_required` is empty and `advance_through` is set. A failed
+search reports unknown coverage and exits 1.
+
+For a declared document with a reviewed filing or an ordinary export, the sweep reads its tabs
+once per document ID and checks the source against the saved record. A document can keep its ID
+when a speaker corrects a sentence. A changed transcript, note, selected tab or saved portion puts
+that document in `unsaved`. A failed source read sets `source_check` to `unknown`, clears
+`advance_through` and leaves the other documents visible. The sweep never opens an undeclared
+document to check its contents.
+
+An older file can name a document without enough information to check the source. The inventory
+keeps the filename, labels it `local-only` and includes the ID in `review_required`. The command
+exits 1. Leave the watermark in place even if the inventory reports a time. Use the
+[filing procedure](protocol-steps.md#when-recordings-overlap) to review the sources and repeat the sweep.
 
 With hosted connectors, run the same Drive search for each declared pattern with the window's `modifiedTime`
 bounds, follow every page, and compare each doc ID with the IDs the saved files name.

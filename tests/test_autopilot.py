@@ -1034,8 +1034,92 @@ def test_16_a_plan_silent_for_eight_hours_can_be_taken_over_with_its_items(tmp_p
     assert run("--session", "S2", "takeover", "--plan", path) == 0
     plan = autopilot.load(path)
     assert plan.field("owner session") == "S2" and plan.open_items() == ["2. Migrate /orders", "3. Update their tests"]
+    assert not board.load("S1").claims and board.load("S2").claims == [board.normalize(str(path))]
+    assert len(board.inbox("S1")) == 1
     assert "Took over autopilot plan" in board.inbox("S1")[0]["text"]
     assert stop("S1") is None and "Migrate /orders" in stop("S2")
+
+
+def test_16_refused_contributor_takeover_preserves_the_writers_plan_and_claim(tmp_path, capsys):
+    from synthesis import project
+
+    path = write_plan(tmp_path)
+    context = path.parents[2] / "CONTEXT.md"
+    context.write_text(f"**Record writer:** {project.writer_id('S1')}\n")
+    engage("S1", path)
+    board.claim("S1", [str(context)])
+    original = path.read_bytes()
+    old = time.time() - 9 * 3600
+    os.utime(path, (old, old))
+    holder = board.load("S1")
+    holder.seen = old
+    board.save(holder)
+    assert run("--session", "S2", "takeover", "--plan", path) == 1
+    assert "Another session writes these records" in capsys.readouterr().err
+    assert path.read_bytes() == original
+    assert board.load("S1") == holder
+    assert board.load("S2") is None and not board.inbox("S1")
+
+
+@pytest.mark.parametrize("problem", ["folder", "edit", "active", "save", "partial"])
+def test_16_interrupted_takeover_keeps_both_sessions_work(tmp_path, monkeypatch, problem):
+    path = write_plan(tmp_path)
+    engage("S1", path)
+    if problem == "folder":
+        board.claim("S1", [str(path.parent)])
+    if problem == "partial":
+        with path.open("ab") as f:
+            f.write(b" " * autopilot.MAX_PLAN_BYTES)
+    second = board.claim("S2", [str(tmp_path / "other")])
+    original = path.read_bytes()
+    old = time.time() - 9 * 3600
+    os.utime(path, (old, old))
+    holder = board.load("S1")
+    holder.seen = old
+    board.save(holder)
+    if problem in {"edit", "active"}:
+        claim = board._claim
+
+        def owner_resumes(*args, **kwargs):
+            result = claim(*args, **kwargs)
+            if problem == "edit":
+                path.write_bytes(original + b"Owner update\n")
+            else:
+                board.touch("S1")
+            return result
+
+        monkeypatch.setattr(board, "_claim", owner_resumes)
+    if problem == "save":
+        def cannot_save(*args):
+            raise OSError("cannot save")
+
+        monkeypatch.setattr(cli, "_write", cannot_save)
+    assert run("--session", "S2", "takeover", "--plan", path) == 1
+    assert path.read_bytes() == original + (b"Owner update\n" if problem == "edit" else b"")
+    assert board.load("S1").claims == holder.claims and not board.inbox("S1")
+    assert board.load("S2").claims == second.claims
+    assert stop("S2") is None
+
+
+def test_16_competing_backstops_can_transfer_a_silent_plan_only_once(tmp_path, isolated_home):
+    path = write_plan(tmp_path)
+    engage("S1", path)
+    old = time.time() - 9 * 3600
+    os.utime(path, (old, old))
+    holder = board.load("S1")
+    holder.seen = old
+    board.save(holder)
+    attempts = {s: subprocess.Popen([sys.executable, "-S", str(CLI), "--session", s, "takeover", "--plan", str(path)],
+                                    env={**os.environ, "SYNTHESIS_HOME": str(isolated_home)},
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for s in ("S2", "S3")}
+    output = {s: proc.communicate(timeout=20) for s, proc in attempts.items()}
+    winner = autopilot.load(path).field("owner session")
+    assert winner in attempts and attempts[winner].returncode == 0, output
+    loser = next(s for s in attempts if s != winner)
+    assert attempts[loser].returncode == 1 and f"owner {winner} was active" in output[loser][1]
+    assert board.load("S1").claims == [] and len(board.inbox("S1")) == 1
+    assert board.load(winner).claims == [board.normalize(str(path))] and board.load(loser) is None
+    assert path.read_text().count("taken over from S1") == 1
 
 
 def test_16_an_overnight_plan_can_shorten_the_silence_limit_for_its_backstop(tmp_path):

@@ -19,6 +19,7 @@ const registries = {
   '0.2.3-alpha.4': 'dsh-tool-registry-native',
 }
 const marker = 'The invented work order uses apricot paper.'
+const startingNote = 'Local time supplied by the session-start hook.'
 
 // A bounded delayed hook, using the same pipes and JSON as the production launcher.
 function launcher (hookCalls) {
@@ -31,10 +32,11 @@ function launcher (hookCalls) {
       write (chunk, _encoding, done) { chunks.push(chunk); done() },
       final (done) {
         const payload = JSON.parse(Buffer.concat(chunks))
-        const compact = event === 'session-start' && payload.source === 'compact'
+        const compact = event === 'session-start' && ['compact', 'model-switch'].includes(payload.source)
         hookCalls.push({ event, source: payload.source, id: payload.session_id })
         setTimeout(() => {
-          child.stdout.end(compact ? JSON.stringify({ hookSpecificOutput: { additionalContext: marker } }) : '{}')
+          const additionalContext = compact ? marker : startingNote
+          child.stdout.end(event === 'session-start' ? JSON.stringify({ hookSpecificOutput: { additionalContext } }) : '{}')
           child.emit('close', 0)
         }, compact ? 100 : 0)
         done()
@@ -114,7 +116,13 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
         const last = agent.session.snapshotEvents().at(-1)
         assert.equal(last?.data?.reason?.kind, 'completed', JSON.stringify(last?.data))
       }
-      await send('Synthetic green notebook. '.repeat(120))
+      const question = 'Synthetic green notebook. '.repeat(120)
+      await send(question)
+      const initial = requests[0].text
+      assert.equal(initial.filter(s => s === question).length, 1)
+      const notes = initial.filter(s => s.includes(startingNote))
+      assert.equal(notes.length, 1)
+      assert.match(notes[0], /^<system-reminder>\nSynthesis session context\.[\s\S]*\n<\/system-reminder>$/)
       await send('Synthetic yellow notebook. '.repeat(120))
       await ctx.plugin((await load('dsh-compaction-basic')).default, {
         auto: mode !== 'manual', thresholdRatio: 0.5, retainTokens: 30, headroomTokens: 0, maxTokens: 32,
@@ -133,16 +141,23 @@ for (const mode of ['manual', 'automatic', 'overflow retry', 'model switch']) {
       const firstCopies = first.text.filter((s) => s.includes(marker)).length
       assert.equal(requests.filter((r) => r.compactEnds > 0).length, 1, 'receiving the brief did not start another model step')
       if (mode === 'model switch') {
-        // rc.5 finishes model-switch compaction during request preparation. Both tested alphas do it before the step.
-        if (version === '0.2.2-rc.5') assert.ok(firstCopies <= 1)
-        else assert.equal(firstCopies, 1, 'the first request on the smaller model must carry the refreshed brief')
+        assert.equal(firstCopies, 1, 'the first request on the smaller model must carry the refreshed brief')
+        assert.equal(first.text.filter(s => s === 'What paper does the current work order specify?').length, 1)
         await send('Continue the synthetic work order.')
         assert.equal(requests.at(-1).text.filter((s) => s.includes(marker)).length, 1)
         t.diagnostic(`${version}: first provider request after the model switch contained ${firstCopies} fresh brief(s); the next contained one`)
       } else {
         assert.equal(firstCopies, 1, 'the first ordinary provider request carries the new brief once')
       }
-      assert.ok(hookCalls.some((c) => c.event === 'session-start' && c.source === 'compact' && c.id === agent.session.id))
+      for (const request of requests) {
+        for (const note of request.text.filter(s => s.includes(marker))) {
+          assert.match(note, /^<system-reminder>\nSynthesis session context\.[\s\S]*\n<\/system-reminder>$/)
+        }
+      }
+      const refreshes = hookCalls.filter(c => c.event === 'session-start' && ['compact', 'model-switch'].includes(c.source))
+      assert.equal(refreshes.length, 1)
+      assert.equal(refreshes[0].id, agent.session.id)
+      if (mode !== 'model switch') assert.equal(refreshes[0].source, 'compact')
     } finally {
       await ctx.fiber.dispose()
     }

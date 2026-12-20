@@ -235,20 +235,58 @@ def _repo(tmp_path):
     return repo
 
 
+def _muse_report(status):
+    name = setup.PLUGIN
+    hooks = json.loads((setup.REPO / ".muse-plugin" / "plugin.json").read_text())["capabilities"]["hooks"]
+    return {"record": {"id": name, "enabled": True}, "valid": True, "active": True,
+            "plugin": {"capabilities": {"hooks": hooks}},
+            "runtime_capabilities": [{"candidate": {"kind": "hook", "capability_id": h["id"], "plugin_id": name},
+                                      "status": status} for h in reversed(hooks)]}
+
+
 def test_muse_first_install_stages_a_bundle_and_later_runs_update(tmp_path, monkeypatch):
     repo, bundle = _repo(tmp_path), setup.install._home() / "muse-bundle"
     binary, log = fake_cli(tmp_path, "muse", {"plugins --help": (0, MUSE_HELP),
-                                              "plugins list": (0, {"plugins": []}), "plugins": (0, "{}")})
-    assert "installed" in setup.install_muse(binary, repo)
+                                              "plugins list": (0, {"plugins": []}),
+                                              "plugins inspect": (0, _muse_report("review_needed")), "plugins": (0, "{}")})
+    result = setup.install_muse(binary, repo)
+    assert "installed" in result and "/plugins" in result and "Runtime" in result and "new Muse session" in result
     assert (bundle / "skills" / "demo" / "SKILL.md").is_file() and bundle.is_absolute()
-    assert calls(log)[-1] == f"plugins install {bundle} --json"
+    assert calls(log)[-2:] == [f"plugins install {bundle} --json", "plugins inspect synthesis-skills --json"]
     record = {"plugins": [{"record": {"id": "synthesis-skills", "source": {"path": str(bundle)}}}]}
-    fake_cli(tmp_path, "muse", {"plugins --help": (0, MUSE_HELP), "plugins list": (0, record), "plugins": (0, "{}")})
+    fake_cli(tmp_path, "muse", {"plugins --help": (0, MUSE_HELP), "plugins list": (0, record),
+                                "plugins inspect": (0, _muse_report("trusted_enabled")), "plugins": (0, "{}")})
     (repo / "skills" / "demo" / "SKILL.md").write_text("---\nname: demo\nchanged\n---\n")
     subprocess.run(["git", "-C", str(repo), "commit", "-qam", "y"], check=True)
-    assert "updated" in setup.install_muse(binary, repo)
-    assert calls(log)[-1] == "plugins update synthesis-skills --json"
+    result = setup.install_muse(binary, repo)
+    assert "updated" in result and "all 4 hooks approved and enabled" in result and "plugins approve" not in result
+    assert calls(log)[-2:] == ["plugins update synthesis-skills --json", "plugins inspect synthesis-skills --json"]
+    assert not any(line.startswith("plugins approve") for line in calls(log))
     assert "changed" in (bundle / "skills" / "demo" / "SKILL.md").read_text()
+    fake_cli(tmp_path, "muse", {"plugins --help": (0, MUSE_HELP), "plugins list": (0, record),
+                                "plugins inspect": (0, _muse_report("modified")), "plugins": (0, "{}")})
+    result = setup.install_muse(binary, repo)
+    assert "updated" in result and "/plugins" in result and "Runtime" in result and "new Muse session" in result
+    assert "approved and enabled" not in result and not any(line.startswith("plugins approve") for line in calls(log))
+
+
+@pytest.mark.parametrize("problem", ["wrong", "disabled", "failed", "unreadable", "partial", "invalid"])
+def test_setup_does_not_guess_muse_trust_or_request_an_approval_on_failed_inspection(tmp_path, problem):
+    report = _muse_report("trusted_enabled")
+    if problem == "wrong":
+        report["record"]["id"] = "other"
+    if problem == "disabled":
+        report["record"]["enabled"] = False
+    if problem == "partial":
+        report["runtime_capabilities"].pop()
+    if problem == "invalid":
+        report["valid"] = False
+    binary, log = fake_cli(tmp_path, "muse", {"plugins --help": (0, MUSE_HELP), "plugins list": (0, {"plugins": []}),
+                                              "plugins inspect": (int(problem == "failed"), "?" if problem == "unreadable" else report),
+                                              "plugins": (0, "{}")})
+    result = setup.install_muse(binary, _repo(tmp_path))
+    assert "synthesis doctor" in result and "approved" not in result and "plugins approve" not in result
+    assert not any(line.startswith("plugins approve") for line in calls(log))
 
 
 def test_muse_without_plugin_commands_is_refused_before_staging(tmp_path):

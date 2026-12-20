@@ -270,6 +270,28 @@ runs outside the sandbox from where a session writes, one level into each script
 command runs, naming each file a sandboxed shell may write with the chain that reaches it and
 whether that file runs or is read or written.
 
+### Working with Git in the sandbox
+
+Use `synthesis worktree create` for a linked checkout. It reports and omits
+tracked `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json`
+at any depth. The original checkout keeps its files. The first sparse checkout
+can enable Git's per-worktree configuration in the shared repository. Check
+with the repository owner before changing shared settings.
+
+An existing checkout can handle edits and commits even when the sandbox
+blocks Git from creating its disabled example hooks. For a new repository,
+[workspace setup](new-mac.md#git-in-a-mac-sandbox) checks the installed
+launchers and the global and effective Git hook paths. It can omit the
+examples from a recognized default template. A custom template or an
+unverified configuration keeps Git's normal behavior. Test initialization
+and cloning separately. Keep an interrupted directory and report which
+step stopped. Direct Git commands still use their own templates.
+
+Before updating a shared checkout, Synthesis checks for changes to the reserved
+paths. If a change needs review, the checkout stays on its original commit.
+Plain Git commands have no such preflight. A blocked write can leave the branch
+and files disagreeing. Check both before resuming work.
+
 ## The runtime, the commit check and the CLI
 
 Setup installs the runtime from the checkout to `~/.synthesis/v5/current`, with the
@@ -364,10 +386,16 @@ hook. Codex remembers the four user-level hook definitions across ordinary Synth
 updates. A change to a definition or to how Codex computes its hash can require fresh
 approval. The next section explains why setup declares the hooks in Codex's own file.
 
-**Muse.** Running `muse plugins approve synthesis-skills` in Terminal grants trust to the
+**Muse.** Setup checks the installed plugin after each update. If all four hooks
+are trusted and enabled, you have no approval to repeat. If Muse requests review,
+open `/plugins` in Muse, choose Installed, select the Synthesis plugin and open
+Runtime. Review each pending hook there. Start a new Muse session after approval.
+If setup cannot verify trust, check the Runtime panel and run `synthesis doctor`
+on that Mac before relying on the hooks.
+
+Running `muse plugins approve synthesis-skills` in Terminal grants trust to the
 plugin's current runtime capabilities as soon as you press Return. For a collections
-install, use `muse plugins approve synthesis-skills-core`. To review individual capabilities
-before deciding, open `/plugins` in Muse. Start a new Muse session to use the approved hooks.
+install, use `muse plugins approve synthesis-skills-core`.
 Muse includes the installed package's contents in its trust decision. Even a skills-only
 edit can make it ask again on the next plugin update. Setup leaves that decision to you.
 [Muse's approval command](https://meta-models.github.io/muse-code-sdk/1.4/guides/plugins/reference/cli/#approve-and-reject)

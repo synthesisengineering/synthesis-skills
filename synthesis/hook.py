@@ -26,7 +26,7 @@ def _defuse(text):
     """Hook text never holds the approval phrase itself, so no harness can record our words, or words an
     agent put in a board message or a reply, as a prompt the principal typed (R3.0)."""
     import re
-    return re.sub(r"(?i)\bapprove\s+(\d[0-9a-f]{5})\b", r"approve code \1", text)
+    return re.sub(r"(?i)\b(approve|reject|withdraw)\s+(\d[0-9a-f]{5})\b", r"\1 code \2", text)
 
 
 def _emit(event, context="", deny="", message=""):
@@ -114,6 +114,9 @@ def session_start(payload, plugin=""):
     if (paths.board() / "browser-tabs").is_dir():
         import sqlite3
         from synthesis import tab_use
+        recovered = _chrome_tabs(payload)
+        if recovered:
+            notes.append(recovered)
         try:
             with tab_use.ledger() as db:
                 if tab_use.owned(db, session_id):
@@ -133,16 +136,17 @@ def session_start(payload, plugin=""):
     unread = [] if unbound_dsh else board.inbox(session_id, session.project)
     notes += [f"{len(unread)} unread board message(s): run `synthesis inbox`."] if unread else []
     kept = [] if session.project or session.harness in ("codex", "dsh") else board.waiting(session_id)
-    if unbound_dsh:
-        notes.append("Select a Synthesis project to include its brief and board mail in this chat.")
     notes += [f"This session is bound to no project, so mail addressed to one does not reach it. Mail it has not read is "
               f"waiting for: {', '.join(kept[:8])}{f' and {len(kept) - 8} more' if len(kept) > 8 else ''}. If this session works on one of them, `synthesis resume "
               f"{kept[0]}` binds it and delivers the mail."] if kept else []
     _ran(payload, "session_start")  # this hook is running: struck before the note is read, so a harness's own start does not name it
     guard_note = _unguarded_note()
     if unbound_dsh and guard_note:
-        guard_note = "Synthesis has a hook warning on this Mac. Run the local Synthesis doctor for details."
+        guard_note = "Synthesis has a hook warning on this Mac. Details are available in the local Synthesis doctor."
     notes += [n for n in (_window_note(session.harness, session.project), guard_note) if n]
+    if not unbound_dsh and session.harness != "muse":
+        from synthesis import decisions
+        notes.append(decisions.GUIDE)
     newer = _newer_plugin_note(plugin)
     return _emit("SessionStart", context="\n\n".join(notes + [newer] * bool(newer)), message=newer)
 
@@ -279,12 +283,16 @@ def user_prompt_submit(payload):
         pass
     # A typed code that matched nothing is said aloud, so no one assumes it took (2026-10-13)
     typed = [] if shut else approvals.counted(prompt, record, turn, codex)
-    notes += [f"Not granted: no pending request has the code {c}; it may have expired (15 minutes), been used, or "
-              "been mistyped. Run the call again for a new code." for c in typed if c not in waiting]
-    # So is a pending code that is in the message and was not approved (2026-11-11: eight of nine were passed over)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
     turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
-    recovery = [c for c in sorted(turned & waiting) if approvals._owned(paths.read_json(approvals._request_file(c)), paths.session_id(payload))]
+    notes += [f"Not granted: no pending request has the code {c}. It may have expired (15 minutes), been used or "
+              "been mistyped. Check the outcome before requesting a new preview." for c in [*typed, *sorted(turned)] if c not in waiting]
+    session_id = paths.session_id(payload)
+    missed = {c: approvals.reply_deadline(c, session_id) for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
+              if c in waiting and c not in typed}
+    notes += [f"Not granted: no current reply window verified here for {c}. Do not re-enter it. Check for a timely "
+              "answer and verify the outcome before requesting a fresh preview." for c, when in missed.items() if not when]
+    recovery = [f"{c} (reply by {when})" for c, when in missed.items() if when and c in turned]
     if recovery:
         notes.append("Keep the pending previews in this chat. Present them together in one confirmation card with an "
                      "empty answer field. Show the original full preview for each of these codes: " + ", ".join(recovery) +
@@ -301,11 +309,10 @@ def user_prompt_submit(payload):
                     "of whose options carries the code (a picked option is the agent's words), given in the turn that asked "
                     "it or in one a card's answer began (R12). Ask them to type the word and the code in the card's answer "
                     "or the main chat.")
-              for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
-              if c in waiting and c not in typed]
-    session_id = paths.session_id(payload)
+              for c, when in missed.items() if when]
     me = board.load(session_id) if session_id else None
     project_id = me.project if me else ""
+    shown = []
     if session_id:
         notes += [n for n in [_away_note(me), _upgrade_note(session_id, me)] if n]
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
@@ -317,15 +324,21 @@ def user_prompt_submit(payload):
         if unread and harness == "dsh" and not project_id:
             notes.append(f"{len(unread)} local board message(s) await project selection.")
             unread = []  # leave the messages on the board until this chat is bound
-        board.mark_read_messages(session_id, unread[:5])  # only what is shown; the rest stay for `synthesis inbox`
-        cut = "\n[cut: {} more characters; `synthesis inbox --recent 24` shows it whole]"
-        notes += [f"Board message from {m['from']} to {m['to']}:\n{m['text'][:1500]}"
-                  + (cut.format(len(m["text"]) - 1500) if len(m["text"]) > 1500 else "") for m in unread[:5]]
-        if len(unread) > 5:
-            notes.append(f"{len(unread) - 5} more unread: run `synthesis inbox`.")
+        for m in unread[:5]:
+            if len(m["text"]) > 1500:  # a condition at the end can change this request or the ones after it
+                break
+            notes.append(f"Board message {board.message_heading(m)}:\n{m['text']}")
+            shown.append(m)
+        if len(unread) > len(shown):
+            reason = "The next message needs a full read. " if len(shown) < 5 else ""
+            notes.append(f"{reason}{len(unread) - len(shown)} more unread: run `synthesis inbox` before acting.")
         notes += _carried_since(session_id, me)
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window
-    return _emit("UserPromptSubmit", context="\n\n".join(notes))
+    result = _emit("UserPromptSubmit", context="\n\n".join(notes))
+    if shown:
+        sys.stdout.flush()
+        board.mark_read_messages(session_id, shown)
+    return result
 
 
 GUARD_SECONDS = 4.0  # the guard's own deadline, under the 5 seconds each harness gives the hook
@@ -339,6 +352,24 @@ def _late(signum, frame):
     raise _Late()
 
 
+def _chrome_tabs(payload, config=None, tool=""):
+    """Registration never grants permission to use a browser or close a tab."""
+    from synthesis import paths
+    uses = None
+    if tool:
+        from synthesis import tab_use
+        uses = tab_use.chrome_uses(payload, config, tool)
+    try:
+        if not tool and (not (paths.board() / "browser-tabs").is_dir() or paths.harness(payload) != "claude-code"):
+            return ""
+        from synthesis import tab_use
+        return tab_use.chrome_receipts(payload, paths.config() if config is None else config, tool, uses)
+    except Exception:
+        if uses:
+            raise  # a reader must acquire a hold before a competing close can proceed
+        return "Browser registration unavailable. Keep uncertain tabs open and check synthesis tabs mine."
+
+
 def pre_tool_use(payload, began=None):
     """Guard one call, within GUARD_SECONDS of `began` (by default the hook process's start when it runs as the hook,
     else now): past it the call is held, so a guard slowed by a cold repository read or a lock answers, closed, before
@@ -347,6 +378,7 @@ def pre_tool_use(payload, began=None):
     import signal
 
     began = (BEGAN if __name__ == "__main__" else time.monotonic()) if began is None else began
+    tab_note = ""
     late = (f"synthesis guard did not answer within {GUARD_SECONDS:g} seconds, so the call is held: try it again, and "
             "run synthesis doctor if it keeps happening")
     before = signal.signal(signal.SIGALRM, _late)
@@ -376,6 +408,12 @@ def pre_tool_use(payload, began=None):
                 # the other Claude folders those the last config read in full named, and each ~/.claude* (`paths.homes_unread`)
                 try:
                     reason = guards.check(tool, tool_input, config, cwd=str(payload.get("cwd") or "") or None, session=payload)
+                    if not reason and (tool.startswith(guards.BROWSER) or
+                                       tool == "Bash" and "synthesis tabs" in str(tool_input.get("command", ""))):
+                        try:
+                            tab_note = _chrome_tabs(payload, config, tool)
+                        except ValueError as exc:
+                            reason = f"Chrome could not protect this page before use. {exc}"
                 except approvals.Unverified as exc:
                     reason = str(exc)
                 except Exception as exc:  # a guard that can't decide must not wave the call through
@@ -384,8 +422,14 @@ def pre_tool_use(payload, began=None):
                     harness, turn = paths.harness(payload), str(payload.get("turn_id") or "")
                     if approvals._muse(payload):
                         reason += f"\n\nThis is a Muse session: {MUSE}"
-                    elif (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
-                        reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."
+                    else:
+                        reminder = (" Ask once with both typed choices, approve and reject followed by the same code. "
+                                    "Explain both consequences and recommend a choice with a reason. No buttons.")
+                        before_time, split, deadline = reason.rpartition(" Reply by ")
+                        if not reason.startswith("Preview only."):
+                            reason = before_time + reminder + split + deadline if split else reason + reminder
+                        if (harness == "codex" or turn) and approvals.began(approvals.transcript(payload), turn) not in approvals.TYPED_TURNS:
+                            reason += " Show the exact preview now in a confirmation card with an empty answer field. Its typed answer can be counted while this turn continues."
         except _Late:
             reason = late
         finally:
@@ -403,7 +447,7 @@ def pre_tool_use(payload, began=None):
         _answer(not reason or time.monotonic() - began > GUARD_SECONDS + 0.5)
     except Exception as exc:  # a record that cannot be written holds the call, and the answer still goes out
         reason = reason or f"synthesis guard could not record this call ({type(exc).__name__}: {exc}); blocked rather than allowed"
-    return _emit("PreToolUse", deny=reason) if reason else 0
+    return _emit("PreToolUse", deny=reason or "", context=tab_note) if reason or tab_note else 0
 
 
 def _answer(allowed):
@@ -435,12 +479,14 @@ def stop(payload):
         last = previous.get("by", "")
         watched = previous.get("handoff", {})
         handoff, watch = "", {}
+        blockers = []
         reply = str(payload.get("last_assistant_message") or "")
         if safe and (watched or (paths.board() / "assignments").is_dir() or "for " in reply.lower()):
             from synthesis import assignments
             try:
-                handoff, watch = assignments.turn_notice(paths.session_id(payload), reply, watched)
+                handoff, watch = assignments.turn_notice(paths.session_id(payload), reply, watched, blockers)
             except (OSError, ValueError) as exc:
+                blockers.clear()
                 handoff, watch = f"The assignment receipt could not be verified ({exc}).", {"unverified": True}
         reason, note, by = None, None, ""
         if handoff and not watched:
@@ -449,7 +495,8 @@ def stop(payload):
                       "the reply. For a review-only draft, say it is for the principal's review.")
             by = "handoff"
         elif last != "reply":  # the reply this check already sent back is never sent back twice
-            reason = reply_check.check({**payload, "stop_hook_active": False}, config)
+            from synthesis import decisions
+            reason = reply_check.check({**payload, "stop_hook_active": False}, config) or decisions.reply_problem(reply, payload)
             by = "reply" if reason else ""
         if not reason:
             reason, note = autopilot.evaluate(payload, config)
@@ -460,11 +507,16 @@ def stop(payload):
     except Exception:
         return 0  # fail open: a turn-end check that fails closed loops forever
     result = {"decision": "block", "reason": _defuse(reason)} if reason else {}
-    visible = "\n".join(message for message in (handoff if watched else "", note) if message)
+    visible = "\n".join(message for message in (handoff if watched else "", note, _chrome_tabs(payload)) if message)
     if visible:
         result["systemMessage"] = _defuse(visible)
     if result:
-        print(json.dumps(result))
+        print(json.dumps(result), flush=True)
+    if blockers and not reason:
+        try:
+            assignments.reported(paths.session_id(payload), blockers)
+        except (OSError, ValueError):
+            pass  # The warning remains due if the ledger changed or could not be updated.
     return 0
 
 

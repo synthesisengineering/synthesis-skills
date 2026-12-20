@@ -15,8 +15,8 @@ A sweep of everything that came in since the last verified read: the mid-day syn
 and its scripts, widened to the calendar and reminders of today and tomorrow, the inbox cleanup, a brief for each meeting
 that changed, and the recordings that still lack a transcript. It runs on demand and is repeatable the same day: every
 window opens at its source's last verified read, so a sweep at 15:00 picks up what arrived after the one at 11:00, and
-nothing twice. `day_sweep.py` holds its own parts (the plan, the calendar and the recordings); every other step is a
-script the mid-day sync already runs ([scripts.md](scripts.md)).
+nothing twice. `day_sweep.py` checks the sources, calendar, recordings and saved actions. The other steps use the
+same [scripts](scripts.md) as the mid-day sync.
 
 ## The order
 
@@ -149,6 +149,304 @@ only the part it answers as resolved. An unanswered cost or scheduling
 question keeps its owner and next action. Check the saved plan before
 reporting a clear day. If a source could only be read in part, say what was
 checked and what remains unknown.
+
+### Check each request against the saved plan
+
+Before looking at the plan, open each linked priority list in the same
+workspace and check the original conversations through this read. Count the
+requests in source order. Give each one its own stable Decay ID. Keep an
+existing ID for the same ask. One list item can contain several asks.
+Read past a reply that answered an earlier question. A new request in that
+thread gets its own ID even on the same day. A thank-you alone gets none.
+
+After saving, check the plan against those IDs. For example, a review lists
+a request for a time and place, then a question about the entrance. Someone
+later asks about access in the same thread.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-11-13 --plan 2026-11-13.md \
+  --source-count 4 --review-list review.md 'Priority replies' time+place,door --ask access \
+  --expect door resolved --expect access open --json
+```
+
+Use the original Markdown file and exact heading of a flat list. Each comma
+starts the next list item. A plus joins separate requests in that item.
+Repeat `--review-list` for another list and `--ask` for each other request.
+For a mixed or nested source, enumerate each request from the full read
+with `--ask` and account separately for any items that need no action.
+
+Supply `--source-count` once for the entire review. In this example, time,
+place, entrance and access make four requests. Include answered questions
+in the count. Count a request once even when the reply comes through a
+second channel. Use the total you recorded before opening the plan.
+If the ID count differs in either direction, the command stops with exit 2.
+Check the conversations for a missing question or a duplicate. Keep the
+review partial until the counts agree and the entries match the evidence.
+
+For a spot check, omit the count. JSON sets `source_count` to `null`.
+The `expected` field counts distinct IDs, including any earlier commitments
+you asked to check. A successful spot check leaves the full review open.
+
+For example, one message asks you to confirm a time, correct a map and send
+a badge list. A plan entry titled “Follow up” with the ID `time` can pass a
+check for `time` alone. With `--source-count 3`, that same input stops
+before the plan comparison. Check the source row as `time+map+badges`. Keep
+`time` for the original time request and give the map and badge list their
+own entries. Carry each owner, source and deadline with that request.
+If the old ID covers the group and its original purpose is unclear, keep
+the old reference for review. Verify the split before closing any part.
+Run the comparison again against the same source requests.
+
+Check the latest evidence for each request, including replies in other channels.
+Record each answer separately. Keep a promise to do something open until it is fulfilled.
+When a later request replaces an offer, close the offer with the reply as evidence
+and give the new request its own entry with the current owner. Supply
+`--expect ID open` or `--expect ID resolved` for each state you established from
+the source. A plan can include every ID and still be wrong. A mismatch names the
+ID and both states and makes the comparison fail.
+
+### Compare the action itself
+
+A plan can name the right person, cite the right request and reverse what
+the person asked. Before looking at the plan, save each request's precise
+action in a private JSON file in the same workspace. Give it a stable ID.
+Preserve the object, negation and conditions. Read that sentence against
+the original. For example, a reply accepts an old map and a later message
+asks the team to hold the new one.
+
+```json
+{"first":"Approve the old map.","later":"Do not approve the new map."}
+```
+
+Count again from the original conversations through the cutoff, including
+replies under older messages. Use that count with the IDs in the review.
+Keep the source reading separate from the plan and the roles and references
+in `--review-from`. Never recompute it from the plan to make an error clear.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-09 \
+  --plan 2026-12-09.md --source-actions requests.json --source-count 2 \
+  --ask first --ask later --expect first resolved --expect later open
+```
+
+The file must contain exactly the newly reviewed IDs. Earlier commitments
+added only by `--carry-from` have their own check. A mismatch stops the
+comparison even if the plan and the supplied count agree. Keep the reviewed
+sentence in the entry, including any continuation lines. Use separate
+labeled lines for roles, dates, IDs, source and evidence. The check ignores
+the list number or bullet and folds whitespace. It preserves Markdown,
+punctuation and case. The report identifies the affected IDs without printing
+the private sentences. For a valid rewording, check the original and update
+the reading deliberately. A match cannot detect an omission made in every
+source read or decide whether a paraphrase is accurate.
+
+### Compare prior open commitments
+
+A colleague promised to bring printed copies on Tuesday. No one mentioned
+the copies on Wednesday. After saving Wednesday's plan, include Tuesday's
+plan in the comparison so that counting Wednesday's messages cannot hide
+the missing promise.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-09 \
+  --plan daily-plans/2026-12-09.md --carry-from daily-plans/2026-12-08.md \
+  --source-count 2 --ask workshop-time --ask second-room
+```
+
+Use the last applicable dated plan in the same folder, including across a
+weekend. Count requests from the original conversations independently.
+The check adds each open ID from the earlier plan once, even when a new
+reply concerns that ID. Previous answers stay closed. With just
+`--carry-from`, the check covers the earlier open items alone.
+
+Keep each open item in its own list entry with one distinct **Decay ID**.
+An unkeyed entry or open table row stops the comparison and gives its line.
+Review those entries against the source before claiming complete coverage.
+Leave the original plan intact.
+
+If the promise is open, keep its labeled owner, recipient, source and
+deadline. The check flags a missing or changed role and compares the deadline.
+Read the original to verify who and where. Use a fresh role review when
+someone takes over. When a newer reply changes the deadline, supply
+the verified replacement with `--expect-deadline`. If the reply settles
+the promise, record the ID with a dated **Resolved:** line and a separate
+**Evidence:** line. Check the cited reply even if it came by another channel.
+
+### Check who owes a reply and who expects it
+
+An organizer introduces two guests and asks you to send next steps by
+Wednesday. The message leaves the recipient unclear. The organizer also
+asks you for an agenda in a different conversation. Only the agenda has a
+known recipient. A saved draft cannot settle the first question.
+
+When an introduction, forward or reassignment leaves room to confuse the
+two roles, record them from the conversation before reading the plan.
+Use the same stable IDs you counted. Keep the review in a private local
+JSON file in the correct workspace. Use a neutral filename. Keep names
+out of command arguments. For these two requests the file would contain
+
+```json
+{
+  "next": {"owner": "Principal", "recipient": "unknown"},
+  "agenda": {"owner": "Principal", "recipient": "Organizer"}
+}
+```
+
+In each plan entry, put **Owner:** and **Recipient:** on separate lines.
+**Who owes:** and **Who expects:** also work. Use one value per role. For a
+group, use one consistent description of the full group. The comparison
+uses the exact wording after stripping outer spaces. Preserve the question
+in the next action when using the literal value `unknown`.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-08 \
+  --plan 2026-12-08.md --ask next --ask agenda --source-count 2 \
+  --expect next open --expect agenda open --review-from review.json --json
+```
+
+A later reply might name just the first guest. Read it, keep the evidence
+on the task and update the recipient for `next` in the review and the plan.
+The organizer still expects the agenda. A carried open task keeps its
+earlier labeled roles until a fresh review supplies the replacement.
+
+- `roles_checked` lists the selected IDs. Each needs both fields in the
+  review. A role missing from the plan, repeated or different appears in
+  `role_gaps` and returns 1. A second entry cannot supply a missing field.
+- `clarify` lists roles the source left unknown. A correct record of that
+  uncertainty can pass. Keep the task open and verify the recipient before
+  preparing a reply. A matching plan grants no authority to send.
+- The comparison reports IDs and field names. It checks only the IDs in the
+  review file with roles. Read the original conversation to establish who is involved.
+  A second file, repeated key, empty value or unrelated ID stops the check.
+
+### Match each answer to its question
+
+An editor answered a check-in by chat. Two days later the same writer
+asked for another update by email. The plan needs two requests, one
+answered and one open. The status count can look right when the plan
+cites the wrong email or a different chat reply.
+
+Read the conversation before opening the plan. In the same private review
+file, give each question its own source and include the reply that answered
+it. One message may contain several questions. Check what the answer
+actually covers before using its reference for more than one.
+
+```json
+{
+  "first": {"source": "mail-1", "evidence": "chat-2"},
+  "later": {"source": "mail-3"}
+}
+```
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-18 \
+  --plan 2026-12-18.md --ask first --ask later --source-count 2 \
+  --expect first resolved --expect later open --review-from review.json --json
+```
+
+Use a stable local ID or a link to the specific message. For several
+messages use a JSON list. In the plan, put each reference on its own
+**Source:** or **Evidence:** line in the matching task. Record the date on
+a separate **Resolved:** line. Link captions and the order of messages
+can change. The destinations must agree. An inbox or composer link cannot
+identify an answer. If a link opens the whole thread, use the local
+message ID to distinguish replies.
+
+A task may already start with a specific instruction such as
+“Answer WhatsApp 124” or “Reply to iMessage 235.” When it has no
+**Source:** line, use the exact channel and local message number in
+the review. The instruction can follow a bold title. Numbers elsewhere
+in the description cannot identify the source.
+
+- `references_checked` lists requests with a reviewed source.
+  `reference_gaps` reports missing, extra or different references by ID and
+  field. A citation elsewhere in the plan cannot substitute for the right one.
+- On a resolved entry, review the source and the answer together.
+  Checking only the source leaves an evidence gap. Supplying an
+  answer requires a resolved entry.
+  Keep a partial answer in the notes and check the remaining request as
+  open. Review roles on the same ID when needed. A source alone leaves
+  previous role checks in place.
+- The command compares the supplied records locally. It cannot read the
+  original conversation or establish that a reply kept a promise.
+
+### Keep the original conversation with the request
+
+An inbox link can help someone find new messages. It cannot identify
+the question you read yesterday. For example, LinkedIn's
+`/messaging/thread/new/` opens a blank composer. It gives the reader
+no particular conversation to inspect.
+
+Keep the original message link or a stable local record ID under
+`**Source:**` on the task itself. Give each source its own line. Keep it
+when moving the task to Answered Questions, alongside the reply in
+`**Evidence:**`. If a reply in a second channel answers only part of
+the request, keep the remaining action open.
+
+The comparison checks labeled source destinations or, in the absence of
+a web link, the exact text on each source line. It also recognizes common
+inline links to LinkedIn and Messenger threads, Slack messages, Gmail
+conversations and Outlook messages. Keep the whole destination, including
+the account, query and fragment. Link captions can change. Use a labeled
+record ID for other formats. The command reads no provider and reports
+only the task ID and field for a source gap.
+
+- A previous reference missing from the same ID appears in `carry_gaps`
+  and returns 1. Another task's link cannot fill that gap.
+- With only a recognized inbox, composer or channel link, `source_review`
+  identifies the row. For a request selected through `--ask` or
+  `--review-list`, this also appears in `unverified_sources` and returns 1.
+  When carried solely from a prior plan it is a reminder. A recurring
+  instruction to check an inbox can legitimately refer to the whole inbox.
+- An entry with no recognized link or label still needs a reader to
+  confirm its source. A successful comparison establishes neither access
+  to the message nor the accuracy of its contents.
+
+### Compare a deadline with the original request
+
+An email on Tuesday, December 8 asks you to confirm a Thursday workshop
+at 14:00 UTC and decide on a second room by Thursday at 10:00 UTC.
+A reply in chat confirms the workshop time. The room decision stays open.
+Wednesday at 10:00 would be a day early even if both IDs and states match.
+
+Before reading the plan, keep the original wording, the date of the request
+and the source reference. Establish which Thursday the writer means.
+For the room entry, save a separate `**Deadline:** 2026-12-10 10:00 UTC`
+line under its own ID. A **Decays** date can remind you to check a day
+earlier. Use the source reading for the comparison.
+
+```sh
+python3 -s <rituals>/scripts/day_sweep.py actions --day 2026-12-08 --plan 2026-12-08.md \
+  --source-count 2 --ask time --ask room --expect time resolved --expect room open \
+  --expect-deadline room 'Thursday 2026-12-10 10:00 UTC' --json
+```
+
+Repeat `--expect-deadline` for each request with a deadline, including
+promises by someone else. Use the full English weekday when the source
+names one. Use `YYYY-MM-DD` for a date alone. Keep the same 24-hour
+clock and zone label on both sides when stated. The check compares the
+label literally and performs no zone conversion. If the week or time
+zone is uncertain, keep the question open. Never guess a date.
+
+To check an explicitly undated request, use `none` with a corresponding
+`**Deadline:** none` line. A missing line cannot establish that no deadline
+was given. The command checks only the deadlines supplied. It stops on
+a source weekday that disagrees with its date. A missing, duplicate,
+unreadable or changed saved deadline leaves the review incomplete. In
+JSON each requested check gives its ID, expected value and the saved value
+or `null` when it cannot identify one valid deadline.
+
+### Keep the evidence with each answer
+
+Give each request a separate entry under the corresponding action heading
+with its own `**Decay ID:**` line. To record an answer, keep the ID and add
+`**Resolved:**` with the date and `**Evidence:**` with the specific reply
+under Answered Questions. A group link, a saved draft or a sent marker
+cannot settle the other requests. A missing or unclear ID requires review.
+Check what the evidence actually says, who answered and whether it came
+after the question. The command checks plan coverage only. It cannot
+discover an omitted source or decide whether an answer was sufficient.
+If any match remains uncertain, report the gap and record a partial result.
 
 ## The report and the record
 

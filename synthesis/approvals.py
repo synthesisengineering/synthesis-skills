@@ -40,8 +40,8 @@ NOT = r"(?:n['’]t|\b(?:not|never|no|cannot|dont|cant|wont))"  # "don't approve
 # is not a code ends the list: "approve code <code>", the form hook text is rewritten to, approves nothing
 # (hook._defuse), and neither does pasted context that opens the next line with a code. A negation before the
 # word, across any space, line break or removed block, is part of the match so that it can be refused.
-CODE = LazyPattern(rf"(?:({NOT})[\s/]+)?\bapprove{GAP}+({ONE}(?:(?:{GAP}*,{GAP}*(?:and{GAP}+)?|{GAP}+and{GAP}+|{GAP}+){ONE})*)",
-                  re.IGNORECASE)
+CODE_LIST = rf"{ONE}(?:(?:{GAP}*,{GAP}*(?:and{GAP}+)?|{GAP}+and{GAP}+|{GAP}+){ONE})*"
+CODE = LazyPattern(rf"(?:({NOT})[\s/]+)?\bapprove{GAP}+({CODE_LIST})", re.IGNORECASE)
 # A harness wraps what it inserts into a prompt in a pair of tags: a closing tag, or the start of an opening one.
 TAG = LazyPattern(r"<(?:(/)([^\W\d][\w.:-]*)\s*>|([^\W\d][\w.:-]*)(?=[\s/>]))")
 CUT = " / "  # stands where a wrapped block was: it ends a list and parts the word from a code
@@ -74,6 +74,7 @@ SHELL = " (a request a shell command filed, in its own words)"  # how a grant of
 # code typed (hook.apply_effects), since a shell can no longer write the record itself (design 2.3).
 EFFECTS = frozenset({"disclosure-line", "send-window", "send-batch"})
 SEALED_SENDS = frozenset({"send-window", "send-batch"})
+PROPOSALS = SEALED_SENDS | {"tool-preview"}
 
 
 def digest(kind: str, subject) -> str:
@@ -104,9 +105,22 @@ def _request_file(code: str) -> Path:
     return sealed if hooks(code) or sealed.exists() else paths.requests() / f"{code}.json"
 
 
+def reply_deadline(code: str, session_id: str) -> str:
+    """Display only. Retaining a request to verify delayed evidence does not reopen it for replies."""
+    from datetime import datetime
+    data = paths.read_json(_request_file(code))
+    asked = data.get("at")
+    if (not _owned(data, session_id) or type(asked) not in (float, int)
+            or not 0 < asked <= time.time() <= asked + TTL_SECONDS
+            or (_dir("answered") / f"{code}.json").exists()):
+        return ""
+    return datetime.fromtimestamp(asked + TTL_SECONDS).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+
+
 def how(code: str) -> str:
     """What the principal types, worded so that tool output or hook text repeating it never holds the phrase."""
-    return f"approve followed by the code {code}"
+    when = reply_deadline(code, _issuer()) if not CALL and re.fullmatch(ONE, code) else ""
+    return f"approve followed by the code {code}" + (f" (Reply by {when})" if when else "")
 
 
 _ISSUER = _thread._local()
@@ -134,8 +148,8 @@ def _owned(data, session_id):
 def stage_send(kind: str, subject, batch=None) -> str:
     """Save input for a review. Only the installed hook issues a decision code."""
     me = _issuer()
-    if not me or kind not in SEALED_SENDS:
-        raise ValueError("prepare a send batch or window in its originating chat")
+    if not me or kind not in PROPOSALS:
+        raise ValueError("prepare an action, send batch or window in its originating chat")
     folder = paths.requests()
     now = time.time()
     for old in folder.glob("*.send-draft"):
@@ -148,7 +162,16 @@ def stage_send(kind: str, subject, batch=None) -> str:
     data = {"at": now, "kind": kind, "session": me, "subject": subject}
     if batch is not None:
         data["batch"] = batch
-    paths.write_json(folder / (reference + ".send-draft"), data, compact=True)
+    # A preview can include the complete private message. Only its owner may read the staged copy.
+    import tempfile
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=folder, mode="w", encoding="utf-8", delete=False) as draft:
+        try:
+            json.dump(data, draft, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            draft.flush()
+            os.replace(draft.name, folder / (reference + ".send-draft"))
+        finally:
+            Path(draft.name).unlink(missing_ok=True)
     return reference
 
 
@@ -169,7 +192,7 @@ def staged_send(reference: str, session_id: str) -> dict:
         if len(raw) > limit:
             raise ValueError
         data = json.loads(raw)
-        if (not isinstance(data, dict) or data.get("kind") not in SEALED_SENDS or data.get("session") != session_id
+        if (not isinstance(data, dict) or data.get("kind") not in PROPOSALS or data.get("session") != session_id
                 or not 0 <= time.time() - float(data["at"]) < TTL_SECONDS
                 or digest(data["kind"], [session_id, data["subject"]]) != reference):
             raise ValueError
@@ -246,20 +269,25 @@ CALL: list = []  # while one call is judged (`one_code`): {"shown": the code its
 
 
 @contextlib.contextmanager
-def one_code():
+def one_code(*, preview=False):
     """Every request filed inside joins the call's, so a call several checks hold asks the principal once (A5,
     2026-11-17). They are filed when it ends, and `code` is then the one they share, which replaces the `shown` one in
     what the call says; a call judged inside another joins the outer one's."""
     if CALL:
         yield CALL[0]
         return
-    call = {"shown": "", "entries": [], "code": ""}
+    call = {"shown": "", "entries": [], "code": "", "preview": preview}
     CALL.append(call)
     try:
         yield call
     finally:
         CALL.clear()
-        call["code"] = _file(call["entries"], call["shown"]) if call["entries"] else ""
+        if call["entries"] and (not preview or call.get("present")):
+            call["code"] = _file(call["entries"], call["shown"])
+
+
+def previewing() -> bool:
+    return bool(CALL and CALL[0].get("preview"))
 
 
 def _entries(data: dict) -> list:
@@ -320,7 +348,7 @@ PLAIN = LazyPattern(r"(?:[\s*_~`/\u2022\u00b7.,:;!()\[\]\u2013\u2014-]|<[^<>\n]*
                    r"lgtm|confirmed|also|and|no|i|hereby)\b)*", re.IGNORECASE)
 DOUBT = LazyPattern(r"[?\uff1f]|\b(?:if|unless|but|except|once|when|whenever|after|before|until|till|provided|providing|"
                    r"assuming|pending|whether|though|although|however|instead|otherwise|wait|hold|later|first|yet|maybe|"
-                   r"perhaps|should|would|could|might)\b", re.IGNORECASE)
+                   r"perhaps|should|would|could|might|reject|withdraw)\b", re.IGNORECASE)
 ENDS = LazyPattern(r"[.!?;:](?=\s)")  # where a sentence ends inside a line
 QUOTES = ("\u201c\u201d", "\u00ab\u00bb", "\u2018\u2019")  # an opening mark with no closing one after it: a quotation is open
 ITEM = LazyPattern(r"(?m)^[ \t]*(?:\d{1,3}[.)]|[-*\u2022])[ \t]")  # a line that starts a list's item
@@ -516,40 +544,48 @@ def mentioned(prompt: str) -> list[str]:
 
 def withdraw_from_prompt(prompt, record, me, turn, codex):
     """Withdraw only an exact, affirmative instruction in this chat, before dispatch."""
-    if "withdraw" not in prompt.lower() or not me:
+    if not me or not ("withdraw" in prompt.lower() or "reject" in prompt.lower()):
         return []
-    match = re.fullmatch(rf"withdraw\s+({ONE})", prompt.strip(), re.IGNORECASE)
+    decision = rf"(?P<bold>\*\*)?(?P<tick>\x60)?(withdraw|reject){GAP}+({CODE_LIST})(?(tick)\x60)(?(bold)\*\*)"
+    match = re.fullmatch(decision, prompt.strip(), re.IGNORECASE)
     if match and codex and began(record, turn) not in TYPED_TURNS:
         return ["The chat cannot identify who sent that withdrawal. Hold the action while the principal confirms it in a free-text card showing the original preview."]
     if not match and record and turn:
         answers = card_answers(prompt)
         if len(answers) == 1:
             call, at, text = answers[0]
-            match = re.fullmatch(rf"withdraw\s+({ONE})", text.strip(), re.IGNORECASE)
+            match = re.fullmatch(decision, text.strip(), re.IGNORECASE)
             if match and _offered(record, call, at, turn) != []:
                 return []  # cancellation cards, like the preferred approval card, ask for free text
     if not match:
         return []
-    code = match[1].lower()
+    codes = dict.fromkeys(re.findall(ONE, match[4].lower()))
     with alone():
-        marker = _dir("answered") / f"{code}.json"
-        request_file = _request_file(code)
-        pending_data, prior = paths.read_json(request_file), paths.read_json(marker)
-        files = [path for folder in ("grants", "effects") for path in _dir(folder).glob("*.json")
-                 if (data := paths.read_json(path)).get("code") == code and data.get("session") == me]
-        if pending_data.get("session") == me:
-            files.append(request_file)
-        if not files:
-            if prior.get("session") == me:
-                if prior.get("withdrawn"):
-                    return [f"Withdrawal of {code} was already recorded."]
-                # A guard can still return an unused reservation. A dispatched action may already have run.
-                paths.write_json(marker, {"session": me, "withdrawn": True, "check_dispatch": True, "left": []})
-            return [f"No action is waiting on {code} in this chat. Check the provider receipt if it already started."]
-        paths.write_json(marker, {"session": me, "withdrawn": True, "left": []})
-        for file in files:
-            file.unlink(missing_ok=True)
-        return [f"Withdrew approval {code} before dispatch."]
+        return [_withdraw_one(code, me, match[3].lower() == "reject") for code in codes]
+
+
+def _withdraw_one(code, me, reject):
+    """Under the dispatch lock, report the outcome of each code independently."""
+    marker = _dir("answered") / f"{code}.json"
+    request_file = _request_file(code)
+    pending_data, prior = paths.read_json(request_file), paths.read_json(marker)
+    files = [path for folder in ("grants", "effects") for path in _dir(folder).glob("*.json")
+             if (data := paths.read_json(path)).get("code") == code and data.get("session") == me]
+    if pending_data.get("session") == me:
+        files.append(request_file)
+    if not files:
+        if prior.get("session") == me:
+            if prior.get("withdrawn"):
+                return f"Withdrawal of {code} was already recorded."
+            # A guard can still return an unused reservation. A dispatched action may already have run.
+            paths.write_json(marker, {"session": me, "withdrawn": True, "check_dispatch": True, "left": []})
+        return f"No action is waiting on {code} in this chat. Check the provider receipt if it already started."
+    paths.write_json(marker, {"session": me, "withdrawn": True, "rejected": reject, "left": []})
+    for file in files:
+        file.unlink(missing_ok=True)
+    if reject:
+        return f"Rejected {code} before dispatch. Do not retry or request the same action again."
+    return f"Withdrew approval {code} before dispatch."
 
 
 def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "", codex: bool = False,
@@ -1016,6 +1052,10 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
     not back, is spent all the same, and for the latter the request is filed again and this raises."""
     me = paths.session_id(session) or _issuer()
     path = _decision_file("grants", digest(kind, subject), me)
+    if previewing():
+        if path.exists():
+            raise ValueError("A decision already exists. Check synthesis approvals and the result before any retry.")
+        return False
     try:
         before = path.read_bytes()
     except FileNotFoundError:
@@ -1115,7 +1155,8 @@ def outstanding(session: dict) -> list:
                 continue
             if folder == "answered":
                 if data.get("withdrawn"):
-                    state = "Withdrawal recorded · check provider receipt" if data.get("check_dispatch") else "Withdrawn before dispatch"
+                    state = ("Withdrawal recorded · check provider receipt" if data.get("check_dispatch") else
+                             "Rejected before dispatch" if data.get("rejected") else "Withdrawn before dispatch")
                     rows.append((file.stem, state, None, ""))
                 continue
             if _withdrawn(data):

@@ -6,7 +6,6 @@ user-invocable: false
 depends_on: []
 metadata:
   version: "3.0.1"
-  version: "3.0.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5

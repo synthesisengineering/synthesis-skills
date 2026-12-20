@@ -98,16 +98,21 @@ def save(session: Session) -> None:
     paths.write_json(_session_file(session.session), asdict(session))
 
 
-def sessions() -> list[Session]:
+def sessions(*, strict: bool = False) -> list[Session]:
     directory = paths.board() / "sessions"
     found = []
     for file in sorted(directory.glob("*.json")) if directory.is_dir() else []:
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
-            if int(data.get("schema", 1)) > SCHEMA and file.name not in NEWER:
-                NEWER.append(file.name)
+            if int(data.get("schema", 1)) > SCHEMA:
+                if strict:
+                    raise ValueError("newer session format")
+                if file.name not in NEWER:
+                    NEWER.append(file.name)
             found.append(_session(data))
-        except (json.JSONDecodeError, TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError) as exc:
+            if strict:
+                raise ValueError(f"cannot verify claims in {file.name}") from exc
             continue
     return found
 
@@ -145,9 +150,13 @@ def as_claim(claim: str) -> str:
 
 
 def _parts(claim: str) -> tuple[tuple[str, ...], bool]:
-    norm = normalize(claim)
-    subtree = norm.endswith("/**")
-    return Path(norm[:-3] if subtree else norm).parts, subtree
+    return split_claim(normalize(claim))
+
+
+def split_claim(claim: str) -> tuple:
+    """Split a claim already normalized when its session was read."""
+    subtree = claim.endswith("/**")
+    return Path(claim[:-3] if subtree else claim).parts, subtree
 
 
 def _segment(x: str, y: str) -> bool:
@@ -172,6 +181,15 @@ def split_overlap(a: tuple, b: tuple) -> bool:
     if len(pa) == len(pb):
         return True
     return (sa and len(pa) < len(pb)) or (sb and len(pb) < len(pa))
+
+
+def covered(claims: list, real: str, files: list) -> list:
+    """The paths of a repository at `real` these split claims cover, an untracked folder ("dir/") as all beneath it; with
+    no path, [""] where one covers any part of it. A claim outside the repository is compared with none of its paths."""
+    near = [c for c in claims if split_overlap(c, (Path(real).parts, True))]
+    if not near or not files:
+        return [""] if near else []
+    return [f for f in files if any(split_overlap(c, (Path(real, f).parts, f.endswith("/"))) for c in near)]
 
 
 def holders(path: str, *, exclude: str = "", root: str = "") -> list[Session]:
@@ -204,10 +222,10 @@ def _claim_lock():
 
 def claim(session_id: str, claims: list[str], *, take_stale: bool = False, **updates) -> Session:
     with _claim_lock():
-        return _claim(session_id, claims, take_stale=take_stale, **updates)
+        return _claim(session_id, claims, previous=None, take_stale=take_stale, **updates)
 
 
-def _claim(session_id: str, claims: list[str], *, take_stale: bool = False, **updates) -> Session:
+def _claim(session_id: str, claims: list[str], *, previous: Session | None, take_stale: bool = False, **updates) -> Session:
     normalized = [as_claim(c) for c in claims]
     ceding, root = [], updates.get("root") or getattr(load(session_id), "root", "")
     from synthesis import project
@@ -216,6 +234,9 @@ def _claim(session_id: str, claims: list[str], *, take_stale: bool = False, **up
         if mine(other, session_id, root):  # its own, its session's and its session's other threads' (R5, R11)
             continue
         hit = [o for o in other.claims if any(overlaps(c, o) for c in normalized)]
+        # A plan takeover holds this lock and retains its silent owner's exact file until the plan is saved.
+        if previous == other and len(hit) == 1 and hit == normalized and not GLOB.intersection(hit[0]):
+            continue
         if not hit:
             continue
         wanted = next(c for c in normalized if any(overlaps(c, o) for o in hit))
@@ -347,6 +368,35 @@ def message(to: str, sender: str, text: str, *, durable: bool = False) -> Path:
                            "too is a broadcast. Address the project with a durable message instead.")
     paths.write_json(mark, {"to": target.session, "at": time.time()})
     return _post(target.session, {"to": to, "session": target.session, "from": sender, "text": text, **acknowledgment})
+
+
+def delivery(file: Path, to: str, sender: str, text: str, *, durable: bool):
+    """Check the actual inbox before reporting delivery or waking a recipient."""
+    import re
+    posted = paths.read_json(file)
+    address = to.strip()
+    reached = posted.get("session")
+    if (posted.get("from") != sender or posted.get("to") != to or posted.get("text") != text
+            or not re.fullmatch(MESSAGE_ID + r"\.json", file.name) or file.is_symlink()):
+        raise AddressError("the stored message does not match the request")
+    if posted.get("durable") is True:
+        if not to.startswith("project:") or reached is not None or file.parent != _box(to):
+            raise AddressError("the stored project address differs")
+        return posted, None
+    if (durable or "durable" in posted or not isinstance(reached, str) or not reached
+            or reached == sender or file.parent != _box(reached)):
+        raise AddressError("the stored session differs")
+    target = load(reached)
+    if (not target or target.session != reached or
+            address not in (target.session, target.short, "project:" + target.project)):
+        raise AddressError("the recipient no longer matches the address")
+    return posted, target
+
+
+def message_heading(message: dict) -> str:
+    """Give a receiving chat the same assignment ID in its prompt and inbox."""
+    receipt = f" (assignment receipt {message['id']})" if message.get("assignment") is True else ""
+    return f"from {message['from']} to {message['to']}{receipt}"
 
 
 def _held(session_id: str, box: str, read_too: bool = False):

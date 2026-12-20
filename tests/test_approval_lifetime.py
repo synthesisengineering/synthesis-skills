@@ -51,6 +51,26 @@ def test_identical_retry_keeps_first_preview_and_expiry(desk):
     assert code(review("Receipt one")) != first
 
 
+def test_retry_shows_the_original_local_deadline_for_direct_and_grouped_calls(desk):
+    now, session, review, _ = desk
+
+    def deadline():
+        return datetime.fromtimestamp(now[0] + 900).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+
+    def together():
+        return guards.check("Bash", {"command": "synthesis install /tmp/plugin; wrangler pages deploy dist"},
+                            {}, session=session)
+
+    original = deadline()
+    first, grouped = review("Receipt one"), together()
+    now[0] += 600
+    assert "Reply by " + original in first and grouped.count("Reply by " + original) == 1
+    assert review("Receipt one") == first and together() == grouped
+    assert deadline() not in first and deadline() not in grouped
+    now[0] += 301
+    assert deadline() in review("Receipt one") and deadline() in together()
+
+
 def test_an_on_time_submission_can_be_processed_after_the_reply_window(desk):
     now, _, review, message = desk
     first = code(review("Receipt one"))

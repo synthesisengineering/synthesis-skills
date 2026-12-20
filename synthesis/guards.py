@@ -607,11 +607,14 @@ _SETTLING = [None]  # the thread settling a call's records, which no check of it
 def _after(commit=None, undo=None) -> None:
     """A record of a decision that stands only if the whole call is let through: the send ledger, the deploy brake, a
     grant voided by the code that released the call (review round 2 of the spend order, finding 1)."""
-    EFFECTS.append((commit, undo))
+    if not approvals.previewing():
+        EFFECTS.append((commit, undo))
 
 
 def _void(kind: str, subject) -> None:
     """Void the other code's grant at once, inside the decision's lock, and put it back if the call is held."""
+    if approvals.previewing():
+        return
     removed = approvals.void(kind, subject)
     _after(undo=lambda: approvals.put_back(removed))
 
@@ -1471,6 +1474,8 @@ def _guests_given() -> tuple:
         text = file.read_text(encoding="utf-8")
     except FileNotFoundError:
         text = ""
+    if not text.strip() and approvals.previewing():
+        raise ValueError("No prior guest record to verify during the preview.")
     if not text.strip():
         _note_guests([], begin=True)
         text = file.read_text(encoding="utf-8")
@@ -1512,7 +1517,7 @@ def _gives_guests(tool: str, tool_input) -> None:
     a create, which names no id until it is made, by the window of each event it makes with them; any other write that
     names none, as giving them to an event the guard cannot name (A59). The first calendar write the guard sees begins
     the record, so a hold placed from then on can be shown to have none (review round 1)."""
-    if CALENDAR_WRITE.search(tool) and not _guests_file().exists():
+    if CALENDAR_WRITE.search(tool) and not approvals.previewing() and not _guests_file().exists():
         try:
             _note_guests([])
         except OSError:  # a process that cannot write the sealed folder begins nothing, and _own_hold shows nothing
@@ -1889,7 +1894,8 @@ def check_browser(tool: str, tool_input: dict, config: dict, cwd: str, session: 
                         "for select_browser. Stop retrying this selection and report the missing ID to the client maintainer.")
             return (f"This {this}'s last select_browser for {device} has not reported success ('Selected browser ...'), "
                     "so actions could reach another profile. Wait for its result. If it failed, select the workspace browser again.")
-        paths.write_json(record, {**current, "confirmed": True})
+        if not approvals.previewing():
+            paths.write_json(record, {**current, "confirmed": True})
     return _account_hold(name, tool_input, named, config, device, label, session) if named else None
 
 
@@ -2065,7 +2071,7 @@ def _account(lines: list, device: str, entry: tuple, config: dict, me: str) -> s
     """The address the newest settling read of a named site showed, written down for the doctor; None when no read
     settles it."""
     shown = _account_shown(lines, entry[0], entry[1], entry[2], _everyone(config) - {entry[2]})
-    if shown:
+    if shown and not approvals.previewing():
         _note_account(device, entry[0], shown, me)
     return shown[0] if shown else None
 
@@ -6754,18 +6760,19 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _file_request _ledger _receive _spend alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
+    ("approvals", "_expire _file _file_request _ledger _receive _spend _withdraw_one alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
-    ("assignments", "_post_once _transaction deliver expect hold"),
+    ("assignments", "_post_once _transaction deliver expect hold reported"),
     ("board", "_claim _claim_lock _describe _post claim inbox mark_carried mark_read_messages message notify release resolve save touch"),
     ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("cli", "_batch _main cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
+    ("decisions", "prepare review"),
+    ("cli", "_batch _main cmd_approvals cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
-    ("tab_use", "change command ledger"),
+    ("tab_use", "change chrome_receipts command ledger"),
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
-    ("hook", "_batch _carried_since _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
+    ("hook", "_batch _carried_since _chrome_tabs _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
                 "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "keep_homes keep_trusted note_wait write_json"),
@@ -6776,9 +6783,9 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("sends", "_note _reviewable _unspendable batch_request batch_spend batch_unspend close_mark close_window filed log open_batch open_window read_batch "
               "review_proposal sender_ticket settle ticket undo window_request"),
     ("sessions", "_Session _commit_archive_files _export _finish_archive_commit _ritual_history _sync_claude_cursors _sync_workspace _write_synced _writer behind export export_file fetch lost peek recent searches sync"),
-    ("wait", "_watch live main record unread watching"), ("worktree", "create land main retire")) for name in names.split())
+    ("wait", "_watch live main record unread watching"), ("worktree", "_remove_unpopulated _unregister_empty create land main retire")) for name in names.split())
 GRANTING = frozenset(w for w in SYNTHESIS_WRITES if w.split(".")[0] in ("approvals", "sends", "guards", "hook", "cli", "commit_check",
-                                                                    "paths"))  # the writers approvals rest on; the board's grant nothing
+                                                                    "paths", "decisions"))  # the writers approvals rest on; the board's grant nothing
 SYNTHESIS_DEFS: dict = {}  # a module of synthesis: the names it imports
 SYNTHESIS_PLACES = frozenset({"paths.home", "paths.state", "paths.board", "paths.sessions", "paths.old_board", "paths.codex_home", "paths.desktop_dir", "paths.config_file",
                               "paths.transcript_roots", "paths.desktop_agent_roots", "paths.line_allowances", "approvals._dir", "sessions.root",
@@ -7245,7 +7252,7 @@ def _grant_release(given: dict, line: str) -> None:
     its checkout's manifests carry, into this home, written for `install` to spend (review round 2 of 22.18, K1). A dry
     run installs nothing; a version that cannot be read is granted nothing, and that install waits for the code. The
     manifest is read as the guard reads any file it may not wait on (combined review round 1, C7a: a FIFO there)."""
-    if "--dry-run" in given:
+    if "--dry-run" in given or approvals.previewing():
         return
     from synthesis import install
     version = given["--tag"][1:] if "--install-only" in given else ""
@@ -15567,6 +15574,23 @@ def _sender_runs(words: list, where: str) -> list:
              "cwd": os.path.realpath(where), "line": " ".join(shown)}] if os.path.basename(real) == "messages_send.py" else []
 
 
+def _review_reference(command, cwd, group):
+    """Only the installed launcher's complete, standalone review command identifies a proposal."""
+    line = command.strip()
+    try:
+        words = shlex.split(line)
+        if (len(words) == 3 and os.path.basename(words[0]) in ("bash", "zsh", "sh")
+                and words[1] in ("-lc", "-c") and _system_shell(words[0], cwd)):
+            line = words[2].strip()
+            words = shlex.split(line)
+    except ValueError:
+        return None
+    if (len(words) == 4 and words[1:3] == [group, "review"]
+            and line == shlex.join(words) and _launcher(words[0], "synthesis")):
+        return words[3]
+    return None
+
+
 @_entry
 def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = None) -> str | None:
     """A shell command that posts words to people waits for the principal's code, as a connector send does. The
@@ -15577,20 +15601,11 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
     import hashlib
     from synthesis import sends
     if "sends review" in command:
-        line = command.strip()
-        try:
-            words = shlex.split(line)
-            if (len(words) == 3 and os.path.basename(words[0]) in ("bash", "zsh", "sh")
-                    and words[1] in ("-lc", "-c") and _system_shell(words[0], cwd)):
-                line = words[2].strip()
-                words = shlex.split(line)
-        except ValueError:
-            words = []
-        if (len(words) == 4 and words[1:3] == ["sends", "review"]
-                and line == shlex.join(words) and _launcher(words[0], "synthesis")):
+        reference = _review_reference(command, cwd, "sends")
+        if reference is not None:
             try:
                 origin = session or {}
-                return sends.review_proposal(words[3], origin.get("session_id", ""), transcript_path=origin.get("transcript_path", ""))
+                return sends.review_proposal(reference, origin.get("session_id", ""), transcript_path=origin.get("transcript_path", ""))
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 return f"The send preview could not be verified: {exc}"
     posts, writes, feeds = [], [], []
@@ -16298,6 +16313,13 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
     asked = [key for key, value in UNSANDBOXED if type(tool_input.get(key)) is type(value) and tool_input.get(key) == value]
     panel = tool.endswith("__run_in_terminal")
     command = shell_command(tool_input)
+    if approvals.previewing() and "config apply" in command:
+        change = _settings_change(command, cwd)
+        if change and change["said"]:
+            if approvals.granted("config", change["subject"], session):
+                raise ValueError("Check the existing settings approval before proceeding.")
+            code = approvals.request("config", change["subject"], f"change the guard's settings from {change['subject']['file']}"[:160])
+            return f"These settings change the guard. Review every change before asking for {approvals.how(code)}.\n{change['said']}"
     if not (asked or panel) or _release_tool(command, cwd, session) or _config_apply(command, cwd, session):
         return None
     subject = {"command": command, "runs_in": os.path.realpath(cwd)}
@@ -16314,15 +16336,21 @@ def check_unsandboxed(tool: str, tool_input: dict, cwd: str, session: dict | Non
 def _config_apply(command: str, cwd: str, session: dict | None) -> bool:
     """Whether a line is exactly the runtime's own launcher applying a settings file whose change the principal's code
     grants: its run outside the sandbox waits for no second code, since the command itself spends that one (design 2.3)."""
+    change = _settings_change(command, cwd)
+    return bool(change and change["said"]) and approvals.granted("config", change["subject"], session)
+
+
+def _settings_change(command, cwd):
     words = command.split()
     if len(words) != 4 or words[1:3] != ["config", "apply"] or not PLAIN_LINE.fullmatch(command.strip()) or not _launcher(words[0], "synthesis"):
-        return False
+        return None
     from synthesis import cli
     try:
-        change = cli.config_change(os.path.join(cwd, os.path.expanduser(words[3])))
+        return cli.config_change(os.path.join(cwd, os.path.expanduser(words[3])))
     except ValueError:
-        return False
-    return bool(change["said"]) and approvals.granted("config", change["subject"], session)
+        if approvals.previewing():
+            raise
+        return None
 
 
 # --- an MCP tool that writes a file (design 4.5; H7) ----------------------------------------------------------------------
@@ -16507,6 +16535,11 @@ def check(tool: str, tool_input: dict, config: dict, cwd: str | None = None, ses
     session is the hook payload, which names the transcript an approval is checked against. The records the call's
     decisions make are written only if it is let through: here for a direct caller, by the hook when it answers."""
     with approvals.issuing(session):
+        if tool in ("request_user_input", "request_user_input_async", "AskUserQuestion"):
+            from synthesis import decisions
+            issue = decisions.card(tool_input, session)
+            if issue:
+                return issue
         return _check(tool, tool_input, config, cwd, session)
 
 
@@ -16537,6 +16570,14 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
         return check_typed(tool_input, config, cwd, session)
     if shell_tool(tool):
         command, senders = shell_command(tool_input), []
+        if "approvals review" in command:
+            reference = _review_reference(command, cwd, "approvals")
+            if reference is not None:
+                from synthesis import decisions
+                try:
+                    return decisions.review(reference, config, cwd, session or {}) or "Nothing ran. No verified preview."
+                except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+                    return f"Nothing ran. The proposed action could not be verified. {exc}"
         verdict = _one_code((lambda: check_unsandboxed(tool, tool_input, cwd, session),  # ruling 2: outside the sandbox
                              lambda: check_destructive(command, config, cwd), lambda: check_runtime(command, cwd, session),  # a
                              lambda: check_self_grant(command, cwd, config, session),  # recursive delete is named as one
@@ -16555,7 +16596,7 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
                             deep=lambda: _unread_line(command, cwd, session, "nests or repeats deeper than this guard can read (past "
                                                       "Python's recursion limit)", "To hand a program a large value, write it to a "
                                                       "file with the file tool and give the command that file's path."))  # A12
-        if verdict is None and senders:  # it runs messages_send.py: each run's sends spend this session's entries alone
+        if verdict is None and senders and not approvals.previewing():  # only an actual messages_send.py run gets tickets
             from synthesis import sends
             for run in senders:
                 sends.sender_ticket(session, run)
@@ -16598,6 +16639,9 @@ def _one_code(checks, deep=None) -> str | None:
             waits += [reason] if reason and reason not in waits else []
     if call["code"]:  # the code they share, known once the call's requests are filed (an outer call files them itself)
         waits = [w.replace(call["shown"], call["code"]) for w in waits]
+        when = approvals.reply_deadline(call["code"], approvals._issuer())
+        if waits and when:
+            waits[-1] += f" Reply by {when}."
     if len(waits) > 1:
         return f"This waits on {len(waits)} of the guard's checks. Each names the same code, so it is typed once:\n" + "\n".join(
             f"{n}. {w}" for n, w in enumerate(waits, 1))

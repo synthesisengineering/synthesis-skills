@@ -158,9 +158,12 @@ def cmd_msg(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
-    posted = paths.read_json(sent)
-    reached, name = str(posted.get("session") or ""), args.to.strip()[len("project:"):]
-    target = board.load(reached) if reached else None
+    try:
+        posted, target = board.delivery(sent, args.to, me, args.text, durable=args.durable)
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"Delivery unverified ({sent.name}). Check the destination inbox before retrying. {exc}", file=sys.stderr)
+        return 1
+    reached, name = posted.get("session"), args.to.strip()[len("project:"):]
     how = (wait.watching(reached, me, before) or "it reads it at its next prompt" + (f"; {wait.wake(target)}" if args.wake else "") if target
            else f"it is kept for every session that works on {name}" if args.durable
            else f"no session is bound to {name} now: it is kept for the next one that runs `synthesis resume {name}`")
@@ -197,21 +200,24 @@ def cmd_worktree(args) -> int:
 def cmd_inbox(args) -> int:
     session_id = _session(args)
     me = board.load(session_id)
-    for m in board.inbox(session_id, me.project if me else "", mark_read=not args.peek, recent_hours=args.recent):
-        receipt = f" (assignment receipt {m['id']})" if m.get("assignment") else ""
-        print(f"--- {time.strftime('%Y-%m-%d %H:%M', time.localtime(m['at']))} from {m['from']} to {m['to']}{receipt}\n{m['text']}")
+    for m in board.inbox(session_id, me.project if me else "", recent_hours=args.recent):
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(m['at']))
+        print(f"--- {when} {board.message_heading(m)}\n{m['text']}", flush=True)
+        if not args.peek:
+            board.mark_read_messages(session_id, [m])
     folder = project.find(me.project) if me and me.project else None
     messages, unreadable = board.carried(me.project, folder) if folder else ([], [])
     for m in messages[:20]:  # another Mac's handoff carried these in the project's records: the file's own words, quoted,
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["at"])) if m["at"] else "at a time it does not give"
         print(f"--- carried in {me.project}'s records ({m['file']}), from {m['from']} by its own header, {when}")
-        print("\n".join(f"    > {line}" for line in (m["text"].splitlines() or [""])))  # so no line of them passes for a frame
+        quoted = "\n".join(f"    > {line}" for line in (m["text"].splitlines() or [""]))
+        print(quoted, flush=True)
+        if not args.peek:
+            board.mark_carried(me.project, [m["id"]])
     if len(messages) > 20:
         print(f"{len(messages) - 20} more carried message(s): run `synthesis inbox` again")
     for line in unreadable:
         print(f"not read as a message: {line}", file=sys.stderr)
-    if messages and not args.peek:
-        board.mark_carried(me.project, [m["id"] for m in messages[:20]])
     return 0
 
 
@@ -601,12 +607,23 @@ def cmd_approvals(args) -> int:
     """Show this chat's outstanding decisions without consuming them or contacting a provider."""
     from synthesis import approvals
     session = _shell(args)
+    if getattr(args, "action", ""):
+        if args.action != "prepare" or not args.file:
+            print("Nothing ran. Prepare a private JSON file first. Only the installed hook can review it.", file=sys.stderr)
+            return 1
+        from synthesis import decisions
+        try:
+            print(decisions.prepare(args.file, session))
+        except (OSError, TypeError, ValueError, RecursionError) as exc:
+            print(f"Could not prepare this decision. {exc}", file=sys.stderr)
+            return 1
+        return 0
     rows = approvals.outstanding(session)
     for code, state, deadline, summary in rows:
         when = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(deadline)) if deadline else ""
         print("  ".join(part for part in (code, state, when, summary) if part))
     if rows:
-        print("To cancel before dispatch, type withdraw followed by the code in this chat. Use the provider receipt to confirm delivery.")
+        print("To decline before dispatch, type reject followed by the code in this chat. You can also type withdraw followed by the code. Use the provider receipt to confirm delivery.")
     else:
         print("No outstanding approvals in this chat.")
     return 0
@@ -671,12 +688,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--session", default="", help="session id (default: the harness's own)")
     sub = p.add_subparsers(dest="command", required=True)
     s = sub.add_parser("tabs", help="coordinate a browser tab across chats")
-    s.add_argument("action", choices=("opened", "hold", "finish", "status", "reserve", "cancel", "closed", "mine", "instance"))
+    s.add_argument("action", choices=("opened", "hold", "finish", "keep", "status", "reserve", "cancel", "closed", "mine", "instance", "retire"),
+                   help="finish releases a task. keep hands the tab to the person. retire ends a pending review or close after restart")
     s.add_argument("--browser", choices=("chrome", "safari"))
     s.add_argument("--profile", help="the verified common browser profile identifier")
     s.add_argument("--instance", help="the verified lifetime of this browser process")
     s.add_argument("--tab", type=int, help="native browser.tabs ID; omit both tab and instance for a profile hold")
     s.add_argument("--task", help="opaque task reference from the owning project's private record")
+    s.add_argument("--read", type=Path, help="closed requires a fresh inventory of the verified profile after reservation")
     s.set_defaults(fn=cmd_tabs)
     s = sub.add_parser("claim", help="claim paths for this session")
     s.add_argument("paths", nargs="+")
@@ -790,7 +809,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--agents", type=int, default=1, help="how many research agents a fan-out would dispatch (default 1)")
     s.add_argument("--session", default=argparse.SUPPRESS, help="the session to count (default: this one)")  # after the command too
     s.set_defaults(fn=cmd_searches)
-    sub.add_parser("approvals", help="list sends and deploys waiting for the principal's approval").set_defaults(fn=cmd_approvals)
+    s = sub.add_parser("approvals", help="list pending decisions or prepare a tool preview without running it")
+    s.add_argument("action", nargs="?", choices=("prepare", "review"))
+    s.add_argument("file", nargs="?", help="private JSON file to prepare, or the resulting reference for the hook")
+    s.set_defaults(fn=cmd_approvals)
     s = sub.add_parser("config", help="apply a settings file to the guard's own settings, on the principal's code")
     s.add_argument("action", choices=["apply"])
     s.add_argument("file", help="a JSON file holding the whole of the new settings")

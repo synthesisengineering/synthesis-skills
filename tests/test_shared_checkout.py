@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from synthesis import board, checkout, cli, project, worktree
+from synthesis import board, checkout, cli, integrate, project, worktree
 
 SEED = {
     "projects/alpha/CONTEXT.md": "# alpha\nstate: started\n",
@@ -298,6 +298,63 @@ def test_a_shared_checkout_lands_past_another_projects_uncommitted_work(world):
         assert (w.records / rel).read_text(encoding="utf-8") == B_WIP[rel]
 
 
+@pytest.mark.parametrize("case", ["fast-forward", "added", "edited", "deleted", "intent", "late", "unreadable", "clear"])
+def test_landing_keeps_the_staged_version_of_a_separate_file(world, case, monkeypatch):
+    """A divergent update can reset the entire index even when the two trees agree at the staged path."""
+    w = world
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+    if case != "fast-forward":
+        write(w.records / "published.md", "shared\n")
+        git(w.records, "add", "published.md")
+        git(w.records, "commit", "-qm", "Local copy")
+    before = git(w.records, "rev-parse", "HEAD")
+    tip = publish_elsewhere(w, {"published.md": "shared\n", "another.md": "incoming\n"})
+    rel = "projects/beta/" + ("CONTEXT.md" if case in ("edited", "deleted") else "extra.md")
+    path = w.records / rel
+
+    def stage():
+        if case == "deleted":
+            git(w.records, "rm", "-q", rel)
+        else:
+            write(path, "staged\n")
+            git(w.records, "add", *(["-N"] if case == "intent" else []), rel)
+        write(path, "working copy\n")
+
+    if case == "late":
+        check = integrate._blocking
+
+        def concurrent(repo, changed):
+            result = check(repo, changed)
+            stage()
+            return result
+
+        monkeypatch.setattr(integrate, "_blocking", concurrent)
+    elif case == "unreadable":
+        read = integrate._git
+
+        def interrupt(repo, *args, **kwargs):
+            if args[:2] == ("diff", "--cached"):
+                return subprocess.CompletedProcess(args, 128, "", "index unavailable")
+            return read(repo, *args, **kwargs)
+
+        monkeypatch.setattr(integrate, "_git", interrupt)
+    elif case != "clear":
+        stage()
+    landed, why = worktree.land(str(w.records), session_id="A")
+    move = case in ("fast-forward", "clear")
+    assert landed == move and git(w.records, "rev-parse", "HEAD") == (tip if move else before), why
+    if case == "unreadable":
+        assert "index unavailable" in why
+    elif case != "clear":
+        if not move:
+            assert rel in why and "staged" in why and "B" in why, why
+            assert rel in " ".join(m["text"] for m in board.inbox("B"))
+        assert path.read_text() == "working copy\n"
+        assert blob(w.records, "", rel) == {"intent": "", "deleted": None}.get(case, "staged\n")
+        if case == "intent":
+            assert git(w.records, "status", "--porcelain", "--", rel) == "A " + rel
+
+
 @pytest.mark.parametrize("kind", ["tracked edit", "staged edit", "untracked file", "ignored file"])
 def test_landing_stops_where_the_remote_would_write_over_uncommitted_work_and_tells_its_owner(world, kind):
     """git itself would overwrite an ignored file there without a word; nothing here is written over, whoever's it is."""
@@ -315,6 +372,134 @@ def test_landing_stops_where_the_remote_would_write_over_uncommitted_work_and_te
     assert not landed and rel in why and "B" in why, why
     assert git(w.records, "rev-parse", "HEAD") == before and (w.records / rel).read_text(encoding="utf-8") == B_WIP[rel]
     assert rel in " ".join(m["text"] for m in board.inbox("B"))
+
+
+@pytest.mark.parametrize("setting,operation", [
+    (".mcp.json", "add"), ("apps/editor/.claude/settings.json", "replace"),
+    ("apps/editor/.claude/settings.local.json", "delete"), ("sub/.mcp.json", "diverged"),
+])
+def test_landing_stops_before_a_reserved_setting_can_leave_a_partial_checkout(world, setting, operation, monkeypatch):
+    w = world
+    # A repository may already track a path ignored by the developer's global excludes.
+    git(w.elsewhere, "config", "core.excludesFile", os.devnull)
+    if operation in ("replace", "delete"):
+        publish_elsewhere(w, {setting: "{}\n"})
+        git(w.records, "pull", "--ff-only", "-q")
+    changes = {"updates.txt": "new\n"}
+    if operation == "delete":
+        git(w.elsewhere, "rm", "-q", setting)
+    else:
+        changes[setting] = "{ }\n"
+    if operation == "diverged":
+        write(w.records / "updates.txt", changes["updates.txt"])
+        git(w.records, "add", "updates.txt")
+        git(w.records, "commit", "-q", "-m", "The same content locally")
+    published = publish_elsewhere(w, changes)
+    head = git(w.records, "rev-parse", "HEAD")
+    write(w.records / "draft", "staged\n")
+    git(w.records, "add", "draft")
+    write(w.records / "draft", "edited\n")
+    before = git(w.records, "write-tree")
+    moves = []
+    call = integrate._git
+
+    def observe(repo, *args, **kwargs):
+        if args[0] in ("merge", "reset"):
+            moves.append(args[0])
+        return call(repo, *args, **kwargs)
+
+    monkeypatch.setattr(integrate, "_git", observe)
+    landed, why = worktree.land(str(w.records))
+    assert git(w.records, "rev-parse", "origin/main") == published
+    assert not moves and not landed and setting in why and "reserved" in why, (moves, why)
+    assert git(w.records, "rev-parse", "HEAD") == head and git(w.records, "write-tree") == before
+    assert (w.records / "draft").read_text() == "edited\n"
+    if operation in ("replace", "delete"):
+        assert (w.records / setting).read_text() == "{}\n"
+    else:
+        assert not (w.records / setting).exists()
+
+
+def test_unchanged_reserved_settings_allow_an_ordinary_landing(world):
+    w = world
+    publish_elsewhere(w, {".mcp.json": "{}\n"})
+    git(w.records, "pull", "--ff-only", "-q")
+    tip = publish_elsewhere(w, {"sample.mcp.json": "example\n", ".claude/settings.json.example": "example\n"})
+    landed, why = worktree.land(str(w.records))
+    assert landed and git(w.records, "rev-parse", "HEAD") == tip, why
+    assert (w.records / ".mcp.json").read_text() == "{}\n"
+
+
+@pytest.mark.parametrize("inspection", ["diff", "status", "operation"])
+def test_landing_stops_when_it_cannot_check_the_files_or_git_operation(world, monkeypatch, inspection):
+    w = world
+    rel = "projects/beta/notes.md"
+    write(w.records / ".git" / "info" / "exclude", "notes.md\n")
+    write(w.records / rel, B_WIP[rel])
+    before = git(w.records, "rev-parse", "HEAD")
+    publish_elsewhere(w, UPSTREAM)
+    real = integrate._git
+
+    def read(repo, *args, **kwargs):
+        if args[0] == inspection or (inspection == "operation" and args[:3] == ("rev-parse", "--git-path", "MERGE_HEAD")):
+            return subprocess.CompletedProcess(args, 128, "", "inspection interrupted")
+        return real(repo, *args, **kwargs)
+
+    monkeypatch.setattr(integrate, "_git", read)
+    landed, why = worktree.land(str(w.records))
+    assert not landed and "inspection interrupted" in why, why
+    assert git(w.records, "rev-parse", "HEAD") == before
+    assert (w.records / rel).read_text() == B_WIP[rel]
+
+
+def test_landing_respects_a_clean_file_held_by_a_peer_until_the_claim_is_released(world):
+    w = world
+    rel = "projects/beta/CONTEXT.md"
+    board.claim("B", [str(w.records / rel)], project="beta")
+    before = git(w.records, "rev-parse", "HEAD")
+    tip = publish_elsewhere(w, UPSTREAM)
+    landed, why = worktree.land(str(w.records), session_id="A")
+    assert not landed and rel in why and "B" in why, why
+    assert git(w.records, "rev-parse", "HEAD") == before
+    assert (w.records / rel).read_text() == SEED[rel]
+    board.release("B", [str(w.records / rel)])
+    board.claim("A", [str(w.records / rel)], project="alpha")
+    assert worktree.land(str(w.records), session_id="A")[0]
+    assert git(w.records, "rev-parse", "HEAD") == tip
+    assert (w.records / rel).read_text() == UPSTREAM[rel]
+
+
+@pytest.mark.parametrize("payload", ["{", '{"session":"B","schema":999}'])
+def test_landing_holds_if_a_peer_claim_cannot_be_read(world, payload):
+    w = world
+    before = git(w.records, "rev-parse", "HEAD")
+    publish_elsewhere(w, UPSTREAM)
+    write(board._session_file("B"), payload)
+    landed, why = worktree.land(str(w.records), session_id="A")
+    assert not landed and "claims" in why and "B.json" in why
+    assert git(w.records, "rev-parse", "HEAD") == before
+
+
+def test_landing_keeps_a_new_commit_made_during_inspection(world, monkeypatch):
+    w = world
+    write(w.records / "copy.md", "both machines\n")
+    git(w.records, "add", "copy.md")
+    git(w.records, "commit", "-qm", "Local version")
+    publish_elsewhere(w, {**UPSTREAM, "copy.md": "both machines\n"})
+    read = integrate._blocking
+
+    def during_check(repo, changed):
+        result = read(repo, changed)
+        write(w.records / "peer.md", "another session\n")
+        git(w.records, "add", "peer.md")
+        git(w.records, "commit", "-qm", "New local work")
+        return result
+
+    monkeypatch.setattr(integrate, "_blocking", during_check)
+    landed, why = worktree.land(str(w.records))
+    assert not landed and "changed during inspection" in why
+    assert blob(w.records, "HEAD", "peer.md") == "another session\n"
+    assert (w.records / "peer.md").read_text() == "another session\n"
 
 
 @pytest.mark.parametrize("began,state", [("merge", "MERGE_HEAD"), ("cherry-pick", "CHERRY_PICK_HEAD")])

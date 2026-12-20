@@ -40,6 +40,68 @@ def seats(tmp_path):
     paths.write_json(paths.config_file(), {"knowledge_roots": [str(tmp_path / "knowledge")]})
 
 
+@pytest.mark.parametrize("address", ["short", "full", "project", "durable"])
+def test_wake_is_addressed_to_the_verified_destination(seats, monkeypatch, capsys, address):
+    from synthesis import cli, wait
+    woken = []
+    monkeypatch.setattr(wait, "wake", lambda seat: woken.append(seat.session) or "test wake")
+    target = {"short": board.short_name("accept"), "full": "accept"}.get(address, TARGET)
+    flags = ["--durable"] if address == "durable" else []
+    assert cli.main(["--session", "issue", "msg", target, NOTICE, "--wake", *flags]) == 0
+    assert woken == ["accept"] and "sent to " in capsys.readouterr().out
+    receipt, = board.inbox("accept", "layout")
+    assert receipt["to"] == target and receipt["text"] == NOTICE
+    assert receipt.get("session") == (None if flags else "accept")
+
+
+@pytest.mark.parametrize("change", ["missing", "malformed", "session", "target", "text", "sender", "durable", "box"])
+def test_an_unverified_message_neither_claims_delivery_nor_wakes_another_chat(seats, monkeypatch, capsys, change):
+    from synthesis import cli, wait
+    original = board.message
+    writes, wakes = [], []
+    monkeypatch.setattr(wait, "wake", lambda seat: wakes.append(seat.session) or "test wake")
+
+    def altered(*args, **kwargs):
+        file = original(*args, **kwargs)
+        writes.append(file)
+        if change == "missing":
+            return file.with_name("111-22.json")
+        if change == "malformed":
+            file.write_text("[", encoding="utf-8")
+        else:
+            data = paths.read_json(file)
+            if change == "box":
+                file = board._box("unrelated") / file.name
+            else:
+                key = {"sender": "from", "target": "to"}.get(change, change)
+                data[key] = True if change == "durable" else "unrelated"
+            paths.write_json(file, data)
+        return file
+
+    monkeypatch.setattr(board, "message", altered)
+    assert cli.main(["--session", "issue", "msg", board.short_name("accept"), NOTICE, "--wake"]) != 0
+    result = capsys.readouterr()
+    assert len(writes) == 1 and wakes == [] and not result.out
+    assert "unverified" in result.err and "before retrying" in result.err and NOTICE not in result.err
+
+
+def test_a_project_reassignment_between_write_and_wake_is_reported(seats, monkeypatch, capsys):
+    from synthesis import cli, wait
+    original = board.message
+    monkeypatch.setattr(wait, "wake", lambda seat: pytest.fail("woke a different project"))
+
+    def moved(*args, **kwargs):
+        file = original(*args, **kwargs)
+        board.touch("accept", project="moved")
+        return file
+
+    monkeypatch.setattr(board, "message", moved)
+    assert cli.main(["--session", "issue", "msg", TARGET, NOTICE, "--wake"]) != 0
+    result = capsys.readouterr()
+    stored, = board.inbox("accept")
+    assert stored["id"] in result.err and "unverified" in result.err and not result.out
+
+
 @pytest.mark.parametrize("harness", ["codex", "claude-code"])
 def test_saving_a_brief_requires_delivery_only_for_an_authorized_assignment(seats, tmp_path, harness):
     (tmp_path / "layout.md").write_text("Review the spacing.", encoding="utf-8")
@@ -82,6 +144,75 @@ def test_real_readback_after_unsent_warning_clears_it(seats, tmp_path, harness):
     assert len(board.inbox("accept", "layout")) == 1
 
 
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+@pytest.mark.parametrize("reply", [
+    "I saved a brief for project:layout. I prepared a brief for project:indexing.",
+    "I prepared briefs for project:layout and project:indexing.",
+    "I saved the briefs for the Layout project and the Indexing project.",
+])
+def test_one_inbox_cannot_clear_another_projects_missing_handoff(seats, tmp_path, harness, reply):
+    for project in ("layout", "indexing"):
+        (tmp_path / "knowledge" / "projects" / project).mkdir(parents=True)
+    (tmp_path / "brief.md").write_text("Check spacing and indexing.", encoding="utf-8")
+    first = stop("issue", harness, reply, cwd=tmp_path)
+    assert first["decision"] == "block" and TARGET in first["reason"]
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    receipt = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
+    second = stop("issue", harness, f"Delivered the first. Receipt {receipt}.", repeated=True, cwd=tmp_path)
+    assert "project:indexing" in second.get("systemMessage", "")
+    assert TARGET not in second["systemMessage"] and "decision" not in second
+    assert "project:indexing" in first["reason"]
+    assert len(board.inbox("accept", "layout")) == 1 and not board.inbox("unrelated", "indexing")
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_registered_and_unregistered_handoffs_survive_the_same_stop(seats, tmp_path, harness):
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    held = stop("issue", harness, "I also prepared a brief for project:indexing.", cwd=tmp_path)
+    assert TARGET in held["reason"]
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    repeated = stop("issue", harness, "The first project has its copy.", repeated=True, cwd=tmp_path)
+    assert "project:indexing" in repeated.get("systemMessage", "")
+    assert TARGET not in repeated["systemMessage"] and "decision" not in repeated
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_independent_receipts_can_clear_both_handoffs_in_either_order(seats, tmp_path, harness):
+    initial = ("I prepared a brief for `project:layout`, project:indexing, and project:layout. "
+               "I also saved a draft for project:review for your review. I saved a note for project:editing.")
+    first = stop("issue", harness, initial, cwd=tmp_path)
+    assert first["decision"] == "block"
+    assert first["reason"].count(TARGET) == first["reason"].count("project:indexing") == 1
+    assert "project:review" not in first["reason"] and "project:editing" not in first["reason"]
+    receipts = []
+    for target in ("project:indexing", TARGET):
+        notice = f"Check the example for {target}."
+        assert command("issue", "assignment", "expect", target, notice).returncode == 0
+        assert command("issue", "msg", "--durable", target, notice).returncode == 0
+        status = json.loads(command("issue", "assignment", "status", target, notice).stdout)
+        assert status["stage"] == "delivered" and status["acknowledgment"] is None
+        receipts.append(status["receipt"])
+    assert len(set(receipts)) == 2
+    assert stop("issue", harness, "Both receipts " + ", ".join(receipts), repeated=True, cwd=tmp_path) == {}
+
+
+def test_a_stale_second_receipt_cannot_share_the_first_projects_new_delivery(seats, tmp_path):
+    other = "project:indexing"
+    old = "Review the original index."
+    assert command("issue", "assignment", "expect", other, old).returncode == 0
+    assert command("issue", "msg", "--durable", other, old).returncode == 0
+    before = json.loads(command("issue", "assignment", "status", other, old).stdout)["receipt"]
+    held = stop("issue", "codex", "I saved new briefs for project:layout and project:indexing.", cwd=tmp_path)
+    assert held["decision"] == "block"
+    assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    fresh = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
+    second = stop("issue", "codex", f"Receipts {fresh}, {before}.", repeated=True, cwd=tmp_path)
+    assert other in second["systemMessage"] and TARGET not in second["systemMessage"]
+    assert "decision" not in second
+
+
 def test_old_receipt_for_the_same_project_cannot_clear_a_new_unsent_brief(seats, tmp_path):
     assert command("issue", "assignment", "expect", TARGET, NOTICE).returncode == 0
     assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
@@ -107,6 +238,31 @@ def test_wrong_destination_and_refused_delivery_remain_open(seats, harness):
     status = command("issue", "assignment", "status", missing, "Separate task 18.")
     assert status.returncode == 1 and json.loads(status.stdout)["stage"] == "blocked"
     assert missing not in stop("issue", harness, "Recipient project is unavailable.")["reason"]
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_held_assignment_reports_the_refusal_before_going_quiet(seats, harness):
+    reason = "The receiving project refused the message."
+    assignments.expect("issue", TARGET, NOTICE)
+    assignments.hold("issue", TARGET, NOTICE, reason)
+    assert assignments.status("issue", TARGET, NOTICE)["stage"] == "blocked"
+    first = stop("issue", harness, "I saved the brief.")
+    assert first["decision"] == "block" and TARGET in first["reason"] and reason in first["reason"]
+    second = stop("issue", harness, "I saved the brief.", repeated=True)
+    assert second.get("decision") is None and TARGET in second["systemMessage"] and reason in second["systemMessage"]
+    assert stop("issue", harness, "The print order is ready.") == {}
+    status = assignments.status("issue", TARGET, NOTICE)
+    assert status["stage"] == "blocked" and status["reason"] == reason and not status["receipt"]
+    assert not board.inbox("accept", "layout")
+    changed = "The destination inbox is unavailable."
+    assignments.hold("issue", TARGET, NOTICE, changed)
+    assert changed in stop("issue", harness, reason)["reason"]
+    assert stop("issue", harness, "Unsent to project:layout. " + changed, repeated=True) == {}
+    assert stop("issue", harness, "The print order is ready.") == {}
+    assert changed in stop("issue", harness, "I saved the brief for project:layout.")["reason"]
+    assert command("issue", "msg", "--durable", TARGET, NOTICE).returncode == 0
+    assert stop("issue", harness, "The handoff is complete.", repeated=True) == {}
+    assert len(board.inbox("accept", "layout")) == 1
 
 
 @pytest.mark.parametrize("harness", ["codex", "claude-code"])
@@ -155,6 +311,21 @@ def test_retry_recovers_a_delivery_interrupted_before_the_sender_saved_its_recei
     receipt = json.loads(command("issue", "assignment", "status", TARGET, NOTICE).stdout)["receipt"]
     assert receipt in command("issue", "msg", "--durable", TARGET, NOTICE).stdout
     assert [message["id"] for message in board.inbox("accept", "layout")] == [receipt]
+
+
+def test_reporting_a_hold_cannot_silence_a_changed_reason_or_other_assignment(seats):
+    assignments.expect("issue", TARGET, NOTICE)
+    assignments.hold("issue", TARGET, NOTICE, "No address.")
+    reports = []
+    assert assignments.turn_notice("issue", "No address.", {}, reports)[0] == ""
+    assert len(reports) == 1
+    assignments.hold("issue", TARGET, NOTICE, "Sender is offline.")
+    assignments.expect("issue", TARGET, "Different notice.")
+    assignments.hold("issue", TARGET, "Different notice.", "No address.")
+    assignments.reported("issue", reports)
+    warning, _ = assignments.turn_notice("issue", "I saved the brief.", {}, [])
+    assert "Sender is offline." in warning and "No address." in warning
+    assert not board.inbox("accept", "layout")
 
 
 def test_missing_or_changed_delivered_evidence_holds_a_retry(seats, tmp_path):
