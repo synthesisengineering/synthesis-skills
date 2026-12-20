@@ -1,5 +1,5 @@
 // synthesis's adapter for DeepSeek Harness (C9, step 2), with Node's own test runner: dsh's plugin context is a stub
-// that records listeners and the tool guard (dsh-v0.2.2-rc.5's documented shapes), and the hook launcher is a stub
+// that records listeners and the tool guard (dsh-v0.3.0-rc.4's shapes), and the hook launcher is a stub
 // that records how it was run and answers as each test asks. tests/test_dsh_adapter.py runs this file.
 
 import { test } from 'node:test'
@@ -228,6 +228,24 @@ test('the guard holds a call synthesis never judged, and one dsh hands no token'
   createAdapter(h.ctx, { hook: stubHook().hook })
   assert.match(h.guards[0]({ name: 'bash', arguments: { command: 'ls' }, token: Symbol('skipped') }), /did not judge/)
   assert.match(h.guards[0]({ name: 'bash', arguments: { command: 'ls' } }), /token/)
+})
+
+test('a call that runs on another execution host is held by the listener and by the guard, and the hook is not asked', async () => {
+  const stub = stubHook({ 'pre-tool-use': { stdout: '' } })
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const away = { name: 'bash', arguments: { command: 'ls' }, callId: 'call-away', token: Symbol('away'), agent: agent(), host: { id: 'invented-host', cwd: '/srv/project' } }
+  let reached = false
+  const decision = await h.emit('tools/pre-execute', away, async () => { reached = true; return { kind: 'allow' } })
+  assert.equal(decision.kind, 'deny')
+  assert.match(decision.reason, /another execution host/)
+  assert.match(decision.reason, /held/)
+  assert.equal(reached, false)
+  assert.deepEqual(stub.calls(), []) // the hook judges by this computer's folders and files
+  assert.match(h.guards[0](away), /another execution host/) // a listener that let the call through cannot undo the hold
+  const here = { name: 'bash', arguments: { command: 'ls' }, callId: 'call-here', token: Symbol('here'), agent: agent() }
+  assert.deepEqual(await h.emit('tools/pre-execute', here, async () => ({ kind: 'allow' })), { kind: 'allow' })
+  assert.equal(h.guards[0](here), undefined)
 })
 
 test('a turn end runs stop with the last reply, and the reply is sent back at most once in a row', async () => {

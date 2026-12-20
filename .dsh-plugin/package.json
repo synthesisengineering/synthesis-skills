@@ -14,7 +14,7 @@
   },
   "files": ["index.js", "client.js", "cordis.patch.yml", "locale/en.json", "skills", "LICENSE-APACHE", "LICENSE-CC0"],
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.2.3-0"
+    "dsh": ">=0.3.0-rc.4 <0.3.1-0"
   },
   "dsh": {
     "manifestVersion": 1,

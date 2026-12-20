@@ -3,7 +3,7 @@
 // synthesis hooks in every harness, never through ctx.shell, the sandboxed shell dsh gives its agents. A tool call goes
 // ahead only when the hook answered in time and did not deny it: a hook that cannot start, crashes, prints what is no
 // JSON or answers past its limit holds the call, and a guard of dsh's own (ctx.tools.guard), which no later listener can
-// undo, holds any call synthesis did not judge. Until the live run in synthesis's runtime contract
+// undo, holds any call synthesis did not judge and any call that runs on another execution host. Until the live run in synthesis's runtime contract
 // (docs/runtime-integration.md, DeepSeek Harness) passes, synthesis claims no protection in dsh.
 
 import { spawn } from 'node:child_process'
@@ -24,6 +24,8 @@ const EVENTS = { 'session-start': 'SessionStart', 'user-prompt-submit': 'UserPro
 const SOURCE = Object.freeze({ kind: 'synthesis' }) // what dsh records as the source of the text synthesis adds
 const OTHERS = ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'MUSE_SESSION_ID', 'MUSE_PLUGIN_ROOT', 'SYNTHESIS_SESSION']
 const KEPT = 4096 // verdicts kept for calls whose guard has not run yet
+// From 0.3.0 a call can name another execution host (call.host). The hook judges a call by this computer's folders and files.
+const AWAY = 'synthesis guard judges a call by the folders and files of this computer, and this call runs on another execution host, so the call is held: select the local host and make the call again'
 
 export function apply (ctx) {
   createAdapter(ctx)
@@ -142,6 +144,7 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
   }
 
   ctx.tools.guard((call) => {
+    if (call?.host !== undefined) return AWAY
     if (call?.token === undefined) return 'synthesis guard: this DeepSeek Harness hands the call no token to tie a verdict to, so the call is held'
     if (!verdicts.has(call.token)) return 'synthesis guard did not judge this call (a listener before it decided), so the call is held'
     const reason = verdicts.get(call.token)
@@ -150,6 +153,7 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
   })
 
   ctx.on('tools/pre-execute', async (call, next) => {
+    if (call.host !== undefined) return { kind: 'deny', reason: AWAY }
     const answer = await run('pre-tool-use', call.agent?.session, { tool_name: call.name, tool_input: call.arguments ?? {}, tool_use_id: call.callId ?? '' })
     const reason = answer.ok ? denial(answer.out) : `synthesis guard ${answer.why}, so the call is held: run synthesis doctor`
     if (call.token !== undefined) {
@@ -184,7 +188,7 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
     const session = agent.session
     const previous = modelSelection && session.requestHeader?.()?.config
     const switched = previous && (previous.provider !== modelSelection.provider || previous.model !== modelSelection.model)
-    // rc.5 can compact a model switch between pre-step and committing this input. Hand the selected
+    // DeepSeek can compact a model switch between pre-step and committing this input. Hand the selected
     // model its brief with the question. Reuse a startup or pressure refresh already entering the step.
     const queued = entering.get(session)
     const supplied = queued && decision.messages.some(m => m.id === queued && m.source?.kind === SOURCE.kind)

@@ -13717,13 +13717,25 @@ def check_runtime(command: str, cwd: str, session: dict | None = None) -> str | 
 # `terminal_open` started, read as Codex's write_stdin is; its `run_code` is a program Node runs with Node's own APIs under
 # the session's sandbox, unlike Codex's isolate, so it is read as the shell line that runs it. Its plugin manager installs,
 # removes, or turns on or off a bundle or a plugin, synthesis's adapter among them, or grants a version exemption; past the
-# two Creator-mode Cordis tools that read, dsh-v0.2.2-rc.5 has none, so any other is one the guard does not know; and a
+# Creator-mode Cordis tool that reads, dsh-v0.3.0-rc.4 has none, so any other is one the guard does not know; and a
 # scheduled task is a prompt dsh delivers later as the person's, with no one asking. Each of those waits for the
 # principal's code of exactly that call. dsh's own command, run from a shell, starts a session where only the desktop and
 # web profiles carry the adapter, or changes dsh's plugins and profiles: it waits too, its version and help aside.
 DSH_CHANGES = {"plugin_manager": ("list_plugins", "list_bundles", "list_version_exemptions"), "schedule_create": (),
                "schedule_edit": ("delete",)}  # each tool, with the actions of it that change nothing
-DSH_READS = ("cordis_inspect_list", "cordis_inspect_query", "schedule_list", "schedule_view")  # dsh's own, which only read
+DSH_READS = ("cordis_inspect", "schedule_list", "schedule_view")  # dsh's own, which only read
+# The rest of dsh-v0.3.0-rc.4's catalog that the checks below judge as they are, or that only reads or acts inside its session.
+# In a dsh session (the adapter's payload carries `dsh`) any other name but an MCP tool's is one the guard does not know: a
+# program (workflow, cua_run_code), the desktop (cua), another host or folder, or a later release's. It waits for the code.
+DSH_KNOWN = frozenset(
+    "bash terminal_send run_code read write edit apply_patch str_replace_editor read_image glob grep terminal_open terminal_read "
+    "terminal_signal terminal_close terminal_list user_terminal_list user_terminal_read job_output job_list job_kill document_render "
+    "document_convert document_recalculate present todo_write ask_user_question web_search web_fetch skill exit_plan_mode "
+    "session_search session_event_search session_trace session_event_trace session_event_read timeline_tree timeline_tasks "
+    "timeline_pull timeline_read timeline_reply get_goal create_goal update_goal team_task_create team_task_list team_task_get "
+    "team_task_update list_agents wait_agent interrupt_agent send_message session_send_message list_subagent_models "
+    "structured_output subagent subagent_fork list_host plugin_market list_mcp_resources list_mcp_resource_templates "
+    "read_mcp_resource".split())
 DSH_PACKAGE = _Pattern(r"@deepseek-ai/dsh(?:@[^/\s]*)?")
 DSH_ASKS = frozenset({"-V", "--version", "-h", "--help"})  # what dsh answers with its version or its help, starting nothing
 
@@ -13741,7 +13753,7 @@ def _dsh_call(tool: str, tool_input):
 
 
 def check_dsh_change(tool: str, tool_input, session: dict | None) -> str | None:
-    """A dsh tool that changes what runs in dsh, or will prompt it later, waits for the principal's code of that call."""
+    """A dsh tool that changes what runs in dsh, will prompt it later, or is none the guard knows waits for the principal's code."""
     given = tool_input if isinstance(tool_input, dict) else {}
     action = str(given.get("action") or "")
     if tool in DSH_READS or (tool in DSH_CHANGES and action in DSH_CHANGES[tool]):
@@ -13750,8 +13762,8 @@ def check_dsh_change(tool: str, tool_input, session: dict | None) -> str | None:
                               "where synthesis's adapter is one, so a change there can turn its guard off",
             "schedule_create": "schedules a prompt DeepSeek Harness delivers later as the person's, with no one asking",
             "schedule_edit": "changes a schedule's prompt or timing, which DeepSeek Harness delivers later as the person's"}.get(
-        tool, f"is a tool of DeepSeek Harness's Creator mode ({tool}) that the guard does not know to only read: it may define "
-              "or run plugin code in dsh's own process")
+        tool, f"is a tool of DeepSeek Harness ({tool}) that the guard does not know to only read: it may run a program, drive "
+              "the desktop, or define or run plugin code in dsh's own process")
     subject = {"tool": tool, "input": given}
     if approvals.consume("dsh-change", subject, session):
         return None
@@ -16593,8 +16605,10 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
     _CALL["trusted"] = _trusted_of(paths.trusted_files(config if isinstance(config, dict) else {}))  # the files it names a guard trusts (H9)
     if code_mode_script(tool, tool_input, session):
         return None  # it acts only through its nested calls, each judged here as a call of its own
+    strange = isinstance(session, dict) and isinstance(session.get("dsh"), dict) and not (  # in dsh, a name outside its catalog
+        tool in DSH_KNOWN or tool in DSH_CHANGES or tool in DSH_READS or tool.startswith("mcp__"))
     tool, tool_input = _dsh_call(tool, tool_input)  # DeepSeek Harness's terminal input and Node program (C9)
-    if tool in DSH_CHANGES or tool in DSH_READS or tool.startswith("cordis_"):
+    if strange or tool in DSH_CHANGES or tool in DSH_READS or tool.startswith("cordis_"):
         return check_dsh_change(tool, tool_input, session)
     if tool == "str_replace_editor" and isinstance(tool_input, dict) and tool_input.get("command") == "view":
         return None  # it shows a file or a folder and writes nothing
