@@ -885,8 +885,7 @@ def mine(use):
 
 @pytest.mark.parametrize("closed,given,after", [
     ([EMPTY, left()], {}, [GONE, REMINDER]),
-    ([REMAIN, left(82)], {}, listing(82, selected=82)),
-    ([EMPTY, left()], {"createIfEmpty": True}, listing(90))], ids=["the group went with it", "a tab is left", "a new group"])
+    ([REMAIN, left(82)], {}, listing(82, selected=82))], ids=["the group went with it", "a tab is left"])
 def test_a_reserved_close_is_confirmed_by_the_extensions_result_and_a_later_listing(local_chrome, closed, given, after):
     """The extension shows a chat only its own tab group (field check, December 20, 2026), so that chat can never take
     the complete read of every window that confirms a close, and each reserved close stayed open on the board. Its own
@@ -1169,19 +1168,174 @@ def test_a_navigation_records_nothing_unless_the_extension_says_it_opened_that_t
 @pytest.mark.parametrize("name,given", [
     ("navigate", {**PAGE, "tabId": 81}),              # the tab the call names was there before it
     ("navigate", {"url": "back"}),
-    ("tabs_context_mcp", {"createIfEmpty": True}),    # its listing reads like any other: its first tab stays by hand
-    ("browser_batch", {"actions": [{"name": "navigate", "input": NEW}]})])
+    ("tabs_context_mcp", {}),                         # a listing that asks for no group makes none
+    ("tabs_context_mcp", {"createIfEmpty": False}),
+    ("tabs_context_mcp", {"createIfEmpty": "true"}),
+    ("browser_batch", {"actions": [{"name": "navigate", "input": NEW}]}),
+    ("browser_batch", {"actions": [{"name": "tabs_context_mcp", "input": {"createIfEmpty": True}}]})])
 def test_a_call_whose_result_never_says_it_opened_a_tab_starts_no_registration(local_chrome, name, given):
     use, main, _, _ = local_chrome
     assert not use(name, "call", tool_input=given).get("permissionDecision")
     assert waiting_creations() == 0
-    said(main, "call", name, given, [group(83), left(83)] if name == "tabs_context_mcp" else went(83, OPENED.format(83), front(83)))
-    use("tabs_context_mcp", "list")
-    assert not opened_by_this_chat()
+    said(main, "call", name, given, {"navigate": went(83, OPENED.format(83), front(83)), "tabs_context_mcp": fresh(83)}.get(
+        name, ["[tabs_context_mcp] " + fresh(83)[0], "\n\nTab Context:\n- Executed on tabId: 83\n- Available tabs:\n"]))
+    assert not use("tabs_context_mcp", "list") and not opened_by_this_chat()
 
 
-def test_a_navigation_on_a_route_with_no_local_profile_starts_no_registration(local_chrome):
+@pytest.mark.parametrize("name,given", [("navigate", NEW), ("tabs_context_mcp", {"createIfEmpty": True})])
+def test_a_call_on_a_route_with_no_local_profile_starts_no_registration(local_chrome, name, given):
     """Tabs of an unmapped profile are still recorded by hand, and the hook says nothing about them, as before."""
     use, _, payload, config = local_chrome
     del config["browser_routing"]["workspaces"][payload["cwd"]]["local_tab_profile"]
-    assert not use("navigate", "go", tool_input=NEW) and waiting_creations() == 0
+    assert not use(name, "go", tool_input=given) and waiting_creations() == 0
+
+
+# --- A84: the first tab of a group that a listing made is recorded from the listing's own result
+
+ASK = {"createIfEmpty": True}
+
+
+def fresh(tab=90, number=8, *, more=(), selected=None, url="chrome://newtab/"):
+    """A listing of a group its own call made, as the extension writes it: one tab, at the browser's new-tab page, and
+    no selected tab (175 of 175 such results in the records; the bridge's reminder follows in all but three)."""
+    tabs = [{"tabId": t, "title": "New Tab", "url": url} for t in (tab, *more)]
+    body = json.dumps({"availableTabs": tabs, **({"selectedTabId": selected} if selected else {}), "tabGroupId": number},
+                      separators=(",", ":"))
+    return [body, "\n\nTab Context:\n- Available tabs:\n" + "\n".join(f'  • tabId {t["tabId"]}: "New Tab" ({url})' for t in tabs),
+            REMINDER]
+
+
+@pytest.mark.parametrize("texts", [fresh(), fresh()[:2]], ids=["with the reminder", "without it"])
+@pytest.mark.parametrize("then", ["a page call on the tab", "a listing", "the board is read", "the turn ends"])
+def test_the_first_tab_of_a_group_a_listing_made_is_recorded(local_chrome, capsys, texts, then):
+    """A listing that asks for a group where the chat has none is the commonest way a chat gets its first tab (175 new
+    groups in the records, against 155 create results), and each was recorded by hand. Its call's own input asks for
+    the group, and its own result lists a group that no earlier result in the record holds: one tab, at the browser's
+    new-tab page, with no selected tab. An earlier listing of another group changes nothing."""
+    from synthesis import hook
+    use, main, payload, _ = local_chrome
+    said(main, "nav", "navigate", PAGE, went(83, front(83, selected=83)))  # the group numbered 7, seen earlier
+    assert not use("tabs_context_mcp", "first", tool_input=ASK) and waiting_creations() == 1
+    assert not use("tabs_context_mcp", "early") and waiting_creations() == 1  # its result is not in the record yet
+    said(main, "first", "tabs_context_mcp", ASK, texts)
+    if then == "the turn ends":
+        hook.stop(payload)
+        reply = json.loads(capsys.readouterr().out)["systemMessage"]
+    else:
+        reply = {"a listing": lambda: use("tabs_context_mcp", "list")["additionalContext"], "the board is read": lambda: mine(use),
+                 "a page call on the tab": lambda: use("navigate", "go", tool_input={**PAGE, "tabId": 90})["additionalContext"]}[then]()
+    assert "New Chrome tabs recorded" in reply and "Check the tab manually" not in reply
+    assert opened_by_this_chat() == ["lifetime/90"] and waiting_creations() == 0
+    assert [(row["tab"], row["action"]) for row in automatic_holds()] == [("lifetime/90", "using")]
+
+
+EARLIER = {  # results that hold the group numbered 7, each as Claude Code records it
+    "a listing": lambda record: said(record, "early", "tabs_context_mcp", {}, listing(83, selected=83)),
+    "a navigation's listing": lambda record: said(record, "early", "navigate", PAGE, went(83, front(83, selected=83))),
+    "a batch step's listing": lambda record: said(
+        record, "early", "browser_batch", {"actions": [{"name": "tabs_context_mcp", "input": {}}]},
+        ["[tabs_context_mcp] " + group(83, selected=83), "\n\nTab Context:\n- Executed on tabId: 83\n- Available tabs:\n"]),
+    "a shell's copy of a record": lambda record: line(record, "user", {
+        "type": "tool_result", "tool_use_id": "early", "content": json.dumps({"text": group(83, selected=83)})})}
+
+
+@pytest.mark.parametrize("case,given,texts", [
+    ("a group that already existed", ASK, listing(81, selected=81)),
+    ("a new empty tab added to a group already there", ASK,
+     ['{"availableTabs":[{"tabId":81,"title":"Example Domain","url":"https://example.com/"},{"tabId":90,"title":"New Tab",'
+      '"url":"chrome://newtab/"}],"tabGroupId":8}', left(81, 90), REMINDER]),
+    ("two tabs", ASK, fresh(more=(91,))),
+    ("a selected tab", ASK, fresh(selected=90)),
+    ("another address", ASK, fresh(url="https://example.com/")),
+    ("a page that is nearly the new-tab page", ASK, fresh(url="chrome://newtab/#")),
+    ("no address", ASK, [fresh()[0].replace(',"url":"chrome://newtab/"', ""), *fresh()[1:]]),
+    ("the record's call asks for no group", {}, fresh()),
+    ("the record's call has no input", None, fresh()),
+    ("failed", ASK, fresh()),
+    ("a part before it", ASK, [REMINDER, *fresh()]),
+    ("no tab context", ASK, fresh()[:1]),
+    ("the group is gone", ASK, [GONE, REMINDER]),
+    ("answered twice", ASK, fresh()),
+    ("the agent's own entry", ASK, fresh()),
+    *((f"a group number seen earlier, in {where}", ASK, fresh(number=7)) for where in EARLIER)])
+def test_a_listing_records_nothing_and_says_nothing_unless_its_own_result_shows_a_group_it_made(local_chrome, capsys, case, given, texts):
+    """A tab that merely appears in a listing is not thereby this chat's. Each of 30 listings in the records that asked
+    for a group where one was already there named a selected tab and a group number an earlier result held."""
+    from synthesis import hook
+    use, main, payload, _ = local_chrome
+    if "seen earlier" in case:
+        EARLIER[case.partition(", in ")[2]](main)
+    assert not use("tabs_context_mcp", "first", tool_input=ASK) and waiting_creations() == 1
+    said(main, "first", "tabs_context_mcp", given, texts, failed=case == "failed",
+         role="assistant" if case == "the agent's own entry" else "user")
+    if case == "answered twice":
+        answered(main, "first", texts)
+    assert not use("tabs_context_mcp", "list") and not mine(use)
+    hook.stop(payload)
+    assert not capsys.readouterr().out and not opened_by_this_chat() and not automatic_holds() and waiting_creations() == 0
+
+
+def test_a_tab_already_on_the_board_is_not_claimed_from_a_listing(local_chrome):
+    """As with every other creation: a number the board already holds is checked by hand."""
+    from synthesis import tab_use
+    use, main, _, _ = local_chrome
+    with tab_use.ledger(write=True) as db:
+        tab_use.change(db, "hold", tab_use.scope_id("chrome", "test-profile"), "lifetime/90", "S2", "reading")
+    use("tabs_context_mcp", "first", tool_input=ASK)
+    said(main, "first", "tabs_context_mcp", ASK, fresh())
+    assert "Check the tab manually" in mine(use) and not opened_by_this_chat() and waiting_creations() == 0
+
+
+@pytest.mark.parametrize("change", ["another selection since", "the browser restarted"])
+def test_a_listing_made_under_another_selection_or_browser_lifetime_records_nothing(local_chrome, monkeypatch, change):
+    """The same rule as every other creation: a result is read only under the selection and in the browser lifetime
+    its call was made in. Whether such a listing made a group is then unknown, so it is given up without a word. (The
+    call that selects again is told to check the tab by hand, as it is while any creation waits.)"""
+    from synthesis import tab_use
+    use, main, _, _ = local_chrome
+    use("tabs_context_mcp", "first", tool_input=ASK)
+    said(main, "first", "tabs_context_mcp", ASK, fresh())
+    if change == "another selection since":
+        assert "Check the tab manually" in use("select_browser", "later", tool_input={"deviceId": PERSONAL})["additionalContext"]
+        said(main, "later", "select_browser", {"deviceId": PERSONAL}, [OK])
+    else:
+        monkeypatch.setattr(tab_use, "browser_instance", lambda _: "restarted")
+    assert not use("tabs_context_mcp", "list") and not opened_by_this_chat() and waiting_creations() == 0
+
+
+def test_a_listing_that_makes_a_new_group_after_a_close_confirms_the_close_and_records_its_tab(local_chrome):
+    """Closing a group's last tab removes the group, and a listing that then asks for one gets a new group: it is the
+    later listing that no longer holds the closed tab, and the creation of the new group's first tab."""
+    use, main, _, _ = local_chrome
+    key, _ = reserved()
+    use("tabs_close_mcp", "shut", tool_input={"tabId": 81})
+    said(main, "shut", "tabs_close_mcp", {"tabId": 81}, [EMPTY, left()])
+    assert not use("tabs_context_mcp", "list", tool_input=ASK) and state(key) == "closing"
+    said(main, "list", "tabs_context_mcp", ASK, fresh())
+    reply = mine(use)
+    assert "confirm the reserved tab closed" in reply and "New Chrome tabs recorded" in reply
+    assert state(key) == "closed" and waiting_creations() == 0
+    assert [(row["tab"], row["action"]) for row in automatic_holds()] == [("lifetime/90", "using")]
+
+
+def test_a_listing_whose_call_has_no_usable_name_is_not_followed(local_chrome):
+    """Claude Code names every call. Without a usable name a listing alone is not followed and says nothing, and one
+    that a reserved close waits for says the close is unconfirmed."""
+    use, main, _, _ = local_chrome
+    assert not use("tabs_context_mcp", "no name!", tool_input=ASK) and waiting_creations() == 0
+    reserved()
+    use("tabs_close_mcp", "shut", tool_input={"tabId": 81})
+    said(main, "shut", "tabs_close_mcp", {"tabId": 81}, [EMPTY, left()])
+    assert "do not confirm" in use("tabs_context_mcp", "no name!", tool_input=ASK)["additionalContext"]
+    assert waiting_creations() == 1
+
+
+def test_a_helpers_listing_is_read_in_its_own_record_as_its_other_creations_are(local_chrome):
+    use, main, _, _ = local_chrome
+    own = _write(_own(main, "helper"), ("second", PERSONAL, OK), agent="helper")
+    use("select_browser", "second", agent_id="helper", tool_input={"deviceId": PERSONAL})
+    assert not use("tabs_context_mcp", "first", agent_id="helper", tool_input=ASK) and waiting_creations() == 1
+    said(main, "first", "tabs_context_mcp", ASK, fresh(65, 5))
+    said(own, "first", "tabs_context_mcp", ASK, fresh())
+    assert "New Chrome tabs recorded" in use("tabs_context_mcp", "next", agent_id="helper")["additionalContext"]
+    assert opened_by_this_chat() == ["lifetime/90"] and waiting_creations() == 0
