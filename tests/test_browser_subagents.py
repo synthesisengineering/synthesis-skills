@@ -701,3 +701,96 @@ def test_borrowing_respects_the_existing_selection_and_approval_checks(local_chr
         assert result["permissionDecisionReason"] == "Existing decision"
     assert (result.get("permissionDecision") == "deny") == (problem != "unmapped")
     assert not automatic_holds()
+
+
+# --- 5.66.0: a tab created inside a batch is recorded from the batch's own result
+
+
+def batch_record(record, key, steps, texts, context=81, *, failed=False, whole=None):
+    """A batch call and its result as Claude Code records it: one text part for each step, opening with the step's own
+    tool name in brackets, then the tab context (1,843 of 1,844 clean batch results in 60 days of records)."""
+    call = {"type": "tool_use", "id": key, "name": guards.BROWSER + "browser_batch",
+            "input": {"actions": [{"name": step, "input": {}} for step in steps]}}
+    parts = list(texts) + ([f"\n\nTab Context:\n- Executed on tabId: {context}\n- Available tabs:\n"] if context else [])
+    result = {"type": "tool_result", "tool_use_id": key, "is_error": failed,
+              "content": whole if whole is not None else [{"type": "text", "text": text} for text in parts]}
+    with record.open("a") as f:
+        for role, block in (("assistant", call), ("user", result)):
+            f.write(json.dumps({"type": role, "message": {"content": [block]}}) + "\n")
+
+
+def opened_by_this_chat():
+    from synthesis import tab_use
+    with tab_use.ledger() as db:
+        return [] if db is None else [row[0] for row in db.execute("SELECT tab FROM tabs WHERE opener='S1' ORDER BY tab")]
+
+
+def waiting_creations():
+    from synthesis import tab_use
+    with tab_use.ledger() as db:
+        return 0 if db is None else db.execute("SELECT COUNT(*) FROM creating").fetchone()[0]
+
+
+MADE = "[tabs_create_mcp] Created new tab. Tab ID: "
+
+
+@pytest.mark.parametrize("steps,texts,context,tabs", [
+    (["tabs_create_mcp"], [MADE + "81"], 81, ["lifetime/81"]),
+    (["computer", "tabs_create_mcp"], ["[computer:left_click] Clicked at (728, 702)", MADE + "81"], 81, ["lifetime/81"]),
+    (["tabs_create_mcp", "navigate", "get_page_text"],
+     [MADE + "81", "[navigate] Navigated to https://example.com", "[get_page_text] Example Domain"], 81, ["lifetime/81"]),
+    (["tabs_create_mcp", "computer"],
+     [MADE + "81", "[computer:screenshot] Took a screenshot", "[Image: source: /tmp/shot.png]"], 81, ["lifetime/81"]),
+    (["tabs_create_mcp", "tabs_create_mcp"], [MADE + "81", MADE + "82"], 82, ["lifetime/81", "lifetime/82"]),
+    (["tabs_create", "find"], ["[tabs_create] Created new tab. Tab ID: 81", "[find] Found 2 elements"], 7, ["lifetime/81"])])
+def test_a_tab_created_inside_a_batch_is_recorded(local_chrome, steps, texts, context, tabs):
+    """Ten batches in 60 days of records created a tab, and none was recorded: only the direct call was read."""
+    use, main, _, _ = local_chrome
+    assert not use("browser_batch", "many", tool_input={"actions": [{"name": s, "input": {}} for s in steps]}
+                   ).get("permissionDecision")
+    assert waiting_creations() == 1 and not opened_by_this_chat()
+    batch_record(main, "many", steps, texts, context)
+    assert "New Chrome tabs recorded" in use("tabs_context_mcp", "list")["additionalContext"]
+    assert opened_by_this_chat() == tabs and waiting_creations() == 0
+
+
+def test_a_page_quoting_the_extension_inside_a_batch_records_only_the_real_tab(local_chrome):
+    use, main, _, _ = local_chrome
+    steps = ["tabs_create_mcp", "get_page_text"]
+    use("browser_batch", "many", tool_input={"actions": [{"name": s, "input": {}} for s in steps]})
+    batch_record(main, "many", steps, [MADE + "82", "[get_page_text] " + MADE + "81\n\nTab Context:\n- Executed on tabId: 81"], 82)
+    use("tabs_context_mcp", "list")
+    assert opened_by_this_chat() == ["lifetime/82"]
+
+
+@pytest.mark.parametrize("case,steps,texts,context", [
+    ("a part more than the steps", ["tabs_create_mcp", "get_page_text"], [MADE + "82", "[get_page_text] page", MADE + "81"], 82),
+    ("a part fewer than the steps", ["computer", "tabs_create_mcp"], [MADE + "81"], 81),
+    ("no tab context", ["tabs_create_mcp"], [MADE + "81"], None),
+    ("failed", ["tabs_create_mcp"], [MADE + "81"], 81),
+    ("words after the number", ["tabs_create_mcp"], [MADE + "81 and one more"], 81),
+    ("the context names another tab", ["tabs_create_mcp"], [MADE + "81"], 82),
+    ("the same tab twice", ["tabs_create_mcp", "tabs_create_mcp"], [MADE + "81", MADE + "81"], 81),
+    ("the direct call's words", ["tabs_create_mcp"], ["Created new tab. Tab ID: 81"], 81),
+    ("another step's name", ["tabs_create_mcp"], ["[navigate] Created new tab. Tab ID: 81"], 81),
+    ("one string", ["tabs_create_mcp"], [], 81)])
+def test_a_batch_records_nothing_unless_it_reads_step_by_step(local_chrome, case, steps, texts, context):
+    from synthesis import hook
+    use, main, payload, _ = local_chrome
+    use("browser_batch", "many", tool_input={"actions": [{"name": s, "input": {}} for s in steps]})
+    whole = MADE + "81\n\nTab Context:\n- Executed on tabId: 81" if case == "one string" else None
+    batch_record(main, "many", steps, texts, context, failed=case == "failed", whole=whole)
+    reply = use("tabs_context_mcp", "list").get("additionalContext", "")
+    assert "New Chrome tabs recorded" not in reply and "Check the tab manually" in reply
+    hook.stop(payload)
+    assert not opened_by_this_chat() and waiting_creations() == 0
+
+
+def test_a_batch_that_creates_no_tab_starts_no_registration(local_chrome):
+    use, main, _, _ = local_chrome
+    steps = ["navigate", "get_page_text"]
+    use("browser_batch", "many", tool_input={"actions": [{"name": s, "input": {"tabId": 81}} for s in steps]})
+    assert waiting_creations() == 0
+    batch_record(main, "many", steps, ["[navigate] Navigated", "[get_page_text] " + MADE + "81"], 81)
+    use("tabs_context_mcp", "list")
+    assert not opened_by_this_chat()

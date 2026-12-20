@@ -192,13 +192,45 @@ def change(db, action, scope, tab, me, task, *, read_id=None):
 
 
 CREATE_TOOLS = ("tabs_create", "tabs_create_mcp")
+BATCH = "browser_batch"
+STEP = re.compile(r"\[([a-z_]+)(?::[a-z_]+)?\] ")  # a batch step's own part opens with its tool's name
 UNCERTAIN = "Chrome registration needs a verified local profile and creation result. Check the tab manually. Keep it open if unsure."
 REGISTERED = "New Chrome tabs recorded. Read synthesis tabs mine before finishing the task. Keep needed pages open."
 
 
+def _creates(given):
+    """Whether a batch holds a step that creates a tab."""
+    steps = given.get("actions") if isinstance(given, dict) else None
+    return isinstance(steps, list) and any(isinstance(s, dict) and s.get("name") in CREATE_TOOLS for s in steps)
+
+
+def _batch_created(given, result):
+    """The tabs a batch created, read by position. The bridge writes one text part for each step, opening with the
+    step's own tool name in brackets, then the tab context (1,843 of 1,844 clean batch results in 60 days of records).
+    A page's words sit inside a reading step's own part, so a creating step's part holds the extension's words alone.
+    A result that reads any other way records nothing."""
+    steps = given.get("actions") if isinstance(given, dict) else None
+    content = result.get("content")
+    if result.get("is_error") or not isinstance(steps, list) or not isinstance(content, list):
+        return ()
+    names = [s.get("name") if isinstance(s, dict) else None for s in steps]
+    texts = [str(p.get("text", "")) for p in content if isinstance(p, dict) and p.get("type") == "text"]
+    last = re.match(r"\r?\n\r?\nTab Context:\r?\n- Executed on tabId: ([1-9][0-9]{0,9})(?:\r?\n|$)", texts[-1]) if texts else None
+    own = [(m[1], text) for text in texts[:-1] for m in (STEP.match(text),) if m]
+    if not last or [name for name, _ in own] != names:
+        return ()
+    found = [re.fullmatch(r"\[[a-z_]+\] Created new tab\. Tab ID: ([1-9][0-9]{0,9})", text)
+             for name, text in own if name in CREATE_TOOLS]
+    numbers = tuple(int(m[1]) for m in found if m)
+    if not found or len(numbers) != len(found) or len(set(numbers)) != len(numbers):
+        return ()
+    return numbers if names[-1] not in CREATE_TOOLS or int(last[1]) == numbers[-1] else ()
+
+
 def _created(record, expected):
     """Read one bounded transcript tail for all calls. Require an ordered pair, never quoted page content. Claude Code
-    records the extension's words and its tab context as two text parts: they are read as written, with nothing between."""
+    records the extension's words and its tab context as two text parts: they are read as written, with nothing between.
+    Each call's answer is the numbers of the tabs it created: none when its result shows no creation to trust."""
     from synthesis import guards
     calls = {key: [] for key in expected}
     for line in guards._tail(record):
@@ -213,20 +245,24 @@ def _created(record, expected):
             if not isinstance(b, dict):
                 continue
             if entry.get("type") == "assistant" and b.get("type") == "tool_use" and b.get("id") in calls:
-                calls[b["id"]].append(b.get("name"))
+                calls[b["id"]].append((b.get("name"), b.get("input")))
             if entry.get("type") == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
                 calls[b["tool_use_id"]].append(b)
     results = {}
     for key, pair in calls.items():
         if not any(isinstance(item, dict) for item in pair):
             continue
-        results[key] = 0
-        if len(pair) != 2 or pair[0] != guards.BROWSER + expected[key] or not isinstance(pair[1], dict):
+        results[key] = ()
+        if (len(pair) != 2 or not isinstance(pair[0], tuple) or pair[0][0] != guards.BROWSER + expected[key]
+                or not isinstance(pair[1], dict)):
+            continue
+        if expected[key] == BATCH:
+            results[key] = _batch_created(pair[0][1], pair[1])
             continue
         match = re.match(r"Created new tab\. Tab ID: ([1-9][0-9]{0,9})\r?\n\r?\nTab Context:\r?\n"
                          r"- Executed on tabId: \1(?:\r?\n|$)", guards._said(pair[1], ""))
         if match and not pair[1].get("is_error"):
-            results[key] = int(match[1])
+            results[key] = (int(match[1]),)
     return results
 
 
@@ -301,7 +337,8 @@ def chrome_receipts(payload, config, tool="", uses=None):
     """Observe only after the call passes the guard. A pending creation confers no ownership."""
     from synthesis import guards
     name = tool.removeprefix(guards.BROWSER)
-    begin = tool.startswith(guards.BROWSER) and name in CREATE_TOOLS
+    begin = tool.startswith(guards.BROWSER) and (name in CREATE_TOOLS
+                                                 or name == BATCH and _creates(payload.get("tool_input")))
     me, agent = paths.session_id(payload), payload.get("agent_id") or ""
     with ledger() as db:
         waiting = db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='creating'").fetchone()
@@ -324,23 +361,24 @@ def chrome_receipts(payload, config, tool="", uses=None):
                 raise ValueError("Chrome selection changed before registration. Select the profile again")
             return UNCERTAIN
         for call, _, original, run in rows:
-            number = results.get(call) if original == stamp and instance == run else 0
-            if number is None:
+            found = results.get(call) if original == stamp and instance == run else ()
+            if found is None:
                 notices.add(UNCERTAIN)
                 if tool:
                     continue
             if not db.execute("DELETE FROM creating WHERE session=? AND agent=? AND call=? AND stamp=? AND instance=?",
                               (me, agent, call, original, run)).rowcount:
                 continue
-            try:
-                tab = target(run, number)
-                if db.execute("SELECT 1 FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone():
+            for number in found or (0,):  # a batch can create several; no trusted number records nothing
+                try:
+                    tab = target(run, number)
+                    if db.execute("SELECT 1 FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone():
+                        notices.add(UNCERTAIN)
+                        continue
+                    change(db, "opened", scope, tab, me, _task(db, me, agent, scope, tab))
+                    notices.add(REGISTERED)
+                except ValueError:
                     notices.add(UNCERTAIN)
-                    continue
-                change(db, "opened", scope, tab, me, _task(db, me, agent, scope, tab))
-                notices.add(REGISTERED)
-            except ValueError:
-                notices.add(UNCERTAIN)
         for number, reading in (uses or {}).items():
             tab = target(instance, number) if number else ""
             # The reserving chat must still inspect this exact page before closing it.

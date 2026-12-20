@@ -9,7 +9,9 @@ brief for each newly accepted or self-scheduled meeting, and a transcription sta
 truly lacks one. It reads what it is given and writes nothing; references/day-sweep.md gives the order.
 
     day_sweep.py plan --workspace W [--root FOLDER] [--concurrent-seats] [--json]
-    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--carry-from PRIOR.md] [--source-count N] [--source-actions FILE] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...] [--expect-deadline ID WHEN ...] [--review-from FILE] [--json]
+    day_sweep.py actions --day YYYY-MM-DD --plan PLAN.md [--carry-from PRIOR.md] [--read-heading TEXT ...] [--source-count N]
+        [--source-actions FILE] [--source-file FILE IDS ...] [--review-list FILE HEADING IDS] [--ask ID ...] [--expect ID STATE ...]
+        [--expect-deadline ID WHEN ...] [--review-from FILE] [--json]
     day_sweep.py calendar --events READ.json [--since EARLIER.json ...] --packs FOLDER [--config PREFERENCES]
         [--now YYYY-MM-DDTHH:MM] [--json]
     day_sweep.py recordings --listing LISTING.json --workspace W [--since EARLIER.json] [--holds FILE] [--custody FILE] [--json]
@@ -33,6 +35,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import unquote
 
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -222,16 +225,16 @@ def source_references(fields, line, label):
         r"|outlook\.(?:office|office365|live)\.com/mail/(?:[^/?#]+/)*id/[^/?#]+)", url, re.I))
 
 
-def action_entries(path, *, prior=False):
+def action_entries(path, *, prior=False, further=None):
     """Use the commitment reader's boundaries for both dates. Keep private field values off the command line."""
     blocks, entries = [], []
-    open_lines = {r["line"] for r in decay_sweep.commitments(path, action_blocks=blocks)}
+    open_lines = {r["line"] for r in decay_sweep.commitments(path, action_blocks=blocks, further=further)}
     # The plan parser hides inline code examples. A source value may itself be a backticked message reference.
     raw = dict(enumerate(path.read_text(encoding="utf-8").splitlines(), 1))
     for block, held in blocks:
         number, fields = block[0][0], {}
         title = decay_sweep.BOLD_NUMBERED.sub(r"\1\3\2\4\2", raw[number])
-        wording = [re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", title)]
+        wording = [re.sub(r"^\s*(?:#{1,6}|[-*+]|\d+[.)])\s+", "", title)]  # a heading read as an entry gives its words
         for at, line in block:
             when = re.fullmatch(r"\s*(?:[-*+]\s+)?(?:\*\*Deadline:\*\*|\*\*Deadline\*\*:|Deadline:)\s*(.*)", line, re.I)
             if when:
@@ -274,8 +277,8 @@ def action_entries(path, *, prior=False):
     return entries
 
 
-def carried_requests(path):
-    entries = action_entries(path, prior=True)
+def carried_requests(path, further=None):
+    entries = action_entries(path, prior=True, further=further)
     counts = Counter(key for _, _, fields in entries for key in fields.get("decay id", []))
     carried = {}
     for number, active, fields in entries:
@@ -289,6 +292,21 @@ def carried_requests(path):
 
 ROLES = ("owner", "recipient")
 REFERENCES = ("source", "evidence")
+LINK = re.compile(r"(\]\(\s*)(?:<([^<>]*)>|([^\s<>()]+))(?=(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\))")
+
+
+def by_file(sentence: str, folder) -> str:
+    """A sentence with each relative link written as the file it leads to from `folder`: two rows read in different
+    folders can name one file in two ways (an operations seat, 2026-12-20: seven of ten differences were such links).
+    A link's text and title stay as written, and so does a destination that depends on no folder: one with a scheme,
+    an anchor, or a path from the root. Each file found is marked with a line break, which no compared sentence can
+    hold, so a path written out in full is never taken for one."""
+    def target(match):
+        path, rest = re.fullmatch(r"([^?#]*)(.*)", match[2] if match[2] is not None else match[3]).groups()
+        if not path or path.startswith("/") or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
+            return match[0]
+        return match[1] + "\n" + os.path.realpath(os.path.join(folder, unquote(path))) + rest
+    return LINK.sub(target, sentence)
 
 
 def reference_set(values):
@@ -389,7 +407,7 @@ def actions(args) -> dict:
     day = decay_sweep.iso_day(args.day)
     if not decay_sweep.named_plan(args.plan, args.day):
         raise ValueError("use the dated plan or worker plan for the selected day")
-    files = [args.plan, *(Path(path) for path, _, _ in args.review_list)]
+    files = [args.plan, *(Path(path) for path, _, _ in args.review_list), *(Path(path) for path, _ in args.source_file)]
     if args.review_from and len(args.review_from) != 1:
         raise ValueError("use --review-from once for all selected requests")
     review_file = args.review_from[0] if args.review_from else None
@@ -413,7 +431,8 @@ def actions(args) -> dict:
         versions[path] = stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
     if any(args.plan.samefile(path) for path in files[1:]):
         raise ValueError("use the original source list, not a copy of the plan being checked")
-    expected = [key for path, title, ids in args.review_list for key in review_ids(Path(path), title, ids)] + args.ask
+    listed = [(Path(path), review_ids(Path(path), title, ids)) for path, title, ids in args.review_list]
+    expected = [key for _, keys in listed for key in keys] + args.ask
     if (not expected and not args.carry_from) or len(set(expected)) != len(expected) or not all(map(decay_sweep.ID.fullmatch, expected)):
         raise ValueError("give each request a distinct Decay ID, including a later question in the same conversation")
     if args.source_count and (len(args.source_count) != 1 or args.source_count[0] < 1):
@@ -431,12 +450,25 @@ def actions(args) -> dict:
             raise ValueError("request inventory must match every fresh ID. Recheck later questions and grouped requests.")
         if any(not isinstance(value, str) or not value.strip() for value in wording.values()):
             raise ValueError("each request in the inventory needs the action read from the source")
+    # The folder each request's row was read in: that of the list that gives its ID, or of the file named for an asked one.
+    folders = {key: path.parent for path, keys in listed for key in keys}
+    for path, ids in args.source_file:
+        keys = ids.split(",")
+        if not inventory or set(keys) - set(args.ask) or folders.keys() & set(keys) or len(set(keys)) != len(keys):
+            raise ValueError("use --source-file with --source-actions, once for each ID given with --ask")
+        folders.update((key, Path(path).parent) for key in keys)
+    asked = {}  # each heading the caller names, by its words, as first given
+    for given in args.read_heading:
+        asked.setdefault(decay_sweep.heading_name(given), given)
+    if "" in asked:
+        raise ValueError("name a heading to read by its words")
+    found, earlier = ({key: [] for key in asked} for _ in range(2))
 
     reviewed, carried = set(expected), {}
     if args.carry_from:
         if any(prior.samefile(path) for path in files[1:-1]):
             raise ValueError("a prior plan cannot also supply a source list")
-        carried = carried_requests(prior)
+        carried = carried_requests(prior, earlier)
         expected = list(dict.fromkeys([*expected, *carried]))
         if not expected:
             raise ValueError("no source IDs or prior open entries identified, check the selected plan and headings")
@@ -465,7 +497,7 @@ def actions(args) -> dict:
     matches, saved, gaps, navigation = {key: [] for key in expected}, {}, [], []
     entries = unlabelled = 0
     read = set()
-    for number, active, fields in action_entries(args.plan):
+    for number, active, fields in action_entries(args.plan, further=found):
         read.add(number)
         keys = fields.get("decay id", [])
         entries, unlabelled = entries + 1, unlabelled + (not keys)
@@ -530,14 +562,21 @@ def actions(args) -> dict:
         result["unread"] = unread
     if result["missing"]:  # an entry with no ID may hold the request: a missing ID is then not a missed request
         result.update(plan_entries=entries, entries_without_id=unlabelled)
+    if asked:  # where each heading the caller named stands, in this plan and in an earlier plan compared with it
+        result["headings_read"] = [dict({"heading": asked[key], "lines": found[key]},
+                                        **({"prior_lines": earlier[key]} if args.carry_from else {})) for key in asked]
     if due:
         result["deadlines"] = [{"id": key, "expected": value, "found": saved.get(key) if len(matches[key]) == 1 else None}
                                for key, value in due.items()]
     if wording:
         compared = {key: (" ".join(value.split()), saved_entries.get(key, {}).get("action") if len(matches[key]) == 1 else None)
                     for key, value in wording.items()}
-        differences = [key for key, (request, entry) in compared.items() if request != entry]
+        linked = [key for key, (request, entry) in compared.items() if request != entry and entry and key in folders
+                  and by_file(request, folders[key]) == by_file(entry, args.plan.parent)]
+        differences = [key for key, (request, entry) in compared.items() if request != entry and key not in linked]
         result.update(actions_checked=list(wording), action_gaps=differences)
+        if linked:  # each differs from its request only in how a link to one file is written
+            result["actions_matched_by_link"] = linked
         if pairs:
             blocked = {r["id"] for group in ("role_gaps", "reference_gaps", "carry_gaps", "mismatches")
                        for r in result.get(group, [])}
@@ -546,7 +585,16 @@ def actions(args) -> dict:
                        and matches[key] == [wanted[key]] and saved.get(key) == due[key]]
             result.update(action_differences=differences, wording_reviewed=checked,
                           action_gaps=[k for k in wording if (k in differences or k in pairs) and k not in checked])
+    if unlabelled and not failing(result):  # a comparison that passes still says how many entries no ID can find
+        result.update(plan_entries=entries, entries_without_id=unlabelled)
     return dict(result, expected=len(expected), source_count=count)
+
+
+def failing(result) -> bool:
+    """What the exit status says: a request is missing, unclear or unread, or something differs from what was expected."""
+    return bool(any(result.get(name) for name in ("missing", "unclear", "unread", "mismatches", "carry_gaps", "action_gaps",
+                                                  "unverified_sources", "role_gaps", "reference_gaps"))
+                or any(row["found"] != row["expected"] for row in result.get("deadlines", [])))
 
 
 def passed_over(path, wanted, read):
@@ -571,12 +619,26 @@ UNREAD = ("An unread entry is in the plan where the check does not read. It read
 def unlabelled_note(result) -> str:
     """Whether a missing ID can be a request the plan holds without its ID (plans older than the IDs, 2026-12-19)."""
     entries, bare = result["plan_entries"], result["entries_without_id"]
+    count = f"{bare} of {entries} plan {'entry carries' if entries == 1 else 'entries carry'} no Decay ID."
+    if not result["missing"]:  # the comparison passed: the count, so that a caller sees it without a failure
+        return count + " Every ID compared has its own entry. An entry with no ID is outside this comparison."
     if not entries:
         return "This plan has no action entry the check can read. Compare it with the request list by reading."
     if not bare:
         return "Every plan entry carries a Decay ID. Each missing ID is a request this plan does not hold."
-    return (f"{bare} of {entries} plan {'entry carries' if entries == 1 else 'entries carry'} no Decay ID. A missing ID may be "
-            "one of them, so it does not show a missed request. Give each entry its request's ID, then compare again.")
+    return (count + " A missing ID may be one of them, so it does not show a missed request. "
+            "Give each entry its request's ID, then compare again.")
+
+
+def heading_lines(row) -> list:
+    """Where a heading the caller named was read: its lines in the plan, and in an earlier plan compared with it."""
+    said = []
+    for label, lines in (("plan", row["lines"]), ("prior plan", row.get("prior_lines"))):
+        if lines:
+            said.append(f"also read: {row['heading']} ({label} line{'s' if len(lines) > 1 else ''} {', '.join(map(str, lines))})")
+        elif lines is not None:
+            said.append(f"no such heading: {row['heading']} ({label})")
+    return said
 
 
 def calendar(args) -> dict:
@@ -731,10 +793,15 @@ def main(argv=None) -> int:
     a.add_argument("--plan", type=Path, required=True)
     a.add_argument("--carry-from", type=Path, action="append", metavar="PRIOR",
                    help="also check every open commitment in the earlier dated plan, outside the source count")
+    a.add_argument("--read-heading", action="append", default=[], metavar="TEXT",
+                   help="also read the entries under a heading with this text, as under a heading of tasks; repeat for each")
     a.add_argument("--source-count", type=int, action="append", metavar="N",
                    help="total requests counted in the original conversations before reading the plan")
     a.add_argument("--source-actions", type=Path, action="append", metavar="FILE",
                    help="private independent JSON mapping each fresh ID to its reviewed action wording")
+    a.add_argument("--source-file", nargs=2, action="append", default=[], metavar=("FILE", "IDS"),
+                   help="the Markdown file in which the requests with these comma-separated --ask IDs were read, "
+                        "so that a relative link in one is compared by the file it leads to; repeat for each file")
     a.add_argument("--review-list", nargs=3, action="append", default=[], metavar=("FILE", "HEADING", "IDS"),
                    help="one comma-separated ID group per source row, joining separate asks in one row with +")
     a.add_argument("--ask", action="append", default=[], help="a separate request's Decay ID, repeat for each")
@@ -767,13 +834,16 @@ def main(argv=None) -> int:
             scope += f", {len(result['references_checked'])} checked for message references"
         scope += (f", {len(result['actions_checked'])} actions compared" if "actions_checked" in result
                   else ", action wording unchecked")
+        if "actions_matched_by_link" in result:
+            scope += f", {len(result['actions_matched_by_link'])} matched by the file a link leads to"
         if "wording_reviewed" in result:
             scope += f", {len(result['action_differences'])} differences, {len(result['wording_reviewed'])} reviewed"
         different = [row for row in deadlines if row["found"] != row["expected"]]
         print(json.dumps(result) if args.json else "\n".join(
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
+            + [line for row in result.get("headings_read", []) for line in heading_lines(row)]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
-            + ([unlabelled_note(result)] if result["missing"] else [])
+            + ([unlabelled_note(result)] if "plan_entries" in result else [])
             + [f"unread: {r['id']} (plan line {r['line']}, "
                + (f"under the heading on line {r['heading']})" if r["heading"] else "above the first heading)")
                for r in result.get("unread", [])] + ([UNREAD] if result.get("unread") else [])
@@ -787,9 +857,7 @@ def main(argv=None) -> int:
             + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]
             + [f"{r['id']}: expected deadline {r['expected']}, found {r['found'] or 'no single verified deadline'}"
                for r in different]))
-        return int(bool(result["missing"] or result["unclear"] or result.get("unread") or result.get("mismatches")
-                        or result.get("carry_gaps") or result.get("action_gaps") or result.get("unverified_sources")
-                        or result.get("role_gaps") or result.get("reference_gaps") or different))
+        return int(failing(result))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

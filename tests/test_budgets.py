@@ -4879,6 +4879,40 @@ PLUGIN_BUDGET += 28
 # aside and the count of changed ones (36), what a filing check accepts and records (30), a saved export beside
 # the document (7), the window (5) and the fetch's own result (5). Its usage text is 6.
 PLUGIN_BUDGET += 15 + 33 + 83 + 6
+# Tabs a batch creates. Reading a batch's result by position takes 38 lines: the batch's name, the pattern of a
+# step's own part and whether a batch holds a create step (8), the tabs a batch created (23), a call's input kept
+# beside its name with each call answering as a tuple of numbers (5), and starting on such a batch and recording
+# each tab (2).
+CORE_BUDGET += 8 + 23 + 5 + 2
+PLUGIN_BUDGET += 8 + 23 + 5 + 2
+# Joins between recordings (1.12.0 of the transcripts skill). What a reviewer may set aside takes 49 lines: the
+# cells of a table row and a time that introduces a source (12), a comparison row that quotes an export (16), a
+# title that reads as a turn (17), and a link's pattern with the remainder texts (4). A turn held in part takes
+# 56: how a source turn and a saved line share it (22), reading split_turns on a row (32) and its shape in a
+# manifest (2). The joint check adds 129: which export carries each line and who speaks (10), a title's label
+# and the exports' words (8), a comparison row among saved context (1), a split line covered by its parts (29),
+# each export's words in its own order (16), the stretches it alone holds (9), the rule at a join (29), the
+# places that differ (5), labels the file lacks (11), turns given to another speaker (5) and the counts in the
+# result (6). Comparing words takes 71: letters and runs (10), agreement beside a join (15), the places two
+# accounts differ with the lines that agree (34), and two speakers on one stretch (12). The proposal adds 61: a
+# turn held in part (13), a title (7), the pairs that differ (2), both readings and which pairs stay open (12),
+# the exports' words and the saved labels (2), the listed differences and speakers (21), counts and rows (3) and
+# the note (1). Options and output are 21: --readings (5), the remainder (1), the printed differences, speakers
+# and labels (13) and the counts (2).
+PLUGIN_BUDGET += 49 + 56 + 129 + 71 + 61 + 21
+# The daily review (3.32.0 of the rituals skill). A further heading read by name takes 65 lines. The plan's reader
+# has 42 of them: a heading's words as a caller names them (5) and what a named heading says (1), what the nearest
+# heading says apart from whether it holds entries (3), a named heading and a heading that is itself an entry (9),
+# the bullets beneath such a heading as its detail (2), its entry closed at the next heading and at the plan's end
+# (8), one place that makes an entry of a list row or of a heading (2), whether a block carries a Decay ID (5) and
+# the reader's own account of all this (7). The comparison has 23: the names given and a name with no word in it
+# (6), where each was read (3), the lines that say so (11), the option (2) and printing them (1). The count of
+# entries with no ID on a passing comparison takes 10: one rule for the exit status, which the comparison now needs
+# before it returns (5), carrying the count (2) and its sentence (3). A relative link compared by its file takes 33:
+# the link pattern and the file a destination leads to (15), its import (1), the folder of each list and of a file
+# named for an asked request (8), the rows matched that way (4), the option (3) and counting them in the output
+# (2). The usage text is 2.
+PLUGIN_BUDGET += 65 + 10 + 33 + 2
 
 
 def test_core_stays_within_its_budget():

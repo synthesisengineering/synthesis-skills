@@ -90,6 +90,7 @@ PARKED = re.compile(r"(?i)\bparked\s*\(\s*[^)\s][^)]*\)|\*\*Parked:\*\*\s*\S")  
 LEDGER_CLOSED = ("SENT", "SUPERSEDED", "DECAYED", "CLOSED", "RELEASED", "RESOLVED", "LAPSED", "DONE", "ANSWERED", "REPLIED")
 TICK = re.compile(r"(?:✅|✔|✓|☑|\[[xX]\]|:white_check_mark:)")  # a ledger status that opens with one is closed
 OWED_DAYS = 14  # the weekly review's window
+NAMED = "named"  # what a heading the caller names says of the entries under it: read them, as under a heading of tasks
 
 
 def iso_day(value: str) -> date:
@@ -295,7 +296,17 @@ def _closing_line(line: str) -> bool:
     return bool(found and found[1].lower() in ("sent", "released", "resolved") and re.match(rf"(?:✅\s*)?{DATE}", found[2].strip()))
 
 
-def commitments(path: Path, *, action_blocks=None) -> list[dict]:
+def heading_name(text: str) -> str:
+    """A heading's words as a caller names them: its case, its spacing and the marks around it set aside."""
+    return " ".join(re.sub(r"^[\W_]+|[\W_]+$", "", text).split()).casefold()
+
+
+def _identified(block) -> bool:
+    """Whether a Decay ID line stands in a block."""
+    return any(found and found[1].lower() == "decay id" for found in (FIELD.search(line) for _, line in block))
+
+
+def commitments(path: Path, *, action_blocks=None, further=None) -> list[dict]:
     """The open commitments of one plan: each top-level list entry, and each row of a table that stands directly
     under its heading, beneath a heading of the second level or deeper which the plan format places among tasks,
     things waited on or things carried. The nearest enclosing heading that says either way decides: a bucket under
@@ -304,25 +315,55 @@ def commitments(path: Path, *, action_blocks=None) -> list[dict]:
     its status (not as a word in a sentence), or a Sent, Released or Resolved line with its day, or a struck date
     with its reason, stands in its block. `bare` is true where an open entry's block carries no Decays date and no
     park that says why; a table's row can carry a park and no date (2026-11-13, counted on three seats' newest
-    plans: 12, 0 and 11 such entries, none a task box)."""
+    plans: 12, 0 and 11 such entries, none a task box).
+
+    `further` holds the headings a caller asks to have read as well, each by its `heading_name` with a list that takes
+    the lines where it stands. One is read at any level, as a heading of tasks is. Such a heading, or a deeper one
+    for which it is the nearest heading that says either way, is one entry where its own lines carry a Decay ID, as
+    the plan format writes a deadline: it runs to the next heading, and a bullet beneath it is its detail unless that
+    bullet is an entry with a Decay ID of its own (an operations seat's reminders, 2026-12-20: six such headings,
+    fifteen list rows)."""
     text = path.read_text(encoding="utf-8")
-    raw, rows, chain, section = text.splitlines(), [], {}, ""
+    raw, rows, chain, section, titled = text.splitlines(), [], {}, "", None
+
+    def says():
+        return next((chain[level] for level in sorted(chain, reverse=True) if chain[level] is not None), False)
 
     def held() -> bool:
-        return bool(next((chain[level] for level in sorted(chain, reverse=True) if chain[level] is not None), False))
+        return bool(says())
 
     def row(title: str, number: int, body: str, dated: bool, closed: bool) -> None:
         if not (closed or CLOSED_ENTRY.search(title) or RELEASED.search(body)):
             rows.append({"title": title, "path": str(path), "line": number, "section": section,
                          "bare": not (dated or PARKED.search(body))})
+
+    def entry(block, number: int, title: str) -> None:
+        fields = {match[1].lower() for _, line in block for match in [FIELD.search(line)] if match}
+        row(title, number, "\n".join(line for _, line in block), "decays" in fields, any(_closing_line(line) for _, line in block))
+
+    def close() -> None:  # a heading read as one entry ends at the next heading: every line it took in says whether it is open
+        nonlocal titled
+        if titled:
+            entry(titled, titled[0][0], (HEADING.match(raw[titled[0][0] - 1]) or HEADING.match(titled[0][1]))[1].strip())
+        titled = None
     errors = []
     for block in item_blocks(text, errors):
         number, first = next(((n, line) for n, line in block if line.strip()), block[0])
         heading = HEADING.match(first)
         if heading:
+            close()
             level = len(first.lstrip()) - len(first.lstrip().lstrip("#"))
             chain = {k: v for k, v in chain.items() if k < level}
-            chain[level], section, table, head = (None if level < 2 else _holds(heading[1])), heading[1].strip(), 0, []
+            asked = bool(further) and heading_name(heading[1]) in further
+            if asked:
+                further[heading_name(heading[1])].append(number)
+            if (asked or says() == NAMED) and _identified(block):  # a heading that is itself an entry
+                chain[level], titled, section = NAMED if asked else None, list(block), heading[1].strip() if asked else section
+                if action_blocks is not None:
+                    action_blocks.append((titled, True))
+                continue
+            said = NAMED if asked else None if level < 2 else _holds(heading[1])
+            chain[level], section, table, head = said, heading[1].strip(), 0, []
             for at, line in block[1:] if held() else ():  # a table directly under the heading: each row after its rule is an entry
                 table = table + 1 if line.strip().startswith("|") else 0
                 cells = _cells(raw[at - 1]) if table else []
@@ -336,16 +377,17 @@ def commitments(path: Path, *, action_blocks=None) -> list[dict]:
                     # the row's status: the cell under a header that names one, or the last cell where none does
                     states = [cells[i] for i, name in enumerate(head) if STATUS_HEAD.search(name) and 0 < i < len(cells)] or cells[-1:]
                     row(named[0], at, raw[at - 1], False, _closing_line(raw[at - 1]) or any(STATUS_CELL.match(cell) for cell in states if cell is not named[0]))
+        elif titled is not None and (FIELD.match(LIST.match(first)[2]) or not _identified(block)):
+            titled.extend(block)  # its detail: any bullet beneath it but an entry with a Decay ID of its own
         elif LIST.match(first) and not FIELD.match(LIST.match(first)[2]):  # a field's own entry is no commitment
             # Keep explicitly answered rows for the source comparison, without reopening them in the deadline sweep.
             if action_blocks is not None and (held() or CORRESPONDENCE_HEADING.fullmatch(section.strip(" \t*_:#"))):
                 action_blocks.append((block, held()))
             if not held():
                 continue
-            fields = {match[1].lower() for _, line in block for match in [FIELD.search(line)] if match}
             title = BOLD_NUMBERED.sub(r"\1\3\2\4\2", raw[number - 1])
-            row(re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", title).strip(), number, "\n".join(line for _, line in block),
-                "decays" in fields, any(_closing_line(line) for _, line in block))
+            entry(block, number, re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", title).strip())
+    close()
     if action_blocks is not None and errors:
         raise ValueError(errors[0])
     return rows
