@@ -13724,9 +13724,10 @@ def check_runtime(command: str, cwd: str, session: dict | None = None) -> str | 
 DSH_CHANGES = {"plugin_manager": ("list_plugins", "list_bundles", "list_version_exemptions"), "schedule_create": (),
                "schedule_edit": ("delete",)}  # each tool, with the actions of it that change nothing
 DSH_READS = ("cordis_inspect", "schedule_list", "schedule_view")  # dsh's own, which only read
-# The rest of dsh-v0.3.0-rc.4's catalog that the checks below judge as they are, or that only reads or acts inside its session.
-# In a dsh session (the adapter's payload carries `dsh`) any other name but an MCP tool's is one the guard does not know: a
-# program (workflow, cua_run_code), the desktop (cua), another host or folder, or a later release's. It waits for the code.
+# The rest of dsh-v0.3.0-rc.4's catalog that the checks below judge as they are, or that only reads or acts inside its session
+# (ralph starts child agents by dsh's own script). In a dsh session (the adapter's payload carries `dsh`) any other name but an
+# MCP tool's waits for the code: a program (workflow, cua_run_code), the desktop (cua), another host or folder, a write under
+# dsh's home (load_workspace_dependencies), or a name the guard does not know, a plugin's or a later release's among them.
 DSH_KNOWN = frozenset(
     "bash terminal_send run_code read write edit apply_patch str_replace_editor read_image glob grep terminal_open terminal_read "
     "terminal_signal terminal_close terminal_list user_terminal_list user_terminal_read job_output job_list job_kill document_render "
@@ -13735,7 +13736,7 @@ DSH_KNOWN = frozenset(
     "timeline_pull timeline_read timeline_reply get_goal create_goal update_goal team_task_create team_task_list team_task_get "
     "team_task_update list_agents wait_agent interrupt_agent send_message session_send_message list_subagent_models "
     "structured_output subagent subagent_fork list_host plugin_market list_mcp_resources list_mcp_resource_templates "
-    "read_mcp_resource".split())
+    "read_mcp_resource ralph".split())
 DSH_PACKAGE = _Pattern(r"@deepseek-ai/dsh(?:@[^/\s]*)?")
 DSH_ASKS = frozenset({"-V", "--version", "-h", "--help"})  # what dsh answers with its version or its help, starting nothing
 
