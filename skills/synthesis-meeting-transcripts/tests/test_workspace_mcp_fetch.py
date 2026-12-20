@@ -864,3 +864,158 @@ def test_saving_a_transcript_redacts_docs_image_keys(tmp_path):
     out = tmp_path / "meetings" / "planning-2026-10-05.md"
     FM.save(out, "Notes ![](https://lh7-rt.googleusercontent.com/docsz/AD_4nX?key=k3yV4lue)\n", force=False)
     assert out.read_text(encoding="utf-8") == "Notes ![](https://lh7-rt.googleusercontent.com/docsz/AD_4nX?key=REDACTED)\n"
+
+
+# --- reviewed filings (1.10.0): context, sections, and the check that records nothing -------------
+
+
+def reviewed_filing(monkeypatch, tmp_path, capsys, transcript, saved_text):
+    """An older meeting file that names `doc1`, and a way to run the named fetch on it."""
+    drive = FakeDrive(TABS, {**TEXTS, "t.k2": transcript}, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    meetings = tmp_path / "repo/transcripts/meetings"
+    meetings.mkdir(parents=True)
+    record, manifest = meetings / "planning.md", tmp_path / "saved.json"
+    record.write_text(saved_text, encoding="utf-8")
+
+    def fetch(*options):
+        rc = run_main(monkeypatch, tmp_path, drive, "standup", "--date", "2026-10-05", *options)
+        printed = capsys.readouterr()
+        last = printed.out.splitlines()[-1]
+        return rc, json.loads(last) if last.startswith("{") else {"error": printed.err.strip()}  # a manifest it cannot read
+
+    def review(**fields):
+        manifest.write_text(json.dumps([dict(path=str(record), sha256=hashlib.sha256(record.read_bytes()).hexdigest(), **fields)]))
+        return str(manifest)
+
+    rc, report = fetch()
+    assert rc == 1 and report["reason"] == "no reviewed filing record"
+    return record, fetch, review, Path(report["filing_record"]), report["source_snapshot"].split("sha256:")[-1]
+
+
+def tree(folder):
+    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+PLAIN = "\ufffc\nPlanning call - Transcript\n00:04:00\nAda: What time?\nRay: At noon.\nAda: See you then.\nMeeting ended after 00:05:10"
+RENDERED = ("Oct 5, 2026\n# Planning call - Transcript\n### 00:04:00\n**Ada: **What time?\n**Ray: **At noon.\n"
+            "**Ada: **See you then.\nMeeting ended after 00:05:10")
+OLDER = "# Planning call\n\n> Sources: Gemini doc `doc1`\n\n---\n\n## Transcript\n\n" + PLAIN + "\n\n## Generated notes\nA short exchange.\n"
+
+
+def test_check_filing_runs_the_checks_of_a_registration_and_writes_nothing(monkeypatch, tmp_path, capsys):
+    record, fetch, review, receipt, digest = reviewed_filing(monkeypatch, tmp_path, capsys, RENDERED, OLDER)
+    rows = dict(source_ranges=[[2, 7, 2]], source_context=[[1, 1]])
+    before = tree(tmp_path / "repo")
+    rc, report = fetch("--check-filing", review(**rows), "--reviewed-snapshot", digest)
+    assert rc == 0 and report["verification"] == "checked-only" and report["file_verdicts"] == ["OK"]
+    assert report["filing_sha256"] is None and not receipt.exists() and not receipt.parent.exists()
+    assert tree(tmp_path / "repo") == before
+    # A check that fails says where to look, by line number, and still writes nothing.
+    rc, report = fetch("--check-filing", review(source_ranges=[[2, 7, 2]]), "--reviewed-snapshot", digest)
+    assert rc == 1 and report["file_verdicts"] == ["INCOMPLETE"] and report["verification"] == "reconcile-source"
+    assert report["file_reasons"] == ["1 source line(s) unaccounted for. The saved set does not cover the full source transcript"]
+    assert tree(tmp_path / "repo") == before
+    for bad in (["--record-filing", review(**rows)], ["--replace-filing", "0" * 64], ["--force"], ["--window", "2026-10-05", "2026-10-05"]):
+        with pytest.raises(SystemExit):
+            run_main(monkeypatch, tmp_path, FakeDrive(TABS, TEXTS), "standup", "--check-filing", review(**rows), *bad)
+    capsys.readouterr()
+    assert tree(tmp_path / "repo") == before
+    # Once a filing is registered, a later check leaves its receipt as it is.
+    assert fetch("--record-filing", review(**rows), "--reviewed-snapshot", digest)[0] == 0
+    registered = tree(tmp_path / "repo")
+    assert receipt.exists() and fetch("--check-filing", review(**rows), "--reviewed-snapshot", digest)[0] == 0
+    assert tree(tmp_path / "repo") == registered
+
+
+def test_a_plain_saved_copy_registers_against_the_markdown_the_fetch_reads(monkeypatch, tmp_path, capsys):
+    record, fetch, review, receipt, digest = reviewed_filing(monkeypatch, tmp_path, capsys, RENDERED, OLDER)
+    register = lambda **rows: fetch("--record-filing", review(**rows), "--reviewed-snapshot", digest)
+    # Without the reviewed rows the export has no single placement, and its date line is unaccounted for.
+    rc, report = register()
+    assert rc == 1 and report["file_reasons"][0].startswith("no single placement of this export") and not receipt.exists()
+    # A second account belongs to the joint check of all recordings, never to one source.
+    rc, report = register(source_ranges=[[2, 7, 2]], second_account=[[1, 1]])
+    assert rc == 1 and report["file_reasons"] == ["second_account needs the joint check with --also-source"]
+    # A line of speech is no context.
+    rc, report = register(source_ranges=[[2, 5, 2], [7, 7, 7]], source_context=[[1, 1], [6, 6]])
+    assert rc == 1 and report["file_reasons"] == ["source_context lists a turn or a time from source line 6 to 6"]
+    assert not receipt.exists()
+    rc, report = register(source_ranges=[[2, 7, 2]], source_context=[[1, 1]])
+    assert rc == 0 and report["verification"] == "already-filed"
+    note = json.loads(receipt.read_text())
+    assert note["source_ranges"] == {"planning.md": {"source_ranges": [[2, 7, 2]], "source_context": [[1, 1]]}}
+    assert note["coverage"] == "full-v1" and "sections" not in note
+    kept = receipt.read_bytes()
+    # The repeat read verifies the same reviewed rows, so a changed word, name or time reopens the filing.
+    assert fetch() == (0, dict(report, filing_sha256=hashlib.sha256(kept).hexdigest()))
+    original = record.read_text(encoding="utf-8")
+    for old, new in (("At noon.", "At one."), ("Ray: At", "Roy: At"), ("00:04:00", "00:14:00"), ("Ada: See you then.\n", "")):
+        record.write_text(original.replace(old, new, 1), encoding="utf-8")
+        assert fetch()[0] == 1 and receipt.read_bytes() == kept, old
+    record.write_text(original, encoding="utf-8")
+    assert fetch()[0] == 0
+    assert run_main(monkeypatch, tmp_path, FakeDrive(TABS, {**TEXTS, "t.k2": RENDERED}, listing=row("doc1", "2026-10-05T15:00:00Z")),
+                    "--window", "2026-10-05", "2026-10-05") == 0
+    assert json.loads(capsys.readouterr().out)["unsaved"] == []
+
+
+def test_reviewed_sections_register_for_the_google_source_of_an_older_filing(monkeypatch, tmp_path, capsys):
+    heads = ["## Opening session", "## Closing session"]
+    saved = ("# Planning call\n\n> Sources: Gemini doc `doc1` and a second recorder\n**Date:** 2026-10-05\n"
+             "Two recordings captured this call.\n\n" + heads[0] + "\n\n" + PLAIN.partition("\n")[2].rpartition("\n")[0]
+             + "\n\n" + heads[1] + "\n\n[00:10] Ada: Back again.\n[00:12] Ray: Bye for now.\n\n## Generated notes\n- none\n")
+    record, fetch, review, receipt, digest = reviewed_filing(monkeypatch, tmp_path, capsys, RENDERED, saved)
+    intro = hashlib.sha256(saved[:saved.index(heads[0])].encode()).hexdigest()
+    rows = dict(primary_sections=heads, introduction_sha256=intro, source_sha256=digest,
+                source_ranges=[[2, 6, 1]], source_context=[[1, 1], [7, 7]])
+    register = lambda **change: fetch("--record-filing", review(**dict(rows, **change)), "--reviewed-snapshot", digest)
+    # The row names this fetch by the digest in its source snapshot line.
+    rc, report = register(source_sha256="0" * 64)
+    assert rc == 1 and report == {"error": "ERROR: primary_sections needs source_sha256 equal to the SHA-256 of this row's export"}
+    rc, report = register(primary_sections=heads[:1])
+    assert rc == 1 and report == {"error": "ERROR: primary_sections needs two to 32 distinct ## headings"} and not receipt.exists()
+    rc, report = register(introduction_sha256="0" * 64)
+    assert rc == 1 and report["file_reasons"] == ["no verbatim section the check can read"] and not receipt.exists()
+    rc, report = register()
+    assert rc == 0 and report["file_verdicts"] == ["OK"]
+    note = json.loads(receipt.read_text())
+    assert note["sections"] == {"planning.md": {"primary_sections": heads, "introduction_sha256": intro}}
+    assert note["source_ranges"]["planning.md"]["source_context"] == [[1, 1], [7, 7]]
+    kept = receipt.read_bytes()
+    assert fetch()[1]["verification"] == "already-filed"
+    # A heading the review never listed, or a changed word, reopens the filing on the repeat read.
+    for old, new in (("\n\n" + heads[1], "\n\n## Aside\n\nRay: A hidden turn.\n\n" + heads[1]), ("At noon.", "At one.")):
+        record.write_text(saved.replace(old, new, 1), encoding="utf-8")
+        assert fetch()[0] == 1 and receipt.read_bytes() == kept
+    record.write_text(saved, encoding="utf-8")
+    assert fetch()[0] == 0
+    # A record whose sections were removed no longer verifies: the file has no single speech heading.
+    stripped = json.loads(kept)
+    del stripped["sections"]
+    receipt.write_text(json.dumps(stripped))
+    assert fetch()[0] == 1
+    receipt.write_bytes(kept)
+    assert fetch()[0] == 0
+
+
+def test_a_google_document_with_no_speech_registers_as_reviewed_context(monkeypatch, tmp_path, capsys):
+    heads = ["## Opening session", "## Closing session"]
+    empty = "\ufffc\nUntitled recording\nOct 5, 2026\nRecording ended after 00:00:04"
+    saved = ("# Planning call\n\n> Sources: Gemini doc `doc1` and a second recorder\n\n" + heads[0]
+             + "\n\n[00:04] Ada: What time?\n[00:06] Ray: At noon.\n\n" + heads[1]
+             + "\n\n[00:10] Ada: Back again.\n[00:12] Ray: Bye for now.\n\n## Generated notes\n- none\n")
+    record, fetch, review, receipt, digest = reviewed_filing(monkeypatch, tmp_path, capsys, empty, saved)
+    rows = dict(primary_sections=heads, source_sha256=digest, source_ranges=[], source_context=[[2, 4]])
+    register = lambda **change: fetch("--record-filing", review(**dict(rows, **change)), "--reviewed-snapshot", digest)
+    rc, report = register(source_context=[[2, 3]])
+    assert rc == 1 and report["file_reasons"][0].startswith("1 source line(s) unaccounted for") and not receipt.exists()
+    del rows["source_context"]
+    rc, report = register()
+    assert rc == 1 and report["error"].startswith("ERROR: primary_sections needs source_ranges, or for an export with no speech")
+    rows["source_context"] = [[2, 4]]
+    assert register()[0] == 0 and fetch()[1]["verification"] == "already-filed"
+    assert json.loads(receipt.read_text())["source_ranges"] == {"planning.md": {"source_ranges": [], "source_context": [[2, 4]]}}
+    # Speech that appears in the document later is a changed source, and the filing reopens.
+    spoken = FakeDrive(TABS, {**TEXTS, "t.k2": empty + "\nAda: One more thing."}, listing=row("doc1", "2026-10-05T15:00:00Z"))
+    assert run_main(monkeypatch, tmp_path, spoken, "standup", "--date", "2026-10-05") == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["reason"] == "source differs from the reviewed filing"

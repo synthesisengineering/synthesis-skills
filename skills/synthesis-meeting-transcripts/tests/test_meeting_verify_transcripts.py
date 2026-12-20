@@ -766,13 +766,17 @@ def test_whole_exports_can_overlap_in_a_longer_filing_without_hand_counted_range
         assert not json.loads(capsys.readouterr().out)["issues_authority_receipt"]
     assert v.main(["--source-transcript", first[0], "--saved-manifest", first[1]]) == 1
     capsys.readouterr()
-    for changed in ("them", "folder!", "folder. "):
+    for changed in ("them", "folder!", "Folder."):
         review(opening, middle, ending.replace("folder.", changed))
         assert _paired_check(first, second) == 1
         raw = capsys.readouterr().out
-        assert "folder" not in raw and "Ada" not in raw
+        assert "folder" not in raw.lower() and "Ada" not in raw
         row, = json.loads(raw)["results"]
         assert row["failed_sources"] == [2] and row["unmatched_saved_ranges"] == [[5, 6]]
+        assert row["reason"].startswith("source 2: no single placement of this export in the saved conversation")
+    review(opening, middle, ending.replace("folder.", "folder. "))  # a space at the end is no word, time or speaker
+    assert _paired_check(first, second) == 0
+    capsys.readouterr()
     review(opening, middle, opening, middle, ending)
     assert _paired_check(first, second) == 1
     assert json.loads(capsys.readouterr().out)["results"][0]["failed_sources"] == [1]
