@@ -1362,11 +1362,60 @@ approval policy. If the harness or the person then declines the call, the approv
 gone, and the next identical call asks again (M5 finding 4: Codex with
 `approval_policy = never`). Single use is kept because it fails safe.
 
+## A newer release
+
+Synthesis finds a newer release by itself and offers it; it never installs one by itself (A88). The three parts are
+in `synthesis/update.py`:
+
+- **The check.** One `git ls-remote --tags --refs https://github.com/synthesisengineering/synthesis-skills.git
+  refs/tags/v*`, through [the git runner](#the-git-the-hook-runs) (no configuration, no credential helper, no prompt,
+  five seconds at most), at most once a day for a synthesis home. The highest `vX.Y.Z` tag is the latest release. What
+  it read and when are kept in `~/.synthesis/v5/state/update.json`: `asked` (when the last check began), `latest` and
+  `checked` (the release last read, and when), `error` (why the last check read none) and `offered` (when a session
+  was last told to offer the update). No hook runs the check. SessionStart reads the file alone; when `asked` is a day
+  old it writes the new time under a lock, so that sessions starting together begin one check, and starts
+  `~/.synthesis/v5/bin/synthesis update` detached (a session of its own, with no stdin, stdout or stderr), which it
+  does not wait for. A check that fails or runs out of time changes only `asked` and `error`: the release read before
+  it stands, and `synthesis doctor` shows the reason on its `release check` line (`unknown`; `warn` while this Mac is
+  behind, `ok` when it is not, `info` before any check). Nothing is kept in a home with no runtime, and a home in a
+  temporary folder starts no check. `"update_check": false` in the config turns the check and the line off; so does a
+  config that cannot be read.
+- **The line.** While `latest` is newer than the running runtime, SessionStart adds one line to `additionalContext`,
+  the same in Claude Code, Codex and Muse, and never as a `systemMessage`. Once a day, the first session to start gets
+  the line that tells the agent to offer the update:
+
+  > synthesis 5.66.0 is released, and this Mac runs 5.65.0. Offer the person the update once. On their yes, run this
+  > line alone, with nothing else on it: `~/.synthesis/v5/bin/synthesis-release --install-only --tag v5.66.0`. Install
+  > nothing without their yes. If the line refuses, `synthesis update` names the line for this Mac.
+
+  Every other session that day gets:
+
+  > synthesis 5.66.0 is released, and this Mac runs 5.65.0. Do not offer the update in this session: one session a
+  > day is told to. If the person asks, `synthesis update` prints the line that installs it.
+
+  Of the file, only a version's digits reach the line. A session whose plugin is newer than the runtime gets that
+  note in its place, which names the same launcher line, and an unbound DeepSeek Harness session gets no release line.
+- **`synthesis update`.** Asks GitHub now, whatever the switch says, and prints `installed:`, `latest release:` and
+  the one line that installs it. With stdin and stdout both a terminal it asks `Install <version> now? [y/N]` and on
+  yes runs that line; with either piped, as in an agent's shell, it only prints. The guard asks nothing of
+  `synthesis update`, as of the CLI's other reading commands.
+
+The line is one the project already documents. Where the release launcher is installed and the Mac holds the whole
+set, it is `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>` ([Releases](../AGENTS.md#releases)):
+the one line the guard lets an agent run alone with no code, granting one install of that tag. Run any other way,
+from `synthesis update` in a terminal included, the launcher's runtime step waits for the person's code, as it does
+for that line however it is started. The launcher reads CI with `gh` and installs the whole set, so where
+`synthesis update` finds no `gh` on PATH, or collections are installed, or no launcher is, the line is the onboarding
+skill's update, which the person runs in their own terminal and `synthesis update` never starts:
+`curl -fsSL https://raw.githubusercontent.com/synthesisengineering/synthesis-skills/stable/onboard.sh | sh -s -- plugin`.
+SessionStart does not look for `gh`, since the agent's shell has a PATH of its own.
+
 ## Compaction
 
 The SessionStart output is the project brief: local time, the active project's
 `PRIME-DIRECTIVE.md` and current-state block, the session's autopilot run, one
-ritual line, and the unread-message count. Re-injecting it after compaction is
+ritual line, the unread-message count and, while GitHub has a release newer than
+the runtime, one line about it ([a newer release](#a-newer-release)). Re-injecting it after compaction is
 what lets a long session keep its directive. Claude Code and Codex rerun
 SessionStart after compacting (M5: Claude Code's `/compact`, Codex's automatic
 compaction). An adapter for a harness that does not must say so; a session there

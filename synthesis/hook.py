@@ -148,7 +148,12 @@ def session_start(payload, plugin=""):
         from synthesis import decisions
         notes.append(decisions.GUIDE)
     newer = _newer_plugin_note(plugin)
-    return _emit("SessionStart", context="\n\n".join(notes + [newer] * bool(newer)), message=newer)
+    try:  # a release GitHub has and this Mac does not (A88): read from the daily check's cache, which no hook waits for
+        from synthesis import update
+        released = "" if newer or unbound_dsh else update.notice()
+    except Exception:
+        released = ""  # a release line must never cost a session its start
+    return _emit("SessionStart", context="\n\n".join(notes + [n for n in (released, newer) if n]), message=newer)
 
 
 HARNESSES = {"codex hook trust": "Codex", "muse hook approval": "Muse"}

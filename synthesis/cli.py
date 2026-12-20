@@ -693,6 +693,11 @@ def cmd_version(args) -> int:
     return 0
 
 
+def cmd_update(args) -> int:
+    from synthesis import update
+    return update.main()
+
+
 def add_candidate(sub, *, check_python: bool) -> None:
     """Both the Autopilot helper and the installed launcher use the same read-only project command."""
     s = sub.add_parser("candidate", help="review a whole project backlog before a build, without starting a run")
@@ -878,6 +883,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--fetch", action="store_true", help="first fetch every repository and read the stable release's version; network")
     s.set_defaults(fn=cmd_review)
     sub.add_parser("version").set_defaults(fn=cmd_version)
+    sub.add_parser("update", help="ask GitHub for the latest release and print the line that installs it; in a terminal, "
+                   "offer to run that line").set_defaults(fn=cmd_update)
     return p
 
 
