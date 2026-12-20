@@ -2647,7 +2647,8 @@ def test_worktrees_sessions_and_venvs_under_temporary_folders_warn(tmp_path):
     check = doctor.check_temporary_work([repo], [str(temp / "x")], roots=[str(temp.resolve())], venv_roots=[temp])
     assert check.status == "warn"
     assert "worktree" in check.detail and "session" in check.detail and "venv" in check.detail
-    clean = doctor.check_temporary_work([repo], [str(tmp_path)], roots=[str((tmp_path / "elsewhere").resolve())])
+    clean = doctor.check_temporary_work([repo], [str(tmp_path)], roots=[str((tmp_path / "elsewhere").resolve())],
+                                        venv_roots=[])  # never this machine's own /tmp, where a real one may sit
     assert clean.status == "ok"
 
 

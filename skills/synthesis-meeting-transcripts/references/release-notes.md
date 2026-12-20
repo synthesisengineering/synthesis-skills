@@ -1,10 +1,11 @@
-# Release notes for 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.10.0 — compare recordings by speaker, time and words
 - 1.9.0 — verify older recordings split across named sections
 - 1.8.2 — locate overlapping recordings and gaps in a saved conversation
 - 1.8.1 — check the saved conversation before the appendix
@@ -28,6 +29,37 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.10.0 — compare recordings by speaker, time and words
+
+The joint check asked for every line of every export in the saved file, letter for letter. Real filings
+could not meet that: a transcript writes `**Name: **words` where the saved copy writes `**Name:** words`,
+a provider adds a title and a closing line, and a second recorder hears the same speech in other words.
+The check now compares the speaker label, the time and the words of each line and sets formatting marks
+aside. A manifest row can record four things a reviewer checked, by line number:
+[what a reviewer may set aside](protocol-steps.md#when-recordings-overlap) gives each one's rule.
+
+- `source_context`: a provider's title, date and closing lines, 8 lines an export at most.
+- `second_account`: a second recording of speech the file already carries. Each stretch of 40 words must
+  share at least 30 percent of its runs of three words with lines the other exports carry. Lines that do
+  not are carried into the file, and so is an account of fewer than 40 words. No field waives them. The
+  numbers come from counts on real filings: two recordings of one meeting shared half or more of those runs
+  in 99 of 100 stretches, and transcripts of different meetings 31 percent or less. The measure finds a
+  passage of about 30 words that only the second recording holds. A shorter one can pass, and the result
+  says so under `unverified_remainder`.
+- `speaker_names`: the reviewed names of a numbered speaker. A name the recorder gave cannot change.
+- `saved_context`: the filer's own lines inside the saved conversation.
+
+A turn's time on the line above it may sit on the saved turn. An export with no speech takes an empty
+`source_ranges` beside `source_context`. A failed check names the line numbers and the part that differs.
+The result counts every saved line and every source line under `accounting`.
+
+`--propose` drafts the rows and counts what it could not place. It verifies nothing.
+
+The named fetch has `--check-filing`, which runs a registration's checks and writes nothing. It accepts
+reviewed sections for the Google document's own lines, bound to its source snapshot, and keeps them in the
+filing record. A failed registration lists `file_reasons`. A record with reviewed fields needs 1.10.0 or
+later to read it: an earlier release reports it as unverified.
 
 ## 1.9.0 — verify older recordings split across named sections
 

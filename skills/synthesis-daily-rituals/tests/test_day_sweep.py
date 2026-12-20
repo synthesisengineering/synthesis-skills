@@ -76,12 +76,70 @@ def test_actions_look_from_the_linked_review_into_the_saved_plan_and_split_a_lat
     result = run(tmp_path, *args, "--json")
     assert result.returncode == 1, result.stderr
     assert json.loads(result.stdout) == {"expected": 6, "source_count": None, "open": ["time", "cost"], "resolved": ["door"],
-                                         "missing": ["route", "call", "access"], "unclear": []}
+                                         "missing": ["route", "call", "access"], "unclear": [],
+                                         "plan_entries": 4, "entries_without_id": 0}
     assert before == (plan.read_bytes(), review.read_bytes())
     plan.write_text(plan.read_text() + "## Open Actions\n" + "".join(
         f"- Check {key}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-16\n" for key in ("route", "call", "access")))
     result = run(tmp_path, *args)
     assert result.returncode == 0 and "5 open" in result.stdout and "1 resolved" in result.stdout
+
+
+def test_actions_tell_a_missing_id_from_a_missed_request(tmp_path):
+    """Two owners' plans (2026-12-19): one grouped a request under another entry, one predated request IDs. All nine
+    of its requests read as missing, though the plan held them in entries with no ID."""
+    plan, review, args = action_plan(tmp_path)
+    labelled = run(tmp_path, *args)
+    assert labelled.returncode == 1 and "missing: route" in labelled.stdout
+    assert "Every plan entry carries a Decay ID. Each missing ID is a request this plan does not hold." in labelled.stdout
+    plan.write_text(plan.read_text() + "## Open Actions\n- Send the route and call back\n- Check access\n  **Decays:** 2026-11-16\n")
+    grouped = run(tmp_path, *args, "--json")
+    found = json.loads(grouped.stdout)
+    assert grouped.returncode == 1 and found["missing"] == ["route", "call"]
+    assert (found["plan_entries"], found["entries_without_id"]) == (6, 2)
+    said = run(tmp_path, *args).stdout
+    assert "2 of 6 plan entries carry no Decay ID. A missing ID may be one of them, so it does not show a missed request." in said
+    plan.write_text("## Personal follow-through\n- Confirm the time\n- Confirm the price\n- Ask which door\n"
+                    "- Plan the route\n- Return the call\n", encoding="utf-8")
+    older = run(tmp_path, *args, "--json")
+    found = json.loads(older.stdout)
+    assert older.returncode == 1 and found["missing"] == ["time", "cost", "door", "route", "call"]
+    assert (found["plan_entries"], found["entries_without_id"]) == (5, 5) and not found["open"]
+    plan.write_text("We agreed to confirm the time and the price.\n", encoding="utf-8")
+    prose = run(tmp_path, *args)
+    assert prose.returncode == 1 and "This plan has no action entry the check can read." in prose.stdout
+    plan.write_text("## Open Actions\n" + "".join(f"- Check {key}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-16\n"
+                                                   for key in ("time", "cost", "door", "route", "call")), encoding="utf-8")
+    whole = run(tmp_path, *args, "--json")
+    assert whole.returncode == 0 and "plan_entries" not in json.loads(whole.stdout)  # nothing missing, nothing to explain
+
+
+def test_actions_tell_an_entry_under_an_unread_heading_from_a_missing_request(tmp_path):
+    """An owner's day-open plan (2026-12-20): two requests stood in the plan with their IDs under a heading the
+    reader passes over, and read as missing. With that heading renamed and nothing else changed, both were open."""
+    plan, review, args = action_plan(tmp_path)
+    start = plan.read_text()
+    plan.write_text(start + "## Notes from the morning\n- Plan the route\n  **Decay ID:** route\n  **Decays:** 2026-11-16\n"
+                    "- Return the call\n  **Decay ID:** call\n  **Decays:** 2026-11-16\n```\n- An example\n  **Decay ID:** access\n```\n")
+    result = run(tmp_path, *args, "--ask", "access", "--json")
+    found = json.loads(result.stdout)
+    assert result.returncode == 1 and found["missing"] == ["access"]  # an ID in a fenced example is not in the plan
+    assert found["unread"] == [{"id": "route", "line": 17, "heading": 16}, {"id": "call", "line": 20, "heading": 16}]
+    assert found["open"] == ["time", "cost"] and found["resolved"] == ["door"] and found["expected"] == 6
+    said = run(tmp_path, *args).stdout
+    assert "unread: route (plan line 17, under the heading on line 16)" in said and "missing:" not in said
+    assert "Rename that heading or move the entry, then compare again." in said
+    plan.write_text("- Return the call\n  **Decay ID:** call\n\n" + start + "## Open Actions\n- Plan the route\n"
+                    "  **Decay ID:** route\n  **Decays:** 2026-11-16\n", encoding="utf-8")
+    first = run(tmp_path, *args, "--json")
+    found = json.loads(first.stdout)  # an entry above every heading is passed over too; one under a read heading is read
+    assert first.returncode == 1 and found["unread"] == [{"id": "call", "line": 1, "heading": None}] and found["missing"] == []
+    assert found["open"] == ["time", "cost", "route"]
+    assert "unread: call (plan line 1, above the first heading)" in run(tmp_path, *args).stdout
+    plan.write_text(start + "## Open Actions\n- Plan the route\n  **Decay ID:** route\n  **Decays:** 2026-11-16\n"
+                    "- Return the call\n  **Decay ID:** call\n  **Decays:** 2026-11-16\n", encoding="utf-8")
+    renamed = run(tmp_path, *args, "--json")
+    assert renamed.returncode == 0 and "unread" not in json.loads(renamed.stdout)
 
 
 def test_actions_keep_two_asks_from_one_source_row_and_a_separate_reply_visible(tmp_path):
@@ -135,7 +193,9 @@ def test_actions_require_a_dated_resolution_with_evidence_and_never_use_a_draft(
     result = run(tmp_path, *args, "--json")
     assert result.returncode == 1
     report = json.loads(result.stdout)
-    assert report["resolved"] == ["door"] and report["unclear"] == ["call"] and report["missing"] == ["route"]
+    assert report["resolved"] == ["door"] and report["unclear"] == ["call"] and report["open"] == ["time", "cost"]
+    # The draft holds the request's ID and is never read as its entry: it is reported where it stands, not as absent.
+    assert report["missing"] == [] and [row["id"] for row in report["unread"]] == ["route"]
 
 
 def test_actions_keep_the_source_count_when_splitting_a_grouped_plan_entry(tmp_path):

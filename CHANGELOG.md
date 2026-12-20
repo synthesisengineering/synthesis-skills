@@ -4,6 +4,19 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.64.0] - 2026-12-20
+
+### Added
+
+- A reviewer can draft the line numbers for a meeting assembled from several recordings. The verifier pairs each recording’s turns with the saved file by their words and lists the lines it could not place. The draft verifies nothing and writes nothing.
+- A named fetch can check the registration of an older filing without recording it. A failed check says what to look at in each file by line number.
+
+### Fixed
+
+- Recordings that overlap could not pass the joint check, which wanted every line of every export in the saved file letter for letter. The check now compares each line’s speaker, time and words and sets formatting marks aside. A reviewer can record a provider’s title and closing lines, the names of numbered speakers, their own lines in the saved conversation and a second recording of speech the file already carries. A second recording must share its wording with the other exports in every stretch of 40 words. A passage that only it holds is carried into the file.
+- A daily review of a plan written before requests carried IDs reported every request as missing. The result now counts the plan’s entries without an ID and says whether a missing ID can be one of them.
+- A daily review reported a request as missing when its entry stood under a heading the check does not read. The result now lists such an entry as unread, with its line and its heading’s line.
+
 ## [5.63.0] - 2026-12-19
 
 ### Added
