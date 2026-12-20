@@ -464,7 +464,9 @@ def actions(args) -> dict:
     pairs = reviewed_pairs(review, wording, wanted, due)
     matches, saved, gaps, navigation = {key: [] for key in expected}, {}, [], []
     entries = unlabelled = 0
-    for _, active, fields in action_entries(args.plan):
+    read = set()
+    for number, active, fields in action_entries(args.plan):
+        read.add(number)
         keys = fields.get("decay id", [])
         entries, unlabelled = entries + 1, unlabelled + (not keys)
         for key in keys:
@@ -491,6 +493,7 @@ def actions(args) -> dict:
                     saved[key] = deadline(fields["deadline"][0])
                 except ValueError:
                     pass  # never echo unparsed plan text as a deadline
+    unread = passed_over(args.plan, {key for key, states in matches.items() if not states}, read)
     for path, before in versions.items():
         stat = path.stat()
         if before != (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns):
@@ -521,7 +524,10 @@ def actions(args) -> dict:
         status = states[0] if len(states) == 1 else "unclear" if states else "missing"
         if status in ("open", "resolved") and key in wanted and status != wanted[key]:
             result.setdefault("mismatches", []).append({"id": key, "expected": wanted[key], "found": status})
-        result[status].append(key)
+        if not any(row["id"] == key for row in unread):
+            result[status].append(key)
+    if unread:  # in the plan, where the reader does not read: neither open nor missing
+        result["unread"] = unread
     if result["missing"]:  # an entry with no ID may hold the request: a missing ID is then not a missed request
         result.update(plan_entries=entries, entries_without_id=unlabelled)
     if due:
@@ -541,6 +547,25 @@ def actions(args) -> dict:
             result.update(action_differences=differences, wording_reviewed=checked,
                           action_gaps=[k for k in wording if (k in differences or k in pairs) and k not in checked])
     return dict(result, expected=len(expected), source_count=count)
+
+
+def passed_over(path, wanted, read):
+    """Where a wanted ID stands in an entry the reader passed over: under a heading it does not read, or above every
+    heading. Such a request is in the plan, so it is not a missing one (an owner's day-open plan, 2026-12-20)."""
+    found, heading = [], None
+    for block in decay_sweep.item_blocks(path.read_text(encoding="utf-8"), []):
+        number = block[0][0]
+        if decay_sweep.HEADING.match(block[0][1]):
+            heading = number
+        for _, line in () if number in read else block:
+            field = decay_sweep.FIELD.search(line)
+            if field and field[1].lower() == "decay id" and field[2].strip() in wanted:
+                found.append({"id": field[2].strip(), "line": number, "heading": heading})
+    return found
+
+
+UNREAD = ("An unread entry is in the plan where the check does not read. It reads entries under a heading for tasks, "
+          "things waited on or things carried. Rename that heading or move the entry, then compare again.")
 
 
 def unlabelled_note(result) -> str:
@@ -749,6 +774,9 @@ def main(argv=None) -> int:
             [f"{scope}, {len(result['open'])} open, {len(result['resolved'])} resolved"]
             + [f"{label}: {key}" for label in ("missing", "unclear") for key in result[label]]
             + ([unlabelled_note(result)] if result["missing"] else [])
+            + [f"unread: {r['id']} (plan line {r['line']}, "
+               + (f"under the heading on line {r['heading']})" if r["heading"] else "above the first heading)")
+               for r in result.get("unread", [])] + ([UNREAD] if result.get("unread") else [])
             + [f"{key}: check action" for key in result.get("action_gaps", [])]
             + [f"{r['id']}: check {', '.join(r['fields'])}"
                for r in result.get("carry_gaps", []) + result.get("role_gaps", []) + result.get("reference_gaps", [])]
@@ -759,9 +787,9 @@ def main(argv=None) -> int:
             + ["{id}: expected {expected}, found {found}".format(**row) for row in result.get("mismatches", [])]
             + [f"{r['id']}: expected deadline {r['expected']}, found {r['found'] or 'no single verified deadline'}"
                for r in different]))
-        return int(bool(result["missing"] or result["unclear"] or result.get("mismatches") or result.get("carry_gaps")
-                        or result.get("action_gaps") or result.get("unverified_sources") or result.get("role_gaps")
-                        or result.get("reference_gaps") or different))
+        return int(bool(result["missing"] or result["unclear"] or result.get("unread") or result.get("mismatches")
+                        or result.get("carry_gaps") or result.get("action_gaps") or result.get("unverified_sources")
+                        or result.get("role_gaps") or result.get("reference_gaps") or different))
     if args.command == "plan":
         root = args.root or Path(os.environ.get("SYNTHESIS_WORKSPACES") or Path.home() / "workspaces") / args.workspace
         found = plan(args.workspace, root.expanduser(), datetime.now().astimezone().replace(microsecond=0), args.concurrent_seats)

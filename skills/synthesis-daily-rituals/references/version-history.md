@@ -26,6 +26,13 @@ missing, `day_sweep.py actions` now counts the plan's action entries and those w
 unchanged: a missing ID still fails the comparison until each entry carries its request's ID
 ([day-sweep.md](day-sweep.md), "After saving, check the plan against those IDs").
 
+On 2026-12-20 the same seat ran its ordinary day-open comparison: eight requests, two reported missing. Both stood in
+the plan with their IDs, under a heading the check does not read. With that heading renamed and nothing else changed,
+both were open and the comparison passed. The seat asked for heading coverage to be told apart from a request absent
+from the plan. An ID that stands in an entry the check passed over, under a heading it does not read or above the
+first heading, is now reported as `unread` with its line and its heading's line, and is left out of `missing`. The
+comparison still fails until the check can read the entry.
+
 ## v3.26.0 — The day-start sets each refused answer right
 
 The first review of A63 (2026-12-02) found that meeting prep's brief reference asked the day-start to set each `REFUSE`

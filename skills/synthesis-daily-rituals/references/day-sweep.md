@@ -196,6 +196,16 @@ had IDs can hold every request in prose and still report all of them
 missing. Give each entry the ID of its request from the source, then run
 the comparison again. The exit status stays 1 until no ID is missing.
 
+An ID can also stand in the plan where the check does not read. It reads
+entries under a heading for tasks, things waited on or things carried
+([decay-sweep.md](decay-sweep.md), "Which headings"). An entry under any
+other heading, a draft included, or above the first heading is reported as
+`unread` with the line where it starts and the line of its heading, and its
+ID is left out of `missing`. The request is in the plan, so it is not a
+missed one, and it is neither open nor resolved until the check can read
+it. Rename the heading or move the entry, then run the comparison again.
+The exit status stays 1 while any entry is unread.
+
 For example, one message asks you to confirm a time, correct a map and send
 a badge list. A plan entry titled “Follow up” with the ID `time` can pass a
 check for `time` alone. With `--source-count 3`, that same input stops

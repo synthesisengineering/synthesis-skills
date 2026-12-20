@@ -4867,6 +4867,10 @@ PLUGIN_BUDGET += 53 + 60 + 97 + 50 + 57 + 157 + 36
 # The named fetch adds 20 lines to check a registration without recording it and to keep reviewed sections.
 # The daily review adds 16 to count plan entries without an ID and say whether a missing ID can be one.
 PLUGIN_BUDGET += 20 + 16
+# It adds 28 to report an entry under a heading it does not read apart from a missing request: which entries were
+# read (2), where a wanted ID stands outside them (16), the note that says what to do (4), carrying the result (3)
+# and printing it (3).
+PLUGIN_BUDGET += 28
 
 
 def test_core_stays_within_its_budget():
