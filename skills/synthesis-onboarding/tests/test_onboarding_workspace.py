@@ -159,14 +159,12 @@ def test_first_restore_and_published_preview_select_the_same_configuration(tmp_p
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_first_restore_under_a_real_setting_write_restriction(tmp_path):
+def test_first_restore_under_a_real_setting_write_restriction(tmp_path, need_sandbox):
     name = "book/.mcp.json"
     url, source = remote(tmp_path, "sample", {name: "{}\n", "chapter": "text"})
     kb, _ = knowledge_repo(tmp_path, f"repos:\n  - name: sample\n    remotes:\n      origin: {url}\n")
     prefix = ["/usr/bin/sandbox-exec", "-p", r'(version 1)(allow default)(deny file-write* (regex #"/book/[.]mcp[.]json$"))']
     control = subprocess.run([*prefix, "/usr/bin/touch", str(source / name)], capture_output=True, text=True, timeout=15)
-    if "sandbox_apply" in control.stderr:
-        pytest.skip("this run is already inside a sandbox")
     assert control.returncode and "Operation not permitted" in control.stderr, control.stderr
     result = subprocess.run([*prefix, sys.executable, "-BS", setup.__file__, "workspace", "--kb", kb,
                              "--workspace", "demo", "--no-input"], capture_output=True, text=True, timeout=60)
@@ -891,7 +889,7 @@ def test_org_refused_clone_retains_the_diagnosis_and_other_work(tmp_path, local_
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_org_clone_reports_the_operating_systems_hook_refusal(tmp_path, local_git, monkeypatch):
+def test_org_clone_reports_the_operating_systems_hook_refusal(tmp_path, local_git, monkeypatch, need_sandbox):
     url, source = remote(tmp_path, "org", {".agents/onboarding.yaml": "version: 2\n"})
     if not (source / ".git/hooks").is_dir():
         pytest.skip("the local Git template creates no hooks directory")
@@ -902,11 +900,8 @@ def test_org_clone_reports_the_operating_systems_hook_refusal(tmp_path, local_gi
     def restricted(args, *a, **kw):
         if args[0] != "clone":
             return run(args, *a, **kw)
-        result = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "git", *args],
-                                capture_output=True, text=True, timeout=40, env=kw["env"])
-        if "sandbox_apply" in result.stderr:
-            pytest.skip("this run is already inside a sandbox")
-        return result
+        return subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "git", *args],
+                              capture_output=True, text=True, timeout=40, env=kw["env"])
 
     monkeypatch.setattr(workspace, "_git", restricted)
     with pytest.raises(setup.SetupError, match="hooks") as error:
@@ -1107,7 +1102,7 @@ def test_previous_incomplete_registration_never_borrows_parent_git(capsys):
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path):
+def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path, need_sandbox):
     """Reproduce the new-repository failure with the system Git client under a temporary OS restriction."""
     control = Path.home() / "workspaces" / "ready" / "ai-knowledge-ready"
     git("init", "-q", str(control))
@@ -1117,8 +1112,6 @@ def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path):
     command = ["/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-B", setup.__file__,
                "workspace", "--new", "demo", "--no-input"]
     held = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=40)
-    if "sandbox_apply" in held.stderr:
-        pytest.skip("this run is already inside a sandbox")
     assert "Traceback" not in held.stderr, held.stderr
     assert held.returncode == 1 and "git init failed" in held.stdout and "hooks" in held.stdout, held
     folder = Path.home() / "workspaces" / "demo"
@@ -1194,7 +1187,7 @@ def test_only_stock_disabled_hooks_can_be_omitted(tmp_path, monkeypatch, change)
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_workspace_in_a_sandbox_keeps_the_installed_commit_check(tmp_path, isolated):
+def test_workspace_in_a_sandbox_keeps_the_installed_commit_check(tmp_path, isolated, need_sandbox):
     """Only disabled examples may be left out. A real refusal from the repository must still stop a commit."""
     url, source = remote(tmp_path, "example")
     if not (source / ".git/hooks/pre-commit.sample").exists():
@@ -1207,11 +1200,8 @@ def test_workspace_in_a_sandbox_keeps_the_installed_commit_check(tmp_path, isola
     profile = r'(version 1)(allow default)(deny file-write* (regex #"/[.]git/hooks(/.*)?$"))'
 
     def restricted(*args):
-        result = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, *args], cwd=tmp_path,
-                                capture_output=True, text=True, timeout=60)
-        if "sandbox_apply" in result.stderr:
-            pytest.skip("this run is already inside a sandbox")
-        return result
+        return subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, *args], cwd=tmp_path,
+                              capture_output=True, text=True, timeout=60)
 
     control = restricted("git", "init", "-q", "blocked")
     assert control.returncode and "hooks" in control.stderr, control

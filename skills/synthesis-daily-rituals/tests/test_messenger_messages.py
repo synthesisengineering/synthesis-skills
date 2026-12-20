@@ -401,7 +401,7 @@ def row_html(r) -> str:
             f"<div role=\"button\" aria-label=\"{html.escape(r['options'])}\"></div></div>")
 
 
-def in_chromium(script: str, rows: list, hidden: list, scroller: str = "") -> dict:
+def in_chromium(flags: list, script: str, rows: list, hidden: list, scroller: str = "") -> dict:
     """The extractor run in a headless Chromium on a page shaped like the list: the Chats grid in its tab panel, a
     hidden Archived chats panel behind it and "No chats selected" beside it. With `scroller` the rows sit in a scroll
     container inside the grid, as on facebook.com, scrolled to its top or its bottom. Nothing touches the network."""
@@ -422,7 +422,7 @@ def in_chromium(script: str, rows: list, hidden: list, scroller: str = "") -> di
     try:
         probe = work / "probe.html"
         probe.write_text(page, encoding="utf-8")
-        done = subprocess.run([CHROMIUM, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+        done = subprocess.run([CHROMIUM, "--headless", *flags, "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                                "--disable-extensions", "--disable-background-networking", f"--user-data-dir={work / 'profile'}",
                                "--dump-dom", probe.as_uri()], capture_output=True, text=True, timeout=60,
                               env=dict(os.environ, TMPDIR=str(work)))
@@ -435,13 +435,13 @@ def in_chromium(script: str, rows: list, hidden: list, scroller: str = "") -> di
 
 
 @pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
-def test_the_extractor_on_a_page_shaped_like_the_list_saves_what_parse_reads(tmp_path, mm):
-    read = in_chromium(extractor("chats"), CHATS, [row("Zed Zane", "You: ok", "3w", "9001")])
+def test_the_extractor_on_a_page_shaped_like_the_list_saves_what_parse_reads(tmp_path, mm, headless_shell_flags):
+    read = in_chromium(headless_shell_flags, extractor("chats"), CHATS, [row("Zed Zane", "You: ok", "3w", "9001")])
     assert read["found"] is True and read["grid"] == "Chats" and len(read["rows"]) == 6
     got = mm.parse(read, datetime.fromisoformat(READ_AT), "2026-11-01", 0, "chats", False)
     want = mm.parse(saved(CHATS), datetime.fromisoformat(READ_AT), "2026-11-01", 0, "chats", False)
     assert got["threads"] == want["threads"] and got["coverage"] == want["coverage"]
-    behind = in_chromium(extractor("archived"), CHATS, [row("Zed Zane", "You: ok", "3w", "9001")])
+    behind = in_chromium(headless_shell_flags, extractor("archived"), CHATS, [row("Zed Zane", "You: ok", "3w", "9001")])
     late = mm.parse(behind, datetime.fromisoformat(READ_AT), "", 0, "archived", False)  # a hidden panel's rows read empty
     assert late["threads"] == [] and late["coverage"]["unreadable"] == 1
 
@@ -449,11 +449,11 @@ def test_the_extractor_on_a_page_shaped_like_the_list_saves_what_parse_reads(tmp
 @pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
 @pytest.mark.parametrize("scroller, bottom", [("top", False), ("bottom", True), ("", False)],
                          ids=["scroller-in-the-grid-not-at-its-end", "scroller-in-the-grid-at-its-end", "no-scroller"])
-def test_end_is_granted_only_where_the_extractor_sees_the_lists_scroll_container_at_its_end(mm, scroller, bottom):
+def test_end_is_granted_only_where_the_extractor_sees_the_lists_scroll_container_at_its_end(mm, scroller, bottom, headless_shell_flags):
     """Live, 2026-11-14: facebook.com's scroll container sits inside the grid (grid > ... > scroller > rows), so a walk
     up from the grid found none and reported the list at its bottom; one wheel scroll then loaded 38 rows where 25 had
     been. The extractor looks up from the first row, and with no scroll container found the list is not at its end."""
-    read = in_chromium(extractor("chats"), CHATS, [], scroller)
+    read = in_chromium(headless_shell_flags, extractor("chats"), CHATS, [], scroller)
     assert read["bottom"] is bottom and len(read["rows"]) == 6
     moment = datetime.fromisoformat(READ_AT)
     if bottom:

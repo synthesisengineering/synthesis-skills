@@ -1,4 +1,4 @@
-"""Two rules for the whole test run, core and skills alike.
+"""Three rules for the whole test run, core and skills alike.
 
 An interpreter may keep its compiled code under one folder of the person's own instead of beside each source file:
 Apple's Python does, under ~/Library/Caches. The installer compiles a runtime where the interpreter that installs
@@ -9,6 +9,12 @@ compiled code under a temporary folder of its own instead: this process, and eac
 A rituals state folder named in the shell that starts the run is the person's own, with their config in it. No
 test reads it: the name is taken out before each test, and a test that needs one names its own (2026-11-13, a
 review: sixteen core tests failed under such a shell, and a skill's test read the config it found there).
+
+The system starts no second sandbox inside a first, and a self-hosted Mac's runner is inside one. A test that starts a
+sandbox of its own asks for `need_sandbox`; a job there leaves those tests to a job on GitHub's machine that runs only
+them (SYNTHESIS_SANDBOX_TESTS), and a browser test starts Chrome's headless shell there without the shell's own
+(`headless_shell_flags`). Both go by the kernel's answer (2026-12-20: 17 browser tests failed inside that sandbox, 46
+sandbox tests could not start and four skipped themselves).
 """
 import json
 import os
@@ -44,6 +50,53 @@ def recipient_check_files(tmp_path):
         return tuple(str(path) for path in paths)
 
     return capture
+
+
+def in_a_sandbox():
+    """The kernel's answer for this run: True inside the operating system's sandbox, False outside, None where it cannot
+    be asked (macOS answers). Where the run was started proves nothing."""
+    from synthesis import sandbox
+    return sandbox.in_sandbox()
+
+
+@pytest.fixture
+def need_sandbox():
+    """For a test that starts a sandbox of its own: inside one already it skips, and fails where CI requires the sandbox."""
+    if in_a_sandbox() is True:
+        why = "this run is already inside a sandbox, and the system starts no second one"
+        if os.environ.get("SYNTHESIS_REQUIRE_SANDBOX") == "1":
+            pytest.fail(f"SYNTHESIS_REQUIRE_SANDBOX=1 but {why}")
+        pytest.skip(why)
+
+
+@pytest.fixture
+def headless_shell_flags():
+    """What a browser test adds as it starts Chrome's headless shell: --no-sandbox inside a sandbox, where the shell's
+    own would be a second one, and nothing anywhere else. Never on GitHub's machines, whatever the kernel answers there."""
+    return ["--no-sandbox"] if in_a_sandbox() is True and os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" else []
+
+
+def pytest_collection_modifyitems(config, items):
+    """SYNTHESIS_SANDBOX_TESTS=elsewhere leaves out the tests that ask for need_sandbox and =only runs no others, so two
+    jobs that say one each run every test once. The run's last lines say how many, and the kernel's answer."""
+    where = os.environ.get("SYNTHESIS_SANDBOX_TESTS", "")
+    if where not in ("", "only", "elsewhere"):
+        raise pytest.UsageError(f"SYNTHESIS_SANDBOX_TESTS is {where!r}: say only or elsewhere, or leave it unset")
+    if not where:
+        return
+    kept, left = [], []
+    for item in items:
+        (kept if ("need_sandbox" in getattr(item, "fixturenames", ())) == (where == "only") else left).append(item)
+    items[:] = kept
+    config.hook.pytest_deselected(items=left)
+    count = f"only these {len(kept)} run here" if where == "only" else f"{len(left)} left to the job that runs only them"
+    kernel = {True: "is inside a sandbox", False: "is in no sandbox"}.get(in_a_sandbox(), "cannot be asked about a sandbox")
+    config.sandbox_tests_line = f"sandbox tests: {count}; the kernel says this run {kernel}"
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    if getattr(config, "sandbox_tests_line", ""):
+        terminalreporter.write_line(config.sandbox_tests_line)
 
 
 @pytest.fixture(autouse=True)

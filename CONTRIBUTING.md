@@ -46,7 +46,10 @@ from non-coding work are all useful contributions.
    hook latency, and the source lint (manifests agree, the CHANGELOG's newest
    entry is the manifest version, every skill has a license and Codex
    metadata, no personal paths). Code must also run on Python 3.9, the version
-   macOS ships as `/usr/bin/python3`.
+   macOS ships as `/usr/bin/python3`. A test that starts an operating-system
+   sandbox of its own asks for the `need_sandbox` fixture, and a browser test
+   passes `headless_shell_flags` to Chrome's headless shell:
+   [Verification](AGENTS.md#verification) says why.
 5. If you changed install or hook wiring, run `synthesis doctor` on a machine
    with the plugin installed and start a fresh session in each affected
    harness. Say in the pull request what you saw. A test that runs the hook
@@ -55,6 +58,8 @@ from non-coding work are all useful contributions.
 
 GitHub hosts the project's CI by default. Maintainers who choose to supply a Mac for
 some jobs can follow the [self-hosted CI rules](AGENTS.md#ci-on-a-self-hosted-mac).
+When a group of tests runs on such a Mac, the tests that need a sandbox of their own
+still run on GitHub's machine in the same run, so every test runs once either way.
 Installing Synthesis and running the tests above both use your existing account.
 
 ## Skill structure
