@@ -4989,6 +4989,26 @@ PLUGIN_BUDGET += 5 + 3 + 2 + 2
 # lines before it and the two after (4). decisions.py's refusal asks it in the line that matched the text (0).
 CORE_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
 PLUGIN_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
+# 5.72.0. A reader new to a message's context reads its opening: 77 lines, all in recipient_review.py, and the core's
+# ceiling rises by 77; the plugin's rises by 79, with 2 in the root conftest.py. The re import takes 1, the new reader's
+# questions with their note 5, and the paragraph pattern and the sixty-word opening 2. _opening takes 11: its line and
+# docstring (3), a message of sixty words or fewer read whole (2), its paragraphs (1), a greeting line passed over (2)
+# and the cut at the sixtieth word (1), with the two blank lines after it (2). _beyond takes 7: its line and docstring
+# (2), the names taken out (2) and the words left (1), with two blank lines (2). Checking the sender's introduction
+# takes 17: its note (2), the opening (1), the introduction where there is one (2) and its names (1), each answer's
+# words in the opening (4, one of them requiring why now and why these readers, and what is introduced with how it
+# helps as both or neither), each new name with its defining words (2), the refusal (2), the plain words beyond a
+# product's name (2) and the introduction bound into the draft's fingerprint (1). known() takes 4 with the blank line
+# after it, the view's refusal of a new reader with no introduction 2, passing over names in the quotation loop 2, and
+# asking the new reader's check 2. _first_contact takes 24: its line and docstring (3), the names a reader lists (4),
+# each defined at its first use in the sender's words (5), where the example starts (2), each opening answer before it
+# in the sender's words (7, two of them for an answer left empty where nothing is introduced), the plain-words check
+# (2) and the blank line after it (1). The fields read, the questions asked, the passages searched and the quotations
+# that may be null change in place (0). conftest.py's fixture answers the new questions from its opening's first word:
+# the re import (1), that word and the introduction (2), the reading built from the questions (4 lines where there were
+# 6) and the readings keyed by each reader's own questions (3 where there were 2).
+CORE_BUDGET += 1 + 5 + 2 + 11 + 7 + 17 + 4 + 2 + 2 + 2 + 24
+PLUGIN_BUDGET += 1 + 5 + 2 + 11 + 7 + 17 + 4 + 2 + 2 + 2 + 24 + 1 + 2 - 2 + 1
 
 
 def test_core_stays_within_its_budget():

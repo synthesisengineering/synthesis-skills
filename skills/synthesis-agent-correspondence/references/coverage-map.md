@@ -74,6 +74,20 @@ machinery v5 removed (the grounding ledger, capability enrollment, `--message-sh
 
 SKILL.md also lists [preserved.md](preserved.md) in Contents; version 4.0.0 became 4.0.1.
 
+## Changed in 4.8.0
+
+Binding rule 10 gained the reader new to a message's context: what the opening must say before any worked example,
+names defined where the reader first meets them, and the evidence that never answers those questions. To make room
+under SKILL.md's 8,000 bytes, one whole section moved, word for word:
+
+| Where | Now | Why |
+|---|---|---|
+| SKILL.md, "Signature links render natively per channel (v3.1.0)", with the v3.1.1 send-path paragraph | references/signature-links.md (verbatim, whole, under a two-sentence note on the move); binding rule 9 now links to it, and the Contents line "Signature links render natively per channel: below." became that file's entry | Binding rule 9 already carried its rule; `scripts/test_signature_channels.py` now reads the same phrases from the new file |
+| references/gates-and-sending.md, the paragraph on the `context` question | references/preserved.md (verbatim); replaced by "A reader new to the context" in the same file | The `context` question no longer exists |
+
+The Contents line for references/gates-and-sending.md now says to read it "before composing any message", not only a
+reply: a new post or email is composed under the same gates. Version 4.7.0 became 4.8.0.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.
