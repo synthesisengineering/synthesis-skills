@@ -677,7 +677,7 @@ def test_every_git_the_judging_path_starts_runs_the_one_way(world, write_config,
 
 
 JUDGING = ("hook", "guards", "paths", "sends", "checkout", "approvals", "board", "project", "reply_check", "autopilot", "rituals",
-           "install", "judge")
+           "install", "judge", "update")
 NOT_JUDGING = {  # (module, function): why its git is a command's own, never the judging path's
     ("checkout", "_plain"): "`synthesis index set` and a command's own snapshot, in the agent's own process: never in the hook",
     ("project", "_git"): "`synthesis resume` and `synthesis handoff`, the agent's own commands",

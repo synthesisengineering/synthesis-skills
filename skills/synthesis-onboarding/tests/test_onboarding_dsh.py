@@ -70,7 +70,7 @@ def harness(tmp_path, monkeypatch):
     return home
 
 
-def fake_dsh(tmp_path, monkeypatch, version="0.2.2-rc.5", fail=False, manages_desktop=True):
+def fake_dsh(tmp_path, monkeypatch, version="0.3.0-rc.4", fail=False, manages_desktop=True):
     log, tool = tmp_path / "dsh.log", tmp_path / "bin" / "dsh"
     tool.parent.mkdir(parents=True, exist_ok=True)
     tool.write_text(FAKE.format(python=sys.executable, log=str(log), version=version, fail=fail,
@@ -96,7 +96,7 @@ def test_setup_finds_dsh_on_path_or_inside_the_desktop_app(tmp_path, monkeypatch
     assert "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" in paths.INSTALLS["dsh"]
     log = fake_dsh(tmp_path, monkeypatch)
     found = setup.doctor.find_client("dsh")
-    assert found == str(tmp_path / "bin" / "dsh") and setup.dsh_version(found) == "0.2.2-rc.5"
+    assert found == str(tmp_path / "bin" / "dsh") and setup.dsh_version(found) == "0.3.0-rc.4"
     assert calls(log) == ["--version"]
 
 
@@ -201,10 +201,10 @@ def test_a_dry_run_says_would_install_and_changes_nothing(harness, tmp_path, mon
 
 def test_a_dsh_outside_the_line_the_adapter_is_written_for_is_refused_before_anything_changes(harness, tmp_path, monkeypatch,
                                                                                                capsys):
-    log = fake_dsh(tmp_path, monkeypatch, version="0.2.2-rc.1")
+    log = fake_dsh(tmp_path, monkeypatch, version="0.3.0-rc.3")
     assert setup.main(["dsh"]) == 1
     out = capsys.readouterr().out
-    assert "0.2.2-rc.1" in out and dsh.ENGINES in out and calls(log) == ["--version"] and not record()
+    assert "0.3.0-rc.3" in out and dsh.ENGINES in out and calls(log) == ["--version"] and not record()
 
 
 def test_with_no_desktop_or_web_profile_here_nothing_is_installed(tmp_path, monkeypatch, capsys):

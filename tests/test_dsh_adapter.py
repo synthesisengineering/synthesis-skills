@@ -47,7 +47,7 @@ def test_the_adapter_passes_its_own_tests(tmp_path):
                           capture_output=True, text=True, timeout=300, env=env, cwd=str(PLUGIN))
     assert done.returncode == 0, done.stdout[-8000:] + done.stderr[-4000:]
     ran = re.search(r"(?m)^# pass (\d+)$", done.stdout)
-    assert ran and int(ran[1]) >= 26 and re.search(r"(?m)^# fail 0$", done.stdout), done.stdout[-3000:]  # includes both catalog checks
+    assert ran and int(ran[1]) >= 27 and re.search(r"(?m)^# fail 0$", done.stdout), done.stdout[-3000:]  # includes both catalog checks
 
 
 def test_the_adapter_names_no_absolute_path_and_imports_only_node_s_own_modules():
@@ -58,7 +58,7 @@ def test_the_adapter_names_no_absolute_path_and_imports_only_node_s_own_modules(
 
 
 def test_first_request_with_the_offline_vendor_compaction_engine():
-    """Exercise the actual AgentLoop and compaction service in an isolated, pinned package installation."""
+    """Exercise the actual AgentLoop, compaction service and tool pipeline in an isolated, pinned package installation."""
     fixture = os.environ.get("SYNTHESIS_TEST_DSH_RUNTIME")
     if not fixture:
         pytest.skip("set SYNTHESIS_TEST_DSH_RUNTIME to a directory of pinned DeepSeek test libraries")
@@ -69,4 +69,4 @@ def test_first_request_with_the_offline_vendor_compaction_engine():
     done = subprocess.run([executable, "--test", "--test-reporter=tap", str(PLUGIN / "tests" / "compaction-engine.test.mjs")],
                           capture_output=True, text=True, timeout=60, env=env, cwd=str(PLUGIN))
     assert done.returncode == 0, done.stdout[-6000:] + done.stderr[-2000:]
-    assert re.search(r"(?m)^# pass 4$", done.stdout) and re.search(r"(?m)^# skipped 0$", done.stdout)
+    assert re.search(r"(?m)^# pass 5$", done.stdout) and re.search(r"(?m)^# skipped 0$", done.stdout)

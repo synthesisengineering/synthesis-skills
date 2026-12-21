@@ -37,7 +37,7 @@ def chromium():
     pytest.skip("set SYNTHESIS_TEST_CHROMIUM or install Chrome's headless shell")
 
 
-def test_published_check_reads_the_staged_draft_without_submitting_or_altering_it():
+def test_published_check_reads_the_staged_draft_without_submitting_or_altering_it(headless_shell_flags):
     functions = re.findall(r"```javascript\n(function stagedImageLayout\(.*?\n})\n```", GUIDE.read_text(), re.S)
     assert len(functions) == 1, "the installed reference must include the exact read-only check"
     browser = chromium()
@@ -101,7 +101,7 @@ document.getElementById('result').textContent = JSON.stringify({
         work = Path(temp)
         fixture = work / "draft.html"
         fixture.write_text(page, encoding="utf-8")
-        done = subprocess.run([browser, "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
+        done = subprocess.run([browser, "--headless", *headless_shell_flags, "--disable-gpu", "--no-first-run", "--disable-extensions",
                                "--disable-background-networking", f"--user-data-dir={work / 'profile'}",
                                "--dump-dom", fixture.as_uri()], capture_output=True, text=True, timeout=45,
                               env=dict(os.environ, TMPDIR=temp))

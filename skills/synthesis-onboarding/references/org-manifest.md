@@ -137,8 +137,9 @@ python3 <checkout>/skills/synthesis-onboarding/scripts/setup.py org --org-repo s
 `file:` URL and Git's unauthenticated protocol are refused, as for every manifest URL.
 Rerunning the same command is the update: it refreshes the configuration clone,
 fast-forwards clean knowledge repositories, copies the skills again (keeping edited
-copies) and regenerates the workspace's `AGENTS.md`. Synthesis v5 has no
-`synthesis update` command. Add `--dry-run` to see what a run would change: it reads the
+copies) and regenerates the workspace's `AGENTS.md`. `synthesis update` does none of
+this: in v5 it finds a newer synthesis release and prints the line that installs it. Add
+`--dry-run` to see what a run would change: it reads the
 configuration and the skills through clones in a temporary folder it removes, says
 whether `AGENTS.md` would change, and writes nothing else.
 
@@ -220,6 +221,7 @@ passes `--adopt-workspace-instructions`, which moves both to
 The public baseline tells agents how to update and check the installation with commands
 v5 has: rerunning the organization install with the repository's HTTPS or SSH URL, and
 `synthesis doctor`. An organization source written for 4.x may still say `synthesis update`
-(2026-10-20); when the organization or personal text names a `synthesis` command the v5
+(2026-10-20), which in 4.x updated the workspace and in v5 finds a newer synthesis release.
+When the organization or personal text names it, or names a `synthesis` command the v5
 command line lacks, setup prints a `note:` line naming it, so the source's maintainers can
-correct it. The baseline above it already tells agents to ignore such a command.
+correct it. The baseline above it already tells agents what to run instead.

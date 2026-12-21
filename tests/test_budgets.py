@@ -4883,6 +4883,70 @@ PLUGIN_BUDGET += 28
 # aside and the count of changed ones (36), what a filing check accepts and records (30), a saved export beside
 # the document (7), the window (5) and the fetch's own result (5). Its usage text is 6.
 PLUGIN_BUDGET += 15 + 33 + 83 + 6
+# Tabs a batch creates. Reading a batch's result by position takes 38 lines: the batch's name, the pattern of a
+# step's own part and whether a batch holds a create step (8), the tabs a batch created (23), a call's input kept
+# beside its name with each call answering as a tuple of numbers (5), and starting on such a batch and recording
+# each tab (2).
+CORE_BUDGET += 8 + 23 + 5 + 2
+PLUGIN_BUDGET += 8 + 23 + 5 + 2
+# Joins between recordings (1.12.0 of the transcripts skill). What a reviewer may set aside takes 49 lines: the
+# cells of a table row and a time that introduces a source (12), a comparison row that quotes an export (16), a
+# title that reads as a turn (17), and a link's pattern with the remainder texts (4). A turn held in part takes
+# 56: how a source turn and a saved line share it (22), reading split_turns on a row (32) and its shape in a
+# manifest (2). The joint check adds 129: which export carries each line and who speaks (10), a title's label
+# and the exports' words (8), a comparison row among saved context (1), a split line covered by its parts (29),
+# each export's words in its own order (16), the stretches it alone holds (9), the rule at a join (29), the
+# places that differ (5), labels the file lacks (11), turns given to another speaker (5) and the counts in the
+# result (6). Comparing words takes 71: letters and runs (10), agreement beside a join (15), the places two
+# accounts differ with the lines that agree (34), and two speakers on one stretch (12). The proposal adds 61: a
+# turn held in part (13), a title (7), the pairs that differ (2), both readings and which pairs stay open (12),
+# the exports' words and the saved labels (2), the listed differences and speakers (21), counts and rows (3) and
+# the note (1). Options and output are 21: --readings (5), the remainder (1), the printed differences, speakers
+# and labels (13) and the counts (2).
+PLUGIN_BUDGET += 49 + 56 + 129 + 71 + 61 + 21
+# The daily review (3.32.0 of the rituals skill). A further heading read by name takes 65 lines. The plan's reader
+# has 42 of them: a heading's words as a caller names them (5) and what a named heading says (1), what the nearest
+# heading says apart from whether it holds entries (3), a named heading and a heading that is itself an entry (9),
+# the bullets beneath such a heading as its detail (2), its entry closed at the next heading and at the plan's end
+# (8), one place that makes an entry of a list row or of a heading (2), whether a block carries a Decay ID (5) and
+# the reader's own account of all this (7). The comparison has 23: the names given and a name with no word in it
+# (6), where each was read (3), the lines that say so (11), the option (2) and printing them (1). The count of
+# entries with no ID on a passing comparison takes 10: one rule for the exit status, which the comparison now needs
+# before it returns (5), carrying the count (2) and its sentence (3). A relative link compared by its file takes 33:
+# the link pattern and the file a destination leads to (15), its import (1), the folder of each list and of a file
+# named for an asked request (8), the rows matched that way (4), the option (3) and counting them in the output
+# (2). The usage text is 2.
+PLUGIN_BUDGET += 65 + 10 + 33 + 2
+# 5.67.0. DeepSeek Harness 0.3.0 takes 18 lines of the core: the line's floor and the two events that move a chat's
+# folder, with the refusal of a move that names no folder or crosses a sealed one (3 in dsh.py), and in the guard
+# the tools a DeepSeek chat is known to offer, the rule that any other name waits for the code (14) and one more
+# line of the note that says which names wait and why (1). The daily release check takes 218: the check, its cache,
+# the session-start line, the choice of install line and the command (180 in update.py, one of them the onboarding
+# line printed under the launcher's), the doctor's line (25), the subcommand (7), the hook's note (5) and its name
+# among the checks the machine review does not run (1). The whole plugin has 4 more in setup, the note on an
+# organization's text that names 4.x's command, and 53 in the root conftest for tests on a sandboxed runner: its
+# description (6), the kernel's answer (7), need_sandbox (10), headless_shell_flags (7), the selection hook and its
+# receipt (18) and the summary line (5).
+CORE_BUDGET += 18 + 218
+PLUGIN_BUDGET += 18 + 218 + 4 + 53
+# 5.68.0. Closes and tabs read from the Chrome extension's own results add 145 lines to tab_use.py, and each
+# ceiling rises by 144. The extension's words as its results hold them are 18: the note that says so (2), the
+# patterns of a call's tab context, the tabs left, a close, an opened tab and the group a navigation calls for first
+# (6), the answer that a group is gone (2), the mark of a navigation that reused a tab (1), the new-tab page and a
+# group's number at any depth of quoting (2) and the three notices on a close (5). Seven new functions take 78, each
+# with the two blank lines after it: a result's text parts (6), a group listing as JSON (11), the tab a navigation
+# opened (22), the tab a close closed (7), the tabs a listing holds (14), the first tab of a group a listing made
+# (11) and a chat's own reservation on a tab (7). Reading a batch's result gives back 1, since it now shares the
+# text parts and the context pattern. The pass over the record takes 15: its account of what each kind of call
+# shows (3), where each call was asked and answered with the group numbers its result is the first to hold (6) and
+# each call read by its kind (6). Following the calls takes 35: the account of what confirms a close and when a
+# listing is read as a creation (4), which calls are followed (6), the one statement that ends a wait (1), each
+# waiting call settled by its kind (6), a close confirmed against the listings called after it (15), a close
+# followed only on the tab the chat reserved (2) and the notice for a call with no usable id (1). One line comes off
+# the raise: the ceilings stood two lines above the measured size from 5.60.0 and one since 5.65.0, and this raise
+# leaves none.
+CORE_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
+PLUGIN_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
 
 
 def test_core_stays_within_its_budget():

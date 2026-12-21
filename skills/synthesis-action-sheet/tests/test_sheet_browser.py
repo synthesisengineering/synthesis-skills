@@ -141,7 +141,7 @@ def key(current):
     return f"action-sheet:{current.get('storage_key') or bs.slugify(current['title'])}:{bs.spec_digest(current)}"
 
 
-def drive(current, before="", driver=DRIVER):
+def drive(flags, current, before="", driver=DRIVER):
     page = bs.build(current)
     prelude = PRELUDE + f"<script>window.TEST_KEY = {json.dumps(key(current))};</script>" + before
     page = page.replace('<script type="application/json"', prelude + '<script type="application/json"', 1)
@@ -151,7 +151,7 @@ def drive(current, before="", driver=DRIVER):
     try:
         probe = work / "probe.html"
         probe.write_text(page, encoding="utf-8")
-        result = subprocess.run([CHROMIUM, "--headless", "--disable-gpu", "--no-first-run",
+        result = subprocess.run([CHROMIUM, "--headless", *flags, "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions",
                                  "--disable-background-networking", f"--user-data-dir={work / 'profile'}",
                                  "--dump-dom", probe.as_uri()], capture_output=True, text=True, timeout=60,
@@ -184,9 +184,9 @@ def as_filed(current):
 
 @pytest.mark.parametrize("block_storage, change", [(False, None), (True, None), (False, awkward), (False, as_filed)],
                          ids=["storage", "storage-blocked", "awkward-ids-and-script-text", "rebuilt-from-the-filed-spec"])
-def test_a_sitting_in_the_real_page(block_storage, change):
+def test_a_sitting_in_the_real_page(block_storage, change, headless_shell_flags):
     current = change(spec()) if change else spec()
-    seen = drive(current, BLOCK_STORAGE if block_storage else "")
+    seen = drive(headless_shell_flags, current, BLOCK_STORAGE if block_storage else "")
     assert seen["errors"] == [] and seen["injected"] is False
     # Nothing is pressed and no status shows when the page opens.
     assert all(state == "false" for row in seen["fresh"] for state in row) and set(seen["freshPills"]) == {""}
@@ -219,7 +219,7 @@ def test_a_sitting_in_the_real_page(block_storage, change):
     assert seen["confirmShown"] is True and seen["keptAfterNo"] is True
 
 
-def test_saved_marks_come_back_and_bind_to_the_exact_spec():
+def test_saved_marks_come_back_and_bind_to_the_exact_spec(headless_shell_flags):
     """A reopened page restores its marks from storage; marks saved for another version of the
     spec, and states the page cannot reach, start fresh."""
     current = spec()
@@ -231,7 +231,7 @@ def test_saved_marks_come_back_and_bind_to_the_exact_spec():
     seed = ("<script>localStorage.clear();"
             f"localStorage.setItem({json.dumps(key(current))}, {json.dumps(json.dumps(saved))});"
             f"localStorage.setItem({json.dumps(stale)}, {json.dumps(json.dumps({'D-5': {'mark': 'done'}}))});</script>")
-    seen = drive(current, seed, OBSERVE)
+    seen = drive(headless_shell_flags, current, seed, OBSERVE)
     assert seen["errors"] == []
     assert seen["statuses"] == ["not-now", "open", "agent", "open", "open", "open"]
     assert seen["notes"] == ["Next week.", "kept", "", "", "", ""]

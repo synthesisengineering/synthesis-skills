@@ -4,11 +4,58 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.66.0] - 2026-12-20
+## [5.69.0] - 2026-12-20
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.68.0] - 2026-12-20
+
+### Added
+
+- In a verified local Chrome profile, a Claude Code chat can confirm the close of its own reserved tab from the extension’s own results. The extension shows a chat only its own tab group, so that chat could not take the complete read `synthesis tabs closed` needs. It now closes the tab with `tabs_close_mcp`, called alone, and after that result lists its group once with `tabs_context_mcp`, without `createIfEmpty`. Synthesis records the close when the close result names that exact tab and the listing called after it no longer holds the tab, both in the reservation’s browser lifetime. The extension’s answer that the group no longer exists counts as such a listing. Both results are read at the chat’s next browser call, `synthesis tabs mine`, turn end or resume, and a notice says what the close still waits for and whether it was recorded.
+- A listing alone confirms no close, since the extension says a tab missing from a group may still be open. A helper’s close, a close or a listing inside a batch, a tab that a person or the browser closed first, a close followed by a new selection or a restart, and a result that reads any other way leave the close pending. Keep the reservation and settle it with the complete read.
+- Claude Code records two more kinds of Chrome tab from the result of the call that opened them. A navigation called alone records the tab it opened. With `newTab`, the extension names that tab. With no tab named, it lists the group it called for first: a group that holds only the tab the navigation ran on, with no selected tab, is one that call made.
+- A listing called alone with `createIfEmpty` records the first tab of a group it made. Its result must read as the extension writes a group listing and show one tab, at the browser’s new-tab page, with no selected tab, in a group whose number no earlier result in the agent’s own record holds. A listing that records nothing says nothing, so read `synthesis tabs mine` after one that opened a tab.
+- Still recorded by hand, before the first page call in it: a tab that a navigation or a `createIfEmpty` listing opened as a step of a batch, a tab whose creating call returned any other result, and a tab that a page opened itself. Other clients, unmapped profiles and popups keep the manual steps.
+
+## [5.67.0] - 2026-12-20
+
+### Added
+
+- Synthesis finds a newer release by itself. Once a day a session start begins one `git ls-remote` of the public repository’s tags in the background and waits for nothing. `synthesis doctor` shows what the last check read, or why it read nothing, on a `release check` line. `"update_check": false` in the config turns the check off.
+- While GitHub has a release newer than the runtime, each session start says so in one line, the same in Claude Code, Codex and Muse. One session a day is told to offer the update once and, on the person’s yes, to run the documented install line alone. Nothing installs by itself.
+- `synthesis update` asks GitHub now and prints the installed version, the latest release and the line that installs it, with the onboarding line under it for a Mac where the first refuses. In a terminal it asks, and on yes runs the first line. An organization’s text that still names 4.x’s `synthesis update` gets a setup note.
+
+### Changed
+
+- DeepSeek Harness 0.3.0 is the supported line (`>=0.3.0-rc.4 <0.3.1-0`). The adapter, setup, the doctor, the record reader and the guard are written for it, and the offline engine test runs on 0.3.0-rc.4. An adapter written for 0.2.2 does not load on 0.3.0: install this release before opening a DeepSeek chat there.
+- In a DeepSeek chat, a call that names another execution host is held, and a chat whose record shows that it moved over a sealed folder is granted nothing. A tool the guard has no entry for waits for the person’s code. `ralph`, which starts child agents by dsh’s own script, and `load_workspace_dependencies`, which copies the app’s own runtime to its fixed folder, pass. A tool whose package the app does not carry waits like any other name the guard does not know.
+
+### Fixed
+
+- On a maintainer’s Mac whose runner runs inside the operating system’s sandbox, 17 browser tests failed, because Chrome’s headless shell could not start a sandbox of its own inside another. A browser test now starts the shell without its own sandbox where the kernel says the run is already inside one, and never on GitHub’s machines.
+- There, 46 tests that start a sandbox of their own could not run, and four more skipped with no failure. Such a test now asks for one fixture, `need_sandbox`. A job on that Mac leaves those tests to a job on GitHub’s Mac in the same run, so each test runs once for each system and Python, and each job’s last lines say how many and what the kernel answered.
+- A test that needs a sandbox of its own no longer skips itself when the system refuses a second one: under `SYNTHESIS_REQUIRE_SANDBOX=1` it fails. The `ci` check fails an attempt that sends a group to the Mac while the job that runs the sandbox tests stayed skipped.
+- Three calendar tests failed in any minute when the digits of the reply deadline held the time a quoted header names. They now look for that time as the guard writes it.
+
+## [5.66.0] - 2026-12-20
+
+### Added
+
+- A reviewer can record a turn that a recording starts or stops inside. The saved line holds the beginning or the end of the turn word for word, and the rest must be the file’s next words on that side. One saved line can hold a turn that one recording begins and another ends, where the two share at least three words.
+- The joint check lists each place where a second recording and the saved file say something else, by line number: a name, one changed word, a short turn that only one recording holds, a turn given to another speaker. A draft of the line numbers can print both readings with the two lines either side of each, for the reviewer’s own machine.
+- The daily review can read a further heading of the plan by name. An entry under a heading it does not read was reported as unread, however many stood there. `--read-heading` names each further heading. A list row under it is an entry, and so is a heading that carries an ID of its own. The result says where each named heading was read and names one the plan does not have.
+
+### Fixed
+
+- A turn that only one recording held could pass as a second recording of speech the file already carries when it stood at a join. Next to the lines the file carries from a recording, the rest of that recording must now go on with the file’s next words. More than two words that the recording holds first fail, and the result names both lines.
+- A provider’s title that contains a colon was read as a turn and held a filing open. A reviewer can record it as a title when it stands above the recording’s speech and no one in the filing speaks under its label.
+- A line that starts with a time and introduces a source was refused as the filer’s own line, and so was a row of a table that compares the recordings. Each now passes on a reviewer’s entry: the first under a provider’s label or with a link, the second when its cells quote a recording word for word.
+- A daily review that passed said nothing of plan entries with no ID. A passing comparison now gives the number of entries it read and how many carry no ID.
+- The exact comparison of an action failed when the plan and the review list wrote one file relative to two folders. A relative link is now compared by the file it leads to. A link to another file, an address with a scheme and every other word are still compared as written.
+- Claude Code recorded no Chrome tab that a batch created, since only a create call made alone was read. A batch now records each tab its create steps opened when every step’s part of the result reads as the extension writes it. Any other result records nothing, and that tab is recorded by hand.
 
 ## [5.65.0] - 2026-12-20
 

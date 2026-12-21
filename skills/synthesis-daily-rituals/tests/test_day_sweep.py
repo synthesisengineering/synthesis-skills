@@ -142,6 +142,179 @@ def test_actions_tell_an_entry_under_an_unread_heading_from_a_missing_request(tm
     assert renamed.returncode == 0 and "unread" not in json.loads(renamed.stdout)
 
 
+def test_actions_read_the_entries_under_a_heading_the_caller_names(tmp_path):
+    """An operations seat's full comparison (2026-12-20): 21 reminders stood in the plan under headings the check does
+    not read, 15 of them as list rows with a task box. The caller names such a heading, and its entries are compared
+    like any other; the result says which named headings were read."""
+    plan, review, args = action_plan(tmp_path)
+    start = plan.read_text()
+    rows = ("- [ ] Plan the route\n  **Decay ID:** route\n  **Decays:** 2026-11-16\n"
+            "- [ ] Return the call\n  **Decay ID:** call\n  **Decays:** 2026-11-16\n")
+    plan.write_text(start + "## Errands\n" + rows)
+    unnamed = run(tmp_path, *args, "--json")
+    assert unnamed.returncode == 1 and json.loads(unnamed.stdout)["unread"] == [
+        {"id": "route", "line": 17, "heading": 16}, {"id": "call", "line": 20, "heading": 16}]
+    named = run(tmp_path, *args, "--read-heading", "Errands", "--json")
+    assert named.returncode == 0, named.stderr
+    found = json.loads(named.stdout)
+    assert found["open"] == ["time", "cost", "route", "call"] and found["resolved"] == ["door"] and "unread" not in found
+    assert found["headings_read"] == [{"heading": "Errands", "lines": [16]}]
+    said = run(tmp_path, *args, "--read-heading", "Errands").stdout.splitlines()
+    assert said[0].endswith(", 4 open, 1 resolved") and said[1:] == ["also read: Errands (plan line 16)"]
+    # A heading is named by its words: its case, its spacing and the marks around it are set aside, part of it is not it.
+    plan.write_text(start + "### \N{PUSHPIN} **Errands  to run:**\n" + rows)
+    for name, lines in (("errands TO run", [16]), ("Errands", [])):
+        result = run(tmp_path, *args, "--read-heading", name, "--json")
+        assert result.returncode == int(not lines), result.stderr
+        assert json.loads(result.stdout)["headings_read"] == [{"heading": name, "lines": lines}]
+    assert "no such heading: Errands (plan)" in run(tmp_path, *args, "--read-heading", "Errands").stdout
+    plan.write_text(start + "# Errands\n" + rows)  # a named heading is read at any level, where a built-in one is not
+    assert run(tmp_path, *args, "--read-heading", "Errands").returncode == 0 and run(tmp_path, *args).returncode == 1
+    empty = run(tmp_path, *args, "--read-heading", "**")
+    assert empty.returncode == 2 and "day_sweep: name a heading to read by its words" in empty.stderr
+
+
+def test_a_heading_the_caller_does_not_name_stays_unread(tmp_path):
+    """Naming one heading reads that heading: an entry under another, or under a heading of things finished beneath
+    the named one, is still reported where it stands, and the comparison still fails."""
+    plan, review, args = action_plan(tmp_path)
+    plan.write_text(plan.read_text() + "## Errands\n- [ ] Plan the route\n  **Decay ID:** route\n### Done\n- Return the call\n"
+                    "  **Decay ID:** call\n## Notes from the morning\n- Check access\n  **Decay ID:** access\n")
+    mixed = run(tmp_path, *args, "--ask", "access", "--read-heading", "Errands", "--read-heading", "Chores")
+    assert mixed.returncode == 1 and mixed.stdout.splitlines()[1:] == [
+        "also read: Errands (plan line 16)", "no such heading: Chores (plan)",
+        "unread: call (plan line 20, under the heading on line 19)", "unread: access (plan line 23, under the heading on line 22)",
+        "An unread entry is in the plan where the check does not read. It reads entries under a heading for tasks, "
+        "things waited on or things carried. Rename that heading or move the entry, then compare again."]
+    found = json.loads(run(tmp_path, *args, "--ask", "access", "--read-heading", "Errands", "--json").stdout)
+    assert found["open"] == ["time", "cost", "route"] and found["missing"] == []
+    assert found["unread"] == [{"id": "call", "line": 20, "heading": 19}, {"id": "access", "line": 23, "heading": 22}]
+
+
+def test_a_heading_with_its_own_decay_id_is_one_entry_under_a_named_heading(tmp_path):
+    """Six of that seat's reminders were headings with their fields beneath them, as the plan format writes a
+    deadline. Under a named heading such a heading is one entry to its next heading: a bullet beneath it is its
+    detail, and a bullet that is an entry with a Decay ID of its own stays one."""
+    plan, review, args = action_plan(tmp_path)
+    start = plan.read_text()
+    plan.write_text(start + "## Reminders\n"
+                    "### Plan the route\n**Decay ID:** route\n**Decays:** 2026-11-16\n- **Owner:** Driver\n"
+                    "- **Recipient:** Planner\n- Check the bridge first\n"
+                    "### Return the call\n- **Decay ID:** call\n- **Resolved:** 2026-11-13\n- **Evidence:** Call log 4\n"
+                    "### Pack the car\n**Decay ID:** car\n- Book the ferry\n  **Decay ID:** ferry\n  **Decays:** 2026-11-17\n"
+                    "- [ ] Bring the charger\n")
+    asks = [*args, "--ask", "car", "--ask", "ferry"]
+    unnamed = run(tmp_path, *asks, "--json")
+    assert unnamed.returncode == 1 and json.loads(unnamed.stdout)["unread"] == [
+        {"id": "route", "line": 17, "heading": 17}, {"id": "call", "line": 23, "heading": 23},
+        {"id": "car", "line": 27, "heading": 27}, {"id": "ferry", "line": 29, "heading": 27}]
+    roles = tmp_path / "roles.json"
+    roles.write_text(json.dumps({"route": {"owner": "Driver", "recipient": "Planner"}}))
+    named = [*asks, "--read-heading", "reminders", "--expect", "call", "resolved", "--expect", "car", "open",
+             "--review-from", str(roles)]
+    read = run(tmp_path, *named, "--json")
+    assert read.returncode == 0, read.stdout + read.stderr
+    found = json.loads(read.stdout)
+    assert found["open"] == ["time", "cost", "route", "car", "ferry"] and found["resolved"] == ["door", "call"]
+    assert found["roles_checked"] == ["route"] and found["role_gaps"] == []  # the bullets beneath a heading are its detail
+    assert "plan_entries" not in found and "unread" not in found  # and none of them is an entry with no ID
+    assert "also read: reminders (plan line 16)" in run(tmp_path, *named).stdout
+    # A mark that closes a list entry closes such a heading too, and it is then no open entry.
+    plan.write_text(plan.read_text().replace("### Pack the car", "### \N{WHITE HEAVY CHECK MARK} Pack the car"))
+    closed = run(tmp_path, *named)
+    assert closed.returncode == 1 and "unclear: car" in closed.stdout
+    # The heading's Decay ID stands in its own lines. One that follows another bullet is still reported where it stands.
+    plan.write_text(start + "## Reminders\n### Renew the pass\n- Ask at the desk\n- **Decay ID:** pass\n")
+    later = run(tmp_path, *args[:5], "--ask", "pass", "--read-heading", "Reminders", "--json")
+    assert later.returncode == 1 and json.loads(later.stdout)["unread"] == [{"id": "pass", "line": 19, "heading": 17}]
+    # A heading the caller names that carries a Decay ID of its own is that entry, and the bullet beneath is its detail.
+    plan.write_text(start + "## Renew the pass\n**Decay ID:** pass\n- [ ] Ask at the desk\n")
+    own = run(tmp_path, *args[:5], "--ask", "pass", "--read-heading", "Renew the pass", "--json")
+    assert own.returncode == 0 and json.loads(own.stdout)["open"] == ["pass"] and "plan_entries" not in json.loads(own.stdout)
+    # A heading line that opens with inline code is a heading to the plan's reader, and is read as one here.
+    plan.write_text(start + "## Reminders\n`later` ### Renew the pass\n**Decay ID:** pass\n")
+    odd = run(tmp_path, *args[:5], "--ask", "pass", "--read-heading", "Reminders", "--json")
+    assert odd.returncode == 0 and json.loads(odd.stdout)["open"] == ["pass"], odd.stderr
+
+
+def test_a_named_heading_is_read_in_the_earlier_plan_too(tmp_path):
+    """The headings a caller names are read in every plan the comparison reads, so that an open reminder of the
+    earlier plan is carried like any other open entry."""
+    prior, plan = tmp_path / "2026-12-08.md", tmp_path / "2026-12-09.md"
+    prior.write_text("## Open Actions\n- Reply to the introduction\n  **Decay ID:** reply\n"
+                     "## Reminders\n### Renew the pass\n**Decay ID:** pass\n- [ ] Water the plants\n  **Decay ID:** plants\n")
+    plan.write_text("## Open Actions\n- Reply to the introduction\n  **Decay ID:** reply\n")
+    args = ["actions", "--day", plan.stem, "--plan", str(plan), "--carry-from", str(prior)]
+    plain = run(tmp_path, *args, "--json")
+    assert plain.returncode == 0 and json.loads(plain.stdout)["carried"] == ["reply"]
+    named = run(tmp_path, *args, "--read-heading", "Reminders", "--json")
+    found = json.loads(named.stdout)
+    assert named.returncode == 1 and found["carried"] == ["reply", "pass", "plants"] and found["missing"] == ["pass", "plants"]
+    assert found["headings_read"] == [{"heading": "Reminders", "lines": [], "prior_lines": [4]}]
+    said = run(tmp_path, *args, "--read-heading", "Reminders").stdout.splitlines()
+    assert said[1:3] == ["no such heading: Reminders (plan)", "also read: Reminders (prior plan line 4)"]
+    plan.write_text(plan.read_text() + "## Other\n## Reminders\n- [ ] Renew the pass\n  **Decay ID:** pass\n"
+                    "- [ ] Water the plants\n  **Decay ID:** plants\n## Later\n### Reminders\n")
+    both = run(tmp_path, *args, "--read-heading", "Reminders")
+    assert both.returncode == 0 and both.stdout.splitlines()[1:] == [
+        "also read: Reminders (plan lines 5, 11)", "also read: Reminders (prior plan line 4)"]
+    # An open row with no ID under a named heading of the earlier plan stops the comparison, as under a heading of tasks.
+    prior.write_text(prior.read_text() + "## Reminders\n- [ ] A row with no ID\n")
+    unkeyed = run(tmp_path, *args, "--read-heading", "Reminders")
+    assert unkeyed.returncode == 2 and "day_sweep: check prior plan line 10: each open entry needs one distinct" in unkeyed.stderr
+    assert run(tmp_path, *args).returncode == 0
+
+
+def test_actions_count_the_entries_without_an_id_when_the_comparison_passes(tmp_path):
+    """That seat counted 45 readable entries in its plan and three with no ID, where the passing result said nothing
+    of them. The count is given without a failure; where every entry has its ID, nothing new is said."""
+    plan, review, args = action_plan(tmp_path)
+    whole = plan.read_text() + "## Open Actions\n" + "".join(
+        f"- Check {key}\n  **Decay ID:** {key}\n  **Decays:** 2026-11-16\n" for key in ("route", "call"))
+    plan.write_text(whole)
+    clean = run(tmp_path, *args)
+    assert clean.returncode == 0 and len(clean.stdout.splitlines()) == 1
+    assert "plan_entries" not in json.loads(run(tmp_path, *args, "--json").stdout)
+    plan.write_text(whole + "- Handoff note for the evening\n- Keys are at the desk\n  **Decays:** 2026-11-16\n")
+    passed = run(tmp_path, *args, "--json")
+    found = json.loads(passed.stdout)
+    assert passed.returncode == 0 and found["missing"] == [] and found["open"] == ["time", "cost", "route", "call"]
+    assert (found["plan_entries"], found["entries_without_id"]) == (8, 2)
+    assert run(tmp_path, *args).stdout.splitlines()[1:] == [
+        "2 of 8 plan entries carry no Decay ID. Every ID compared has its own entry. An entry with no ID is outside this comparison."]
+
+
+def test_a_failing_comparison_says_what_it_said_before(tmp_path):
+    """The count on a passing comparison and the headings a caller can name change nothing a failing one prints."""
+    plan, review, args = action_plan(tmp_path)
+    start = plan.read_text()
+    scope = "IDs only (5 supplied, source count unchecked), action wording unchecked, "
+    plan.write_text(start + "## Open Actions\n- Send the route and call back\n- Check access\n  **Decays:** 2026-11-16\n")
+    missing = run(tmp_path, *args)
+    assert missing.returncode == 1 and missing.stdout == (
+        scope + "2 open, 1 resolved\nmissing: route\nmissing: call\n"
+        "2 of 6 plan entries carry no Decay ID. A missing ID may be one of them, so it does not show a missed request. "
+        "Give each entry its request's ID, then compare again.\n")
+    assert json.loads(run(tmp_path, *args, "--json").stdout) == {
+        "open": ["time", "cost"], "resolved": ["door"], "missing": ["route", "call"], "unclear": [], "plan_entries": 6,
+        "entries_without_id": 2, "expected": 5, "source_count": None}
+    plan.write_text(start + "## Notes from the morning\n- Plan the route\n  **Decay ID:** route\n  **Decays:** 2026-11-16\n"
+                    "- Return the call\n  **Decay ID:** call\n  **Decays:** 2026-11-16\n- A note with no ID\n")
+    unread = run(tmp_path, *args)
+    assert unread.returncode == 1 and unread.stdout == (
+        scope + "2 open, 1 resolved\nunread: route (plan line 17, under the heading on line 16)\n"
+        "unread: call (plan line 20, under the heading on line 16)\n"
+        "An unread entry is in the plan where the check does not read. It reads entries under a heading for tasks, "
+        "things waited on or things carried. Rename that heading or move the entry, then compare again.\n")
+    plan.write_text(start + "## Open Actions\n- Plan the route\n  **Decay ID:** route\n- Return the call\n  **Decay ID:** call\n"
+                    "- A note with no ID\n")
+    differs = run(tmp_path, *args, "--expect", "time", "resolved")
+    assert differs.returncode == 1 and differs.stdout == scope + "4 open, 1 resolved\ntime: expected resolved, found open\n"
+    assert json.loads(run(tmp_path, *args, "--expect", "time", "resolved", "--json").stdout) == {
+        "open": ["time", "cost", "route", "call"], "resolved": ["door"], "missing": [], "unclear": [],
+        "mismatches": [{"id": "time", "expected": "resolved", "found": "open"}], "expected": 5, "source_count": None}
+
+
 def test_actions_keep_two_asks_from_one_source_row_and_a_separate_reply_visible(tmp_path):
     plan, review, args = action_plan(tmp_path)
     review.write_text(review.read_text().replace("1. Time", "1. Time and place"))
@@ -588,6 +761,72 @@ def test_source_actions_keep_independent_ids_and_check_only_fresh_requests(tmp_p
         requests.write_text(bad)
         result = run(tmp_path, *check)
         assert result.returncode == 2 and "private" not in result.stdout + result.stderr
+
+
+def linked_actions(tmp_path, source="../../shared/notes.md", saved="../shared/notes.md"):
+    """One request whose row links a file: read in a list in one folder, saved in a plan in another."""
+    plans, lists = tmp_path / "plans", tmp_path / "reviews" / "week"
+    plans.mkdir()
+    lists.mkdir(parents=True)
+    plan, review, inventory = plans / f"{ACTION_DAY}.md", lists / "review.md", tmp_path / "requests.json"
+    review.write_text(f"## Priority replies\n1. Read the [notes]({source}) before the call\n")
+    inventory.write_text(json.dumps({"reading": f"Read the [notes]({source}) before the call"}))
+    plan.write_text(f"## Open Actions\n- Read the [notes]({saved}) before the call\n  **Decay ID:** reading\n")
+    return plan, review, ["actions", "--day", ACTION_DAY, "--plan", str(plan), "--source-actions", str(inventory),
+                          "--source-count", "1"]
+
+
+@pytest.mark.parametrize("source,saved", [
+    ("../../shared/notes.md", "../shared/notes.md"),
+    ("../../shared/notes.md#agenda", "../shared/./notes.md#agenda"),
+    ("../../shared/my%20notes.md", "<../shared/my notes.md>"),
+    ("notes.md", "../reviews/week/notes.md"),
+])
+def test_source_actions_compare_a_relative_link_by_the_file_it_leads_to(tmp_path, source, saved):
+    """An operations seat's exact comparison (2026-12-20): ten of forty rows read as different, seven of them only
+    because the request's row and the plan's row named one file from two folders. Each row's link is read from the
+    folder of the file the row stands in."""
+    plan, review, args = linked_actions(tmp_path, source, saved)
+    listed = [*args, "--review-list", str(review), "Priority replies", "reading"]
+    same = run(tmp_path, *listed, "--json")
+    found = json.loads(same.stdout)
+    assert same.returncode == 0 and found["action_gaps"] == [] and found["actions_matched_by_link"] == ["reading"]
+    said = run(tmp_path, *listed)
+    assert ", 1 actions compared, 1 matched by the file a link leads to, 1 open, 0 resolved" in said.stdout
+    assert not any(private in said.stdout + said.stderr for private in ("notes", "shared", "before the call"))
+    # A request given with --ask names no file its row was read in, until the caller names it.
+    asked = [*args, "--ask", "reading"]
+    unplaced = run(tmp_path, *asked, "--json")
+    assert unplaced.returncode == 1 and json.loads(unplaced.stdout)["action_gaps"] == ["reading"]
+    placed = run(tmp_path, *asked, "--source-file", str(review), "reading", "--json")
+    assert placed.returncode == 0 and json.loads(placed.stdout)["actions_matched_by_link"] == ["reading"]
+    again = ["--source-file", str(review), "reading"]
+    for misuse in ([*asked, "--source-file", str(review), "other"], [*listed, *again], [*asked, *again, *again],
+                   [*asked[:5], "--ask", "reading", *again], [*asked, "--source-file", str(plan), "reading"]):
+        refused = run(tmp_path, *misuse)
+        assert refused.returncode == 2 and "day_sweep:" in refused.stderr and "Traceback" not in refused.stderr
+
+
+@pytest.mark.parametrize("old,new", [
+    ("../shared/notes.md", "../shared/other.md"),                    # another file
+    ("../shared/notes.md", "../notes.md"),                           # the same name in another folder
+    ("[notes]", "[the notes]"),                                      # the link's own text
+    ("before the call", "after the call"),                           # the words around it
+    ("../shared/notes.md", "../shared/notes.md#agenda"),             # a place in the file the request does not name
+    ("../shared/notes.md", "../shared/notes.md \"Monday\""),         # a title the request does not have
+    ("../shared/notes.md", "https://example.org/shared/notes.md"),   # an address is compared as written
+    ("[notes](../shared/notes.md)", "notes (../shared/notes.md)"),   # a path that is no link
+    ("../shared/notes.md", "ROOT/shared/notes.md"),                  # the file's path from the root, written out
+])
+def test_source_actions_still_flag_a_link_to_another_file_and_any_other_difference(tmp_path, old, new):
+    plan, review, args = linked_actions(tmp_path)
+    plan.write_text(plan.read_text().replace(old, new.replace("ROOT", os.path.realpath(tmp_path))))
+    result = run(tmp_path, *args, "--review-list", str(review), "Priority replies", "reading", "--json")
+    found = json.loads(result.stdout)
+    assert result.returncode == 1 and found["action_gaps"] == ["reading"] and "actions_matched_by_link" not in found
+    said = run(tmp_path, *args, "--review-list", str(review), "Priority replies", "reading")
+    assert "reading: check action" in said.stdout
+    assert not any(private in said.stdout + said.stderr for private in ("notes", "shared", "the call"))
 
 
 def test_actions_introduction_requires_clarification_then_follows_explicit_reply(tmp_path):

@@ -16,6 +16,34 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.32.0 — A further heading read by name, the count on a passing result, a link compared by its file
+
+On 2026-12-20 an operations seat ran a full comparison on the released check and reported three limits, each apart
+from a missed request. `day_sweep.py actions` now handles all three ([day-sweep.md](day-sweep.md), "Check each
+request against the saved plan" and "Compare the action itself").
+
+Twenty-one reminders stood in the plan under headings the check does not read, and each was reported as `unread`.
+Six were headings with their fields beneath them and fifteen were list rows. `--read-heading TEXT`, repeated for
+each heading, names a further heading to read. A heading is named by its whole text, with its case, its spacing and
+the marks around it set aside. It is read at any level and then works as a heading of tasks does, in the plan and in
+the `--carry-from` plan. Under it a list row is an entry. So is a heading whose own lines carry a Decay ID, the
+named one or a deeper one: it runs to the next heading, and a bullet beneath it is its detail unless that bullet is
+an entry with a Decay ID of its own. The result says where each named heading was read (`headings_read`, and `also
+read:` in the text output) and names one the plan does not have. An entry under a heading neither built in nor named
+is still `unread`, and the comparison still fails.
+
+A separate count found 45 readable entries, three of them with no ID, where the passing result said nothing of
+them. A comparison that passes now gives `plan_entries` and `entries_without_id`, and one line in the text output,
+when some entries carry no ID. When every entry carries one it adds nothing. What a failing comparison prints is
+unchanged.
+
+The exact comparison of 40 rows reported ten differences, and seven were one file written relative to two folders.
+A relative link is now compared by the file it leads to, read from the folder of the file its row stands in: the
+plan's folder for the entry, the `--review-list` file's folder for the request, and the file named with
+`--source-file FILE IDS` for a request given with `--ask`. The link's text, its title, an anchor, an address with a
+scheme and every other word are compared as written, so a link to another file and any other difference in wording
+still fail. The IDs matched this way are listed under `actions_matched_by_link`.
+
 ## v3.31.0 — A missing ID is told apart from a missed request
 
 On 2026-12-19 an operations seat compared two older plans with their requests: nine requests, nine missing IDs, both

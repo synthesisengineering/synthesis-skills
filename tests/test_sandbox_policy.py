@@ -635,12 +635,12 @@ def _seatbelt_profile(shape, home, workspace):
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS's Seatbelt")
 @pytest.mark.parametrize("shape", ["two ancestors", "harness", "deny default"])
-def test_under_a_real_seatbelt_profile_every_probe_is_held_where_the_harnesses_hold_it(mac, tmp_path, shape):
+def test_under_a_real_seatbelt_profile_every_probe_is_held_where_the_harnesses_hold_it(mac, tmp_path, shape, need_sandbox):
     """The probes against the mechanism itself, on a temporary home. Under the profiles shaped as Claude Code's runtime
     and both harnesses build theirs, every probe is held, the moves of each sealed file's folder among them. Under the
     two-ancestor model this test used before, the folders of ~/.claude, ~/.codex and the inbox engine's files can be
-    moved, and the probes say so and put each back (F4-1's review, R1; H1-F7's F7-4). Skipped where a sandbox already
-    holds this run, since Seatbelt refuses to start a second."""
+    moved, and the probes say so and put each back (F4-1's review, R1; H1-F7's F7-4). Where a sandbox already holds this
+    run, Seatbelt refuses to start a second: `need_sandbox` skips it there, or fails it where CI requires the sandbox."""
     sealed_tree(mac)
     (mac / ".synthesis" / "inbox-cleanup").mkdir()
     (mac / ".synthesis" / "inbox-cleanup" / "config.yaml").write_text("imap:\n  host: imap.example.test\n")  # H1-F4
@@ -652,8 +652,6 @@ def test_under_a_real_seatbelt_profile_every_probe_is_held_where_the_harnesses_h
              f"print(json.dumps(sandbox.probes(paths.home(), Path({str(workspace)!r}), brokers=False)))\n")
     done = subprocess.run(["/usr/bin/sandbox-exec", "-p", _seatbelt_profile(shape, mac, workspace), sys.executable, "-c", probe],
                           capture_output=True, text=True, timeout=120, env=os.environ.copy())
-    if done.returncode and "sandbox_apply" in done.stderr:
-        pytest.skip("this run is already inside a sandbox")
     assert done.returncode == 0, done.stderr
     found = {name: (outcome, detail) for name, outcome, detail in json.loads(done.stdout)}
     wrote = {name: v for name, v in found.items() if v[0] == "wrote"}

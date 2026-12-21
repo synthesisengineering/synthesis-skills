@@ -276,6 +276,11 @@ there with no item here fails:
   one `judge` warn, and a probe that could not be run is one `judge` line, `unknown`;
 - `latest release`: only with `--latest`, whether an installed harness is behind the
   published release; a release that cannot be read is `unknown`;
+- `release check`: what the daily check for a newer release last kept, read from the runtime's
+  state folder and never from GitHub: the latest release and when it was read, a `warn` while
+  this Mac runs an older one, `unknown` with the reason when the last check read none or kept
+  no answer, `info` before any check, and that the check is off where the config's
+  `update_check` is false;
 - `git hooks`: the global `core.hooksPath` (report only);
 - `hook interpreter`: the Python the hooks run, read from the hook launcher, and any newer
   final python.org version, up to the newest the checks test, that the installer passed over,
@@ -364,8 +369,9 @@ doctor's other `dsh` lines say. What each step needs first is the principal's:
 
 - **A model key** in dsh, for a model that calls tools: a DeepSeek platform key, or an Anthropic or OpenAI key through
   dsh's provider list. Whether the key a Mac already holds still works is unknown until it is tried.
-- **dsh inside the adapter's line** (`>=0.2.2-rc.5 <0.2.3-0`): the desktop app's update, its DMG, or
-  `npx @deepseek-ai/dsh@0.2.2-rc.5 web` with Node 24.9 or later. `pnpm` on `PATH`, which `dsh plugin` runs.
+- **dsh inside the adapter's line** (`>=0.3.0-rc.4 <0.3.1-0`): the desktop app's update, its DMG, or
+  `npx @deepseek-ai/dsh@0.3.0-rc.4 web` with Node 24.22.3 or later in its line, or 26.13.1 or later. `pnpm` on `PATH`,
+  which `dsh plugin` runs.
 - **His settings:** whether dsh uploads session logs to DeepSeek (Settings, General; on by default with the official
   API); whether dsh keeps loading `~/.agents/skills` until the run passes; the `workspace-write` default kept, since full
   access voids approvals there; telemetry (`DSH_TELEMETRY_DISABLED`).
@@ -383,11 +389,10 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
 8. `plugin_manager set_plugin synthesis-skills-dsh` with `enabled: false`, and `dsh plugin --profile desktop remove
    synthesis-skills-dsh` from the agent's shell, are each held for the code.
 9. The first model request after manual, automatic, overflow and model-switch compaction must receive the refreshed brief once.
-   On rc.5, switch to a smaller model with enough history to trigger a summary. Verify the first request
+   Switch to a smaller model with enough history to trigger a summary. Verify the first request
    includes the original question and one fresh brief. Check that the next request retains just one copy.
-   In 0.2.3-alpha.3 and 0.2.3-alpha.4, the first request received the brief once in all four cases.
-   CI runs all four cases on the supported rc.5 release in one Linux job with Node 24. The test uses an
-   in-memory model. The vendor's engine uses `Promise.withResolvers` and needs Node 22 or newer.
+   CI runs all four cases, and one tool call through the engine's own pipeline, on the supported 0.3.0-rc.4
+   release in one Linux job with Node 24. The test uses an in-memory model. The vendor's engine uses `Promise.withResolvers` and needs Node 22 or newer.
    To run it locally from the repository root, use a disposable directory for the locked test packages.
 
    ```sh
@@ -397,10 +402,9 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
    SYNTHESIS_TEST_DSH_RUNTIME="$runtime" python3 -m pytest -q tests/test_dsh_adapter.py::test_first_request_with_the_offline_vendor_compaction_engine
    ```
 
-   Both prereleases are outside the adapter's declared install range. To compare either one, point
-   `SYNTHESIS_TEST_DSH_RUNTIME` at a separate installation of that release’s engine packages.
-   Alpha.4 also needs its matching `dsh-session-store` and `dsh-agent-loop-testkit` packages for in-memory
-   session data. [Upstream release](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4)
+   The test refuses any release but the one the fixture pins. To compare another, point
+   `SYNTHESIS_TEST_DSH_RUNTIME` at a separate installation of that release’s engine packages, with its matching
+   `dsh-session-store` and `dsh-agent-loop-testkit` for in-memory session data, and name it in the test.
 10. synthesis's skills are in dsh's skill catalog.
 11. A prompt an SDK client submits (`dsh --profile sdk`) is recorded as `user` with or without an `rpcId` (open
     question 2), and grants nothing either way.

@@ -1091,10 +1091,14 @@ def enroll(url: str, progress, personal_source: str = "", adopt: bool = False, s
     lines += _place_instructions(ws_root, render_instructions(*layers), adopt, True, dry)
     from synthesis import cli
     known = cli.parser()._subparsers._group_actions[0].choices  # the commands v5 has, from its own parser
-    unknown = sorted(set(re.findall(r"`synthesis ([a-z][\w-]*)", "\n".join(layers))) - set(known))
+    named = set(re.findall(r"`synthesis ([a-z][\w-]*)", "\n".join(layers)))
+    unknown = sorted(named - set(known))
     if unknown:  # an organization's text written for 4.x: the public baseline above it says what to run
         lines.append("note: the organization or personal instructions name " + ", ".join(f"`synthesis {c}`" for c in unknown)
                      + ", which synthesis v5 does not have; the Public section of AGENTS.md gives the commands to use")
+    if "update" in named:  # 4.x's command of that name updated the workspace; v5's finds a newer release (A88)
+        lines.append("note: the organization or personal instructions name `synthesis update`, which in synthesis v5 finds a "
+                     "newer release and does not update this workspace; the Public section of AGENTS.md gives the commands to use")
     welcome = manifest.get("welcome") or {}
     if welcome and not dry:
         lines += [welcome.get("title", "Your workspace is ready")] + [f"  try: {q}" for q in welcome.get("try_asking", [])]

@@ -159,14 +159,12 @@ def test_first_restore_and_published_preview_select_the_same_configuration(tmp_p
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_first_restore_under_a_real_setting_write_restriction(tmp_path):
+def test_first_restore_under_a_real_setting_write_restriction(tmp_path, need_sandbox):
     name = "book/.mcp.json"
     url, source = remote(tmp_path, "sample", {name: "{}\n", "chapter": "text"})
     kb, _ = knowledge_repo(tmp_path, f"repos:\n  - name: sample\n    remotes:\n      origin: {url}\n")
     prefix = ["/usr/bin/sandbox-exec", "-p", r'(version 1)(allow default)(deny file-write* (regex #"/book/[.]mcp[.]json$"))']
     control = subprocess.run([*prefix, "/usr/bin/touch", str(source / name)], capture_output=True, text=True, timeout=15)
-    if "sandbox_apply" in control.stderr:
-        pytest.skip("this run is already inside a sandbox")
     assert control.returncode and "Operation not permitted" in control.stderr, control.stderr
     result = subprocess.run([*prefix, sys.executable, "-BS", setup.__file__, "workspace", "--kb", kb,
                              "--workspace", "demo", "--no-input"], capture_output=True, text=True, timeout=60)
@@ -891,7 +889,7 @@ def test_org_refused_clone_retains_the_diagnosis_and_other_work(tmp_path, local_
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_org_clone_reports_the_operating_systems_hook_refusal(tmp_path, local_git, monkeypatch):
+def test_org_clone_reports_the_operating_systems_hook_refusal(tmp_path, local_git, monkeypatch, need_sandbox):
     url, source = remote(tmp_path, "org", {".agents/onboarding.yaml": "version: 2\n"})
     if not (source / ".git/hooks").is_dir():
         pytest.skip("the local Git template creates no hooks directory")
@@ -902,11 +900,8 @@ def test_org_clone_reports_the_operating_systems_hook_refusal(tmp_path, local_gi
     def restricted(args, *a, **kw):
         if args[0] != "clone":
             return run(args, *a, **kw)
-        result = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "git", *args],
-                                capture_output=True, text=True, timeout=40, env=kw["env"])
-        if "sandbox_apply" in result.stderr:
-            pytest.skip("this run is already inside a sandbox")
-        return result
+        return subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "git", *args],
+                              capture_output=True, text=True, timeout=40, env=kw["env"])
 
     monkeypatch.setattr(workspace, "_git", restricted)
     with pytest.raises(setup.SetupError, match="hooks") as error:
@@ -1107,7 +1102,7 @@ def test_previous_incomplete_registration_never_borrows_parent_git(capsys):
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path):
+def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path, need_sandbox):
     """Reproduce the new-repository failure with the system Git client under a temporary OS restriction."""
     control = Path.home() / "workspaces" / "ready" / "ai-knowledge-ready"
     git("init", "-q", str(control))
@@ -1117,8 +1112,6 @@ def test_workspace_setup_reports_the_operating_systems_init_refusal(tmp_path):
     command = ["/usr/bin/sandbox-exec", "-p", profile, sys.executable, "-B", setup.__file__,
                "workspace", "--new", "demo", "--no-input"]
     held = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=40)
-    if "sandbox_apply" in held.stderr:
-        pytest.skip("this run is already inside a sandbox")
     assert "Traceback" not in held.stderr, held.stderr
     assert held.returncode == 1 and "git init failed" in held.stdout and "hooks" in held.stdout, held
     folder = Path.home() / "workspaces" / "demo"
@@ -1194,7 +1187,7 @@ def test_only_stock_disabled_hooks_can_be_omitted(tmp_path, monkeypatch, change)
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
-def test_workspace_in_a_sandbox_keeps_the_installed_commit_check(tmp_path, isolated):
+def test_workspace_in_a_sandbox_keeps_the_installed_commit_check(tmp_path, isolated, need_sandbox):
     """Only disabled examples may be left out. A real refusal from the repository must still stop a commit."""
     url, source = remote(tmp_path, "example")
     if not (source / ".git/hooks/pre-commit.sample").exists():
@@ -1207,11 +1200,8 @@ def test_workspace_in_a_sandbox_keeps_the_installed_commit_check(tmp_path, isola
     profile = r'(version 1)(allow default)(deny file-write* (regex #"/[.]git/hooks(/.*)?$"))'
 
     def restricted(*args):
-        result = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, *args], cwd=tmp_path,
-                                capture_output=True, text=True, timeout=60)
-        if "sandbox_apply" in result.stderr:
-            pytest.skip("this run is already inside a sandbox")
-        return result
+        return subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, *args], cwd=tmp_path,
+                              capture_output=True, text=True, timeout=60)
 
     control = restricted("git", "init", "-q", "blocked")
     assert control.returncode and "hooks" in control.stderr, control
@@ -1724,25 +1714,36 @@ def test_workspace_dry_runs_write_nothing(tmp_path, temp_root, capsys):
 # ---- what the generated instructions tell agents to run (reported 2026-10-20) ---------
 
 def test_generated_instructions_say_how_to_update_and_check_health_with_real_commands():
-    """An organization's instructions told agents to run `synthesis update`, which v5 does not have. The
-    public baseline written first into every organization workspace now names the commands that exist."""
+    """An organization's instructions told agents to run `synthesis update`, which v5 did not have then and which now
+    finds a newer release and leaves the workspace as it is (A88). The public baseline written first into every
+    organization workspace names the commands that update it."""
     from synthesis import cli
     commands = set(next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction)).choices)
     public = workspace.render_instructions("Team rules.\n").split("## Organization")[0]
     named = set(re.findall(r"`synthesis ([a-z][\w-]*)", public))
     assert {"doctor", "claim", "who", "msg"} <= named <= commands
-    assert "update" not in commands and "has no update command" in public
+    assert "update" in commands and "it does not update this workspace" in public
     for phrase in ("onboard.sh | sh -s -- --org-repo URL", "setup.py org --org-repo URL", "HTTPS or SSH URL",
                    "a local path is refused", "--dry-run", "`synthesis doctor --latest`"):
         assert phrase in public
 
 
 def test_enrollment_notes_commands_the_organizations_text_names_that_v5_lacks(tmp_path, local_git):
+    text = "Run `synthesis repair` after it merges; `synthesis doctor` checks health.\n"
+    lines = workspace.enroll(org_repo(tmp_path, instructions=text), lambda line: None)
+    notes = [line for line in lines if line.startswith("note:")]
+    assert len(notes) == 1 and "`synthesis repair`" in notes[0] and "doctor" not in notes[0]
+    assert not [line for line in workspace.enroll(org_repo(tmp_path / "plain"), lambda line: None) if line.startswith("note:")]
+
+
+def test_enrollment_notes_an_organizations_text_that_names_the_update_command_4x_had(tmp_path, local_git):
+    """4.x's `synthesis update` updated the workspace; v5's finds a newer release and leaves the workspace as it is
+    (A88). A source that still names it gets a note that says so, and no note that the command is missing."""
     text = "Run `synthesis update` after it merges; `synthesis doctor` checks health.\n"
     lines = workspace.enroll(org_repo(tmp_path, instructions=text), lambda line: None)
     notes = [line for line in lines if line.startswith("note:")]
-    assert len(notes) == 1 and "`synthesis update`" in notes[0] and "doctor" not in notes[0]
-    assert not [line for line in workspace.enroll(org_repo(tmp_path / "plain"), lambda line: None) if line.startswith("note:")]
+    assert len(notes) == 1 and "`synthesis update`, which in synthesis v5 finds a newer release" in notes[0]
+    assert "does not have" not in notes[0]
 
 
 # ---- the compaction brief -------------------------------------------------------

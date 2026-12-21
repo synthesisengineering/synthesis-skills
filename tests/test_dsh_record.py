@@ -4,8 +4,8 @@ dsh keeps each session as an append-only log: a header line, then one event a li
 <root>/--<project>--/<the session id>/session.v4.jsonl, Zstandard-compressed by default with each append batch a frame
 of its own (.jsonl.zstd). Its user/message events tell the principal's typed prompt (source `user` with an rpcId and no
 principal) from injected and automated text. The logs here are made inside each test in the shapes dsh's persistence
-catalog and its committed v4 snapshots show (dsh-v0.2.2-rc.5), every identifier made up. Until the live run passes,
-synthesis claims no protection in dsh; these tests hold what the record can and cannot carry.
+catalog and its committed v4 snapshots show (dsh-v0.2.2-rc.5; 0.3.0-rc.4 writes the same), every identifier made up.
+Until the live run passes, synthesis claims no protection in dsh; these tests hold what the record can and cannot carry.
 """
 
 import glob
@@ -343,6 +343,29 @@ def test_a_log_that_shows_full_access_grants_nothing(dsh_home):
         guards.check(SLACK, CALL, {}, session=session)
 
 
+@pytest.mark.parametrize("kind", ["workspace-root/change", "working-directory/change"])
+def test_a_log_that_shows_the_working_folder_moved_over_a_sealed_folder_grants_nothing(dsh_home, kind):
+    """From 0.3.0 a session's folder can move (a Host move writes workspace-root/change), and its shells then write there. A
+    move over a sealed folder and back leaves the sandbox dsh resolves for a later call clean, so only the log shows it."""
+    session = payload()
+    log = Log(dsh_home).add(marked(kind, {"cwd": str(paths.home().parent)}), marked(kind, {"cwd": WORK}))
+    _grant(dsh_home, session, log)
+    with pytest.raises(approvals.Unverified, match="working folder"):
+        guards.check(SLACK, CALL, {}, session=session)
+
+
+def test_a_move_between_unsealed_folders_changes_nothing_and_one_that_names_no_folder_grants_nothing(dsh_home):
+    session, away = payload(), {"id": "invented-host", "cwd": "/srv/project"}
+    log = Log(dsh_home).add(marked("workspace-root/change", {"cwd": "/work/other", "host": away}),
+                            marked("workspace-root/change", {"cwd": WORK}))
+    _grant(dsh_home, session, log)
+    assert guards.check(SLACK, CALL, {}, session=session) is None
+    log.add(marked("workspace-root/change", {"host": away}))
+    _grant(dsh_home, session, log)
+    with pytest.raises(approvals.Unverified, match="names no working folder"):
+        guards.check(SLACK, CALL, {}, session=session)
+
+
 @pytest.mark.parametrize("sandbox, why", [
     ({"mode": "danger-full-access", "workspaceRoot": WORK, "additionalWritableRoots": []}, "full access"),
     ({"mode": "workspace-write", "workspaceRoot": WORK, "additionalWritableRoots": ["{home}"]}, "writable"),
@@ -495,13 +518,15 @@ def test_dshs_settings_wait_for_the_principals_code_like_every_harnesss(dsh_home
 
 
 def test_the_versions_the_adapter_is_written_for():
-    """The line the research read dsh's source at (0.2.2-rc.5) up to the next patch line, prereleases ordered as SemVer
+    """The line the research read dsh's source at (0.3.0-rc.4) up to the next patch line, prereleases ordered as SemVer
     orders them: numeric identifiers numerically and below alphanumeric ones."""
-    assert dsh.inside("0.2.2-rc.5") and dsh.inside("0.2.2-rc.6") and dsh.inside("0.2.2-rc.10") and dsh.inside("0.2.2")
-    assert not dsh.inside("0.2.2-rc.1") and not dsh.inside("0.2.2-alpha.9") and not dsh.inside("0.2.2-rc")
-    assert not dsh.inside("0.2.3-alpha.3") and not dsh.inside("0.2.3") and not dsh.inside("0.3.0")
-    assert not dsh.inside("v0.2.2") and not dsh.inside("not a version") and not dsh.inside("")
-    assert dsh.ENGINES == ">=0.2.2-rc.5 <0.2.3-0"
+    assert dsh.inside("0.3.0-rc.4") and dsh.inside("0.3.0-rc.5") and dsh.inside("0.3.0-rc.10") and dsh.inside("0.3.0")
+    assert not dsh.inside("0.3.0-rc.3") and not dsh.inside("0.3.0-alpha.9") and not dsh.inside("0.3.0-rc")
+    assert not dsh.inside("0.3.1-alpha.1") and not dsh.inside("0.3.1") and not dsh.inside("0.4.0")
+    assert not dsh.inside("0.2.2-rc.5") and not dsh.inside("0.2.2") and not dsh.inside("0.2.3-alpha.4")  # the line before it
+    assert not dsh.inside("v0.3.0") and not dsh.inside("not a version") and not dsh.inside("")
+    assert dsh.ENGINES == ">=0.3.0-rc.4 <0.3.1-0"
+    assert json.loads((ROOT / ".dsh-plugin" / "package.json").read_text(encoding="utf-8"))["engines"]["dsh"] == dsh.ENGINES
 
 
 def _no_zstd_python() -> str:
