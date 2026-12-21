@@ -35,7 +35,7 @@ Contents:
 
 ## 1.13.0 — read a mark where the recording changes, times to the millisecond, and a split one export holds whole
 
-Three kinds of filing that a review of real meetings found faithful were refused, each for a form the check could
+Four kinds of filing that a review of real meetings found faithful were refused, each for a form the check could
 not read. The rules are in [what a reviewer may set aside](protocol-steps.md#when-recordings-overlap).
 
 - A saved line that carries the rest of a turn from a second recording can open with a mark where the recording
@@ -50,9 +50,20 @@ not read. The rules are in [what a reviewer may set aside](protocol-steps.md#whe
 - The named fetch checks a Google document alone, and it refused every `split_turns` pair. It now accepts one
   where the saved lines listed hold every word of the document's turn and its time, as when another recording completes a turn
   the document stops inside. A turn whose other words stand on another export's line still needs the joint check.
+- A table that pairs the exports' times, row by row, with a note beside each pair, was refused as context: a row
+  had to quote an export's words. A row with no quotation now passes when each cell that holds a time alone gives
+  a time of an export, digit for digit, and two of those cells give times of different exports. A time beside a
+  note alone still fails. So does a row with a turn of a speaker in the filing, or with words after a time that
+  no export holds. Whether two paired times are one moment is the reviewer's to say, and the remainder says so.
 
 Both checks now also hold each export's lines to its own order. A turn held in part could stand anywhere in the
 file, with every word present, and pass; it now fails, naming the two source lines and where they stand.
+
+The first three were built from one-line descriptions. The owner of the filings then reported each form by counts
+and positions, and each now has a test in that form: a bracketed ellipsis that ends the beginning of a turn, where
+the next recording hears the first two words after the cut differently; a recorder's ranges in brackets, with an
+en dash, on lines of their own; and a document's last turn, with no time of its own, that a recorder completes by
+one word. The table of paired times came from the same report.
 
 ## 1.12.0 — check the joins between recordings, and list where two accounts differ
 

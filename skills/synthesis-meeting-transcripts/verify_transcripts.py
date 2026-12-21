@@ -169,8 +169,8 @@ REVIEWED_REMAINDER = [
     "which reading is right where a second account and the file differ (the result counts those places and "
     "--propose lists them), who spoke and when in that account, and any passage of under about 30 words that "
     "only it holds; keep its original export",
-    "whether a line set aside as context belongs to the meeting, and whether a comparison row gives the speaker "
-    "and the time of what it quotes",
+    "whether a line set aside as context belongs to the meeting, whether a comparison row gives the speaker "
+    "and the time of what it quotes, and whether two times a row pairs are one moment",
 ]
 SPLIT_REMAINDER = "when the later part of a turn was said that two saved lines, or two recordings, share"
 MARK_REMAINDER = "whether a mark where a saved line changes recordings says only that"
@@ -329,20 +329,30 @@ def _aside(key, speakers=None):
     return True
 
 
-def _compared(key, speakers, spoken):
-    """Whether a table row compares what the exports say. `spoken` holds each export's words, spaced.
+def _given(keys):
+    """Every time an export gives, as written: on a line of its own or in front of a turn."""
+    return {time for key in keys for time in (_TIMES.findall(key) if _TIME_LINE.fullmatch(key) else (_turn(key) or ((),))[0])}
+
+
+def _compared(key, speakers, spoken, given=()):
+    """Whether a table row compares what the exports say. `spoken` holds each export's words, spaced, and `given`
+    each export's times.
 
     A cell that starts with a time, or is a turn of a speaker in the filing, must quote an export: its
     words stand there in a row. A time alone says nothing, and any other cell is a note. The row needs
-    one quotation, so a time beside a note of the filer's own is still no context."""
-    quoted = 0
+    one quotation, so a time beside a note of the filer's own is still no context. A row with no quotation
+    compares the exports' clocks instead: each cell that holds a time alone gives a time of an export, digit
+    for digit, and two of those cells give times of different exports."""
+    quoted, cited = 0, []
     for text, after in _cells(key) if "|" in key else ():
         words = " ".join(_words(text if after is None else after))
         if words and any(f" {words} " in export for export in spoken):
             quoted += 1
         elif words and not _aside(text, speakers):
             return False
-    return quoted > 0
+        elif after is not None and not words:
+            cited.append({n for n, times in enumerate(given) if times.issuperset(_TIMES.findall(text))})
+    return quoted > 0 or all(cited) and any(len(one | two) > 1 for at, one in enumerate(cited) for two in cited[at + 1:])
 
 
 def _titles(keys, timed=False):
@@ -1053,13 +1063,14 @@ def _audit_sources(pairs):
                    for key in details[number-1][None]["keys"][first-1:last] for turn in [_turn(key)]):
                 fail(saved, number, f"source_context lists a turn or a time from source line {first} to {last}")
     spoken = [" " + " ".join(word for key in detail[None]["keys"] for word in _words(key)) + " " for detail in details]
+    given = [_given(detail[None]["keys"]) for detail in details]
     for number, saved, info in files:
         marks, spans = coverage[saved], info["context"]
         problem = _pairs(spans, len(marks), "saved_context")
         for first, last in () if problem else spans:
             if 1 in marks[first-1:last]:
                 problem = f"saved_context lists a carried line from saved line {first} to {last}"
-            elif not all(_wordless(key) or _aside(key, speakers) or _compared(key, speakers, spoken)
+            elif not all(_wordless(key) or _aside(key, speakers) or _compared(key, speakers, spoken, given)
                          for key in info["saved"][first-1:last]):
                 problem = f"saved_context lists a time, or a turn of a speaker in this filing, from saved line {first} to {last}"
             else:
@@ -1367,6 +1378,7 @@ def propose(pairs, controls=(), readings=False):
     speakers.update(turn[1].casefold() for name, lines in saved.items() for at, key in enumerate(lines)
                     if carriers[name][at] for turn in [_turn(key)] if turn)
     spoken = [" " + " ".join(word for key in theirs for word in _words(key)) + " " for theirs, *_ in plans]
+    given = [_given(theirs) for theirs, *_ in plans]
     labels = {turn[1].casefold() for keys in saved.values() for key in keys for turn in [_turn(key)] if turn}
     report, manifest_rows, review = [], [], dict(sources=[], files=[])
     for number, (theirs, names, state, where, rows, tally, disputed, rests) in enumerate(plans, 1):
@@ -1430,7 +1442,7 @@ def propose(pairs, controls=(), readings=False):
     for index, name in enumerate(sorted(saved), 1):
         lines = saved[name]
         rest = [at for at in range(len(lines)) if not carriers[name][at] and not _wordless(lines[at])]
-        context = [at for at in rest if _aside(lines[at], speakers) or _compared(lines[at], speakers, spoken)]
+        context = [at for at in rest if _aside(lines[at], speakers) or _compared(lines[at], speakers, spoken, given)]
         todo = [at for at in rest if at not in context]
         if context:
             next(item["rows"][Path(name).name] for item in manifest_rows

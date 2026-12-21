@@ -220,8 +220,10 @@ Five more fields on a manifest row record what the reviewer checked. Each holds 
   filing, is refused, with two exceptions. A line that starts with a time and introduces a source passes,
   as in `source_context`. So does a row of a table that compares the exports. Each cell that starts with a
   time, or is a turn of a speaker in the filing, must quote an export word for word, and the row must hold
-  one such quotation. A quotation may run across turns and time blocks. Who said the words, and when,
-  stays with the reviewer.
+  one such quotation. A quotation may run across turns and time blocks. A row with no quotation passes
+  when it pairs the exports' times: each cell that holds a time alone gives a time of an export, digit for
+  digit, and two of those cells give times of different exports. A time beside a note alone is refused.
+  Who said the words, when, and whether two paired times are one moment, stays with the reviewer.
 
 A recorder can write a turn's time on the line above it. The saved turn may carry that time itself when the
 time, the speaker and the words are the same. The same holds for a turn in `split_turns`. A time may run to

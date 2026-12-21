@@ -4965,6 +4965,11 @@ PLUGIN_BUDGET += 29 + 10 + 7 + 5
 # had (5 lines out, 4 in). Holding each export's lines to its own order takes 6.
 PLUGIN_BUDGET += 1 + 1 + 4 + 17 + 1 + 2 + 8 + 3 + 1 + 7 + 2 - 1 + 6
 
+# The same release reads a table that pairs the exports' times, which the same review reported: 12 lines in
+# verify_transcripts.py. Gathering the times an export gives takes 5 with the blank lines around it, the note on a row
+# with no quotation 3, reading the cells that hold a time alone 2, and the two checks that pass the times in 2.
+PLUGIN_BUDGET += 5 + 3 + 2 + 2
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
