@@ -237,9 +237,12 @@ def test_the_line_is_fast_on_a_year_of_records(isolated_home, tmp_path, monkeypa
                          for w in ("alpha", "beta", "gamma") for d in ("day-start", "day-end")],
         config={"workspaces": {"alpha": {"streak": "expected-days"}}})
     cwd = here(tmp_path, monkeypatch)
-    began = time.perf_counter()
-    line = rituals.session_line(cwd, MONDAY)
-    assert time.perf_counter() - began < 0.1 * pace and "streak" in line
+    took = []
+    for _ in range(3):  # the quickest of three, as the pace is: work that got slower is slow each time, and a shared
+        began = time.perf_counter()  # runner's first read of files it has just been given is not (2026-12-21: twice
+        line = rituals.session_line(cwd, MONDAY)  # a quarter of a second on one, where this Mac takes 0.006 s)
+        took.append(time.perf_counter() - began)
+    assert min(took) < 0.1 * pace and "streak" in line, took
 
 
 def test_session_start_carries_the_ritual_line(isolated_home, tmp_path, monkeypatch):
