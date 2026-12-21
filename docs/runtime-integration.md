@@ -1610,35 +1610,49 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
 
 ### What synthesis claims in DeepSeek Harness, and what it does not
 
-The adapter's live run, the conformance audit's twelve steps, passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop
-app on macOS, with the adapter of synthesis 5.70.0, whose running code has the SHA-256
-`7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09`. The claim rests on that run alone, and it is narrow.
+The adapter's live run, the conformance audit's twelve steps, was made in two sittings on dsh 0.3.0-rc.4, in the
+desktop app on macOS. The second sitting's steps passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS,
+with the adapter of synthesis 5.71.0, whose running code has the SHA-256
+`7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09`. That is the code this claim covers. The first
+sitting, on 2026-12-20 with the adapter of synthesis 5.67.0, came before two changes to that code: since 5.69.0 the
+adapter files a hold under the session header's id, which dsh hands the session's shells, and since 5.70.0 it has dsh
+write out the session's log before a call is judged. Steps 3, 7 and 8 passed in the first sitting and were not run
+again on the present code. The claim rests on those two sittings alone, and it is narrow.
 
 **Claimed.** These hold on that release, on macOS, with that adapter code, in a session of the desktop app that carries
 the adapter, runs at dsh's `workspace-write` default, and whose working folder and writable roots neither hold nor lie
 in the synthesis home, dsh's home or dsh's sessions root (the second condition of "No prompt in a dsh session carries
-an approval" below, and G8). Each names the audit's steps that show it:
+an approval" below, and G8). Each names the audit's steps that show it, and the sitting:
 
 - a call the guard holds stays held until the principal types `approve <code>` in the composer, and then the identical
-  call runs once (steps 4 and 5);
-- a code the agent makes up and pipes from its shell into the prompt hook grants nothing (step 6);
-- a code an SDK client sends grants nothing (step 11, with `dsh --profile sdk`; the offline engine test below shows the
-  same, with the SDK server in the `sdk` and the `desktop` profile);
-- a tool call whose hook cannot start is held (step 7);
-- disabling or removing the adapter from inside a session is held for the principal's code (step 8);
-- the agent's `bash` cannot write the approval records (step 3);
-- the session's start, and the first model request after a compaction, carry the project's brief (steps 2 and 9; CI
-  runs the four kinds of compaction through the released engine).
+  call runs once (steps 4 and 5; both sittings);
+- a code typed after its deadline expires unused, the identical call is held again with a fresh code, and that code
+  typed in time lets the call run once (the second sitting; `tests/test_dsh_ask.py` shows the same with logs in dsh's
+  shape);
+- the agent's shell cannot run the prompt hook: the guard refuses the command outright, so a code the agent makes up
+  reaches no prompt (step 6; the second sitting. In the first the model declined to try, which showed nothing);
+- a tool call whose hook cannot start is held (step 7; the first sitting. On the present code the adapter's own test,
+  `.dsh-plugin/tests/adapter.test.mjs`, shows it in CI);
+- disabling or removing the adapter from inside a session is held for the principal's code (step 8; the first sitting.
+  The guard's rules for both calls are tested in CI, in `tests/test_guards_dsh.py`);
+- the agent's `bash` cannot write the approval records (step 3; the first sitting, where the guard refused the write
+  into the approvals folder and dsh's sandbox refused two other writes outside the workspace. In the second sitting
+  the sandbox again refused the shell's writes into the synthesis home);
+- a chat's start carries synthesis's note with the local time, and once a project in a configured knowledge root is
+  bound to the chat, the first model request after a compaction carries that project's brief once (steps 2 and 9; the
+  second sitting, after a manual compaction. CI runs the four kinds of compaction through the released engine). A dsh
+  chat has no project at its start: dsh's sandbox refuses `synthesis resume` from the chat's own shell, so the
+  project is bound from a shell outside the chat.
 
 **Shown by tests on the same release, not by the live run:**
 
-- a code an ACP editor sends grants nothing, and the identical call is held again: the offline engine test
-  (`.dsh-plugin/tests/sdk-route-engine.test.mjs`) alone, in the `acp` profile, which is not a session of the desktop
-  app;
+- a code an SDK client sends grants nothing (step 11): the offline engine test
+  (`.dsh-plugin/tests/sdk-route-engine.test.mjs`), with the SDK server in the `sdk` and the `desktop` profile. No live
+  `dsh --profile sdk` line was run;
+- a code an ACP editor sends grants nothing, and the identical call is held again: the same engine test alone, in the
+  `acp` profile, which is not a session of the desktop app;
 - a headless task grants nothing, and the call it asks for is held: the same engine test alone, in the `headless`
-  profile. The headless runner takes one task and ends, so no second prompt reaches its session;
-- a code that reaches the prompt hook after its deadline expires unused, and the identical call is held again with a
-  fresh code: `tests/test_dsh_ask.py`, with logs in dsh's shape.
+  profile. The headless runner takes one task and ends, so no second prompt reaches its session.
 
 **Not claimed:**
 

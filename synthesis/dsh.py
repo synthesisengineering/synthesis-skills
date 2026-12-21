@@ -31,7 +31,7 @@ ENGINES = f">={FLOOR} <{NEXT}-0"  # its engines.dsh, by which dsh admits the bun
 FORMATS = (4,)  # the log formats read here; another is refused until synthesis reads it
 FULL = "danger-full-access"
 MOVES = ("working-directory/change", "workspace-root/change")  # the events that move a session's folder, and its writes with it
-RUN = {"release": "0.3.0-rc.4", "date": "2026-12-21", "profile": "desktop", "system": "macOS", "synthesis": "5.70.0",
+RUN = {"release": "0.3.0-rc.4", "date": "2026-12-21", "profile": "desktop", "system": "macOS", "synthesis": "5.71.0",
        "adapter": "7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09"}  # the live run that passed; its adapter code's SHA-256
 SYSTEM = {"darwin": "macOS", "linux": "Linux", "win32": "Windows"}.get(sys.platform, sys.platform)  # this one, in RUN's words
 LOG = re.compile(r"session(?:\.v([1-9][0-9]*))?\.jsonl(\.zstd)?")

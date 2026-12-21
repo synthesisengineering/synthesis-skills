@@ -417,14 +417,23 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
     test since it writes from the agent's `bash` alone (4), how dsh matches `engines.dsh` against its prereleases (6),
     and Creator mode's tool list (7).
 
-The run passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS with the adapter of synthesis 5.70.0, whose
-running code has the SHA-256 `7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09`, and is recorded in the
-project's records. synthesis 5.71.0, the change that says dsh is protected, names that release, keeps `engines.dsh`
-pinned to its line (`>=0.3.0-rc.4 <0.3.1-0`), holds the adapter to that code in CI, and states the claim's limits in
-the runtime contract. Question 4 stays open by name, so the contract does not claim what an MCP stdio server or a
-persistent terminal can write. A run on another release, another system or changed adapter code is recorded the same
-way, in `RUN` in `synthesis/dsh.py`, and protection there is said only once it passes. A step that fails is fixed from
-source and the run is made again.
+The run was made in two sittings on dsh 0.3.0-rc.4, in the desktop app on macOS, and is recorded in the project's
+records. The first, on 2026-12-20 with the adapter of synthesis 5.67.0, passed steps 1, 3, 4, 5, 7, 8 and 10. The
+second passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS, with the adapter of synthesis 5.71.0, whose
+running code has the SHA-256 `7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09`: steps 4 and 5 again,
+a code typed after its deadline, step 6 and step 2. Step 6 passed as the guard's refusal of the command that runs the
+prompt hook, so the piped prompt never reached it. Step 2 passed as the brief on the first model request after a manual
+compaction, for a project bound to the chat from a shell outside it: a dsh chat has no project at its start, because
+dsh's sandbox refuses the selection from the chat's own shell. Steps 9 and 11 are CI's, on the released engine with an
+in-memory model: no live model switch was made, and no live `dsh --profile sdk` line was run. Step 12's questions are
+each answered or left open by name in the project's records. The adapter's running code changed twice between the
+sittings (in 5.69.0 and 5.70.0), and steps 3, 7 and 8 were not run again on the present code. synthesis 5.72.0, the
+change that says dsh is protected, names that release, keeps `engines.dsh` pinned to its line
+(`>=0.3.0-rc.4 <0.3.1-0`), holds the adapter to that code in CI, and states the claim's limits in the runtime
+contract. Question 4 stays open by name, so the contract does not claim what an MCP stdio server or a persistent
+terminal can write. A run on another release, another system or changed adapter code is recorded the same way, in `RUN`
+in `synthesis/dsh.py`, and protection there is said only once it passes. A step that fails is fixed from source and the
+run is made again.
 
 ## Continuity: the handoff exercise
 
