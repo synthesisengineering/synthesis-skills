@@ -342,8 +342,10 @@ function reportedFolder (ctx, session) {
   } catch {}
 }
 
+// The header's id, which dsh hands each shell of the session as DSH_SESSION_ID (0.3.0-rc.4's shell environment): the chat
+// the hook files a hold under is then the chat `synthesis approvals` reads in that session's own shell.
 function idOf (session) {
-  return String(session?.id ?? session?.header?.id ?? '')
+  return String(session?.header?.id ?? session?.id ?? '')
 }
 
 function words (content) {

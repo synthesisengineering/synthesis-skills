@@ -17,6 +17,12 @@ GUIDE = ("Ask once. Before asking about a guarded action, use synthesis approval
          "and deadline. Say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …'. "
          "Offer both approve and reject with the same code, free text only. No preliminary yes. Never run an "
          "action to find out whether it needs a code.")
+# In a DeepSeek chat, whose sandbox refuses the write a preparation makes, the guard's hold is the ask (C9).
+DSH_GUIDE = ("Ask once. In this DeepSeek chat a call the guard holds answers with its hold: the exact command or message, "
+             "the code, both typed choices (approve or reject followed by the code) and the reply deadline. Make that hold "
+             "your reply as it stands, with all four, and say 'I recommend approving/rejecting because …', 'If you approve …'"
+             " and 'If you reject …'. Run no command first, synthesis approvals prepare included: DeepSeek's sandbox refuses "
+             "the write it makes. No preliminary yes.")
 
 
 def reply_problem(reply, session):
@@ -33,6 +39,7 @@ def reply_problem(reply, session):
 
 def problem(question, session, options=None):
     """Flag a premature consent question. This presentation check grants no authority."""
+    guide = DSH_GUIDE if paths.harness(session) == "dsh" else GUIDE
     text = re.sub(r"[*_\x60]", "", question).lower()
     ask = re.search(r"\b(?:(?:may|can|should|shall) i (?:send|post|share|publish|deploy|install|update|apply|change|"
                     r"run|open|push|merge|enable|disable|register|wake|ask|remove|submit|grant|allow)|"
@@ -40,7 +47,7 @@ def problem(question, session, options=None):
     choices = [(verb, code) for verb, group in re.findall(rf"\b(approve|reject)\s+({approvals.CODE_LIST})", text)
                for code in re.findall(approvals.ONE, group)]
     if options and re.search(rf"\b(?:approve|reject)\s+{approvals.ONE}", str(options), re.I):
-        return "Do not prefill a decision or put an approval code in a button. " + GUIDE
+        return "Do not prefill a decision or put an approval code in a button. " + guide
     # A made-up passphrase is another consent request, even without a question mark.
     action = r"(?:send|post|share|publish|deploy|install|apply|grant|submit|wake|push|merge|enable|disable)"
     request = re.search(REPLY + rf"""["'“‘]?(?:yes\b.{{0,120}}?\b)?{action}\b""", text)
@@ -48,22 +55,22 @@ def problem(question, session, options=None):
     alternative = (any(re.match(action + r"\b", s) for s in labels)
                    and any(re.match(r"(?:hold|skip|cancel|reject|no|don't|don’t)\b", s) for s in labels))
     if not choices and (request or alternative) and "no synthesis code required" not in text:
-        return GUIDE + " Do not substitute a custom reply or button for the decision."
+        return guide + " Do not substitute a custom reply or button for the decision."
     if not (ask or choices or request or alternative):
         return ""
     if choices:
         yes = {c for verb, c in choices if verb == "approve"}
         no = {c for verb, c in choices if verb == "reject"}
         if options or yes != no:
-            return "Give both typed choices with the same code in a blank field. " + GUIDE
+            return "Give both typed choices with the same code in a blank field. " + guide
         if any(not approvals.reply_deadline(c, paths.session_id(session)) for c in yes):
             return "Check the outstanding decision in this chat. A code shown has no current reply window here."
     elif ask and "no synthesis code" not in text and re.search(
             r"\b(?:send|post|share|deploy|install|apply|change|enable|disable|register|wake|submit|grant)\b", ask[0]):
-        return GUIDE + " If verified code-free, say 'no Synthesis code required' and ask only for necessary authority."
+        return guide + " If verified code-free, say 'no Synthesis code required' and ask only for necessary authority."
     if not (re.search(r"\brecommend (?:approv(?:al|ing|e)|reject(?:ion|ing)?)\b.{0,240}\bbecause\s+\w", text)
             and all(re.search(r"\bif you " + verb + r"\b[,: ]+\s*\w", text) for verb in ("approve", "reject"))):
-        return "Explain both outcomes and give your recommendation with a reason. " + GUIDE
+        return "Explain both outcomes and give your recommendation with a reason. " + guide
     return ""
 
 

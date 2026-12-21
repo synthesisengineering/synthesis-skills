@@ -621,6 +621,10 @@ def cmd_approvals(args) -> int:
         if args.action != "prepare" or not args.file:
             print("Nothing ran. Prepare a private JSON file first. Only the installed hook can review it.", file=sys.stderr)
             return 1
+        if paths.harness() == "dsh":  # its sandbox refuses the write a preparation makes, and the guard's hold is the ask (C9)
+            print("Nothing ran. A DeepSeek chat prepares nothing: make the call the principal asked for, and when the guard "
+                  "holds it, make that hold your reply as it stands.", file=sys.stderr)
+            return 1
         from synthesis import decisions
         try:
             print(decisions.prepare(args.file, session))
@@ -628,6 +632,12 @@ def cmd_approvals(args) -> int:
             print(f"Could not prepare this decision. {exc}", file=sys.stderr)
             return 1
         return 0
+    blocked = approvals.unreadable()
+    if blocked or not session["session_id"]:  # never "nothing outstanding" where what waits cannot be read
+        print(f"synthesis cannot read its approval state from inside this sandbox ({blocked}), so whether a hold waits in "
+              "this chat is not known here. Show the principal the hold a call returned, as it stands, until its deadline."
+              if blocked else "This shell names no chat, so which approvals are its chat's is not known here.", file=sys.stderr)
+        return 1
     rows = approvals.outstanding(session)
     for code, state, deadline, summary in rows:
         when = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(deadline)) if deadline else ""

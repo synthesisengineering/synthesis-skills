@@ -173,7 +173,9 @@ a selectable response or a queued message of unknown authorship leaves the actio
 The same-chat request survives. Each other harness keeps its own native input checks.
 
 `synthesis approvals` shows this chat’s waiting requests, verified approvals and their
-deadlines. Type `withdraw <code>` in the chat before dispatch to cancel the request.
+deadlines. Where it cannot read the approval records (a sandbox that keeps the shell out of
+them) or the shell names no chat, it says so and exits 1; it never reports that nothing waits.
+Type `withdraw <code>` in the chat before dispatch to cancel the request.
 The guard spends an approval on the exact action. A different recipient, input file or
 permission requires its own preview. Recheck the account, current task and any stated
 conditions at dispatch. After an uncertain result, check the provider for the exact
@@ -1642,6 +1644,22 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   The startup hook leaves project selection to the user. DeepSeek delivers injected text in the user role.
   The adapter marks startup, refreshed briefs and prompt context as automatic reminders in the model input.
   Their recorded source stays `synthesis`. They cannot supply an approval. A stop correction stays a direct request.
+- **Asking for a code.** dsh's sandbox lets a session's shells write only inside its workspace, so
+  `synthesis approvals prepare`, which stages a draft in the synthesis state folder, cannot run there; in a dsh shell it
+  prepares nothing and says what to do instead. The guard's hold is the ask. The start-up note, with a project selected
+  or not, and every hold tell the model to make the hold its reply as it stands (the exact command or message, the code,
+  both typed choices and the deadline) and to run no command first; a reply the turn-end check sends back for asking too
+  early carries the same note.
+- **A code that comes late.** dsh appends the principal's prompt to its log only after the prompt hook has read it
+  (the agent loop claims the queued message, runs `agent/pre-step`, then appends `user/message`), so no record can show
+  a code typed in time that reached the hook past its deadline. Such a code is spent unused at once, and the note says it
+  expired and was not used, and that the identical call, run once more and only once, is held again with a fresh code
+  and deadline, the hold the model then shows. A later-typed copy of the spent code grants nothing either.
+  [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent-loop/src/agent.ts)
+- **`synthesis approvals` in the session's shell.** Every event names the chat by the session header's id, which dsh
+  hands each shell of the session as `DSH_SESSION_ID`, so the command lists the holds of that same chat. Where the shell
+  cannot read the approval records, or names no chat, it says so and exits 1, never that nothing waits.
+  [Shell environment](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/shell/shell-env/src/index.ts)
 
 ### The record, and when an approval counts there
 
