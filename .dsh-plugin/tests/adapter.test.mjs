@@ -191,6 +191,22 @@ test('every tool call runs pre-tool-use, and a deny is both the call\'s denial a
   assert.match(h.guards[0](read), /did not judge/)  // a verdict lets one call through, once
 })
 
+test('every event names the chat by its header id, the one dsh hands the session\'s shells as DSH_SESSION_ID', async () => {
+  const stub = stubHook()
+  const h = harness()
+  createAdapter(h.ctx, { hook: stub.hook })
+  const a = { ...agent('session-handle'), session: { id: 'session-handle', header: { id: 'session-logged', cwd: '/work/project' } } }
+  await h.emit('agent/created', { agent: a, source: 'startup' })
+  const typed = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'go on' }], source: { kind: 'user', rpcId: 'rpc-1' } }
+  await h.emit('agent/pre-step', { agent: a, messages: [typed], turn: 1, step: 1 }, async () => ({ kind: 'enter', messages: [typed] }))
+  await h.emit('tools/pre-execute', { name: 'bash', arguments: { command: 'ls' }, callId: 'c', token: Symbol('c'), agent: a },
+               async () => ({ kind: 'allow' }))
+  await h.emit('agent/turn-stopping', { agent: a })
+  const calls = stub.calls()
+  assert.deepEqual(calls.map((c) => c.event), ['session-start', 'user-prompt-submit', 'pre-tool-use', 'stop'])
+  for (const call of calls) assert.deepEqual([call.payload.session_id, call.env.DSH_SESSION_ID], ['session-logged', 'session-logged'])
+})
+
 // Only the case about the limit runs with a short one: on a loaded runner a stub hook can take longer than half a second
 // to start, and the others would then be held for the limit, not for what they test (CI, 2026-12-01).
 for (const [what, answer, said, limit] of [
