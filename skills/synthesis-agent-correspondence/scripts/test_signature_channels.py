@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-SKILL = Path(__file__).resolve().parents[1] / "SKILL.md"
+# The section moved word for word from SKILL.md to references/signature-links.md in 4.8.0; binding rule 9 points there.
+SKILL = Path(__file__).resolve().parents[1] / "references" / "signature-links.md"
 
 
 def test_named_hyperlink_rule_present() -> None:

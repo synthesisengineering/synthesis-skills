@@ -48,6 +48,7 @@ class Session:
     briefed: str = ""  # the project whose brief this session was last given
     version: str = ""  # the runtime release this session last saw; a newer one earns a note once
     ended: float = 0.0  # when its last turn ended, for the next prompt's time-away note
+    prompted: float = 0.0  # when its last turn began: one that ends after a wake and then idles shows the wake lost
     root: str = ""  # the Codex session a thread an agent spawned works in, whose claims are its own (R5, R11)
     started: float = 0.0
     seen: float = 0.0
@@ -218,11 +219,11 @@ def mine(seat: Session, me: str, root: str = "") -> bool:
 
 
 @contextmanager
-def _claim_lock():
-    """One claim decision at a time, so two sessions can't both win the same path."""
+def _claim_lock(name: str = "claims.lock"):
+    """One claim decision at a time, so two sessions can't both win the same path (with `wakes.lock`, a seat's one wake)."""
     import fcntl
 
-    path = paths.board() / "claims.lock"
+    path = paths.board() / name
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
@@ -409,6 +410,36 @@ def message_heading(message: dict) -> str:
     """Give a receiving chat the same assignment ID in its prompt and inbox."""
     receipt = f" (assignment receipt {message['id']})" if message.get("assignment") is True else ""
     return f"from {message['from']} to {message['to']}{receipt}"
+
+
+NUDGE = "A board message is waiting for this session. Run `synthesis inbox` to read it."  # a wake's text, fixed: nothing else
+WAKE_GRACE = 60  # the seconds a harness has to deliver a wake once the turn it was queued behind has ended
+
+
+def _wake(session_id: str) -> Path:
+    return paths.board() / "wakes" / _session_file(session_id).name
+
+
+def claim_wake(session_id: str) -> float:
+    """The one wake a seat may hold (A91, 2026-12-21: three queued behind one long turn, each for mail read meanwhile,
+    ran as three turns at its end): 0 when the caller is to queue it, recorded now; else when the pending one was queued,
+    whose delivery shows every message that came before it. One its harness lost (a turn that ended after it, then
+    WAKE_GRACE seconds with no turn begun) or older than STALE_SECONDS is not pending."""
+    with _claim_lock("wakes.lock"):
+        at, me, now = float(paths.read_json(_wake(session_id)).get("at", 0)), load(session_id), time.time()
+        if at and now - at < STALE_SECONDS and not (me and me.ended > max(at, me.prompted) and now - me.ended > WAKE_GRACE):
+            return at
+        paths.write_json(_wake(session_id), {"at": now})
+        return 0.0
+
+
+def woken(session_id: str, prompt: str) -> bool:
+    """Whether a prompt is a wake being delivered. Its record goes before the prompt hook reads the inbox, so a message
+    that comes after that read is woken for anew, and one that came before it is in the read."""
+    if prompt.strip() != NUDGE:
+        return False
+    _wake(session_id).unlink(missing_ok=True)
+    return True
 
 
 def _held(session_id: str, box: str, read_too: bool = False):

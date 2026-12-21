@@ -35,6 +35,13 @@ sentence after "When NOT to apply" saying rule 6 still applies there without a b
 references/audit-and-precondition.md pointing the stranger read at messages and adapted prose. The skill keeps no
 release notes, so this section is the record of the change.
 
+## 2.3.0: first contact (2026-12-21)
+
+Added, nothing removed or reworded: a "First contact" subsection under "Short messages" in references/first-use.md (what
+the opening of a message to a reader new to its context must say before any example, what an ordinary first message
+that introduces nothing owes, the evidence that never answers those questions, and six invented cases), and its line in
+that file's own contents list. SKILL.md changed only in its version.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

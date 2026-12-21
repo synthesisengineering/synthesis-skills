@@ -465,8 +465,19 @@ def _backlog(project_dir: Path, context: str) -> str:
             f"Build planning: {result['decision']}. " + " ".join(priority)[:180]).strip()
 
 
+class Unbound(Exception):
+    """A brief that was read for a session the board could not record as working the project, and what the board still
+    has (2026-12-21: in a DeepSeek chat's shell, whose sandbox keeps the synthesis home read-only, resume ended in a
+    traceback and the brief was lost)."""
+
+    def __init__(self, brief: str, was: str, why: OSError):
+        super().__init__(str(why))
+        self.brief, self.was, self.why = brief, was, why
+
+
 def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bool = False) -> str:
-    """The text a session needs to pick up a project, or the question it must ask first."""
+    """The text a session needs to pick up a project, or the question it must ask first. Unbound where the brief was read
+    and the board refused the binding."""
     me = board.load(session_id) if session_id else None
     found = locate(name)
     if not found:
@@ -526,7 +537,10 @@ def resume(name: str, session_id: str = "", *, switch: bool = False, refresh: bo
         lines += ["", "Before working:"] + [f"- {w}" if not w.startswith("  ") else w for w in warnings]
     lines += _recent_conversation(pid, session_id)
     if session_id and not (refresh and me and me.project == pid and me.briefed == pid):
-        board.touch(session_id, project=pid, harness=paths.harness(), briefed=pid)  # the brief is in this text
+        try:
+            board.touch(session_id, project=pid, harness=paths.harness(), briefed=pid)  # the brief is in this text
+        except OSError as exc:
+            raise Unbound("\n".join(lines), me.project if me else "", exc) from exc
     return "\n".join(lines)
 
 
