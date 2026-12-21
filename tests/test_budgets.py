@@ -4964,6 +4964,15 @@ PLUGIN_BUDGET += 29 + 10 + 7 + 5
 # lists (7) and the count in its result (2), less 1 where the saved lines an export carries replace the refusal they
 # had (5 lines out, 4 in). Holding each export's lines to its own order takes 6.
 PLUGIN_BUDGET += 1 + 1 + 4 + 17 + 1 + 2 + 8 + 3 + 1 + 7 + 2 - 1 + 6
+# 1.13.0 of the transcripts skill, at commit time: a short whole meeting passes the gate on its filing record, and the
+# records are checked as the git index holds them: 156 lines, all in fetch-meeting.py. The usage lines and the note on
+# the two modes take 5, the subprocess import 1. The header reader shared by the saved headers and the index takes 6 (a
+# function over text, 20 in, and the reader's loop that now calls it, 14 out), and the record parser shared with
+# read_filing 4. The commit-time section takes 131, each part with the two blank lines after it: its heading and four
+# patterns (9), git run with the environment it inherits (9), the index's regular files (11), their bytes from one
+# cat-file (14), a record's checks (32), the staged files in a source-filings folder (20), the records that cover one
+# meeting file (24) and the command's lines and exit (12). The options take 5 and running them before any config 4.
+PLUGIN_BUDGET += 5 + 1 + 6 + 4 + 9 + 9 + 11 + 14 + 32 + 20 + 24 + 12 + 5 + 4
 
 
 def test_core_stays_within_its_budget():

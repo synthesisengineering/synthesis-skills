@@ -8,6 +8,8 @@ Cross-platform: macOS, Linux, Windows.
 Usage:
   fetch-meeting.py [MEETING-NAME] [--date YYYY-MM-DD] [--account EMAIL]
   fetch-meeting.py --window FROM THROUGH        # which docs in the window are saved, and how far the watermark may move
+  fetch-meeting.py --staged-filings             # at commit time: every file staged in a source-filings folder is a valid record
+  fetch-meeting.py --covers PATH                # at commit time: a valid filing record lists this meeting file's staged bytes
 
 Examples:
   fetch-meeting.py                      # today's standup (default)
@@ -30,6 +32,9 @@ The search reads names and modified dates, and a shortcut is never taken for a d
 document must match. `--document-id` reads a reviewed document instead, after checking it against the
 saved header and transcript tab. A Google image address that changed is reported apart from changed
 notes or speech: Google signs a new address for the same image, and no image is ever compared.
+
+`--staged-filings` and `--covers` are for a transcripts repository's pre-commit hook. They read the git index of the
+repository here and nothing else, write nothing, load no config and reach no server; any error exits nonzero.
 """
 
 from __future__ import annotations
@@ -40,10 +45,11 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
@@ -259,27 +265,33 @@ def earlier_read(paths, selected: dict):
     return found if found["in_source"] and held else None
 
 
+def header_ids(text: str) -> tuple:
+    """(source lines, every Google document they name) of a meeting file's header, read as a text file reads: its first
+    4000 characters, the front matter, and the lines up to the first heading that is not a metadata heading."""
+    header = text.replace("\r\n", "\n").replace("\r", "\n")[:4000]
+    if header.startswith("---\n"):
+        header = header.removeprefix("---").replace("\n---\n", "\n", 1)  # retain the metadata and following header
+    lines, ids = [], set()
+    for line in header.splitlines():
+        if line.strip() == "---":
+            break
+        heading = re.match(r"^#{2,6}[ \t]+(.+)", line)
+        if heading and heading[1].strip().casefold() not in {"source", "sources", "provenance", "metadata", "meeting details"}:
+            break
+        lines.append(line)
+        ids.update(GOOGLE_DOC_REFERENCE.findall(line))
+        if SOURCE_ROW.match(line):
+            ids.update(LABELED_GOOGLE_ID.findall(line))
+    return lines, ids
+
+
 def filed_headers(meetings: Path):
     """Yield the active records, their source lines and every Google document they name."""
     for path in sorted(meetings.glob("*.md")) if meetings.is_dir() else []:
         if re.search(r"\.old-\d{14}\.md$", path.name):
             continue  # a retained export is not the active meeting record
         with path.open(encoding="utf-8", errors="replace") as stream:
-            header = stream.read(4000)
-        if header.startswith("---\n"):
-            header = header.removeprefix("---").replace("\n---\n", "\n", 1)  # retain the metadata and following header
-        lines, ids = [], set()
-        for line in header.splitlines():
-            if line.strip() == "---":
-                break
-            heading = re.match(r"^#{2,6}[ \t]+(.+)", line)
-            if heading and heading[1].strip().casefold() not in {"source", "sources", "provenance", "metadata", "meeting details"}:
-                break
-            lines.append(line)
-            ids.update(GOOGLE_DOC_REFERENCE.findall(line))
-            if SOURCE_ROW.match(line):
-                ids.update(LABELED_GOOGLE_ID.findall(line))
-        yield path, lines, ids
+            yield (path, *header_ids(stream.read(4000)))
 
 
 def saved_ids(meetings: Path, account=None, document_ids=None, *, recheck=None) -> dict:
@@ -325,15 +337,19 @@ def filing_path(meetings, account, file_id):
     return meetings.parent / "source-filings" / "google-drive" / (key + ".json")
 
 
+def parse_filing(data: bytes) -> dict:
+    note = json.loads(data)
+    if not isinstance(note, dict) or not isinstance(note.get("files"), dict) or not 0 < len(note["files"]) <= 10000:
+        raise ValueError("unreadable Google filing record; restore its reviewed copy")
+    return note
+
+
 def read_filing(path):
     try:
         data = verify_transcripts.read_exact(path)
     except FileNotFoundError:
         return None, None
-    note = json.loads(data)
-    if not isinstance(note, dict) or not isinstance(note.get("files"), dict) or not 0 < len(note["files"]) <= 10000:
-        raise ValueError("unreadable Google filing record; restore its reviewed copy")
-    return note, hashlib.sha256(data).hexdigest()
+    return parse_filing(data), hashlib.sha256(data).hexdigest()
 
 
 def record_filing(path, note, replaces):
@@ -593,6 +609,137 @@ def save(out_file: Path, text: str, force: bool) -> None:
     out_file.write_text(text, encoding="utf-8")
 
 
+# --- At commit time: filing records and meeting files as the git index holds them ------------
+
+
+RECORD_PATH = re.compile(r"(?:(.+)/)?source-filings/[^/]+/[0-9a-f]{64}\.json")
+MEETING_PATH = re.compile(r"(?:(.+)/)?meetings/([^/]+\.md)")
+PLAIN_NAME = re.compile(r"[^/\\\x00-\x1f\x7f]+\.md")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def git(*args, data=None) -> bytes:
+    """git in the repository here with the environment as it is, so that during a commit it reads the index being
+    committed (`git commit -o <paths>` names a temporary one in GIT_INDEX_FILE)."""
+    done = subprocess.run(["git", *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if done.returncode:
+        raise OSError(f"git {args[0]} exited {done.returncode}: {' '.join(done.stderr.decode('utf-8', 'replace').split())[:200]}")
+    return done.stdout
+
+
+def index_entries() -> dict:
+    """{path: blob ID} of each regular file the git index holds; a symlink or a conflicted entry is no file."""
+    entries = {}
+    for entry in filter(None, git("ls-files", "--stage", "-z").split(b"\0")):
+        meta, path = entry.split(b"\t", 1)
+        mode, oid, stage = meta.split()
+        if mode in (b"100644", b"100755") and stage == b"0":
+            entries[path.decode("utf-8", "surrogateescape")] = oid
+    return entries
+
+
+def index_bytes(entries: dict, paths) -> dict:
+    """The bytes the index holds at each path, read with one `git cat-file --batch`."""
+    paths = list(paths)
+    out, at, held = git("cat-file", "--batch", data=b"".join(entries[p] + b"\n" for p in paths)), 0, {}
+    for path in paths:
+        end = out.index(b"\n", at)
+        fields = out[at:end].split()
+        if len(fields) != 3 or fields[1] != b"blob":
+            raise ValueError("the index names an object git cannot read as a file")
+        at = end + 1 + int(fields[2])
+        held[path], at = out[end + 1:at], at + 1
+    return held
+
+
+def filing_refusal(record: str, data: bytes, entries: dict):
+    """Why the record at `record`, holding `data`, is no filing of meeting files in the index, in plain words that quote
+    no file; None when it is one. The importer writes a record only after every file it lists passed against the source."""
+    try:
+        note = parse_filing(data)
+    except (ValueError, RecursionError):
+        return "not a filing record's JSON object with 1 to 10000 listed files"
+    account, source, files = note.get("account"), note.get("source"), note["files"]
+    if not isinstance(account, str) or not account or not isinstance(source, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", source):
+        return "the record needs an account and a Google document ID as its source"
+    meetings = PurePosixPath(RECORD_PATH.fullmatch(record)[1] or "") / "meetings"
+    if str(filing_path(meetings, account, source)) != record:
+        return "the record's name is not the digest of its account and source"
+    if not isinstance(note.get("snapshot"), str) or not HEX64.fullmatch(note["snapshot"]):
+        return "the snapshot is not 64 lowercase hexadecimal digits"
+    if note.get("coverage") != "full-v1":
+        return "the coverage is not full-v1"
+    if not all(PLAIN_NAME.fullmatch(name) and isinstance(digest, str) and HEX64.fullmatch(digest) for name, digest in files.items()):
+        return "a listed file is not a plain .md file name with a 64-digit SHA-256"
+    paths = {name: str(meetings / name) for name in sorted(files)}
+    absent = [path for path in paths.values() if path not in entries]
+    if absent:
+        return f"{absent[0]}, which the record lists, is not in the index"
+    held = index_bytes(entries, paths.values())
+    for name, path in paths.items():
+        if hashlib.sha256(held[path]).hexdigest() != files[name]:
+            return f"{path} in the index is not the file the record lists"
+        if source not in header_ids(held[path].decode("utf-8", "replace"))[1]:
+            return f"the header of {path} does not name the record's document"
+    return None
+
+
+def staged_refusals() -> list:
+    """(path, reason) for each file staged in this commit in a source-filings folder that is not a valid filing record."""
+    staged = [path.decode("utf-8", "surrogateescape") for path in
+              git("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR").split(b"\0") if path]
+    staged = [path for path in staged if "source-filings" in path.split("/")[:-1]]
+    entries = index_entries() if staged else {}
+    held = index_bytes(entries, [path for path in staged if RECORD_PATH.fullmatch(path) and path in entries])
+    refusals = []
+    for path in staged:
+        if path in held:
+            why = filing_refusal(path, held[path], entries)
+        elif re.fullmatch(r"\.filing(?:\.lock|-.*\.tmp)", PurePosixPath(path).name):
+            why = "the importer's lock or temporary file is never committed; ignore .filing.lock and .filing-*.tmp"
+        else:
+            why = "not a filing record, a regular file named <provider>/<64 lowercase hexadecimal digits>.json"
+        if why:
+            refusals.append((path, why))
+    return refusals
+
+
+def coverage_refusal(meeting: str):
+    """Why no valid filing record in the index lists this meeting file's bytes there; None when one does. Every record in
+    its tree that lists the file must be valid, so a record that disagrees with the file keeps it blocked."""
+    found = MEETING_PATH.fullmatch(meeting)
+    if not found:
+        return "not a meeting file, <folder>/meetings/<name>.md from the repository's root"
+    entries = index_entries()
+    if meeting not in entries:
+        return "the index holds no such regular file"
+    records = sorted(path for path in entries if (shape := RECORD_PATH.fullmatch(path)) and shape[1] == found[1])
+    held, listing = index_bytes(entries, records), []
+    for record in records:
+        try:
+            if found[2] in parse_filing(held[record])["files"]:
+                listing.append(record)
+        except (ValueError, RecursionError):
+            return f"{record} is not a filing record's JSON object"
+    for record in listing:
+        why = filing_refusal(record, held[record], entries)  # its listed bytes are this file's bytes in the index
+        if why:
+            return f"{record}: {why}"
+    return None if listing else "no filing record in the index lists this file"
+
+
+def commit_check(covers) -> int:
+    """--staged-filings (covers None) or --covers PATH: one line for each refusal, and 1 when there is any or git fails."""
+    try:
+        refusals = staged_refusals() if covers is None else [(covers, why) for why in [coverage_refusal(covers)] if why]
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"FILING-RECORD: the git index could not be read, so nothing passes: {exc}", file=sys.stderr)
+        return 1
+    for path, why in refusals:
+        print(f"FILING-RECORD: {path}: {why}", file=sys.stdout if covers is None else sys.stderr)
+    return 1 if refusals else 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("meeting", nargs="?", default="standup", help="Meeting name (default: standup)")
@@ -609,7 +756,16 @@ def main(argv=None) -> int:
     p.add_argument("--reviewed-snapshot", metavar="SHA256", help="bind an older archive to the reviewed source snapshot")
     p.add_argument("--replace-filing", metavar="SHA256", help="expected digest of the filing being deliberately amended")
     p.add_argument("--port", type=int, default=int(os.environ.get("WORKSPACE_MCP_PORT", 8765)))
+    commit = p.add_mutually_exclusive_group()
+    commit.add_argument("--staged-filings", action="store_true", help="at commit time, from the git index alone: refuse any "
+                        "file staged in a source-filings folder that is not a filing record valid for the meetings it lists")
+    commit.add_argument("--covers", metavar="PATH", help="at commit time, from the git index alone: exit 0 only when a valid "
+                        "filing record lists the bytes of this meeting file (from the repository's root)")
     args = p.parse_args(argv)
+    if args.staged_filings or args.covers is not None:  # before any config or server: the index is all they read
+        if {**vars(args), "staged_filings": False, "covers": None} != vars(p.parse_args([])):
+            p.error("--staged-filings and --covers read the git index alone and take no other option")
+        return commit_check(args.covers)
     if args.replace_filing and (not args.record_filing or not re.fullmatch("[0-9a-f]{64}", args.replace_filing)):
         p.error("--replace-filing requires --record-filing and the previous receipt's SHA-256")
     if args.check_filing and (args.record_filing or args.replace_filing):

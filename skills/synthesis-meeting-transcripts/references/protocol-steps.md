@@ -259,6 +259,8 @@ An earlier filing receipt without this check stays open in a sweep. Review the o
 the saved files before replacing that receipt using the previous digest as described below. Run the
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
 and the source snapshot. Commit the private filing record it returns together with the meeting files.
+The commit gate passes a short meeting that is whole only when its filing record is in the same commit or already in
+the repository ([the commit gate](transcript-primary-and-commit-gate.md#the-commit-gate)).
 The record uses filenames relative to the meetings folder, so it can move with the archive to another Mac.
 
 To try a registration first, run the named fetch with `--check-filing <saved-manifest.json>` in place of
