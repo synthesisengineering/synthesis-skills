@@ -4989,6 +4989,22 @@ PLUGIN_BUDGET += 5 + 3 + 2 + 2
 # lines before it and the two after (4). decisions.py's refusal asks it in the line that matched the text (0).
 CORE_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
 PLUGIN_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
+# A91, the release after 5.71.0: a session holds one board wake at most, and a wake whose mail was read by the time it
+# is delivered runs no turn: 56 lines, and each ceiling rises by 56. board.py takes 31: the session's `prompted` time
+# (1); the wake's fixed text, moved from wait.py, and WAKE_GRACE (2); _wake, the record's path (2); claim_wake (11: its
+# line and docstring 5, the lock 1, reading the record, the session and the time 1, the pending test and its answer 2,
+# the new record and its answer 2); woken (7: its line and docstring 3, the text test and its answer 2, taking the
+# record down 1, the answer 1); and the two blank lines before each of the four (8). _claim_lock takes the lock's name
+# in place (0). hook.py takes 17: WOKEN with the two blank lines after it (3); user_prompt_submit's docstring (1); at a
+# wake's delivery, taking its record down (1), the block with its test and return (4) and the turn's start recorded
+# (2), the inbox read moved before the notes (0: 1 in, 1 out); the note for a wake whose turn runs (3); and stop's turn
+# end, recorded in a `finally` only for a turn that ends (3: `reason` set before the try and in the fail-open branch,
+# and the `finally`; its six lines moved, 6 out and 6 in). wait.py takes 8: the text moved out (-1), wake's docstring
+# (2), the pending wake's claim, test and answer (3), and a failed queue kept as a value whose record is dropped (4:
+# the failure read in the try 1, the success test and answer in place of the one return 1, the drop 1 and the
+# failure's answer 1).
+CORE_BUDGET += 31 + 17 + 8
+PLUGIN_BUDGET += 31 + 17 + 8
 
 
 def test_core_stays_within_its_budget():

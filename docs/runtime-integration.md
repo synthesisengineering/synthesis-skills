@@ -127,6 +127,12 @@ translates these four shapes:
 - SessionStart and UserPromptSubmit:
   `{"hookSpecificOutput": {"hookEventName": ..., "additionalContext": "<text>"}}`,
   text the harness adds to the model's context.
+- UserPromptSubmit, to run no turn for a board wake whose mail was read after it was queued (A91):
+  `{"decision": "block", "reason": "<one line>", "hookSpecificOutput": {..., "additionalContext": "<the same line>"}}`.
+  Claude Code and Codex document `decision: block` as keeping the prompt from running; the context is for a
+  harness that runs it anyway, and tells the model to answer in one short line. Only the wake's own fixed text,
+  alone, is answered so (see the waiting skill's
+  [watchers reference](../skills/synthesis-waiting/references/watchers.md#one-wake-at-a-time)).
 - PreToolUse, to block:
   `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "<why>"}}`.
   No output means allow.

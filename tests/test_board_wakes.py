@@ -241,12 +241,12 @@ def test_an_idle_session_is_woken_once_and_shown_its_mail(seats, queued, tmp_pat
 def test_the_hook_withdraws_a_wake_whose_mail_is_read_alike_in_each_harness(seats, tmp_path):
     for harness in ("codex", "muse", "claude-code"):
         board.touch(f"R-{harness}", project=f"alpha-{harness}", harness=harness)
-        assert ran_no_turn(prompt(f"R-{harness}", board.NUDGE if hasattr(board, "NUDGE") else wait.NUDGE, harness, tmp_path))
+        assert ran_no_turn(prompt(f"R-{harness}", board.NUDGE, harness, tmp_path))
         assert prompt(f"R-{harness}", "hello", harness, tmp_path).get("decision") is None   # any other prompt runs
 
 
 def test_a_person_quoting_the_wake_in_a_longer_prompt_is_not_withdrawn(seats, tmp_path):
-    nudge = board.NUDGE if hasattr(board, "NUDGE") else wait.NUDGE
+    nudge = board.NUDGE
     assert prompt("R-codex", f"Why did I get this: {nudge}", "codex", tmp_path).get("decision") is None
 
 

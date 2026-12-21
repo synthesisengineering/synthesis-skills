@@ -36,7 +36,6 @@ from synthesis import board, paths
 MAX_SECONDS = 12 * 3600
 GRACE = 2  # the seconds a process that was asked to end has before it is killed
 EDGE = 0.25  # the seconds before its bound from which a wait for a message or a file looks every 0.05 s
-NUDGE = "A board message is waiting for this session. Run `synthesis inbox` to read it."  # fixed, so it carries nothing else
 
 
 def span(text: str) -> float:
@@ -126,16 +125,25 @@ def watching(session_id: str, sender: str, held: list | None = None) -> str:
 
 
 def wake(target, run=subprocess.run) -> str:
-    """Nudge an idle session through its own harness, where a command can: the text is fixed and points at the inbox."""
-    command, fed = {"codex": (["codex", "queue", "--thread", target.session, "--message", NUDGE], None),
-                    "muse": (["muse", "session-message", "send", "--target", target.session], NUDGE)}.get(target.harness, (None, None))
+    """Nudge an idle session through its own harness, where a command can: the text is fixed and points at the inbox. A
+    harness runs what it queued only when the turn running ends and cannot take it back, so a seat holds one wake
+    (`board.claim_wake`), and the prompt hook runs no turn for one whose mail was read by then (A91)."""
+    command, fed = {"codex": (["codex", "queue", "--thread", target.session, "--message", board.NUDGE], None),
+                    "muse": (["muse", "session-message", "send", "--target", target.session], board.NUDGE)}.get(target.harness, (None, None))
     if not command:
         return f"no command wakes a {target.harness or 'session of an unknown harness'} session from outside it"
+    pending = board.claim_wake(target.session)
+    if pending:
+        return f"a wake queued for it at {time.strftime('%H:%M', time.localtime(pending))} is still pending, and delivers this too"
     try:
         done = run(command, input=fed, capture_output=True, text=True, timeout=30)
+        failed = None if done.returncode == 0 else (done.stderr or "").strip()[:120]
     except (OSError, subprocess.SubprocessError) as exc:
-        return f"it could not be woken ({type(exc).__name__})"
-    return "woken through its own harness" if done.returncode == 0 else f"it could not be woken ({(done.stderr or '').strip()[:120]})"
+        failed = type(exc).__name__
+    if failed is None:
+        return "woken through its own harness"
+    board._wake(target.session).unlink(missing_ok=True)  # nothing was queued, so the next message tries again
+    return f"it could not be woken ({failed})"
 
 
 def _signal(proc: subprocess.Popen, sig: int) -> bool:
