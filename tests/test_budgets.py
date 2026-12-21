@@ -4982,6 +4982,17 @@ PLUGIN_BUDGET += 5 + 1 + 6 + 4 + 9 + 9 + 11 + 14 + 32 + 20 + 24 + 12 + 5 + 4
 # verify_transcripts.py. Gathering the times an export gives takes 5 with the blank lines around it, the note on a row
 # with no quotation 3, reading the cells that hold a time alone 2, and the two checks that pass the times in 2.
 PLUGIN_BUDGET += 5 + 3 + 2 + 2
+# 5.71.0. The review step answers in the hook's time, and refuses only a staged line that runs a review: 46 lines, all
+# in guards.py, and each ceiling rises by 46. The Python reader's deadline, asked at each step that follows a value,
+# takes 4: the check with its note (3) and the blank line after it (1); it is asked where a name's values are followed
+# and where a part of one is (2), and the two passes that asked it inline give back 2 (each check 2 lines, now 1).
+# Reading what a staged line runs takes 42: the pattern of the review's words and the programs that run none of the
+# words they are handed (2), and _runs_review (36: its line and docstring 11, reading the line in each spelling the
+# guard reads 6, an unreadable line or one that defines a function or alias 2, a command whose words are a review's 4,
+# the words where the guard cannot follow what may run them 12, and the answer that none does 1), with the two blank
+# lines before it and the two after (4). decisions.py's refusal asks it in the line that matched the text (0).
+CORE_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
+PLUGIN_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
 
 
 def test_core_stays_within_its_budget():

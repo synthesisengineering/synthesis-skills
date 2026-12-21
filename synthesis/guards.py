@@ -5920,6 +5920,10 @@ def _python_writes(source: str, names: list, roots: list | tuple = (), where: st
 
     cuts = [0, 0]  # how often a reading was cut short (a thing reached through itself, too deep, too much), and the steps of the reading in hand
 
+    def late() -> None:  # asked at each step that follows a value, so the passes before the calls are read stop at `until` too (2026-12-21:
+        if until is not None and time.monotonic() > until:  # the meeting verifier, 1,756 lines, read 6 s past it, past the hook's 4 s)
+            raise TimeoutError("past the time the guard may spend reading a program")
+
     def resolve(node, seen: tuple = ()) -> list:  # each thing an expression may be, as the node that makes it; None for one that cannot be told
         plain, cuts[1] = not any(this.values()), cuts[1] + 1 if seen else 0
         if plain and ("r", id(node)) in memo:
@@ -5932,6 +5936,7 @@ def _python_writes(source: str, names: list, roots: list | tuple = (), where: st
         return found
 
     def follow(node, seen: tuple) -> list:
+        late()
         if holder(node) == "environ":
             return [ENV]
         if isinstance(node, ast.Name) and node.id in ("self", "cls") and id(node) in inside and id(inside[id(node)]) in of_class:
@@ -6001,6 +6006,7 @@ def _python_writes(source: str, names: list, roots: list | tuple = (), where: st
         return [(None, ())] if unread else [(v, ()) for v in c.args[at:at + 1] + [k.value for k in c.keywords if k.arg == a]]
 
     def part(c, sel, n=None, seen: tuple = ()) -> list:  # (a value, the calls it is read under) for each thing one member of one thing may hold
+        late()
         (kind, key), label = sel, getattr(getattr(c, "func", None), "attr", getattr(getattr(c, "func", None), "id", ""))
         kw = {k.arg: k.value for k in getattr(c, "keywords", [])}
         if c is None or id(c) in seen:
@@ -6197,8 +6203,7 @@ def _python_writes(source: str, names: list, roots: list | tuple = (), where: st
         return list(dict.fromkeys(found)) or ["\2"]
 
     def spellings(node) -> list:  # each path a node may spell, one for every value its names may hold; as `spelled` reads it when they are too many
-        if until is not None and time.monotonic() > until:
-            raise TimeoutError("past the time the guard may spend reading a program")
+        late()
         if walked.get(id(node), (None,))[0] is not node:  # walked once: a value is read again at each settling
             seen = list(outer(node))
             walked[id(node)] = (node, [c for c in seen if isinstance(c, ast.IfExp) or (isinstance(c, ast.BoolOp) and isinstance(c.op, ast.Or))
@@ -6524,8 +6529,7 @@ def _python_writes(source: str, names: list, roots: list | tuple = (), where: st
             modules.get(getattr(getattr(v.func, "value", None), "id", "")) == "os" or direct.get(getattr(v.func, "id", ""), ("",))[0] == "os")) for v in made)
     hit = wrote = blind = False
     for n in calls:
-        if until is not None and time.monotonic() > until:
-            raise TimeoutError("past the time the guard may spend reading a program")
+        late()
         base = n.func.value if isinstance(n.func, ast.Attribute) else None
         label, kw = n.func.attr if base is not None else getattr(n.func, "id", ""), {k.arg: k.value for k in n.keywords}
         fds = [kw[k] for k in ("dir_fd", "src_dir_fd", "dst_dir_fd") if k in kw]  # a name given beside a descriptor is read from its folder
@@ -15645,6 +15649,48 @@ def _review_reference(command, cwd, group):
             and line == shlex.join(words) and _launcher(words[0], "synthesis")):
         return words[3]
     return None
+
+
+REVIEWS = _Pattern(r"(?:approvals|sends)\s+review")  # the words of the two review commands, in a line's text or one word
+NON_RUNNERS = (READERS - SETTERS - {"trap", "git", "less", "more"}) | PROMPTED  # programs that run none of the words they are handed
+
+
+def _runs_review(command: str, cwd: str) -> bool:
+    """Whether a staged shell line runs a review command: `approvals review` or `sends review` as command words of any
+    command the guard's reader finds it running, at any depth (a substitution, a shell's -c text or input, eval, a
+    pipeline, a variable's value). On a line whose text holds those words anywhere, as the review refused on sight before,
+    also wherever the guard cannot follow what may run them: a line it cannot read, a program word it cannot read or one
+    xargs hands, input it could not read, a program that runs a text (an interpreter, awk, sed, an editor, a desktop
+    actor, another machine's shell), a shell or `source` given a file, an environment, alias or function the line gives
+    its programs, and the words handed, as arguments or on input, to a program that may run them. As data only (a quoted
+    heredoc's body a reader takes in, a quoted argument of a program that runs none of its words, a message option's value,
+    a comment) they leave the line to be judged as any other (2026-12-21: a board report that quoted the review's name
+    was refused as a nested review). Read before the action's own judging, which starts its marks afresh."""
+    said = bool(REVIEWS.search(command))
+    unset = {m[1] or m[4] for m in USED.finditer(command)} - {m[1] for m in ASSIGNED.finditer(_own_text(command))} - {
+        m[1] for m in LOOPED.finditer(command)}
+    for text in dict.fromkeys([command] * bool(unset) + _resolved(command)):  # read as check_runtime reads a line
+        feeds: list = []
+        found, readable = _parse(text, cwd, feeds=feeds)
+        if said and (not readable or DEFINES.search(text)):
+            return True
+        for (words, _), fed in zip(found, feeds + [""] * len(found)):
+            plain = [str(w) for w in words if w != "--"]
+            if {("approvals", "review"), ("sends", "review")} & set(zip(plain, plain[1:])):
+                return True
+            if not said or not words:
+                continue
+            head = os.path.basename(words[0])
+            handed = [w for at, w in enumerate(words) if REVIEWS.search(w) and not (at and MESSAGE.fullmatch(words[at - 1]) or (
+                w.startswith("-") and MESSAGE.fullmatch(w.split("=", 1)[0])))]  # --body TEXT and --body=TEXT are words for a reader
+            if (words[0][:1] in ("$", "`") or UNREAD_INPUT in words[0] + fed or HANDED in words or getattr(words, "wrapped", True)
+                    or SCRIPT.match(head) or UNREAD.match(head) or head in OPAQUE or head in AWKS or head in EDITORS or head in ACTORS
+                    or head in REMOTE or head in SETTERS or head in ("sed", "gsed", "setopt") or (
+                        head == "set" and any(re.fullmatch(r"[-+]\w*a\w*|allexport", w) for w in words[1:]))
+                    or (head in SHELLS and not any(_shell_input(words)[:2])) or (handed and head not in NON_RUNNERS)
+                    or (REVIEWS.search(fed) and head not in NON_RUNNERS | READERS | WRITERS | set(SHELLS))):
+                return True
+    return False
 
 
 @_entry

@@ -4,11 +4,18 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.71.0] - 2026-12-21
+## [5.72.0] - 2026-12-21
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.71.0] - 2026-12-21
+
+### Fixed
+
+- The review step answers within the hook’s time when the staged line runs a changed copy of a large runtime script. The guard reads such a copy for a write into a protected folder, and its Python reader checked its time limit only in its last pass, never in the passes before it that follow each name’s values. On a branch’s copy of the meeting verifier those passes alone ran about 6 seconds past the limit, so the review, and the call itself, ended in the hook’s bare 4-second timeout. Every pass now stops at the limit, and both answer within the hook’s time with the hold in words: the program is more than the guard could read in its time. A program the guard cannot read in its time is still never let through on a line that names a protected folder.
+- The review step refuses a staged line as another review command only when the line runs one. It reads the line with the guard’s shell reader and refuses where any command it runs, at any depth, has `approvals review` or `sends review` as its words, and wherever the guard cannot follow what may run them: a line it cannot read, a variable or text it cannot read run as a command, a shell given a file, an interpreter, a program that may run the words it is handed, an environment the line sets for its programs. Words that are only data, such as a quoted heredoc body a reader takes in, a quoted argument of a program that runs none of its words or a message option’s value, leave the line to be judged as any other, so a board message that quotes a review’s name gets the verdict the call itself gets. A review command spelled with its words quoted apart, which the old text match missed, is now refused too.
 
 ## [5.70.0] - 2026-12-21
 
