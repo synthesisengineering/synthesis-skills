@@ -94,9 +94,12 @@ def test_the_review_of_a_changed_copy_of_a_large_runtime_script_answers_in_time_
     assert max(real_took, review_took) < hook.GUARD_SECONDS + 0.5, (real_took, review_took)
 
 
-def test_the_python_reader_stops_at_its_deadline_in_every_pass(mac):
+def test_the_python_reader_stops_at_its_deadline_in_every_pass(mac, pace):
     """The passes that follow a name's values before the calls are read honor the deadline: past it the reader raises
-    TimeoutError at once, where it used to run on for seconds (9 s in all on the principal's Mac for this program)."""
+    TimeoutError at once, where it used to run on for seconds (9 s in all on the principal's Mac for this program).
+    What it does before its first step, parsing the program and reading its scopes, no deadline shortens: 0.13 s for
+    this program on that Mac, half a second under Apple's Python on a shared runner. So the bound is that Mac's,
+    stretched by the machine's pace; after that first step no two checks were more than 0.04 s apart there."""
     text = mac["branch"].read_text(encoding="utf-8")
     names = [str(paths.home())]
     for budget in (0.2, 0.6):
@@ -104,7 +107,7 @@ def test_the_python_reader_stops_at_its_deadline_in_every_pass(mac):
         with pytest.raises(TimeoutError):
             guards._python_writes(text, names, [str(paths.home())], str(mac["work"]), [str(mac["branch"]), "--help"], {},
                                   {}, began + budget)
-        assert time.monotonic() - began < budget + 0.25, budget
+        assert time.monotonic() - began < budget + 0.3 * pace, (budget, pace)
 
 
 def test_a_late_reading_still_holds_and_never_lets_through(mac, monkeypatch):
