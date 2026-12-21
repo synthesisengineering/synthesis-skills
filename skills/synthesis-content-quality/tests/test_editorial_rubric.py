@@ -15,7 +15,7 @@ QUALITY = HERE.parent
 ROOT = QUALITY.parents[1]
 STYLE = ROOT / "skills/synthesis-model-writing-patterns"
 RUBRIC = QUALITY / "assets/editorial-rubric-v1.json"
-SHA256 = "c20cdb5df7947c1a27c5e78a2fdb9ca7916eb20574a633b292d2888dcd279ed1"
+SHA256 = "6f9e38aa2d160d1a776d03df3ebfb9f954aca51a6a03fc31a49a0e51bb68857c"
 CASE = {
     "draft": "The west landing will reopen on June 18. Until then, walk to the east landing.",
     "assignment": "Tell ferry passengers which landing to use.",
@@ -65,7 +65,7 @@ class EditorialRubricTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(RUBRIC.read_bytes()).hexdigest(), SHA256)
         self.assertEqual((RUBRIC.with_suffix(".sha256")).read_text().split(), [SHA256, RUBRIC.name])
         data = json.loads(RUBRIC.read_text())
-        self.assertEqual((data["schema"], data["version"]), ("synthesis-editorial-rubric/1", "1.0.0"))
+        self.assertEqual((data["schema"], data["version"]), ("synthesis-editorial-rubric/1", "1.1.0"))
         self.assertEqual([a["id"] for a in data["axes"]],
                          ["reader-value", "contribution", "specificity", "clarity", "engagement"])
         self.assertEqual([(a["label"], a["min"], a["max"]) for a in data["levels"]],
