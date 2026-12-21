@@ -679,7 +679,7 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      reader cannot follow is refused. The guard reads only regular files a command runs as scripts, bounded in
      size and opened without waiting, reads each script and its own modules once a call (at
      most eight scripts, 64 modules a script), stops reading a program at the call's
-     deadline, in every pass its Python reader makes over it (from 5.70.0; before, the passes
+     deadline, in every pass its Python reader makes over it (from 5.71.0; before, the passes
      that follow each name's values never asked for it, and a branch's copy of the meeting
      verifier ran 6 seconds past it, into the hook's bare 4-second timeout), and a
      command it cannot finish judging within 3 seconds waits for the principal's code. The
