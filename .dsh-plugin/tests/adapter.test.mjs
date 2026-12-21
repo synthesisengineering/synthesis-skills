@@ -191,6 +191,26 @@ test('every tool call runs pre-tool-use, and a deny is both the call\'s denial a
   assert.match(h.guards[0](read), /did not judge/)  // a verdict lets one call through, once
 })
 
+test('the session\'s log is written out before a call is judged, and a failed write-out leaves the call to the guard', async () => {
+  const stub = stubHook({ 'pre-tool-use': { stdout: '' } })
+  const h = harness()
+  const seen = []
+  let fail = false
+  const get = h.ctx.get
+  h.ctx.get = (key) => key === 'sessions'
+    ? { flush: async (session) => { seen.push([session.id, stub.calls().length]); if (fail) throw new Error('disk full') } }
+    : get(key)
+  createAdapter(h.ctx, { hook: stub.hook })
+  const call = (id) => ({ name: 'read', arguments: {}, callId: id, token: Symbol(id), agent: agent('session-9') })
+  assert.deepEqual(await h.emit('tools/pre-execute', call('a'), async () => ({ kind: 'allow' })), { kind: 'allow' })
+  assert.deepEqual(seen, [['session-9', 0]]) // written out while the hook had not yet been asked
+  assert.equal(stub.calls().length, 1)
+  fail = true
+  assert.deepEqual(await h.emit('tools/pre-execute', call('b'), async () => ({ kind: 'allow' })), { kind: 'allow' })
+  assert.equal(stub.calls().length, 2) // the hook still judged the call
+  assert.match(h.warnings.join('\n'), /session log was not written out.*disk full/)
+})
+
 test('every event names the chat by its header id, the one dsh hands the session\'s shells as DSH_SESSION_ID', async () => {
   const stub = stubHook()
   const h = harness()

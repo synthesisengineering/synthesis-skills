@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.70.0] - 2026-12-21
+
+### Fixed
+
+- The DeepSeek adapter writes a session’s log out before each call is judged. dsh’s JSONL log may hold live events for up to 200 ms before it writes them, and the guard confirms an approval by reading that log. A call judged inside that window found no prompt, so a real approval was refused and a new code issued. The adapter now flushes the session through dsh’s session store before it runs `pre-tool-use`. A write-out that fails leaves the call to the guard, which holds what the log cannot confirm.
+
+### Added
+
+- A test on the released DeepSeek engine (0.3.0-rc.4) of what a prompt from an SDK client, an ACP editor or a headless task is recorded as, and what it grants. Each is recorded as a user message with no `rpcId`. An `approve <code>` sent through the SDK server, in the `sdk` profile or in `desktop`, or through ACP grants nothing: the identical call is held again and never runs. A headless task’s send is held. The CI job that installs the engine’s locked packages now requires both engine tests, so neither can skip there.
+
 ## [5.69.0] - 2026-12-20
 
 ### Fixed
