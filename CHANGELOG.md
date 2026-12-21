@@ -4,11 +4,17 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.72.0] - 2026-12-21
+## [5.73.0] - 2026-12-21
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.72.0] - 2026-12-21
+
+### Changed
+
+- The editorial rubric’s Contribution question now names editorial selection: “What does the writer add through reporting, observation, bringing facts together or choosing what helps a reader make sense of them?” A brief whose main work is choosing which facts to put in front of a reader can earn credit when that choice helps the reader make sense of them. The rubric is now version 1.1.0 with a new SHA-256, and synthesis-content-quality is 6.1.0. The other questions, the bands, the evidence rules and the calculation are unchanged. A Contribution score read under 1.0.0 may not compare directly with one read under 1.1.0.
 
 ## [5.71.0] - 2026-12-21
 
