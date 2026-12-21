@@ -1707,6 +1707,14 @@ as a typed prompt in that log. The test does not cover dsh started by its own la
 itself, a live model, or a plugin a patch adds: that runs inside dsh with its rights, and is no prompt route.
 [SDK server](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/sdk/server/src/server.ts#L377-L379) · [Composer's prompt](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/api/session-controller/src/index.ts#L299-L304) · [SDK client's launch](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/sdk/client/src/launch.ts#L132-L143) · [Profile](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/apps/cli/src/profile-boot.ts#L326-L337)
 
+**The session's log is written out before a call is judged.** dsh's JSONL log holds live events for up to 200 ms
+before it writes them, and synthesis confirms an approval by reading that log, so a call judged inside that window
+found no prompt and was held again with a new code. The adapter flushes the session through dsh's session store,
+the route dsh gives a consumer that reads storage, before it runs `pre-tool-use`. A write-out that fails is warned
+of and leaves the call to the guard, which holds what the log cannot confirm. Nothing in the engine test writes the
+log out, so its composer-shaped control is granted only when the adapter did.
+[Write delay](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/session/session-persistence-jsonl/src/storage.ts#L37) · [Session store's flush](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/core/session/src/store.ts#L67-L75)
+
 ### The guard's reading of dsh's tools
 
 - `bash`, one-shot or persistent, by its `command` and `workdir`; `sandbox_permissions` (`workspace-write` or
