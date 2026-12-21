@@ -4954,6 +4954,16 @@ PLUGIN_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
 # line a dsh hold adds (1) with its text (3), and the fresh-code route in the prompt hook's notes (1).
 CORE_BUDGET += 29 + 10 + 7 + 5
 PLUGIN_BUDGET += 29 + 10 + 7 + 5
+# 1.13.0 of the transcripts skill: three shapes from a review of real filings that the checks refused, and each export's
+# order: 52 lines, all in verify_transcripts.py. A time to the millisecond takes 1, the note on its pattern (the pattern
+# changes in place), and the reason that names a saved turn giving the start of a range alone takes 1. A mark where the
+# recording changes takes 35: its pattern and note (4), reading a split through a mark, with the blank lines around it
+# (17), the remainder's text (1), the saved line as the joint check reads it (2), applying each mark, refusing one that
+# another export also holds and counting them (8), and the remainder and the printed count in the output (3). A split
+# that one export checks alone takes 9: whether the export's time is kept (1), every word and the time on the lines it
+# lists (7) and the count in its result (2), less 1 where the saved lines an export carries replace the refusal they
+# had (5 lines out, 4 in). Holding each export's lines to its own order takes 6.
+PLUGIN_BUDGET += 1 + 1 + 4 + 17 + 1 + 2 + 8 + 3 + 1 + 7 + 2 - 1 + 6
 
 
 def test_core_stays_within_its_budget():

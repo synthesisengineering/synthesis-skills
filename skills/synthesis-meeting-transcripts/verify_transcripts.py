@@ -72,7 +72,7 @@ from pathlib import Path
 # own output could reveal that the copy being run was stale. This constant plus the banner
 # line below close that gap — if the printed version doesn't match SKILL.md's frontmatter
 # version, the copy being run is not the one you think it is.
-SCRIPT_VERSION = "1.12.0"
+SCRIPT_VERSION = "1.13.0"
 
 # A Docs image exported to markdown links googleusercontent.com with an access key that opens the image to
 # anyone holding the URL; 94 such keys sat in saved transcripts by 2026-10-13. Saving redacts them, and the
@@ -116,7 +116,8 @@ TIMESTAMP_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
 # The high min-speakers threshold (default 10) ensures cumulative false positives from
 # non-dialogue patterns can't push a summary-only file over.
 _NAME = r"[A-Z][a-zA-Z]{2,}(?:\s+(?:[A-Z][a-zA-Z]+|\d{1,3})){0,3}"  # Name, Name Surname, or "Speaker 2"
-_TS = r"\d{1,2}:\d{2}(?::\d{2})?"
+# A time, to the millisecond where a recorder gives one (00:05:00.250 or 00:05:00,250). Times compare as written.
+_TS = r"\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?"
 SPEAKER_RE = re.compile(
     r"^(?:\*\*)?"  # optional bold
     r"(?:"
@@ -172,6 +173,7 @@ REVIEWED_REMAINDER = [
     "and the time of what it quotes",
 ]
 SPLIT_REMAINDER = "when the later part of a turn was said that two saved lines, or two recordings, share"
+MARK_REMAINDER = "whether a mark where a saved line changes recordings says only that"
 
 
 def count_timestamps(content: str) -> int:
@@ -298,7 +300,8 @@ def _differs(source, saved, names, joined=None):
     theirs = _turn(source) or (joined if mine and mine[0] else None)
     if not theirs or not mine:
         return "the line"
-    return " and ".join(part for part, same in (("the time", theirs[0] == mine[0]), ("the speaker label", _label(theirs, mine, names)),
+    time = "the time" + " (the saved line gives the start alone)" * (len(theirs[0]) == 2 and mine[0] == theirs[0][:1])
+    return " and ".join(part for part, same in ((time, theirs[0] == mine[0]), ("the speaker label", _label(theirs, mine, names)),
                                                  ("the words", theirs[3] == mine[3])) if not same) or "the line"
 
 
@@ -381,6 +384,27 @@ def _part(theirs, mine, names, tail=False):
     if short is a:
         return ((0, len(a)) if head else (len(b) - len(a), len(b))), [], []
     return (0, len(b)), ([] if head else a[:len(a) - len(b)]), (a[len(b):] if head else [])
+
+
+# A mark where a saved line changes recordings: a word with no letter or digit, or one note in square brackets,
+# in parentheses or in an HTML comment.
+_MARK = r"(?:[*_]{0,3}(?:\[[^\[\]\n]{1,100}\]|\([^()\n]{1,100}\)|<!--[^\n]{1,100}?-->)[*_]{0,3}|[^\w\s]+)"
+_MARKED = (re.compile(rf"(?P<mark>{_MARK})\s+(?P<rest>\S.*)"), re.compile(rf"(?P<rest>.*?\S)\s+(?P<mark>{_MARK})"))
+
+
+def _cut(theirs, mine, names, tail=False):
+    """`_part`, and for a saved turn that differs in the words, `_part` of its words without a mark where its recording
+    changes. The mark stands at the cut: first on a saved line that holds the end of the turn, last on one that holds
+    its beginning. It reads as no turn and gives no time. Returns the result and the saved words without the mark, or
+    None where there is no mark."""
+    part = _part(theirs, mine, names, tail)
+    for end, form in enumerate(_MARKED if part == "differ in the words" else ()):
+        found = form.fullmatch(mine[3])
+        cut = found and not _TIMES.search(found["mark"]) and _aside(found["mark"].strip("*_[]()<>!-"))
+        cut = cut and _part(theirs, mine[:3] + (found["rest"],), names, tail)
+        if cut and not isinstance(cut, str) and cut[2 if end else 1]:
+            return cut, found["rest"]
+    return part, None
 
 
 def _pairs(spans, size, name):
@@ -622,9 +646,8 @@ def _match_source(content, theirs, covered, ranges, matched=None, selection=None
         return "the export has no lines"
     if selection and ranges is None:
         return "reviewed sections need source_ranges on every row"
-    for name in ("second_account", "split_turns"):
-        if review.get(name) and matched is None:
-            return f"{name} needs the joint check with --also-source"
+    if review.get("second_account") and matched is None:
+        return "second_account needs the joint check with --also-source"
     passage = _passage(content, selection)
     mine = [_key(line) for line in _lines(passage)]
     if not mine:
@@ -633,6 +656,7 @@ def _match_source(content, theirs, covered, ranges, matched=None, selection=None
         found.update(saved=mine, context=review.get("saved_context") or [], names=review.get("speaker_names") or {})
     if matched is not None and not matched:
         matched.extend(bytearray(len(mine)))
+    taken = bytearray(len(mine)) if matched is None else matched  # saved lines carried: by every export, or by this one alone
     if ranges is None:
         # A single, unambiguous contiguous portion needs no manual line numbers.
         text = "\n" + "\n".join(theirs) + "\n"
@@ -674,22 +698,23 @@ def _match_source(content, theirs, covered, ranges, matched=None, selection=None
             where[line-1] = where[line+step-2] = to - 1
             renamed, joined, line, to = renamed + (kind == 2), joined + (step == 2), line + step, to + 1
         covered[first-1:last] = b"\x01" * (last - first + 1)
-        if matched is not None:
-            matched[at-1:to-1] = b"\x01" * (to - at)
+        taken[at-1:to-1] = b"\x01" * (to - at)
         carried.append([at - 1, to - 1])
         last_source, last_saved = last, to - 1
-    last = (0, 0)
+    last, marks, timed = (0, 0), {}, {}
     for line, to in review.get("split_turns") or []:
         # A turn that a recording starts or stops inside, or that two saved lines share.
         if not (0 < line <= len(theirs) and last[0] <= line and last[1] < to <= len(mine)):
             return "split_turns needs ascending [source line, saved line] pairs inside both texts"
         parts = splits.setdefault(line - 1, [])
-        if covered[line-1] != (5 if parts else 0) or len(parts) > 1 or matched[to-1]:
+        if covered[line-1] != (5 if parts else 0) or len(parts) > 1 or taken[to-1]:
             return f"split_turns lists source line {line} or saved line {to}, which is already accounted for"
         above = _join(theirs[line-2], theirs[line-1]) if line > 1 and covered[line-2] in (0, 5) else None
-        part = _part(above or _turn(theirs[line-1]), _turn(mine[to-1]), names, tail=bool(parts))
+        part, bare = _cut(above or _turn(theirs[line-1]), _turn(mine[to-1]), names, tail=bool(parts))
         if isinstance(part, str):
             return f"split_turns lists source line {line} and saved line {to}, which {part}"
+        if bare is not None:  # the saved line as the joint check reads it: its mark set apart
+            marks[to - 1] = mine[to-1][:len(mine[to-1]) - len(_turn(mine[to-1])[3])] + bare
         span, before, after = part
         if parts:
             # The end of a turn whose beginning another saved line holds. Together they hold it once.
@@ -700,11 +725,25 @@ def _match_source(content, theirs, covered, ranges, matched=None, selection=None
                     f"leave out {left} word(s) of it" if left > 0 else f"hold {-left} word(s) of it twice")
             parts[0]["after"], before = [], []
         parts.append(dict(to=to - 1, span=span, before=before, after=after))
+        timed[line - 1] = timed.get(line - 1) or (above or _turn(theirs[line-1]))[0] in ((), _turn(mine[to-1])[0])
         covered[line-1] = 5
         if above:
             covered[line-2] = 5
             joined += bool(_turn(mine[to-1])[0])
         last = (line, to)
+    for at, parts in splits.items() if matched is None else ():
+        # Alone, an export shows only what it places itself: every word of a turn held in part, and its time, must be
+        # on the saved lines it lists.
+        left = sum(len(part["before"]) + len(part["after"]) for part in parts)
+        if left or not timed[at]:
+            return (f"split_turns lists source line {at + 1}, and " + (f"{left} word(s) of it are on no saved line it lists: they need"
+                    if left else "no saved line it lists gives its time: that needs") + " the joint check with --also-source")
+    # Each line the export places, carried or held in part, stands in the file in the export's own order.
+    placed = sorted([*where.items(), *((at, part["to"]) for at, parts in splits.items() for part in parts)])
+    wrong = next(((a, b) for a, b in zip(placed, placed[1:]) if b[1] < a[1]), None)
+    if wrong:
+        return (f"source lines {wrong[0][0] + 1} and {wrong[1][0] + 1} stand at saved lines {wrong[0][1] + 1} and "
+                f"{wrong[1][1] + 1}, out of the export's order")
     titles = _titles(theirs) if review.get("source_context") else ()
     for name, mark in (("source_context", 3), ("second_account", 4)):
         spans = review.get(name) or []
@@ -719,7 +758,7 @@ def _match_source(content, theirs, covered, ranges, matched=None, selection=None
                 return f"source_context lists a turn or a time from source line {first} to {last}"
             covered[first-1:last] = bytes([mark]) * (last - first + 1)
     if found is not None:
-        found.update(carried=carried, renamed=renamed, joined=joined, where=where, splits=splits,
+        found.update(carried=carried, renamed=renamed, joined=joined, where=where, splits=splits, marks=marks,
                      aside=review.get("source_context") or [])
     if not (count_timestamps(passage) and count_speaker_lines(passage)
             or count_standalone_timestamp_lines(passage) >= DENSE_STANDALONE_TS_LINES):
@@ -927,6 +966,8 @@ def audit_files(
         )
         if not ok:
             results[-1]["reason"] = problem or "below the structural thresholds. Check the exact file with --source-transcript"
+        elif primary is not None and saved_coverage is None and review.get("split_turns"):
+            results[-1]["split_turns"] = len(review["split_turns"])  # saved lines that hold a turn in part
     if primary is not None:
         for index, line in enumerate(primary):
             if not covered[index] and _wordless(line):
@@ -985,7 +1026,11 @@ def _audit_sources(pairs):
     unplaced = {saved: set(numbers) for saved, numbers in failed.items()}
     files = [(number, saved, info) for number, detail in enumerate(details, 1)
              for saved, info in detail.items() if saved is not None and "saved" in info]
-    lines = {saved: info["saved"] for _, saved, info in files}
+    lines, marked = {saved: list(info["saved"]) for _, saved, info in files}, {}
+    for number, saved, info in files:
+        for to, key in info.get("marks", {}).items():  # words are read without the mark where a recording changes
+            lines[saved][to] = key
+            marked.setdefault(saved, {})[to] = number
     carriers = {saved: [set() for _ in keys] for saved, keys in lines.items()}
     for number, saved, info in files:
         for begin, stop in info.get("carried", ()):
@@ -1029,6 +1074,9 @@ def _audit_sources(pairs):
             for part in [part for parts in info.get("splits", {}).values() for part in parts] if name == saved else ():
                 held.setdefault(part["to"], []).append((part["span"], number))
         for to, spans in sorted(held.items()):
+            if to in marked.get(saved, {}) and (len(spans) > 1 or coverage[saved][to] == 1):
+                fail(saved, marked[saved][to], f"saved line {to + 1} has a mark where the recording changes, and another export holds it")
+                continue
             size, end, text = len(_turn(keys[to])[3].split()), 0, ""
             if coverage[saved][to] == 1:
                 spans = [((0, size), spans[0][1])]  # another export carries the whole line
@@ -1157,6 +1205,7 @@ def _audit_sources(pairs):
             renamed_speakers=sum(info.get("renamed", 0) for info in mine),
             joined_time_lines=sum(info.get("joined", 0) for info in mine),
             split_turns=len({part["to"] for info in mine for parts in info.get("splits", {}).values() for part in parts}),
+            switch_marks=len(marked.get(saved, {})),
             comparison_rows=sum(marks[at] == 3 and not _aside(key, speakers) for at, key in enumerate(lines.get(saved, ()))),
             sources=[dict(source=number, lines=len(detail[None]["covered"]), carried=detail[None]["covered"].count(1),
                           context=detail[None]["covered"].count(3), second_account=detail[None]["covered"].count(4),
@@ -1275,7 +1324,7 @@ def propose(pairs, controls=(), readings=False):
                 ours, held = [at for at in range(i1, i2) if _turn(theirs[at])], [to for to in range(j1, j2) if _turn(mine[to])]
                 for at, to in sorted({(ours[0], held[0]), (ours[-1], held[-1])}) if tag == "replace" and ours and held else ():
                     above = _join(theirs[at-1], theirs[at]) if at and state[at-1] in (0, 5) else None
-                    part = _part(above or _turn(theirs[at]), _turn(mine[to]), people, tail=state[at] == 5)
+                    part = _cut(above or _turn(theirs[at]), _turn(mine[to]), people, tail=state[at] == 5)[0]
                     if state[at] in (0, 5) and not isinstance(part, str) and part[0][1] - part[0][0] >= SECOND_ACCOUNT_RUN:
                         # The check reads every word left of the turn. A rest too short for a run is not listed here.
                         rests[at] = [] if at in rests or len(part[1] + part[2]) < SECOND_ACCOUNT_RUN else part[1] + part[2]
@@ -1567,7 +1616,8 @@ def main(argv=None) -> int:
         (REVIEWED_REMAINDER[0], any(row["renamed_speakers"] for row in counts)),
         (REVIEWED_REMAINDER[1], any(source["second_account"] for row in counts for source in row["sources"])),
         (REVIEWED_REMAINDER[2], any(row["context"] or any(source["context"] for source in row["sources"]) for row in counts)),
-        (SPLIT_REMAINDER, any(row["split_turns"] for row in counts)),
+        (SPLIT_REMAINDER, any(row["split_turns"] for row in counts) or any(r.get("split_turns") for r in results)),
+        (MARK_REMAINDER, any(row["switch_marks"] for row in counts)),
     ) if used]
 
     if args.json:
@@ -1654,7 +1704,9 @@ def main(argv=None) -> int:
                 print(f"  Saved lines: {a['carried']} carried ({a['renamed_speakers']} with a reviewed speaker name, "
                       f"{a['joined_time_lines']} with the time from the line above), "
                       f"{a['context']} reviewed context, {a['wordless']} without a letter or digit, of {a['saved_lines']}."
-                      + (f" {a['split_turns']} carried line(s) hold a turn in part." if a["split_turns"] else "")
+                      + (f" {a['split_turns']} carried line(s) hold a turn in part" + (
+                          f", {a['switch_marks']} with a mark where the recording changes" if a["switch_marks"] else "") + "."
+                         if a["split_turns"] else "")
                       + (f" {a['comparison_rows']} context line(s) compare the exports." if a["comparison_rows"] else ""))
                 for source in a["sources"]:
                     print(f"  Source {source['source']}: {source['carried']} carried, {source['context']} reviewed context, "
