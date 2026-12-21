@@ -144,9 +144,9 @@ def session_start(payload, plugin=""):
     if unbound_dsh and guard_note:
         guard_note = "Synthesis has a hook warning on this Mac. Details are available in the local Synthesis doctor."
     notes += [n for n in (_window_note(session.harness, session.project), guard_note) if n]
-    if not unbound_dsh and session.harness != "muse":
+    if session.harness != "muse":  # a DeepSeek chat, bound or not, is told to ask with the guard's hold alone (C9)
         from synthesis import decisions
-        notes.append(decisions.GUIDE)
+        notes.append(decisions.DSH_GUIDE if session.harness == "dsh" else decisions.GUIDE)
     newer = _newer_plugin_note(plugin)
     try:  # a release GitHub has and this Mac does not (A88): read from the daily check's cache, which no hook waits for
         from synthesis import update
@@ -279,7 +279,7 @@ def user_prompt_submit(payload):
     withdrawals = [] if shut else approvals.withdraw_from_prompt(prompt, record, paths.session_id(payload), turn, codex)
     notes = list(withdrawals)
     notes += [] if shut else [f"Approved by the principal: {s}" for s in approvals.grant_from_prompt(
-        prompt, record, paths.session_id(payload), turn, codex, held=explanations)]
+        prompt, record, paths.session_id(payload), turn, codex, held=explanations, dsh=harness == "dsh")]
     notes += explanations
     notes += [f"Not granted: {shut}"] if shut and approvals.typed_codes(prompt) else []
     try:  # where the harness recorded the prompt before this hook ran; else at the turn's next tool call or its end
@@ -290,13 +290,14 @@ def user_prompt_submit(payload):
     typed = [] if shut else approvals.counted(prompt, record, turn, codex)
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
     turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
-    notes += [f"Not granted: no pending request has the code {c}. It may have expired (15 minutes), been used or "
-              "been mistyped. Check the outcome before requesting a new preview." for c in [*typed, *sorted(turned)] if c not in waiting]
+    anew = f"Check whether the action ran; if it did not, {approvals.AGAIN}" if harness == "dsh" else ""
+    notes += [f"Not granted: no pending request has the code {c}. It may have expired (15 minutes), been used or been "
+              f"mistyped. {anew or 'Check the outcome before requesting a new preview.'}" for c in [*typed, *sorted(turned)] if c not in waiting]
     session_id = paths.session_id(payload)
     missed = {c: approvals.reply_deadline(c, session_id) for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
               if c in waiting and c not in typed}
-    notes += [f"Not granted: no current reply window verified here for {c}. Do not re-enter it. Check for a timely "
-              "answer and verify the outcome before requesting a fresh preview." for c, when in missed.items() if not when]
+    notes += [f"Not granted: no current reply window verified here for {c}. Do not re-enter it. " + (anew or "Check for a "
+              "timely answer and verify the outcome before requesting a fresh preview.") for c, when in missed.items() if not when]
     recovery = [f"{c} (reply by {when})" for c, when in missed.items() if when and c in turned]
     if recovery:
         notes.append("Keep the pending previews in this chat. Present them together in one confirmation card with an "
@@ -429,7 +430,8 @@ def pre_tool_use(payload, began=None):
                         reason += f"\n\nThis is a Muse session: {MUSE}"
                     else:
                         reminder = (" Ask once with both typed choices, approve and reject followed by the same code. "
-                                    "Explain both consequences and recommend a choice with a reason. No buttons.")
+                                    "Explain both consequences and recommend a choice with a reason. No buttons."
+                                    + DSH_HOLD * (harness == "dsh"))
                         before_time, split, deadline = reason.rpartition(" Reply by ")
                         if not reason.startswith("Preview only."):
                             reason = before_time + reminder + split + deadline if split else reason + reminder
@@ -528,6 +530,9 @@ def stop(payload):
 MUSE = ("Muse sessions get no approval until Muse's sandbox is shown to keep its shells out of the sealed approvals folder "
         "(the principal's ruling of 2026-11-15), so a code typed here grants nothing. Make this call in a Claude Code or "
         "Codex session instead, where the principal can approve it.")
+DSH_HOLD = (" In this DeepSeek chat, make this hold your reply now, as it stands: the exact command or message it holds, the "
+            "code, both typed choices and the deadline. Run no command before it, `synthesis approvals prepare` included: "
+            "DeepSeek's sandbox refuses the write it makes, and this hold is already the ask.")
 
 
 def apply_effects(payload) -> list:

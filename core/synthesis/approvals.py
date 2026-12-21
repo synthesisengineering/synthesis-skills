@@ -589,11 +589,12 @@ def _withdraw_one(code, me, reject):
 
 
 def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = "", turn: str = "", codex: bool = False,
-                      held: list | None = None) -> list[str]:
+                      held: list | None = None, dsh: bool = False) -> list[str]:
     """Grant every pending request whose code the prompt carries, each with where the session's record ended when the
     principal typed, so that finding his prompt reads only from there, and the session it was typed in; a card's answer,
     and in Codex a typed code, by the turn the harness says it came in (`turn`, R12 and A39: `counted`). A request of a
-    kind in EFFECTS waits in effects/ for the hook to apply it. Returns the summaries granted, a shell's named as one."""
+    kind in EFFECTS waits in effects/ for the hook to apply it. Returns the summaries granted, a shell's named as one. In
+    dsh, which records a prompt only after this hook has read it, a code that reaches it past its deadline expires (`again`)."""
     said, me = [], session_id or paths.session_id()
     try:
         ended = {"record_at": os.path.getsize(transcript_path)} if transcript_path and os.path.isfile(transcript_path) else {}
@@ -604,11 +605,11 @@ def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = 
         return []
     with alone():
         for code in codes:
-            said += _receive(code, me, transcript_path, ended, held)
+            said += _receive(code, me, transcript_path, ended, held, dsh)
     return said
 
 
-def _receive(code, me, transcript_path, ended, held):
+def _receive(code, me, transcript_path, ended, held, dsh=False):
     """Receive each reply independently. Only the harness record can authorize dispatch."""
     now = time.time()
     pending_file = _request_file(code)
@@ -620,9 +621,12 @@ def _receive(code, me, transcript_path, ended, held):
             held.append("That request belongs to another chat. Its original preview is still available there.")
         return []
     asked = float(data.get("at", 0))
-    if data and not 0 <= now - asked < 2 * TTL_SECONDS:
+    if data and (not 0 <= now - asked < 2 * TTL_SECONDS or dsh and now >= asked + TTL_SECONDS):
         if held is not None:
-            held.append(f"Code {code} has expired. A new preview is required.")
+            held.append(again(code) if dsh else f"Code {code} has expired. A new preview is required.")
+        if dsh:  # no record of it can be on time, so the code is spent and its request goes, as an expired one does
+            paths.write_json(answered_file, {"session": me, "left": []})
+            pending_file.unlink(missing_ok=True)
         return []
     shell, said = pending_file.parent == paths.requests(), []
     late = now >= asked + TTL_SECONDS
@@ -1147,6 +1151,31 @@ def _backing(data: dict, session: dict | None) -> tuple:
 def unbacked(problem: str, code: str) -> str:
     return (f"An approval for this call was recorded, but {problem}. Approvals come only from the principal's own prompt, "
             f"so it was not used. Show them the exact call again and ask them to type {how(code)}.")
+
+
+# How a DeepSeek chat gets a fresh code: from the call itself, since its sandbox refuses a preparation's write (C9).
+AGAIN = ("run the identical call once more, and only once: the guard holds it again with a fresh code and a fresh "
+         "deadline. Make that new hold your reply, as it stands.")
+
+
+def again(code: str) -> str:
+    return (f"Code {code} expired and was not used: it reached this chat after its reply deadline, and a late code "
+            f"approves nothing. Now {AGAIN}")
+
+
+def unreadable() -> str:
+    """The first approval folder or record this process cannot read, and why; '' where it can read them all. A shell
+    that a harness's sandbox keeps out of them cannot say what waits in its chat, and must never say nothing does."""
+    for folder in (*_folders(), _dir("grants"), _dir("effects"), _dir("answered")):
+        try:
+            for name in [n for n in os.listdir(folder) if n.endswith(".json")]:
+                with contextlib.suppress(FileNotFoundError):  # one taken while this looked
+                    open(folder / name, "rb").close()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            return f"{exc.filename or folder}: {exc.strerror or exc}"
+    return ""
 
 
 def outstanding(session: dict) -> list:
