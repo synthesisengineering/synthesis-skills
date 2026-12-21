@@ -59,11 +59,23 @@ not read. The rules are in [what a reviewer may set aside](protocol-steps.md#whe
 Both checks now also hold each export's lines to its own order. A turn held in part could stand anywhere in the
 file, with every word present, and pass; it now fails, naming the two source lines and where they stand.
 
-The first three were built from one-line descriptions. The owner of the filings then reported each form by counts
-and positions, and each now has a test in that form: a bracketed ellipsis that ends the beginning of a turn, where
-the next recording hears the first two words after the cut differently; a recorder's ranges in brackets, with an
-en dash, on lines of their own; and a document's last turn, with no time of its own, that a recorder completes by
-one word. The table of paired times came from the same report.
+Each form has a test in the shape the review reported: a bracketed ellipsis that ends the beginning of a turn,
+where the next recording hears the first two words after the cut differently; a recorder's ranges in brackets, with
+an en dash, on lines of their own; and a document's last turn, with no time of its own, that a recorder completes
+by one word.
+
+**At commit time.** A short meeting that is whole, with fewer than five time markers, had no true route
+through the transcripts commit gate, since the no-source marker would be false. A repository whose own hook allows
+only known folders under `transcripts/` also refused the `source-filings` folder. The gate now passes such a file when
+`fetch-meeting.py --covers` finds, in the git index, a valid filing record that lists the file's staged bytes. When
+the script is absent or fails, the file stays blocked. A second snippet runs `--staged-filings` in the same hook. It
+refuses any other file staged in a `source-filings` folder, the importer's lock and temporary files among them. It also
+refuses a record whose name is not the digest of its account and source, whose coverage is not `full-v1`, or whose
+meeting files are not in the index with the bytes it lists and its document named in their headers. Both modes read
+the index alone, as the commit sees it, write nothing and load no config. The gate itself now reads each file as
+staged, not as the working tree holds it, and checks copied and renamed files too. A hook that ends with the gate no
+longer fails a commit the gate passes. The rules are in
+[the commit gate](transcript-primary-and-commit-gate.md#the-commit-gate).
 
 ## 1.12.0 — check the joins between recordings, and list where two accounts differ
 
