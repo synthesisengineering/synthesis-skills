@@ -139,7 +139,7 @@ def review(reference, config, cwd, session):
         raise ValueError("use a supported shell, file or connector action. Never try the action to find out if it runs")
     if guards.shell_tool(tool):
         command = guards.shell_command(given)
-        if not command or "approvals review" in command or "sends review" in command:
+        if not command or guards._runs_review(command, cwd):
             raise ValueError("review one action, never another review command")
     with approvals.one_code(preview=True) as call:
         reason = guards._check(tool, given, config, cwd, session)
