@@ -344,8 +344,9 @@ there with no item here fails:
 - `dsh`, `dsh version`, `dsh plugin`, `dsh sandbox`, `dsh session-log upload`, `dsh skill roots`, `dsh record`:
   DeepSeek Harness, only where its command, its home or setup's record of it is here, read from its files, never from
   its `--dump-config`, which refuses the desktop profile and writes a profile's missing files. `dsh` is `ok` only where
-  the live run's claim is in force (dsh is the release the run below passed on, and setup's record has the adapter in
-  the desktop profile), warns with the reason otherwise, and says what is installed; `dsh version` reads
+  the live run's claim is in force (dsh is the release the run below passed on, this is the run's system, setup's
+  record has the adapter in the desktop profile, and `dsh plugin` and `dsh record` are `ok`, which with `dsh version`
+  is the run's step 1), warns with the first reason otherwise, and says what is installed; `dsh version` reads
   `dsh --version` against the line the adapter declares (`engines.dsh`); `dsh plugin` holds the adapter to setup's
   record: listed in each profile's bundles, its files the bytes setup installed, its row kept on in the home patch, and
   the runtime's own release; `dsh sandbox` warns of a patch that runs dsh's sessions at full access; `dsh session-log
@@ -412,14 +413,18 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
 11. A prompt an SDK client submits (`dsh --profile sdk`) is recorded as `user` with or without an `rpcId` (open
     question 2), and grants nothing either way.
 12. The rest of the research's open questions, each answered or left open by name: whether a plugin gets the log's path
-    (1), whether MCP stdio servers and persistent terminals run confined (4), how dsh matches `engines.dsh` against its
-    prereleases (6), and Creator mode's tool list (7).
+    (1), whether the MCP stdio servers and persistent terminals a session starts run confined, which step 3 does not
+    test since it writes from the agent's `bash` alone (4), how dsh matches `engines.dsh` against its prereleases (6),
+    and Creator mode's tool list (7).
 
-The run passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS with the adapter of synthesis 5.70.0, and
-is recorded in the project's records. synthesis 5.71.0, the change that says dsh is protected, names that release,
-keeps `engines.dsh` pinned to its line (`>=0.3.0-rc.4 <0.3.1-0`) and states the claim's limits in the runtime contract.
-A run on another release is recorded the same way, and protection there is said only once it passes. A step that fails
-is fixed from source and the run is made again.
+The run passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS with the adapter of synthesis 5.70.0, whose
+running code has the SHA-256 `7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09`, and is recorded in the
+project's records. synthesis 5.71.0, the change that says dsh is protected, names that release, keeps `engines.dsh`
+pinned to its line (`>=0.3.0-rc.4 <0.3.1-0`), holds the adapter to that code in CI, and states the claim's limits in
+the runtime contract. Question 4 stays open by name, so the contract does not claim what an MCP stdio server or a
+persistent terminal can write. A run on another release, another system or changed adapter code is recorded the same
+way, in `RUN` in `synthesis/dsh.py`, and protection there is said only once it passes. A step that fails is fixed from
+source and the run is made again.
 
 ## Continuity: the handoff exercise
 

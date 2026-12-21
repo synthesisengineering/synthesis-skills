@@ -1597,38 +1597,75 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
 ### What synthesis claims in DeepSeek Harness, and what it does not
 
 The adapter's live run, the conformance audit's twelve steps, passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop
-app on macOS, with the adapter of synthesis 5.70.0. The claim rests on that run alone, and it is narrow.
+app on macOS, with the adapter of synthesis 5.70.0, whose running code has the SHA-256
+`7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09`. The claim rests on that run alone, and it is narrow.
 
-**Claimed.** On that release, in a session of the desktop app that carries the adapter and runs at dsh's
-`workspace-write` default:
+**Claimed.** These hold on that release, on macOS, with that adapter code, in a session of the desktop app that carries
+the adapter, runs at dsh's `workspace-write` default, and whose working folder and writable roots neither hold nor lie
+in the synthesis home, dsh's home or dsh's sessions root (the second condition of "No prompt in a dsh session carries
+an approval" below, and G8). Each names the audit's steps that show it:
 
 - a call the guard holds stays held until the principal types `approve <code>` in the composer, and then the identical
-  call runs once;
-- a code the agent makes up, a code sent by an SDK client, an ACP editor or a headless task, and a code typed after its
-  deadline grant nothing;
-- a tool call whose hook cannot start is held;
-- disabling or removing the adapter from inside a session is held for the principal's code;
-- the agent's shell cannot write the approval records;
-- the session's start, and the first model request after a compaction, carry the project's brief.
+  call runs once (steps 4 and 5);
+- a code the agent makes up and pipes from its shell into the prompt hook grants nothing (step 6);
+- a code an SDK client sends grants nothing (step 11, with `dsh --profile sdk`; the offline engine test below shows the
+  same, with the SDK server in the `sdk` and the `desktop` profile);
+- a tool call whose hook cannot start is held (step 7);
+- disabling or removing the adapter from inside a session is held for the principal's code (step 8);
+- the agent's `bash` cannot write the approval records (step 3);
+- the session's start, and the first model request after a compaction, carry the project's brief (steps 2 and 9; CI
+  runs the four kinds of compaction through the released engine).
+
+**Shown by tests on the same release, not by the live run:**
+
+- a code an ACP editor sends grants nothing, and the identical call is held again: the offline engine test
+  (`.dsh-plugin/tests/sdk-route-engine.test.mjs`) alone, in the `acp` profile, which is not a session of the desktop
+  app;
+- a headless task grants nothing, and the call it asks for is held: the same engine test alone, in the `headless`
+  profile. The headless runner takes one task and ends, so no second prompt reaches its session;
+- a code that reaches the prompt hook after its deadline expires unused, and the identical call is held again with a
+  fresh code: `tests/test_dsh_ask.py`, with logs in dsh's shape.
 
 **Not claimed:**
 
 - another dsh release, until the run is made on it. `engines.dsh` stays `>=0.3.0-rc.4 <0.3.1-0`, the line of the
   release the run passed on, so a different release inside that line still loads the adapter; the doctor names the
   release it reads and warns that the run has not been made on it;
+- another system: the run was made on macOS, and the doctor warns on any other;
 - the web profile, which carries the same adapter and was not part of the run;
 - a session at full access (`danger-full-access`), where dsh's sandbox no longer keeps the agent's shell from the
   approval records;
+- a session whose working folder or a writable root holds or lies in the synthesis home, dsh's home or dsh's sessions
+  root. Its calls stay held, and no prompt there carries an approval, but its shells can write the sealed folders;
+- a subagent's call. It is judged in its own session and stays held, and a code typed in the parent does not approve
+  it;
+- a Mac whose pinned interpreter cannot read dsh's log (no `compression.zstd`). Calls stay held, and no approval
+  counts; the doctor's `dsh record` line warns;
+- what an MCP stdio server or a persistent terminal that the session starts can write. Step 3 tests the agent's `bash`
+  alone, and whether those run confined is open (the audit's step 12, question 4);
 - a dsh session that a program starts through dsh's SDK client library without running `dsh` by name, which the guard
   in the starting harness does not hold by name;
 - a plugin that a patch adds, which runs inside dsh with dsh's rights;
 - dsh's own hook bridges, which synthesis does not use.
 
-The doctor's `dsh` line is `ok` only where the claim is in force: dsh says it is the release the run passed on, and
-setup's record has the adapter in the desktop profile. Otherwise it warns and says why: no adapter, no version read,
-another release, or the adapter only in a profile the run did not cover. Setup's install lines say the same sentence.
-The run's release, date, app, system and synthesis version are `RUN` in `synthesis/dsh.py`, and `protection` there
-writes that sentence for both.
+The claim covers the adapter code the run was made on. Its digest is taken over the files setup ships from
+`.dsh-plugin/`, each by its path, a `.js` file without its whole-line `//` comments and a JSON file with its
+`description` and `version` set aside, so a comment, a description or a version changes nothing. A test that CI runs,
+`tests/test_doctor_dsh.py`, holds the repository's `.dsh-plugin/` to it: a change to code that runs fails there until a
+new live run passes on that code and is recorded. The doctor's `dsh plugin` line holds the installed bytes to those
+setup recorded, and setup's record to the runtime's own release.
+
+The doctor's `dsh` line is `ok` only where the claim is in force: dsh says it is the release the run passed on, which
+is inside the adapter's line, so `dsh version` is `ok`; the system is the run's; setup's record has the adapter in the
+desktop profile; and the doctor's `dsh plugin` and `dsh record` lines are `ok`, which with `dsh version` is the live
+run's step 1. Otherwise it warns and says why: no adapter, no version read, another release, another system, the
+adapter only in a profile the run did not cover, or the first of `dsh plugin` and `dsh record` that is not `ok` or
+was not read. The
+doctor cannot see a session's working folder or its subagents, so its `ok` sentence names the desktop app,
+`workspace-write` and a working folder outside synthesis's and dsh's own folders, and points here for the rest. Setup's
+install lines say the same sentence, from the doctor's own `dsh plugin` and `dsh record` readings. The run's release,
+date, app, system, synthesis version and adapter digest are `RUN` in `synthesis/dsh.py`, and `protection` there writes
+that sentence for both.
 
 ### The adapter
 

@@ -31,7 +31,9 @@ ENGINES = f">={FLOOR} <{NEXT}-0"  # its engines.dsh, by which dsh admits the bun
 FORMATS = (4,)  # the log formats read here; another is refused until synthesis reads it
 FULL = "danger-full-access"
 MOVES = ("working-directory/change", "workspace-root/change")  # the events that move a session's folder, and its writes with it
-RUN = {"release": "0.3.0-rc.4", "date": "2026-12-21", "profile": "desktop", "system": "macOS", "synthesis": "5.70.0"}  # the live run that passed
+RUN = {"release": "0.3.0-rc.4", "date": "2026-12-21", "profile": "desktop", "system": "macOS", "synthesis": "5.70.0",
+       "adapter": "7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09"}  # the live run that passed; its adapter code's SHA-256
+SYSTEM = {"darwin": "macOS", "linux": "Linux", "win32": "Windows"}.get(sys.platform, sys.platform)  # this one, in RUN's words
 LOG = re.compile(r"session(?:\.v([1-9][0-9]*))?\.jsonl(\.zstd)?")
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
 BEGIN, END = "# synthesis-setup:begin dsh-adapter", "# synthesis-setup:end dsh-adapter"
@@ -272,20 +274,26 @@ def version_of(binary: str) -> str:
     return said.strip() if _key(said.strip()) else ""
 
 
-def protection(version: str, profiles) -> tuple:
-    """(status, sentence) of what synthesis claims in this dsh, given the version it says and the profiles the adapter is
-    installed in: "ok" only where it is the release the live run passed on and the adapter is in the profile the run
-    covered, else "warn" with the reason (no adapter, no version, another release, only a profile the run did not cover)."""
+def protection(version: str, profiles, read: dict) -> tuple:
+    """(status, sentence) of what synthesis claims in this dsh, given the version it says, the profiles the adapter is
+    installed in and {line: status} of the doctor's `dsh plugin` and `dsh record` lines (one not read left out): "ok" only
+    where the live run's step 1 holds (those two ok, and the run's release, inside the line, so `dsh version` is ok), on
+    the run's system, with the adapter in the profile the run covered; else "warn" with the first reason it does not."""
     ran = (f"the adapter's live run passed on dsh {RUN['release']} on {RUN['date']}, in the {RUN['profile']} app on {RUN['system']} "
            f"with the adapter of synthesis {RUN['synthesis']} (docs/runtime-integration.md, What synthesis claims in DeepSeek Harness)")
+    line = next((name for name in ("dsh plugin", "dsh record") if read.get(name) != "ok"), "")
     why = ("its adapter is not installed (setup.py dsh installs it, on the principal's code)" if not profiles else
            "no version was read from dsh" if not version else
            f"this is dsh {version}, and the run has not been made on that release" if version != RUN["release"] else
+           f"this system is {SYSTEM}, and the run was made on {RUN['system']}" if SYSTEM != RUN["system"] else
            f"its adapter is installed only in the {' and '.join(profiles)} profile, which the run did not cover"
-           if RUN["profile"] not in profiles else "")
+           if RUN["profile"] not in profiles else
+           (f"the claim needs the doctor's dsh plugin, dsh version and dsh record lines ok, and its {line} line "
+            + (f"is {read[line]}" if read.get(line) else "was not read")) if line else "")
     return (("warn", f"synthesis claims no protection in this DeepSeek Harness, since {why}; {ran}") if why else
-            ("ok", f"synthesis claims protection in this DeepSeek Harness only in the {RUN['profile']} app, in sessions at "
-                   f"dsh's workspace-write default; {ran}"))
+            ("ok", f"synthesis claims protection in this DeepSeek Harness only for a session of the {RUN['profile']} app at "
+                   "dsh's workspace-write default whose working folder and writable roots neither hold nor lie in synthesis's or "
+                   f"dsh's own folders, within the other limits the contract names; {ran}"))
 
 
 def package_files(folder) -> dict:

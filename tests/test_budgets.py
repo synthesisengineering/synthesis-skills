@@ -4966,6 +4966,19 @@ PLUGIN_BUDGET += 29 + 10 + 7 + 5
 # the section's comment change in their lines.
 CORE_BUDGET += -2 + 1 + 16 + 1
 PLUGIN_BUDGET += -2 + 1 + 16 + 1 + 2
+# 5.71.0, the claim held to its evidence: `dsh` is ok only where the live run's step 1 holds, on the run's system, with
+# the adapter code the run was made on (held in CI by tests/test_doctor_dsh.py), and setup says no more than the doctor:
+# 9 more lines of the core and 17 of the whole plugin, and each ceiling rises by that. dsh.py takes 8: RUN's adapter
+# digest on a line of its own (1), SYSTEM, this system in RUN's words (1), and protection 6 (its docstring 1 more, the
+# first of the doctor's two lines that is not ok 1, another system 1 and that line's reason 2 among the reasons, and
+# the `ok` sentence's conditions 1 more). doctor.py takes 1: the `dsh plugin` and `dsh record` lines are read before the
+# `dsh` line, which is given them (1); dsh_plugin and dsh_record lose their underscore, since setup calls them, and the
+# docstring and the two lines that list them change in their lines. Beyond the core, setup.py takes 8: _dsh_claim, the
+# sentence from the doctor's own two lines, 6 (its def 1, its docstring 2, its body 3) with the 2 blank lines before
+# it; the verified repeat's, the dry run's and the install's lines call it, and the section's comment says so, in
+# their lines.
+CORE_BUDGET += 1 + 1 + 6 + 1
+PLUGIN_BUDGET += 1 + 1 + 6 + 1 + 8
 
 
 def test_core_stays_within_its_budget():

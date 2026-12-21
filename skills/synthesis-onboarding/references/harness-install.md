@@ -644,7 +644,8 @@ the update of the workspace's instructions and skills: `synthesis update` covers
 
 synthesis claims protection in DeepSeek Harness (`dsh`) only as far as its adapter's live run passed
 (`docs/runtime-integration.md`, What synthesis claims in DeepSeek Harness): setup's lines say what is installed, and
-one of them says, in the doctor's words, whether that claim is in force for it. Setup never installs it on its own;
+one of them says, in the doctor's words and from the doctor's own `dsh plugin` and `dsh record` lines, whether that
+claim is in force for it. Setup never installs it on its own;
 `setup.py dsh` does, and only:
 
 1. Reads the selected command's `dsh --version`. An explicit `SYNTHESIS_DSH_BIN` selects the command.

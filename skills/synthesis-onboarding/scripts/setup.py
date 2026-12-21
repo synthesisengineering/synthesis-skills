@@ -1626,7 +1626,7 @@ def guard_folder(binary: str, collections: bool):
 # command, reads the installed bytes back, keeps the adapter's row on in $DSH_HOME/cordis.patch.yml (which outranks each
 # profile's own patch, the one dsh's plugin_manager tool writes) and records it all in the sealed install folder; `setup.py
 # dsh --remove` reverses both. Each waits for the principal's code. An install's lines say what synthesis claims in
-# that dsh, in the doctor's words (dsh.protection).
+# that dsh, in the doctor's words (dsh.protection, from the doctor's own dsh plugin and dsh record lines).
 
 dsh_version = dsh.version_of
 DSH_SKIPPED = ("tests", "__pycache__", ".pytest_cache", "node_modules")
@@ -1774,11 +1774,11 @@ def install_dsh(source: Path = REPO, dry_run: bool = False, session: dict | None
         if (_dsh_archive_matches(tarball, archive)
                 and all(_dsh_profile_state(folder / "profiles" / p, tarball, bundle) == "verified" for p in profiles)):
             return [f"dsh: {dsh.PACKAGE} {version} already verified in the {many}; no installation needed",
-                    f"dsh: {dsh.protection(release, profiles)[1]}"]
+                    f"dsh: {_dsh_claim(release, mine)}"]
     if dry_run:
         return [f"dsh: would install {dsh.PACKAGE} {version} into the {many} with `{binary} plugin --profile <profile> "
                 f"add {tarball}`", f"dsh: would keep its row on in {patch}, which outranks each profile's own patch",
-                f"dsh: {dsh.protection(release, [p for p in mine.get('profiles') or [] if p in dsh.PROFILES])[1]}"]
+                f"dsh: {_dsh_claim(release, mine)}"]
     _dsh_approve({"action": "install", "home": os.path.realpath(folder), "profiles": profiles, "version": version,
                   "digest": wanted["digest"]}, f"installs synthesis's adapter {version} into DeepSeek Harness's {many} "
                   f"under {folder}", session)
@@ -1831,7 +1831,15 @@ def _finish_dsh_install(binary, files, archive, bundle, wanted, release):
     made = before is None or (mine.get("home") == str(folder) and mine.get("patch_made") is True and dsh.BLOCK in before)
     paths.write_json(paths.install_dir() / "registrations.json", {**record, "dsh": {**wanted, "patch_made": made}})
     return lines + [f"dsh: its row is kept on in {patch}, which outranks each profile's own patch",
-                    f"dsh: {dsh.protection(release, profiles)[1]}", "dsh: restart the DeepSeek Harness app, and any `dsh web`, to load it"]
+                    f"dsh: {_dsh_claim(release, dsh.installed())}", "dsh: restart the DeepSeek Harness app, and any `dsh web`, to load it"]
+
+
+def _dsh_claim(release: str, mine: dict) -> str:
+    """dsh.protection's sentence for the release dsh said and what setup's record holds, from the doctor's own `dsh plugin`
+    and `dsh record` lines, read here as the doctor reads them: setup never says more than the doctor would."""
+    profiles = [p for p in mine.get("profiles") or [] if p in dsh.PROFILES]
+    read = ([doctor.dsh_plugin(Path(mine.get("home") or dsh.home()), mine, profiles)] if mine else []) + [doctor.dsh_record(paths.home())]
+    return dsh.protection(release, profiles, {c.name: c.status for c in read})[1]
 
 
 def remove_dsh(dry_run: bool = False, session: dict | None = None) -> list:
