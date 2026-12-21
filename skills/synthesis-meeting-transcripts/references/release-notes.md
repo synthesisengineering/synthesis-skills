@@ -1,10 +1,11 @@
-# Release notes for 1.12.0, 1.11.0, 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
+# Release notes for 1.13.0, 1.12.0, 1.11.0, 1.10.0, 1.9.0, 1.8.2, 1.8.1, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0, 1.3.0, 1.2.1, 1.2.0, 1.1.1, 1.1.0, 1.0.1, 1.0.0, 0.14.0, 0.13.0, and v0.2.0 to v0.5.3
 
 The earlier release notes and rationale are retained in [earlier-version-history.md](earlier-version-history.md). Unknown authentication, tab enumeration, or archive coverage is a visible gap, never a no-source attestation.
 
 The notes for 1.0.0 and later, newest first, then the release notes that opened the 0.14.0 SKILL.md, in their original order, the v0.5.0 and v0.4.0 notes among them; the rules those two set, as they stand now, are in [transcript-primary-and-commit-gate.md](transcript-primary-and-commit-gate.md). v0.6.0 to v0.11.0 are in [earlier-version-history.md](earlier-version-history.md).
 
 Contents:
+- 1.13.0 — read a mark where the recording changes, times to the millisecond, and a split one export holds whole
 - 1.12.0 — check the joins between recordings, and list where two accounts differ
 - 1.11.0 — read a reviewed document, and tell a changed image address from changed words
 - 1.10.0 — compare recordings by speaker, time and words
@@ -31,6 +32,50 @@ Contents:
 - v0.4.0: transcript-primary sourcing, summaries never trusted for attribution
 - v0.3.0: mandatory verification and the do-not-extract-from-email rule
 - v0.2.0: workspace-rooted paths
+
+## 1.13.0 — read a mark where the recording changes, times to the millisecond, and a split one export holds whole
+
+Four kinds of filing that a review of real meetings found faithful were refused, each for a form the check could
+not read. The rules are in [what a reviewer may set aside](protocol-steps.md#when-recordings-overlap).
+
+- A saved line that carries the rest of a turn from a second recording can open with a mark where the recording
+  changes, such as `[switch to the recorder]`. The joint check read the mark as words of the turn and refused the
+  line. It now reads the words beside the mark: one mark, at the cut, that is no turn and gives no time, on a line
+  no other export holds. A word missing, changed or repeated beside it still fails. `switch_marks` counts these
+  lines, and the remainder says that what a mark says is the reviewer's to read.
+- A recorder that times each turn to the millisecond, as in `00:05:00.250 - 00:05:15.730`, could not be read: its
+  time lines, its stamped turns and a comparison cell that quotes it all failed. Such times are now times, and
+  they compare as written. A saved turn that gives the start of a range alone still fails, now with that reason,
+  because it drops the recorder's end time.
+- The named fetch checks a Google document alone, and it refused every `split_turns` pair. It now accepts one
+  where the saved lines listed hold every word of the document's turn and its time, as when another recording completes a turn
+  the document stops inside. A turn whose other words stand on another export's line still needs the joint check.
+- A table that pairs the exports' times, row by row, with a note beside each pair, was refused as context: a row
+  had to quote an export's words. A row with no quotation now passes when each cell that holds a time alone gives
+  a time of an export, digit for digit, and two of those cells give times of different exports. A time beside a
+  note alone still fails. So does a row with a turn of a speaker in the filing, or with words after a time that
+  no export holds. Whether two paired times are one moment is the reviewer's to say, and the remainder says so.
+
+Both checks now also hold each export's lines to its own order. A turn held in part could stand anywhere in the
+file, with every word present, and pass; it now fails, naming the two source lines and where they stand.
+
+Each form has a test in the shape the review reported: a bracketed ellipsis that ends the beginning of a turn,
+where the next recording hears the first two words after the cut differently; a recorder's ranges in brackets, with
+an en dash, on lines of their own; and a document's last turn, with no time of its own, that a recorder completes
+by one word.
+
+**At commit time.** A short meeting that is whole, with fewer than five time markers, had no true route
+through the transcripts commit gate, since the no-source marker would be false. A repository whose own hook allows
+only known folders under `transcripts/` also refused the `source-filings` folder. The gate now passes such a file when
+`fetch-meeting.py --covers` finds, in the git index, a valid filing record that lists the file's staged bytes. When
+the script is absent or fails, the file stays blocked. A second snippet runs `--staged-filings` in the same hook. It
+refuses any other file staged in a `source-filings` folder, the importer's lock and temporary files among them. It also
+refuses a record whose name is not the digest of its account and source, whose coverage is not `full-v1`, or whose
+meeting files are not in the index with the bytes it lists and its document named in their headers. Both modes read
+the index alone, as the commit sees it, write nothing and load no config. The gate itself now reads each file as
+staged, not as the working tree holds it, and checks copied and renamed files too. A hook that ends with the gate no
+longer fails a commit the gate passes. The rules are in
+[the commit gate](transcript-primary-and-commit-gate.md#the-commit-gate).
 
 ## 1.12.0 — check the joins between recordings, and list where two accounts differ
 

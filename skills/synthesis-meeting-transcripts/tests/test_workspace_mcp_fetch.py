@@ -959,6 +959,52 @@ def test_a_plain_saved_copy_registers_against_the_markdown_the_fetch_reads(monke
     assert json.loads(capsys.readouterr().out)["unsaved"] == []
 
 
+# The meeting transcript stops inside a turn that a second recorder completes, and the file writes the turn once.
+SHARED_TURN, REST = "At noon, by the clock tower", " near the station."
+
+
+def test_a_turn_the_document_holds_whole_on_a_line_a_recorder_completes_registers(monkeypatch, tmp_path, capsys):
+    """1.13.0: the joint check passed such a filing, and the named fetch, which reads the document alone, refused it."""
+    transcript = RENDERED.replace("**Ray: **At noon.", f"**Ray: **{SHARED_TURN}")
+    record, fetch, review, receipt, digest = reviewed_filing(
+        monkeypatch, tmp_path, capsys, transcript, OLDER.replace("Ray: At noon.", f"Ray: {SHARED_TURN}{REST}"))
+    rows = dict(source_ranges=[[2, 4, 2], [6, 7, 6]], split_turns=[[5, 5]], source_context=[[1, 1]])
+    rc, report = fetch("--check-filing", review(**rows), "--reviewed-snapshot", digest)
+    assert rc == 0 and report["verification"] == "checked-only" and report["file_verdicts"] == ["OK"], report
+    assert not receipt.exists()
+    rc, report = fetch("--record-filing", review(**rows), "--reviewed-snapshot", digest)
+    assert rc == 0 and report["verification"] == "already-filed"
+    assert json.loads(receipt.read_text())["source_ranges"] == {"planning.md": rows}
+    kept = receipt.read_bytes()
+    # The repeat read checks the turn the same way, so a changed word in it reopens the filing.
+    assert fetch()[0] == 0
+    original = record.read_text(encoding="utf-8")
+    for old, new in (("clock tower", "clock house"), ("by the clock", "by clock"), (f"Ray: {SHARED_TURN}", f"Roy: {SHARED_TURN}")):
+        record.write_text(original.replace(old, new, 1), encoding="utf-8")
+        assert fetch()[0] == 1 and receipt.read_bytes() == kept, old
+    record.write_text(original, encoding="utf-8")
+    assert fetch()[0] == 0
+
+
+def test_the_named_fetch_refuses_a_turn_whose_rest_another_recording_carries(monkeypatch, tmp_path, capsys):
+    """The document holds the whole turn and the file only its beginning: the rest is on another export's line, which
+    only the joint check reads."""
+    transcript = RENDERED.replace("**Ray: **At noon.", f"**Ray: **{SHARED_TURN}{REST}")
+    record, fetch, review, receipt, digest = reviewed_filing(
+        monkeypatch, tmp_path, capsys, transcript, OLDER.replace("Ray: At noon.", f"Ray: {SHARED_TURN}"))
+    rows = dict(source_ranges=[[2, 4, 2], [6, 7, 6]], split_turns=[[5, 5]], source_context=[[1, 1]])
+    rc, report = fetch("--check-filing", review(**rows), "--reviewed-snapshot", digest)
+    assert rc == 1 and report["verification"] == "reconcile-source" and report["file_reasons"] == [
+        "split_turns lists source line 5, and 3 word(s) of it are on no saved line it lists: they need the joint check with --also-source"]
+    # The beginning of the turn with a word changed, or with another speaker.
+    for saved in (OLDER.replace("Ray: At noon.", "Ray: At noon, by the old clock tower near the station."),
+                  OLDER.replace("Ray: At noon.", f"Roy: {SHARED_TURN}{REST} Or later.")):
+        record.write_text(saved, encoding="utf-8")
+        rc, report = fetch("--check-filing", review(**rows), "--reviewed-snapshot", digest)
+        assert rc == 1 and report["file_reasons"][0].startswith("split_turns lists source line 5 and saved line 5, which differ in the "), report
+    assert not receipt.exists()
+
+
 def test_reviewed_sections_register_for_the_google_source_of_an_older_filing(monkeypatch, tmp_path, capsys):
     heads = ["## Opening session", "## Closing session"]
     saved = ("# Planning call\n\n> Sources: Gemini doc `doc1` and a second recorder\n**Date:** 2026-10-05\n"

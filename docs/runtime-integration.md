@@ -680,8 +680,16 @@ harness that gives no transcript cannot carry approved sends or deploys until it
      reader cannot follow is refused. The guard reads only regular files a command runs as scripts, bounded in
      size and opened without waiting, reads each script and its own modules once a call (at
      most eight scripts, 64 modules a script), stops reading a program at the call's
-     deadline, and a command it cannot finish judging within 3 seconds waits for the
-     principal's code.
+     deadline, in every pass its Python reader makes over it (from 5.71.0; before, the passes
+     that follow each name's values never asked for it, and a branch's copy of the meeting
+     verifier ran 6 seconds past it, into the hook's bare 4-second timeout), and a
+     command it cannot finish judging within 3 seconds waits for the principal's code. The
+     review of a staged line (`synthesis approvals review`) judges it within the same time
+     and answers with the hold the call itself gets. It refuses, as another review command,
+     a staged line that runs `approvals review` or `sends review` at any depth the shell
+     reader follows, and one holding those words where the reader cannot follow what may run
+     them; words that are only data (a quoted heredoc body a reader takes in, a quoted
+     argument of a program that runs none of its words) leave the line judged as any other.
    - **Standing in a protected folder.** A program can write where it stands without naming
      a file (an archive unpacked, a script file). Inside the state folder, the board or the
      sessions archive, where no session has reason to stand, only a command the guard can

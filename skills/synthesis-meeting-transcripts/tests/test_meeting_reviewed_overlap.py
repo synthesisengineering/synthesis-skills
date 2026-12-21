@@ -517,7 +517,8 @@ def test_a_time_on_the_line_above_can_sit_on_the_saved_turn(tmp_path):
     assert stamp in text
     turn = next(line for line in text.splitlines() if stamp in line)
     number = turn[turn.index("(Plaud Speaker ") + 15]
-    for changed, part in ((turn.replace(stamp, "[00:30:01 - 00:30:15]"), "the time"), (turn.replace(stamp, "[00:30:00]"), "the time"),
+    for changed, part in ((turn.replace(stamp, "[00:30:01 - 00:30:15]"), "the time"),
+                          (turn.replace(stamp, "[00:30:00]"), "the time (the saved line gives the start alone)"),
                           (turn.replace(f"Plaud Speaker {number},", "Plaud Speaker 7,"), "the speaker label"),
                           (turn[:-1] + " indeed.", "the words"), (turn.replace(stamp, "[00:31:00]")[:-1] + "?", "the time and the words")):
         filing.saved.write_text(text.replace(turn, changed, 1), encoding="utf-8")
