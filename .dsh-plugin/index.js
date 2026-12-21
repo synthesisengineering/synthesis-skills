@@ -152,8 +152,21 @@ export function createAdapter (ctx, { hook = DEFAULTS.hook, limits = DEFAULTS.li
     return reason || undefined
   })
 
+  // dsh's JSONL log holds live events up to 200 ms before it writes them, and the guard confirms an approval by reading
+  // that log. So the session's buffered events reach storage before a call is judged, by the route dsh gives a consumer
+  // that reads storage (its session store's flush). A write-out that fails leaves the call to the guard, which holds
+  // what the log cannot confirm.
+  const written = async (session) => {
+    try {
+      if (session) await ctx.get?.('sessions')?.flush?.(session)
+    } catch (error) {
+      warn(`the session log was not written out before a call was judged: ${error}`)
+    }
+  }
+
   ctx.on('tools/pre-execute', async (call, next) => {
     if (call.host !== undefined) return { kind: 'deny', reason: AWAY }
+    await written(call.agent?.session)
     const answer = await run('pre-tool-use', call.agent?.session, { tool_name: call.name, tool_input: call.arguments ?? {}, tool_use_id: call.callId ?? '' })
     const reason = answer.ok ? denial(answer.out) : `synthesis guard ${answer.why}, so the call is held: run synthesis doctor`
     if (call.token !== undefined) {

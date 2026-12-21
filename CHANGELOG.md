@@ -4,11 +4,23 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.70.0] - 2026-12-20
+## [5.71.0] - 2026-12-21
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.70.0] - 2026-12-21
+
+### Fixed
+
+- The DeepSeek adapter writes a session’s log out before each call is judged. dsh’s JSONL log may hold live events for up to 200 ms before it writes them, and the guard confirms an approval by reading that log. A call judged inside that window found no prompt, so a real approval was refused and a new code issued. The adapter now flushes the session through dsh’s session store before it runs `pre-tool-use`. A write-out that fails leaves the call to the guard, which holds what the log cannot confirm.
+- The meeting transcript check (synthesis-meeting-transcripts 1.13.0) refused four kinds of faithful filing, each for a form it could not read: a mark where the recording changes, a recorder’s times to the millisecond, a split that one export holds whole, and a table that pairs the exports’ times. It reads them now. A word missing or changed beside a mark, a saved turn that drops the end of a recorder’s range and a time beside a note alone still fail. Both checks also hold each export’s lines to its own order, so a turn held in part can no longer stand anywhere in the file and pass. The transcripts commit gate now reads each file as staged, checks copied and renamed files, and no longer fails a clean commit when it ends a hook. Details are in the skill’s [release notes](skills/synthesis-meeting-transcripts/references/release-notes.md).
+
+### Added
+
+- A test on the released DeepSeek engine (0.3.0-rc.4) of what a prompt from an SDK client, an ACP editor or a headless task is recorded as, and what it grants. Each is recorded as a user message with no `rpcId`. An `approve <code>` sent through the SDK server, in the `sdk` profile or in `desktop`, or through ACP grants nothing: the identical call is held again and never runs. A headless task’s send is held. The CI job that installs the engine’s locked packages now requires both engine tests, so neither can skip there.
+- Filing records are checked at commit time. `fetch-meeting.py --staged-filings` refuses any file staged in a `source-filings` folder that is not a valid record of the meeting files it lists, as the git index holds them. `fetch-meeting.py --covers` lets the commit gate pass a short meeting that is whole when such a record lists its staged bytes; the gate’s floor of five time markers stays for every other file. Both read the index alone and reach no server. The hook lines are in [the commit gate](skills/synthesis-meeting-transcripts/references/transcript-primary-and-commit-gate.md#the-commit-gate).
 
 ## [5.69.0] - 2026-12-20
 

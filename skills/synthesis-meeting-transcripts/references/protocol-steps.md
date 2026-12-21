@@ -201,7 +201,16 @@ Five more fields on a manifest row record what the reviewer checked. Each holds 
   two saved lines hold it between them: they must hold every word once. Parts from two exports must cover
   every word of their saved line and share at least three words where they meet. The words of the turn
   that the saved line leaves out must be the file's next words on that side. A word missing at the cut
-  fails, and so do words written on both sides of it. It belongs to the joint check only.
+  fails, and so do words written on both sides of it. That rule belongs to the joint check. Checked alone,
+  as the named fetch checks a Google document, an export may list a turn only where its saved lines hold
+  every word of it and its time; a turn whose other words stand on another export's line needs the joint check.
+  The saved line may carry one mark where the recording changes, at the cut: first on a line that holds
+  the end of the turn, last on one that holds its beginning. A mark is a word with no letter or digit, or
+  one note in square brackets, parentheses or an HTML comment, such as `[switch to the recorder]`. It reads
+  as no turn and gives no time, no other export may hold that line, and the words beside it are checked
+  as if it were not there. `accounting` counts such lines under `switch_marks`. A mark anywhere else, two
+  marks, or a mark on a line carried whole, is a difference in the words. Every line an export places,
+  carried or held in part, must stand in the file in the export's own order.
 - `speaker_names` gives the reviewed names of a recorder's numbered speaker, such as
   `{"Speaker 2": ["Ada Quill"]}`. One numbered speaker can be several people. A saved label that cites a
   number, such as `Ada Quill (Plaud Speaker 2, mapped)`, needs no entry and must cite the number the
@@ -211,11 +220,16 @@ Five more fields on a manifest row record what the reviewer checked. Each holds 
   filing, is refused, with two exceptions. A line that starts with a time and introduces a source passes,
   as in `source_context`. So does a row of a table that compares the exports. Each cell that starts with a
   time, or is a turn of a speaker in the filing, must quote an export word for word, and the row must hold
-  one such quotation. A quotation may run across turns and time blocks. Who said the words, and when,
-  stays with the reviewer.
+  one such quotation. A quotation may run across turns and time blocks. A row with no quotation passes
+  when it pairs the exports' times: each cell that holds a time alone gives a time of an export, digit for
+  digit, and two of those cells give times of different exports. A time beside a note alone is refused.
+  Who said the words, when, and whether two paired times are one moment, stays with the reviewer.
 
 A recorder can write a turn's time on the line above it. The saved turn may carry that time itself when the
-time, the speaker and the words are the same. The same holds for a turn in `split_turns`. An export with no
+time, the speaker and the words are the same. The same holds for a turn in `split_turns`. A time may run to
+the millisecond, as in `00:05:00.250 - 00:05:15.730`, in a turn, on a line of its own or in a comparison cell.
+Times compare as written: every digit, the point or comma, and both ends of a range. A saved turn that gives
+the start of the recorder's range alone fails, and the result says so. An export with no
 speech takes `"source_ranges": []` beside `source_context`.
 
 `--propose` drafts these rows. Give it the same exports, and manifests with only `path` and `sha256` (and
@@ -247,6 +261,8 @@ An earlier filing receipt without this check stays open in a sweep. Review the o
 the saved files before replacing that receipt using the previous digest as described below. Run the
 original named fetch with `--record-filing <saved-manifest.json>`. It checks the full list, the recorded bytes
 and the source snapshot. Commit the private filing record it returns together with the meeting files.
+The commit gate passes a short meeting that is whole only when its filing record is in the same commit or already in
+the repository ([the commit gate](transcript-primary-and-commit-gate.md#the-commit-gate)).
 The record uses filenames relative to the meetings folder, so it can move with the archive to another Mac.
 
 To try a registration first, run the named fetch with `--check-filing <saved-manifest.json>` in place of
@@ -255,7 +271,8 @@ what to look at for each file under `file_reasons`, by line number. The named fe
 Markdown. When the saved copy came from a plain export, its first line differs: run `--propose` with the
 Markdown the fetch returns and list that line under `source_context`. For a file with reviewed sections,
 the row's `source_sha256` is the 64 digits of the fetch's source snapshot line, and the filing record keeps
-the sections. A second account belongs to the joint check, so the named fetch refuses it. A filing record
+the sections. A second account belongs to the joint check, so the named fetch refuses it, and it accepts a
+`split_turns` pair only where the document's turn is held whole by the saved lines listed. A filing record
 that holds reviewed fields needs this release or a later one to read it.
 
 **An older filing may name the Google document and lack a source snapshot line.** Leave its bytes intact.
