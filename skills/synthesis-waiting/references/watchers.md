@@ -47,6 +47,29 @@ count). A timer and a turn from another session are not read: record those with 
   and nothing else.
 - `--wake` spends a turn of another session. Use it for something that needs action now.
 
+## One wake at a time
+
+A harness runs what `--wake` queues only when the turn running in that session ends, and cannot take it back. On
+2026-12-21 three durable messages sent with `--wake` during one long Codex turn queued three prompts; each message
+was read within minutes, and at the turn's end the three ran one after another, each a model turn that read an empty
+inbox. So since then:
+
+- **A session holds one wake.** The first `--wake` queues it and records it on the board; a message sent while it is
+  pending queues none, and `msg` says `a wake queued for it at HH:MM is still pending, and delivers this too`. The
+  prompt hook shows every unread message when the wake is delivered, so the one wake covers them all.
+- **A wake whose mail is read runs no turn.** When the wake's own prompt arrives, the prompt hook first takes its
+  record down, then reads the inbox. With nothing unread it blocks the prompt (`decision: block`), which Claude Code
+  and Codex document as keeping the prompt from running: one short line says why. What Muse does with a blocked
+  prompt is not shown, so the same answer tells the model to reply in one short line and run nothing. With mail
+  unread, the hook shows the mail and says that there is nothing more to read.
+- **No message is lost.** A message that arrives after the hook's read stays unread and is woken for anew, since the
+  record was taken down before the read; one that arrives during an inbox read in a long turn stays unread for the
+  pending wake to show.
+- **A lost wake is queued again.** A wake counts as lost once a turn that ended after it has been idle for 60 seconds
+  with no turn begun, or after eight hours: the next `--wake` queues a new one. A turn the stop hook sends back is
+  still running, so its end is recorded only when it does end.
+- **A wake the harness could not queue** (the command failed) is not recorded, so the next message tries again.
+
 Where a shell watcher fits, use it without asking. Where only a model-driven watcher fits and the wait is long or
 its worth unclear, ask the principal once, with the recommendation first and the cost in turns.
 

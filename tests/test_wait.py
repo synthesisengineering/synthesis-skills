@@ -834,13 +834,13 @@ def test_a_wake_goes_through_the_recipients_own_harness_with_a_fixed_text(two):
     fake = lambda command, **kw: ran.append((command, kw.get("input"))) or subprocess.CompletedProcess(command, 0, "", "")  # noqa: E731
     codex = board.touch("T-codex", project="beta", harness="codex")
     said = wait.wake(codex, run=fake)
-    assert ran[0][0][:2] == ["codex", "queue"] and "T-codex" in ran[0][0] and wait.NUDGE in ran[0][0] and "woken" in said
+    assert ran[0][0][:2] == ["codex", "queue"] and "T-codex" in ran[0][0] and board.NUDGE in ran[0][0] and "woken" in said
     muse = board.touch("T-muse", project="beta", harness="muse")
     wait.wake(muse, run=fake)
-    assert ran[1][0][:3] == ["muse", "session-message", "send"] and "T-muse" in ran[1][0] and ran[1][1] == wait.NUDGE
+    assert ran[1][0][:3] == ["muse", "session-message", "send"] and "T-muse" in ran[1][0] and ran[1][1] == board.NUDGE
     claude = board.touch("T-claude", project="beta", harness="claude-code")
     assert "no command" in wait.wake(claude, run=fake) and len(ran) == 2              # nothing was run for it
-    assert "approve" not in wait.NUDGE.lower() and "synthesis inbox" in wait.NUDGE    # the text carries no instruction but where to look
+    assert "approve" not in board.NUDGE.lower() and "synthesis inbox" in board.NUDGE    # the text carries no instruction but where to look
 
 
 def test_a_durable_message_sent_with_wake_nudges_each_live_session_on_the_project_once(monkeypatch, capsys):
@@ -865,11 +865,12 @@ def test_a_durable_message_sent_with_wake_nudges_each_live_session_on_the_projec
     assert all(len(board.inbox(name, "alpha")) == 1 for name in ("T-codex", "T-muse", "T-claude", "T-quiet"))   # and each still reads it
     assert cli.main(send + ["and the notes are filed", "--durable"]) == 0 and len(ran) == 2   # no --wake, no nudge
     wait.record("T-muse", "a message", time.time() + 600, pid=os.getpid(), every=300)   # T-muse now watches: it is told so and left alone
+    assert board.woken("T-codex", board.NUDGE)                                       # T-codex's wake is delivered: it may be woken again
     capsys.readouterr()
     assert cli.main(send + ["and the tag is pushed", "--durable", "--wake"]) == 0 and [c[0] for c in ran[2:]] == ["codex"]
     assert f"{board.short_name('T-muse')}: it is watching and checks every 5 min" in capsys.readouterr().out
-    assert cli.main(["--session", "SENDER", "msg", "T-codex", "one more thing", "--wake"]) == 0 and len(ran) == 4   # one session, one nudge
-    assert "reads it at its next prompt; woken through its own harness" in capsys.readouterr().out
+    assert cli.main(["--session", "SENDER", "msg", "T-codex", "one more thing", "--wake"]) == 0 and len(ran) == 3   # one wake at a time (A91)
+    assert "reads it at its next prompt; a wake queued for it at" in capsys.readouterr().out
 
 
 def test_the_sender_is_told_how_often_a_watcher_looks(two, monkeypatch, capsys):
