@@ -157,7 +157,9 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Install the supported DeepSeek engine for the offline compaction test
+      - name: Install the supported DeepSeek engine for the offline compaction and client-route tests
+        # tests/test_dsh_adapter.py runs both on these locked packages: compaction, and what a prompt from an SDK client, an
+        # ACP editor or a headless task is recorded as and grants. Neither test may skip in this job (its "# skipped 0").
         if: steps.deepseek_node.outcome == 'success'
         run: |
           runtime=$(mktemp -d "$RUNNER_TEMP/deepseek-compaction.XXXXXX")
@@ -170,6 +172,8 @@ jobs:
           SYNTHESIS_REQUIRE_SANDBOX: "1"  # sandbox tests fail instead of skipping
           SYNTHESIS_REQUIRE_CHROMIUM: "1"  # browser tests fail instead of skipping
           SYNTHESIS_REQUIRE_NODE: "1"  # the DeepSeek Harness adapter's own tests (node --test) fail instead of skipping
+          # Where Node for the DeepSeek engine was set up, the engine tests fail instead of skipping without its packages.
+          SYNTHESIS_REQUIRE_DSH_RUNTIME: ${{ steps.deepseek_node.outcome == 'success' && '1' || '' }}
           # On a self-hosted Mac the sandbox tests are left to the need-sandbox job; the run's last lines count them.
           SYNTHESIS_SANDBOX_TESTS: ${{ runner.environment == 'self-hosted' && 'elsewhere' || '' }}
 
