@@ -192,10 +192,99 @@ def change(db, action, scope, tab, me, task, *, read_id=None):
 
 
 CREATE_TOOLS = ("tabs_create", "tabs_create_mcp")
-BATCH = "browser_batch"
+BATCH, GO, CLOSE, LIST = "browser_batch", "navigate", "tabs_close_mcp", "tabs_context_mcp"
 STEP = re.compile(r"\[([a-z_]+)(?::[a-z_]+)?\] ")  # a batch step's own part opens with its tool's name
+# The extension's own words, as its results read in the records: the tab context after a call's words, a close, a group
+# that is gone, the tab a navigation opened, and the group a navigation that names no tab calls for first.
+RAN = re.compile(r"\r?\n\r?\nTab Context:\r?\n- Executed on tabId: ([1-9][0-9]{0,9})(?:\r?\n|$)")
+LEFT = re.compile(r"\r?\n\r?\nTab Context:\r?\n- Available tabs:")
+CLOSED = re.compile(r"Closed tab ([1-9][0-9]{0,9})\. (?:Group is now empty \(auto-removed\)\.|[1-9][0-9]* tab\(s\) remain\.)")
+GONE = ("This session's tab group no longer exists. Its tabs were closed or moved out of the group, and a moved tab may "
+        "still be open. Use createIfEmpty: true to create a new group.")
+OPENED = re.compile(r"Opened in tab ([1-9][0-9]{0,9})\. Close it with tabs_close_mcp when you're done\.")
+FRONT = re.compile(r"\r?\nTab context \(from front-loaded tabs_context_mcp\):\r?\n([^\r\n]+)\r?\n"
+                   r"Tabs in this group were opened for this task and are yours to clean up[^\r\n]*")
+REUSED = (None,)  # a navigation that names no tab went to one its group already had, so it opened none
+NEWTAB = "chrome://newtab/"  # the page of a tab the extension opened and nothing has used yet, as its listing gives it
+GROUP = re.compile(r'tabGroupId\\*"\s*:\s*([0-9]+)')  # a group's number wherever a result holds it, quoted to any depth
 UNCERTAIN = "Chrome registration needs a verified local profile and creation result. Check the tab manually. Keep it open if unsure."
 REGISTERED = "New Chrome tabs recorded. Read synthesis tabs mine before finishing the task. Keep needed pages open."
+AWAITED = ("A reserved close awaits a group listing. After the close result arrives, call tabs_context_mcp once, outside a "
+           "batch and without createIfEmpty. Chrome's own results then confirm the close.")
+CONFIRMED = "Chrome's close result and a later group listing confirm the reserved tab closed. The close is recorded."
+UNCONFIRMED = ("Chrome's own results do not confirm a reserved close. The reservation stands. Inspect the tab, or confirm "
+               "its absence with a complete read.")
+
+
+def _texts(result):
+    """A result's text parts, as the extension wrote them."""
+    content = result.get("content")
+    return [str(p.get("text", "")) for p in content if isinstance(p, dict) and p.get("type") == "text"] if isinstance(content, list) else []
+
+
+def _group(text):
+    """(the tab numbers, the object) of a group listing as the extension writes it, in JSON. None for any other text."""
+    try:
+        group = json.loads(text)
+        numbers = [tab["tabId"] for tab in group["availableTabs"]]
+    except (ValueError, KeyError, TypeError):
+        return None
+    whole = type(group.get("tabGroupId")) is int and numbers and all(type(n) is int for n in numbers)
+    return (numbers, group) if whole else None
+
+
+def _went(given, result):
+    """The tab a navigation on its own opened, from the words the extension adds after its tab context. With newTab it
+    names the tab it opened. Naming no tab, it lists the group it called for first and says the group's tabs were opened
+    for this task: a group of that one tab with no selected tab is one this call made (in the records every such
+    listing, 210 of 210, was of a group not seen before, and every one with a selected tab, 61 of 61, of a group already
+    there). A group already there makes the navigation REUSED. A result that reads any other way records nothing."""
+    texts = _texts(result)
+    ran = RAN.match(texts[1]) if len(texts) > 2 and texts[0].startswith("Navigated to ") and not result.get("is_error") else None
+    if not ran:
+        return ()
+    if given.get("newTab") is True:
+        said = [m for m in map(OPENED.fullmatch, texts[2:]) if m]
+        return (int(ran[1]),) if len(said) == 1 and said[0][1] == ran[1] else ()
+    said = [m for m in map(FRONT.fullmatch, texts[2:]) if m]
+    group = _group(said[0][1]) if len(said) == 1 else None
+    if not group:
+        return ()
+    if "selectedTabId" in group[1] or len(group[0]) != 1:
+        return REUSED
+    return (int(ran[1]),) if group[0] == [int(ran[1])] else ()
+
+
+def _closed(given, result):
+    """The tab a close call closed: the extension's words for the very tab the call named, then the tabs left."""
+    texts = _texts(result)
+    said = CLOSED.fullmatch(texts[0]) if len(texts) > 1 and LEFT.match(texts[1]) and not result.get("is_error") else None
+    return (int(said[1]),) if said and type(given.get("tabId")) is int and int(said[1]) == given["tabId"] else ()
+
+
+def _listed(result):
+    """The tabs a listing of the chat's own group holds: the numbers in the extension's JSON and in the tab context
+    after it, or none where it says the group no longer exists. () for a result that reads any other way."""
+    texts = _texts(result)
+    if result.get("is_error") or not texts:
+        return ()
+    if texts[0] == GONE:
+        return frozenset()
+    group = _group(texts[0])
+    if not group or len(texts) < 2 or not LEFT.match(texts[1]):
+        return ()
+    return frozenset(group[0]) | {int(n) for n in re.findall(r"tabId ([1-9][0-9]{0,9}):", texts[1])}
+
+
+def _first(given, result, new):
+    """The first tab of a group that a listing made, where its call asked for a group if the chat had none. `result` is
+    a listing `_listed` accepts and `new` the group numbers no earlier result in the record holds. The group is one this
+    call made when it holds one tab, at the browser's new-tab page, names no selected tab and has a number in `new`. In
+    the records all 175 such listings met each test, and all 30 of a group already there named a selected tab."""
+    numbers, group = _group(_texts(result)[0])
+    made = (given.get("createIfEmpty") is True and len(numbers) == 1 and "selectedTabId" not in group
+            and group["availableTabs"][0].get("url") == NEWTAB and str(group["tabGroupId"]) in new)
+    return tuple(numbers) if made else ()
 
 
 def _creates(given):
@@ -210,12 +299,11 @@ def _batch_created(given, result):
     A page's words sit inside a reading step's own part, so a creating step's part holds the extension's words alone.
     A result that reads any other way records nothing."""
     steps = given.get("actions") if isinstance(given, dict) else None
-    content = result.get("content")
-    if result.get("is_error") or not isinstance(steps, list) or not isinstance(content, list):
+    if result.get("is_error") or not isinstance(steps, list):
         return ()
     names = [s.get("name") if isinstance(s, dict) else None for s in steps]
-    texts = [str(p.get("text", "")) for p in content if isinstance(p, dict) and p.get("type") == "text"]
-    last = re.match(r"\r?\n\r?\nTab Context:\r?\n- Executed on tabId: ([1-9][0-9]{0,9})(?:\r?\n|$)", texts[-1]) if texts else None
+    texts = _texts(result)
+    last = RAN.match(texts[-1]) if texts else None
     own = [(m[1], text) for text in texts[:-1] for m in (STEP.match(text),) if m]
     if not last or [name for name, _ in own] != names:
         return ()
@@ -230,10 +318,13 @@ def _batch_created(given, result):
 def _created(record, expected):
     """Read one bounded transcript tail for all calls. Require an ordered pair, never quoted page content. Claude Code
     records the extension's words and its tab context as two text parts: they are read as written, with nothing between.
-    Each call's answer is the numbers of the tabs it created: none when its result shows no creation to trust."""
+    Each call's answer is what its own result shows and where the call stands in the record. A creating call shows the
+    numbers of the tabs it created: none when its result shows no creation to trust. A close shows the tab it closed and
+    a listing the tabs its group holds, then the first tab of a group it made. A listing stands where it was called, and
+    any other call where it was answered."""
     from synthesis import guards
-    calls = {key: [] for key in expected}
-    for line in guards._tail(record):
+    calls, asked, answered, groups, new = {key: [] for key in expected}, {}, {}, set(), {}
+    for at, line in enumerate(guards._tail(record)):
         if '"tool_result"' not in line and '"tool_use"' not in line:
             continue
         try:
@@ -246,23 +337,35 @@ def _created(record, expected):
                 continue
             if entry.get("type") == "assistant" and b.get("type") == "tool_use" and b.get("id") in calls:
                 calls[b["id"]].append((b.get("name"), b.get("input")))
-            if entry.get("type") == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
-                calls[b["tool_use_id"]].append(b)
+                asked[b["id"]] = at
+            if entry.get("type") == "user" and b.get("type") == "tool_result":
+                here = set(GROUP.findall(guards._said(b, ""))) if "tabGroupId" in line else set()
+                if b.get("tool_use_id") in calls:
+                    calls[b["tool_use_id"]].append(b)
+                    answered[b["tool_use_id"]] = at
+                    new[b["tool_use_id"]] = here - groups  # the group numbers this result is the first to hold
+                groups |= here
     results = {}
     for key, pair in calls.items():
         if not any(isinstance(item, dict) for item in pair):
             continue
-        results[key] = ()
-        if (len(pair) != 2 or not isinstance(pair[0], tuple) or pair[0][0] != guards.BROWSER + expected[key]
-                or not isinstance(pair[1], dict)):
-            continue
-        if expected[key] == BATCH:
-            results[key] = _batch_created(pair[0][1], pair[1])
-            continue
-        match = re.match(r"Created new tab\. Tab ID: ([1-9][0-9]{0,9})\r?\n\r?\nTab Context:\r?\n"
-                         r"- Executed on tabId: \1(?:\r?\n|$)", guards._said(pair[1], ""))
-        if match and not pair[1].get("is_error"):
-            results[key] = (int(match[1]),)
+        kind, found, first = expected[key], (), ()
+        if (len(pair) == 2 and isinstance(pair[0], tuple) and pair[0][0] == guards.BROWSER + kind
+                and isinstance(pair[1], dict)):
+            given, result = pair[0][1], pair[1]
+            if kind == BATCH:
+                found = _batch_created(given, result)
+            elif kind == LIST:
+                found = _listed(result)
+                first = _first(given, result, new[key]) if found and isinstance(given, dict) else ()
+            elif kind in (GO, CLOSE):
+                found = (_went if kind == GO else _closed)(given, result) if isinstance(given, dict) else ()
+            else:
+                match = re.match(r"Created new tab\. Tab ID: ([1-9][0-9]{0,9})\r?\n\r?\nTab Context:\r?\n"
+                                 r"- Executed on tabId: \1(?:\r?\n|$)", guards._said(result, ""))
+                if match and not result.get("is_error"):
+                    found = (int(match[1]),)
+        results[key] = found, (asked if kind == LIST else answered).get(key, 0), first
     return results
 
 
@@ -333,43 +436,67 @@ def _task(db, me, agent, scope, tab):
     return active[0] if active else prefix + os.urandom(12).hex()
 
 
+def _reserved(db, scope, tab, me):
+    """The identifier of this chat's own close reservation on a tab, if it holds one."""
+    row = db.execute("SELECT r.read_id FROM tabs AS t JOIN reservations AS r ON r.scope=t.scope AND r.tab=t.tab "
+                     "WHERE t.scope=? AND t.tab=? AND t.closer=?", (scope, tab, me)).fetchone()
+    return row and row[0]
+
+
 def chrome_receipts(payload, config, tool="", uses=None):
-    """Observe only after the call passes the guard. A pending creation confers no ownership."""
+    """Observe only after the call passes the guard. A pending creation confers no ownership. The extension says a tab
+    missing from a chat's group may still be open, so a listing alone never confirms a close. A close is confirmed for
+    the chat that reserved that tab, never for a helper: the extension's own result names the tab it closed, and a
+    listing called after that result no longer holds it, both in the browser lifetime the tab was recorded in. A
+    listing that asks for a group if the chat has none is read as a creation too: for the first tab of a group it made."""
     from synthesis import guards
-    name = tool.removeprefix(guards.BROWSER)
-    begin = tool.startswith(guards.BROWSER) and (name in CREATE_TOOLS
-                                                 or name == BATCH and _creates(payload.get("tool_input")))
+    name = tool[len(guards.BROWSER):] if tool.startswith(guards.BROWSER) else ""
+    given = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     me, agent = paths.session_id(payload), payload.get("agent_id") or ""
     with ledger() as db:
         waiting = db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='creating'").fetchone()
         rows = db.execute("SELECT call, name, stamp, instance FROM creating WHERE session=? AND agent=?",
                           (me, agent)).fetchall() if waiting else []
+        closing = waiting and me and name == CLOSE and not agent and db.execute(
+            "SELECT 1 FROM tabs WHERE closer=? LIMIT 1", (me,)).fetchone()
+    awaits = name == LIST and any(row[1] == CLOSE for row in rows)  # the listing a reserved close waits for
+    begin = bool(name in CREATE_TOOLS or name == BATCH and _creates(given) or closing or awaits
+                 or name == LIST and given.get("createIfEmpty") is True  # it may make the first tab of a new group
+                 or name == GO and uses and given.get("url") not in ("back", "forward")  # a local profile's page call
+                 and (given.get("newTab") is True or given.get("tabId") is None))
     if not (begin or rows or uses):
         return ""
     route = _chrome_route(payload, config)
     if not route:
         if uses:
             raise ValueError("Verify the selected local Chrome profile before using the page")
-        return UNCERTAIN
+        return UNCONFIRMED if closing else UNCERTAIN if rows or name != LIST else ""  # a listing alone says nothing
     record, scope, stamp, selection, current = route
     results = _created(record, {row[0]: row[1] for row in rows}) if rows else {}
     instance = browser_instance("chrome")
-    notices = set()
+    notices, closes, listed = set(), [], []
+    drop = "DELETE FROM creating WHERE session=? AND agent=? AND call=? AND stamp=? AND instance=?"
     with ledger(write=True) as db:
         if paths.read_json(selection) != current:
             if uses:
                 raise ValueError("Chrome selection changed before registration. Select the profile again")
             return UNCERTAIN
-        for call, _, original, run in rows:
-            found = results.get(call) if original == stamp and instance == run else ()
-            if found is None:
-                notices.add(UNCERTAIN)
-                if tool:
-                    continue
-            if not db.execute("DELETE FROM creating WHERE session=? AND agent=? AND call=? AND stamp=? AND instance=?",
-                              (me, agent, call, original, run)).rowcount:
+        for call, kind, original, run in rows:
+            found, at, first = results.get(call, (None, 0, ())) if original == stamp and instance == run else ((), 0, ())
+            if found is None and tool:  # its result is not in the record yet
+                notices.update(() if kind in (CLOSE, LIST) else (UNCERTAIN,))
                 continue
-            for number in found or (0,):  # a batch can create several; no trusted number records nothing
+            if kind == CLOSE and found:  # its row waits for a listing called after its result
+                closes.append((call, original, run, found[0], at))
+                continue
+            if not db.execute(drop, (me, agent, call, original, run)).rowcount:
+                continue
+            if kind in (CLOSE, LIST):
+                listed += [(at, found)] if isinstance(found, frozenset) else []
+                notices.update((UNCONFIRMED,) if kind == CLOSE else ())
+                found = first or REUSED  # a listing records the first tab of a group it made, and says nothing otherwise
+            # A batch can create several. No trusted number records nothing, and a reused tab was not created.
+            for number in () if found == REUSED else found or (0,):
                 try:
                     tab = target(run, number)
                     if db.execute("SELECT 1 FROM tabs WHERE scope=? AND tab=?", (scope, tab)).fetchone():
@@ -379,6 +506,21 @@ def chrome_receipts(payload, config, tool="", uses=None):
                     notices.add(REGISTERED)
                 except ValueError:
                     notices.add(UNCERTAIN)
+        for call, original, run, number, at in closes:
+            tab = f"{run}/{number}"
+            read_id, later = _reserved(db, scope, tab, me), [tabs for where, tabs in listed if where > at]
+            if read_id and not later:
+                notices.update(() if name == LIST else (AWAITED,))  # the listing this call makes is read at the next event
+                continue
+            db.execute(drop, (me, agent, call, original, run))  # a reservation this chat no longer holds ends the wait
+            try:
+                if read_id and not any(number in tabs for tabs in later):
+                    change(db, "closed", scope, tab, me, None, read_id=read_id)
+                    notices.add(CONFIRMED)
+                elif read_id:  # a later listing still holds the tab
+                    notices.add(UNCONFIRMED)
+            except ValueError:
+                notices.add(UNCONFIRMED)
         for number, reading in (uses or {}).items():
             tab = target(instance, number) if number else ""
             # The reserving chat must still inspect this exact page before closing it.
@@ -392,12 +534,15 @@ def chrome_receipts(payload, config, tool="", uses=None):
                 notices.add("Chrome use recorded. Check synthesis tabs mine when finished.")
             if not tab:
                 notices.add("The hold covers the whole profile because the page could not be identified.")
+        if closing:  # a close is followed only on the very tab this chat reserved
+            begin = type(given.get("tabId")) is int and bool(_reserved(db, scope, f"{instance}/{given['tabId']}", me))
         if begin:
             key = payload.get("tool_use_id") or ""
             if re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key):
                 db.execute("INSERT OR IGNORE INTO creating VALUES(?,?,?,?,?,?)", (me, agent, key, name, stamp, instance))
-            else:
-                notices.add(UNCERTAIN)
+                notices.update((AWAITED,) if closing else ())
+            elif name != LIST or awaits:  # a listing alone says nothing
+                notices.add(UNCONFIRMED if closing or awaits else UNCERTAIN)
     return " ".join(sorted(notices))
 
 
