@@ -953,6 +953,8 @@ def test_ci_runs_the_supported_deepseek_engine_in_one_hosted_job():
                                      {"matrix": {"os": os_name, "python": python, "part": part}})]
     assert selected == [("ubuntu-latest", "3.12", owner)]
     assert 'ci --ignore-scripts --engine-strict' in setup["run"] and '>> "$GITHUB_ENV"' in setup["run"]
+    # where that Node was set up, the engine tests fail instead of skipping without the packages (tests/test_dsh_adapter.py)
+    assert run["env"]["SYNTHESIS_REQUIRE_DSH_RUNTIME"] == "${{ steps.deepseek_node.outcome == 'success' && '1' || '' }}"
 
     fixture = ROOT / "tests" / "fixtures" / "deepseek-compaction"
     manifest = json.loads((fixture / "package.json").read_text(encoding="utf-8"))

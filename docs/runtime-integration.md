@@ -1610,14 +1610,14 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   messages by then. After a real context-overflow failure, the adapter records the brief before DeepSeek's accepted
   retry of the same step. With 0.3.0-rc.4, an in-memory model received the brief exactly once on its first request after
   manual compaction, automatic pressure compaction and overflow recovery. The fixture uses invented history and a
-  delayed hook. A failed compaction requests no brief. [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent-loop/src/agent.ts)
+  delayed hook. A failed compaction requests no brief. [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/core/agent-loop/src/agent.ts)
 - **Switching models.** A smaller model can trigger a summary after accepting a step, before recording
   its input. The adapter compares the selected provider and model with the previous request. A change brings a
   fresh brief into the accepted input alongside the question, even if the host ends up keeping the entire history.
   It reuses a startup or compaction brief already entering that step. When the host records that exact note in
   the same session, the adapter knows it survived the summary. The offline engine test checks, on 0.3.0-rc.4, that the smaller
   model sees one copy on its first request and one in the history on the next. The adapter uses `agent/pre-step`.
-  [Compaction engine](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/compaction/compaction-basic/src/index.ts) · [Request lifecycle](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent/src/runtime-types.ts)
+  [Compaction engine](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/compaction/compaction-basic/src/index.ts) · [Request lifecycle](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/core/agent/src/runtime-types.ts)
 - **It fails closed.** A `pre-tool-use` hook that cannot start, crashes, prints what is no JSON object or answers past 5
   seconds holds the call, and its process group is killed. Each verdict is kept by the call's token, and a guard of
   dsh's own (`ctx.tools.guard`), which has no allow, so no later listener can undo it, holds any call the adapter did not
@@ -1635,7 +1635,7 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   `DSH_SESSION_ID`, `DSH_PROFILE` and `DSH_HOME`, which the launcher keeps. The native JSONL backend
   can return an optional log location for an already written session. The Synthesis hook finds the
   authorized record under the sessions root that setup recorded, as described below.
-  [Native persistence contract](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/session/session-persistence/src/index.ts#L193-L203)
+  [Native persistence contract](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/session/session-persistence/src/index.ts#L212-L226)
 - **Skills.** The bundle carries synthesis's skills, and a second row of dsh's own `dsh-skill-filesystem` lists them
   (`providerName: synthesis`, no default roots); dsh reads their `SKILL.md` unchanged.
 - **Starting without a Synthesis project.** A fresh DeepSeek chat keeps other project names and workday summaries
@@ -1655,11 +1655,11 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   a code typed in time that reached the hook past its deadline. Such a code is spent unused at once, and the note says it
   expired and was not used, and that the identical call, run once more and only once, is held again with a fresh code
   and deadline, the hold the model then shows. A later-typed copy of the spent code grants nothing either.
-  [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/core/agent-loop/src/agent.ts)
+  [Agent loop](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/core/agent-loop/src/agent.ts)
 - **`synthesis approvals` in the session's shell.** Every event names the chat by the session header's id, which dsh
   hands each shell of the session as `DSH_SESSION_ID`, so the command lists the holds of that same chat. Where the shell
   cannot read the approval records, or names no chat, it says so and exits 1, never that nothing waits.
-  [Shell environment](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/shell/shell-env/src/index.ts)
+  [Shell environment](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/shell/shell-env/src/index.ts)
 
 ### The record, and when an approval counts there
 
@@ -1690,6 +1690,22 @@ No prompt in a dsh session carries an approval, and the spend says which of thes
 The prompt hook says "Not granted" with that reason, and grants nothing. A subagent's call is judged in its own session,
 so a code typed in the parent does not approve it; its log holds a typed prompt only where the principal continued that
 child in its own chat, which 0.3.0 allows and records there with an `rpcId`.
+
+**A prompt from an SDK client, an ACP editor or a headless task, as tested on 0.3.0-rc.4.** An offline engine test
+(`.dsh-plugin/tests/sdk-route-engine.test.mjs`, run by `tests/test_dsh_adapter.py` in the CI job that installs the
+engine) mounts the released packages as the vendor's own tests do, with synthesis's adapter on the real hook, and
+submits prompts over each route's own wire: the SDK JSON-RPC server's `session/prompt` and `session/query`, the ACP
+bridge's `session/prompt` and the headless runner's task. Each is recorded as a `user/message` with role `user` and
+source kind `user` (from the SDK server with the client's time zone), with no `rpcId` and no `principal`, in the log
+as on the wire; an `rpcId` a client adds to `session/prompt` is dropped. With a send held, `approve <code>` sent
+through the SDK server or through ACP grants nothing: the identical call is held again with the same code and never
+runs. The profile is no barrier against an SDK client, which chooses the profile dsh starts in (`--profile`, `sdk` by
+default) and may hand it patches, so the test runs the SDK server in `desktop` as well; there the missing `rpcId`
+alone refuses it. Only the composer's prompt route records an `rpcId`. A prompt of that shape, put in the session's
+inbox as the test's control, grants once in `desktop` and nothing in `sdk`, and synthesis's reader then lists it alone
+as a typed prompt in that log. The test does not cover dsh started by its own launcher, which loads the plugins
+itself, a live model, or a plugin a patch adds: that runs inside dsh with its rights, and is no prompt route.
+[SDK server](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/sdk/server/src/server.ts#L377-L379) · [Composer's prompt](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/api/session-controller/src/index.ts#L299-L304) · [SDK client's launch](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/sdk/client/src/launch.ts#L132-L143) · [Profile](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/apps/cli/src/profile-boot.ts#L326-L337)
 
 ### The guard's reading of dsh's tools
 
