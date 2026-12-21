@@ -4,6 +4,14 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.71.0] - 2026-12-21
+
+### Changed
+
+- synthesis now claims protection in DeepSeek Harness, as far as the adapter’s live run passed. The run’s twelve steps passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS, with the adapter of synthesis 5.70.0. On that release, in a desktop session that carries the adapter and runs at dsh’s `workspace-write` default, a held call stays held until the principal types `approve <code>` in the composer, and then the identical call runs once. A code the agent makes up, a code sent by an SDK client, an ACP editor or a headless task, and a code typed after its deadline grant nothing. A tool call whose hook cannot start is held, disabling or removing the adapter from inside a session waits for the principal’s code, the agent’s shell cannot write the approval records, and the session’s start and the first model request after a compaction carry the project’s brief.
+- Not claimed: another dsh release until the run is made on it, the web profile, a session at full access, a dsh session a program starts through dsh’s SDK client library without running `dsh` by name, a plugin a patch adds, and dsh’s own hook bridges. The runtime contract lists each (What synthesis claims in DeepSeek Harness, and what it does not). `engines.dsh` stays `>=0.3.0-rc.4 <0.3.1-0`.
+- The doctor’s `dsh` line is `ok` only where the claim is in force: dsh says it is the release the run passed on, and setup’s record has the adapter in the desktop profile. Otherwise it warns and says why: no adapter, no version read, another release, or the adapter only in the web profile. `setup.py dsh` prints the same sentence for what is installed. The adapter’s running code is that of 5.70.0.
+
 ## [5.70.0] - 2026-12-21
 
 ### Fixed

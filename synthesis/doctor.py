@@ -2328,14 +2328,14 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
 
 
 # ---- DeepSeek Harness (C9): read from its files, never from its --dump-config, which refuses the desktop profile and ----
-# ---- writes a profile's missing files; synthesis claims no protection there until the live run passes -------------------
+# ---- writes a profile's missing files; what synthesis claims there is what its live run passed on (dsh.protection) ------
 
 def dsh_checks(home: Path, find=None) -> list:
     """The doctor's lines for DeepSeek Harness, none where neither dsh's command nor its home nor setup's record of it is
-    here: that synthesis claims no protection there (on every run that finds it), its version against the line the
-    adapter is written for, the adapter in each profile setup installed it into, a patch that runs sessions at full
-    access, the upload of session logs to DeepSeek, skills dsh loads with no guard, and whether the interpreter the hook
-    launcher pins reads dsh's compressed logs."""
+    here: whether the live run's claim is in force there (dsh.protection, on every run that finds it), its version
+    against the line the adapter is written for, the adapter in each profile setup installed it into, a patch that runs
+    sessions at full access, the upload of session logs to DeepSeek, skills dsh loads with no guard, and whether the
+    interpreter the hook launcher pins reads dsh's compressed logs."""
     from synthesis import dsh
     mine = dsh.installed()
     folder, binary = Path(mine.get("home") or dsh.home()), (find or (lambda: find_client("dsh")))()
@@ -2344,8 +2344,9 @@ def dsh_checks(home: Path, find=None) -> list:
     version, profiles = dsh.version_of(binary) if binary else "", [p for p in mine.get("profiles") or [] if p in dsh.PROFILES]
     found = (f"dsh {version or '(it says no version)'} at {_short(binary)}" if binary else "no dsh command on PATH or in the "
              "desktop app") + (f"; the adapter is installed in its {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}"
-                               if profiles else "; synthesis's adapter is not installed (setup.py dsh installs it, on the principal's code)")
-    checks = [Check("warn", "dsh", f"{dsh.NOT_PROTECTED}; {found}"),
+                               if profiles else "")
+    status, claim = dsh.protection(version, profiles)
+    checks = [Check(status, "dsh", f"{claim}; {found}"),
               Check("unknown", "dsh version", "no version read from dsh") if not version else
               Check("ok", "dsh version", f"{version}, inside the line the adapter is written for ({dsh.ENGINES})") if dsh.inside(version) else
               Check("warn", "dsh version", f"{version} is outside the line the adapter is written for ({dsh.ENGINES}): dsh does not load it")]

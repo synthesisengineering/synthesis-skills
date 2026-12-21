@@ -3,8 +3,8 @@
 // synthesis hooks in every harness, never through ctx.shell, the sandboxed shell dsh gives its agents. A tool call goes
 // ahead only when the hook answered in time and did not deny it: a hook that cannot start, crashes, prints what is no
 // JSON or answers past its limit holds the call, and a guard of dsh's own (ctx.tools.guard), which no later listener can
-// undo, holds any call synthesis did not judge and any call that runs on another execution host. Until the live run in synthesis's runtime contract
-// (docs/runtime-integration.md, DeepSeek Harness) passes, synthesis claims no protection in dsh.
+// undo, holds any call synthesis did not judge and any call that runs on another execution host. synthesis claims protection in dsh only
+// as far as this adapter's live run passed (docs/runtime-integration.md, What synthesis claims in DeepSeek Harness).
 
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'

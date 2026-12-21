@@ -13800,10 +13800,10 @@ def check_dsh_command(command: str, cwd: str, session: dict | None = None) -> st
                 return None
             code = approvals.request("dsh-command", subject, f"DeepSeek Harness's own command: {command[:140]}")
             return (f"This runs DeepSeek Harness's own command (`{shlex.join(words)[:200]}`), which starts a dsh session, where only "
-                    "the desktop and web profiles carry synthesis's adapter and synthesis claims no protection until its live run "
-                    "passes, or changes dsh's plugins and profiles, the adapter among them. Show the principal this exact command "
-                    f"and ask them to type {approvals.how(code)}; then run the identical command again from {cwd}. Its version "
-                    "and help need no code.")
+                    "the desktop and web profiles carry synthesis's adapter and its live run covers only the desktop app on the "
+                    "release it passed on, or changes dsh's plugins and profiles, the adapter among them. Show the principal this "
+                    f"exact command and ask them to type {approvals.how(code)}; then run the identical command again from {cwd}. "
+                    "Its version and help need no code.")
     return None
 
 

@@ -1,12 +1,14 @@
-"""C9: what `synthesis doctor` says of DeepSeek Harness. Until the live run passes, synthesis claims no protection in dsh,
-and the doctor says so on every run that finds dsh here, whatever else it finds. It reads dsh's files, never its
-`--dump-config`, which refuses the desktop profile and initializes a profile's missing files.
+"""C9: what `synthesis doctor` says of DeepSeek Harness. synthesis claims protection in dsh only as far as the adapter's
+live run passed (dsh.RUN: the release, the date, the desktop app), and the doctor says on every run that finds dsh here
+whether that claim is in force. It reads dsh's files, never its `--dump-config`, which refuses the desktop profile and
+initializes a profile's missing files.
 
-The lines: `dsh` (no protection claimed, and what is installed), `dsh version` (inside the line the adapter is written
-for), `dsh plugin` (in each profile setup installed into: the bundle listed, its bytes those setup recorded, the home
-patch keeping its row on), `dsh sandbox` (a patch that runs sessions at full access), `dsh session-log upload`
-(reported), `dsh skill roots` (skills dsh loads from ~/.agents/skills with no guard) and `dsh record` (whether the
-interpreter the hook launcher pins reads dsh's compressed logs).
+The lines: `dsh` (`ok` only on the release the run passed on with the adapter in the desktop profile, else a warning that
+says why: no adapter, no version read, another release, only a profile the run did not cover; and what is installed),
+`dsh version` (inside the line the adapter is written for), `dsh plugin` (in each profile setup installed into: the
+bundle listed, its bytes those setup recorded, the home patch keeping its row on), `dsh sandbox` (a patch that runs
+sessions at full access), `dsh session-log upload` (reported), `dsh skill roots` (skills dsh loads from ~/.agents/skills
+with no guard) and `dsh record` (whether the interpreter the hook launcher pins reads dsh's compressed logs).
 """
 
 import json
@@ -15,6 +17,10 @@ from pathlib import Path
 import pytest
 
 from synthesis import __version__, doctor, dsh, install, paths
+
+ROOT = Path(__file__).resolve().parents[1]
+NONE = "synthesis claims no protection in this DeepSeek Harness, since "
+IN_FORCE = "synthesis claims protection in this DeepSeek Harness only in the desktop app"
 
 
 @pytest.fixture
@@ -64,27 +70,97 @@ def test_with_no_dsh_on_this_mac_the_doctor_says_nothing_of_it(tmp_path, monkeyp
     assert doctor.dsh_checks(paths.home(), find=lambda: None) == []
 
 
+RAN = (f"the adapter's live run passed on dsh {dsh.RUN['release']} on {dsh.RUN['date']}, in the desktop app on macOS "
+       f"with the adapter of synthesis {dsh.RUN['synthesis']} (docs/runtime-integration.md, What synthesis claims in "
+       "DeepSeek Harness)")
+
+
+@pytest.mark.parametrize("version, profiles, status, why", [
+    (dsh.RUN["release"], ["desktop"], "ok", ""),
+    (dsh.RUN["release"], ["desktop", "web"], "ok", ""),
+    ("0.3.0", ["desktop", "web"], "warn", "this is dsh 0.3.0, and the run has not been made on that release"),
+    ("0.3.1", ["desktop"], "warn", "this is dsh 0.3.1, and the run has not been made on that release"),
+    ("", ["desktop"], "warn", "no version was read from dsh"),
+    (dsh.RUN["release"], [], "warn", "its adapter is not installed (setup.py dsh installs it, on the principal's code)"),
+    ("", [], "warn", "its adapter is not installed (setup.py dsh installs it, on the principal's code)"),
+    (dsh.RUN["release"], ["web"], "warn", "its adapter is installed only in the web profile, which the run did not cover"),
+])
+def test_protection_is_in_force_only_on_the_release_the_run_passed_on_with_the_adapter_in_the_desktop_app(
+        version, profiles, status, why):
+    """The one sentence the doctor and setup say: in force (the exact release, the adapter in the desktop profile), or why
+    not, in that order (no adapter, no version, another release, only a profile the run did not cover). Either way it
+    names the run it rests on and where the contract states the claim's limits."""
+    said = dsh.protection(version, profiles)
+    assert said[0] == status
+    assert said[1] == (f"{NONE}{why}; {RAN}" if why else
+                       f"{IN_FORCE}, in sessions at dsh's workspace-write default; {RAN}")
+
+
+def test_the_contract_and_the_audit_name_the_run_the_doctor_says_its_claim_rests_on():
+    """dsh.RUN is the one place the run's release and date are held: the runtime contract's statement of the claim and the
+    audit's record of the run name the same, and a correction there names each text that must follow it."""
+    contract = (ROOT / "docs" / "runtime-integration.md").read_text(encoding="utf-8")
+    statement = contract[contract.index("### What synthesis claims in DeepSeek Harness, and what it does not"):
+                         contract.index("### The adapter")]
+    audit = (ROOT / "skills" / "synthesis-agent-conformance" / "references" / "audit.md").read_text(encoding="utf-8")
+    record = audit[audit.index("## DeepSeek Harness: the live run"):audit.index("## Continuity")]
+    for text in (" ".join(statement.split()), " ".join(record.split())):
+        assert f"passed on dsh {dsh.RUN['release']} on {dsh.RUN['date']}, in the desktop app on macOS" in text
+        assert f"with the adapter of synthesis {dsh.RUN['synthesis']}" in text
+    assert "(#what-synthesis-claims-in-deepseek-harness-and-what-it-does-not)" in contract
+
+
 def test_dsh_found_with_nothing_installed_claims_no_protection_and_names_the_skills_it_loads_unguarded(mac, tmp_path):
     for name in ("one-skill", "two-skill"):
         (mac / ".agents" / "skills" / name).mkdir(parents=True)
         (mac / ".agents" / "skills" / name / "SKILL.md").write_text("---\nname: x\n---\n")
     found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path)))
-    assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(dsh.NOT_PROTECTED)
+    assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(NONE + "its adapter is not installed")
     assert "not installed" in found["dsh"].detail and "0.3.0-rc.4" in found["dsh"].detail
+    assert found["dsh"].detail == f"{dsh.protection('0.3.0-rc.4', [])[1]}; dsh 0.3.0-rc.4 at {doctor._short(fake_dsh(tmp_path))}"
     assert found["dsh version"].status == "ok"
     assert found["dsh skill roots"].status == "warn" and "2 skills" in found["dsh skill roots"].detail
     assert "dsh plugin" not in found
 
 
-def test_an_installed_adapter_is_checked_byte_for_byte_and_protection_is_still_not_claimed(mac, tmp_path):
+def test_an_installed_adapter_on_the_release_the_run_passed_on_is_in_force_and_checked_byte_for_byte(mac, tmp_path):
     package = installed(mac)
-    found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path)))
-    assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(dsh.NOT_PROTECTED)
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path, dsh.RUN["release"])))
+    assert found["dsh"].status == "ok" and found["dsh"].detail.startswith(IN_FORCE)
+    assert found["dsh"].detail.endswith(f"{RAN}; dsh {dsh.RUN['release']} at {doctor._short(fake_dsh(tmp_path))}; the adapter "
+                                        "is installed in its desktop profile")
     assert found["dsh plugin"].status == "ok" and "desktop" in found["dsh plugin"].detail
     assert found["dsh skill roots"].status != "warn"  # the adapter is in place; ~/.agents/skills holds none here anyway
     (package / "index.js").write_text("export function apply() {}\n", encoding="utf-8")
     found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path)))
     assert found["dsh plugin"].status == "fail" and "differ" in found["dsh plugin"].detail
+
+
+def test_another_release_inside_the_line_loads_the_adapter_and_the_doctor_warns_that_the_run_was_not_made_on_it(mac, tmp_path):
+    installed(mac)
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path, "0.3.0")))
+    assert dsh.inside("0.3.0") and found["dsh version"].status == "ok" and found["dsh plugin"].status == "ok"
+    assert found["dsh"].status == "warn"
+    assert found["dsh"].detail.startswith(NONE + "this is dsh 0.3.0, and the run has not been made on that release")
+    assert "; dsh 0.3.0 at " in found["dsh"].detail
+
+
+def test_an_adapter_with_no_version_read_from_dsh_is_not_in_force(mac, tmp_path):
+    installed(mac)
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path, "not-a-version")))
+    assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(NONE + "no version was read from dsh")
+    assert "dsh (it says no version) at " in found["dsh"].detail and found["dsh version"].status == "unknown"
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: None))
+    assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(NONE + "no version was read from dsh")
+    assert "no dsh command" in found["dsh"].detail and found["dsh plugin"].status == "ok"
+
+
+def test_an_adapter_only_in_the_web_profile_is_not_in_force(mac, tmp_path):
+    installed(mac, "web")
+    found = lines(doctor.dsh_checks(paths.home(), find=lambda: fake_dsh(tmp_path, dsh.RUN["release"])))
+    assert found["dsh"].status == "warn"
+    assert found["dsh"].detail.startswith(NONE + "its adapter is installed only in the web profile, which the run did not cover")
+    assert found["dsh"].detail.endswith("; the adapter is installed in its web profile") and found["dsh plugin"].status == "ok"
 
 
 def test_a_profile_that_lost_the_bundle_or_a_home_patch_that_lost_the_row_fails(mac, tmp_path):
@@ -167,5 +243,5 @@ def test_the_record_line_cannot_tell_where_no_hook_launcher_pins_an_interpreter(
 
 def test_a_dsh_home_with_no_dsh_command_still_claims_nothing(mac):
     found = lines(doctor.dsh_checks(paths.home(), find=lambda: None))
-    assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(dsh.NOT_PROTECTED)
+    assert found["dsh"].status == "warn" and found["dsh"].detail.startswith(NONE + "its adapter is not installed")
     assert "no dsh command" in found["dsh"].detail and found["dsh version"].status == "unknown"

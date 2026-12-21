@@ -4,8 +4,9 @@ dsh's adapter runs the hook for every tool, so each of these reaches the guard: 
 `command` and `workdir`, its escalation field `sandbox_permissions`, `terminal_send` as text typed into a shell, the
 file tools `write`, `edit`, `apply_patch` and `str_replace_editor` by the path they write, `run_code` as the Node
 program it is, `plugin_manager` and Creator mode's Cordis tools by what they change, the schedule tools as automation
-that prompts later, and dsh's own command run from a shell, which starts a harness synthesis does not guard or changes
-its plugins.
+that prompts later, and dsh's own command run from a shell, which starts a dsh session where only the desktop and web
+profiles carry the adapter, and the live run covers only the desktop app on the release it passed on, or changes its
+plugins.
 """
 
 import json

@@ -3376,8 +3376,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # and due steps, moved deadlines recorded, nudges grouped by owner and said once); plan_text 34; nudged 19; main 29 and
 # the closing guard 13.
 # Then the core 514 more and the plugin 700, for backlog C9 (2026-12-01): DeepSeek Harness, steps 1 to 4 of that day's
-# research and plan, with the doctor's lines and the live run's checklist; synthesis claims no protection in dsh until
-# that run passes. synthesis/dsh.py 307, new: its docstring 13; its imports 12 with their blank lines; the constants 14
+# research and plan, with the doctor's lines and the live run's checklist; synthesis claimed no protection in dsh until
+# that run passed. synthesis/dsh.py 307, new: its docstring 13; its imports 12 with their blank lines; the constants 14
 # (PACKAGE, PROFILES, FLOOR and NEXT, ENGINES, FORMATS, FULL, NOT_PROTECTED over 2, the LOG and VERSION patterns, BEGIN
 # and END, BLOCK over 3) with the blank line before them; then, each with its 2 blank lines, home 3, installed 5, encode 8
 # (a session id escaped by UTF-16 unit, as dsh escapes it), record 21 (the newest generation under the recorded root
@@ -4954,6 +4954,18 @@ PLUGIN_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
 # line a dsh hold adds (1) with its text (3), and the fresh-code route in the prompt hook's notes (1).
 CORE_BUDGET += 29 + 10 + 7 + 5
 PLUGIN_BUDGET += 29 + 10 + 7 + 5
+# 5.71.0. synthesis claims protection in DeepSeek Harness as far as the adapter's live run passed, and the doctor's `dsh`
+# line and setup's install lines say whether that claim is in force: 16 more lines of the core and 18 of the whole
+# plugin, and each ceiling rises by that. dsh.py takes 15: NOT_PROTECTED's 2 lines go (-2), RUN, the run that passed,
+# takes 1, and protection 14 (its def 1, its docstring 3, the run it rests on 2, the reason it is not in force 5 and the
+# sentence either way 3) with the 2 blank lines after it (16); the module's docstring says so in its own 3 lines.
+# doctor.py takes 1: dsh_checks reads the `dsh` line's status and sentence from protection (1); its section comment, its
+# docstring and what the line says is installed change in their lines. guards.py's hold on dsh's own command says what is
+# true now in its own 5 lines. Beyond the core, setup.py takes 2: the verified repeat's line and the dry run's each print
+# the sentence on a line of their own (2); the install's lines, the release it read handed to _finish_dsh_install, and
+# the section's comment change in their lines.
+CORE_BUDGET += -2 + 1 + 16 + 1
+PLUGIN_BUDGET += -2 + 1 + 16 + 1 + 2
 
 
 def test_core_stays_within_its_budget():

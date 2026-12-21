@@ -8,8 +8,8 @@ inherited and other people's text never is. Python reads Zstandard from 3.14 (co
 it reads no compressed log, and an approval then counts for nothing in dsh, with that reason.
 
 synthesis's adapter (.dsh-plugin/) runs in dsh's process and hands the hook no log path: the log is found by the
-session's id, only inside the sessions root setup recorded in the sealed install folder. Until the live run in
-docs/runtime-integration.md (DeepSeek Harness) passes, synthesis claims no protection in dsh.
+session's id, only inside the sessions root setup recorded in the sealed install folder. synthesis claims protection in
+dsh only as far as the adapter's live run passed (RUN), and `protection` says whether that claim is in force here.
 """
 
 from __future__ import annotations
@@ -31,8 +31,7 @@ ENGINES = f">={FLOOR} <{NEXT}-0"  # its engines.dsh, by which dsh admits the bun
 FORMATS = (4,)  # the log formats read here; another is refused until synthesis reads it
 FULL = "danger-full-access"
 MOVES = ("working-directory/change", "workspace-root/change")  # the events that move a session's folder, and its writes with it
-NOT_PROTECTED = ("synthesis claims no protection in DeepSeek Harness until its live run passes (docs/runtime-integration.md, "
-                 "DeepSeek Harness)")
+RUN = {"release": "0.3.0-rc.4", "date": "2026-12-21", "profile": "desktop", "system": "macOS", "synthesis": "5.70.0"}  # the live run that passed
 LOG = re.compile(r"session(?:\.v([1-9][0-9]*))?\.jsonl(\.zstd)?")
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
 BEGIN, END = "# synthesis-setup:begin dsh-adapter", "# synthesis-setup:end dsh-adapter"
@@ -271,6 +270,22 @@ def version_of(binary: str) -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     return said.strip() if _key(said.strip()) else ""
+
+
+def protection(version: str, profiles) -> tuple:
+    """(status, sentence) of what synthesis claims in this dsh, given the version it says and the profiles the adapter is
+    installed in: "ok" only where it is the release the live run passed on and the adapter is in the profile the run
+    covered, else "warn" with the reason (no adapter, no version, another release, only a profile the run did not cover)."""
+    ran = (f"the adapter's live run passed on dsh {RUN['release']} on {RUN['date']}, in the {RUN['profile']} app on {RUN['system']} "
+           f"with the adapter of synthesis {RUN['synthesis']} (docs/runtime-integration.md, What synthesis claims in DeepSeek Harness)")
+    why = ("its adapter is not installed (setup.py dsh installs it, on the principal's code)" if not profiles else
+           "no version was read from dsh" if not version else
+           f"this is dsh {version}, and the run has not been made on that release" if version != RUN["release"] else
+           f"its adapter is installed only in the {' and '.join(profiles)} profile, which the run did not cover"
+           if RUN["profile"] not in profiles else "")
+    return (("warn", f"synthesis claims no protection in this DeepSeek Harness, since {why}; {ran}") if why else
+            ("ok", f"synthesis claims protection in this DeepSeek Harness only in the {RUN['profile']} app, in sessions at "
+                   f"dsh's workspace-write default; {ran}"))
 
 
 def package_files(folder) -> dict:

@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: ["synthesis-project-management", "synthesis-context-lifecycle"]
 metadata:
   author: "Rajiv Pant"
-  version: "2.7.3"
+  version: "2.8.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -30,7 +30,7 @@ instructions small enough for every harness.
 7. **Respect Codex's budgets.** Instructions stay under `project_doc_max_bytes` minus 4 KiB, and the skill catalog within 2% of context, with specialists explicit-only and the router routing.
 8. **Follow a generator-backed artifact only when it is verifiably the generator's output.** A hand-made decision packet skips what the generator guarantees.
 9. **When a desktop client cannot read a protected file, find the engine responsible** and report UNKNOWN until an observed check shows otherwise.
-10. **DeepSeek Harness is audited, never claimed.** Report dsh as not protected until its live run passes ([references/audit.md](references/audit.md#deepseek-harness-the-live-run)), whatever its other lines say.
+10. **DeepSeek Harness is claimed only as far as its live run passed.** Report dsh as protected only where the doctor's `dsh` line is `ok`, and then only within the limits the runtime contract names ([references/audit.md](references/audit.md#deepseek-harness-the-live-run)).
 
 ## Contents
 

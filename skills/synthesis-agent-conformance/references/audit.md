@@ -343,14 +343,16 @@ there with no item here fails:
   a failure.
 - `dsh`, `dsh version`, `dsh plugin`, `dsh sandbox`, `dsh session-log upload`, `dsh skill roots`, `dsh record`:
   DeepSeek Harness, only where its command, its home or setup's record of it is here, read from its files, never from
-  its `--dump-config`, which refuses the desktop profile and writes a profile's missing files. `dsh` always warns that
-  synthesis claims no protection there until the live run below passes, and says what is installed; `dsh version` reads
+  its `--dump-config`, which refuses the desktop profile and writes a profile's missing files. `dsh` is `ok` only where
+  the live run's claim is in force (dsh is the release the run below passed on, and setup's record has the adapter in
+  the desktop profile), warns with the reason otherwise, and says what is installed; `dsh version` reads
   `dsh --version` against the line the adapter declares (`engines.dsh`); `dsh plugin` holds the adapter to setup's
   record: listed in each profile's bundles, its files the bytes setup installed, its row kept on in the home patch, and
   the runtime's own release; `dsh sandbox` warns of a patch that runs dsh's sessions at full access; `dsh session-log
   upload` reports whether dsh uploads each session's log to DeepSeek; `dsh skill roots` warns while dsh loads
   `~/.agents/skills` with no adapter installed; `dsh record` says whether the interpreter the hook launcher pins reads
-  dsh's compressed logs (`compression.zstd`), unknown where it does not, since no approval then counts in dsh.
+  dsh's compressed logs (`compression.zstd`): a warning where it does not, since no approval then counts in dsh, and
+  unknown where no hook launcher pins an interpreter.
 
 ## Live: proving the harness ran it
 
@@ -364,8 +366,9 @@ conversation.
 
 ## DeepSeek Harness: the live run
 
-Until every step here passes on one dsh release, synthesis claims no protection in DeepSeek Harness, whatever the
-doctor's other `dsh` lines say. What each step needs first is the principal's:
+synthesis claims protection in DeepSeek Harness only on a release where every step here has passed, whatever the
+doctor's other `dsh` lines say, and only within the limits the runtime contract names (`docs/runtime-integration.md`,
+What synthesis claims in DeepSeek Harness). What each step needs first is the principal's:
 
 - **A model key** in dsh, for a model that calls tools: a DeepSeek platform key, or an Anthropic or OpenAI key through
   dsh's provider list. Whether the key a Mac already holds still works is unknown until it is tried.
@@ -412,8 +415,11 @@ Then, in a fresh desktop session, record each result with the dsh version, the d
     (1), whether MCP stdio servers and persistent terminals run confined (4), how dsh matches `engines.dsh` against its
     prereleases (6), and Creator mode's tool list (7).
 
-A run that passes is recorded in the project's records; the change that then says dsh is protected names the release
-it passed on and pins `engines.dsh` to that line. A step that fails is fixed from source and the run is made again.
+The run passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS with the adapter of synthesis 5.70.0, and
+is recorded in the project's records. synthesis 5.71.0, the change that says dsh is protected, names that release,
+keeps `engines.dsh` pinned to its line (`>=0.3.0-rc.4 <0.3.1-0`) and states the claim's limits in the runtime contract.
+A run on another release is recorded the same way, and protection there is said only once it passes. A step that fails
+is fixed from source and the run is made again.
 
 ## Continuity: the handoff exercise
 
