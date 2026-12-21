@@ -1,11 +1,16 @@
 """R1.1 and R1.2: resuming a project from its files and local git alone, and the questions resume
 asks instead of guessing (code evaluation, project state, section 3)."""
 
+import os
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 from synthesis import board, gitrun, project
+
+ROOT = Path(__file__).resolve().parents[1]
 
 CONTEXT = """# Alpha
 
@@ -195,6 +200,59 @@ def test_another_live_session_on_the_project_is_named_because_one_session_owns_c
     board.touch("S2", project="alpha", goal="write the guards")
     out = project.resume("alpha", "S1")
     assert "Live session S2" in out and "write the guards" in out and "one session owns CONTEXT.md" in out
+
+
+# --- the board's write refused: the brief is shown and nothing is bound --------------------------
+
+UNBOUND = "Nothing was bound: the board cannot be written from this chat ({}), so it still has this session {}. " \
+          "The brief above is shown for reading only."
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_resume_where_a_sandbox_keeps_the_board_read_only_shows_the_brief_and_binds_nothing(kb, monkeypatch, need_sandbox):
+    """2026-12-21, a live run: in a DeepSeek chat's shell (sandbox mode workspace-write, which keeps the synthesis home
+    read-only) resume ended in a traceback at the board's write, and the brief it had read was lost. Under a sandbox that
+    refuses every write there, the brief is printed, one line says nothing was bound and why, and the exit is 1."""
+    monkeypatch.setenv("DSH_SHELL", "1")
+    monkeypatch.setenv("DSH_SESSION_ID", "S-dsh")
+    before = board.touch("S-dsh", harness="dsh")  # what the session-start hook, outside the sandbox, recorded
+    home = os.path.realpath(os.environ["SYNTHESIS_HOME"])
+    sealed = ["/usr/bin/sandbox-exec", "-p", f'(version 1)(allow default)(deny file-write* (subpath "{home}"))']
+    control = subprocess.run([*sealed, "/usr/bin/touch", os.path.join(home, "probe")], capture_output=True, text=True, timeout=15)
+    assert control.returncode and "Operation not permitted" in control.stderr, control.stderr
+    done = subprocess.run([*sealed, sys.executable, "-BS", "-m", "synthesis.cli", "resume", "alpha"], cwd=ROOT,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 1 and "Traceback" not in done.stderr, (done.stdout, done.stderr)
+    assert "Active project: alpha" in done.stdout and "Phase: M2 core" in done.stdout, done.stdout
+    assert "Ship the core first." in done.stdout and "Write the guards and their tests" in done.stdout
+    assert done.stderr == UNBOUND.format("its sandbox keeps it read-only", "bound to no project") + "\n"
+    assert board.load("S-dsh") == before
+
+
+@pytest.mark.parametrize("was", ["", "alpha-site"])
+def test_resume_where_the_system_refuses_the_board_write_says_what_the_board_still_has(kb, monkeypatch, capsys, was):
+    """The same refusal from the board folder's own mode, with the session bound to no project or switching from another:
+    the brief, the system's own words in the one line, the board's record as it was, and exit 1."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes a file whatever its mode")
+    from synthesis import cli, paths
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S1")
+    if was:
+        board.touch("S1", project=was)
+    folder = paths.board() / "sessions"
+    folder.mkdir(parents=True, exist_ok=True)
+    before = board.load("S1")
+    folder.chmod(0o555)
+    try:
+        code = cli.main(["resume", "alpha", *["--switch"] * bool(was)])
+    finally:
+        folder.chmod(0o755)
+    said = capsys.readouterr()
+    assert code == 1 and "Active project: alpha" in said.out and "Phase: M2 core" in said.out, said
+    assert said.err.startswith(UNBOUND.split("({}")[0] + "(the system refused the write: [Errno 13] Permission denied: ")
+    assert said.err.rstrip("\n").endswith("), so it still has this session " + (f"working {was}" if was else "bound to no project")
+                                          + ". The brief above is shown for reading only.")
+    assert board.load("S1") == before
 
 
 # --- R1.1: newer copies, from local git only ---------------------------------------------------

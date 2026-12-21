@@ -17,12 +17,15 @@ GUIDE = ("Ask once. Before asking about a guarded action, use synthesis approval
          "and deadline. Say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …'. "
          "Offer both approve and reject with the same code, free text only. No preliminary yes. Never run an "
          "action to find out whether it needs a code.")
-# In a DeepSeek chat, whose sandbox refuses the write a preparation makes, the guard's hold is the ask (C9).
-DSH_GUIDE = ("Ask once. In this DeepSeek chat a call the guard holds answers with its hold: the exact command or message, "
-             "the code, both typed choices (approve or reject followed by the code) and the reply deadline. Make that hold "
-             "your reply as it stands, with all four, and say 'I recommend approving/rejecting because …', 'If you approve …'"
-             " and 'If you reject …'. Run no command first, synthesis approvals prepare included: DeepSeek's sandbox refuses "
-             "the write it makes. No preliminary yes.")
+# In a DeepSeek chat, whose sandbox refuses the write a preparation makes, the guard's hold is the ask (C9), and the call
+# comes first: told to run no command first, a model made no call and wrote a hold of its own (2026-12-21).
+DSH_GUIDE = ("Ask once. In this DeepSeek chat, make the call the principal asked for and let the guard decide whether it "
+             "needs a code. A hold, its code and its deadline exist only in the tool result the guard returns to that call: "
+             "never write a hold, a code or a deadline of your own. The hold gives the exact command or message, the code, "
+             "both typed choices (approve or reject followed by the code) and the reply deadline. Make that hold your reply "
+             "as it stands, with all four, and say 'I recommend approving/rejecting because …', 'If you approve …' and 'If "
+             "you reject …'. Run nothing between the hold and that reply, synthesis approvals prepare included: DeepSeek's "
+             "sandbox refuses the write it makes. No preliminary yes.")
 
 
 def reply_problem(reply, session):
@@ -64,7 +67,8 @@ def problem(question, session, options=None):
         if options or yes != no:
             return "Give both typed choices with the same code in a blank field. " + guide
         if any(not approvals.reply_deadline(c, paths.session_id(session)) for c in yes):
-            return "Check the outstanding decision in this chat. A code shown has no current reply window here."
+            return ("Check the outstanding decision in this chat. A code shown has no current reply window here."
+                    + (" " + guide if guide is DSH_GUIDE else ""))  # in dsh, one no call returned, as on 2026-12-21
     elif ask and "no synthesis code" not in text and re.search(
             r"\b(?:send|post|share|deploy|install|apply|change|enable|disable|register|wake|submit|grant)\b", ask[0]):
         return guide + " If verified code-free, say 'no Synthesis code required' and ask only for necessary authority."
