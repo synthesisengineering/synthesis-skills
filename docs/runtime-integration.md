@@ -1654,10 +1654,19 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   Their recorded source stays `synthesis`. They cannot supply an approval. A stop correction stays a direct request.
 - **Asking for a code.** dsh's sandbox lets a session's shells write only inside its workspace, so
   `synthesis approvals prepare`, which stages a draft in the synthesis state folder, cannot run there; in a dsh shell it
-  prepares nothing and says what to do instead. The guard's hold is the ask. The start-up note, with a project selected
-  or not, and every hold tell the model to make the hold its reply as it stands (the exact command or message, the code,
-  both typed choices and the deadline) and to run no command first; a reply the turn-end check sends back for asking too
-  early carries the same note.
+  prepares nothing and says what to do instead. The guard's hold is the ask, and the call comes first. The start-up note,
+  with a project selected or not, tells the model to make the call the principal asked for and let the guard decide;
+  that a hold, its code and its deadline exist only in the tool result the guard returns, never written by the model;
+  and to make that hold its reply as it stands (the exact command or message, the code, both typed choices and the
+  deadline) with nothing run between the hold and the reply. Each hold repeats that last part itself. A reply the turn-end
+  check sends back for asking too early, or for showing a code with no reply window, carries the same note. (A live run
+  on 2026-12-21: told to run no command first, the model made no call and wrote a hold of its own, with a code and a
+  deadline that did not exist.)
+- **A shell the sandbox keeps out of the synthesis home.** `synthesis resume` there prints the brief it read, then one
+  line that nothing was bound because the board cannot be written from the chat, and what the board still has; it exits 1.
+  `synthesis tabs` says in one line that the tab record cannot be written from the chat and nothing was recorded, and
+  exits 2. Each names the sandbox only where the kernel says the shell is inside one and the refusal is the sandbox's,
+  and otherwise gives the system's own words.
 - **A code that comes late.** dsh appends the principal's prompt to its log only after the prompt hook has read it
   (the agent loop claims the queued message, runs `agent/pre-step`, then appends `user/message`), so no record can show
   a code typed in time that reached the hook past its deadline. Such a code is spent unused at once, and the note says it

@@ -4989,6 +4989,18 @@ PLUGIN_BUDGET += 5 + 3 + 2 + 2
 # lines before it and the two after (4). decisions.py's refusal asks it in the line that matched the text (0).
 CORE_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
 PLUGIN_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
+# The call before the ask in a DeepSeek chat, and a shell its sandbox keeps out of the synthesis home (a live run of
+# 2026-12-21): 49 lines, and each ceiling rises by 49. decisions.py takes 4: the dsh guide two lines longer, with the
+# call first and the code left to the tool result (2), the note on why (1), and the send-back of a code no call
+# returned carrying that guide in dsh (1). project.py takes 14: Unbound, the brief read and what the board still has,
+# with its docstring and the two blank lines after it (10), the line of resume's docstring that names it (1), and the
+# board's refused write raised as Unbound (3). cli.py takes 27: resume printing the brief and the one line, and exiting
+# 1 (7); tabs telling a refused write of its record from any other error (3) and the line that says so (1); _refusal,
+# naming the sandbox only where the kernel says this process is inside one and the refusal is the sandbox's, with its
+# docstring and the two blank lines after it (15); and the import of errno (1). tab_use.py takes 4: record, the one
+# name of the record's path, with the two blank lines after it.
+CORE_BUDGET += 4 + 14 + 27 + 4
+PLUGIN_BUDGET += 4 + 14 + 27 + 4
 
 
 def test_core_stays_within_its_budget():

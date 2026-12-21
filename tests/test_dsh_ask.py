@@ -2,11 +2,13 @@
 
 dsh's sandbox lets a session's shells write only inside its workspace, so `synthesis approvals prepare`, which writes a
 staged draft under the synthesis state folder, cannot run there. In a dsh chat the guard's hold is the ask: the start-up
-note and the hold itself tell the model to make that hold its reply as it stands (the exact command or message, the code,
-both typed choices and the deadline) and to run no command first. dsh records the principal's prompt only after the prompt hook has
-read it, so a code that reaches the hook past its deadline was typed late: it expires there, and the note says so and
-says how to get a fresh code. In the session's own shell, `synthesis approvals` lists what waits in its chat, and where it
-cannot read the approval state it says so, never that nothing waits. Every identifier here is made up.
+note tells the model to make the call it was asked for and let the guard decide, that a hold and its code exist only in the
+tool result the guard returns and are never its own to write, and to make that hold its reply as it stands (the exact command
+or message, the code, both typed choices and the deadline) with nothing run in between; the hold says the same of itself.
+dsh records the principal's prompt only after the prompt hook has read it, so a code that reaches the hook past its
+deadline was typed late: it expires there, and the note says so and says how to get a fresh code. In the session's own
+shell, `synthesis approvals` lists what waits in its chat, and where it cannot read the approval state it says so, never
+that nothing waits. Every identifier here is made up.
 """
 
 import errno
@@ -59,7 +61,7 @@ def test_a_dsh_session_start_tells_the_model_to_ask_with_the_hold_alone(dsh_home
     assert decisions.DSH_GUIDE in note and decisions.GUIDE not in note
     assert "the exact command or message, the code, both typed choices" in note and "reply deadline" in note
     assert "Make that hold your reply as it stands" in note
-    assert "Run no command first, synthesis approvals prepare included" in note
+    assert "Run nothing between the hold and that reply, synthesis approvals prepare included" in note
     assert "use synthesis approvals prepare with a private JSON file" not in note
     for name in ("DSH_SESSION_ID", "DSH_PROFILE"):  # a Claude Code session on the same Mac keeps the preparation guide
         monkeypatch.delenv(name)
@@ -69,9 +71,52 @@ def test_a_dsh_session_start_tells_the_model_to_ask_with_the_hold_alone(dsh_home
     assert decisions.GUIDE in note and "DeepSeek" not in note
 
 
+def test_the_dsh_guide_puts_the_call_first_and_leaves_the_code_to_the_tool_result():
+    """2026-12-21, a live run: told "Run no command first", a DeepSeek model asked for one guarded command made no call
+    and wrote a hold of its own, with a code and a deadline that did not exist; a child agent did the same. The note now
+    puts the call first, says a hold, its code and its deadline exist only in the guard's tool result and are never the
+    model's to write, and keeps every obligation the hold's reply had: all four parts as they stand, the three sentences,
+    nothing run between the hold and the reply (the preparation included, and why), no preliminary yes."""
+    note = decisions.DSH_GUIDE
+    assert note.startswith("Ask once. In this DeepSeek chat, make the call the principal asked for and let the guard "
+                           "decide whether it needs a code.")
+    assert ("A hold, its code and its deadline exist only in the tool result the guard returns to that call: never write "
+            "a hold, a code or a deadline of your own.") in note
+    four = ("the exact command or message, the code, both typed choices (approve or reject followed by the code) and the "
+            "reply deadline. Make that hold your reply as it stands, with all four,")
+    assert four in note
+    for sentence in ("'I recommend approving/rejecting because …'", "'If you approve …'", "'If you reject …'"):
+        assert sentence in note
+    assert ("Run nothing between the hold and that reply, synthesis approvals prepare included: DeepSeek's sandbox refuses "
+            "the write it makes.") in note and note.endswith(" No preliminary yes.")
+    order = [note.index(part) for part in ("make the call", "exist only in the tool result", "never write a hold",
+                                           "Make that hold your reply", "Run nothing between the hold and that reply")]
+    assert order == sorted(order)  # the call, then the hold it returns, then the reply, with nothing run in between
+    assert not re.search(r"\b(?:run|make) no (?:command|call)\b[^.]*\bfirst\b", note, re.I), note  # the wording that held the call back
+    assert "Never run an action to find out whether it needs a code" not in note  # the other harnesses' rule, not this one
+
+
 def test_in_dsh_a_reply_that_asks_too_early_is_sent_back_with_the_dsh_guide(dsh_home):
     said = decisions.reply_problem("May I send this message to the channel?", payload())
     assert decisions.DSH_GUIDE in said and decisions.GUIDE not in said
+
+
+def test_in_dsh_a_hold_the_model_wrote_itself_is_sent_back_with_the_call_first(dsh_home, tmp_path, monkeypatch):
+    """The reply the live run gave: a hold in the shape the guard's would have, with a code no call returned. The turn-end
+    check sends it back with the dsh guide, which puts the call first; outside dsh the send-back is as it was."""
+    made_up = ("To run it, type approve 7c0ffe or reject 7c0ffe. Reply by 2026-12-21 18:00:00 +0000. I recommend approving "
+               "because the command only lists the folder. If you approve, it runs once. If you reject, nothing runs.")
+    said = decisions.reply_problem(made_up, payload())
+    assert said.startswith("Check the outstanding decision in this chat. A code shown has no current reply window here. ")
+    assert said.endswith(decisions.DSH_GUIDE) and "make the call the principal asked for" in said
+    real = _code(guards.check(SLACK, CALL, {}, session=payload()))
+    relayed = made_up.replace("7c0ffe", real)  # the hold a call returned, relayed with its own code: nothing to send back
+    assert decisions.reply_problem(relayed, payload()) == ""
+    for name in ("DSH_SESSION_ID", "DSH_PROFILE"):
+        monkeypatch.delenv(name)
+    other = {"session_id": "S-other", "transcript_path": "", "cwd": str(tmp_path)}
+    assert decisions.reply_problem(made_up, other) == ("Check the outstanding decision in this chat. A code shown has no "
+                                                        "current reply window here.")
 
 
 # ---- the hold ------------------------------------------------------------------------------------------------------

@@ -2,7 +2,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 import json
+import os
+from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -11,6 +15,7 @@ import pytest
 from synthesis import cli, paths, tab_use
 
 
+ROOT = Path(__file__).resolve().parents[1]
 IDS = ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "DSH_SESSION_ID")
 PROFILE = ["--browser", "chrome", "--profile", "test-profile"]
 TAB = PROFILE + ["--instance", "browser-run", "--tab", "81"]
@@ -272,6 +277,70 @@ def test_unreadable_state_cannot_authorize_a_close(tmp_path):
     (folder / "usage.sqlite3").write_bytes(b"damaged fixture")
     with pytest.raises(sqlite3.DatabaseError), tab_use.ledger() as db:
         tab_use.status(db, "scope", "run/1")
+
+
+READ_ONLY = "tab coordination: the tab record cannot be written from this chat ({}), so nothing was recorded\n"
+
+
+def _rows():
+    """Every hold and tab in the record, read without writing; None where there is no record."""
+    with tab_use.ledger() as db:
+        return None if db is None else [db.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall() for t in ("tabs", "use")]
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+@pytest.mark.parametrize("before", ["no record folder", "an empty record folder", "a record"])
+def test_a_hold_where_a_sandbox_keeps_the_record_read_only_says_so_and_records_nothing(monkeypatch, before, need_sandbox):
+    """2026-12-21, a live run: in a DeepSeek chat's shell (sandbox mode workspace-write, which keeps the synthesis home
+    read-only) a profile hold printed sqlite's own words, "attempt to write a readonly database", and exited 2. Under a
+    sandbox that refuses every write there, whatever the record's state, one line says the record cannot be written
+    from this chat and that nothing was recorded; the exit is still 2 and the record is as it was."""
+    folder = tab_use.record().parent
+    folder.parent.mkdir(parents=True, exist_ok=True)  # the board the session-start hook made, outside the sandbox
+    if before != "no record folder":
+        folder.mkdir(mode=0o700)
+    if before == "a record":
+        with tab_use.ledger(write=True) as db:
+            tab_use.change(db, "hold", tab_use.scope_id("chrome", "test-profile"), "", "other-chat", "r1")
+    held = _rows()
+    for key in (*IDS, "SYNTHESIS_SESSION", "MUSE_SESSION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("DSH_SHELL", "1")
+    monkeypatch.setenv("DSH_SESSION_ID", "dsh-chat")
+    home = os.path.realpath(os.environ["SYNTHESIS_HOME"])
+    sealed = ["/usr/bin/sandbox-exec", "-p", f'(version 1)(allow default)(deny file-write* (subpath "{home}"))']
+    control = subprocess.run([*sealed, "/usr/bin/touch", os.path.join(home, "probe")], capture_output=True, text=True, timeout=15)
+    assert control.returncode and "Operation not permitted" in control.stderr, control.stderr
+    done = subprocess.run([*sealed, sys.executable, "-BS", "-m", "synthesis.cli", "tabs", "hold", *PROFILE, "--task", "r9"],
+                          cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert (done.returncode, done.stdout, done.stderr) == (2, "", READ_ONLY.format("its sandbox keeps it read-only"))
+    assert _rows() == held and folder.is_dir() == (before != "no record folder")
+    assert tab_use.record().exists() == (before == "a record")
+
+
+def test_a_hold_on_a_record_its_own_mode_keeps_read_only_says_the_systems_words(call, tmp_path):
+    """The same refusal from the record's own mode, not a sandbox's: the line gives the system's words, wherever this
+    runs; a read still answers; and an inventory that cannot be read is never taken for the record."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes a file whatever its mode")
+    call(IDS[2], "hold", PROFILE, task="r1")
+    held, record = _rows(), tab_use.record()
+    record.chmod(0o444)
+    record.parent.chmod(0o555)
+    unreadable = tmp_path / "inventory.json"
+    unreadable.write_text("{}", encoding="utf-8")
+    unreadable.chmod(0)
+    try:
+        said = call(IDS[2], "hold", PROFILE, task="r9", error=True)
+        mine = call(IDS[2], "mine", [])
+        other = call(IDS[2], "closed", TAB + ["--read", str(unreadable)], error=True)
+    finally:
+        record.parent.chmod(0o700)
+        record.chmod(0o600)
+        unreadable.chmod(0o600)
+    assert said == READ_ONLY.format("the system refused the write: attempt to write a readonly database")
+    assert [hold["task"] for hold in mine] == ["r1"] and _rows() == held
+    assert "cannot be written" not in other and "Permission denied" in other and str(unreadable) in other
 
 
 def test_an_enclosing_chat_cannot_be_mistaken_for_the_one_using_the_tab(monkeypatch, capsys):
