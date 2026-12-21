@@ -4947,6 +4947,17 @@ PLUGIN_BUDGET += 18 + 218 + 4 + 53
 # leaves none.
 CORE_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
 PLUGIN_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
+# 5.69.0. A DeepSeek chat asks with the guard's hold alone, a code that reaches it late expires with the way to a fresh
+# one, and `synthesis approvals` never says nothing waits where it cannot read what does: 51 lines, and each ceiling
+# rises by 51. approvals.py takes 29: the docstring line on a late code in dsh (1), a code spent unused there with its
+# request gone (3), the way to a fresh code with the note that says why (3) and the expired code's note (3), each with
+# the two blank lines after it (4), and the check of which approval folder or record this process cannot read (13,
+# with its two blank lines 15). cli.py takes 10: `approvals prepare` refused in a dsh shell with the route it names
+# (4), and the listing refused where the state cannot be read or the shell names no chat (6). decisions.py takes 7:
+# the dsh guide with the note that says why (6) and the turn-end check choosing it in dsh (1). hook.py takes 5: the
+# line a dsh hold adds (1) with its text (3), and the fresh-code route in the prompt hook's notes (1).
+CORE_BUDGET += 29 + 10 + 7 + 5
+PLUGIN_BUDGET += 29 + 10 + 7 + 5
 
 
 def test_core_stays_within_its_budget():

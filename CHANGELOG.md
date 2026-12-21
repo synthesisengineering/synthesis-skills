@@ -4,11 +4,19 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [5.69.0] - 2026-12-20
+## [5.70.0] - 2026-12-20
 
 ### Added
 
 - Full onboarding installs the Synthesis Calendar desktop app and command-line tool. Open the app to explore an example schedule and choose which calendars to connect. To skip the app, pass `--no-calendar-sync` during onboarding. Setup remembers that choice.
+
+## [5.69.0] - 2026-12-20
+
+### Fixed
+
+- A DeepSeek chat asks for a code with the guard’s hold alone. The start-up note told every chat to run `synthesis approvals prepare` before asking, and DeepSeek’s sandbox refuses the write that command makes, so the ask waited behind a command that could not run. In a DeepSeek chat, with a project selected or not, the start-up note, each hold and a reply the turn-end check sends back for asking too early now tell the model to make the hold its reply as it stands: the exact command or message, the code, both typed choices and the deadline, with no command run first. `synthesis approvals prepare` in a DeepSeek shell prepares nothing and says so.
+- A code that reaches a DeepSeek chat after its deadline is spent unused, and the note says it expired and was not used, and that the identical call, run once more and only once, is held again with a fresh code and deadline for the model to show. dsh records a prompt only after the prompt hook has read it, so no record could show that code typed in time, and the note had said only that it awaited a record. A late code still approves nothing, and its later copies grant nothing either.
+- `synthesis approvals` in a DeepSeek shell lists the holds of its own chat: the adapter names every event by the session header’s id, which dsh hands each of the session’s shells as `DSH_SESSION_ID`. Where a shell cannot read the approval records, or names no chat, the command says so and exits 1, never that nothing is outstanding.
 
 ## [5.68.0] - 2026-12-20
 
