@@ -4954,6 +4954,30 @@ PLUGIN_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
 # line a dsh hold adds (1) with its text (3), and the fresh-code route in the prompt hook's notes (1).
 CORE_BUDGET += 29 + 10 + 7 + 5
 PLUGIN_BUDGET += 29 + 10 + 7 + 5
+# 1.13.0 of the transcripts skill: three shapes from a review of real filings that the checks refused, and each export's
+# order: 52 lines, all in verify_transcripts.py. A time to the millisecond takes 1, the note on its pattern (the pattern
+# changes in place), and the reason that names a saved turn giving the start of a range alone takes 1. A mark where the
+# recording changes takes 35: its pattern and note (4), reading a split through a mark, with the blank lines around it
+# (17), the remainder's text (1), the saved line as the joint check reads it (2), applying each mark, refusing one that
+# another export also holds and counting them (8), and the remainder and the printed count in the output (3). A split
+# that one export checks alone takes 9: whether the export's time is kept (1), every word and the time on the lines it
+# lists (7) and the count in its result (2), less 1 where the saved lines an export carries replace the refusal they
+# had (5 lines out, 4 in). Holding each export's lines to its own order takes 6.
+PLUGIN_BUDGET += 1 + 1 + 4 + 17 + 1 + 2 + 8 + 3 + 1 + 7 + 2 - 1 + 6
+# 1.13.0 of the transcripts skill, at commit time: a short whole meeting passes the gate on its filing record, and the
+# records are checked as the git index holds them: 156 lines, all in fetch-meeting.py. The usage lines and the note on
+# the two modes take 5, the subprocess import 1. The header reader shared by the saved headers and the index takes 6 (a
+# function over text, 20 in, and the reader's loop that now calls it, 14 out), and the record parser shared with
+# read_filing 4. The commit-time section takes 131, each part with the two blank lines after it: its heading and four
+# patterns (9), git run with the environment it inherits (9), the index's regular files (11), their bytes from one
+# cat-file (14), a record's checks (32), the staged files in a source-filings folder (20), the records that cover one
+# meeting file (24) and the command's lines and exit (12). The options take 5 and running them before any config 4.
+PLUGIN_BUDGET += 5 + 1 + 6 + 4 + 9 + 9 + 11 + 14 + 32 + 20 + 24 + 12 + 5 + 4
+
+# The same release reads a table that pairs the exports' times, which the same review reported: 12 lines in
+# verify_transcripts.py. Gathering the times an export gives takes 5 with the blank lines around it, the note on a row
+# with no quotation 3, reading the cells that hold a time alone 2, and the two checks that pass the times in 2.
+PLUGIN_BUDGET += 5 + 3 + 2 + 2
 
 
 def test_core_stays_within_its_budget():

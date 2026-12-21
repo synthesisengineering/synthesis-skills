@@ -5,7 +5,11 @@ reported. Each has an invented example here: a title with a colon, a turn that o
 a question two recordings share, linked notes with a time, a comparison table, a second recorder that hears
 a name or one word differently. A difference in words, speaker or time stays in front of the reviewer, by
 line number. A join passes only when the words on both sides of it are an export's own. Speech left out at
-a join, or written twice at one, fails."""
+a join, or written twice at one, fails.
+
+1.13.0 adds three shapes the same review reported: a mark where the recording changes, times to the millisecond,
+and a turn an export holds whole on a saved line that another recording completes, checked with that export alone.
+Each still fails where a word is missing, changed, repeated or out of order, or where a time loses a digit or an end."""
 import contextlib
 import hashlib
 import importlib.util
@@ -295,10 +299,12 @@ def test_a_split_needs_the_words_on_both_sides_of_the_cut(tmp_path):
                           (HEAD, HEAD + " " + TAIL, "hold the same words")):
         code, row, _ = whole.with_saved(tmp_path / "whole" / why.replace(" ", "-"), old, new).check()
         assert code == 1 and f"split_turns lists source line {cut} and saved line {cut - 1}, which {why}" in row["reason"], row["reason"]
-    # One export alone cannot show a split, and a pair is two whole numbers.
+    # One export alone cannot show where the rest of a cut turn is, and a pair is two whole numbers.
     alone = whole.options([{"source_ranges": [[3, cut - 1, 2]], "split_turns": [[cut, cut - 1]]}, {}])[:4]
     code, out, _ = run(*alone, "--json")
-    assert code == 1 and "split_turns needs the joint check with --also-source" in out
+    assert code == 1 and json.loads(out)["results"][0]["reason"] == (
+        f"split_turns lists source line {cut}, and 9 word(s) of it are on no saved line it lists: they need the joint check "
+        "with --also-source")
     code, problem, _ = whole.check([dict(whole.rows[0], split_turns=[[cut, cut - 1, 1]]), whole.rows[1]])
     assert code == 2 and "split_turns needs [source line, saved line] pairs" in problem
 
@@ -650,17 +656,19 @@ def test_a_turn_left_out_where_two_recordings_join_fails(tmp_path):
     assert code == 0 and rows[0]["source_ranges"] == [[1, 7, 1]]
 
 
-def test_one_turn_on_two_saved_lines_is_held_once(tmp_path):
-    def halves(folder, second=TAIL):
-        transcript, other = meet(TURNS), recorder(TURNS[6:] + AFTER, 140)
-        cut, size = at(transcript, HEAD), len(transcript)
-        saved = (TOP + filed(transcript[2:cut - 1]) + [f"**{ADA}:** {HEAD}", "> [The second recorder starts here](exports/recorder.txt)",
-                                                       f"**{ADA}:** {second}"] + filed(transcript[cut:-2]) + other[-2:] + END)
-        return Filing(folder, saved, [transcript, other], [
-            {"source_ranges": [[3, cut - 1, 1], [cut + 1, size - 2, cut + 1]], "split_turns": [[cut, cut - 2], [cut, cut]],
-             "source_context": [[1, 2], [size - 1, size]], "saved_context": [[cut - 1, cut - 1]]},
-            {"source_ranges": [[len(other) - 1, len(other), size - 1]], "second_account": [[1, len(other) - 2]]}]), cut
+def halves(folder, second=TAIL):
+    """The file writes one turn of the meeting transcript on two lines, with a pointer to a second recorder between."""
+    transcript, other = meet(TURNS), recorder(TURNS[6:] + AFTER, 140)
+    cut, size = at(transcript, HEAD), len(transcript)
+    saved = (TOP + filed(transcript[2:cut - 1]) + [f"**{ADA}:** {HEAD}", "> [The second recorder starts here](exports/recorder.txt)",
+                                                   f"**{ADA}:** {second}"] + filed(transcript[cut:-2]) + other[-2:] + END)
+    return Filing(folder, saved, [transcript, other], [
+        {"source_ranges": [[3, cut - 1, 1], [cut + 1, size - 2, cut + 1]], "split_turns": [[cut, cut - 2], [cut, cut]],
+         "source_context": [[1, 2], [size - 1, size]], "saved_context": [[cut - 1, cut - 1]]},
+        {"source_ranges": [[len(other) - 1, len(other), size - 1]], "second_account": [[1, len(other) - 2]]}]), cut
 
+
+def test_one_turn_on_two_saved_lines_is_held_once(tmp_path):
     filing, cut = halves(tmp_path / "once")
     code, row, raw = filing.check()
     assert code == 0 and row["accounting"]["split_turns"] == 2 and row["accounting"]["sources"][0]["held_in_part"] == 1, row
@@ -684,3 +692,303 @@ def test_a_line_saved_twice_needs_an_export_for_each_copy(tmp_path):
     both = stitched(tmp_path / "both", start=6)
     code, row, _ = both.check()
     assert code == 0 and v._words(v._key(both.body[6])) == v._words(v._key(both.body[9])), row
+
+
+# ---- Transitions (1.13.0): a mark where the recording changes, times to the millisecond, a split read alone -----
+
+SWITCH = "[switch to the recorder]"
+
+
+def alone(filing, number):
+    """The check of one export by itself, with its own manifest: its exit code and its result."""
+    options = filing.options()
+    pair = options[1:4:2] if number == 1 else options[3 * number - 1:3 * number + 1]
+    code, out, _ = run("--source-transcript", pair[0], "--saved-manifest", pair[1], "--json")
+    return code, json.loads(out)
+
+
+def switched(folder, words=SWITCH + " " + TAIL):
+    """The meeting transcript stops inside a turn. The recorder holds all of the turn, and the file carries its end
+    from the recorder, behind a mark where the recording changes."""
+    transcript, second = meet(TURNS[:6] + [(ADA, HEAD)]), recorder(TURNS[6:] + AFTER, 362, names=True)
+    size = len(transcript)
+    saved = TOP + filed(transcript[2:-2]) + [second[0].replace(TURNS[6][1], words)] + second[1:] + END
+    return Filing(folder, saved, [transcript, second], [
+        {"source_ranges": [[3, size - 2, 1]], "source_context": [[1, 2], [size - 1, size]]},
+        {"split_turns": [[1, size - 3]], "source_ranges": [[2, len(second), size - 2]]}])
+
+
+def test_a_mark_where_the_recording_changes_stands_at_the_cut(tmp_path):
+    filing = switched(tmp_path / "mark")
+    line = at(filing.body, TAIL)
+    code, row, raw = filing.check()
+    assert code == 0 and row["status"] == "OK", row
+    counts = row["accounting"]
+    assert (counts["split_turns"], counts["switch_marks"], counts["carried"]) == (1, 1, counts["saved_lines"])
+    assert v.MARK_REMAINDER in json.loads(raw)["unverified_remainder"] and not any(word in raw for word in PRIVATE)
+    assert "1 carried line(s) hold a turn in part, 1 with a mark where the recording changes." in filing.text()
+    code, rows = filing.proposed()
+    assert code == 0 and rows == filing.rows
+    # Other marks: a word with no letter or digit, a note in parentheses or in an HTML comment, in italics.
+    for mark in ("→", "(recorder from here)", "<!-- Source 2 -->", "*[the recorder continues]*"):
+        code, row, _ = switched(tmp_path / str(len(mark)), f"{mark} {TAIL}").check()
+        assert code == 0 and row["accounting"]["switch_marks"] == 1, (mark, row)
+    # Without a mark the line is the turn's end, as in 1.12.0.
+    code, row, raw = switched(tmp_path / "plain", TAIL).check()
+    assert code == 0 and row["accounting"]["switch_marks"] == 0 and v.MARK_REMAINDER not in json.loads(raw)["unverified_remainder"]
+    # The mark sits at the start of a saved line that holds the end of a turn, or at the end of one that holds its
+    # beginning: here the meeting transcript holds the whole turn and the file carries its head, then the mark.
+    head = split(tmp_path / "head", head=f"{HEAD} {SWITCH}")
+    code, row, _ = head.check()
+    assert code == 0 and row["accounting"]["switch_marks"] == 1, row
+
+
+def test_a_mark_hides_no_word_and_no_turn(tmp_path):
+    line = at(switched(tmp_path / "count").body, TAIL)
+    # A word left out beside the mark, or changed after it, fails as it does without a mark.
+    code, row, _ = switched(tmp_path / "left", f"{SWITCH} {TAIL.replace('came ', '')}").check()
+    assert code == 1 and row["reason"] == f"source 2: source line 1 holds 1 word(s) before saved line {line} that the file does not carry there"
+    code, row, _ = switched(tmp_path / "again", f"{SWITCH} costume {TAIL}").check()
+    assert code == 1 and row["reason"] == (f"source 2: the file holds 1 word(s) before saved line {line} that repeat the words across "
+                                          "the cut, and source line 1 does not hold them there")
+    refused = f"source 2: split_turns lists source line 1 and saved line {line}, which differ in the words"
+    for words in (f"{SWITCH} {TAIL.replace('torn', 'ripped')}",
+                  f"{TAIL} {SWITCH}",  # at the far end from the cut
+                  f"{SWITCH} → {TAIL}", f"[recorder] {SWITCH} {TAIL}",  # two marks
+                  f"[{BEN}: agreed] {TAIL}",  # a turn of a speaker
+                  f"[recorder from 06:02] {TAIL}",  # a time
+                  f"[{'a ' * 60}] {TAIL}"):  # a note longer than a mark
+        code, row, _ = switched(tmp_path / str(abs(hash(words))), words).check()
+        assert code == 1 and row["reason"] == refused, (words, row["reason"])
+    # A mark on a line carried whole is part of the line: the line differs from its export.
+    filing = switched(tmp_path / "whole")
+    carried = filing.body[line]
+    code, row, _ = filing.with_saved(tmp_path / "whole" / "marked", carried, carried.replace(":** ", f":** {SWITCH} ")).check()
+    assert code == 1 and f"saved line {line + 1} differ in the words" in row["reason"]
+    # A marked line is the one recording's: a third export that holds the line as written makes the mark its words.
+    third = Filing(tmp_path / "third", TOP + filing.body, filing.exports + [[filing.body[line - 1]]],
+                   filing.rows + [{"source_ranges": [[1, 1, line]]}])
+    code, row, _ = third.check()
+    assert code == 1 and row["reason"] == f"source 2: saved line {line} has a mark where the recording changes, and another export holds it", row
+    # One export alone cannot place the words the mark stands after.
+    code, result = alone(filing, 2)
+    assert code == 1 and result["results"][0]["reason"] == (
+        "split_turns lists source line 1, and 6 word(s) of it are on no saved line it lists: they need the joint check with --also-source")
+
+
+def milli(turns, start):
+    """A recorder that writes each turn's start and end, to the millisecond, on the line above it."""
+    stamp = lambda ms: f"00:{ms // 60000:02d}:{ms // 1000 % 60:02d}.{ms % 1000:03d}"  # noqa: E731
+    return [line for n, (who, words) in enumerate(turns) for line in (
+        f"{stamp(start + 17250 * n)} - {stamp(start + 17250 * n + 15480)}", f"**Speaker {NUMBER[who]}:** {words}")]
+
+
+def timed(folder, change=lambda lines: lines, cell=None):
+    """The meeting transcript carries the opening, and a recorder with times to the millisecond the rest. The file
+    writes each of the recorder's times on its turn and compares the two in a table."""
+    transcript, second = meet(TURNS[:7]), milli(TURNS[7:] + AFTER, 300250)
+    size, turns = len(transcript), [f"**[{time}] {turn[2:]}" for time, turn in zip(second[::2], second[1::2])]
+    table = ["### Comparison", "| Recorder | Meeting transcript |", "|---|---|",
+             cell or f"| [{second[0]}] Speaker 2: The tailor will mend it for free | not recorded |"]
+    saved = TOP + filed(transcript[2:-2]) + change(turns) + table + END
+    first = size - 4 + len(turns) + 1
+    return Filing(folder, saved, [transcript, second], [
+        {"source_ranges": [[3, size - 2, 1]], "source_context": [[1, 2], [size - 1, size]],
+         "saved_context": [[first, first + 1], [first + 3, first + 3]]},
+        {"source_ranges": [[1, len(second), size - 3]]}])
+
+
+def test_times_to_the_millisecond_are_times(tmp_path):
+    filing = timed(tmp_path / "ms")
+    code, row, raw = filing.check()
+    assert code == 0 and row["status"] == "OK", row
+    counts = row["accounting"]
+    assert (counts["joined_time_lines"], counts["comparison_rows"]) == (len(TURNS) - 7 + len(AFTER), 1)
+    assert not any(word in raw for word in PRIVATE)
+    assert v._turn(v._key("**[00:05:00,250 - 00:05:15,730] Speaker 2:** Hello."))[0] == ("00:05:00,250", "00:05:15,730")
+    assert v.count_speaker_lines("**[00:05:00.250] Speaker 2:** Hello.\n[05:00.250 - 05:15.730] Ada Quill: Yes.\n") == 2
+    code, rows = filing.proposed()
+    assert code == 0 and rows == filing.rows
+    # A recorder that writes the time on the turn's own line.
+    second = [f"**[{time}] {turn[2:]}" for time, turn in zip(filing.exports[1][::2], filing.exports[1][1::2])]
+    code, row, _ = Filing(tmp_path / "one", TOP + filing.body, [filing.exports[0], second], [
+        filing.rows[0], dict(filing.rows[1], source_ranges=[[1, len(second), filing.rows[1]["source_ranges"][0][2]]])]).check()
+    assert code == 0, row
+
+
+def test_a_time_to_the_millisecond_keeps_every_digit_and_both_ends(tmp_path):
+    first = at(timed(tmp_path / "count").body, "The tailor will mend")
+    # The start alone loses the end of the recorder's time. The result says so.
+    code, row, _ = timed(tmp_path / "start", lambda turns: [turns[0].replace(" - 00:05:15.730", "")] + turns[1:]).check()
+    assert code == 1 and row["reason"] == f"source 2: source line 1 and saved line {first} differ in the time (the saved line gives the start alone)"
+    # One millisecond, or a comma for the point, is another time.
+    for old, new in (("00:05:00.250", "00:05:00.251"), ("00:05:00.250", "00:05:00,250"), ("00:05:15.730", "00:05:15")):
+        code, row, _ = timed(tmp_path / new, lambda turns: [turns[0].replace(old, new)] + turns[1:]).check()
+        assert code == 1 and row["reason"] == f"source 2: source line 1 and saved line {first} differ in the time", (new, row["reason"])
+    # A comparison cell with such a time quotes an export, or the row is no context.
+    for cell in ("| [00:05:00.250] Speaker 2: The tailor will mend it at once | not recorded |",
+                 "| [00:05:00.250 - 00:05:15.730] the desk closes at noon | not recorded |"):
+        code, row, _ = timed(tmp_path / str(len(cell)), cell=cell).check()
+        assert code == 1 and "saved_context lists a time, or a turn of a speaker in this filing, from saved line" in row["reason"], row
+
+
+def test_an_export_alone_checks_a_turn_it_holds_whole_on_a_shared_line(tmp_path):
+    filing = shared(tmp_path / "shared")
+    # The first recording, alone: its part of the shared question begins the saved line, word for word, with its time.
+    code, result = alone(filing, 1)
+    assert code == 0 and result["results"][0]["status"] == "OK" and result["results"][0]["split_turns"] == 1, result
+    assert v.SPLIT_REMAINDER in result["unverified_remainder"] and result["coverage"] == "selected-source"
+    # The second ends the line under the first one's time: its own time is in no line it lists, so it needs the joint check.
+    code, result = alone(filing, 2)
+    assert code == 1 and result["results"][0]["reason"] == (
+        "split_turns lists source line 1, and no saved line it lists gives its time: that needs the joint check with --also-source")
+    # A turn the file writes on two lines, read alone: the two lines hold it once.
+    whole, cut = halves(tmp_path / "halves")
+    code, out, _ = run(*whole.options()[:4], "--json")
+    assert code == 0 and json.loads(out)["results"][0]["split_turns"] == 2
+    for second in ("costume " + TAIL, TAIL.replace("came ", "")):
+        code, out, _ = run(*halves(tmp_path / second[:5], second)[0].options()[:4], "--json")
+        assert code == 1 and "split_turns lists source line" in json.loads(out)["results"][0]["reason"]
+    # A changed word in the part fails alone as it does in the joint check.
+    code, out, _ = run(*shared(tmp_path / "word", QUESTION.replace("the hooks", "the nails")).options()[:4], "--json")
+    assert code == 1 and json.loads(out)["results"][0]["reason"] == "split_turns lists source line 5 and saved line 5, which differ in the words"
+
+
+def test_a_turn_held_in_part_stands_in_its_export_s_order(tmp_path):
+    filing = shared(tmp_path / "shared")
+    # The shared question moved below the second recorder's lines: every word is there, out of order.
+    body = filing.body
+    q = at(body, "longer notice")
+    moved = body[:q - 1] + body[q:-3] + [body[q - 1]] + body[-3:]
+    to = at(moved, "longer notice")
+    late = Filing(tmp_path / "moved", TOP + moved, filing.exports, [
+        dict(filing.rows[0], split_turns=[[5, to]]), {"split_turns": [[1, to]], "source_ranges": [[2, len(filing.exports[1]), 5]]}])
+    code, row, raw = late.check()
+    assert code == 1 and row["reason"].startswith(
+        f"source 2: source lines 1 and 2 stand at saved lines {to} and 5, out of the export's order. "), row
+    assert not any(word in raw for word in PRIVATE)
+    # Moved above the first recorder's opening, the question is out of that export's order, in either check.
+    early = Filing(tmp_path / "early", TOP + body[:1] + [body[q - 1]] + body[1:q - 1] + body[q:], filing.exports, [
+        dict(filing.rows[0], source_ranges=[[2, 4, 3]], split_turns=[[5, 2]]), dict(filing.rows[1], split_turns=[[1, 2]])])
+    out_of_order = "source lines 4 and 5 stand at saved lines 5 and 2, out of the export's order"
+    code, row, _ = early.check()
+    assert code == 1 and row["reason"].startswith(f"source 1: {out_of_order}"), row
+    code, result = alone(early, 1)
+    assert code == 1 and result["results"][0]["reason"] == out_of_order
+    # In order, the same lines pass.
+    assert filing.check()[0] == 0 and alone(filing, 1)[0] == 0
+
+
+# ---- The same shapes in the forms the filings' owner reported, and a table of paired times (1.13.0) ---------------
+
+def cutoff(folder, mark="[…]", head=HEAD, first="has returned from the tailor with a torn sleeve."):
+    """A recorder carries the opening and the beginning of a turn, then a mark. The meeting transcript starts on the
+    next saved line, inside that turn, and hears the first two words after the cut differently."""
+    rec, transcript = recorder(TURNS[:13], names=True), meet([(ADA, first)] + TURNS[7:])
+    size = len(transcript)
+    saved = (TOP + rec[:6] + [rec[6].replace(TURNS[6][1], f"{head} {mark}"), "### Meeting transcript"]
+             + filed(transcript[2:-2]) + END)
+    return Filing(folder, saved, [transcript, rec], [
+        {"source_ranges": [[3, size - 2, 9]], "source_context": [[1, 2], [size - 1, size]], "saved_context": [[8, 8]]},
+        {"source_ranges": [[1, 6, 1]], "split_turns": [[7, 7]], "second_account": [[8, 13]]}])
+
+
+def test_a_mark_ends_the_beginning_of_a_turn_that_the_next_recording_hears_differently(tmp_path):
+    filing = cutoff(tmp_path / "cut")
+    code, row, raw = filing.check()
+    assert code == 0 and row["status"] == "OK", row
+    assert (row["accounting"]["split_turns"], row["accounting"]["switch_marks"]) == (1, 1)
+    # The two words the recorder alone holds after the cut are listed as a place where the accounts differ.
+    assert row["second_account_differences"] == {"places": 1, "listed": [
+        {"source": 2, "source_lines": [7, 7], "source_words": 2, "saved_lines": [10, 10], "saved_words": 0}]}
+    assert not any(word in raw for word in PRIVATE)
+    code, rows = filing.proposed()
+    assert code == 0 and rows == filing.rows
+    assert cutoff(tmp_path / "bare", "…").check()[1]["accounting"]["switch_marks"] == 1  # an ellipsis with no brackets
+    # A word left out before the mark is still missing: the recorder holds it and no saved line does.
+    code, row, _ = cutoff(tmp_path / "short", head=HEAD.replace(" costume", "")).check()
+    assert code == 1 and row["reason"] == "source 2: source line 7 holds 1 word(s) after saved line 7 that the file does not carry there"
+
+
+def ranged(turns, start=250):
+    """A recorder that writes each turn's start and end to the millisecond on the line above it, in brackets, with an
+    en dash and no spaces."""
+    stamp = lambda ms: f"00:{ms // 60000:02d}:{ms // 1000 % 60:02d}.{ms % 1000:03d}"  # noqa: E731
+    return [line for n, (who, words) in enumerate(turns) for line in (
+        f"[{stamp(start + 17250 * n)}–{stamp(start + 17250 * n + 15480)}]", f"**Speaker {NUMBER[who]}:** {words}")]
+
+
+def paired(folder, ends=True, rows=None):
+    """Such a recorder carries the opening, each time on its turn, and the last opening turn stops at a mark. The
+    meeting transcript carries the rest. A table pairs the recorder's starts with the transcript's times."""
+    first, transcript = ranged(TURNS[:12]), meet([(ADA, TAIL)] + TURNS[7:])
+    times = [time if ends else time.split("–")[0] + "]" for time in first[0:14:2]]
+    joined = [f"**{time} {turn[2:]}" for time, turn in zip(times, first[1:14:2])]
+    joined[6] = joined[6].replace(TURNS[6][1], f"{HEAD} …")
+    if rows is None:
+        rows = [f"| {first[2 * n][1:13]} | 00:{5 * (n % 3):02d}:00 | the recorder runs a little ahead here |" for n in range(6)]
+    table = ["### Comparison", "| Recorder | Meeting transcript | Note |", "|---|---|---|"] + list(rows)
+    saved = (TOP + ["- Sources: a recorder for the opening, then the meeting transcript."] + joined + ["### Meeting transcript"]
+             + filed(transcript[2:-2]) + table + END)
+    size = len(transcript)
+    return Filing(folder, saved, [transcript, first], [
+        {"source_ranges": [[3, size - 2, 10]], "source_context": [[1, 2], [size - 1, size]],
+         "saved_context": [[1, 1], [9, 9], [size + 6, size + 7], [size + 9, size + 8 + len(rows)]]},
+        {"source_ranges": [[1, 12, 2]], "split_turns": [[14, 8]], "second_account": [[15, 24]]}])
+
+
+def test_a_row_that_pairs_two_exports_times_compares_their_clocks(tmp_path):
+    filing = paired(tmp_path / "paired")
+    code, row, raw = filing.check()
+    assert code == 0 and row["status"] == "OK", row
+    counts = row["accounting"]
+    assert (counts["joined_time_lines"], counts["split_turns"], counts["switch_marks"], counts["comparison_rows"]) == (7, 1, 1, 6)
+    assert not any(word in raw for word in PRIVATE) and "6 context line(s) compare the exports" in filing.text()
+    code, rows = filing.proposed()
+    assert code == 0 and rows == filing.rows
+    # The start alone, in this recorder's form, drops the end of its time.
+    code, row, _ = paired(tmp_path / "starts", ends=False).check()
+    assert code == 1 and row["reason"] == "source 2: source line 1 and saved line 2 differ in the time (the saved line gives the start alone)"
+    start, later = filing.exports[1][0][1:13], filing.exports[1][2][1:13]
+    refused = "source 1: saved_context lists a time, or a turn of a speaker in this filing, from saved line"
+    for n, cells in enumerate((
+            f"| {start[:-1]}1 | 00:05:00 | a note |",  # a time the recorder does not give
+            f"| {start} | 00:05:01 | a note |",  # a time the meeting transcript does not give
+            f"| {start} | {later} | a note |",  # two times of one export
+            f"| {start} | a note |",  # one time and a note
+            f"| {start} | 00:05:00 | {BEN}: I never agreed to that. |",  # a turn of a speaker in the filing
+            f"| {start} | 00:05:00 the desk closes at noon | a note |")):  # words after a time that no export holds
+        code, row, _ = paired(tmp_path / str(n), rows=[cells]).check()
+        assert code == 1 and row["reason"].startswith(refused), (cells, row)
+    assert v._compared("| 00:07 | 07:02 | a note |", set(), [], [{"00:07"}, {"07:02"}])
+    assert not v._compared("| 00:07 | 07:02 | a note |", set(), [], [{"00:07", "07:02"}, set()])  # both are one export's
+    assert not v._compared("| 00:07 | 07:02 | a note |", set(), [], [{"00:07"}, {"07:03"}])  # one is no export's
+    assert v._given(["00:05:00", "[00:05:00.250–00:05:15.730]", "[05:23] Speaker 2: At 10:30 we stop.", "Ada: Yes."]) == {
+        "00:05:00", "00:05:00.250", "00:05:15.730", "05:23"}  # a time someone says is no time the export gives
+
+
+def stopped(folder, said=None):
+    """A meeting transcript with a time above every fifth turn ends on a turn of thirteen words. A recorder starts five
+    words before the end of it and adds one word. The saved line holds the fourteen, with no time of its own."""
+    words = "Can we order the hooks this week, or does that supplier need longer notice?".split()
+    transcript = meet(TURNS[:3] + [(ADA, " ".join(words[:-1]))])
+    second = recorder([(ADA, " ".join(words[-6:]))] + TURNS[4:], 80, names=True)
+    size = len(transcript)
+    saved = TOP + filed(transcript[2:-3]) + [f"**{ADA}:** {said or ' '.join(words)}"] + second[1:] + END
+    return Filing(folder, saved, [transcript, second], [
+        {"source_ranges": [[3, size - 3, 1]], "split_turns": [[size - 2, size - 4]], "source_context": [[1, 2], [size - 1, size]]},
+        {"split_turns": [[1, size - 4]], "source_ranges": [[2, len(second), size - 3]]}])
+
+
+def test_a_document_alone_checks_its_last_turn_where_a_recorder_adds_one_word(tmp_path):
+    filing = stopped(tmp_path / "stopped")
+    code, row, _ = filing.check()
+    assert code == 0 and row["accounting"]["split_turns"] == 1, row
+    # Neither the document's turn nor the saved line has a time of its own: the time above the block is carried as a line.
+    code, result = alone(filing, 1)
+    assert code == 0 and result["results"][0]["status"] == "OK" and result["results"][0]["split_turns"] == 1, result
+    # One of the document's thirteen words changed in the saved line, or left out of it, fails alone.
+    for n, said in enumerate(("Can we order the nails this week, or does that supplier need longer notice?",
+                              "Can we order the hooks this week, or does supplier need longer notice?")):
+        code, result = alone(stopped(tmp_path / str(n), said), 1)
+        assert code == 1 and result["results"][0]["reason"] == "split_turns lists source line 7 and saved line 5, which differ in the words"
