@@ -4925,6 +4925,24 @@ PLUGIN_BUDGET += 65 + 10 + 33 + 2
 # receipt (18) and the summary line (5).
 CORE_BUDGET += 18 + 218
 PLUGIN_BUDGET += 18 + 218 + 4 + 53
+# 5.68.0. Closes and tabs read from the Chrome extension's own results add 145 lines to tab_use.py, and each
+# ceiling rises by 144. The extension's words as its results hold them are 18: the note that says so (2), the
+# patterns of a call's tab context, the tabs left, a close, an opened tab and the group a navigation calls for first
+# (6), the answer that a group is gone (2), the mark of a navigation that reused a tab (1), the new-tab page and a
+# group's number at any depth of quoting (2) and the three notices on a close (5). Seven new functions take 78, each
+# with the two blank lines after it: a result's text parts (6), a group listing as JSON (11), the tab a navigation
+# opened (22), the tab a close closed (7), the tabs a listing holds (14), the first tab of a group a listing made
+# (11) and a chat's own reservation on a tab (7). Reading a batch's result gives back 1, since it now shares the
+# text parts and the context pattern. The pass over the record takes 15: its account of what each kind of call
+# shows (3), where each call was asked and answered with the group numbers its result is the first to hold (6) and
+# each call read by its kind (6). Following the calls takes 35: the account of what confirms a close and when a
+# listing is read as a creation (4), which calls are followed (6), the one statement that ends a wait (1), each
+# waiting call settled by its kind (6), a close confirmed against the listings called after it (15), a close
+# followed only on the tab the chat reserved (2) and the notice for a call with no usable id (1). One line comes off
+# the raise: the ceilings stood two lines above the measured size from 5.60.0 and one since 5.65.0, and this raise
+# leaves none.
+CORE_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
+PLUGIN_BUDGET += 18 + 78 - 1 + 15 + 35 - 1
 
 
 def test_core_stays_within_its_budget():

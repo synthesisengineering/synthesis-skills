@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.68.0] - 2026-12-20
+
+### Added
+
+- In a verified local Chrome profile, a Claude Code chat can confirm the close of its own reserved tab from the extension’s own results. The extension shows a chat only its own tab group, so that chat could not take the complete read `synthesis tabs closed` needs. It now closes the tab with `tabs_close_mcp`, called alone, and after that result lists its group once with `tabs_context_mcp`, without `createIfEmpty`. Synthesis records the close when the close result names that exact tab and the listing called after it no longer holds the tab, both in the reservation’s browser lifetime. The extension’s answer that the group no longer exists counts as such a listing. Both results are read at the chat’s next browser call, `synthesis tabs mine`, turn end or resume, and a notice says what the close still waits for and whether it was recorded.
+- A listing alone confirms no close, since the extension says a tab missing from a group may still be open. A helper’s close, a close or a listing inside a batch, a tab that a person or the browser closed first, a close followed by a new selection or a restart, and a result that reads any other way leave the close pending. Keep the reservation and settle it with the complete read.
+- Claude Code records two more kinds of Chrome tab from the result of the call that opened them. A navigation called alone records the tab it opened. With `newTab`, the extension names that tab. With no tab named, it lists the group it called for first: a group that holds only the tab the navigation ran on, with no selected tab, is one that call made.
+- A listing called alone with `createIfEmpty` records the first tab of a group it made. Its result must read as the extension writes a group listing and show one tab, at the browser’s new-tab page, with no selected tab, in a group whose number no earlier result in the agent’s own record holds. A listing that records nothing says nothing, so read `synthesis tabs mine` after one that opened a tab.
+- Still recorded by hand, before the first page call in it: a tab that a navigation or a `createIfEmpty` listing opened as a step of a batch, a tab whose creating call returned any other result, and a tab that a page opened itself. Other clients, unmapped profiles and popups keep the manual steps.
+
 ## [5.67.0] - 2026-12-20
 
 ### Added
