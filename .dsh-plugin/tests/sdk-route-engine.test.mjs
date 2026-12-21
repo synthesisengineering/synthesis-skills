@@ -73,10 +73,9 @@ async function engine (profile) {
     async * stream () {
       const call = run.asked.shift()
       if (call) {
-        // dsh's JSONL writer holds live events up to 200 ms before it writes them (LIVE_WRITE_BATCH_MAX_DELAY_MS in
-        // session-persistence-jsonl), and this model answers at once; so the log is written out before the call, and
-        // the guard judges what the log holds, not how soon it was written.
-        await ctx.sessionPersistence.flush()
+        // This model answers at once, inside the 200 ms dsh's JSONL writer may hold live events before it writes them
+        // (LIVE_WRITE_BATCH_MAX_DELAY_MS in session-persistence-jsonl). Nothing here writes the log out: the adapter
+        // does, before the call is judged, and the desktop control below is granted only if it did.
         yield { type: 'block-start', index: 0, blockType: 'tool-call' }
         yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: call, name: SLACK, arguments: JSON.stringify(CALL) } }
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
