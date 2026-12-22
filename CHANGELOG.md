@@ -18,7 +18,8 @@ No reply window changes, and nothing that is held is held differently.
 
 ### Changed
 
-- For a maintainer who runs this repository’s CI on their own Mac, every macOS test group now runs there, the core’s six as well as the skills’ three. The tests that start a sandbox of their own, the core’s now included, still run on GitHub’s Mac in the same run. GitHub had cancelled ten macOS jobs of one run that waited over an hour for a machine, with no test failing; a run now needs GitHub’s Mac for two short jobs. Nothing changes for other contributors, whose jobs stay on GitHub’s machines.
+- For a maintainer who runs this repository’s CI on their own Mac, every macOS test group now runs there, the core’s as well as the skills’. The tests that start a sandbox of their own, the core’s now included, still run on GitHub’s Mac in the same run. GitHub had cancelled ten macOS jobs of one run that waited over an hour for a machine, with no test failing; a run now needs GitHub’s Mac for two short jobs. Nothing changes for other contributors, whose jobs stay on GitHub’s machines.
+- The test suite runs in twelve groups for each system and Python instead of nine, so that no group nears its ten-minute limit. The largest had reached 8 minutes 45 seconds on GitHub’s Mac, and on a maintainer’s Mac that was busy with other work one ended 12 seconds under the limit.
 
 ### Fixed
 

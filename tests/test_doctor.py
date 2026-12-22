@@ -175,7 +175,7 @@ def test_priority_read_is_unnecessary_for_a_fast_check_or_a_guard_failure(monkey
     assert doctor.check_self_test(tmp_path, runs=1, background=unexpected).status == "fail"
 
 
-def test_background_priority_is_read_from_the_os(need_sandbox):  # it asks `ps`, which the system runs for no process inside a sandbox
+def test_background_priority_is_read_from_the_os(need_sandbox):  # it asks `ps`, which a sandbox refuses to start unless its profile exempts it
     assert doctor.background_priority() is False  # this test process runs at normal priority
     if sys.platform == "darwin":
         probe = "from synthesis import doctor; print(doctor.background_priority())"

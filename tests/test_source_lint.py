@@ -372,8 +372,8 @@ def unrun_skill_tests(root: Path, parts: list) -> list:
 
 
 def test_ci_runs_the_local_command_in_jobs_that_together_run_each_test_once():
-    """The suite is run in nine jobs for each system and Python: the core's tests in six parts by file name, and the
-    skills' in three by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner and one job
+    """The suite is run in twelve jobs for each system and Python: the core's tests in eight parts by file name, and the
+    skills' in four by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner and one job
     was cancelled at the ten-minute limit with no test failing; run as two jobs, the core's tests took 6 minutes on one
     macOS runner and over 10 on a slower one beside it. On 2026-11-17 the second of two halves of 5.24.0's core tests
     was cancelled at the limit on every macOS runner, and the skills' job once; on 2026-12-02 one of four parts was,
@@ -575,7 +575,7 @@ def test_the_expression_reader_reads_as_github_does():
 
 
 def a_run(*, os: str = "macos-latest", event: str = "pull_request", head="org/repo", actor: str = "maintainer",
-          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[a-cm-n]*") -> dict:
+          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[b-d]*") -> dict:
     """What GitHub tells a job of a run started by `actor`, this attempt of it by `again` (a re-run), from a pull
     request whose code is on `head` (None: GitHub sent no pull request payload) or from a push."""
     github = {"event_name": event, "actor": actor, "triggering_actor": again or actor, "repository": "org/repo",
@@ -618,16 +618,16 @@ def test_only_a_listed_maintainers_own_macos_jobs_are_routed_to_a_self_hosted_ma
     relies on runs on GitHub's machines: a job goes to the self-hosted Mac only when the repository variable
     SELF_HOSTED_MAC_SKILL_ACTORS names both the person who started the run and the person who started this attempt of it,
     and the code is this repository's own (a push, or a pull request from one of its branches)."""
-    for part in ("skills/synthesis-[a-cm-n]*", "tests/test_[a-c]*.py"):  # a skills' group and a core group alike
+    for part in ("skills/synthesis-[b-d]*", "tests/test_[a-c]*.py"):  # a skills' group and a core group alike
         assert route(**{**run, "part": part}) == runs_on, (why, part)
 
 
 def test_every_macos_part_uses_the_headless_mac_and_no_linux_part_does():
-    """Until 2026-12-22 only the three skills' groups went to the Mac and the core's six stayed on GitHub's: that day
+    """Until 2026-12-22 only the skills' groups went to the Mac and the core's stayed on GitHub's: that day
     GitHub cancelled ten of fourteen hosted macOS jobs of one run that had waited 70 to 96 minutes for a machine, the
     third such loss in two days, with no test failing. The routing names no part, so a new one goes with the rest."""
     parts = ci_workflow()["jobs"]["test"]["strategy"]["matrix"]["part"]
-    assert sum(part.startswith("tests/") for part in parts) == 6 and sum(part.startswith("skills/") for part in parts) == 3
+    assert sum(part.startswith("tests/") for part in parts) == 8 and sum(part.startswith("skills/") for part in parts) == 4
     for part in [*parts, "tests/test_new_part*.py", "skills/new-part"]:
         assert route(part=part) == SELF_HOSTED_MAC, part
         assert route(part=part, os="ubuntu-latest") == "ubuntu-latest", part
@@ -660,8 +660,8 @@ def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_group
     four more skipped themselves). A job there leaves those tests out (SYNTHESIS_SANDBOX_TESTS=elsewhere) and the
     need-sandbox job runs only them (=only) on GitHub's Mac, on each Python the macOS groups run on. Counted here for
     every system, Python and part, with the groups on the Mac and on GitHub's machines: a test that needs a sandbox
-    of its own runs once, as every other test does in its part's job. Since 2026-12-22 the core's six groups go to the
-    Mac with the skills' three, so the job collects tests/ as well as skills/."""
+    of its own runs once, as every other test does in its part's job. Since 2026-12-22 the core's groups go to the
+    Mac with the skills', so the job collects tests/ as well as skills/."""
     jobs = ci_workflow()["jobs"]
     matrix, extra = jobs["test"]["strategy"]["matrix"], jobs["need-sandbox"]
     left_out = {(entry["os"], entry["python"]) for entry in matrix["exclude"]}

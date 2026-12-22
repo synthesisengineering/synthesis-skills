@@ -63,7 +63,7 @@ def in_a_sandbox():
 
 @pytest.fixture
 def need_sandbox():
-    """For a test that starts a sandbox of its own or runs `ps` (setuid: refused inside one): inside one already it skips, and fails where CI requires the sandbox."""
+    """For a test that starts a sandbox of its own or runs `ps` (setuid: refused inside one by default): inside one already it skips, and fails where CI requires the sandbox."""
     if in_a_sandbox() is True:
         why = "this run is already inside a sandbox, and the system starts no second one"
         if os.environ.get("SYNTHESIS_REQUIRE_SANDBOX") == "1":
