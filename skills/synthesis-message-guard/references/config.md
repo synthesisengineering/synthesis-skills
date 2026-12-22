@@ -1379,7 +1379,7 @@ enrollment step.
 | `exempt_tool_patterns` | not needed: session-to-session tools are never guarded |
 | `block_patterns` `{name, regex}` | `forbidden_phrases` `{name, pattern, why, case_sensitive}` |
 | `warn_patterns` | dropped: a warning the model never sees changes nothing |
-| `ledger_max_age_minutes` | approvals expire after 15 minutes |
+| `ledger_max_age_minutes` | a request waits a day, or 15 minutes when tied to the moment; an approval is used within 15 minutes of its typing |
 | `text_field_candidates` | every string in the call is scanned |
 | `doctor_clean_controls` | tests (above) |
 | `currency_claim_patterns`, `currency_claim_max_age_minutes` | binding rule 2: re-read within 30 minutes |

@@ -51,8 +51,9 @@ If the guard cannot tell which session started the sender, the send waits for it
    recipient and text. Without one, it prints `needs-approval` with a reason
    that names a six-character code. Show the principal the recipient and the
    text, and ask them to reply `approve <code>`. Only their own prompt grants
-   it; it expires after 15 minutes and lets exactly one send through. Then run
-   the identical command again.
+   it. The request waits a day, or 15 minutes when the text names a clock time;
+   the approval lets exactly one send through, begun within 15 minutes of their
+   reply. Then run the identical command again.
 4. It records the attempt as uncertain, then makes exactly one send call (two with a photo). The
    text travels to `messages_transport.js` through a private, already-unlinked
    file descriptor, never through argv or script source. The script checks the
