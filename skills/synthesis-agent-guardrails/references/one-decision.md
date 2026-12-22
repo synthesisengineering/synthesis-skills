@@ -40,6 +40,8 @@ When one decision covers several prepared steps, show each exact step with its o
 
 Use the actual destination, message and code in place of examples. If the action merits rejection, explain the risk and recommend rejecting it. If the hook verified that no code is required and the person must decide, say “No Synthesis code required” and give the same recommendation and both outcomes with a single decision. Never invent a code. A host may require its own authentication or approval. Explain that separate step and what it authorizes.
 
+When the prompt hook reports approval asks waiting in other chats, say so in one line at the start of the reply: which chat and how long it has. Never show, request or accept another chat's code. It counts only in the chat that asked. `synthesis approvals waiting` lists what waits in every chat.
+
 ## After the answer
 
 - **Approval** applies only to the exact current action in the issuing chat. Recheck the conditions and the provider receipt. Only the ordinary guarded tool can run it. Verify the result. Never count a grant as proof of delivery.

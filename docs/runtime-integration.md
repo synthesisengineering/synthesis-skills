@@ -78,7 +78,7 @@ the session start says so once, naming both versions and the launcher's line, an
 | Harness event | Argument | Timeout | Registered for |
 |---|---|---|---|
 | SessionStart | `session-start` | 10 s | every start, with no matcher, so it also fires after compaction where the harness supports that |
-| UserPromptSubmit | `user-prompt-submit` | 5 s | every prompt; it also briefs a session whose project changed since its last brief, and after a pause of ten minutes or more says when the last turn ended |
+| UserPromptSubmit | `user-prompt-submit` | 5 s | every prompt; it also briefs a session whose project changed since its last brief, and after a pause of ten minutes or more says when the last turn ended, and names the other chats where an approval ask is waiting for the person |
 | PreToolUse | `pre-tool-use` | 5 s | shell tools, the file tools (Write, Edit, MultiEdit, NotebookEdit, `write_file`, `edit_file`, `apply_patch`) and every MCP tool (`mcp__.*`) |
 | Stop | `stop` | 5 s | every turn end, which it records for the next prompt |
 
@@ -182,6 +182,16 @@ The same-chat request survives. Each other harness keeps its own native input ch
 `synthesis approvals` shows this chat’s waiting requests, verified approvals and their
 deadlines. Where it cannot read the approval records (a sandbox that keeps the shell out of
 them) or the shell names no chat, it says so and exits 1; it never reports that nothing waits.
+`synthesis approvals waiting` lists what the person has been asked in every Claude Code and
+Codex chat and has not answered: the chat's project and harness, the kind of action, when the
+chat told them and the reply deadline. It never shows a code or a request's text, which stay
+in the chat that asked. A request counts as asked once its chat's own record shows the agent
+naming its code in a message or a question card; a hold the agent answered another way is not
+listed. Once one has waited two minutes, the UserPromptSubmit hook says so in one line in every
+other chat, on each prompt until it is answered.
+`synthesis approvals stats` counts what became of the requests settled in the last 30 days
+(`--days` for another span): granted, expired, typed late, rejected or withdrawn, how many
+asks ran out of time, by kind, and how long an answer took.
 Type `withdraw <code>` in the chat before dispatch to cancel the request.
 The guard spends an approval on the exact action. A different recipient, input file or
 permission requires its own preview. Recheck the account, current task and any stated
@@ -199,7 +209,9 @@ harness's operating-system sandbox keeps every shell out of both (the policy fil
 doctor's seal check are their own part). `approvals/` holds `grants/` (one file per live
 grant), `requests/` (those the hook files), `effects/` (grants the hook applies itself),
 `granted.jsonl` (each typed code the hook spent: the code, what it granted, when the
-principal typed it, and the record and line that showed it), `records/` (each session's
+principal typed it, and the record and line that showed it), `outcomes.jsonl` (one line for
+each settled request: what became of it, its kinds, its chat and its times, never its code or
+its text), `records/` (each session's
 record, as the prompt hook names it), `sends/` (the window, the day's ledger, batches,
 their spends and code records, the sender's tickets), `deploys/`, `desktop/`, `typed/`,
 `imessage-sends/`, `stop/`, `release-grants/`, `browser.json` (the latest browser selection), `browser-homes/` (that of

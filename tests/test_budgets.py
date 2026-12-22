@@ -5090,6 +5090,51 @@ PLUGIN_BUDGET += 1 + 1 + 4 + 1 + 12 + 1 + 3
 CORE_BUDGET += 17 + 8
 PLUGIN_BUDGET += 17 + 8
 
+# 5.74.0, a records publish that carries the session's own index commits (2026-12-22: `synthesis index set` commits
+# the shared project index alone and pushes nothing, a records publish took only the commits that touch the selected
+# records, and so the first publish after an index commit went out from a clean copy of the upstream and left the
+# shared checkout off it, every day at each project's day open): 14 more lines of the core, all in integrate.py, and
+# each ceiling rises by that. REGISTRY, the index's path, 1. _rides, which says whether a commit changes the index
+# alone, 5: the 2 blank lines before it, its def 1, its docstring 1 and its return 1. publish takes 5: the comment
+# that says why 2, the session's own index commits named 1, and the `if` and the line that put them back among the
+# commits to publish, in their order, 2. _integrate takes 3 for an index commit that no longer applies upstream: its
+# `if` 1, the reset of the temporary worktree 1 and the continue 1, so the records still go and the landing names the
+# commit that stayed. publish's docstring says so within its last line, with no line more.
+CORE_BUDGET += 1 + 5 + 5 + 3
+PLUGIN_BUDGET += 1 + 5 + 5 + 3
+
+# 5.74.0 also, what waits for the person in other chats and what became of each ask (A93, 2026-12-22: someone working in
+# several Claude Code and Codex chats at once missed asks they never saw; in five weeks of one person's records about
+# one ask in five ran out of its 15 minutes, in half of those while they typed in another chat, and an expired request
+# left no record at all, so that share had to be rebuilt from the chats' own records). No window and nothing that is
+# held changes. 169 more lines of the core, and each ceiling rises by that. approvals.py takes 122. TOLD_REACH, how far
+# a chat's record is read for the telling, and TO_PRINCIPAL, the Codex calls that put words before the person (a
+# question card, a message to them), 4: their 2 lines and the 2 blank lines after them. _record_end, the position a
+# request notes so that the read starts where its chat's record ended, 9: its def 1, its docstring 1, the try that
+# sizes the record 5 and the 2 blank lines. _said, which lines of each harness's record are the agent speaking to the
+# person, 19: its def 1, its docstring 3, the payload 1, Claude Code's assistant entry with its question card 5,
+# Codex's question card 4 (the 2 lines that leave every other record out, the 2 that read the card), its assistant
+# message 3 and the 2 blank lines. told, when the chat's record first shows the agent naming the code, 24: its def 1,
+# its docstring 4, the request's position and chat with their check 3, the bounded read 6, the lines that name the code
+# and are the agent's 8, and the 2 blank lines. waiting, the asks told and not answered in every chat but the caller's,
+# 17: its def 1, its docstring 3, the loop over the pending requests with the ones it leaves out 7, the telling and the
+# row 3, the sort 1 and the 2 blank lines. _outcome, one line for each settled request, 15: its def 1, its docstring 4,
+# the request that carries nothing 2, the row and its write under a suppress, since a count never costs a decision, 6,
+# and the 2 blank lines. stats, the lines `approvals stats` prints, 27: its def 1, its docstring 2, the rows of the
+# span 6, who was asked, who ran out of time and how long an answer took 3, the first line 2, each outcome's count 2,
+# the share and each kind's 5, the answer time 3, the return 1 and the 2 blank lines. _expire takes 3: the request read
+# before it goes 2 and its outcome once it is gone 1. _withdraw_one takes 1 and _receive 3: the outcome of a withdrawal
+# or a rejection, of a reply typed late (in two places) and of a grant. _file_request notes the position within its
+# own two lines, with no line more. hook.py takes 22: _elsewhere_note, the one line a prompt carries while an ask waits
+# in another chat, 16 (its def 1, its docstring 3, the import 1, the asks by chat without the caller's own threads 5,
+# the blank line and the chat's name 3, the parts 1, the sentence 2), the 2 blank lines after it, and its call under a
+# try 4, since what waits elsewhere never costs a prompt. cli.py takes 25: _asks, which prints the list or the counts,
+# 19 (its def 1, its docstring 2, the import 1, the state it cannot read 4, the counts 3, the list 7, the return 1),
+# the 2 blank lines after it, the 2 lines that send `waiting` and `stats` to it, and 2 in the parser: the second line
+# of the help and --days.
+CORE_BUDGET += 122 + 22 + 25
+PLUGIN_BUDGET += 122 + 22 + 25
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

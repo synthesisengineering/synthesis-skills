@@ -244,6 +244,12 @@ uncommitted edit in the file is kept and never committed under this change:
 synthesis index set <project> last_session 2026-10-20
 ```
 
+The command publishes nothing. Its commit goes out with this session's next records publish (`synthesis handoff
+--records-only <records>`), which carries the session's own index commits along with the selected records, or
+with its `synthesis handoff`. Until then the checkout is ahead of its upstream, and every other session's publish
+from it goes around that commit. Hold no claim on the index for this command: it needs none, and a claim there
+stops every other session's `index set` (2026-12-22).
+
 ## Uncommitted work in a shared checkout (2026-10-20)
 
 On 2026-10-20 a session's script emptied the index by opening it for writing before reading it. Another session's

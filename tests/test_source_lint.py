@@ -372,20 +372,21 @@ def unrun_skill_tests(root: Path, parts: list) -> list:
 
 
 def test_ci_runs_the_local_command_in_jobs_that_together_run_each_test_once():
-    """The suite is run in nine jobs for each system and Python: the core's tests in six parts by file name, and the
-    skills' in three by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner and one job
+    """The suite is run in twelve jobs for each system and Python: the core's tests in eight parts by file name, and the
+    skills' in four by the skill's name. On 2026-11-12 the whole suite took 526 seconds on a macOS runner and one job
     was cancelled at the ten-minute limit with no test failing; run as two jobs, the core's tests took 6 minutes on one
     macOS runner and over 10 on a slower one beside it. On 2026-11-17 the second of two halves of 5.24.0's core tests
     was cancelled at the limit on every macOS runner, and the skills' job once; on 2026-12-02 one of four parts was,
     on Apple's Python on GitHub's runner. Together the jobs run what `python3 -m pytest -q tests/ skills/` runs, each
-    test file once. Where a self-hosted Mac takes the skills' groups, the tests that need a sandbox of their own run in
-    a job of their own instead (the tests of the need-sandbox job, below)."""
+    test file once. Where a self-hosted Mac takes the macOS groups, the tests that need a sandbox of their own run in
+    a job of their own instead, the one job that names the whole of it and runs only them (the tests of the
+    need-sandbox job, below)."""
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     parts = re.findall(r'"([^"]+)"', re.search(r"^\s+part: \[(.+)\]$", workflow, re.M).group(1))
     core, skills = [p for p in parts if p.startswith("tests/")], [p for p in parts if p.startswith("skills/")]
     assert core and skills and len(core) + len(skills) == len(parts) == len(set(parts))
     assert "run: python -m pytest -q ${{ matrix.part }}\n" in workflow
-    assert "run: python -m pytest -q tests/ skills/" not in workflow  # no job runs the whole of it
+    assert workflow.count("run: python -m pytest -q tests/ skills/\n") == 1  # named once, by the job that runs only the sandbox tests
     assert list((ROOT / "tests").glob("test_*.py")) and unrun_core_tests(ROOT, core) == []
     assert unrun_skill_tests(ROOT, skills) == []
     from fnmatch import fnmatchcase
@@ -574,7 +575,7 @@ def test_the_expression_reader_reads_as_github_does():
 
 
 def a_run(*, os: str = "macos-latest", event: str = "pull_request", head="org/repo", actor: str = "maintainer",
-          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[a-cm-n]*") -> dict:
+          again: str = "", listed='["maintainer"]', part: str = "skills/synthesis-[b-d]*") -> dict:
     """What GitHub tells a job of a run started by `actor`, this attempt of it by `again` (a re-run), from a pull
     request whose code is on `head` (None: GitHub sent no pull request payload) or from a push."""
     github = {"event_name": event, "actor": actor, "triggering_actor": again or actor, "repository": "org/repo",
@@ -611,22 +612,26 @@ ROUTES = [
 
 
 @pytest.mark.parametrize("why, run, runs_on", ROUTES)
-def test_only_a_listed_maintainers_own_macos_skill_jobs_are_routed_to_a_self_hosted_mac(why, run, runs_on):
+def test_only_a_listed_maintainers_own_macos_jobs_are_routed_to_a_self_hosted_mac(why, run, runs_on):
     """Routing only, never a control: a pull request can rewrite the workflow, so what keeps other people's code off
     the Mac lives in the repository's settings and on the Mac. The routing keeps to the rule that what anyone else
     relies on runs on GitHub's machines: a job goes to the self-hosted Mac only when the repository variable
     SELF_HOSTED_MAC_SKILL_ACTORS names both the person who started the run and the person who started this attempt of it,
     and the code is this repository's own (a push, or a pull request from one of its branches)."""
-    assert route(**run) == runs_on, why
+    for part in ("skills/synthesis-[b-d]*", "tests/test_[a-c]*.py"):  # a skills' group and a core group alike
+        assert route(**{**run, "part": part}) == runs_on, (why, part)
 
 
-def test_only_the_three_verified_skill_parts_use_the_headless_mac():
+def test_every_macos_part_uses_the_headless_mac_and_no_linux_part_does():
+    """Until 2026-12-22 only the skills' groups went to the Mac and the core's stayed on GitHub's: that day
+    GitHub cancelled ten of fourteen hosted macOS jobs of one run that had waited 70 to 96 minutes for a machine, the
+    third such loss in two days, with no test failing. The routing names no part, so a new one goes with the rest."""
     parts = ci_workflow()["jobs"]["test"]["strategy"]["matrix"]["part"]
-    verified = {"skills/synthesis-[a-cm-n]*", "skills/synthesis-[d-hs-z]*", "skills/synthesis-[i-lo-r]*"}
-    assert verified.issubset(parts)
-    for part in [*parts, "skills/new-part"]:
-        expected = SELF_HOSTED_MAC if part in verified else "macos-latest"
-        assert route(part=part) == expected, part
+    assert sum(part.startswith("tests/") for part in parts) == 8 and sum(part.startswith("skills/") for part in parts) == 4
+    for part in [*parts, "tests/test_new_part*.py", "skills/new-part"]:
+        assert route(part=part) == SELF_HOSTED_MAC, part
+        assert route(part=part, os="ubuntu-latest") == "ubuntu-latest", part
+    assert "matrix.part" not in ci_workflow()["jobs"]["test"]["runs-on"]
 
 
 def test_a_malformed_list_of_maintainers_fails_the_run_instead_of_routing_it():
@@ -639,23 +644,24 @@ def test_a_malformed_list_of_maintainers_fails_the_run_instead_of_routing_it():
 # ---- On a self-hosted Mac the runner is inside a sandbox: what cannot run there runs on GitHub's Mac in the same run ---
 
 @pytest.mark.parametrize("why, run, runs_on", ROUTES)
-def test_the_need_sandbox_job_runs_exactly_when_the_skill_groups_go_to_the_mac(why, run, runs_on):
+def test_the_need_sandbox_job_runs_exactly_when_the_macos_groups_go_to_the_mac(why, run, runs_on):
     """The job's `if` and the groups' runs-on are two expressions, since GitHub gives a job's `if` no matrix. They agree
-    for every run the routing is tested with and for each of the three groups, so the tests a job on the Mac leaves out
+    for every run the routing is tested with and for every group, so the tests a job on the Mac leaves out
     always have a job that runs them in the same run, and no job runs them twice where the groups stay on GitHub's."""
     on_the_mac = route(**{**run, "os": "macos-latest"}) == SELF_HOSTED_MAC
     assert sandbox_job_runs(**run) == on_the_mac, why
-    for part in ("skills/synthesis-[d-hs-z]*", "skills/synthesis-[i-lo-r]*"):
+    for part in ci_workflow()["jobs"]["test"]["strategy"]["matrix"]["part"]:
         assert (route(**{**run, "os": "macos-latest", "part": part}) == SELF_HOSTED_MAC) == on_the_mac, (why, part)
 
 
-def test_each_test_runs_once_for_each_system_and_python_wherever_the_skill_groups_run():
+def test_each_test_runs_once_for_each_system_and_python_wherever_the_macos_groups_run():
     """A self-hosted Mac's runner is inside the operating system's sandbox, and the system starts no second sandbox
     inside a first (2026-12-20, the three groups run inside it: 46 tests that ask for `need_sandbox` could not start and
     four more skipped themselves). A job there leaves those tests out (SYNTHESIS_SANDBOX_TESTS=elsewhere) and the
     need-sandbox job runs only them (=only) on GitHub's Mac, on each Python the macOS groups run on. Counted here for
     every system, Python and part, with the groups on the Mac and on GitHub's machines: a test that needs a sandbox
-    of its own runs once, as every other test does in its part's job."""
+    of its own runs once, as every other test does in its part's job. Since 2026-12-22 the core's groups go to the
+    Mac with the skills', so the job collects tests/ as well as skills/."""
     jobs = ci_workflow()["jobs"]
     matrix, extra = jobs["test"]["strategy"]["matrix"], jobs["need-sandbox"]
     left_out = {(entry["os"], entry["python"]) for entry in matrix["exclude"]}
@@ -665,7 +671,8 @@ def test_each_test_runs_once_for_each_system_and_python_wherever_the_skill_group
             for where in ("self-hosted", "github-hosted")}
     assert said == {"self-hosted": "elsewhere", "github-hosted": ""}
     only = extra["steps"][-1]
-    assert only["run"] == "python -m pytest -q skills/"  # every part that can go to the Mac lies under it
+    assert only["run"] == "python -m pytest -q tests/ skills/"  # every part goes to the Mac, and each lies under one of the two
+    assert all(part.startswith(("tests/", "skills/")) for part in matrix["part"])
     assert only["env"] == {"SYNTHESIS_REQUIRE_SANDBOX": "1", "SYNTHESIS_SANDBOX_TESTS": "only"}
     assert extra["runs-on"] == "macos-latest" and extra["timeout-minutes"] == 10  # never a Mac whose sandbox holds the run
     assert sum("SYNTHESIS_SANDBOX_TESTS" in str(step) for job in jobs.values() for step in job["steps"]) == 2
@@ -675,8 +682,7 @@ def test_each_test_runs_once_for_each_system_and_python_wherever_the_skill_group
         for os_name, python in pairs:
             for part in matrix["part"]:
                 in_its_part = route(os=os_name, part=part, **run) != SELF_HOSTED_MAC  # on the Mac the job says `elsewhere`
-                in_the_job = (runs and os_name == "macos-latest" and python in extra["strategy"]["matrix"]["python"]
-                              and part.startswith("skills/"))
+                in_the_job = runs and os_name == "macos-latest" and python in extra["strategy"]["matrix"]["python"]
                 assert in_its_part + in_the_job == 1, (why, os_name, python, part)
 
 

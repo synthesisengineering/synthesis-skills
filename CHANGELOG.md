@@ -4,6 +4,27 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.74.0] - 2026-12-22
+
+This release also holds everything listed under 5.73.0 below; 5.73.0 was merged and never published by itself.
+
+### Added
+
+- `synthesis approvals waiting` lists what you have been asked to approve in every Claude Code and Codex chat and have not answered: the chat’s project and harness, the kind of action, when the chat told you and the reply deadline. It never shows a code or a request’s text, which stay in the chat that asked. A request counts as asked once its chat’s own record shows the agent naming its code in a message or a question card, so a hold the agent answered another way is not listed.
+- Once an ask has waited two minutes in another chat, the chat you are typing in says so in one line: which chat, and how many minutes it has. Two asks in three are answered within two minutes of being shown, so the line speaks for the ones that linger. Someone working in several chats at once missed asks they never saw. In five weeks of one person’s records about one ask in five ran out of its 15 minutes, and in half of those they were typing in another chat before it did.
+- `synthesis approvals stats` counts what became of the requests settled in the last 30 days (`--days` for another span): granted, expired, typed late, rejected or withdrawn, how many asks ran out of time, by kind, and how long an answer took. The guard now keeps one line for each settled request in `outcomes.jsonl`, with its kinds, its chat and its times, never its code or its text. Until now an expired request left no record, so the share that ran out of time had to be rebuilt from the chats’ own records.
+
+No reply window changes, and nothing that is held is held differently.
+
+### Changed
+
+- For a maintainer who runs this repository’s CI on their own Mac, every macOS test group now runs there, the core’s as well as the skills’. The tests that start a sandbox of their own, the core’s now included, still run on GitHub’s Mac in the same run. GitHub had cancelled ten macOS jobs of one run that waited over an hour for a machine, with no test failing; a run now needs GitHub’s Mac for two short jobs. Nothing changes for other contributors, whose jobs stay on GitHub’s machines.
+- The test suite runs in twelve groups for each system and Python instead of nine, so that no group nears its ten-minute limit. The largest had reached 8 minutes 45 seconds on GitHub’s Mac, and on a maintainer’s Mac that was busy with other work one ended 12 seconds under the limit.
+
+### Fixed
+
+- A publish of selected project records (`synthesis handoff --records-only`) now also carries the session’s own commits that change the shared project index alone, the ones `synthesis index set` makes. That command commits its change alone and pushes nothing, and a records publish took only the commits that touch the selected records. So the first records publish after an index commit went out from a clean copy of the upstream, the index commit stayed behind, and every later publish from the same checkout went around it: in one morning three sessions’ publishes left a shared checkout five commits ahead of its upstream and five behind, with identical files. Now the usual order, set a field and then publish the records, is one plain push that leaves the checkout on its upstream. An index commit that no longer applies to the upstream stays local, the records still go, and the landing names the commit that waits.
+
 ## [5.73.0] - 2026-12-21
 
 ### Fixed

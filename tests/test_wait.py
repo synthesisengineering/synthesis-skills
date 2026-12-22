@@ -212,9 +212,11 @@ def running_on(mark, within=5):
 
 
 @pytest.fixture
-def pids(tmp_path):
+def pids(tmp_path, need_sandbox):
     """The file a check writes its processes to. Its path is on the command line of the check and of each worker,
-    which is how a test finds what still runs, and how whatever a failing test left running is killed when it ends."""
+    which is how a test finds what still runs, and how whatever a failing test left running is killed when it ends.
+    The finding reads the process table with `ps`, a setuid program a sandbox refuses to start unless its profile
+    exempts it: these tests go where the tests that start a sandbox of their own go (2026-12-22: four failed inside one)."""
     file = tmp_path / "pids"
     try:
         yield file

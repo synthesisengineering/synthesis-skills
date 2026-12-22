@@ -32,6 +32,7 @@ from synthesis import board, checkout, paths
 
 LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
 TRIES = 3  # an upstream that keeps moving while the work is published is read again, this many times in all
+REGISTRY = "projects/index.yaml"  # the shared project index: `synthesis index set` commits it alone, pushes nothing
 TOLD_SECONDS = 3600  # the same notice reaches its owner at most once an hour
 BEGUN = {"MERGE_HEAD": "a merge", "CHERRY_PICK_HEAD": "a cherry-pick", "REVERT_HEAD": "a revert", "rebase-merge": "a rebase",
          "rebase-apply": "a rebase or git am"}  # what git keeps while an operation someone began waits for them
@@ -53,6 +54,11 @@ def _said(done: subprocess.CompletedProcess) -> str:
 
 def _is_ancestor(repo, older: str, newer: str) -> bool:
     return _git(repo, "merge-base", "--is-ancestor", older, newer).returncode == 0
+
+
+def _rides(commit: dict) -> bool:
+    """Whether a commit changes the shared project index alone, as `synthesis index set` makes it."""
+    return len(commit["files"]) == 1 and ("/" + commit["files"][0]).endswith("/" + REGISTRY)
 
 
 def stopped(repo) -> str:
@@ -182,6 +188,9 @@ def _integrate(repo, base: str, mine: list, remote: str, target: str, *, session
         applied = 0
         for c in mine:
             if _git(temp, "cherry-pick", "--no-commit", c["sha"]).returncode:
+                if records and _rides(c):  # it no longer applies there: it stays local, and the landing names it
+                    _git(temp, "reset", "--quiet", "--hard", "HEAD")
+                    continue
                 clash = _out(temp, "diff", "--name-only", "--diff-filter=U").splitlines()
                 return "refused", (f"{repo}: NOT published: this session's commit {c['sha'][:12]} ({c['subject']}) has a conflict "
                                    f"with {remote}/{target} in {', '.join(clash) or 'its files'}; nothing was pushed, and its work "
@@ -262,7 +271,7 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
     (else from a clean checkout), the problem). A branch that holds this session's commits alone, on top of the fetched
     upstream, is pushed as it is; else they are applied in a clean checkout of the upstream (`_integrate`). Only a
     fast-forward is pushed, and nothing is forced: an upstream that moved meanwhile is fetched and tried again, TRIES
-    times in all."""
+    times in all. With `records`, only the commits that touch them go, and this session's own index commits with them."""
     def read(args):
         result = _git(repo, *args)
         return None if result.returncode else result.stdout
@@ -286,6 +295,9 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
         mine = owned(repo, found, session, claims, branch, base)
         if records:
             wanted = set(records)
+            # This session's own index commits ride with its records (2026-12-22): one left behind kept every later
+            # publish from the checkout going around it, and the checkout off its upstream.
+            rides = {c["sha"] for c in mine if _rides(c)}
             mine = [c for c in mine if wanted.intersection(c["files"])]
             mixed = [i for i, commit in enumerate(mine) if not wanted.issuperset(commit["files"])]
             # A prior handoff from a clean checkout gave the published copies different commit IDs.
@@ -295,6 +307,8 @@ def publish(repo, branch: str, remote: str, target: str, session: str, claims: l
                     reason = _mixed_records_reason(repo, mine[mixed[-1]]["sha"], mine[-1]["sha"], f"{remote}/{target}", base, records)
                     return False, 0, True, reason
                 mine = mine[start:]
+            if rides:
+                mine = [c for c in found if c["sha"] in rides or c in mine]
         if not mine:
             if records and _git(repo, "diff", "--quiet", head, base, "--", *records, env=LITERAL).returncode:
                 return False, 0, True, f"{repo}: the upstream differs and no owned commit supplies these records."

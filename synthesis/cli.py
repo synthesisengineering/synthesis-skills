@@ -648,9 +648,32 @@ def cmd_searches(args) -> int:
     return 1
 
 
+def _asks(action: str, days: float) -> int:
+    """`approvals waiting`: what the principal has been asked in every chat and has not answered, by chat, kind and
+    time, never a code or a summary. `approvals stats`: what became of the requests settled in the last `days`."""
+    from synthesis import approvals
+    blocked = approvals.unreadable()
+    if blocked:
+        print(f"synthesis cannot read its approval state from inside this sandbox ({blocked}).", file=sys.stderr)
+        return 1
+    if action == "stats":
+        print("\n".join(approvals.stats(days)))
+        return 0
+    rows = approvals.waiting()
+    for sid, kinds, _, when, until in rows:
+        chat = board.load(sid)
+        print("  ".join((f"{chat.project or 'no project'} ({chat.harness or 'unknown'})" if chat else sid[:8], ", ".join(kinds),
+                         "told " + time.strftime("%H:%M", time.localtime(when)),
+                         "reply by " + time.strftime("%H:%M:%S %Z", time.localtime(until)))))
+    print("Each is answered in the chat that asked, where its code counts." if rows else "No approval ask is waiting in any chat.")
+    return 0
+
+
 def cmd_approvals(args) -> int:
     """Show this chat's outstanding decisions without consuming them or contacting a provider."""
     from synthesis import approvals
+    if getattr(args, "action", "") in ("waiting", "stats"):
+        return _asks(args.action, args.days)
     session = _shell(args)
     if getattr(args, "action", ""):
         if args.action != "prepare" or not args.file:
@@ -902,8 +925,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--agents", type=int, default=1, help="how many research agents a fan-out would dispatch (default 1)")
     s.add_argument("--session", default=argparse.SUPPRESS, help="the session to count (default: this one)")  # after the command too
     s.set_defaults(fn=cmd_searches)
-    s = sub.add_parser("approvals", help="list pending decisions or prepare a tool preview without running it")
-    s.add_argument("action", nargs="?", choices=("prepare", "review"))
+    s = sub.add_parser("approvals", help="list pending decisions, what waits in every chat (waiting), what became of the "
+                       "requests (stats), or prepare a tool preview without running it")
+    s.add_argument("action", nargs="?", choices=("prepare", "review", "waiting", "stats"))
+    s.add_argument("--days", type=float, default=30.0, help="for stats: how many days back (default: 30)")
     s.add_argument("file", nargs="?", help="private JSON file to prepare, or the resulting reference for the hook")
     s.set_defaults(fn=cmd_approvals)
     s = sub.add_parser("config", help="apply a settings file to the guard's own settings, on the principal's code")
