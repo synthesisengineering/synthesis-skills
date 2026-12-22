@@ -453,6 +453,38 @@ def test_records_only_names_the_saved_commit_if_ownership_recording_fails_after_
     assert _git(tmp_path / "records.git", "rev-parse", "main") == before
 
 
+def test_two_sessions_publishing_records_end_with_the_shared_checkout_on_its_upstream(records, tmp_path, capsys):
+    """2026-12-21: three sessions published records from one checkout all afternoon. One had closed with a checkpoint
+    commit and not published it, so every other session's records went out from a clean copy of the upstream and the
+    checkout kept a parallel commit for each; it was moved back by hand three times that day. A close now says its
+    commit is not published, a records publish says what keeps the checkout back and tells its owner, and the
+    publish after which the upstream holds everything lands the checkout."""
+    from synthesis import cli
+    remote = tmp_path / "records.git"
+    alpha, beta = records / "projects/alpha", records / "projects/beta"
+    board.claim("S1", [str(alpha)], project="alpha")
+    board.claim("S2", [str(beta)], project="beta")
+    (beta / "CONTEXT.md").write_text("beta, closed for the day\n")
+    assert cli.main(["--session", "S2", "release", "-m", "Update project context"]) == 0
+    held = _git(records, "rev-parse", "HEAD")
+    said = capsys.readouterr().out
+    assert f"committed 1 file(s) at {held[:12]}" in said and "Not published" in said and "synthesis handoff" in said
+    (alpha / "CONTEXT.md").write_text("alpha, next checkpoint\n")
+    assert cli.main(["--session", "S1", "handoff", "--records-only", "CONTEXT.md"]) == 0
+    said = capsys.readouterr().out
+    assert "Published 1 project record(s)" in said and "Not landed" in said and held[:12] in said
+    assert held[:12] in " ".join(m["text"] for m in board.inbox("S2"))  # the owner is told what waits for it
+    assert _git(records, "rev-parse", "HEAD^") == held and _git(remote, "show", "main:projects/beta/CONTEXT.md") == "# beta"
+    board.claim("S2", [str(beta)], project="beta")
+    assert cli.main(["--session", "S2", "handoff", "--records-only", "CONTEXT.md"]) == 0
+    said = capsys.readouterr().out
+    assert "Published 1 project record(s)" in said and "Landed" in said
+    assert _git(records, "rev-parse", "HEAD") == _git(remote, "rev-parse", "main")  # no parallel commit is left
+    assert _git(records, "status", "--porcelain") == "" and _git(records, "stash", "list") == ""
+    assert (beta / "CONTEXT.md").read_text() == "beta, closed for the day\n"
+    assert (alpha / "CONTEXT.md").read_text() == "alpha, next checkpoint\n"
+
+
 @pytest.mark.parametrize("choice", ["../beta/CONTEXT.md", "link", "folder", "missing", "*.md", "unclaimed.md"])
 def test_records_only_refuses_an_invalid_selection_before_committing_any_file(records, choice):
     here = records / "projects/alpha"
