@@ -4,6 +4,18 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.73.0] - 2026-12-21
+
+### Fixed
+
+- A publish of selected project records (`synthesis handoff --records-only`) now lands its checkout, as a full handoff does. Sessions that share one checkout and publish only records left a parallel local commit behind every publish made from a clean copy of the upstream, which is every publish while the branch holds another session’s unpublished commit or has fallen behind. The checkout then stayed off its upstream until someone landed it by hand. Now the publish after which the upstream holds everything moves the checkout, and an earlier one names the commit that keeps it back and tells that commit’s owner on the board. A landing that fails after the publish is reported under it; in a full handoff it used to mark the published repository as failed.
+- A checkout that holds its upstream’s files under other commit IDs lands by moving its branch alone, and only from the commit that was inspected. No file or index entry changes, so another session’s staged work no longer keeps such a checkout back. Before, `git reset --keep` made this move too, and a commit that arrived between the last check and the reset was dropped from the branch, its file gone from the working tree (the commit stayed in the reflog). A move that changes files still uses `git reset --keep`, still waits for an empty staging area, and still has that moment between its last check and the reset.
+- An inbox read (`synthesis inbox`) that cannot mark messages read now shows none and says so in one line, with the two ways on: run it where the board can be written, or read without marking (`synthesis inbox --peek`). Inside a harness’s sandbox that keeps the board read-only, a read showed each message and then failed at its read marker, and the retry that could write showed the same message again.
+
+### Changed
+
+- A close that commits (`synthesis release -m`) says that its commit is not published and that `synthesis handoff` publishes it. A commit left that way keeps every other session’s publish from the same checkout off the plain push until it is published.
+
 ## [5.72.0] - 2026-12-21
 
 ### Changed
