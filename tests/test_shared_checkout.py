@@ -502,6 +502,59 @@ def test_landing_keeps_a_new_commit_made_during_inspection(world, monkeypatch):
     assert (w.records / "peer.md").read_text() == "another session\n"
 
 
+def _published_copy(w) -> tuple:
+    """The checkout holds a commit whose files the remote holds under another commit id: (the local tip, the remote's)."""
+    write(w.records / "published.md", "shared\n")
+    git(w.records, "add", "published.md")
+    git(w.records, "commit", "-qm", "Local copy")
+    return git(w.records, "rev-parse", "HEAD"), publish_elsewhere(w, {"published.md": "shared\n"})
+
+
+def test_a_checkout_that_holds_only_published_copies_lands_past_staged_work_and_writes_no_file(world):
+    """Records published from a clean copy leave the checkout with the same files under other commit ids. Moving it to
+    the remote's main then changes no file and no index entry, so it needs no clean index: only the branch moves, and
+    a peer's staged file, its unstaged edit of that file and its other work in progress stay exactly as they were."""
+    w = world
+    board.claim("B", [f"{w.records}/projects/beta/**"], project="beta")
+    before, tip = _published_copy(w)
+    rel = "projects/beta/extra.md"
+    write(w.records / rel, "staged\n")
+    git(w.records, "add", rel)
+    write(w.records / rel, "working copy\n")
+    write(w.records / "projects/beta/CONTEXT.md", B_WIP["projects/beta/CONTEXT.md"])
+    index, status = git(w.records, "ls-files", "--stage"), git(w.records, "status", "--porcelain")
+    landed, why = worktree.land(str(w.records), session_id="A")
+    assert landed and git(w.records, "rev-parse", "HEAD") == tip and "holds every commit it held" in why, why
+    assert git(w.records, "rev-parse", "HEAD@{1}") == before  # the old tip stays in the reflog
+    assert git(w.records, "ls-files", "--stage") == index and git(w.records, "status", "--porcelain") == status
+    assert (w.records / rel).read_text() == "working copy\n" and blob(w.records, "", rel) == "staged\n"
+    assert (w.records / "projects/beta/CONTEXT.md").read_text() == B_WIP["projects/beta/CONTEXT.md"]
+    assert board.inbox("B") == []  # nothing of B's kept the checkout back, so B is told nothing
+
+
+def test_a_commit_made_as_the_branch_is_moved_stays_on_it(world, monkeypatch):
+    """The last look at HEAD and the move are two git commands. Where the move changes no file, the branch moves only
+    if it is still at the commit that was inspected, so a commit a peer makes between the two stays on the branch
+    with its file in the working tree."""
+    w = world
+    _published_copy(w)
+    run, made = integrate._git, []
+
+    def at_the_move(repo, *args, **kwargs):
+        if args[:1] in (("update-ref",), ("reset",)) and not made:
+            write(w.records / "peer.md", "another session\n")
+            git(w.records, "add", "peer.md")
+            git(w.records, "commit", "-qm", "New local work")
+            made.append(git(w.records, "rev-parse", "HEAD"))
+        return run(repo, *args, **kwargs)
+
+    monkeypatch.setattr(integrate, "_git", at_the_move)
+    landed, why = worktree.land(str(w.records))
+    assert made and not landed and "Not landed" in why, why
+    assert git(w.records, "rev-parse", "HEAD") == made[0] and blob(w.records, "HEAD", "peer.md") == "another session\n"
+    assert (w.records / "peer.md").read_text() == "another session\n"
+
+
 @pytest.mark.parametrize("began,state", [("merge", "MERGE_HEAD"), ("cherry-pick", "CHERRY_PICK_HEAD")])
 def test_landing_leaves_a_merge_or_cherry_pick_someone_began_in_the_checkout_as_it_is(world, began, state):
     """A checkout where someone began integrating by hand, stopped at a conflict they then resolved and staged, is not

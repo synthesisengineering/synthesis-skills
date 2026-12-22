@@ -297,7 +297,9 @@ checkout. If the project or claims change during preparation, the local commit c
 received nothing. Check the reported commit and remote branch before retrying the same selection.
 
 The command commits the selected changes with the usual hooks, publishes just their commits, then reads
-back the remote branch and compares the selected files. A first handoff from a clean checkout can give
+back the remote branch and compares the selected files. It then lands the checkout as any handoff does, or
+names the commit that keeps the checkout back and tells that commit's owner. A first handoff from a clean
+checkout can give
 the published commits different IDs. The next handoff checks where the remote matches the local series,
 including the contents, file modes and deletions across the entire selection. If two edits to one record
 already reached the remote, the next handoff can publish the third edit alone. Unrelated work on either
@@ -424,7 +426,9 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   exact files, or one project's folder.
 - **Completed, claimed work is committed.** `synthesis handoff` and a close (`synthesis release`) commit the changed
   files under the session's claims, every hook running, and record the commit as the session's in the board's
-  commits log (`~/.synthesis/v5/board/commits.jsonl`, kept 14 days). Releasing an area as it finishes
+  commits log (`~/.synthesis/v5/board/commits.jsonl`, kept 14 days). A close does not publish: on a branch with an
+  upstream it says that its commit is not published and that `synthesis handoff` publishes it. Releasing an area as
+  it finishes
   (`synthesis release <paths>`) is the checkpoint during work. Work in progress stays uncommitted under its owner's
   claim, or goes to a named owner with `--hand-to`.
 - **A handoff publishes only the session's own commits, from a clean checkout of the upstream.** It fetches. A branch
@@ -437,11 +441,15 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   One the log gives to another live session is never published; any other is the session's when every file it
   changes lies inside its claims and no other local branch holds it.
 - **Landing moves a checkout to its upstream past work it does not touch.** After publishing, the handoff lands its
-  checkout on the upstream, and `synthesis worktree land` and `retire` land the main checkout, when every commit it
+  checkout on the upstream, a publish of selected records (`--records-only`) included, and `synthesis worktree land`
+  and `retire` land the main checkout, when every commit it
   holds is there already by content (a copy published from a clean checkout counts) and no uncommitted file,
   modified, staged, untracked or ignored, lies at a path the move writes: by a fast-forward, or by
   `git reset --keep`, whose old tip stays in the reflog. A fast-forward can keep an unrelated staged edit.
   The second operation replaces the entire index, so it waits for all staged work, even in another project.
+  A checkout that holds the upstream's files under other commit IDs, every commit a copy published from a clean
+  checkout, needs neither operation: the branch alone moves, and only from the commit that was inspected. No file
+  or index entry changes, so staged work stays as it is, and a commit made at that moment stays on the branch.
   The handoff can still publish the sender’s changes from a clean checkout. The report names whose staging
   needs to finish before the shared checkout can move. An ignored file where Git would write also stops
   the move. A live claim by another session protects even a clean file the update would change. The

@@ -105,7 +105,7 @@ def cmd_release(args) -> int:
             print(f"refused: {why}\nNothing was released: commit the work, or hand it on with "
                   "`synthesis release --hand-to <session|project:id> ...`.", file=sys.stderr)
             return 1
-        print(f"{repo}: committed {len(files)} file(s) at {sha[:12]}")
+        print(f"{repo}: committed {len(files)} file(s) at {sha[:12]}" + integrate.unpublished(repo))
     if left_dirty and args.hand_to:
         board.message(args.hand_to, sid, "Handing you uncommitted changes I leave in: " + ", ".join(left_dirty[:10])
                       + (f" (snapshot {shots[0][:10]}; `synthesis journal <path>` says whether each was kept, and "
@@ -220,13 +220,21 @@ def cmd_worktree(args) -> int:
 def cmd_inbox(args) -> int:
     session_id = _session(args)
     me = board.load(session_id)
-    for m in board.inbox(session_id, me.project if me else "", recent_hours=args.recent):
+    unread = board.inbox(session_id, me.project if me else "", recent_hours=args.recent)
+    folder = project.find(me.project) if me and me.project else None
+    messages, unreadable = board.carried(me.project, folder) if folder else ([], [])
+    refused = (unread or messages) and not args.peek and board.marking_refused(session_id, me.project if messages else "")
+    if refused:  # shown now, a message would stay unread and be shown again: none is shown until it can be marked
+        print(f"inbox: {len(unread) + len(messages)} message(s) wait and none is shown: the read record cannot be written "
+              f"from this chat ({_refusal(refused)}), so a message shown now would stay unread and be shown again. Run "
+              "`synthesis inbox` where the board can be written, or `synthesis inbox --peek` to read without marking.",
+              file=sys.stderr)
+        return 2
+    for m in unread:
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(m['at']))
         print(f"--- {when} {board.message_heading(m)}\n{m['text']}", flush=True)
         if not args.peek:
             board.mark_read_messages(session_id, [m])
-    folder = project.find(me.project) if me and me.project else None
-    messages, unreadable = board.carried(me.project, folder) if folder else ([], [])
     for m in messages[:20]:  # another Mac's handoff carried these in the project's records: the file's own words, quoted,
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["at"])) if m["at"] else "at a time it does not give"
         print(f"--- carried in {me.project}'s records ({m['file']}), from {m['from']} by its own header, {when}")

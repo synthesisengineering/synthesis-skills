@@ -6768,7 +6768,7 @@ SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthe
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("assignments", "_post_once _transaction deliver expect hold reported"),
-    ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages message notify release resolve save touch woken"),
+    ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify release resolve save touch woken"),
     ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
     ("decisions", "prepare review"),

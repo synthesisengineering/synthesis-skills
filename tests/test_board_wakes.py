@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from synthesis import board, cli, hook, wait
+from synthesis import board, cli, hook, paths, wait
 
 ROOT = Path(__file__).resolve().parents[1]
 SENDER = "SENDER"
@@ -298,3 +298,75 @@ def test_a_message_that_arrives_during_an_inbox_read_stays_unread_and_the_pendin
     assert "synthetic arriving during the inbox read" in context(answer)
     assert "synthetic read by the session itself" not in context(answer)
     assert board.inbox(me, "alpha-codex") == []
+
+
+# --- an inbox read that cannot mark what it shows (reported on 5.72.0 the evening it shipped) ----------------------
+
+REFUSED = ("inbox: {} message(s) wait and none is shown: the read record cannot be written from this chat ({}), so a "
+           "message shown now would stay unread and be shown again. Run `synthesis inbox` where the board can be written, "
+           "or `synthesis inbox --peek` to read without marking.\n")
+
+
+def test_an_inbox_read_that_cannot_mark_shows_nothing_and_the_read_that_can_shows_each_message_once(seats, queued, capsys):
+    """Reported on 5.72.0 the evening it shipped: inside a Codex workspace sandbox `synthesis inbox` showed a message,
+    failed at its read marker, and the retry that was allowed to write showed the same message again. Now the read asks
+    first whether it can mark. Where it cannot, it shows nothing, says so in one line with the two ways on and exits 2;
+    each message stays unread, a peek reads them and marks none, and the read that can mark shows each once."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes a file whatever its mode")
+    me = "R-codex"
+    send(me, "synthetic first of two", capsys)
+    send(me, "synthetic second of two", capsys)
+    folder = board._read_marker(me, "-").parent
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o555)
+    try:
+        refused = cli.main(["--session", me, "inbox"]), capsys.readouterr()
+        peeked = cli.main(["--session", me, "inbox", "--peek"]), capsys.readouterr()
+    finally:
+        folder.chmod(0o755)
+    code, said = refused
+    start, end = REFUSED.format(2, "the system refused the write: [Errno 13] Permission denied: \x00").split("\x00")
+    assert (code, said.out) == (2, "") and said.err.startswith(start) and said.err.endswith(end), said
+    assert said.err.count("\n") == 1
+    code, said = peeked
+    assert code == 0 and said.out.count("synthetic first of two") == said.out.count("synthetic second of two") == 1, said
+    assert [m["text"] for m in board.inbox(me, "alpha-codex")] == ["synthetic first of two", "synthetic second of two"]
+    assert cli.main(["--session", me, "inbox"]) == 0
+    shown = capsys.readouterr().out
+    assert shown.count("synthetic first of two") == shown.count("synthetic second of two") == 1
+    assert cli.main(["--session", me, "inbox"]) == 0 and capsys.readouterr().out == ""
+    assert board.inbox(me, "alpha-codex") == [] and not list(folder.glob(".probe-*"))
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists(), reason="macOS Seatbelt")
+def test_an_inbox_read_inside_a_sandbox_that_keeps_the_board_read_only_names_the_sandbox(seats, queued, capsys, need_sandbox):
+    """The same read as a harness's sandbox refuses it: under a sandbox that refuses every write in the synthesis home,
+    the one line names the sandbox, nothing is shown or marked, and a peek from inside it reads the message."""
+    me = "R-codex"
+    send(me, "synthetic behind the seal", capsys)
+    home = os.path.realpath(os.environ["SYNTHESIS_HOME"])
+    sealed = ["/usr/bin/sandbox-exec", "-p", f'(version 1)(allow default)(deny file-write* (subpath "{home}"))',
+              sys.executable, "-BS", "-m", "synthesis.cli", "--session", me, "inbox"]
+    done = subprocess.run(sealed, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert (done.returncode, done.stdout, done.stderr) == (2, "", REFUSED.format(1, "its sandbox keeps it read-only"))
+    peek = subprocess.run([*sealed, "--peek"], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    assert peek.returncode == 0 and peek.stdout.count("synthetic behind the seal") == 1, (peek.stdout, peek.stderr)
+    assert [m["text"] for m in board.inbox(me, "alpha-codex")] == ["synthetic behind the seal"]
+    assert cli.main(["--session", me, "inbox"]) == 0 and capsys.readouterr().out.count("synthetic behind the seal") == 1
+    assert board.inbox(me, "alpha-codex") == []
+
+
+def test_the_question_asked_before_a_read_covers_the_record_of_carried_messages_too(seats):
+    """A project's carried messages are marked in a record of their own, which the same question covers when the read
+    has carried messages to show."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes a file whatever its mode")
+    assert board.marking_refused("R-codex", "alpha-codex") is None
+    shown = paths.board() / "carried-shown" / board._session_file("alpha-codex").stem
+    shown.chmod(0o555)
+    try:
+        refusal, alone = board.marking_refused("R-codex", "alpha-codex"), board.marking_refused("R-codex")
+    finally:
+        shown.chmod(0o755)
+    assert isinstance(refusal, PermissionError) and alone is None and not list(shown.glob(".probe-*"))
