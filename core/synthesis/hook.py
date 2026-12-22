@@ -263,6 +263,24 @@ def _carried_since(session_id: str, me) -> list:
         return []  # a project's inbox must never cost a prompt
 
 
+def _elsewhere_note(session_id: str, codes) -> str:
+    """One line, on every prompt, while an ask the principal has not answered has waited two minutes in another chat,
+    the time in which two asks in three are answered: which chats and how long each has, never a code or what is asked,
+    which stay in the chat that asked (2026-12-22: about one ask in five ran out of time, half as he typed elsewhere)."""
+    from synthesis import approvals, board
+    now, chats = time.time(), {}
+    for session, _, _, told, until in approvals.waiting(session_id, codes) if session_id and codes else []:
+        other = board.load(session)
+        if now - told >= 120 and not (other and other.root == session_id):  # a thread this chat spawned asks through it
+            chats.setdefault(session, (other, []))[1].append(until)
+
+    def name(other) -> str:
+        return f"{other.project or 'no project'} in {other.harness or 'a chat'}" if other else "a chat off the board"
+    parts = [f"{name(other)} ({len(ends)} ask(s), {max(1, int((min(ends) - now) // 60))} min left)" for other, ends in chats.values()]
+    return ("The principal has approval asks waiting in other chats: " + "; ".join(parts) + ". Say so in one line at the "
+            "start of your reply. Each is answered in the chat that asked, where its code counts.") if parts else ""
+
+
 WOKEN = "A board wake came after its mail was read, so no turn runs for it."
 
 
@@ -353,6 +371,10 @@ def user_prompt_submit(payload):
             notes.append("This prompt is a board wake, and " + ("every unread message is shown above: there is nothing more to read."
                          if shown else "its mail was already read: answer it in one short line and run nothing."))
         notes += _carried_since(session_id, me)
+    try:
+        notes += [n for n in [_elsewhere_note(session_id, waiting)] if n]
+    except Exception:
+        pass  # what waits in other chats must never cost a prompt
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window
     result = _emit("UserPromptSubmit", context="\n\n".join(notes))
     if shown:

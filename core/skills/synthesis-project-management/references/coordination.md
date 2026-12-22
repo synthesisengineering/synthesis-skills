@@ -244,6 +244,12 @@ uncommitted edit in the file is kept and never committed under this change:
 synthesis index set <project> last_session 2026-10-20
 ```
 
+The command publishes nothing. Its commit goes out with this session's next records publish (`synthesis handoff
+--records-only <records>`), which carries the session's own index commits along with the selected records, or
+with its `synthesis handoff`. Until then the checkout is ahead of its upstream, and every other session's publish
+from it goes around that commit. Hold no claim on the index for this command: it needs none, and a claim there
+stops every other session's `index set` (2026-12-22).
+
 ## Uncommitted work in a shared checkout (2026-10-20)
 
 On 2026-10-20 a session's script emptied the index by opening it for writing before reading it. Another session's
@@ -297,7 +303,9 @@ checkout. If the project or claims change during preparation, the local commit c
 received nothing. Check the reported commit and remote branch before retrying the same selection.
 
 The command commits the selected changes with the usual hooks, publishes just their commits, then reads
-back the remote branch and compares the selected files. A first handoff from a clean checkout can give
+back the remote branch and compares the selected files. It then lands the checkout as any handoff does, or
+names the commit that keeps the checkout back and tells that commit's owner. A first handoff from a clean
+checkout can give
 the published commits different IDs. The next handoff checks where the remote matches the local series,
 including the contents, file modes and deletions across the entire selection. If two edits to one record
 already reached the remote, the next handoff can publish the third edit alone. Unrelated work on either
@@ -424,7 +432,9 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   exact files, or one project's folder.
 - **Completed, claimed work is committed.** `synthesis handoff` and a close (`synthesis release`) commit the changed
   files under the session's claims, every hook running, and record the commit as the session's in the board's
-  commits log (`~/.synthesis/v5/board/commits.jsonl`, kept 14 days). Releasing an area as it finishes
+  commits log (`~/.synthesis/v5/board/commits.jsonl`, kept 14 days). A close does not publish: on a branch with an
+  upstream it says that its commit is not published and that `synthesis handoff` publishes it. Releasing an area as
+  it finishes
   (`synthesis release <paths>`) is the checkpoint during work. Work in progress stays uncommitted under its owner's
   claim, or goes to a named owner with `--hand-to`.
 - **A handoff publishes only the session's own commits, from a clean checkout of the upstream.** It fetches. A branch
@@ -437,11 +447,15 @@ session merges, rebases, stashes or pulls in a checkout that holds another sessi
   One the log gives to another live session is never published; any other is the session's when every file it
   changes lies inside its claims and no other local branch holds it.
 - **Landing moves a checkout to its upstream past work it does not touch.** After publishing, the handoff lands its
-  checkout on the upstream, and `synthesis worktree land` and `retire` land the main checkout, when every commit it
+  checkout on the upstream, a publish of selected records (`--records-only`) included, and `synthesis worktree land`
+  and `retire` land the main checkout, when every commit it
   holds is there already by content (a copy published from a clean checkout counts) and no uncommitted file,
   modified, staged, untracked or ignored, lies at a path the move writes: by a fast-forward, or by
   `git reset --keep`, whose old tip stays in the reflog. A fast-forward can keep an unrelated staged edit.
   The second operation replaces the entire index, so it waits for all staged work, even in another project.
+  A checkout that holds the upstream's files under other commit IDs, every commit a copy published from a clean
+  checkout, needs neither operation: the branch alone moves, and only from the commit that was inspected. No file
+  or index entry changes, so staged work stays as it is, and a commit made at that moment stays on the branch.
   The handoff can still publish the sender’s changes from a clean checkout. The report names whose staging
   needs to finish before the shared checkout can move. An ignored file where Git would write also stops
   the move. A live claim by another session protects even a clean file the update would change. The
@@ -510,7 +524,7 @@ At the first review after installation, have each identified chat reconcile its 
 
 A task can end while another chat holds the page. After the last reader or profile hold ends, `synthesis tabs mine` lists the tab for its opener as `review`. A reservation moves the work to the closer. Cancellation returns the review to the opener. Review alone never authorizes a close. Read the private task record and recheck the live page. If you cannot reconcile them, keep the page open.
 
-On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.72.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
+On any day the opening chat can use the [single-tab review](https://github.com/synthesisengineering/synthesis-skills/blob/v5.74.0/skills/synthesis-daily-rituals/references/weekly-and-longer.md#friday-browser-tab-review) with `--ritual task-complete`. It checks the exact tab before reservation and checks a new read after it. When the rituals collection is unavailable, keep the same checks manually. Use the browser's normal UI for any close, or the extension's own close call for a tab you reserved. The identifier returned with a reservation belongs only to that check.
 
 **If the browser closed a tab first.** At task completion, finish your hold as usual. Check `synthesis tabs mine` for the original identity. The weekly reviewer can also discover a missing released tab across workspaces. It returns `reserve-missing` when the normal and popup inventories agree and all remaining tabs have native IDs from the same verified browser lifetime. This is a request to check the record. Leave the visible tabs untouched. Reserve only the missing identity. If another reader intervenes, leave that reader's hold in place. A successful reservation needs the new read below. A restart calls for retiring the old identity, and an uncertain profile leaves the record open.
 

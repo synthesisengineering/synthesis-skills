@@ -6764,11 +6764,11 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _file_request _ledger _receive _spend _withdraw_one alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
+    ("approvals", "_expire _file _file_request _ledger _outcome _receive _spend _withdraw_one alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("assignments", "_post_once _transaction deliver expect hold reported"),
-    ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages message notify release resolve save touch woken"),
+    ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify release resolve save touch woken"),
     ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
     ("decisions", "prepare review"),

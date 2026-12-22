@@ -4,6 +4,39 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.74.0] - 2026-12-22
+
+This release also holds everything listed under 5.73.0 below; 5.73.0 was merged and never published by itself.
+
+### Added
+
+- `synthesis approvals waiting` lists what you have been asked to approve in every Claude Code and Codex chat and have not answered: the chat’s project and harness, the kind of action, when the chat told you and the reply deadline. It never shows a code or a request’s text, which stay in the chat that asked. A request counts as asked once its chat’s own record shows the agent naming its code in a message or a question card, so a hold the agent answered another way is not listed.
+- Once an ask has waited two minutes in another chat, the chat you are typing in says so in one line: which chat, and how many minutes it has. Two asks in three are answered within two minutes of being shown, so the line speaks for the ones that linger. Someone working in several chats at once missed asks they never saw. In five weeks of one person’s records about one ask in five ran out of its 15 minutes, and in half of those they were typing in another chat before it did.
+- `synthesis approvals stats` counts what became of the requests settled in the last 30 days (`--days` for another span): granted, expired, typed late, rejected or withdrawn, how many asks ran out of time, by kind, and how long an answer took. The guard now keeps one line for each settled request in `outcomes.jsonl`, with its kinds, its chat and its times, never its code or its text. Until now an expired request left no record, so the share that ran out of time had to be rebuilt from the chats’ own records.
+
+No reply window changes, and nothing that is held is held differently.
+
+### Changed
+
+- For a maintainer who runs this repository’s CI on their own Mac, every macOS test group now runs there, the core’s as well as the skills’. The tests that start a sandbox of their own, the core’s now included, still run on GitHub’s Mac in the same run. GitHub had cancelled ten macOS jobs of one run that waited over an hour for a machine, with no test failing; a run now needs GitHub’s Mac for two short jobs. Nothing changes for other contributors, whose jobs stay on GitHub’s machines.
+- The test suite runs in twelve groups for each system and Python instead of nine, so that no group nears its ten-minute limit. The largest had reached 8 minutes 45 seconds on GitHub’s Mac, and on a maintainer’s Mac that was busy with other work one ended 12 seconds under the limit.
+
+### Fixed
+
+- A publish of selected project records (`synthesis handoff --records-only`) now also carries the session’s own commits that change the shared project index alone, the ones `synthesis index set` makes. That command commits its change alone and pushes nothing, and a records publish took only the commits that touch the selected records. So the first records publish after an index commit went out from a clean copy of the upstream, the index commit stayed behind, and every later publish from the same checkout went around it: in one morning three sessions’ publishes left a shared checkout five commits ahead of its upstream and five behind, with identical files. Now the usual order, set a field and then publish the records, is one plain push that leaves the checkout on its upstream. An index commit that no longer applies to the upstream stays local, the records still go, and the landing names the commit that waits.
+
+## [5.73.0] - 2026-12-21
+
+### Fixed
+
+- A publish of selected project records (`synthesis handoff --records-only`) now lands its checkout, as a full handoff does. Sessions that share one checkout and publish only records left a parallel local commit behind every publish made from a clean copy of the upstream, which is every publish while the branch holds another session’s unpublished commit or has fallen behind. The checkout then stayed off its upstream until someone landed it by hand. Now the publish after which the upstream holds everything moves the checkout, and an earlier one names the commit that keeps it back and tells that commit’s owner on the board. A landing that fails after the publish is reported under it; in a full handoff it used to mark the published repository as failed.
+- A checkout that holds its upstream’s files under other commit IDs lands by moving its branch alone, and only from the commit that was inspected. No file or index entry changes, so another session’s staged work no longer keeps such a checkout back. Before, `git reset --keep` made this move too, and a commit that arrived between the last check and the reset was dropped from the branch, its file gone from the working tree (the commit stayed in the reflog). A move that changes files still uses `git reset --keep`, still waits for an empty staging area, and still has that moment between its last check and the reset.
+- An inbox read (`synthesis inbox`) that cannot mark messages read now shows none and says so in one line, with the two ways on: run it where the board can be written, or read without marking (`synthesis inbox --peek`). Inside a harness’s sandbox that keeps the board read-only, a read showed each message and then failed at its read marker, and the retry that could write showed the same message again.
+
+### Changed
+
+- A close that commits (`synthesis release -m`) says that its commit is not published and that `synthesis handoff` publishes it. A commit left that way keeps every other session’s publish from the same checkout off the plain push until it is published.
+
 ## [5.72.0] - 2026-12-21
 
 ### Changed

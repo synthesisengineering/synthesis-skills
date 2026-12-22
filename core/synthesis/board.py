@@ -578,3 +578,20 @@ def mark_read_messages(session_id: str, messages: list) -> None:
         marker = _read_marker(session_id, m["id"])
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.touch()
+
+
+def marking_refused(session_id: str, carried_for: str = ""):
+    """The system's refusal where this process cannot leave the markers an inbox read leaves (the session's read markers
+    and, with carried_for, that project's record of carried messages), else None: asked before a message is shown
+    (2026-12-21: inside a harness's sandbox a read showed a message, failed at its marker, and the retry showed it again)."""
+    folders = [_read_marker(session_id, "-").parent]
+    folders += [paths.board() / "carried-shown" / _session_file(carried_for).stem] if carried_for else []
+    try:
+        for folder in folders:
+            folder.mkdir(parents=True, exist_ok=True)
+            probe = folder / f".probe-{os.getpid()}"
+            probe.touch()
+            probe.unlink()
+    except OSError as exc:
+        return exc
+    return None
