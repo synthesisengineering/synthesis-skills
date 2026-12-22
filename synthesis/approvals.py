@@ -260,8 +260,8 @@ def _file_request(entries: list, code: str) -> str:
             return path.stem  # an unchanged retry keeps the original presentation time and preview
     while (folder / f"{code}.json").exists() or (_dir("answered") / f"{code}.json").exists():
         code = _new_code()
-    paths.write_json(folder / f"{code}.json", {**entries[0], "at": now, "session": me, **({"also": entries[1:]} if entries[1:] else {}),
-                                               **({} if IN_HOOK else {"by": "shell"})})
+    paths.write_json(folder / f"{code}.json", {**entries[0], "at": now, "session": me, **_record_end(me),
+                                               **({"also": entries[1:]} if entries[1:] else {}), **({} if IN_HOOK else {"by": "shell"})})
     return code
 
 
@@ -311,9 +311,127 @@ def _expire() -> None:
             if modified >= cutoff - TTL_SECONDS and (path.parent == _dir("answered") or
                     path.parent in _folders() and cutoff - TTL_SECONDS <= float(paths.read_json(path).get("at", 0)) <= cutoff):
                 continue
+            unanswered = path.parent in _folders() and not (_dir("answered") / path.name).exists()
+            data = paths.read_json(path) if unanswered else {}
             path.unlink()
+            _outcome(path.stem, data, "expired")  # no answer came in its time: logged once the request is gone
         except (FileNotFoundError, PermissionError):
             pass
+
+
+TOLD_REACH = 8 << 20  # how far past a request's filing its chat's record is read for the agent naming its code
+TO_PRINCIPAL = ("request_user_input", "request_user_input_async", "send_message_to_user_async")  # Codex: a card, a message
+
+
+def _record_end(session_id: str) -> dict:
+    """Where the asking chat's record ended when its request was filed: `told` reads on from there."""
+    try:
+        record = transcript({"session_id": session_id}) if session_id else ""
+        return {"record_end": os.path.getsize(record)} if record else {}
+    except OSError:
+        return {}
+
+
+def _said(record: dict) -> list:
+    """The texts of a record line in which the agent speaks to the principal: its own message, or a question card it
+    raised (Claude Code's assistant entry; Codex's assistant message item, its request for the principal's input and
+    its message to them); never a tool's output, a hook's words, a subagent's or a message between agents."""
+    body = record.get("payload") if isinstance(record.get("payload"), dict) else {}
+    if record.get("type") == "assistant" and not record.get("isSidechain"):
+        content = (record.get("message") or {}).get("content")
+        blocks = content if isinstance(content, list) else [{"type": "text", "text": content}]
+        return [str(b.get("text") or "") if b.get("type") == "text" else json.dumps(b.get("input"))
+                for b in blocks if isinstance(b, dict) and (b.get("type") == "text" or b.get("name") == "AskUserQuestion")]
+    if record.get("type") != "response_item":
+        return []
+    if body.get("type") == "function_call" and body.get("name") in TO_PRINCIPAL:
+        return [str(body.get("arguments") or "")]
+    content = body.get("content") if body.get("type") == "message" and body.get("role") == "assistant" else None
+    return [str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "output_text"] if isinstance(
+        content, list) else []
+
+
+def told(code: str, data: dict) -> float:
+    """When the asking chat's own record first shows its agent naming this request's code to the principal, read on from
+    where the record ended when the request was filed; 0.0 where the next TOLD_REACH bytes show none, the request names
+    no position, or the record cannot be read. A hold the agent answered by another route was never an ask. Claude
+    Code's and Codex's records are read; a chat in another harness shows no telling here."""
+    start, session = data.get("record_end"), str(data.get("session") or "")
+    if type(start) is not int or start < 0 or not session:
+        return 0.0
+    try:
+        with open(transcript({"session_id": session}), "rb") as handle:
+            handle.seek(max(0, start - 1))
+            after = handle.read(TOLD_REACH + 1)
+    except OSError:
+        return 0.0
+    for line in after.split(b"\n")[1 if start else 0:] if code.encode() in after else []:  # a line the position cuts is not read
+        if code.encode() in line:
+            try:
+                if any(code in text for text in _said(json.loads(line))):
+                    return (_stamps(line.decode("utf-8", "replace")) or [float(data.get("at") or 0)])[0]
+            except (ValueError, TypeError, AttributeError):
+                continue
+    return 0.0
+
+
+def waiting(me: str = "", codes=None) -> list:
+    """What the principal has been asked and has not answered, in every chat but `me`: (session, kinds, asked, told,
+    reply-by), the one that ends soonest first. No code and no summary leaves here: a code counts only in its own chat,
+    and a summary is that chat's own text, which may be another workspace's."""
+    now, rows = time.time(), []
+    for code in pending() if codes is None else codes:
+        data = paths.read_json(_request_file(code))
+        session, asked = str(data.get("session") or ""), data.get("at")
+        if (not session or session == me or type(asked) not in (float, int) or not asked <= now <= asked + TTL_SECONDS
+                or (_dir("answered") / f"{code}.json").exists()):
+            continue
+        when = told(code, data)
+        if when:
+            rows.append((session, sorted({e["kind"] for e in _entries(data)}), asked, when, asked + TTL_SECONDS))
+    return sorted(rows, key=lambda row: row[4])
+
+
+def _outcome(code: str, data: dict, outcome: str, typed: float = 0.0) -> None:
+    """One line in outcomes.jsonl when a request is settled: what became of it, its kinds, its chat and its times, never
+    its code or its summary. `stats` counts them, so the share of asks that ran out of time is read from the guard's
+    own record (until 5.74.0 an expired request left none). A reply typed after the window is `late`; one typed after
+    twice the window finds no request to answer, and its request is counted `expired`."""
+    if not _entries(data) or type(data.get("at")) not in (float, int):
+        return
+    with contextlib.suppress(Exception):  # a count never costs a decision
+        row = {"outcome": outcome, "kinds": sorted({e["kind"] for e in _entries(data)}), "session": data.get("session", ""),
+               "asked": data["at"], "told": told(code, data), "at": time.time(), **({"typed": typed} if typed else {}),
+               **({"shell": True} if data.get("by") == "shell" else {})}
+        with open(_dir("outcomes.jsonl"), "a", encoding="utf-8") as log:
+            log.write(json.dumps(row) + "\n")
+
+
+def stats(days: float = 30.0) -> list:
+    """What became of the requests settled in the last `days`, as lines to print: how many the principal was asked, how
+    each ended, how many ran out of time, by kind, and how long an answer took."""
+    since, rows = time.time() - days * 86400, []
+    with contextlib.suppress(OSError), open(_dir("outcomes.jsonl"), encoding="utf-8") as log:
+        for line in log:
+            with contextlib.suppress(ValueError, TypeError):
+                row = json.loads(line)
+                rows += [row] if float(row["at"]) >= since and float(row["asked"]) > 0 else []
+    asks = [r for r in rows if r.get("told") or r.get("outcome") != "expired"]  # he was told, or he answered
+    missed = [r for r in asks if r.get("outcome") in ("expired", "late")]
+    waits = sorted(r["typed"] - (r.get("told") or r["asked"]) for r in asks if r.get("outcome") == "granted" and r.get("typed"))
+    said = [f"Requests settled in the last {days:g} day(s): {len(rows)}. The principal was asked {len(asks)}; "
+            f"{len(rows) - len(asks)} hold(s) show no ask in the chat's record."]
+    said += [f"  {name}: {count}" for name in ("granted", "expired", "late", "rejected", "withdrawn", "delayed")
+             for count in [sum(1 for r in asks if r.get("outcome") == name)] if count]
+    if asks:
+        said.append(f"Ran out of time: {len(missed)} of {len(asks)} ({100 * len(missed) / len(asks):.0f}%).")
+        said += [f"  {kind}: asked {len(of)}, ran out of time {sum(1 for r in of if r.get('outcome') in ('expired', 'late'))}"
+                 for kind in sorted({k for r in asks for k in r.get("kinds") or []})
+                 for of in [[r for r in asks if kind in (r.get("kinds") or [])]]]
+    if waits:
+        said.append(f"Answered in a median {waits[len(waits) // 2] / 60:.1f} min; "
+                    f"{100 * sum(1 for w in waits if w <= 300) / len(waits):.0f}% within 5 min.")
+    return said
 
 
 def typed_text(prompt: str) -> str:
@@ -573,6 +691,7 @@ def _withdraw_one(code, me, reject):
              if (data := paths.read_json(path)).get("code") == code and data.get("session") == me]
     if pending_data.get("session") == me:
         files.append(request_file)
+        _outcome(code, pending_data, "rejected" if reject else "withdrawn", time.time())
     if not files:
         if prior.get("session") == me:
             if prior.get("withdrawn"):
@@ -625,6 +744,7 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
         if held is not None:
             held.append(again(code) if dsh else f"Code {code} has expired. A new preview is required.")
         if dsh:  # no record of it can be on time, so the code is spent and its request goes, as an expired one does
+            _outcome(code, data, "late", now)
             paths.write_json(answered_file, {"session": me, "left": []})
             pending_file.unlink(missing_ok=True)
         return []
@@ -639,6 +759,7 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
         if not verified and held is not None:
             held.append(f"Code {code}: {reason}. Only a recorded on-time submission can be used.")
         if reason == EXPIRED:
+            _outcome(code, data, "late", now)
             paths.write_json(answered_file, {"session": me, "left": []})
             pending_file.unlink(missing_ok=True)
             return []
@@ -662,6 +783,7 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
         if verified:
             label = f" (code {code})" if held is not None else ""
             said.append(entry.get("summary", "") + SHELL * shell + label)
+    _outcome(code, data, "granted" if verified else "delayed", now)
     paths.write_json(answered_file, {"left": [], "session": me})
     pending_file.unlink(missing_ok=True)
     return said
