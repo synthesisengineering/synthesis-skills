@@ -145,7 +145,7 @@ def review(reference, config, cwd, session):
         command = guards.shell_command(given)
         if not command or guards._runs_review(command, cwd):
             raise ValueError("review one action, never another review command")
-    with approvals.one_code(preview=True) as call:
+    with approvals.judging(tool, given, cwd, guards._types(tool), proposed=True), approvals.one_code(preview=True) as call:
         reason = guards._check(tool, given, config, cwd, session)
         if not reason:
             return ("No Synthesis code required by this hook. Nothing ran. Check any separate installer or provider "
@@ -166,4 +166,4 @@ def review(reference, config, cwd, session):
             f"If you approve, {data['if_approved']}\nIf you reject, {data['if_rejected']}\n"
             f"Exact {tool} input in {cwd}\n"
             f"{json.dumps(given, ensure_ascii=False, allow_nan=False)}\n"
-            f"Guard checks\n{reason.replace(phrase, 'the same decision code')}")
+            f"Guard checks\n{reason.replace(phrase, 'the same decision code')}{approvals.since_then(code)}")

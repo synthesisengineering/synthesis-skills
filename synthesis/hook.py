@@ -318,7 +318,7 @@ def user_prompt_submit(payload):
     turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
     anew = f"Check whether the action ran; if it did not, {approvals.AGAIN}" if harness == "dsh" else ""
     notes += [f"Not granted: no pending request has the code {c}. It may have expired (an ask waits a day, one tied to the moment "
-              f"15 minutes), been used or been mistyped. {anew or 'Check the outcome before requesting a new preview.'}" for c in [*typed, *sorted(turned)] if c not in waiting]
+              f"15 minutes), ended when what it covers changed, been used or been mistyped. {anew or 'Check the outcome before requesting a new preview.'}" for c in [*typed, *sorted(turned)] if c not in waiting]
     session_id = paths.session_id(payload)
     missed = {c: approvals.reply_deadline(c, session_id) for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
               if c in waiting and c not in typed}

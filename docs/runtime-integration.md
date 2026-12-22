@@ -196,9 +196,23 @@ action took to start, and how many approvals were never used.
 A request waits a day for its answer. One tied to the moment waits 15 minutes from when its chat
 told the person, which must itself come within 15 minutes of the filing: a browser or computer-use
 step, and the kinds `send-time`, `send-same-day`, `deploy-rapid`, `typed`, `typed-input`, `tunnel`
-and `temporary-address`. Where the telling cannot be read (a DeepSeek chat), it ends 15 minutes after the
+and `temporary-address`; a send whose words name a clock time, whatever its kind; a shell line that
+presses keys, clicks or runs code in another app; and a push or deploy whose commits the guard cannot
+read, which its hold says. Where the telling cannot be read (a DeepSeek chat), it ends 15 minutes after the
 filing. The deadline a hold prints for such a request is the one counted from its filing. Once the person
 has typed an approval, the action must start within 15 minutes, whatever its kind.
+
+An approval also binds what the call depends on, read from this machine alone: the bytes of each file it
+names, and for a direct push or a deploy the commit of each checkout's `HEAD`, of any other branch the
+push names, and of the remote-tracking branch the current branch follows. When one has changed by the
+time the call is made, the guard asks again and says what changed, and the chat's earlier request for
+that call and any unused approval of it end, each with a `changed` row. A request of another chat, or
+one a shell filed, is not ended so.
+The hook keeps with each request the exact call it judged (tool, input and folder), up to 8 KB of JSON,
+or its SHA-256 and size past that and for a step that types into a page, an app or a terminal. The note a chat gets when the person approves names the action and
+how long ago it was asked. Past 15 minutes the note also carries that exact call, to be made unchanged,
+and for a send tells the chat to read the live thread first and to come back with the difference if it
+moved.
 Type `withdraw <code>` in the chat before dispatch to cancel the request.
 The guard spends an approval on the exact action. A different recipient, input file or
 permission requires its own preview. Recheck the account, current task and any stated

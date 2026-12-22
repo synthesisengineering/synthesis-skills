@@ -806,6 +806,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     timed = _time_without_calendar([t for _, t in _strings(tool_input)], config, calendar_session) if to_a_person(tool, tool_input, config) else None
     if timed and timed.startswith("fresh_calendar"):
         return timed
+    clock = _names_a_time([t for _, t in _strings(tool_input)])  # its approval waits 15 minutes, whichever kind it files
     # What a batch may cover: nothing the connector fetches or reads when the call runs (a batch binds words, not what a
     # path or a url holds then), no meeting on today, nothing that takes people off a meeting and no delete.
     entry = None if files or others or taken or gone or zap or _fetches(tool_input) else (lambda e: sends.call_entry(e, tool, tool_input))
@@ -830,7 +831,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
         if timed is not None:
             _void("send-time", subject)
         return None
-    if can_approve and approvals.consume(kind, subject, session):
+    if can_approve and approvals.consume(kind, subject, session, moment=clock):
         _logged(chan, tool, summary, "approval", session)
         if timed is not None:
             _void("send-time", subject)
@@ -841,7 +842,7 @@ def _judged_send(tool: str, tool_input: dict, config: dict, session: dict | None
     handed = _upload_description(tool_input, files) if upload else ""
     said = ("SAME-DAY meeting" if others else "DELETES an event" if gone else "TAKES PEOPLE OFF a meeting" if taken else
             "WRITES TO A CALENDAR through Zapier" if zap else tool)
-    code = approvals.request(kind, subject, f"{said}: {'uploads ' + handed if upload else text[:120]}")
+    code = approvals.request(kind, subject, f"{said}: {'uploads ' + handed if upload else text[:120]}", moment=clock)
     reshape = RESHAPE if _reshapes_calendar(tool, tool_input) else ""
     if upload and not others and not taken and not gone and not zap:
         return (f"This call uploads {handed} by {tool}, handing it to that tool's service. It needs the principal's approval of this "
@@ -1196,6 +1197,12 @@ def _quoted_headers_out(text: str) -> str:
     for at in range(len(shown)):  # wrapped too; the first whole attribution decides
         cut |= next((set(range(at, at + n)) if _sent_by_now(said) else set() for n in (1, 2, 3) for said in [" ".join(shown[at:at + n])] if WROTE.fullmatch(said)), set())
     return "".join(text[a:b] * (k not in cut) + (breaks[k][0] if k < len(breaks) else "") for k, (a, b) in enumerate(spans))
+
+
+def _names_a_time(texts: list) -> bool:
+    """Whether a message's own words name a clock time, which ties its approval to the moment whether or not the calendar
+    rule is on; the quoted header of a message it answers or forwards does not."""
+    return any(CLOCK.search(_quoted_headers_out(text)) for text in texts if CLOCK.search(text))
 
 
 def _time_without_calendar(texts: list, config: dict, session: dict | None) -> str | None:
@@ -3915,7 +3922,7 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
     targets = list(dict.fromkeys(found))
     if not targets:
         return None
-    heads, identities, recent = {}, [], []
+    places, identities, recent = {}, [], []
     # A site whose build renders other repositories' working trees publishes their dates too.
     renders = config.get("deploy_also_renders") or {}
     if not isinstance(renders, dict) or not all(isinstance(v, list) and all(isinstance(e, str) or (
@@ -3934,7 +3941,7 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
                 reason = reason or check_dates(extra, None, config, _published_head(_checkout(extra)[1] or extra))
             if reason:
                 return reason
-            heads[main] = _run_git(root, "rev-parse", "HEAD")[1].strip()  # approval binds to what HEAD is now
+            places[main] = root
         try:
             last = float(_last_deploy(main or directory).read_text(encoding="utf-8").split("\n")[1])
         except (OSError, ValueError, IndexError):
@@ -3942,9 +3949,11 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
         if 0 <= time.time() - last < REDEPLOY_WINDOW:
             recent.append((os.path.basename(main or directory), last))
     kind = "deploy-rapid" if recent else "deploy"
-    subject = {"command": command, "heads": heads} if heads else command
+    heads, tips, unread = _published(command, cwd, places)  # the approval binds to what they are now
+    unread += [f"the repository {d}" for d, _ in targets if re.search(r"[$`]", d)]
+    subject = {"command": command, "heads": heads, "tips": tips} if heads else command
     # A rapid-redeploy approval is the stronger one, so it still counts if the window has just closed.
-    if approvals.consume(kind, subject, session) or (kind == "deploy" and approvals.consume("deploy-rapid", subject, session)):
+    if approvals.consume(kind, subject, session, moment=bool(unread)) or (kind == "deploy" and approvals.consume("deploy-rapid", subject, session)):
         _record_deploys(identities, heads)  # a deploy held later by another check of the call did not happen
         return None
     if recent:
@@ -3954,21 +3963,75 @@ def check_deploy(command: str, config: dict, cwd: str | None = None, session: di
                 f"({time.strftime('%H:%M', time.localtime(last))}). A rushed follow-up fix is the riskiest publish: "
                 "put the options to the principal first. Only if they want it now, show them this exact command "
                 f"and ask them to type {approvals.how(code)} for this rapid redeploy. Then run the identical command again."
-                + _bound(heads))
-    code = approvals.request(kind, subject, f"deploy: {command[:160]}")
+                + _bound(heads, tips, unread))
+    code = approvals.request(kind, subject, f"deploy: {command[:160]}", moment=bool(unread))
     unknown = [d for d, _ in targets if re.search(r"[$`]", d)]
     why = (f"This push names its repository through a variable ({unknown[0]}), so it may publish a site that "
            "deploys on push." if unknown else "This publishes to production.")
     return (f"{why} Show the principal this exact command and ask them to type {approvals.how(code)}. "
-            "Then run the identical command again." + _bound(heads))
+            "Then run the identical command again." + _bound(heads, tips, unread))
 
 
-def _bound(heads: dict) -> str:
-    """What a deploy's approval binds to, said where it is asked for (5.20.1: the same command, after a commit or from
-    a checkout at another commit, met a new code twice in one evening, with no word of why)."""
-    named = [f"{os.path.basename(k)} at HEAD {v[:10]}" for k, v in heads.items() if re.fullmatch(r"[0-9a-f]{40,64}", v or "")]
+def _published(command: str, cwd: str, places: dict) -> tuple:
+    """What a push or a deploy from these checkouts ({its key: its root}) publishes, by local reads alone: (heads: the
+    commit of each one's HEAD, and of each other branch a push in the command names there; tips: the remote-tracking
+    branch its current branch follows and that branch's commit, where it follows one; what could not be read, for the
+    hold to say). A commit or tip that could not be read is bound as ""."""
+    heads, tips, unread, named = {}, {}, [], {}
+    for words, folder in _parse(command, cwd)[0]:
+        where = _git(words, folder)[1]
+        push = _push(words, where)
+        root = _checkout(where)[0] if push else None
+        if root not in places.values():
+            continue
+        options, args = _push_options(push[0][push[0].index("push") + 1:])
+        specs = [] if (options or {}).get("delete") else [w.lstrip("+").partition(":")[0] for w in args[1:]]
+        specs = [f"refs/tags/{w}" if before == "tag" else w for before, w in zip([""] + specs, specs) if w != "tag"]
+        many = [w for w in specs if re.search(r"[$`*]", w)]
+        if options is None or many or any(options.get(o) for o in ("all", "branches", "mirror", "tags")):
+            unread.append(f"every branch or tag the push from {os.path.basename(root)} sends")
+        named.setdefault(root, set()).update({*specs} - {"", "HEAD", "@", *many})
+    for key, root in places.items():
+        code, branch = _run_git(root, "symbolic-ref", "--quiet", "HEAD")
+        for name in ["HEAD", *sorted(named.get(root, set()) - {branch.strip(), branch.strip().replace("refs/heads/", "", 1)})]:
+            place = key if name == "HEAD" else f"{name} of {key}"
+            heads[place] = _commit(root, name)[1]
+            unread += [] if heads[place] else [f"the commit of {approvals.short(place)}"]
+        tip = _tip(root, code, branch.strip())
+        if tip is not None:
+            tips[key] = tip
+            unread += [] if tip else [f"the remote branch of {approvals.short(key)}"]
+    return heads, tips, unread
+
+
+def _tip(root: str, code: int, branch: str) -> str | None:
+    """The remote-tracking branch the current branch follows, and its commit ("absent" for one not fetched here yet); None
+    where it follows none or no branch is current; "" where git could not say. `code` and `branch` are git's answer to
+    which branch is current: 1 for a detached HEAD."""
+    if code == 1:
+        return None
+    code, ref = _run_git(root, "for-each-ref", "--format=%(upstream)", branch) if code == 0 else (-1, "")
+    if code or not ref.strip():
+        return "" if code else None
+    code, commit = _commit(root, ref.strip())
+    return f"{ref.strip()} {commit or 'absent'}" if commit or code == 1 else ""
+
+
+def _commit(root: str, name: str) -> tuple:
+    """(git's exit code, the commit `name` is in this checkout, or "")."""
+    code, out = _run_git(root, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}") if not name.startswith("-") else (-1, "")
+    return code, out.strip() if code == 0 and re.fullmatch(r"[0-9a-f]{40,64}", out.strip()) else ""
+
+
+def _bound(heads: dict, tips: dict, unread: list) -> str:
+    """What the approval of a push or a deploy binds to, said where it is asked for (5.20.1: the same command, after a
+    commit or from a checkout at another commit, met a new code twice in one evening, with no word of why)."""
+    named = [f"{approvals.short(k)} at {'' if ' of /' in k else 'HEAD '}{v[:10]}" for k, v in heads.items() if v]
+    named += [f"{ref.replace('refs/remotes/', '', 1)} at {tip[:10]}" for ref, _, tip in (v.rpartition(" ") for v in tips.values()) if ref]
     return (" The approval binds to this exact command" + (f" and to {', '.join(named)}" if named else "")
-            + ": changed, or after a commit in a checkout it names, it needs a new code.")
+            + ": changed, or after a commit in a checkout it names" + (" or a move of a remote branch it names" if any(tips.values()) else "")
+            + ", it needs a new code." + (f" The guard could not read {', '.join(dict.fromkeys(unread))}, so it cannot tell whether that "
+                                          "changes: this ask waits 15 minutes, not a day." if unread else ""))
 
 
 TUNNEL_SSH = ("serveo.net", "localhost.run", "pinggy.io")
@@ -4345,21 +4408,25 @@ def check_pr_gate(command: str, config: dict, cwd: str, session: dict | None = N
             for hit in [_gated_push(words, where, names, clear, level, command, places)] if hit]
     if not hits:
         return None
-    subject = {"command": command, "runs_in": sorted({where for _, where, _, _ in pushes})}
-    if approvals.consume("push-direct", subject, session):
+    folders = sorted({where for _, where, _, _ in pushes})
+    roots = {where: None if re.search(r"[$`]", where) else _checkout(where)[0] for where in folders}
+    heads, tips, unread = _published(command, cwd, {root: root for root in roots.values() if root})
+    unread += [f"the checkout {where}" for where, root in roots.items() if not root]
+    subject = {"command": command, "runs_in": folders, "heads": heads, "tips": tips}
+    if approvals.consume("push-direct", subject, session, moment=bool(unread)):
         return None
     repo, branch = hits[0]
-    code = approvals.request("push-direct", subject, f"DIRECT push to {repo} {branch}: {command[:140]}")
+    code = approvals.request("push-direct", subject, f"DIRECT push to {repo} {branch}: {command[:140]}", moment=bool(unread))
     if branch.startswith("refs/tags/"):
         return (f"This makes, moves or deletes the version tag {branch[len('refs/tags/'):]} on {repo} (or {repo} could not be "
                 "asked which version tags it holds), where version tags are made by its release tool alone: a stray one stops "
                 "every release and install as older than it. If the principal wants "
                 f"this one push, show them the exact command and ask them to type {approvals.how(code)}. Then run the "
-                "identical command again.")
+                "identical command again." + _bound(heads, tips, unread))
     return (f"This pushes straight to {branch} of {repo}, which takes changes only through a pull request: push a "
             "branch, open the pull request, let its checks pass, merge it, then install from the merged branch. If the "
             f"principal wants this one push to go direct, show them the exact command and ask them to type {approvals.how(code)}. "
-            "Then run the identical command again.")
+            "Then run the identical command again." + _bound(heads, tips, unread))
 
 
 # --- approvals come only from the principal's own prompt (R3.0) ------------------------------------
@@ -6764,7 +6831,7 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _file_request _ledger _outcome _receive _row _spend _withdraw_one alone answered apply changed consume grant_from_prompt keep_tellings one_code put_back remember request stage_send void withdraw_from_prompt"),
+    ("approvals", "_expire _file _file_request _ledger _outcome _receive _row _spend _withdraw_one _end_changed alone answered apply changed consume grant_from_prompt keep_tellings one_code put_back remember request stage_send void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("assignments", "_post_once _transaction deliver expect hold reported"),
@@ -15752,6 +15819,7 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
     timed = _time_without_calendar([text], config, session) if set(chans) & set(PERSON) else None  # a text or a mail from the shell is a message to a person
     if timed and timed.startswith("fresh_calendar"):
         return timed
+    moment = "desktop" in chans or _names_a_time([text])  # a key or a click from the shell is a computer-use step in all but its tool
     with approvals.alone():  # the code that lets it go spends the other before an identical command is judged
         if timed is not None and approvals.consume("send-time", subject, session):
             _void("send", subject)
@@ -15769,14 +15837,14 @@ def check_outgoing(command: str, config: dict, cwd: str, session: dict | None = 
             if timed is not None:
                 _void("send-time", subject)
             return None
-        if approvals.consume("send", subject, session):
+        if approvals.consume("send", subject, session, moment=moment):
             [_logged(c, "shell", summary, "approval", session) for c in chans]
             if timed is not None:
                 _void("send-time", subject)
             if "calendar" in chans:  # what a script or a web call gives guests to the guard cannot say (A61)
                 _after(lambda: _note_guests([{}]))
             return None
-        code = approvals.request("send", subject, summary)
+        code = approvals.request("send", subject, summary, moment=moment)
     lead = (f"This command {'; '.join(dict.fromkeys(acts))}; it runs in {', '.join(dirs)}" + (". A key, a click or code run in "
             "another app can send a message in the principal's name, and the guard cannot see which app or box it reaches"
             if chans == ["desktop"] else "") if set(chans) <= {"desktop", "calendar"} else f"This command posts to {', '.join(chans)} on "
@@ -16633,18 +16701,29 @@ def guarded(tool: str, tool_input: dict | None = None) -> bool:
             or (tool.startswith("mcp__") and not mcp_reads(tool)))
 
 
+def _types(tool: str) -> bool:
+    """Whether a tool types words into a page, an app or a terminal, which no approval record keeps."""
+    return tool in STDIN_TOOLS or tool.startswith(BROWSER) or bool(desktop_tool(tool) or driven_tool(tool))
+
+
 @_entry
 def check(tool: str, tool_input: dict, config: dict, cwd: str | None = None, session: dict | None = None) -> str | None:
     """cwd is the session's working directory (the hook payload's `cwd`); defaults to this process's.
     session is the hook payload, which names the transcript an approval is checked against. The records the call's
     decisions make are written only if it is let through: here for a direct caller, by the hook when it answers."""
-    with approvals.issuing(session):
+    with approvals.issuing(session), approvals.judging(tool, tool_input, cwd, _types(tool)):
         if tool in ("request_user_input", "request_user_input_async", "AskUserQuestion"):
             from synthesis import decisions
             issue = decisions.card(tool_input, session)
             if issue:
                 return issue
-        return _check(tool, tool_input, config, cwd, session)
+        reason = _check(tool, tool_input, config, cwd, session)
+        code = ASKS_CODE.search(reason or "")
+        since = approvals.since_then(code[0][-6:]) if code else ""
+        if not since or since in reason:
+            return reason
+        said, by, when = reason.rpartition(" Reply by ")  # the deadline stays last
+        return said + since + by + when if by else reason + since
 
 
 def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: dict | None) -> str | None:
