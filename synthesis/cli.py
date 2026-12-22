@@ -105,7 +105,7 @@ def cmd_release(args) -> int:
             print(f"refused: {why}\nNothing was released: commit the work, or hand it on with "
                   "`synthesis release --hand-to <session|project:id> ...`.", file=sys.stderr)
             return 1
-        print(f"{repo}: committed {len(files)} file(s) at {sha[:12]}")
+        print(f"{repo}: committed {len(files)} file(s) at {sha[:12]}" + integrate.unpublished(repo))
     if left_dirty and args.hand_to:
         board.message(args.hand_to, sid, "Handing you uncommitted changes I leave in: " + ", ".join(left_dirty[:10])
                       + (f" (snapshot {shots[0][:10]}; `synthesis journal <path>` says whether each was kept, and "

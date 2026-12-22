@@ -724,6 +724,12 @@ def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(r
     page, note = "projects/alpha/CONTEXT.md", "projects/alpha/decision.md"
     names = ["CONTEXT.md", "decision.md"]
     board.claim("S1", [str(records / "projects/alpha")], project="alpha")
+    # Another session's staged work keeps this checkout from landing, so its local series stays beside the copies
+    # published from a clean checkout: the state the next selected handoff must read correctly.
+    other = records / "projects/beta/CONTEXT.md"
+    other.write_text("staged")
+    _git(records, "add", "projects/beta/CONTEXT.md")
+    other.write_text("working")
     _git(tmp_path, "clone", "-q", str(remote), str(peer))
     (peer / "elsewhere").write_text("first peer edit")
     _git(peer, "add", "elsewhere")
@@ -734,7 +740,7 @@ def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(r
     assert integrate.checkpoint(records, [page, note], "Save records", "S1")[0]
     (records / page).write_text("second checkpoint")
     ok, lines = project.publish_records("S1", names, "Save records")
-    assert ok, lines
+    assert ok and "would reset staged work" in lines[-1], lines
     second = _git(records, "rev-parse", "HEAD")
     assert second != _git(remote, "rev-parse", "main")
     _git(peer, "pull", "--ff-only", "-q")
@@ -753,10 +759,6 @@ def test_next_selected_handoff_after_two_edits_published_from_a_clean_checkout(r
     _git(peer, "commit", "-qm", "Save more work")
     _git(peer, "push", "-q", "origin", "main")
     upstream = _git(remote, "rev-parse", "main")
-    other = records / "projects/beta/CONTEXT.md"
-    other.write_text("staged")
-    _git(records, "add", "projects/beta/CONTEXT.md")
-    other.write_text("working")
     (records / page).write_text("third checkpoint")
     ok, lines = project.publish_records("S1", names, "Save records")
     if peer_change == "unrelated":

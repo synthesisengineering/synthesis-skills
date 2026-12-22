@@ -12,8 +12,9 @@ integrates in a checkout that holds anyone else's work:
   judges it, and pushes a fast-forward. A conflict publishes nothing, and an upstream that moved meanwhile is fetched
   and tried again.
 - `land` moves a checkout to its upstream only when every commit it holds is there already by content and no
-  uncommitted file lies where the move writes. A move that resets the whole index also requires an empty staging
-  area. Otherwise it names what waits and tells each owner once on the board.
+  uncommitted file lies where the move writes. Where both hold the same files, the branch alone moves, and only from
+  the commit that was inspected. Any other divergent move resets the whole index, so it also requires an empty
+  staging area. Otherwise it names what waits and tells each owner once on the board.
 
 Nothing here stashes, discards, resets over or commits another session's work.
 """
@@ -95,6 +96,18 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
                     f"file(s) still changed). Git said: {_said(done)}")
     why = checkout.record_commit(repo, session, after)
     return ("", why) if why else (after, "")
+
+
+def unpublished(repo) -> str:
+    """What a close adds after the checkpoint it made on a branch with an upstream (2026-12-21): the commit is on this
+    Mac alone, and until its session publishes it no other session's publish from this checkout goes as a plain push."""
+    branch = _out(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+    remote, merge = _out(repo, "config", f"branch.{branch}.remote"), _out(repo, "config", f"branch.{branch}.merge")
+    if not remote or remote == "." or not merge.startswith("refs/heads/"):
+        return ""
+    name = f"{remote}/{merge[len('refs/heads/'):]}"
+    return (f". Not published: {name} does not hold it until this session runs `synthesis handoff` with a claim in this "
+            f"checkout. Until then each publish by another session here goes around it, and the checkout stays off {name}.")
 
 
 def commits(repo, *spec) -> list | None:
@@ -365,9 +378,10 @@ def reserved_setting(changed: set) -> str:
 
 def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
     """(at `target` now, one line): the checkout `where` at `repo` moves to `target` (named `name`) only when every commit
-    it holds is there already by content, by a fast-forward or else `git reset --keep`, whose old tip stays in the
-    reflog. The move must spare all local work, including staging outside its paths. Otherwise it stays as it is, the
-    line names what waits and whose it is, and each owner other than `session` is told once on the board."""
+    it holds is there already by content: by a fast-forward, by moving the branch alone where both hold the same files,
+    or else by `git reset --keep`. The old tip stays in the reflog. The move must spare all local work, including
+    staging outside its paths. Otherwise it stays as it is, the line names what waits and whose it is, and each owner
+    other than `session` is told once on the board."""
     head, up = (_out(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") for ref in ("HEAD", target))
     if not head or not up:
         return False, f"Not landed: {where} has no commit yet, or {name} is not fetched"
@@ -407,7 +421,11 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
             return False, f"Not landed: could not verify claims for {where}: {exc}"
     if _out(repo, "symbolic-ref", "--quiet", "HEAD") != branch or _out(repo, "rev-parse", "--verify", "HEAD") != head:
         return False, f"Not landed: {where} changed during inspection."
-    if not forward:  # reset --keep replaces the index even for paths unchanged between these commits
+    # Copies published from a clean checkout (2026-12-21) hold the upstream's files under other ids: no file or index
+    # entry changes, so staged work stays, and `update-ref` moves the branch only from `head`, past no newer commit.
+    tree = _out(repo, "rev-parse", f"{head}^{{tree}}")
+    same = not forward and bool(tree) and tree == _out(repo, "rev-parse", f"{up}^{{tree}}")
+    if not forward and not same:  # reset --keep replaces the index even for paths unchanged between these commits
         staged = _git(repo, "diff", "--cached", "--no-renames", "--name-only", "-z", "--ita-visible-in-index",
                       "--ignore-submodules=none", head, "--")
         if staged.returncode or (staged.stdout and not staged.stdout.endswith("\0")):
@@ -417,6 +435,7 @@ def land(repo, target: str, name: str, where: str, session: str = "") -> tuple:
             reason = _waits(repo, where, name, False, [], files, session, head, up)
             return False, f"Not landed: moving {where} to {name} would reset staged work. {reason}"
     moved = (_git(repo, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", up) if forward else
+             _git(repo, "update-ref", "-m", f"synthesis: landed on {name}", branch, up, head) if same else
              _git(repo, "reset", "--quiet", "--keep", up))
     if moved.returncode or _out(repo, "rev-parse", "HEAD") != up:
         return False, f"Not landed: the {'fast-forward' if forward else 'move'} of {where} to {name} failed: {_said(moved)}"

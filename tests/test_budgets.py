@@ -5065,6 +5065,17 @@ PLUGIN_BUDGET += -2 + 1 + 16 + 1 + 2
 # their lines.
 CORE_BUDGET += 1 + 1 + 6 + 1
 PLUGIN_BUDGET += 1 + 1 + 6 + 1 + 8
+# 5.73.0. A publish of selected records lands its checkout, a checkout that holds only published copies moves by its
+# branch alone, and a close says its commit is not published: 20 more lines of the core, and each ceiling rises by
+# that. integrate.py takes 19: the module's docstring says how such a checkout moves in 1 more line and land's
+# docstring in 1 more; in land, the two trees are read and compared in 2 lines under the 2 that say why (4), and the
+# branch is moved by `update-ref` from the commit inspected (1); unpublished, what a close adds about its commit,
+# takes 10 (its def 1, its docstring 2, the branch and its upstream 2, a branch without one 2, the upstream's name 1
+# and the sentence 2) with the 2 blank lines before it (12). project.py takes 1: the comment that says why records
+# land, the published line now kept for the landing's report in its own line. cli.py's close prints what unpublished
+# adds in its own line, and worktree.py's docstring names the divergent move that needs a clean index in its own 3.
+CORE_BUDGET += 1 + 1 + 4 + 1 + 12 + 1
+PLUGIN_BUDGET += 1 + 1 + 4 + 1 + 12 + 1
 
 
 def test_core_stays_within_its_budget():
