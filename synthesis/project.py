@@ -638,7 +638,10 @@ def _handoff_repo(repo: Path, files: list[str], message: str, session, *, record
             return False, [line, "The selected records differ at readback. Check the remote and working copy before retrying."]
         line = f"Published {len(records)} project record(s) at {remote}/{target} {tip}."
     # Records land too (2026-12-21): published from a clean checkout and never landed, each left a parallel commit here.
-    said = integrate.land(repo, f"refs/remotes/{remote}/{target}", f"{remote}/{target}", f"the checkout {repo}", session.session)[1]
+    try:  # the work is published and read back by now: a landing that fails is said under it, never in its place
+        said = integrate.land(repo, f"refs/remotes/{remote}/{target}", f"{remote}/{target}", f"the checkout {repo}", session.session)[1]
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        said = f"Not landed: {exc}"
     return True, [line] + [said] * (not said.startswith("The checkout"))  # "already at" needs no line
 
 

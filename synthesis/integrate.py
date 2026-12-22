@@ -100,14 +100,14 @@ def checkpoint(repo, files: list, message: str, session: str) -> tuple:
 
 def unpublished(repo) -> str:
     """What a close adds after the checkpoint it made on a branch with an upstream (2026-12-21): the commit is on this
-    Mac alone, and until its session publishes it no other session's publish from this checkout goes as a plain push."""
+    Mac alone, and until it is published no other session's publish from this checkout goes as a plain push."""
     branch = _out(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
     remote, merge = _out(repo, "config", f"branch.{branch}.remote"), _out(repo, "config", f"branch.{branch}.merge")
     if not remote or remote == "." or not merge.startswith("refs/heads/"):
         return ""
     name = f"{remote}/{merge[len('refs/heads/'):]}"
-    return (f". Not published: {name} does not hold it until this session runs `synthesis handoff` with a claim in this "
-            f"checkout. Until then each publish by another session here goes around it, and the checkout stays off {name}.")
+    return (f". Not published: {name} does not hold it. This session's `synthesis handoff`, with a claim in this checkout, "
+            f"publishes it. Until then each publish by another session here goes around it, and the checkout stays off {name}.")
 
 
 def commits(repo, *spec) -> list | None:

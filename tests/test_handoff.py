@@ -485,6 +485,26 @@ def test_two_sessions_publishing_records_end_with_the_shared_checkout_on_its_ups
     assert (alpha / "CONTEXT.md").read_text() == "alpha, next checkpoint\n"
 
 
+@pytest.mark.parametrize("error", [OSError("the board folder cannot be written"), subprocess.TimeoutExpired(["git", "status"], 120)])
+def test_a_landing_that_fails_after_the_publish_is_said_under_it_and_never_in_its_place(kb, records, tmp_path, monkeypatch, error):
+    """The work is on the remote and read back by then. An error while the checkout landed would have ended a publish
+    of selected records with a traceback and no word of the publish, and it marked a full handoff NOT READY."""
+    from synthesis import integrate
+
+    def fail(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(integrate, "land", fail)
+    board.claim("S2", [str(records / "projects/alpha")], project="alpha")
+    (records / "projects/alpha/CONTEXT.md").write_text("alpha, published\n")
+    ok, lines = project.publish_records("S2", ["CONTEXT.md"], "Save records")
+    assert ok and lines[0].startswith("Published 1 project record(s)") and lines[-1].startswith("Not landed: "), lines
+    assert _git(tmp_path / "records.git", "show", "main:projects/alpha/CONTEXT.md") == "alpha, published"
+    (kb / "mine" / "CONTEXT.md").write_text("mine, handed off\n", encoding="utf-8")
+    report = project.handoff("S1", "Update alpha records")
+    assert any(line.startswith("Not landed: ") for line in report) and report[-1].startswith("READY"), report
+    assert _git(tmp_path / "remote.git", "show", "main:mine/CONTEXT.md") == "mine, handed off"
+
+
 @pytest.mark.parametrize("choice", ["../beta/CONTEXT.md", "link", "folder", "missing", "*.md", "unclaimed.md"])
 def test_records_only_refuses_an_invalid_selection_before_committing_any_file(records, choice):
     here = records / "projects/alpha"
