@@ -47,11 +47,11 @@ def test_a_close_with_nothing_waiting_says_so(tmp_path):
 
 def test_a_close_lists_each_ask_by_project_kind_and_age_and_records_none_of_it(tmp_path, own_synthesis_home):
     ask(tmp_path, own_synthesis_home)
-    assert "approval asks still waiting: 1\n  no project: send, asked 6 min ago\n" in record(tmp_path)[0]
+    assert "approval asks still waiting: 1\n  no project: send, asked 6 min ago, ends " in record(tmp_path)[0]
     from synthesis import board
     board.touch("desk", project="fixture-app")
     said, kept = record(tmp_path)
-    assert "approval asks still waiting: 1\n  fixture-app: send, asked 6 min ago\n" in said
+    assert "approval asks still waiting: 1\n  fixture-app: send, asked 6 min ago, ends " in said
     assert CODE not in said and "fixture message" not in said and "desk" not in said
     assert "ask" not in kept and CODE not in kept
 
@@ -71,3 +71,16 @@ def test_records_this_shell_cannot_read_are_said_never_taken_for_none(tmp_path, 
     finally:
         sealed.chmod(0o600)
     assert "approval asks still waiting: not known, since this shell cannot read them" in said and "none" not in said.split("still waiting")[1].split("\n")[0]
+
+
+def test_an_age_of_two_hours_or_more_is_in_hours_and_each_line_says_when_the_ask_ends(monkeypatch):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import ritual_state
+    from synthesis import approvals
+    now = time.time()
+    rows = [("a", ["send"], now, now - 119 * 60 - 5, now + 3600), ("b", ["deploy", "send"], now, now - 25 * 3600 - 5, now + 60)]
+    monkeypatch.setattr(approvals, "waiting", lambda: rows)
+    lines = ritual_state.asks().splitlines()
+    ends = [datetime.fromtimestamp(row[4]).astimezone().strftime("%Y-%m-%d %H:%M %Z") for row in rows]
+    assert lines == ["approval asks still waiting: 2", f"  no project: send, asked 119 min ago, ends {ends[0]}",
+                     f"  no project: deploy, send, asked 25 h ago, ends {ends[1]}"]

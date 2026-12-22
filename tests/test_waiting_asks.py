@@ -151,14 +151,14 @@ def test_a_question_card_tells_in_either_harness(compiled_runtime):
     assert approvals.told("2abcde", mine) > 0 and approvals.told("1abcde", mine) == 0.0  # a command that names a code asks no one
 
 
-def test_an_ask_two_minutes_old_is_named_on_every_prompt_and_never_to_the_chat_its_thread_works_in(capsys, compiled_runtime):
-    asker, other, parent = chat("asker"), chat("elsewhere"), chat("parent")
+def test_an_ask_two_minutes_old_is_named_once_and_never_to_the_chat_its_thread_works_in(capsys, compiled_runtime):
+    asker, other, parent, third = chat("asker"), chat("elsewhere"), chat("parent"), chat("third")
     fresh = held(asker, "Receipt fresh")
     say(asker, f"Please type approve {fresh}.")
     assert "waiting in other chats" not in context(capsys, other) and len(approvals.waiting("elsewhere")) == 1  # listed, not yet said
     code = held(asker)
     say(asker, f"Please type approve {code}.", ago=130)
-    assert all("(1 ask(s)" in context(capsys, other) for _ in range(2))  # a wake's prompt uses up no line
+    assert "(1 ask(s)" in context(capsys, other) and "waiting in other chats" not in context(capsys, other)  # once for each change
     board.touch("asker", root="parent", project="fixture", harness="codex")
     assert "waiting in other chats" not in context(capsys, parent)  # its own thread asks through it
-    assert "fixture in codex (1 ask(s)" in context(capsys, other)
+    assert "fixture in codex (1 ask(s)" in context(capsys, third)  # not told yet

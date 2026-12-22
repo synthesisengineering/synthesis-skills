@@ -46,7 +46,9 @@ than half-reading it.
 | `python3 -s <rituals>/scripts/ritual_workers.py list\|coverage [--date D] [--json]` | the registry, or `coverage: <workspace> <run type> <finished> (<outcome>) · <workspace> pending · ...` | 2 on a registry it refuses |
 
 After it records a day-end, `ritual_state.py record` also prints `approval asks still waiting: none`, or the count and a
-line for each, `  <project>: <kinds>, asked N min ago`, never an ask's text or its code. `approval asks still waiting: not
+line for each, `  <project>: <kinds>, asked N min ago, ends YYYY-MM-DD HH:MM <zone>` (`N h ago` from two hours on), never
+an ask's text or its code. An ordinary ask waits a day from its filing,
+and one tied to the moment waits 15 minutes from its telling. `approval asks still waiting: not
 known, since this shell cannot read them (<why>)` means nothing was listed. None of it enters the record, and it never
 changes the exit code.
 

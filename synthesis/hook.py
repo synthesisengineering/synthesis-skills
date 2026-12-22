@@ -264,10 +264,10 @@ def _carried_since(session_id: str, me) -> list:
 
 
 def _elsewhere_note(session_id: str, codes) -> str:
-    """One line, on every prompt, while an ask the principal has not answered has waited two minutes in another chat,
-    the time in which two asks in three are answered: which chats and how long each has, never a code or what is asked,
+    """One line, once for each change (`banner.news`), when an ask the principal has not answered has waited two minutes in
+    another chat, the time in which two asks in three are answered: which chats and how long each has, never a code or what is asked,
     which stay in the chat that asked (2026-12-22: about one ask in five ran out of time, half as he typed elsewhere)."""
-    from synthesis import approvals, board
+    from synthesis import approvals, banner, board
     now, chats = time.time(), {}
     for session, _, _, told, until in approvals.waiting(session_id, codes) if session_id and codes else []:
         other = board.load(session)
@@ -276,6 +276,8 @@ def _elsewhere_note(session_id: str, codes) -> str:
 
     def name(other) -> str:
         return f"{other.project or 'no project'} in {other.harness or 'a chat'}" if other else "a chat off the board"
+    if not (chats and banner.news(session_id, [end for _, ends in chats.values() for end in ends])):
+        return ""
     parts = [f"{name(other)} ({len(ends)} ask(s), {max(1, int((min(ends) - now) // 60))} min left)" for other, ends in chats.values()]
     return ("The principal has approval asks waiting in other chats: " + "; ".join(parts) + ". Say so in one line at the "
             "start of your reply. Each is answered in the chat that asked, where its code counts.") if parts else ""

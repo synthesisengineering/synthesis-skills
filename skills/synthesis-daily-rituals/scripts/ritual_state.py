@@ -705,8 +705,8 @@ def commitments(workspace: str, day: str, outcome: str, sweep=None) -> str:
 
 
 def asks() -> str:
-    """What still waits for the principal's approval as the day closes: a count, then each ask's project, kind and age,
-    never its text or its code. Printed and never recorded, since the asks may be other workspaces'. State this shell
+    """What still waits for the principal's approval as the day closes: a count, then each ask's project, kind, age and
+    end, never its text or its code. Printed and never recorded, since the asks may be other workspaces'. State this shell
     cannot read is said, never taken for none."""
     from synthesis import approvals, board
     try:
@@ -717,10 +717,9 @@ def asks() -> str:
         blocked = str(exc)
     if blocked:
         return f"approval asks still waiting: not known, since this shell cannot read them ({blocked})"
-    now = datetime.now().timestamp()
     return "\n".join([f"approval asks still waiting: {len(rows) or 'none'}"] + [
-        f"  {getattr(chats[chat], 'project', '') or 'no project'}: {', '.join(kinds)}, asked {int((now - told) // 60)} min ago"
-        for chat, kinds, _, told, _ in rows])
+        f"  {getattr(chats[chat], 'project', '') or 'no project'}: {', '.join(kinds)}, asked {approvals.age(told)} ago, "
+        f"ends {datetime.fromtimestamp(ends).astimezone():%Y-%m-%d %H:%M %Z}" for chat, kinds, _, told, ends in rows])
 
 
 def cmd_record(args) -> int:

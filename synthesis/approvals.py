@@ -682,6 +682,34 @@ def withdraw_from_prompt(prompt, record, me, turn, codex):
         return [_withdraw_one(code, me, match[3].lower() == "reject") for code in codes]
 
 
+def age(since: float) -> str:
+    """How long ago, in minutes, or in hours from two of them on."""
+    minutes = max(0, int((time.time() - since) // 60))
+    return f"{minutes // 60} h" if minutes >= 120 else f"{minutes} min"
+
+
+def withdraw_asks(me: str, keys=None) -> list:
+    """Withdraw a chat's own asks: each request of its that can still be answered and each approval not yet used, or only
+    those of the action whose requests have exactly these digests. A line for each says its kind and age, never its code."""
+    asks, granted, said = {}, {}, []
+    with alone():
+        for code in pending():
+            data = paths.read_json(_request_file(code))
+            if me and data.get("session") == me and reply_deadline(code, me):
+                asks[code] = (_entries(data), data["at"], "waiting")
+        for path in (p for folder in ("grants", "effects") for p in sorted(_dir(folder).glob("*.json"))):
+            data = paths.read_json(path)
+            if me and data.get("session") == me and not _withdrawn(data):
+                granted.setdefault(data["code"], []).append(data)
+        asks.update((code, (each, float(each[0].get("asked") or 0), "approved, not used")) for code, each in granted.items())
+        for code, (entries, asked, state) in asks.items():
+            has = {e.get("digest") for e in entries}
+            if keys is None or keys and (has <= keys if code in granted else has == keys):  # a part of an approval may be used
+                _withdraw_one(code, me, reject=False)
+                said.append(f"{', '.join(sorted({str(e.get('kind')) for e in entries}))}, asked {age(asked)} ago ({state})")
+    return said
+
+
 def _withdraw_one(code, me, reject):
     """Under the dispatch lock, report the outcome of each code independently."""
     marker = _dir("answered") / f"{code}.json"
@@ -1189,7 +1217,7 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
     key = digest(kind, subject)
     path = _decision_file("grants", key, me)
     if previewing():
-        if path.exists():
+        if path.exists() and not CALL[0].get("lookup"):  # a withdrawal only asks which digests the call has
             # A late answer may have reached the hook before the native record. Reading it never spends a decision.
             data = paths.read_json(path)
             if (not _same_decision(data, me, kind, key) or time.time() <= data["asked"] + TTL_SECONDS

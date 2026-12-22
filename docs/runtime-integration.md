@@ -188,12 +188,16 @@ chat told them and the reply deadline. It never shows a code or a request's text
 in the chat that asked. A request counts as asked once its chat's own record shows the agent
 naming its code in a message or a question card; a hold the agent answered another way is not
 listed. Once one has waited two minutes, the UserPromptSubmit hook says so in one line in every
-other chat, on each prompt until it is answered. On macOS the end of any hook event also posts one
+other chat: once for each change in which asks wait there, and once more for an ask that comes
+under its last hour, never on every prompt. On macOS the end of any hook event also posts one
 banner with the count of such asks and nothing else, once for each change in which ones they are.
 `synthesis approvals stats` counts what became of the requests settled in the last 30 days
 (`--days` for another span): granted, expired, typed late, rejected or withdrawn, how many
 asks ran out of time, by kind, and how long an answer took.
 Type `withdraw <code>` in the chat before dispatch to cancel the request.
+The chat ends its own ask with `synthesis approvals withdraw <reference>`, the reference its
+preparation printed, or all of them with `synthesis approvals withdraw --all`. The hook answers
+either line as it answers a review, runs nothing, grants nothing and prints no code.
 The guard spends an approval on the exact action. A different recipient, input file or
 permission requires its own preview. Recheck the account, current task and any stated
 conditions at dispatch. After an uncertain result, check the provider for the exact
