@@ -165,11 +165,12 @@ exact text or command and to ask them to type approve followed by the code; it n
 prints the two together. The UserPromptSubmit hook finds the code in the person's
 prompt and records a grant. The next identical call spends the grant once, and only if
 the harness's own transcript of the session shows the person typing approve and that
-code after the request was filed. The first preview starts a 15-minute reply window.
-Retrying the identical request in its chat preserves the code and its original deadline.
-The first verified submission starts a separate 15-minute window to begin the action.
-For a preview issued at 10:00, an answer submitted at 10:14 can reach the hook at 10:16
-and authorize a start through 10:29. A duplicate reply does not extend that time.
+code after the request was filed. The first preview starts the reply window: a day, or
+15 minutes for a request tied to the moment (below). Retrying the identical request in its
+chat preserves the code and its original deadline. The first verified submission starts a
+separate 15-minute window to begin the action. For a request tied to the moment whose chat
+told the person at 10:00, an answer submitted at 10:14 can reach the hook at 10:16 and
+authorize a start through 10:29. A duplicate reply does not extend that time.
 An on-time start can finish later. Each code in an answer is checked independently.
 
 In Codex, a typed message in a desktop or mobile turn the person started can qualify
@@ -1182,7 +1183,10 @@ stay open, and no hook running as that same user can close them:
   beside it (one the standard library imports, as `argparse` imports `gettext`), compiled
   code made for one of its own modules, or a `usercustomize.py` or `.pth` file in the user's
   own site folder runs unseen; a run of the release passes `-s`, which leaves out the user's
-  own site folder.
+  own site folder. A standard module run with `-m` to print (`json.tool`, `json`, `tokenize`,
+  `ast`, `dis`, and `zipfile` or `tarfile` asked to list) is passed only when Python is told to
+  leave the user's folders out (`-I`, or `-P` with `-E`), or where the folder it runs in holds
+  no file or package named like one of Python's own modules.
 - Crafted: a file planted in the interpreter's own site-packages (a `.pth` file, a site
   customization) or in a standard library the user can write (a Homebrew Python's) runs
   inside a trusted run of the release; it closes when trusted runs use the sealed
