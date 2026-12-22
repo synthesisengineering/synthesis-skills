@@ -132,7 +132,7 @@ to get past the check. It then runs the repository's own hooks. Setup asks befor
 | `synthesis inbox` | Show and mark unread messages. `--peek` lists them and marks none. |
 | `synthesis wait message\|file\|run\|note\|clear\|list` | Wait, inside a bound, for a peer's message, a file or a command that must succeed, holding a record on the board while it waits; `note` records a wait the harness itself holds, `clear` withdraws this session's notes, `list` shows every session's. Exit 0 on the event, 3 at the bound, 2 for a bound or a command it cannot use. |
 | `synthesis journal [path]` | List the snapshots kept of uncommitted changes; `--show <sha> <path>` prints a file from one. |
-| `synthesis index set <project> <field> <value>` | Set one field of one project in the shared project index, committed alone. |
+| `synthesis index set <project> <field> <value>` | Set one field of one project in the shared project index, committed alone; this session's next records publish carries the commit. |
 | `synthesis sends open\|close\|status\|log` | Open, close or show a send window (a number of planned sends on named channels, for at most 12 hours, on the principal's approval), or list a day's sends. |
 | `synthesis worktree create\|retire\|land` | Create a worktree under a claim, remove a merged clean one, or land the main checkout on the remote's default branch where no one's uncommitted work lies, naming what waits and telling its owner. |
 | `synthesis handoff -m "<message>"` | Commit only the changes inside this session's claims, running every hook, and publish only this session's own commits, from a clean worktree of the upstream when the checkout holds other sessions' work or the upstream moved on. Ends `READY`, or `NOT READY` with what blocks it. |

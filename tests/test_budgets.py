@@ -5090,6 +5090,19 @@ PLUGIN_BUDGET += 1 + 1 + 4 + 1 + 12 + 1 + 3
 CORE_BUDGET += 17 + 8
 PLUGIN_BUDGET += 17 + 8
 
+# 5.74.0, a records publish that carries the session's own index commits (2026-12-22: `synthesis index set` commits
+# the shared project index alone and pushes nothing, a records publish took only the commits that touch the selected
+# records, and so the first publish after an index commit went out from a clean copy of the upstream and left the
+# shared checkout off it, every day at each project's day open): 14 more lines of the core, all in integrate.py, and
+# each ceiling rises by that. REGISTRY, the index's path, 1. _rides, which says whether a commit changes the index
+# alone, 5: the 2 blank lines before it, its def 1, its docstring 1 and its return 1. publish takes 5: the comment
+# that says why 2, the session's own index commits named 1, and the `if` and the line that put them back among the
+# commits to publish, in their order, 2. _integrate takes 3 for an index commit that no longer applies upstream: its
+# `if` 1, the reset of the temporary worktree 1 and the continue 1, so the records still go and the landing names the
+# commit that stayed. publish's docstring says so within its last line, with no line more.
+CORE_BUDGET += 1 + 5 + 5 + 3
+PLUGIN_BUDGET += 1 + 5 + 5 + 3
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

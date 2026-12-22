@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.74.0] - 2026-12-22
+
+### Fixed
+
+- A publish of selected project records (`synthesis handoff --records-only`) now also carries the session’s own commits that change the shared project index alone, the ones `synthesis index set` makes. That command commits its change alone and pushes nothing, and a records publish took only the commits that touch the selected records. So the first records publish after an index commit went out from a clean copy of the upstream, the index commit stayed behind, and every later publish from the same checkout went around it: in one morning three sessions’ publishes left a shared checkout five commits ahead of its upstream and five behind, with identical files. Now the usual order, set a field and then publish the records, is one plain push that leaves the checkout on its upstream. An index commit that no longer applies to the upstream stays local, the records still go, and the landing names the commit that waits.
+
 ## [5.73.0] - 2026-12-21
 
 ### Fixed
