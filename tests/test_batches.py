@@ -2063,7 +2063,8 @@ def test_open_a_page_that_moves_the_tab_by_itself(name):
     assert sent(_then_send(*first)), name  # the click names no word like send, as the reviewer's probe has it
 
 
-def test_the_process_table_and_command_line_are_the_systems_whatever_ps_comes_first_on_path(tmp_path):
+def test_the_process_table_and_command_line_are_the_systems_whatever_ps_comes_first_on_path(tmp_path, need_sandbox):
+    # need_sandbox: the system's `ps` is setuid, and a sandbox refuses to start it unless its profile exempts it (2026-12-22)
     import os
     fake = tmp_path / "fakeps"
     fake.mkdir()

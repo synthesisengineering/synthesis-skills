@@ -485,6 +485,55 @@ def test_two_sessions_publishing_records_end_with_the_shared_checkout_on_its_ups
     assert (alpha / "CONTEXT.md").read_text() == "alpha, next checkpoint\n"
 
 
+REGISTRY = ("- id: alpha\n  name: Alpha\n  status: active\n  last_session: \"2026-12-20\"\n"
+            "- id: beta\n  name: Beta\n  status: active\n  last_session: \"2026-12-20\"\n")
+
+
+@pytest.mark.parametrize("between", ["nothing", "another session's close", "the same line changed upstream"])
+def test_a_records_publish_carries_this_sessions_own_index_commits(records, tmp_path, capsys, between):
+    """2026-12-22: a session set two dates with `synthesis index set`, which commits alone and pushes nothing, then
+    published its records. The publish took only the commits that touch the selected records, so it went out from a
+    clean copy of the upstream and the two index commits stayed behind; within ten minutes three sessions' publishes
+    had left the shared checkout five commits ahead and five behind. The session's own index commits now ride with
+    its records. One that no longer applies upstream stays local and is named, and the records still go."""
+    from synthesis import checkout, cli
+    remote, alpha, beta = tmp_path / "records.git", records / "projects/alpha", records / "projects/beta"
+    (records / "projects/index.yaml").write_text(REGISTRY)
+    _git(records, "add", "projects/index.yaml")
+    _git(records, "commit", "-qm", "Add the index")
+    _git(records, "push", "-q", "origin", "main")
+    board.claim("S1", [str(alpha)], project="alpha")
+    if between == "another session's close":
+        board.claim("S2", [str(beta)], project="beta")
+        (beta / "CONTEXT.md").write_text("beta, closed for the day\n")
+        assert cli.main(["--session", "S2", "release", "-m", "Update project context"]) == 0
+    if between == "the same line changed upstream":
+        other = tmp_path / "other-mac"
+        subprocess.run(["git", "clone", "-q", str(remote), str(other)], check=True, capture_output=True)
+        (other / "projects/index.yaml").write_text(REGISTRY.replace('"2026-12-20"', '"2026-12-21"', 1))
+        _git(other, "commit", "-qam", "Update docs")
+        _git(other, "push", "-q", "origin", "main")
+    assert "committed" in checkout.index_set("alpha", "last_session", "2026-12-22", "S1")
+    held = _git(records, "rev-parse", "HEAD")
+    (alpha / "CONTEXT.md").write_text("alpha, next checkpoint\n")
+    capsys.readouterr()
+    assert cli.main(["--session", "S1", "handoff", "--records-only", "CONTEXT.md"]) == 0
+    said = capsys.readouterr().out
+    assert "Published 1 project record(s)" in said
+    assert _git(remote, "show", "main:projects/alpha/CONTEXT.md") == "alpha, next checkpoint"
+    carried = '"2026-12-22"' in _git(remote, "show", "main:projects/index.yaml")
+    if between == "nothing":  # pushed as it is: the checkout never leaves its upstream
+        assert carried and "Not landed" not in said
+        assert _git(records, "rev-parse", "HEAD") == _git(remote, "rev-parse", "main")
+    elif between == "another session's close":  # from a clean checkout, and only the other session's commit waits
+        assert carried and "Not landed" in said and held[:12] not in said
+        assert _git(remote, "show", "main:projects/beta/CONTEXT.md") == "# beta"
+    else:  # the index commit stays here and is named, and nothing of the upstream's is overwritten
+        assert not carried and "Not landed" in said and held[:12] in said
+        assert '"2026-12-21"' in _git(remote, "show", "main:projects/index.yaml")
+    assert _git(records, "status", "--porcelain") == "" and (alpha / "CONTEXT.md").read_text() == "alpha, next checkpoint\n"
+
+
 @pytest.mark.parametrize("error", [OSError("the board folder cannot be written"), subprocess.TimeoutExpired(["git", "status"], 120)])
 def test_a_landing_that_fails_after_the_publish_is_said_under_it_and_never_in_its_place(kb, records, tmp_path, monkeypatch, error):
     """The work is on the remote and read back by then. An error while the checkout landed would have ended a publish

@@ -98,6 +98,16 @@ def run_git(command: str, r: Path, ran: Path) -> tuple:
     return done.returncode, ran.read_text(encoding="utf-8").split(), head() != before
 
 
+def starts_nothing(form: str) -> str:
+    """Why this machine cannot run the form at all, or "". Apple's nohup needs a login console: it detaches from it
+    before it starts anything and exits 127 where there is none, as under a launchd daemon. On 2026-12-22 that failed
+    this file's nohup form on a self-hosted CI runner, with git never started."""
+    if not form.startswith("nohup "):
+        return ""
+    probe = subprocess.run(["nohup", "true"], capture_output=True, text=True)
+    return "" if probe.returncode == 0 else f"nohup starts no program here ({probe.stderr.strip() or probe.returncode})"
+
+
 # --- what is held: the commit check turned off ------------------------------------------------------------------------
 
 HELD = [
@@ -159,9 +169,11 @@ def test_git_skips_the_hooks_for_each_held_form_and_the_command_the_hold_names_r
     r = make_repo(tmp_path, staged=not COMMITS.search(form))
     command = fill(form, tmp_path, r)
     reason = shell(command, r)
+    assert AGAIN in reason or "Spell that word out" in reason, reason
+    if starts_nothing(form):  # the hold is asserted above; neither the form nor the line the hold names starts git here
+        pytest.skip(starts_nothing(form))
     code, hooks, moved = run_git(command, r, ran)
     assert code == 0 and moved and not set(hooks) & set(CHECK_HOOKS), (form, code, hooks)
-    assert AGAIN in reason or "Spell that word out" in reason, reason
     line = LINE.search(reason)  # where the hold rebuilds the line, it runs the hooks
     if line:
         r2 = make_repo(tmp_path / "again", staged=not COMMITS.search(form))
