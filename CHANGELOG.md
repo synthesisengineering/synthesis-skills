@@ -6,6 +6,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.74.0] - 2026-12-22
 
+This release also holds everything listed under 5.73.0 below; 5.73.0 was merged and never published by itself.
+
 ### Added
 
 - `synthesis approvals waiting` lists what you have been asked to approve in every Claude Code and Codex chat and have not answered: the chat’s project and harness, the kind of action, when the chat told you and the reply deadline. It never shows a code or a request’s text, which stay in the chat that asked. A request counts as asked once its chat’s own record shows the agent naming its code in a message or a question card, so a hold the agent answered another way is not listed.
