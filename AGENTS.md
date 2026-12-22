@@ -112,10 +112,10 @@ Codex's settings and catalog, instruction adapters and durable storage.
 
 ## CI on a self-hosted Mac
 
-The three macOS skill-test groups can run on a maintainer’s headless Mac. The repository
-variable `SELF_HOSTED_MAC_SKILL_ACTORS` must list both the person who started the run and
-whoever requested this attempt. The code must come from a branch of this repository.
-Other jobs use GitHub’s machines. A pull request can rewrite `.github/workflows/ci.yml`. So, with any login that can act on this repository:
+Every macOS test group, the core's six and the skills' three, can run on a maintainer’s
+headless Mac. The repository variable `SELF_HOSTED_MAC_SKILL_ACTORS` must list both the person
+who started the run and whoever requested this attempt. The code must come from a branch of
+this repository. The Linux jobs, the `need-sandbox` job and the `ci` check use GitHub’s machines. A pull request can rewrite `.github/workflows/ci.yml`. So, with any login that can act on this repository:
 
 - never approve a fork's workflow run without reading every change it makes under `.github/`;
 - never push another person's unreviewed commits to a branch of this repository;
@@ -125,8 +125,10 @@ Other jobs use GitHub’s machines. A pull request can rewrite `.github/workflow
 The runner on that Mac runs inside the operating system's sandbox, and the system starts no
 second sandbox inside it. Two kinds of test therefore run differently when the groups go there:
 
-- Tests that start a sandbox of their own (local messaging's reader and its worker, and the
-  onboarding tests that reproduce a refused write) ask for `need_sandbox`. A job on the Mac
+- Tests that start a sandbox of their own (local messaging's reader and its worker, the
+  onboarding tests that reproduce a refused write, and the core's own sandbox tests), and the
+  core tests that read the process table with `ps`, a setuid program the system runs for no
+  process inside a sandbox, ask for `need_sandbox`. A job on the Mac
   leaves them out (`SYNTHESIS_SANDBOX_TESTS=elsewhere`), and the `need-sandbox` job runs only
   them on GitHub's Mac in the same run, on each Python the groups run on. Where the groups run
   on GitHub's machines, their own jobs run every test and that job is skipped. Either way each
