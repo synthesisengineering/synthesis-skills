@@ -69,7 +69,9 @@ What PreToolUse holds:
   recipient, and you type `approve <code>` in your own message. The approval covers that
   exact call once, and the call must start within 15 minutes of your typing. A request waits a day for
   your answer; one tied to the moment (a browser or computer-use step, a message with a time in its words,
-  a same-day meeting, a rapid redeploy, a temporary address) waits 15 minutes from when you are told. To approve several calls at once, type the
+  a same-day meeting, a rapid redeploy, a temporary address) waits 15 minutes from when you are told. When an attached
+  file changes, or the commit or remote branch of a push or deploy does, the request and any unused approval of it
+  end the next time the agent makes the call, and the new request says what changed. To approve several calls at once, type the
   word once and the codes after it on the same line: `approve <code> <code>`. Only the UserPromptSubmit hook can grant
   it, because it reads the prompt you typed, which the agent cannot write.
 - **Deploys** (`wrangler deploy`, `vercel --prod`, `netlify deploy --prod`,

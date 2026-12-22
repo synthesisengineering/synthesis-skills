@@ -635,6 +635,7 @@ def test_inline_png_staged_path_binds_the_file_and_uses_the_connectors_inferred_
     file.write_bytes(b"Tuesday")
     assert "PNG" in guards.check(SEND, call, CONFIG)
     file.write_bytes(_route_png())
+    _approve(guards.check(SEND, call, CONFIG))  # the first approval ended when the file changed
     assert guards.check(SEND, call, CONFIG) is None
 
 
@@ -1086,7 +1087,11 @@ def test_a_file_replaced_between_the_approval_and_the_call_needs_a_new_approval(
     staged.write_bytes(b"%PDF-1.4\nanother plan\n")
     second = ask(staged)
     assert "approval" in second and _code(second) != _code(first) and len(approvals.pending()) == 1
-    staged.write_bytes(approved)  # the bytes the principal approved, back in place: that approval is theirs
+    assert f"the bytes of {staged.resolve()}" in second  # and the new ask says why
+    staged.write_bytes(approved)  # the bytes the principal approved, back in place: their approval ended with the change
+    third = ask(staged)
+    assert "approval" in third and _code(third) not in (_code(first), _code(second)) and len(approvals.pending()) == 1
+    _approve(third)
     assert ask(staged) is None
     assert "approval" in ask(staged)  # and spent once
 
@@ -1115,7 +1120,7 @@ def test_a_link_pointed_at_another_file_after_the_approval_needs_a_new_one_thoug
     assert "approval" in guards.check(SEND, call, CONFIG)
     link.unlink()
     link.symlink_to(staged)
-    assert guards.check(SEND, call, CONFIG) is None
+    assert "approval" in guards.check(SEND, call, CONFIG)  # led back: the approval ended when the link moved
 
 
 def test_each_file_of_a_call_is_bound_and_a_file_the_call_does_not_name_is_not(scratch):
@@ -1127,6 +1132,7 @@ def test_each_file_of_a_call_is_bound_and_a_file_the_call_does_not_name_is_not(s
         changed.write_bytes(kept + b"a line added\n")
         assert "approval" in guards.check(SEND, call, CONFIG), changed
         changed.write_bytes(kept)
+        _approve(guards.check(SEND, call, CONFIG))  # the first approval ended with the change
         assert guards.check(SEND, call, CONFIG) is None, changed
     _approve(guards.check(SEND, call, CONFIG))
     beside.write_bytes(b"another session's file, staged beside these\n")

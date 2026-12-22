@@ -79,6 +79,8 @@ SHELL = " (a request a shell command filed, in its own words)"  # how a grant of
 EFFECTS = frozenset({"disclosure-line", "send-window", "send-batch"})
 SEALED_SENDS = frozenset({"send-window", "send-batch"})
 PROPOSALS = SEALED_SENDS | {"tool-preview"}
+FACTS = ("files", "heads", "tips")  # what a call's subject binds beside the call itself: its files' bytes, commits, remote tips
+CALL_LIMIT = 8 << 10  # the most of an asked call's JSON kept with its request, in bytes; past it, its SHA-256 and size
 
 
 def digest(kind: str, subject) -> str:
@@ -181,6 +183,36 @@ def of_the_moment():
         _ISSUER.moment = previous
 
 
+@contextlib.contextmanager
+def judging(tool: str, given, cwd: str | None, types: bool, proposed: bool = False):
+    """The call the guard judges, which each request the hook files inside keeps (`_kept_call`): the outermost, or the one a
+    review proposes. `types`: a browser or computer-use step or terminal input, whose words, a password among them, are
+    never stored."""
+    previous = getattr(_ISSUER, "call", None)
+    _ISSUER.call = previous if previous and not proposed else ({"tool": tool, "input": given, "cwd": cwd or ""}, types)
+    try:
+        yield
+    finally:
+        _ISSUER.call = previous
+
+
+def _kept_call(entries: list) -> dict:
+    """The exact call a request asks for, kept with it; its SHA-256 and size where it is past CALL_LIMIT or types words into
+    a page, an app or a terminal. Nothing for what the hook applies itself (EFFECTS): there the call judged was the
+    review's, and no call follows the approval."""
+    call, types = getattr(_ISSUER, "call", None) or (None, False)
+    if not IN_HOOK or not call or all(e["kind"] in EFFECTS for e in entries):
+        return {}
+    types = types or any(e["kind"] in ("typed", "typed-input") for e in entries)
+    raw = _call_text(call).encode("utf-8", "surrogatepass")
+    return {"call": call if len(raw) <= CALL_LIMIT and not types else {"tool": call["tool"], "cwd": call["cwd"],
+                                                         "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}}
+
+
+def _call_text(call: dict) -> str:
+    return json.dumps(call, sort_keys=True, ensure_ascii=False)
+
+
 def _issuer() -> str:
     return getattr(_ISSUER, "session", "") or paths.session_id()
 
@@ -261,12 +293,16 @@ def pending() -> list[str]:
     return list(dict.fromkeys(p.stem for folder in _folders() for p in folder.glob("*.json") if _request_file(p.stem) == p))
 
 
-def request(kind: str, subject, summary: str, carry: dict | None = None) -> str:
+def request(kind: str, subject, summary: str, carry: dict | None = None, *, moment: bool = False) -> str:
     """File a pending request and return the code the principal types. A retry keeps the code the principal
     was already shown. Inside `one_code` the request joins the call's, filed together under one code when it ends. A
-    request of a kind in EFFECTS carries its subject, and `carry` what else the hook needs to apply it."""
+    request of a kind in EFFECTS carries its subject, and `carry` what else the hook needs to apply it. `moment` ties
+    it to the moment whatever its kind; `consume` is then given it too. One whose subject binds FACTS keeps them, and the
+    key of the call without them, so that a later ask of the same call finds it once they change (`_end_changed`)."""
+    facts = {k: dict(subject[k]) for k in FACTS if k in subject} if isinstance(subject, dict) else {}
     entry = {"kind": kind, "digest": digest(kind, subject), "summary": summary,
-             **({"moment": True} if kind in MOMENT or getattr(_ISSUER, "moment", False) else {}),
+             **({"moment": True} if moment or kind in MOMENT or getattr(_ISSUER, "moment", False) else {}),
+             **({"key": digest("", {k: v for k, v in subject.items() if k not in FACTS}), "facts": facts} if facts else {}),
              **({"subject": subject, **(carry or {})} if kind in EFFECTS else {})}
     if CALL:
         CALL[0]["entries"] += [] if any(e["digest"] == entry["digest"] for e in CALL[0]["entries"]) else [entry]
@@ -305,11 +341,59 @@ def _file_request(entries: list, code: str) -> str:
             return path.stem  # an unchanged retry keeps the original presentation time and preview
     while (folder / f"{code}.json").exists() or (_dir("answered") / f"{code}.json").exists():
         code = _new_code()
+    since = _end_changed(entries, me) if IN_HOOK and me else ""
     filed = {**entries[0], "at": now, "session": me, **_record_end(me), **({"also": entries[1:]} if entries[1:] else {}),
-             **({} if IN_HOOK else {"by": "shell"})}
+             **({} if IN_HOOK else {"by": "shell"}), **_kept_call(entries), **({"since": since} if since else {})}
+    if IN_HOOK:  # a request can hold a whole private message
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(0o700)
     paths.write_json(folder / f"{code}.json", filed)
     _row(filed, "asked")
     return code
+
+
+def _end_changed(entries: list, me: str) -> str:
+    """End this chat's asks, waiting or approved and unused, of the calls these entries ask for whose files, commits or
+    remote tips have changed since, and say what changed since the newest of them. One of another chat, or one a shell
+    filed, is left alone; a code that carried other requests beside such a one ends whole."""
+    fresh, ended = {e["key"]: e["facts"] for e in entries if e.get("key")}, []
+    for path in [p for name in ("requests", "effects", "grants") for p in _dir(name).glob("*.json")] if fresh else []:
+        data = paths.read_json(path)
+        if data.get("session") != me or data.get("shell") or data.get("by") == "shell":
+            continue
+        moved = [_moved(e["facts"], fresh[e["key"]]) for e in _entries(data)
+                 if e.get("key") in fresh and e.get("facts") != fresh[e["key"]]]
+        if moved:
+            path.unlink(missing_ok=True)
+            changed(data)
+            ended.append((float(data.get("asked") or data.get("at") or 0), moved[0]))
+    return max(ended)[1] if ended else ""
+
+
+def _moved(old, new: dict) -> str:
+    """What differs between the facts two asks of one call bound: which file's bytes, which commit, which remote tip."""
+    said, old = [], old if isinstance(old, dict) else {}
+    for name in FACTS:
+        was, now = (side.get(name) if isinstance(side.get(name), dict) else {} for side in (old, new))
+        for item in sorted(k for k in {*was, *now} if was.get(k) != now.get(k)):
+            (ref, before), (there, after) = (str(side.get(item) or "").rpartition(" ")[::2] for side in (was, now))
+            branch = (there or ref).replace("refs/remotes/", "", 1)
+            what = (f"the remote branch {branch or 'tip'} in {short(item)}" if name == "tips" else f"the commit of {short(item)}")
+            said.append(f"the bytes of {item}" if name == "files" else
+                        f"{what} is {after[:10] or 'not readable'}, and was {before[:10] or 'not readable'}")
+    return "; ".join(said[:6]) + (f"; and {len(said) - 6} more" if len(said) > 6 else "")
+
+
+def short(place: str) -> str:
+    """A checkout by its folder's name; `<branch> of <folder>` for a branch a push names there."""
+    branch, sep, root = place.rpartition(" of /")
+    return f"{branch} of {os.path.basename(root)}" if sep else os.path.basename(place)
+
+
+def since_then(code: str) -> str:
+    """For the hold of a request that replaced an ask of the same call: what changed; "" where it replaced none."""
+    moved = paths.read_json(_request_file(code)).get("since")
+    return f" Changed since this call was last asked for: {moved}. That ask, and any approval of it, has ended." if moved else ""
 
 
 CALL: list = []  # while one call is judged (`one_code`): {"shown": the code its requests said, "entries": them, "code"}
@@ -886,6 +970,24 @@ def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = 
     return said
 
 
+def _acknowledged(data: dict, now: float, shell: bool) -> tuple:
+    """(how long ago the approved action was asked for; past 15 minutes, what the chat does first and the exact call the
+    guard kept with the ask, so that nothing rests on the chat's memory of it). A shell's own words are never repeated as it."""
+    age = max(0, int(now - float(data.get("at", now))) // 60)
+    asked = f", asked {f'{age // 60} h {age % 60} min' if age >= 60 else f'{age} min' if age else 'less than a minute'} ago"
+    if now - float(data.get("at", now)) <= START_SECONDS:
+        return asked, ""
+    call = data.get("call") if not shell and isinstance(data.get("call"), dict) else {}
+    then = (" Read the live thread first: if it moved since the ask, do not send, and come back with the difference."
+            if any(e["kind"].split("-")[0] == "send" for e in _entries(data)) else "")
+    if "input" in call:
+        then += f" Make this exact call, unchanged: {_call_text(call)}"
+    elif call:
+        then += (f" The call to {call.get('tool')} was too large to keep, or types words, which are never kept ({call.get('size')} bytes of JSON, SHA-256 {call.get('sha256')}): "
+                 "make it unchanged from the preview shown with the ask.")
+    return asked, then
+
+
 def _receive(code, me, transcript_path, ended, held, dsh=False):
     """Receive each reply independently. Only the harness record can authorize dispatch."""
     now = time.time()
@@ -910,7 +1012,7 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
     late, typed = now >= ends, now
     decision = {"code": code, "asked": asked, "until": ends, "at": now, "session": me, "shell": shell, **ended,
                 **({"moment": True} if _tied(data) else {})}
-    verified = not late
+    verified, (age, then) = not late, _acknowledged(data, now, shell) if held is not None else ("", "")
     if data and late:
         decision["delayed"] = True
         shown, _, reason = _backing(decision, {"session_id": me, "transcript_path": transcript_path})
@@ -938,10 +1040,13 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
                     now > _until(previous) + START_SECONDS)):
                 continue  # a delayed reply can replace only a decision past both possible windows
         paths.write_json(target, {**(entry if effect else {}), "kind": entry["kind"], "digest": entry["digest"],
-                                  "summary": entry.get("summary", ""), **decision})
+                                  "summary": entry.get("summary", ""), **{k: entry[k] for k in ("key", "facts") if k in entry},
+                                  **decision})
         if verified:
             label = f" (code {code})" if held is not None else ""
-            said.append(entry.get("summary", "") + SHELL * shell + label)
+            said.append(entry.get("summary", "") + SHELL * shell + label + age)
+    if said and then:
+        said[-1] += "." + then
     _outcome(code, data, "granted" if verified else "delayed", typed)
     paths.write_json(answered_file, {"left": [], "session": me})
     pending_file.unlink(missing_ok=True)
@@ -1231,7 +1336,7 @@ def answered(kind: str, subject, session: dict | None = None) -> bool:
                                                                               e["digest"] in spent.get("left", [])]})
                 if rest:
                     paths.write_json(file, {**rest[0], "also": rest[1:], "session": me, **({"moment": True} if _tied(data) else {}),
-                                            **{k: data[k] for k in ("at", "record_end", "read_to", "told", "by") if k in data}})
+                                            **{k: data[k] for k in ("at", "record_end", "read_to", "told", "by", "call", "since") if k in data}})
                 else:
                     file.unlink(missing_ok=True)
                 _row({**data, "kind": kind, "also": []}, "used", typed=shown[0])
@@ -1352,7 +1457,7 @@ def _same_decision(data, me, kind, key):
             and type(data.get("asked")) in (float, int) and data["asked"] > 0 and not _withdrawn(data))
 
 
-def consume(kind: str, subject, session: dict | None = None) -> bool:
+def consume(kind: str, subject, session: dict | None = None, *, moment: bool = False) -> bool:
     """True once for a live grant of exactly this subject that the principal's own prompt backs. The
     grant is read before it is spent, so a deadline that ends the read leaves it for the identical retry (2026-11-15:
     two grants were spent, then the read ran past the hook's 4 s); a grant that does not hold, or that the record does
@@ -1381,9 +1486,9 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
     data = data if isinstance(data, dict) else {}
     if not _owned(data, me):
         return False
-    # A browser or computer-use step takes only a grant whose ask was marked as tied to the moment: a shell writes its own
-    # requests, and one that names such a step without the mark must not give it a day.
-    fits = data.get("kind") == kind and (_tied(data) or not getattr(_ISSUER, "moment", False))
+    # A browser or computer-use step, and any call given as tied to the moment, takes only a grant whose ask was marked so: a
+    # shell writes its own requests, and one that names such a step without the mark must not give it a day.
+    fits = data.get("kind") == kind and (_tied(data) or not (moment or getattr(_ISSUER, "moment", False)))
     shown, record, problem = _backing(data, session) if fits else (None, "", EXPIRED)
     with alone():
         try:
@@ -1407,7 +1512,7 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
             return True
         if problem == EXPIRED:
             return False
-    raise Unverified(unbacked(problem, request(kind, subject, str(data.get("summary", "")))))
+    raise Unverified(unbacked(problem, request(kind, subject, str(data.get("summary", "")), moment=moment)))
 
 
 EXPIRED = "the reply or its last-start deadline expired"
