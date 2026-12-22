@@ -144,7 +144,7 @@ def test_a_dsh_hold_tells_the_model_to_make_it_its_reply_and_to_run_nothing_firs
 
 # ---- a code that comes late ----------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("past", [approvals.TTL_SECONDS + 60, 2 * approvals.TTL_SECONDS + 60])  # late, and lapsed
+@pytest.mark.parametrize("past", [approvals.REPLY_SECONDS + 60, approvals.REPLY_SECONDS + approvals.START_SECONDS + 60])  # late, and lapsed
 def test_a_late_code_in_dsh_expires_unused_and_the_identical_call_gets_a_fresh_code(dsh_home, past):
     session = payload()
     first = _code(guards.check(SLACK, CALL, {}, session=session))

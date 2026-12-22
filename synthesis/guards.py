@@ -616,7 +616,7 @@ def _void(kind: str, subject) -> None:
     if approvals.previewing():
         return
     removed = approvals.void(kind, subject)
-    _after(undo=lambda: approvals.put_back(removed))
+    _after(lambda: [approvals.changed(held) for _, held in removed], lambda: approvals.put_back(removed))
 
 
 def _logged(*line) -> None:
@@ -6764,7 +6764,7 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _file_request _ledger _outcome _receive _spend _withdraw_one alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
+    ("approvals", "_expire _file _file_request _ledger _outcome _receive _row _spend _withdraw_one alone answered apply changed consume grant_from_prompt keep_tellings one_code put_back remember request stage_send void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
     ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("assignments", "_post_once _transaction deliver expect hold reported"),
@@ -11009,7 +11009,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     if codes and re.search(r"(?i)\b(?:%s)\b" % "|".join(map(re.escape, codes)), command):  # how to record a hold without it (A10)
         why = ("carries a pending approval code (to see pending requests, run `synthesis approvals`), which a shell line may hand to "
                "a program that types into a session or writes its record. To record a hold, leave the code out: the call, the check "
-               "that held it and the time are the record, and the code is spent or gone within 15 minutes. To keep the hold's words "
+               "that held it and the time are the record, and the code is spent or gone within a day. To keep the hold's words "
                "whole, write the record with the harness's file tool (Write or Edit, apply_patch or write_file), which writes only "
                "the file it names")
     env, given = dict(os.environ), list(ASSIGNED.finditer(_own_text(text)))
@@ -12382,7 +12382,7 @@ def _released(session: dict | None, pages: list, add: tuple = (), drop: bool = F
     forgets the entries on these pages once a send from them is approved."""
     record = _grants(session, "typed")
     kept = [e for e in (paths.read_json(record).get("released", []) if record else [])
-            if time.time() - float(e.get("at", 0)) < approvals.TTL_SECONDS]
+            if time.time() - float(e.get("at", 0)) < approvals.START_SECONDS]
     mine = [e for e in kept if set(e.get("pages", [])) & set(pages)]
     if record and (add or drop):
         kept = [e for e in kept if not (drop and e in mine)] + ([{"pages": sorted(pages), "words": add[0], "rules": add[1],
@@ -12726,6 +12726,7 @@ def _batch_send(tool: str, tool_input: dict, step: tuple, config: dict, session:
 
 
 @_entry
+@approvals.of_the_moment()
 def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session: dict | None = None) -> str | None:
     from synthesis import sends
     apps, record = _messaging(config), _grants(session)
@@ -13581,6 +13582,7 @@ def _driven_steps(kind: str, tool: str, tool_input: dict, session: dict | None) 
 
 
 @_entry
+@approvals.of_the_moment()
 def check_driven(kind: str, tool: str, tool_input: dict, config: dict, session: dict | None = None) -> str | None:
     if kind == "read" or kind == "navigate" and _script_address(str(tool_input.get("url") or "")) is None:
         return None

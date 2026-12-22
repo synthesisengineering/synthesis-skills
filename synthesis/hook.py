@@ -276,7 +276,10 @@ def _elsewhere_note(session_id: str, codes) -> str:
 
     def name(other) -> str:
         return f"{other.project or 'no project'} in {other.harness or 'a chat'}" if other else "a chat off the board"
-    parts = [f"{name(other)} ({len(ends)} ask(s), {max(1, int((min(ends) - now) // 60))} min left)" for other, ends in chats.values()]
+
+    def left(seconds: float) -> str:
+        return f"{int(seconds // 3600)} h" if seconds >= 7200 else f"{max(1, int(seconds // 60))} min"
+    parts = [f"{name(other)} ({len(ends)} ask(s), {left(min(ends) - now)} left)" for other, ends in chats.values()]
     return ("The principal has approval asks waiting in other chats: " + "; ".join(parts) + ". Say so in one line at the "
             "start of your reply. Each is answered in the chat that asked, where its code counts.") if parts else ""
 
@@ -296,6 +299,7 @@ def user_prompt_submit(payload):
     approvals.remember(paths.session_id(payload), str(payload.get("transcript_path") or ""))  # where the CLI finds it later
     waiting, harness, record = set(approvals.pending()), paths.harness(payload), approvals.transcript(payload)
     shut = MUSE if approvals._muse(payload) else shut  # where a typed code grants nothing, and why
+    told = approvals.keep_tellings(waiting)  # when each chat told the principal of its ask, kept with it before any answer counts
     codex = harness == "codex" or bool(turn)  # Codex alone names a turn, which a typed code counts by (A39)
     explanations = []
     withdrawals = [] if shut else approvals.withdraw_from_prompt(prompt, record, paths.session_id(payload), turn, codex)
@@ -313,8 +317,8 @@ def user_prompt_submit(payload):
     carded = {c for _, _, said in approvals.card_answers(prompt) for c in approvals.mentioned(said)}
     turned = set() if shut or not codex else set(approvals.typed_codes(prompt)) - set(typed)  # in a turn he did not begin
     anew = f"Check whether the action ran; if it did not, {approvals.AGAIN}" if harness == "dsh" else ""
-    notes += [f"Not granted: no pending request has the code {c}. It may have expired (15 minutes), been used or been "
-              f"mistyped. {anew or 'Check the outcome before requesting a new preview.'}" for c in [*typed, *sorted(turned)] if c not in waiting]
+    notes += [f"Not granted: no pending request has the code {c}. It may have expired (an ask waits a day, one tied to the moment "
+              f"15 minutes), been used or been mistyped. {anew or 'Check the outcome before requesting a new preview.'}" for c in [*typed, *sorted(turned)] if c not in waiting]
     session_id = paths.session_id(payload)
     missed = {c: approvals.reply_deadline(c, session_id) for c in ([] if shut or withdrawals else approvals.mentioned(prompt))
               if c in waiting and c not in typed}
@@ -372,7 +376,7 @@ def user_prompt_submit(payload):
                          if shown else "its mail was already read: answer it in one short line and run nothing."))
         notes += _carried_since(session_id, me)
     try:
-        notes += [n for n in [_elsewhere_note(session_id, waiting)] if n]
+        notes += [n for n in [_elsewhere_note(session_id, told)] if n]
     except Exception:
         pass  # what waits in other chats must never cost a prompt
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window

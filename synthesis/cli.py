@@ -663,8 +663,8 @@ def _asks(action: str, days: float) -> int:
     for sid, kinds, _, when, until in rows:
         chat = board.load(sid)
         print("  ".join((f"{chat.project or 'no project'} ({chat.harness or 'unknown'})" if chat else sid[:8], ", ".join(kinds),
-                         "told " + time.strftime("%H:%M", time.localtime(when)),
-                         "reply by " + time.strftime("%H:%M:%S %Z", time.localtime(until)))))
+                         "told " + time.strftime("%Y-%m-%d %H:%M", time.localtime(when)),
+                         "reply by " + time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(until)))))
     print("Each is answered in the chat that asked, where its code counts." if rows else "No approval ask is waiting in any chat.")
     return 0
 

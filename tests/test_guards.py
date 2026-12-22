@@ -40,7 +40,7 @@ def test_the_cli_offers_no_way_to_approve():
 
 def test_expired_approval_does_not_open_the_gate(monkeypatch, principal):
     principal(guards.check(SLACK, MESSAGE, {}))
-    monkeypatch.setattr(approvals, "TTL_SECONDS", -1)
+    monkeypatch.setattr(approvals, "START_SECONDS", -1)
     assert guards.check(SLACK, MESSAGE, {}) is not None
 
 
@@ -300,8 +300,9 @@ def test_a_spent_or_expired_approval_leaves_no_file_behind(isolated_home, monkey
     guards.check(SLACK, {**MESSAGE, "message": "another"}, {})
     import os
     import time
-    old = time.time() - approvals.TTL_SECONDS - 60
+    old = time.time() - approvals.REPLY_SECONDS - approvals.START_SECONDS - 60
     for f in (isolated_home / "approvals" / "requests").iterdir():
+        f.write_text(json.dumps({**json.loads(f.read_text()), "at": old}))
         os.utime(f, (old, old))
     code = approvals.request("send", "fresh", "fresh")
     assert [f.stem for f in (isolated_home / "approvals" / "requests").iterdir()] == [code]

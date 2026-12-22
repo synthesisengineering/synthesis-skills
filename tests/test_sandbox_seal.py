@@ -277,8 +277,9 @@ def test_a_shells_request_planted_under_a_code_the_hook_showed_after_it_expired_
     command that reads his prompt itself (`answered`)."""
     monkeypatch.setattr(approvals, "IN_HOOK", True)
     x = approvals.request("deploy", {"cmd": "wrangler pages deploy A"}, "deploy A")
-    old = time.time() - approvals.TTL_SECONDS - 60
-    os.utime(paths.approvals() / "requests" / f"{x}.json", (old, old))
+    old, held = time.time() - approvals.REPLY_SECONDS - approvals.START_SECONDS - 60, paths.approvals() / "requests" / f"{x}.json"
+    paths.write_json(held, {**paths.read_json(held), "at": old})
+    os.utime(held, (old, old))
     approvals.request("deploy", {"cmd": "another"}, "another hold")  # any later hold expires X
     assert not (paths.approvals() / "requests" / f"{x}.json").exists()
     b = {"cmd": "wrangler pages deploy B --branch main"}

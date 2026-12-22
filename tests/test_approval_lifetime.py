@@ -14,6 +14,9 @@ from synthesis import approvals, cli, decisions, guards, hook, paths
 
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
+    """A chat on a clock of its own whose asks wait 15 minutes, the window these tests were written to: what they hold is
+    how a reply behaves around an ask's deadline, whatever its length. test_ask_windows.py holds the lengths."""
+    monkeypatch.setattr(approvals, "REPLY_SECONDS", approvals.START_SECONDS)
     now = [time.time() - 3600]  # all simulated events precede the real filesystem cleanup clock
     monkeypatch.setattr(approvals, "time", SimpleNamespace(time=lambda: now[0]))
     record = paths.transcript_roots()["claude-code"] / "receipts.jsonl"
@@ -289,7 +292,7 @@ def test_status_shows_only_this_chats_decision_and_withdrawal_survives_a_replaye
     message("approve " + first)
     [(c, state, deadline, summary)] = approvals.outstanding(session)
     assert c == first and state == "Approved · start by" and "Receipt one" in summary
-    assert abs(deadline - now[0] - approvals.TTL_SECONDS) < 0.001
+    assert abs(deadline - now[0] - approvals.START_SECONDS) < 0.001
     capsys.readouterr()
     assert cli.cmd_approvals(SimpleNamespace(session=session["session_id"])) == 0
     report = capsys.readouterr().out
