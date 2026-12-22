@@ -12,8 +12,8 @@ Codex and Muse while remaining compatible with the Agent Skills standard.
   Codex interface.
 - `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json` and
   `.muse-plugin/plugin.json` own the three client manifests, and
-  `.dsh-plugin/package.json` the DeepSeek Harness adapter's (synthesis claims no
-  protection in dsh until its live run passes). Their versions must match.
+  `.dsh-plugin/package.json` the DeepSeek Harness adapter's (synthesis claims
+  protection in dsh only as far as its live run passed). Their versions must match.
 - `.agents/plugins/marketplace.json` and
   `.claude-plugin/marketplace.json` own marketplace discovery.
 - `hooks/hooks.json` owns lifecycle-hook registration: Claude Code reads it, and setup declares it in Codex's own

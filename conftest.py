@@ -18,6 +18,7 @@ sandbox tests could not start and four skipped themselves).
 """
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -26,7 +27,7 @@ import pytest
 @pytest.fixture
 def recipient_check_files(tmp_path):
     """Supply synthetic editorial readings to tests that exercise a later stage of a send."""
-    from synthesis.recipient_review import Draft
+    from synthesis.recipient_review import Draft, OPENING
 
     def capture(recipients, text, attachment=None, prior=None, routing=None):
         if not recipients or not text.strip() or "\0" in text:
@@ -34,16 +35,17 @@ def recipient_check_files(tmp_path):
         current = {"body": text, "recipients": {who: list(prior or []) for who in recipients}, **(routing or {})}
         if attachment:
             current["attachment_names"] = [attachment["name"]]
+        word = re.search(r"\w+", Draft(current).opening[1]).group(0)  # the opening's first word, for a reader new to it
+        current["introduction"] = {**{key: [word] for key in OPENING}, "names": {}}
         draft = Draft(current)
-        reading = {"trigger": {"answer": "The supplied fixture message.", "quote": text},
-                   "recipient": {"answer": "The person addressed in the fixture.", "quote": text},
-                   "action": {"answer": "No separate action specified.", "quote": None},
-                   "event_status": {"answer": "No event specified.", "quote": None}}
-        if not prior:
-            reading["context"] = {"answer": "The fixture addresses this subject in its body.", "quote": text}
+        reading = {key: {"answer": "The fixture message's own words.", "quote": word} for key in OPENING}
+        reading.update(action={"answer": "No separate action specified.", "quote": None},
+                       event_status={"answer": "No event specified.", "quote": None},
+                       names={"answer": "No name is new here.", "defined": {}}, example={"answer": "None.", "quote": None})
         evidence = {"draft_sha256": draft.digest, "readings": {
-            who: {"view_sha256": draft.reader_view(who)["view_sha256"], "verdict": "ready", "reading": reading}
-            for who in recipients}}
+            who: {"view_sha256": view["view_sha256"], "verdict": "ready",
+                  "reading": {key: reading[key] for key in view["questions"]}}
+            for who, view in ((who, draft.reader_view(who)) for who in recipients)}}
         paths = (tmp_path / "current-draft.json", tmp_path / "recipient-readings.json")
         for path, data in zip(paths, (current, evidence)):
             path.write_text(json.dumps(data), encoding="utf-8")

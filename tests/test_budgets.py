@@ -3376,8 +3376,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # and due steps, moved deadlines recorded, nudges grouped by owner and said once); plan_text 34; nudged 19; main 29 and
 # the closing guard 13.
 # Then the core 514 more and the plugin 700, for backlog C9 (2026-12-01): DeepSeek Harness, steps 1 to 4 of that day's
-# research and plan, with the doctor's lines and the live run's checklist; synthesis claims no protection in dsh until
-# that run passes. synthesis/dsh.py 307, new: its docstring 13; its imports 12 with their blank lines; the constants 14
+# research and plan, with the doctor's lines and the live run's checklist; synthesis claimed no protection in dsh until
+# that run passed. synthesis/dsh.py 307, new: its docstring 13; its imports 12 with their blank lines; the constants 14
 # (PACKAGE, PROFILES, FLOOR and NEXT, ENGINES, FORMATS, FULL, NOT_PROTECTED over 2, the LOG and VERSION patterns, BEGIN
 # and END, BLOCK over 3) with the blank line before them; then, each with its 2 blank lines, home 3, installed 5, encode 8
 # (a session id escaped by UTF-16 unit, as dsh escapes it), record 21 (the newest generation under the recorded root
@@ -4989,6 +4989,82 @@ PLUGIN_BUDGET += 5 + 3 + 2 + 2
 # lines before it and the two after (4). decisions.py's refusal asks it in the line that matched the text (0).
 CORE_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
 PLUGIN_BUDGET += 4 + 2 - 2 + 2 + 36 + 4
+# 5.72.0. A reader new to a message's context reads its opening: 77 lines, all in recipient_review.py, and the core's
+# ceiling rises by 77; the plugin's rises by 79, with 2 in the root conftest.py. The re import takes 1, the new reader's
+# questions with their note 5, and the paragraph pattern and the sixty-word opening 2. _opening takes 11: its line and
+# docstring (3), a message of sixty words or fewer read whole (2), its paragraphs (1), a greeting line passed over (2)
+# and the cut at the sixtieth word (1), with the two blank lines after it (2). _beyond takes 7: its line and docstring
+# (2), the names taken out (2) and the words left (1), with two blank lines (2). Checking the sender's introduction
+# takes 17: its note (2), the opening (1), the introduction where there is one (2) and its names (1), each answer's
+# words in the opening (4, one of them requiring why now and why these readers, and what is introduced with how it
+# helps as both or neither), each new name with its defining words (2), the refusal (2), the plain words beyond a
+# product's name (2) and the introduction bound into the draft's fingerprint (1). known() takes 4 with the blank line
+# after it, the view's refusal of a new reader with no introduction 2, passing over names in the quotation loop 2, and
+# asking the new reader's check 2. _first_contact takes 24: its line and docstring (3), the names a reader lists (4),
+# each defined at its first use in the sender's words (5), where the example starts (2), each opening answer before it
+# in the sender's words (7, two of them for an answer left empty where nothing is introduced), the plain-words check
+# (2) and the blank line after it (1). The fields read, the questions asked, the passages searched and the quotations
+# that may be null change in place (0). conftest.py's fixture answers the new questions from its opening's first word:
+# the re import (1), that word and the introduction (2), the reading built from the questions (4 lines where there were
+# 6) and the readings keyed by each reader's own questions (3 where there were 2).
+CORE_BUDGET += 1 + 5 + 2 + 11 + 7 + 17 + 4 + 2 + 2 + 2 + 24
+PLUGIN_BUDGET += 1 + 5 + 2 + 11 + 7 + 17 + 4 + 2 + 2 + 2 + 24 + 1 + 2 - 2 + 1
+
+# A91, the release after 5.71.0: a session holds one board wake at most, and a wake whose mail was read by the time it
+# is delivered runs no turn: 56 lines, and each ceiling rises by 56. board.py takes 31: the session's `prompted` time
+# (1); the wake's fixed text, moved from wait.py, and WAKE_GRACE (2); _wake, the record's path (2); claim_wake (11: its
+# line and docstring 5, the lock 1, reading the record, the session and the time 1, the pending test and its answer 2,
+# the new record and its answer 2); woken (7: its line and docstring 3, the text test and its answer 2, taking the
+# record down 1, the answer 1); and the two blank lines before each of the four (8). _claim_lock takes the lock's name
+# in place (0). hook.py takes 17: WOKEN with the two blank lines after it (3); user_prompt_submit's docstring (1); at a
+# wake's delivery, taking its record down (1), the block with its test and return (4) and the turn's start recorded
+# (2), the inbox read moved before the notes (0: 1 in, 1 out); the note for a wake whose turn runs (3); and stop's turn
+# end, recorded in a `finally` only for a turn that ends (3: `reason` set before the try and in the fail-open branch,
+# and the `finally`; its six lines moved, 6 out and 6 in). wait.py takes 8: the text moved out (-1), wake's docstring
+# (2), the pending wake's claim, test and answer (3), and a failed queue kept as a value whose record is dropped (4:
+# the failure read in the try 1, the success test and answer in place of the one return 1, the drop 1 and the
+# failure's answer 1).
+CORE_BUDGET += 31 + 17 + 8
+PLUGIN_BUDGET += 31 + 17 + 8
+
+# The call before the ask in a DeepSeek chat, and a shell its sandbox keeps out of the synthesis home (a live run of
+# 2026-12-21): 49 lines, and each ceiling rises by 49. decisions.py takes 4: the dsh guide two lines longer, with the
+# call first and the code left to the tool result (2), the note on why (1), and the send-back of a code no call
+# returned carrying that guide in dsh (1). project.py takes 14: Unbound, the brief read and what the board still has,
+# with its docstring and the two blank lines after it (10), the line of resume's docstring that names it (1), and the
+# board's refused write raised as Unbound (3). cli.py takes 27: resume printing the brief and the one line, and exiting
+# 1 (7); tabs telling a refused write of its record from any other error (3) and the line that says so (1); _refusal,
+# naming the sandbox only where the kernel says this process is inside one and the refusal is the sandbox's, with its
+# docstring and the two blank lines after it (15); and the import of errno (1). tab_use.py takes 4: record, the one
+# name of the record's path, with the two blank lines after it.
+CORE_BUDGET += 4 + 14 + 27 + 4
+PLUGIN_BUDGET += 4 + 14 + 27 + 4
+
+# 5.72.0. synthesis claims protection in DeepSeek Harness as far as the adapter's live run passed, and the doctor's `dsh`
+# line and setup's install lines say whether that claim is in force: 16 more lines of the core and 18 of the whole
+# plugin, and each ceiling rises by that. dsh.py takes 15: NOT_PROTECTED's 2 lines go (-2), RUN, the run that passed,
+# takes 1, and protection 14 (its def 1, its docstring 3, the run it rests on 2, the reason it is not in force 5 and the
+# sentence either way 3) with the 2 blank lines after it (16); the module's docstring says so in its own 3 lines.
+# doctor.py takes 1: dsh_checks reads the `dsh` line's status and sentence from protection (1); its section comment, its
+# docstring and what the line says is installed change in their lines. guards.py's hold on dsh's own command says what is
+# true now in its own 5 lines. Beyond the core, setup.py takes 2: the verified repeat's line and the dry run's each print
+# the sentence on a line of their own (2); the install's lines, the release it read handed to _finish_dsh_install, and
+# the section's comment change in their lines.
+CORE_BUDGET += -2 + 1 + 16 + 1
+PLUGIN_BUDGET += -2 + 1 + 16 + 1 + 2
+# 5.72.0, the claim held to its evidence: `dsh` is ok only where the live run's step 1 holds, on the run's system, with
+# the adapter code the run was made on (held in CI by tests/test_doctor_dsh.py), and setup says no more than the doctor:
+# 9 more lines of the core and 17 of the whole plugin, and each ceiling rises by that. dsh.py takes 8: RUN's adapter
+# digest on a line of its own (1), SYSTEM, this system in RUN's words (1), and protection 6 (its docstring 1 more, the
+# first of the doctor's two lines that is not ok 1, another system 1 and that line's reason 2 among the reasons, and
+# the `ok` sentence's conditions 1 more). doctor.py takes 1: the `dsh plugin` and `dsh record` lines are read before the
+# `dsh` line, which is given them (1); dsh_plugin and dsh_record lose their underscore, since setup calls them, and the
+# docstring and the two lines that list them change in their lines. Beyond the core, setup.py takes 8: _dsh_claim, the
+# sentence from the doctor's own two lines, 6 (its def 1, its docstring 2, its body 3) with the 2 blank lines before
+# it; the verified repeat's, the dry run's and the install's lines call it, and the section's comment says so, in
+# their lines.
+CORE_BUDGET += 1 + 1 + 6 + 1
+PLUGIN_BUDGET += 1 + 1 + 6 + 1 + 8
 
 
 def test_core_stays_within_its_budget():

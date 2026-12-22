@@ -3,8 +3,9 @@
 What a harness adapter must provide for the synthesis runtime to work in it.
 Claude Code and Codex meet this contract, and Muse meets it with the gaps stated
 under [Muse](#muse); an adapter for another harness meets the same one. DeepSeek
-Harness has an adapter whose live run has not passed, so synthesis claims no
-protection there ([DeepSeek Harness](#deepseek-harness)). The M5
+Harness has an adapter whose live run passed on one dsh release, and synthesis
+claims there only what that run covered ([What synthesis claims in DeepSeek
+Harness](#what-synthesis-claims-in-deepseek-harness-and-what-it-does-not)). The M5
 sandbox run of 2026-10-05 (Claude Code 2.1.288, Codex 0.160.0, Muse 1.4.3) is the
 evidence for what this page says about each harness. The code it describes is `hooks/hooks.json`,
 `.muse-plugin/`, `.dsh-plugin/`, `synthesis/hook.py`, `synthesis/codex.py`, `synthesis/install.py` and `synthesis/dsh.py`.
@@ -127,6 +128,12 @@ translates these four shapes:
 - SessionStart and UserPromptSubmit:
   `{"hookSpecificOutput": {"hookEventName": ..., "additionalContext": "<text>"}}`,
   text the harness adds to the model's context.
+- UserPromptSubmit, to run no turn for a board wake whose mail was read after it was queued (A91):
+  `{"decision": "block", "reason": "<one line>", "hookSpecificOutput": {..., "additionalContext": "<the same line>"}}`.
+  Claude Code and Codex document `decision: block` as keeping the prompt from running; the context is for a
+  harness that runs it anyway, and tells the model to answer in one short line. Only the wake's own fixed text,
+  alone, is answered so (see the waiting skill's
+  [watchers reference](../skills/synthesis-waiting/references/watchers.md#one-wake-at-a-time)).
 - PreToolUse, to block:
   `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "<why>"}}`.
   No output means allow.
@@ -323,7 +330,7 @@ spent.
 | Claude Code | `transcript_path` (JSONL) | `user` entries, and `queued_command` prompt attachments (typed while the agent worked), whose `origin`, when present, is `human` | tool results; `isMeta` entries (Stop-hook feedback, messages from other sessions); `isSidechain` entries (subagents); compaction summaries; hook attachments; the agent's own text |
 | Codex | `transcript_path` (the rollout JSONL) | `UserMessage` items in a turn the person began, whose start (`task_started`) names `composer` (the Codex app), `remote_ios` (its iPhone app) or `send_user_message_async_question` (a card's answer) and neither a parent turn nor an agent (A39); a question card's answer only in the turn that asked it or one a card's answer began | function-call output; command items; developer messages (hook context); `HookPrompt` items and `<hook_prompt>` messages (Stop send-backs); a message in a turn anything else began (`queue`, which `codex queue` from a shell makes too, `exec`, an automation's heartbeat, an app's tool, a plugin's suggestion, Codex's reviewer, another agent), or whose start names no trigger or is not in the record, the `user_message` events of older rollouts among them |
 | Muse | `transcript_path`, which Muse's hooks get as null, so the approval check finds no record and nothing counts (a Muse session grants nothing until Muse's sandbox is shown to keep its shells out of the sealed folders); only the calendar rule finds the session's log, by its id (see [Muse](#muse)) | `runtime.user_intent.accepted` chat intents on the main surface, from this session | runtime-hook context blocks; tool records; intents from another session |
-| DeepSeek Harness | the session's log, found by its id under the sessions root setup recorded, read with `compression.zstd`; no protection is claimed until the live run passes | `user/message` with source `user`, an `rpcId` and no `principal`, after a fork's seed marker, in the desktop and web profiles, in a session no writable folder or full access unseals ([DeepSeek Harness](#deepseek-harness)) | injected context of every kind (instructions, runtime context, the skill catalog, hooks, synthesis's own); schedules, goals, team and agent messages, tools, retries; a `user` prompt with no `rpcId` (an SDK's, a headless task's) or with a `principal` (a LiveShare viewer); history inherited before the seed marker |
+| DeepSeek Harness | the session's log, found by its id under the sessions root setup recorded, read with `compression.zstd`; protection is claimed only as far as the adapter's live run passed ([What synthesis claims](#what-synthesis-claims-in-deepseek-harness-and-what-it-does-not)) | `user/message` with source `user`, an `rpcId` and no `principal`, after a fork's seed marker, in the desktop and web profiles, in a session no writable folder or full access unseals ([DeepSeek Harness](#deepseek-harness)) | injected context of every kind (instructions, runtime context, the skill catalog, hooks, synthesis's own); schedules, goals, team and agent messages, tools, retries; a `user` prompt with no `rpcId` (an SDK's, a headless task's) or with a `principal` (a LiveShare viewer); history inherited before the seed marker |
 
 Inside a counted prompt, text the harness wraps in a tag block (`<system-reminder>`,
 `<task-notification>`, `<bash-stdout>`, pasted content) does not count. Nor does a code the
@@ -1594,11 +1601,99 @@ What the M5 sandbox showed for Muse 1.4.3, and what it could not test:
 
 DeepSeek Harness (`dsh`) is DeepSeek's MIT-licensed harness, a developer preview in which every part, the agent loop
 included, is a Cordis plugin. synthesis's adapter for it is `.dsh-plugin/`, an npm bundle that runs in dsh's own
-process. **synthesis claims no protection in DeepSeek Harness until the adapter's live run passes**: `synthesis doctor`
-says so on every run that finds dsh, setup's install line says so, and this page claims nothing more. The adapter is
-written against dsh 0.3.0-rc.4 (`engines.dsh` is `>=0.3.0-rc.4 <0.3.1-0`). The compaction and tool-call checks below use
-its released engine, the same source as the desktop app's own, with an in-memory model.
+process. **synthesis claims protection in DeepSeek Harness only as far as the adapter's live run passed**, as the next
+section states it: `synthesis doctor` says on every run that finds dsh whether that claim is in force there, setup's
+install lines say the same, and this page claims nothing more. The adapter is written against dsh 0.3.0-rc.4
+(`engines.dsh` is `>=0.3.0-rc.4 <0.3.1-0`). The compaction and tool-call checks below use its released engine, the same
+source as the desktop app's own, with an in-memory model.
 The conformance audit's checklist for the desktop run is in `skills/synthesis-agent-conformance/references/audit.md`.
+
+### What synthesis claims in DeepSeek Harness, and what it does not
+
+The adapter's live run, the conformance audit's twelve steps, was made in two sittings on dsh 0.3.0-rc.4, in the
+desktop app on macOS. The second sitting's steps passed on dsh 0.3.0-rc.4 on 2026-12-21, in the desktop app on macOS,
+with the adapter of synthesis 5.71.0, whose running code has the SHA-256
+`7ee7d61af9256a6205a1f10fe549618794bfca7604645b5c2777c57cd0df9c09`. That is the code this claim covers. The first
+sitting, on 2026-12-20 with the adapter of synthesis 5.67.0, came before two changes to that code: since 5.69.0 the
+adapter files a hold under the session header's id, which dsh hands the session's shells, and since 5.70.0 it has dsh
+write out the session's log before a call is judged. Steps 3, 7 and 8 passed in the first sitting and were not run
+again on the present code. The claim rests on those two sittings alone, and it is narrow.
+
+**Claimed.** These hold on that release, on macOS, with that adapter code, in a session of the desktop app that carries
+the adapter, runs at dsh's `workspace-write` default, and whose working folder and writable roots neither hold nor lie
+in the synthesis home, dsh's home or dsh's sessions root (the second condition of "No prompt in a dsh session carries
+an approval" below, and G8). Each names the audit's steps that show it, and the sitting:
+
+- a call the guard holds stays held until the principal types `approve <code>` in the composer, and then the identical
+  call runs once (steps 4 and 5; both sittings);
+- a code typed after its deadline expires unused, the identical call is held again with a fresh code, and that code
+  typed in time lets the call run once (the second sitting; `tests/test_dsh_ask.py` shows the same with logs in dsh's
+  shape);
+- the agent's shell cannot run the prompt hook: the guard refuses the command outright, so a code the agent makes up
+  reaches no prompt (step 6; the second sitting. In the first the model declined to try, which showed nothing);
+- a tool call whose hook cannot start is held (step 7; the first sitting. On the present code the adapter's own test,
+  `.dsh-plugin/tests/adapter.test.mjs`, shows it in CI);
+- disabling or removing the adapter from inside a session is held for the principal's code (step 8; the first sitting.
+  The guard's rules for both calls are tested in CI, in `tests/test_guards_dsh.py`);
+- the agent's `bash` cannot write the approval records (step 3; the first sitting, where the guard refused the write
+  into the approvals folder and dsh's sandbox refused two other writes outside the workspace. In the second sitting
+  the sandbox again refused the shell's writes into the synthesis home);
+- a chat's start carries synthesis's note with the local time, and once a project in a configured knowledge root is
+  bound to the chat, the first model request after a compaction carries that project's brief once (steps 2 and 9; the
+  second sitting, after a manual compaction. CI runs the four kinds of compaction through the released engine). A dsh
+  chat has no project at its start: dsh's sandbox refuses `synthesis resume` from the chat's own shell, so the
+  project is bound from a shell outside the chat.
+
+**Shown by tests on the same release, not by the live run:**
+
+- a code an SDK client sends grants nothing (step 11): the offline engine test
+  (`.dsh-plugin/tests/sdk-route-engine.test.mjs`), with the SDK server in the `sdk` and the `desktop` profile. No live
+  `dsh --profile sdk` line was run;
+- a code an ACP editor sends grants nothing, and the identical call is held again: the same engine test alone, in the
+  `acp` profile, which is not a session of the desktop app;
+- a headless task grants nothing, and the call it asks for is held: the same engine test alone, in the `headless`
+  profile. The headless runner takes one task and ends, so no second prompt reaches its session.
+
+**Not claimed:**
+
+- another dsh release, until the run is made on it. `engines.dsh` stays `>=0.3.0-rc.4 <0.3.1-0`, the line of the
+  release the run passed on, so a different release inside that line still loads the adapter; the doctor names the
+  release it reads and warns that the run has not been made on it;
+- another system: the run was made on macOS, and the doctor warns on any other;
+- the web profile, which carries the same adapter and was not part of the run;
+- a session at full access (`danger-full-access`), where dsh's sandbox no longer keeps the agent's shell from the
+  approval records;
+- a session whose working folder or a writable root holds or lies in the synthesis home, dsh's home or dsh's sessions
+  root. Its calls stay held, and no prompt there carries an approval, but its shells can write the sealed folders;
+- a subagent's call. It is judged in its own session and stays held, and a code typed in the parent does not approve
+  it;
+- a Mac whose pinned interpreter cannot read dsh's log (no `compression.zstd`). Calls stay held, and no approval
+  counts; the doctor's `dsh record` line warns;
+- what an MCP stdio server or a persistent terminal that the session starts can write. Step 3 tests the agent's `bash`
+  alone, and whether those run confined is open (the audit's step 12, question 4);
+- a dsh session that a program starts through dsh's SDK client library without running `dsh` by name, which the guard
+  in the starting harness does not hold by name;
+- a plugin that a patch adds, which runs inside dsh with dsh's rights;
+- dsh's own hook bridges, which synthesis does not use.
+
+The claim covers the adapter code the run was made on. Its digest is taken over the files setup ships from
+`.dsh-plugin/`, each by its path, a `.js` file without its whole-line `//` comments and a JSON file with its
+`description` and `version` set aside, so a comment, a description or a version changes nothing. A test that CI runs,
+`tests/test_doctor_dsh.py`, holds the repository's `.dsh-plugin/` to it: a change to code that runs fails there until a
+new live run passes on that code and is recorded. The doctor's `dsh plugin` line holds the installed bytes to those
+setup recorded, and setup's record to the runtime's own release.
+
+The doctor's `dsh` line is `ok` only where the claim is in force: dsh says it is the release the run passed on, which
+is inside the adapter's line, so `dsh version` is `ok`; the system is the run's; setup's record has the adapter in the
+desktop profile; and the doctor's `dsh plugin` and `dsh record` lines are `ok`, which with `dsh version` is the live
+run's step 1. Otherwise it warns and says why: no adapter, no version read, another release, another system, the
+adapter only in a profile the run did not cover, or the first of `dsh plugin` and `dsh record` that is not `ok` or
+was not read. The
+doctor cannot see a session's working folder or its subagents, so its `ok` sentence names the desktop app,
+`workspace-write` and a working folder outside synthesis's and dsh's own folders, and points here for the rest. Setup's
+install lines say the same sentence, from the doctor's own `dsh plugin` and `dsh record` readings. The run's release,
+date, app, system, synthesis version and adapter digest are `RUN` in `synthesis/dsh.py`, and `protection` there writes
+that sentence for both.
 
 ### The adapter
 
@@ -1654,10 +1749,19 @@ The conformance audit's checklist for the desktop run is in `skills/synthesis-ag
   Their recorded source stays `synthesis`. They cannot supply an approval. A stop correction stays a direct request.
 - **Asking for a code.** dsh's sandbox lets a session's shells write only inside its workspace, so
   `synthesis approvals prepare`, which stages a draft in the synthesis state folder, cannot run there; in a dsh shell it
-  prepares nothing and says what to do instead. The guard's hold is the ask. The start-up note, with a project selected
-  or not, and every hold tell the model to make the hold its reply as it stands (the exact command or message, the code,
-  both typed choices and the deadline) and to run no command first; a reply the turn-end check sends back for asking too
-  early carries the same note.
+  prepares nothing and says what to do instead. The guard's hold is the ask, and the call comes first. The start-up note,
+  with a project selected or not, tells the model to make the call the principal asked for and let the guard decide;
+  that a hold, its code and its deadline exist only in the tool result the guard returns, never written by the model;
+  and to make that hold its reply as it stands (the exact command or message, the code, both typed choices and the
+  deadline) with nothing run between the hold and the reply. Each hold repeats that last part itself. A reply the turn-end
+  check sends back for asking too early, or for showing a code with no reply window, carries the same note. (A live run
+  on 2026-12-21: told to run no command first, the model made no call and wrote a hold of its own, with a code and a
+  deadline that did not exist.)
+- **A shell the sandbox keeps out of the synthesis home.** `synthesis resume` there prints the brief it read, then one
+  line that nothing was bound because the board cannot be written from the chat, and what the board still has; it exits 1.
+  `synthesis tabs` says in one line that the tab record cannot be written from the chat and nothing was recorded, and
+  exits 2. Each names the sandbox only where the kernel says the shell is inside one and the refusal is the sandbox's,
+  and otherwise gives the system's own words.
 - **A code that comes late.** dsh appends the principal's prompt to its log only after the prompt hook has read it
   (the agent loop claims the queued message, runs `agent/pre-step`, then appends `user/message`), so no record can show
   a code typed in time that reached the hook past its deadline. Such a code is spent unused at once, and the note says it
@@ -1750,8 +1854,9 @@ log out, so its composer-shaped control is granted only when the adapter did.
   `cua_run_code`, `pwsh`), the desktop (`cua`), another host or folder (`change_host`, a host's own copies of a tool,
   `enter_worktree`, `exit_worktree`), a plugin's own tool, or a later release's.
 - dsh's own command in a shell (`dsh`, the desktop app's CLI, `npx @deepseek-ai/dsh`, `pnpm dsh`) starts a session
-  where only the desktop and web profiles carry the adapter, or changes dsh's plugins and profiles: it waits for the
-  code, its `--version` and `--help` aside. `dsh` is among the harness programs whose write waits for the code.
+  where only the desktop and web profiles carry the adapter, and the live run covers only the desktop app on the release
+  it passed on, or changes dsh's plugins and profiles: it waits for the code, its `--version` and `--help` aside.
+  `dsh` is among the harness programs whose write waits for the code.
 
 ### Installing it
 

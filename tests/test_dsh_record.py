@@ -5,7 +5,8 @@ dsh keeps each session as an append-only log: a header line, then one event a li
 of its own (.jsonl.zstd). Its user/message events tell the principal's typed prompt (source `user` with an rpcId and no
 principal) from injected and automated text. The logs here are made inside each test in the shapes dsh's persistence
 catalog and its committed v4 snapshots show (dsh-v0.2.2-rc.5; 0.3.0-rc.4 writes the same), every identifier made up.
-Until the live run passes, synthesis claims no protection in dsh; these tests hold what the record can and cannot carry.
+synthesis claims protection in dsh only as far as the adapter's live run passed (dsh.RUN); these tests hold what the
+record can and cannot carry, on that release and around it.
 """
 
 import glob

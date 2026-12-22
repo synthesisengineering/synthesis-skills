@@ -56,9 +56,13 @@ def target(instance, tab):
     return f"{instance}/{tab}"
 
 
+def record():
+    return paths.board() / "browser-tabs" / "usage.sqlite3"
+
+
 @contextmanager
 def ledger(write=False):
-    path = paths.board() / "browser-tabs" / "usage.sqlite3"
+    path = record()
     if write:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         db = sqlite3.connect(path)
