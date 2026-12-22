@@ -5078,6 +5078,17 @@ PLUGIN_BUDGET += 1 + 1 + 6 + 1 + 8
 # index in its own 3.
 CORE_BUDGET += 1 + 1 + 4 + 1 + 12 + 1 + 3
 PLUGIN_BUDGET += 1 + 1 + 4 + 1 + 12 + 1 + 3
+# 5.73.0, the inbox read that asks before it shows (reported on 5.72.0 the evening it shipped: inside a harness's
+# sandbox a read showed a message, failed at its read marker, and the retry showed it again): 25 more lines of the
+# core, and each ceiling rises by that. board.py takes 17 for marking_refused, which asks whether the markers a read
+# leaves can be written: the 2 blank lines before it, its def 1, its docstring 3, the folders it asks about 2 (the
+# session's read markers, and the project's record of carried messages when the read has some to show), the try 1,
+# the loop 1, the folder made 1, the probe named, written and removed 3, the refusal caught and returned 2, and None
+# where nothing refused 1. cli.py's inbox takes 8: the unread messages listed in a line of their own before any is
+# shown 1, the question 1, its `if` 1, the one line it prints in 4, and the exit 1. guards.py names the new writer in
+# the line that lists the board's, with no line more.
+CORE_BUDGET += 17 + 8
+PLUGIN_BUDGET += 17 + 8
 
 
 def test_core_stays_within_its_budget():
