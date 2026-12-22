@@ -4,6 +4,12 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.74.0] - 2026-12-21
+
+### Added
+
+- The editorial rubric 1.0.0 is kept for replay. Its bytes and SHA-256 file are in `skills/synthesis-content-quality/assets/archive/1.0.0/` beside the current 1.1.0, so a review recorded under 1.0.0 can be replayed against the criteria it used. The SlopCheck manifest links the kept copy and gives its digest, and the editorial method points replay to the archive. A test fails if a kept copy or its digest file changes by a byte, the archive gains a version or file the test does not list, or the manifest stops linking the kept files. synthesis-content-quality is 6.1.1.
+
 ## [5.72.0] - 2026-12-21
 
 ### Changed
