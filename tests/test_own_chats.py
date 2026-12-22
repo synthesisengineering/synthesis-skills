@@ -284,7 +284,7 @@ def test_every_hook_event_ends_with_a_look(isolated_home, monkeypatch):
 
 # --- a chat withdraws its own ask ---------------------------------------------------------------------------------------
 
-SLACK = "mcp__stubslack__slack_send_message"
+SLACK, MAIL = "mcp__stubslack__slack_send_message", "mcp__workspace-mcp__send_gmail_message"
 
 
 def slack(text="Receipt one"):
@@ -315,8 +315,10 @@ def approve(session, code):
 
 
 def outcomes():
+    """How each ask was settled; test_ask_windows.py holds the rows of the states before and after."""
     path = paths.approvals() / "outcomes.jsonl"
-    return [json.loads(row)["outcome"] for row in path.read_text().splitlines()] if path.exists() else []
+    rows = [json.loads(row)["outcome"] for row in path.read_text().splitlines()] if path.exists() else []
+    return [row for row in rows if row not in ("asked", "told", "used", "returned")]
 
 
 def files():
@@ -341,6 +343,19 @@ def test_the_lookup_files_nothing_when_no_ask_of_the_action_waits(desk, tmp_path
     before = files()
     assert "No ask of that action, as it stands now, waits in this chat" in run(line, desk)
     assert files() == before and approvals.pending() == [kept]
+
+
+def test_an_ask_whose_file_changed_since_it_was_asked_is_still_found(desk, tmp_path):
+    file = paths.outbox() / "plan.txt"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("one")
+    mail = {"to": "reader@example.invalid", "subject": "Plan", "body": "<p>Attached.</p>", "body_format": "html",
+            "attachments": [{"path": str(file)}]}
+    assert WAITS in judged(MAIL, mail, desk) and len(approvals.pending()) == 1
+    file.write_text("two")  # the ask no longer fits the call as it stands, and is this chat's to end all the same
+    said = run(line_for(tmp_path, desk, tool=MAIL, given=mail), desk)
+    assert said.startswith("Nothing ran. Withdrawn, and granted nothing:\n"), said
+    assert not approvals.pending() and outcomes() == ["withdrawn"]
 
 
 def test_an_action_the_guard_asks_no_code_for_has_no_ask(desk, tmp_path):
@@ -394,7 +409,7 @@ def test_a_request_a_shell_filed_goes_only_with_its_own_chat(desk, monkeypatch):
 def test_an_ask_past_its_time_is_left_to_be_counted_as_missed(desk, monkeypatch):
     code = held(desk)
     file = approvals._request_file(code)
-    file.write_text(json.dumps({**json.loads(file.read_text()), "at": time.time() - approvals.TTL_SECONDS - 5}))
+    file.write_text(json.dumps({**json.loads(file.read_text()), "at": time.time() - approvals.REPLY_SECONDS - 5}))
     assert "No ask waits" in every(desk) and "withdrawn" not in outcomes()
 
 

@@ -902,7 +902,8 @@ def age(since: float) -> str:
 
 def withdraw_asks(me: str, keys=None) -> list:
     """Withdraw a chat's own asks: each request of its that can still be answered and each approval not yet used, or only
-    those of the action whose requests have exactly these digests. A line for each says its kind and age, never its code."""
+    those of the action whose requests have exactly these digests (for a request that binds FACTS, the key of its call,
+    so that an ask is found after they change). A line for each says its kind and age, never its code."""
     asks, granted, said = {}, {}, []
     with alone():
         for code in pending():
@@ -915,7 +916,7 @@ def withdraw_asks(me: str, keys=None) -> list:
                 granted.setdefault(data["code"], []).append(data)
         asks.update((code, (each, float(each[0].get("asked") or 0), "approved, not used")) for code, each in granted.items())
         for code, (entries, asked, state) in asks.items():
-            has = {e.get("digest") for e in entries}
+            has = {e.get("key") or e.get("digest") for e in entries}
             if keys is None or keys and (has <= keys if code in granted else has == keys):  # a part of an approval may be used
                 _withdraw_one(code, me, reject=False)
                 said.append(f"{', '.join(sorted({str(e.get('kind')) for e in entries}))}, asked {age(asked)} ago ({state})")

@@ -333,7 +333,7 @@ def cmd_alert(args) -> int:
 
 
 def wake_prompt(path) -> str:
-    return (f"Autopilot wake for the plan at {path}. Read that plan before anything else. If its Status is done, "
+    return (f"{board.AUTOPILOT_WAKE}{path}. Read that plan before anything else. If its Status is done, "
             f"incomplete or cancelled, do no work: delete this scheduled job, read the deletion back, and stop. If "
             f"another session owns it, run `autopilot_cli.py status --all`; take it over only when the plan has been "
             f"silent longer than its Silent after: line allows, otherwise message the owner and stop. Otherwise "

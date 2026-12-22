@@ -164,7 +164,7 @@ def withdraw(reference, config, cwd, session):
             call["lookup"] = True
             if data["tool"] not in guards.HARNESS_SENDS:
                 guards._check(data["tool"], data["input"], config, cwd, session)
-        keys = {entry["digest"] for entry in call["entries"]}
+        keys = {entry.get("key") or entry["digest"] for entry in call["entries"]}  # the call, whatever its files hold now
     said = approvals.withdraw_asks(sid, keys)
     if not said:
         return "Nothing ran. " + ("No ask waits in this chat." if keys is None else "No ask of that action, as it stands now, waits "

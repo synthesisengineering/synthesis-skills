@@ -346,7 +346,7 @@ def user_prompt_submit(payload):
               for c, when in missed.items() if when]
     me = board.load(session_id) if session_id else None
     project_id = me.project if me else ""
-    shown = []
+    shown, woke = [], False
     if session_id:
         woke = board.woken(session_id, prompt)  # a wake being delivered: its record goes before the inbox is read
         unread = board.inbox(session_id, project_id)
@@ -377,8 +377,10 @@ def user_prompt_submit(payload):
             notes.append("This prompt is a board wake, and " + ("every unread message is shown above: there is nothing more to read."
                          if shown else "its mail was already read: answer it in one short line and run nothing."))
         notes += _carried_since(session_id, me)
-    try:
-        notes += [n for n in [_elsewhere_note(session_id, told)] if n]
+    try:  # said where the principal types: a wake or a helper's report is not his prompt, and would use the telling up
+        his = (not woke and not prompt.lstrip().startswith(board.AUTOPILOT_WAKE)
+               and approvals.typed_text(prompt).replace(approvals.CUT, "").strip())
+        notes += [n for n in [his and _elsewhere_note(session_id, told)] if n]
     except Exception:
         pass  # what waits in other chats must never cost a prompt
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window

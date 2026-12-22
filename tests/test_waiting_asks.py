@@ -164,3 +164,26 @@ def test_an_ask_two_minutes_old_is_named_once_and_never_to_the_chat_its_thread_w
     board.touch("asker", root="parent", project="fixture", harness="codex")
     assert "waiting in other chats" not in context(capsys, parent)  # its own thread asks through it
     assert "fixture in codex (1 ask(s)" in context(capsys, third)  # not told yet
+
+def test_a_prompt_the_principal_did_not_type_is_not_told_and_uses_no_telling_up(capsys, compiled_runtime):
+    asker, other = chat("asker"), chat("elsewhere")
+    code = held(asker)
+    say(asker, f"Please type approve {code}.", ago=130)
+    wake = board.AUTOPILOT_WAKE + "/plans/run.md. Read that plan before anything else."
+    report = "<task-notification>\n<summary>A helper finished its run.</summary>\n</task-notification>"
+    for prompt in (wake, "\n  " + wake, report, report + "\n" + report):
+        assert "waiting in other chats" not in context(capsys, other, prompt), prompt
+    assert "(1 ask(s)" in context(capsys, other)  # the first prompt he types is told, once
+    assert "waiting in other chats" not in context(capsys, other)
+
+
+def test_a_board_wake_shows_its_mail_and_is_not_told(capsys, compiled_runtime):
+    asker, other = chat("asker"), chat("elsewhere")
+    board.touch("asker", project="fixture", harness="claude-code")
+    board.touch("elsewhere", project="fixture", harness="claude-code")
+    code = held(asker)
+    say(asker, f"Please type approve {code}.", ago=130)
+    board.message("elsewhere", "asker", "synthetic mail")
+    said = context(capsys, other, board.NUDGE)
+    assert "synthetic mail" in said and "waiting in other chats" not in said
+    assert "(1 ask(s)" in context(capsys, other)
