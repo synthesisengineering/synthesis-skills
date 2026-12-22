@@ -137,14 +137,18 @@ def review(reference, config, cwd, session):
     data = validate(staged["subject"]["proposal"], session)
     tool, given = data["tool"], data["input"]
     if (not (guards.shell_tool(tool) or guards.file_tool(tool) or tool.startswith("mcp__")
-             or tool in guards.DSH_CHANGES or tool == "run_code")
+             or tool in guards.DSH_CHANGES or tool in guards.HARNESS_SENDS or tool == "run_code")
             or tool == guards.BROWSER + "select_browser" or guards.desktop_tool(tool).startswith("request_")
             or tool in guards.STDIN_TOOLS or guards.code_mode_script(tool, given, session)):
-        raise ValueError("use a supported shell, file or connector action. Never try the action to find out if it runs")
+        raise ValueError("use a supported shell, file, connector or message action. Never try the action to find out if it runs")
     if guards.shell_tool(tool):
         command = guards.shell_command(given)
         if not command or guards._runs_review(command, cwd):
             raise ValueError("review one action, never another review command")
+    if tool in guards.HARNESS_SENDS:  # never an ask the live call would not make: the hook is not called for it
+        reason = guards.review_chat_text(given) if tool == "SendMessage" else None
+        return ("No action taken. " + reason if reason else
+                f"No Synthesis code required: this hook is not called for {tool}. Nothing ran. The harness may ask its own permission.")
     with approvals.one_code(preview=True) as call:
         reason = guards._check(tool, given, config, cwd, session)
         if not reason:

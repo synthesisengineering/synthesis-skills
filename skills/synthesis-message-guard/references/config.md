@@ -39,7 +39,7 @@ inside a guard still block in all three, since the guard catches those itself.
 | `signature.domains` | Persona domains that must appear only inside a link on a link-capable channel. The check reads the message's own text, never its addressing (2026-11-15: an email the principal had approved was refused because its recipient's address was at a persona domain). A marker or a domain in these fields, at any depth, is not the signature, so it neither starts the check nor counts as the domain shown in words: the recipients and the account the call acts as (`to`, `cc`, `bcc`, `recipient`, `recipients`, `space_id`, `space_name`, `user_google_email`, `from_account`, `from_email`, `account`, `user_email`, `sender`, `calendar`), the sender and reply address (`from`, `from_name`, `fromName`, `fromEmail`, `reply_to`, `replyTo`), the message it answers (`in_reply_to`, `references`, `inReplyTo`, `in_reply_to_id`), the `subject`, and an invitation's guests and calendar (`attendees`, `attendeeEmails`, `addedAttendees`, `addedAttendeeEmails`, `removedAttendeeEmails`, `calendar_id`, `calendarId`). Every other field is read, so a footer that shows the domain as text in a body (HTML or plain), a description, a comment or a chat message is still refused. |
 | `signature.plain_url_tools` | Tool globs whose channel cannot render links, where the visible domain is the right form. Fields that never render a link are left out of the check in any tool: an RSVP's comment (`rsvp_comment`, `responseComment`), which reaches the organizer as plain text (2026-10-22). |
 | `own_repos` | Repository globs (`owner/*`, `owner/name`) whose PRs, issues and comments are the principal's own work, not sends: GitHub connector tools naming that `owner`/`repo`, and `gh` commands whose `-R`, API path or `origin` remote names it. |
-| `not_send_tools` | Tool globs never treated as sends, for a tool whose name reads like one but reaches no person. |
+| `not_send_tools` | Tool globs never treated as sends, for a tool whose name reads like one but reaches no person. A message to the principal's own chat needs no entry here ([below](#messages-between-the-principals-own-chats)). |
 | `send_commands` | Extra `[channel, regex]` pairs for shell programs that post, matched from the start of a command's words (built in: `gh`, `bkt`, `glab`, `jira`/`acli`, `osascript` Messages or Mail, and `curl`, `wget`, HTTPie writes to another host). |
 | `send_window_signatures` | Regexes; inside an open send window, a send goes without a per-message code only if one matches its text. List the signatures of the lanes the principal lets a window cover. Empty means a window covers nothing. |
 | `forbidden_phrases[].channels` | Optional on a register rule: the channels (`jira`, `bitbucket`, `slack`, `docs`...) where it holds; elsewhere the rule is skipped. For a line that fits some channels only: on 2026-10-27 a line saying the principal had not reviewed the details, which fits scheduling, went out on Jira answers. |
@@ -1334,6 +1334,33 @@ own voice is miscalibrated, not strict.
   `tests/test_signed_message.py`). A principal's private config adds its own canonical
   messages as tests in the private layer, so a pattern change that blocks real traffic
   fails there before it reaches a session.
+
+## Messages between the principal's own chats
+
+Read this before messaging another chat with a harness's own tool, or naming one of these tools in `send_tools` or
+`not_send_tools`. A message between the principal's own chats on this Mac follows the coordination board's rule: its text is reviewed and
+it needs no code. The guard has to establish that the target is such a chat. Where it cannot, the call is a send and waits.
+
+| Tool | Goes without a code when | Otherwise |
+|---|---|---|
+| `mcp__codex_app__send_message_to_thread` | `threadId` is a Codex chat whose prompt hook ran on this Mac and whose record is still in Codex's own folder, and no `hostId` is given | waits for a code |
+| `mcp__ccd_session_mgmt__send_message` | always: the desktop app delivers it only to its own sessions | |
+| `SendMessage` (Claude Code) | the plugin's hook is not called for this tool, so it neither waits nor is reviewed live | `synthesis approvals review` reads its text beforehand |
+
+A row on the board establishes nothing, since a shell can write there. An argument the guard does not know leaves the
+call a send, and so does the tool's name in `send_tools`.
+
+**No message between chats carries an approval.** The review refuses a pending code, however it is written, and the words
+`approve`, `reject` or `withdraw` followed by a code, pending or not. An approval counts only as the principal types it in
+the chat that asked. Name the call, the check that held it and the time instead. While the pending requests cannot be
+read, the message is held.
+
+## What a chat attaches to its own thread
+
+`attach_pull_request`, `create_attachment`, `attach_worktree` and `remove_attachment` of the Codex app, and `bind_pr` of
+the Claude desktop app, change only the chat they run in, so they are no send and need no code. An argument that could name
+another place makes the first four wait again. A file handed to a service where others read it is an upload, whatever its
+tool is called, and waits as before.
 
 ## Wiring and health
 

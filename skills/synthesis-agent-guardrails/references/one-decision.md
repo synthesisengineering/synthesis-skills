@@ -42,6 +42,8 @@ Use the actual destination, message and code in place of examples. If the action
 
 When the prompt hook reports approval asks waiting in other chats, say so in one line at the start of the reply: which chat and how long it has. Never show, request or accept another chat's code. It counts only in the chat that asked. `synthesis approvals waiting` lists what waits in every chat.
 
+On a Mac, a banner counts the asks that have waited two minutes, once for each change in which ones they are. It names no chat and shows no code. It makes no sound, so the mute flag does not change it.
+
 ## After the answer
 
 - **Approval** applies only to the exact current action in the issuing chat. Recheck the conditions and the provider receipt. Only the ordinary guarded tool can run it. Verify the result. Never count a grant as proof of delivery.

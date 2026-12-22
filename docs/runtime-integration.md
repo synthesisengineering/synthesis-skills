@@ -188,7 +188,8 @@ chat told them and the reply deadline. It never shows a code or a request's text
 in the chat that asked. A request counts as asked once its chat's own record shows the agent
 naming its code in a message or a question card; a hold the agent answered another way is not
 listed. Once one has waited two minutes, the UserPromptSubmit hook says so in one line in every
-other chat, on each prompt until it is answered.
+other chat, on each prompt until it is answered. On macOS the end of any hook event also posts one
+banner with the count of such asks and nothing else, once for each change in which ones they are.
 `synthesis approvals stats` counts what became of the requests settled in the last 30 days
 (`--days` for another span): granted, expired, typed late, rejected or withdrawn, how many
 asks ran out of time, by kind, and how long an answer took.

@@ -653,6 +653,8 @@ def main(argv):
         return 0
     code = handler(payload, argv[2] if len(argv) > 2 else "") if event == "session-start" else handler(payload)
     _ran(payload, event.replace("-", "_"))  # once it has answered: a handler that fails has not shown that it runs
+    from synthesis import banner
+    banner.look(BEGAN)  # the count of asks waiting, where one is due
     return code
 
 

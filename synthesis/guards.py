@@ -6766,7 +6766,7 @@ SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
     ("approvals", "_expire _file _file_request _ledger _outcome _receive _spend _withdraw_one alone answered apply consume grant_from_prompt one_code put_back remember request stage_send void withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
-    ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
+    ("banner", "_changed look"), ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("assignments", "_post_once _transaction deliver expect hold reported"),
     ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify release resolve save touch woken"),
     ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
@@ -10794,7 +10794,7 @@ def check_self_grant(command: str, cwd: str, config: dict | None = None, session
     given = _release_tool(command, cwd, session) if hold else {}  # never for a command a program starts: it is judged
     if given:
         codes = approvals.pending()
-        if not (codes and re.search(r"(?i)\b(?:%s)\b" % "|".join(map(re.escape, codes)), command)):
+        if not _names_code(command, codes):
             _grant_release(given, command)  # the one install this line's run may make with no code (22.18, K1)
             return None
     home = os.path.expanduser("~")
@@ -11006,7 +11006,7 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
     asked += [(t.strip("'\""), cwd) for t in re.findall(r">{1,2}\|?\s*([^\s;&|<>()]+)", text)] if names and not readable else []
     why, wheres, handed, links, made, linked, waits = "", {cwd}, [], [], [], [], None
     permissions = {}
-    if codes and re.search(r"(?i)\b(?:%s)\b" % "|".join(map(re.escape, codes)), command):  # how to record a hold without it (A10)
+    if _names_code(command, codes):  # how to record a hold without it (A10)
         why = ("carries a pending approval code (to see pending requests, run `synthesis approvals`), which a shell line may hand to "
                "a program that types into a session or writes its record. To record a hold, leave the code out: the call, the check "
                "that held it and the time are the record, and the code is spent or gone within 15 minutes. To keep the hold's words "
@@ -14621,6 +14621,8 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
     from synthesis import sends
     if sends.own_repo(sends.tool_repo(tool_input), config):
         return False
+    if (_own_chat(tool, tool_input) or _own_thread(tool, tool_input)) and not sends.matches(tool, list(config.get("send_tools", []))):
+        return False  # his own chat, unless his settings name the tool as a send
     # A write that emails no one is quiet, unless it moves a meeting to today: its guests' calendars still change. One that
     # may take people off a meeting, and a delete, wait whatever their notifications (the principal's rulings, 2026-12-02).
     quiet = _quiet_calendar_write(tool, tool_input) and _invited_today(tool, tool_input, config) == 0
@@ -14668,6 +14670,73 @@ FILE_REF = _Pattern(r"sha256:[0-9a-fA-F]{64}:(/.+)")  # how a connector's descri
 def _file_refs(tool_input) -> list:
     """The files on this disk a connector's call names by reference (review round 1 of 5.26.1, finding 5)."""
     return [m[1] for _, t in _strings(tool_input) for m in [FILE_REF.fullmatch(t.strip())] if m]
+
+
+# --- the principal's own chats (his ruling of 2026-12-22) ---------------------------------------------------------------
+# A message between his own chats on this Mac follows the board's rule: its text is reviewed and it needs no code. What a
+# chat attaches to its own thread, or hands to him there, is no send. Each is known by the tool's whole name and by every
+# argument it is given: one these tables do not name, which could name another place, leaves the call the send it was.
+CHAT_MESSAGES = {"mcp__codex_app__send_message_to_thread": {"threadId", "prompt", "hostId"},
+                 "SendMessage": {"to", "message", "summary", "notify_when_idle"}}
+APP_MESSAGE = "mcp__ccd_session_mgmt__send_message"  # the desktop app's own, which reaches only its sessions (sends.NOT_PEOPLE)
+OWN_THREAD = {"mcp__codex_app__attach_pull_request": {"url"}, "mcp__codex_app__create_attachment": {"attachment_type", "url", "path"},
+              "mcp__codex_app__attach_worktree": {"path"}, "SendUserFile": {"files", "caption", "status", "display"},
+              "mcp__codex_app__remove_attachment": {"attachment_type", "attachment_id", "attachmentId", "id", "url", "path"}}
+# Claude Code's own tools that send, which no connector serves. The plugin's registered matcher names neither, so its hook is
+# not called for them (`tests/test_own_chats.py` holds that): what this module says of one is said in a preview, or live where
+# a harness hands the hook every call.
+HARNESS_SENDS = frozenset({"SendMessage", "SendUserFile"})
+ANSWER = _Pattern(r"\b(?:approve|reject|withdraw)\s+\d[0-9a-f]{5}\b", re.I)  # what `hook._defuse` breaks in a board message
+
+
+def _kept_chat(ident, harness: str) -> bool:
+    """Whether the prompt hook recorded a chat of this id on this machine, in the sealed records no shell writes, with its
+    record still in that harness's own folder."""
+    from synthesis import sends
+    note = sends._session_registration(ident)[0] if isinstance(ident, str) else {}
+    return sends._regular_record(note.get("path")) and sends._native_origin(note["path"], note.get("folders")) == harness
+
+
+def _own_chat(tool: str, tool_input) -> bool:
+    """Whether a call messages one of the principal's own chats, as far as this guard can establish it: a Codex thread this
+    machine's hook has seen, with no host named (a host may be another machine, and nothing here says which one is this);
+    a Claude Code session by the id its records carry, never by a name, which may be a sub-agent's or a session's on another
+    machine; or a session of the desktop app, by the app's own tool."""
+    if tool == APP_MESSAGE:
+        return True
+    if tool not in CHAT_MESSAGES or not isinstance(tool_input, dict) or set(tool_input) - CHAT_MESSAGES[tool]:
+        return False
+    if tool == "SendMessage":
+        return _kept_chat(tool_input.get("to"), "claude-code")
+    return tool_input.get("hostId") in (None, "") and _kept_chat(tool_input.get("threadId"), "codex")
+
+
+def _own_thread(tool: str, tool_input) -> bool:
+    """Whether a call attaches something to its own chat's thread, takes it off, or hands the principal a file there; never
+    one that names a file by the reference a connector uploads from (`_file_refs`)."""
+    return tool in OWN_THREAD and isinstance(tool_input, dict) and not set(tool_input) - OWN_THREAD[tool] and not _file_refs(tool_input)
+
+
+def _names_code(text: str, codes: list) -> bool:
+    """Whether a text holds a pending approval's code: what a board message's line, as any shell line, is refused for."""
+    return bool(codes and re.search(r"(?i)\b(?:%s)\b" % "|".join(map(re.escape, codes)), text))
+
+
+def check_chat_message(tool: str, tool_input) -> str | None:
+    """A message to one of the principal's own chats, reviewed; None for any other call, which the send rules judge."""
+    return review_chat_text(tool_input) if _own_chat(tool, tool_input) else None
+
+
+def review_chat_text(tool_input) -> str | None:
+    """The board's review of a message's text: it never carries a pending approval's code, nor the words that answer one,
+    which the board breaks as it delivers and a harness's own message would not."""
+    from synthesis import sends
+    blocked, text = approvals.unreadable(), "\n".join(sends._strings(tool_input))
+    if blocked:
+        return f"This message to another chat is held: the pending approvals it is reviewed against cannot be read ({blocked})."
+    return ("Refused: this message to another chat carries an approval code, or words that answer one. An approval counts only as "
+            "the principal types it in the chat that asked, so no message between chats carries one. Leave the code out: the call, "
+            "the check that held it and the time are the record.") if _names_code(text, approvals.pending()) or ANSWER.search(text) else None
 
 
 def _project(session: dict | None) -> str:
@@ -16628,6 +16697,7 @@ def guarded(tool: str, tool_input: dict | None = None) -> bool:
     return (shell_tool(tool) or tool in STDIN_TOOLS or tool.startswith(BROWSER) or bool(desktop_tool(tool)) or bool(driven_tool(tool))
             or _sends(tool, tool_input or {}, {}) or routed(tool, tool_input or {}) or tool in ("terminal_send", "run_code")
             or tool in DSH_CHANGES or tool.startswith("cordis_")  # DeepSeek Harness's (C9)
+            or tool in HARNESS_SENDS  # no review of its text without the config either
             or (tool.startswith("mcp__") and not mcp_reads(tool)))
 
 
@@ -16772,6 +16842,6 @@ def _connector(tool: str, tool_input: dict, config: dict, cwd: str, session: dic
     that calls a local MCP server's tool is judged by this too (5.24.0). A calendar write that names a guest is
     recorded as such if it is let through, whichever rule lets it (A59)."""
     _gives_guests(tool, tool_input)
-    reason = routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
+    reason = check_chat_message(tool, tool_input) or routed(tool, tool_input) and check_account(tool, tool_input, config, cwd)
     return reason or check_travel(tool, tool_input, config) or (
         check_send(tool, tool_input, config, session) if _sends(tool, tool_input, config) else check_upload(tool, tool_input))
