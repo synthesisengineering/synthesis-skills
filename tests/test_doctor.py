@@ -2647,9 +2647,15 @@ def test_worktrees_sessions_and_venvs_under_temporary_folders_warn(tmp_path):
     check = doctor.check_temporary_work([repo], [str(temp / "x")], roots=[str(temp.resolve())], venv_roots=[temp])
     assert check.status == "warn"
     assert "worktree" in check.detail and "session" in check.detail and "venv" in check.detail
-    clean = doctor.check_temporary_work([repo], [str(tmp_path)], roots=[str((tmp_path / "elsewhere").resolve())],
-                                        venv_roots=[])  # never this machine's own /tmp, where a real one may sit
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    # Keep both searches inside the fixture, even if the host has a temporary venv.
+    clean = doctor.check_temporary_work([repo], [str(tmp_path)], roots=[str(elsewhere.resolve())], venv_roots=[elsewhere])
     assert clean.status == "ok"
+    (elsewhere / "env").mkdir()
+    (elsewhere / "env" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    changed = doctor.check_temporary_work([repo], [str(tmp_path)], roots=[str(elsewhere.resolve())], venv_roots=[elsewhere])
+    assert changed.status == "warn" and "venv" in changed.detail
 
 
 # ---- latest release, on demand -----------------------------------------------

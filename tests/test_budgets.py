@@ -4811,6 +4811,10 @@ PLUGIN_BUDGET += 5 + 1
 CORE_BUDGET += 4 + 3 + 2
 PLUGIN_BUDGET += 4 + 3 + 2
 
+# Full onboarding adds ten lines for the choice, normal install and uninstall.
+# Verify each release, protect independent installations under both app names and recover interrupted installs.
+PLUGIN_BUDGET += 10 + 451
+
 
 # R2, R3, R7, R8, R13.5. Verify the claim registry even on a failed listing
 # or invalid claim list (12). Resolve the protected launcher's program, alias
