@@ -40,9 +40,13 @@ When one decision covers several prepared steps, show each exact step with its o
 
 Use the actual destination, message and code in place of examples. If the action merits rejection, explain the risk and recommend rejecting it. If the hook verified that no code is required and the person must decide, say “No Synthesis code required” and give the same recommendation and both outcomes with a single decision. Never invent a code. A host may require its own authentication or approval. Explain that separate step and what it authorizes.
 
-When the prompt hook reports approval asks waiting in other chats, say so in one line at the start of the reply: which chat and how long it has. Never show, request or accept another chat's code. It counts only in the chat that asked. `synthesis approvals waiting` lists what waits in every chat.
+When the prompt hook reports approval asks waiting in other chats, say so in one line at the start of the reply: which chat and how long it has. Never show, request or accept another chat's code. It counts only in the chat that asked. `synthesis approvals waiting` lists what waits in every chat. The hook gives a chat that line once for each change in which asks wait, and once more for an ask that comes under its last hour.
 
 On a Mac, a banner counts the asks that have waited two minutes, once for each change in which ones they are. It names no chat and shows no code. It makes no sound, so the mute flag does not change it.
+
+**How long an ask waits.** An ordinary ask waits a day from its filing, and one tied to the moment waits 15 minutes from its telling. Show the deadline the hold gives.
+
+**Withdraw an ask as soon as it no longer applies,** so that the principal's list holds only what still needs them. In the chat and folder that prepared it, run its review command with `withdraw` in place of `review`, as a line of its own: `synthesis approvals withdraw <reference>`. If the reference no longer reads, prepare the same action again for a new one, which files no ask. `synthesis approvals withdraw --all` ends every ask of this chat and every approval it has not used, so use it only when none applies. The hook answers either line and runs nothing. It names each ask it ended by kind and age. Never withdraw an ask in order to ask the same thing again under a new code. Muse and DeepSeek chats cannot preview an action, so they cannot withdraw one this way.
 
 ## After the answer
 

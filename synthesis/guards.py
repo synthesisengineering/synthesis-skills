@@ -6764,19 +6764,19 @@ IMPORTS_IT = _Pattern(r"(?:^|[;\n])[ \t]*(?:from[ \t]+synthesis(?:\.[\w.]+)?(?:[
                         r"|import[ \t]+synthesis(?:\.[\w.]+)?(?:[ \t]+as[ \t]+\w+)?[ \t]*(?:$|[;,\n)]))")
 SAYS_SYNTHESIS = _Pattern(r"^synthesis(?:\.[\w.:]*)?$|(?i:(?:^|[/\\])synthesis(?:[/\\](?:[\w.-]+\.py)?)?$)")
 SYNTHESIS_WRITES = frozenset(f"{module}.{name}" for module, names in (  # synthesis's own functions that write a file (a test reads them from the source)
-    ("approvals", "_expire _file _file_request _ledger _outcome _receive _row _spend _withdraw_one alone answered apply changed consume grant_from_prompt keep_tellings one_code put_back remember request stage_send void withdraw_from_prompt"),
+    ("approvals", "_expire _file _file_request _ledger _outcome _receive _row _spend _withdraw_one alone answered apply changed consume grant_from_prompt keep_tellings one_code put_back remember request stage_send void withdraw_asks withdraw_from_prompt"),
     ("guards", "_note_guests _record_deploys _swap _void answered settle"), ("autopilot", "_evaluate _write_pointer evaluate"),
-    ("banner", "_changed look"), ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
+    ("banner", "_changed _kept look news"), ("audio", "_write keep_busy main turn_on"),  # quiet hours' override and free/busy read (BACKLOG A26)
     ("assignments", "_post_once _transaction deliver expect hold reported"),
     ("board", "_claim _claim_lock _describe _post claim claim_wake inbox mark_carried mark_read_messages marking_refused message notify release resolve save touch woken"),
     ("checkout", "_append _changes _kept _open_log _own _store commit_log_error dirty_by_repo dirty_under index_set log_claims record_commit show snapshot snapshot_paths"),
     ("integrate", "_integrate _tell _waits checkpoint land publish"),
-    ("decisions", "prepare review"),
+    ("decisions", "prepare review withdraw"),
     ("cli", "_batch _main cmd_approvals cmd_assignment cmd_claim cmd_config cmd_doctor cmd_handoff cmd_inbox cmd_index cmd_install cmd_journal cmd_msg cmd_release cmd_resume cmd_sends "
             "cmd_searches cmd_sessions cmd_tabs cmd_uninstall cmd_update cmd_use cmd_who cmd_worktree main"), ("commit_check", "main problems unapproved"),
     ("tab_use", "change chrome_receipts command ledger"), ("update", "_change check main notice"),  # the daily release check's cache (A88)
     ("doctor", "_cli_checks _note_waits _unsaved_repo check_seal check_unsaved check_wait_check main run_checks unsaved"),
-    ("hook", "_batch _carried_since _chrome_tabs _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
+    ("hook", "_batch _carried_since _chrome_tabs _elsewhere_note _line _newer_plugin_note _ran _upgrade_note _window apply_effects main pre_tool_use session_start stop "
              "user_prompt_submit"),
     ("install", "_install_lock _install_locked _merge _move_records _spend_release _stage _unwritable _write_exec approval grant_release install "
                 "move_approvals move_board refresh_launchers register_git_hooks uninstall"), ("paths", "keep_homes keep_trusted note_wait write_json"),
@@ -15705,8 +15705,8 @@ def _sender_runs(words: list, where: str) -> list:
              "cwd": os.path.realpath(where), "line": " ".join(shown)}] if os.path.basename(real) == "messages_send.py" else []
 
 
-def _review_reference(command, cwd, group):
-    """Only the installed launcher's complete, standalone review command identifies a proposal."""
+def _review_reference(command, cwd, group, verb="review"):
+    """Only the installed launcher's complete, standalone review (or withdraw) command identifies a proposal."""
     line = command.strip()
     try:
         words = shlex.split(line)
@@ -15716,7 +15716,7 @@ def _review_reference(command, cwd, group):
             words = shlex.split(line)
     except ValueError:
         return None
-    if (len(words) == 4 and words[1:3] == [group, "review"]
+    if (len(words) == 4 and words[1:3] == [group, verb]
             and line == shlex.join(words) and _launcher(words[0], "synthesis")):
         return words[3]
     return None
@@ -16746,12 +16746,12 @@ def _check(tool: str, tool_input: dict, config: dict, cwd: str | None, session: 
         return check_typed(tool_input, config, cwd, session)
     if shell_tool(tool):
         command, senders = shell_command(tool_input), []
-        if "approvals review" in command:
-            reference = _review_reference(command, cwd, "approvals")
+        for verb in [v for v in ("review", "withdraw") if "approvals " + v in command]:
+            reference = _review_reference(command, cwd, "approvals", verb)
             if reference is not None:
                 from synthesis import decisions
                 try:
-                    return decisions.review(reference, config, cwd, session or {}) or "Nothing ran. No verified preview."
+                    return getattr(decisions, verb)(reference, config, cwd, session or {}) or "Nothing ran. No verified preview."
                 except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
                     return f"Nothing ran. The proposed action could not be verified. {exc}"
         verdict = _one_code((lambda: check_unsandboxed(tool, tool_input, cwd, session),  # ruling 2: outside the sandbox

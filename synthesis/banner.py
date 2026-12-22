@@ -1,5 +1,5 @@
 """One macOS banner that counts the approval asks waiting for the principal, and says nothing else (his ruling of
-2026-12-22: about one ask in five ran out of time while he worked in another chat).
+2026-12-22: about one ask in five ran out of time while he worked in another chat), and when a chat is told of them (`news`).
 
 A banner can be screen-shared, so it names no project, person, repository or chat, and holds no code. It is posted from a
 hook event once an ask has been told and unanswered for two minutes, once for each change in the set of asks that have
@@ -17,6 +17,7 @@ from synthesis import approvals, paths
 
 WAITED = 120  # seconds an ask stands told and unanswered before it is counted
 EVERY = 20  # seconds between two looks at the chats' records, which each look reads for the telling
+LAST = 3600  # seconds left when a chat is told once more of an ask that still waits
 SECONDS = 0.5  # the most a look may take of a hook, and it starts none in a hook that has already run a second
 
 
@@ -28,30 +29,53 @@ def _over(signum, frame):
     raise _Over()
 
 
-def _changed(codes: list) -> int:
-    """How many asks have waited, when they are not the ones the last look found; else 0. The asks counted are written down
-    before anything is posted, under a lock no hook waits for, so two hooks at once never post the same banner twice."""
+def _kept(name: str, judge, busy):
+    """What `judge` says of the memory kept under this name, once what it hands back is written in its place (None leaves
+    it); `busy` where another hook holds it, since no hook waits for the lock. Memory of no known shape is read as empty."""
     import fcntl
-    with open(paths.approvals() / "banner.json", "a+", encoding="utf-8") as kept:
+    with open(paths.approvals() / name, "a+", encoding="utf-8") as kept:
         try:
             fcntl.flock(kept, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            return 0
+            return busy
         kept.seek(0)
         try:
             seen = json.loads(kept.read() or "{}")
-            looked, before = float(seen.get("looked", 0)), set(seen.get("asked", []))
-        except (AttributeError, TypeError, ValueError):
-            looked, before = 0.0, set()
+        except ValueError:
+            seen = {}
+        after, said = judge(seen if isinstance(seen, dict) else {})
+        if after is not None:
+            kept.seek(0)
+            kept.truncate()
+            kept.write(json.dumps(after))
+            kept.flush()
+        return said
+
+
+def _changed(codes: list) -> int:
+    """How many asks have waited, when they are not the ones the last look found; else 0. The asks counted are written down
+    before anything is posted, so two hooks at once never post the same banner twice."""
+    def judge(seen):
+        now, looked = time.time(), seen.get("looked")
+        if type(looked) in (float, int) and 0 <= now - looked < EVERY:
+            return None, 0
+        asked = sorted(row[2] for row in approvals.waiting("", codes) if now - row[3] >= WAITED)
+        return {"looked": now, "asked": asked}, len(asked) if asked != seen.get("asked", []) else 0
+    return _kept("banner.json", judge, 0)
+
+
+def news(chat: str, ends: list) -> bool:
+    """Whether a chat is to be told of the asks waiting in others, known here by when each ends: they are not the ones it
+    was last told of, or one of them has come under its last hour since. Where the memory cannot be read or kept, it is told."""
+    def judge(seen):
         now = time.time()
-        if 0 <= now - looked < EVERY:
-            return 0
-        asked = [row[2] for row in approvals.waiting("", codes) if now - row[3] >= WAITED]
-        kept.seek(0)
-        kept.truncate()
-        kept.write(json.dumps({"looked": now, "asked": asked}))
-        kept.flush()
-        return len(asked) if set(asked) != before else 0
+        told = [sorted(ends), sorted(end for end in ends if end - now < LAST)]
+        others = {who: was for who, was in seen.items() if type(was) is list and was[:1] and was[0] and max(was[0]) > now}
+        return {**others, chat: told}, seen.get(chat) != told
+    try:
+        return _kept("elsewhere.json", judge, True)
+    except (OSError, TypeError, ValueError):
+        return True
 
 
 def look(began: float) -> None:
