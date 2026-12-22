@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import subprocess
@@ -30,10 +31,29 @@ def cmd_tabs(args) -> int:
     try:
         result = tab_use.command(args)
     except (ValueError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
-        print(f"tab coordination: {exc}", file=sys.stderr)
+        refused = args.action not in ("instance", "mine", "status") and (  # the board's record, never a --read inventory
+            isinstance(exc, sqlite3.OperationalError) and any(w in str(exc) for w in ("readonly database", "unable to open"))
+            or isinstance(exc, PermissionError) and str(exc.filename or "").startswith(str(paths.board())))
+        print(f"tab coordination: the tab record cannot be written from this chat ({_refusal(exc, tab_use.record())}), "
+              "so nothing was recorded" if refused else f"tab coordination: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result))
     return 0
+
+
+def _refusal(exc, record=None) -> str:
+    """Why a write of synthesis's own state was refused, as the person in the chat needs it (2026-12-21: in a DeepSeek
+    chat's shell, whose sandbox keeps the synthesis home read-only, resume ended in a traceback and tabs in sqlite's
+    words). The sandbox is named where the kernel says this process is inside one and the refusal is one it gives:
+    Seatbelt's EPERM (a file's own mode gives EACCES), or for sqlite, which says no errno, a `record` whose mode and
+    folder's let its owner write."""
+    from synthesis import sandbox
+    try:
+        held = exc.errno == errno.EPERM if isinstance(exc, OSError) else all(
+            p.stat().st_mode & 0o200 for p in (record, record.parent) if p.exists())
+    except OSError:  # a record whose mode cannot be read is never said to be the sandbox's
+        held = False
+    return "its sandbox keeps it read-only" if held and sandbox.in_sandbox() else f"the system refused the write: {exc}"
 
 
 def cmd_claim(args) -> int:
@@ -341,7 +361,14 @@ def cmd_brief(args) -> int:
 
 def cmd_resume(args) -> int:
     session_id = getattr(args, "session", "") or paths.session_id()
-    print(project.resume(args.project, session_id, switch=args.switch, refresh=args.refresh))
+    try:
+        print(project.resume(args.project, session_id, switch=args.switch, refresh=args.refresh))
+    except project.Unbound as exc:  # the brief was read; the binding was refused
+        print(exc.brief)
+        print(f"Nothing was bound: the board cannot be written from this chat ({_refusal(exc.why)}), so it still has this "
+              f"session {f'working {exc.was}' if exc.was else 'bound to no project'}. The brief above is shown for "
+              "reading only.", file=sys.stderr)
+        return 1
     return 0
 
 

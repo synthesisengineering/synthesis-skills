@@ -642,9 +642,11 @@ the update of the workspace's instructions and skills: `synthesis update` covers
 
 ## DeepSeek Harness, only when asked (`setup.py dsh`)
 
-synthesis claims no protection in DeepSeek Harness (`dsh`) until its adapter's live run passes
-(`docs/runtime-integration.md`, DeepSeek Harness): every line below says what is installed, never that dsh is guarded.
-Setup never installs it on its own; `setup.py dsh` does, and only:
+synthesis claims protection in DeepSeek Harness (`dsh`) only as far as its adapter's live run passed
+(`docs/runtime-integration.md`, What synthesis claims in DeepSeek Harness): setup's lines say what is installed, and
+one of them says, in the doctor's words and from the doctor's own `dsh plugin` and `dsh record` lines, whether that
+claim is in force for it. Setup never installs it on its own;
+`setup.py dsh` does, and only:
 
 1. Reads the selected command's `dsh --version`. An explicit `SYNTHESIS_DSH_BIN` selects the command.
    With an initialized desktop profile on a Mac, setup prefers the command bundled in the app
@@ -700,7 +702,7 @@ Inspect the composed profile with `dsh --profile web --patch trial.yml --dump-co
 `deepseek-harness/default-workspace` under the configured directory. An existing profile keeps its registered default
 when this setting changes. Check the selected workspace and the new session's working directory before sharing a file
 with a model. Skill discovery, log uploads and the model account each have their own settings.
-[DeepSeek's first-workspace behavior](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/api/workspace-controller/README.md#first-use-workspace)
+[DeepSeek's first-workspace behavior](https://github.com/deepseek-ai/deepseek-harness/blob/22a53e17f6b4c38096bfa655da76c46f2f9887b3/packages/api/workspace-controller/README.md#first-use-workspace)
 
 After reopening a chat, enter `/synthesis-workspace` in the Web or desktop chat composer. The reply tells you
 whether the current folder matches the chat’s starting folder. In workspace-write mode it also compares the

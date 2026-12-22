@@ -2328,14 +2328,14 @@ def run_checks(home: Path | None = None, find=find_client, latest_ref: str = "",
 
 
 # ---- DeepSeek Harness (C9): read from its files, never from its --dump-config, which refuses the desktop profile and ----
-# ---- writes a profile's missing files; synthesis claims no protection there until the live run passes -------------------
+# ---- writes a profile's missing files; what synthesis claims there is what its live run passed on (dsh.protection) ------
 
 def dsh_checks(home: Path, find=None) -> list:
     """The doctor's lines for DeepSeek Harness, none where neither dsh's command nor its home nor setup's record of it is
-    here: that synthesis claims no protection there (on every run that finds it), its version against the line the
-    adapter is written for, the adapter in each profile setup installed it into, a patch that runs sessions at full
-    access, the upload of session logs to DeepSeek, skills dsh loads with no guard, and whether the interpreter the hook
-    launcher pins reads dsh's compressed logs."""
+    here: whether the live run's claim is in force there (dsh.protection, on every run that finds it, given the plugin and
+    record lines below), its version against the line the adapter is written for, the adapter in each profile setup
+    installed it into, a patch that runs sessions at full access, the upload of session logs to DeepSeek, skills dsh
+    loads with no guard, and whether the interpreter the hook launcher pins reads dsh's compressed logs."""
     from synthesis import dsh
     mine = dsh.installed()
     folder, binary = Path(mine.get("home") or dsh.home()), (find or (lambda: find_client("dsh")))()
@@ -2344,12 +2344,14 @@ def dsh_checks(home: Path, find=None) -> list:
     version, profiles = dsh.version_of(binary) if binary else "", [p for p in mine.get("profiles") or [] if p in dsh.PROFILES]
     found = (f"dsh {version or '(it says no version)'} at {_short(binary)}" if binary else "no dsh command on PATH or in the "
              "desktop app") + (f"; the adapter is installed in its {' and '.join(profiles)} profile{'s' * (len(profiles) > 1)}"
-                               if profiles else "; synthesis's adapter is not installed (setup.py dsh installs it, on the principal's code)")
-    checks = [Check("warn", "dsh", f"{dsh.NOT_PROTECTED}; {found}"),
+                               if profiles else "")
+    plugin, record = (dsh_plugin(folder, mine, profiles) if mine else None), dsh_record(home)
+    status, claim = dsh.protection(version, profiles, {c.name: c.status for c in (plugin, record) if c})
+    checks = [Check(status, "dsh", f"{claim}; {found}"),
               Check("unknown", "dsh version", "no version read from dsh") if not version else
               Check("ok", "dsh version", f"{version}, inside the line the adapter is written for ({dsh.ENGINES})") if dsh.inside(version) else
               Check("warn", "dsh version", f"{version} is outside the line the adapter is written for ({dsh.ENGINES}): dsh does not load it")]
-    checks += [_dsh_plugin(folder, mine, profiles)] if mine else []
+    checks += [plugin] if plugin else []
     texts = {path: _text(path) for path in [folder / "cordis.patch.yml"] + [folder / "profiles" / p / "cordis.patch.yml" for p in dsh.PROFILES]}
     full = [_short(path) for path, text in texts.items() if dsh.setting(text, "sandbox-policy", "config.mode") == dsh.FULL]
     off = [_short(path) for path, text in texts.items() if dsh.setting(text, "session-log-deepseek", "config.enabled") == "false"]
@@ -2364,10 +2366,10 @@ def dsh_checks(home: Path, find=None) -> list:
         Check("warn", "dsh skill roots", f"dsh loads {len(skills)} skills from {_short(agents)}, and no synthesis adapter is "
                                          "installed to guard what they do there") if skills and not profiles else
         Check("info", "dsh skill roots", f"{_short(agents)} holds {len(skills)} skills"),
-        _dsh_record(home)]
+        record]
 
 
-def _dsh_plugin(folder: Path, mine: dict, profiles: list) -> Check:
+def dsh_plugin(folder: Path, mine: dict, profiles: list) -> Check:
     """The adapter as setup recorded it: listed in each profile's bundles, its files the bytes setup installed, its row
     kept on in the home patch, and the runtime's own release."""
     from synthesis import __version__, dsh
@@ -2401,7 +2403,7 @@ def _dsh_plugin(folder: Path, mine: dict, profiles: list) -> Check:
     return Check("ok", "dsh plugin", f"{shown}. The files match setup's record and {_short(patch)} enables the adapter.")
 
 
-def _dsh_record(home: Path) -> Check:
+def dsh_record(home: Path) -> Check:
     """Whether the interpreter the hook launcher pins reads dsh's Zstandard-compressed logs (compression.zstd)."""
     python = install.pinned(home)
     try:

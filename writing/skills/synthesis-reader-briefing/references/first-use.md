@@ -5,6 +5,7 @@ Binding rule 6 in full. The stranger-read pass in [audit-and-precondition.md](au
 Contents:
 - Why the writer cannot see the gap
 - Read as the recipient
+- Short messages, and first contact: what a message's opening owes a reader new to its context
 - A term the reader already knows
 - When the sequence carries the argument
 - When only one idea matters
@@ -38,6 +39,23 @@ Answer three questions from those words. What prompted the sender to write now? 
 When a saved original fails the read, keep it verbatim and label the proposed revision separately. Repeat the read for the proposed wording before presenting it as ready. A different audience or a change in visible thread context also requires a fresh read.
 
 For a revision, give another reader the exact message, its subject and the earlier exchange that recipient can see. Ask which words tell them why it arrived, what they should do and how the people or decisions mentioned are connected. Compare their reading with the facts the sender needs to preserve. If a necessary relationship can be understood only from the sender’s notes, put it into the message and repeat the read before filing or showing it.
+
+### First contact
+
+When the recipient has not seen the context (a new post to a team, a new email, a person added to a thread), the opening must carry the answers. Before any worked example, story or demonstration, the subject and first paragraph say what prompted the sender to write now and what experience or responsibility makes the message useful to these particular readers. When the message introduces something they have not seen, such as a product, tool, project or proposal, the opening also says what it is, in plain words, and how it helps them and whose problem it solves. A request, an answer passed on or a thank-you introduces nothing, and its reasons are enough: never add a sentence on benefits that a careful writer would leave out. A message of sixty words or fewer is read whole, so a reason after the answer still counts. Define each unfamiliar name in the paragraph where the reader first meets it. Words further down a longer message do not rescue its opening: a reader who meets an accurate example first can retell it and still not know what the product is or why they received it.
+
+Evidence must answer the question asked. A restriction on forwarding or a confidentiality line says who may see a message, never why these readers receive it. An event inside the example is never the occasion for writing. A secondary feature is never the explanation of the product. An answer that rests on the sender's notes, on a name the reader happens to recognize or on what the demonstration shows has no words in the opening behind it. An optional invitation stays optional: the review neither adds a request nor fails a message for asking nothing.
+
+| What the recipient sees | Editorial decision |
+| --- | --- |
+| A new post to a warehouse team opens: “At dawn the forklift was already waiting at Bay 2 when the driver backed in. The board had moved her slot when the ferry ran late.” A later paragraph says the tool also prints a weekly summary. It ends “Please keep this inside the team.” | The team can retell the morning and still not know what was built or why they received it. Move the introduction ahead of the example: what the tool is, how it helps the team, why now and why this team. |
+| The same post opens: “I'm sharing Berthline, a slot-booking app our yard team built, with the night crew because the winter schedule starts Monday and your shift books most late slots. Drivers can move a slot from a phone instead of calling the desk.” The example follows. | Each answer is in the opening, before the example, and the name is defined where it first appears. |
+| A new email reads “Are you free Thursday at 2 for 30 minutes on the budget numbers? You own them, and the packet is due Friday.” | Complete as written. It introduces nothing, so it owes no word on benefits: the deadline says why now, and ownership says why this person. |
+| A new direct message reads “Dock 2 opens first on Monday, at six.” and, on the next line, “You asked at Tuesday's huddle, and I said I'd find out.” | Complete as written. The answer comes first and the reason follows; a message this short is read whole. |
+| A reviewer cites “Please keep this inside the team” as the reason the team received the post. | That line says who may see it. Record a revision unless the opening says why these readers. |
+| A reply in a shared thread reads “The short crate by the loading door.” Someone added to the thread later never saw the question. | For the person who asked, it is complete. For the new participant it is a first contact: say what the crate holds before saying where it is. |
+
+The correspondence tools check these answers against the words the sender says the opening gives: [a reader new to the context](https://github.com/synthesisengineering/synthesis-skills/blob/v5.72.0/skills/synthesis-agent-correspondence/references/gates-and-sending.md#a-reader-new-to-the-context).
 
 ## A term the reader already knows
 
