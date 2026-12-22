@@ -25,14 +25,25 @@ def save(path, data):
     return path
 
 
+def passage(current):
+    return current["body"].split("<")[0].strip() or "Start here."
+
+
+def introduced(current):
+    """The sender's statement of the opening's words, for whichever body the case now holds."""
+    opening = {key: [passage(current)] for key in ("introduces", "benefit", "trigger", "recipient")}
+    return dict(current, introduction={**opening, "names": {}})
+
+
 def readings(current):
     draft = Draft(current)
     evidence = {}
     for person in current["recipients"]:
         view = draft.reader_view(person)
-        passage = current["body"].split("<")[0].strip() or "Start here."
-        reading = {key: {"answer": "A route update.", "quote": passage} for key in view["questions"]}
+        reading = {key: {"answer": "A route update.", "quote": passage(current)} for key in view["questions"]}
         reading["action"] = {"answer": "No reply needed.", "quote": None}
+        if "names" in reading:
+            reading.update(names={"answer": "No name is new.", "defined": {}}, example={"answer": "None.", "quote": None})
         evidence[person] = {"view_sha256": view["view_sha256"], "verdict": "ready", "reading": reading}
     return {"draft_sha256": draft.digest, "readings": evidence}
 
@@ -66,7 +77,7 @@ class Operation:
     def write_views(self):
         self.readings.clear()
         self.files.clear()
-        for i, current in enumerate(self.current):
+        for i, current in enumerate(map(introduced, self.current)):
             self.readings.append((save(self.root / f"body{i}.json", current),
                                   save(self.root / f"readings{i}.json", readings(current))))
             filed = self.root / f"filed{i}.txt"
@@ -267,9 +278,14 @@ def test_sender_rechecks_the_actual_filed_copy_and_each_first_reading(operation)
     assert op.expect("attempt", "FRESH_REVIEW_REQUIRED") == ["recipient_read"]
     op.write_views()
     stale = json.loads(evidence.read_bytes())
-    del next(iter(stale["readings"].values()))["reading"]["context"]
+    del next(iter(stale["readings"].values()))["reading"]["introduces"]
     save(evidence, stale)
     op.expect("attempt", "FRESH_REVIEW_REQUIRED")
+    op.write_views()  # a new reader's answer must rest on the words the sender says the opening gives
+    elsewhere = json.loads(evidence.read_bytes())
+    next(iter(elsewhere["readings"].values()))["reading"]["recipient"]["quote"] = "route"
+    save(evidence, elsewhere)
+    assert op.expect("attempt", "FRESH_REVIEW_REQUIRED") == ["recipient_read"]
     op.write_views()
     op.files.clear()
     assert op.expect("attempt", "FRESH_REVIEW_REQUIRED") == ["recipient_view_or_filing"]

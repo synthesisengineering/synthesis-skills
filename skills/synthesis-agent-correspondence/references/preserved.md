@@ -1,4 +1,4 @@
-# Preserved: sentences replaced in 4.0.1
+# Preserved: sentences replaced in 4.0.1 and 4.8.0
 
 4.0.1 (2026-10-05) replaced the sentences below because they named send-guard machinery
 that v5 removed: the grounding ledger the composing agent wrote about itself, capability
@@ -55,4 +55,15 @@ Related, the message-guard entry:
 
 ```text
 5. **Wire the three gates to your own voice/style skill(s)**, and to `synthesis-message-guard` if you want fail-closed enforcement rather than a convention that depends on being remembered. If your guard has brand-integrity patterns, make them lane-aware: block each persona's emoji when its own branding is absent, rather than banning an emoji outright.
+```
+
+## Replaced in 4.8.0: references/gates-and-sending.md, the first-reader paragraph
+
+4.8.0 replaced this paragraph under "Prepare and check the exact draft", because the `context` question it
+describes no longer exists: a reader new to the context now answers what the opening introduces, how it helps, why
+now and why these readers, the names it defines and where any example begins ([gates-and-sending.md](gates-and-sending.md#a-reader-new-to-the-context)).
+Nothing here is current procedure.
+
+```text
+Use the returned `questions` for that recipient. When they have no earlier messages in this thread, `context` asks them to explain in their own words what the message concerns and how the things it names relate. Quote the wording that supports their reading. For a straightforward delivery notice, the quoted delivery detail can suffice. For a report involving two products, the reader should be able to say what each did and which team can act. If that requires the sender's private knowledge, record `revise` and supply the missing explanation in the message.
 ```

@@ -90,7 +90,7 @@ vX.Y.Z`; `--dry-run`, `--clients`, `--dsh`, `--session` as the asking session's 
 abbreviation), on the canonical checkout above. `--dsh` installs synthesis's adapter into DeepSeek
 Harness from the clone as `setup.py dsh` does, after the runtime, and only when given: that step waits
 for the principal's own code, a release whose dsh step waits or fails is not complete, and synthesis
-claims no protection in dsh until its live run passes (`docs/runtime-integration.md`). The same line passes from Codex's shell tool
+claims protection in dsh only as far as its live run passed (`docs/runtime-integration.md`). The same line passes from Codex's shell tool
 (`bash -lc <line>`). A release from a checkout's copy waits for the principal's code, and so
 does every other way of running the tool: by its own path, a copy elsewhere, a copy of the
 launcher, the scripts the runtime carries for it (never trusted as the plugin's own), an option

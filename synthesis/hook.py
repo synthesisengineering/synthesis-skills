@@ -263,8 +263,12 @@ def _carried_since(session_id: str, me) -> list:
         return []  # a project's inbox must never cost a prompt
 
 
+WOKEN = "A board wake came after its mail was read, so no turn runs for it."
+
+
 def user_prompt_submit(payload):
-    """Grant approvals the principal typed, brief a session whose project changed, deliver board messages."""
+    """Grant approvals the principal typed, brief a session whose project changed, deliver board messages, and run no turn
+    for a wake whose mail was read once it was queued (A91: the harness cannot take a queued prompt back)."""
     from synthesis import approvals, board, paths
 
     prompt, turn, shut = str(payload.get("prompt") or payload.get("user_prompt") or ""), str(payload.get("turn_id") or ""), ""
@@ -320,13 +324,20 @@ def user_prompt_submit(payload):
     project_id = me.project if me else ""
     shown = []
     if session_id:
+        woke = board.woken(session_id, prompt)  # a wake being delivered: its record goes before the inbox is read
+        unread = board.inbox(session_id, project_id)
+        if woke and not unread and not notes:  # its mail was read after it was queued, so no turn runs for it (A91)
+            print(json.dumps({"decision": "block", "reason": WOKEN, "hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                              "additionalContext": WOKEN + " Answer this prompt in one short line and run nothing."}}))
+            return 0
+        if me:
+            board.touch(session_id, prompted=time.time())  # a turn begins: a wake queued from now on waits behind it
         notes += [n for n in [_away_note(me), _upgrade_note(session_id, me)] if n]
         if me and me.project and me.project != me.briefed:  # after `synthesis use`, once
             from synthesis import project
             found = project.find(me.project)
             notes += [project.brief(found, session_id)] if found else []
             board.touch(session_id, briefed=me.project)
-        unread = board.inbox(session_id, project_id)
         if unread and harness == "dsh" and not project_id:
             notes.append(f"{len(unread)} local board message(s) await project selection.")
             unread = []  # leave the messages on the board until this chat is bound
@@ -338,6 +349,9 @@ def user_prompt_submit(payload):
         if len(unread) > len(shown):
             reason = "The next message needs a full read. " if len(shown) < 5 else ""
             notes.append(f"{reason}{len(unread) - len(shown)} more unread: run `synthesis inbox` before acting.")
+        elif woke:  # what the wake's own words ask for is done here
+            notes.append("This prompt is a board wake, and " + ("every unread message is shown above: there is nothing more to read."
+                         if shown else "its mail was already read: answer it in one short line and run nothing."))
         notes += _carried_since(session_id, me)
     notes += [n for n in [_window_note(harness, project_id)] if n]  # every session sees an open window
     result = _emit("UserPromptSubmit", context="\n\n".join(notes))
@@ -471,12 +485,7 @@ def stop(payload):
         apply_effects(payload)
     except Exception:
         pass  # a sealed record that cannot be written now is tried again at the next hook event, until its code expires
-    try:  # the turn's end, for the next prompt's time-away note; a turn sent back ends later and records again
-        from synthesis import board, paths
-        if paths.session_id(payload):
-            board.touch(paths.session_id(payload), ended=time.time())
-    except Exception:
-        pass  # a note's bookkeeping never costs a turn its end
+    reason = None
     try:
         from synthesis import autopilot, paths, reply_check
         config = paths.config()
@@ -512,7 +521,15 @@ def stop(payload):
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(json.dumps({"by": by, "handoff": watch}), encoding="utf-8")
     except Exception:
+        reason = None
         return 0  # fail open: a turn-end check that fails closed loops forever
+    finally:
+        try:  # the turn's end, for the next prompt's time-away note and a wake queued behind it; a turn sent back goes on
+            from synthesis import board, paths
+            if not reason and paths.session_id(payload):
+                board.touch(paths.session_id(payload), ended=time.time())
+        except Exception:
+            pass  # a note's bookkeeping never costs a turn its end
     result = {"decision": "block", "reason": _defuse(reason)} if reason else {}
     visible = "\n".join(message for message in (handoff if watched else "", note, _chrome_tabs(payload)) if message)
     if visible:

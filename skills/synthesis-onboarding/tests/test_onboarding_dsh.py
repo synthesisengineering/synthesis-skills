@@ -5,12 +5,15 @@ written for, builds the adapter bundle (an npm tarball, made with tarfile so the
 installs it into the desktop and web profiles that are here with `dsh plugin --profile <p> add <tarball>`, reads the
 installed bytes back, keeps the adapter's row on in $DSH_HOME/cordis.patch.yml (which outranks each profile's own patch)
 and records what it did in the sealed install folder. It never edits a profile's own patch, and it waits for the
-principal's code, as every `synthesis install` does. `setup.py dsh --remove` reverses both. The dsh here is a fake that
+principal's code, as every `synthesis install` does. `setup.py dsh --remove` reverses both. One of its lines says what
+synthesis claims in that dsh, the sentence the doctor's `dsh` line opens with (dsh.protection, from the doctor's own
+`dsh plugin` and `dsh record` lines), so it is never `ok` where the doctor's would not be. The dsh here is a fake that
 records its argv and does what pnpm would do to the profile.
 """
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -19,7 +22,7 @@ from pathlib import Path
 import pytest
 
 import setup
-from synthesis import dsh, paths
+from synthesis import dsh, install, paths
 
 FAKE = r'''#!{python}
 import json, os, shutil, sys, tarfile
@@ -92,6 +95,22 @@ def record() -> dict:
     return paths.read_json(paths.install_dir() / "registrations.json").get("dsh") or {}
 
 
+def pinned(tmp_path, monkeypatch, reads=True) -> None:
+    """The run's system, and a hook launcher here that pins an interpreter which does (or does not) import
+    compression.zstd: what the doctor's `dsh record` line reads."""
+    monkeypatch.setattr(dsh, "SYSTEM", "macOS")
+    python = tmp_path / "pinned" / "python3"
+    python.parent.mkdir(parents=True, exist_ok=True)
+    python.write_text(f"#!/bin/sh\nexit {0 if reads else 1}\n", encoding="utf-8")
+    python.chmod(0o755)
+    launcher = paths.home() / "bin" / "synthesis-hook"
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    launcher.write_text(install.launcher_text(str(python), "hook.py"), encoding="utf-8")
+
+
+READ = {"dsh plugin": "ok", "dsh record": "ok"}
+
+
 def test_setup_finds_dsh_on_path_or_inside_the_desktop_app(tmp_path, monkeypatch):
     assert "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" in paths.INSTALLS["dsh"]
     log = fake_dsh(tmp_path, monkeypatch)
@@ -128,6 +147,7 @@ def test_desktop_profile_uses_its_bundled_command_when_npm_is_also_installed(har
 
 def test_it_installs_into_the_desktop_and_web_profiles_only_with_dshs_own_command(harness, tmp_path, monkeypatch, capsys):
     log = fake_dsh(tmp_path, monkeypatch)
+    monkeypatch.setattr(dsh, "SYSTEM", "macOS")  # the run's system, wherever this runs
     assert setup.main(["dsh"]) == 0
     tarball = paths.install_dir() / "dsh" / f"{dsh.PACKAGE}-{bundle_version()}.tgz"
     assert calls(log) == ["--version", f"plugin --profile desktop add {tarball}", f"plugin --profile web add {tarball}"]
@@ -137,7 +157,10 @@ def test_it_installs_into_the_desktop_and_web_profiles_only_with_dshs_own_comman
         assert dsh.package_files(installed) == {name: Path(source).read_bytes() for name, source in files.items()}
     assert not (harness / "profiles" / "headless" / "node_modules").exists()
     out = capsys.readouterr().out
-    assert "dsh: installed synthesis-skills-dsh" in out and "verified" in out and dsh.NOT_PROTECTED in out
+    assert "dsh: installed synthesis-skills-dsh" in out and "verified" in out
+    # no hook launcher pins an interpreter here, so the doctor's `dsh record` line is unknown and nothing is claimed
+    assert dsh.protection("0.3.0-rc.4", ["desktop", "web"], {"dsh plugin": "ok", "dsh record": "unknown"}) == (
+        "warn", next(line[5:] for line in out.splitlines() if line.startswith("dsh: synthesis claims ")))
 
 
 def test_the_adapters_row_is_kept_on_in_the_home_patch_and_recorded(harness, tmp_path, monkeypatch):
@@ -197,6 +220,79 @@ def test_a_dry_run_says_would_install_and_changes_nothing(harness, tmp_path, mon
     assert any(line.startswith(f"dsh: would install {dsh.PACKAGE}") and "desktop" in line and "web" in line for line in out), out
     assert any("would keep its row on" in line for line in out) and out[-1] == "Dry run: nothing was changed."
     assert calls(log) == ["--version"] and sorted(str(p) for p in Path(os.environ["HOME"]).rglob("*")) == before
+
+
+def claim_line(lines) -> str:
+    """The line of setup's that says what synthesis claims in this dsh, without its `dsh: `."""
+    found = [line[len("dsh: "):] for line in lines if line.startswith("dsh: synthesis claims ")]
+    assert len(found) == 1, lines
+    return found[0]
+
+
+@pytest.mark.parametrize("version, profiles, status", [
+    ("0.3.0-rc.4", ("desktop", "web"), "ok"),    # in force: the release the run passed on, the adapter in the desktop app
+    ("0.3.0", ("desktop", "web"), "warn"),       # another release inside the line: it installs, and the run was not made on it
+    ("0.3.0-rc.4", ("web",), "warn"),            # only the web profile here: the run did not cover it
+])
+def test_each_install_line_says_what_the_doctor_says_of_what_is_installed(harness, tmp_path, monkeypatch, capsys, version,
+                                                                          profiles, status):
+    """setup's install, its verified repeat and its dry run each print dsh.protection's sentence for the version dsh says,
+    the profiles the adapter is installed in and the doctor's own `dsh plugin` and `dsh record` lines, the sentence the
+    doctor's `dsh` line opens with."""
+    for gone in {"desktop", "web"} - set(profiles):
+        shutil.rmtree(harness / "profiles" / gone)
+    fake_dsh(tmp_path, monkeypatch, version=version)
+    pinned(tmp_path, monkeypatch)
+    said = dsh.protection(version, list(profiles), READ)
+    assert said[0] == status and (dsh.RUN["release"] in said[1]) and (version in said[1])
+    assert setup.main(["dsh"]) == 0 and record()["profiles"] == list(profiles)
+    assert claim_line(capsys.readouterr().out.splitlines()) == said[1]
+    for preview in (False, True):  # the verified repeat, then its dry run, both read only
+        assert claim_line(setup.install_dsh(setup.REPO, dry_run=preview)) == said[1]
+    doctor = {c.name: c for c in setup.doctor.dsh_checks(paths.home())}["dsh"]
+    assert (doctor.status, doctor.detail.startswith(said[1] + "; ")) == (status, True)
+
+
+def test_a_dry_run_before_any_install_says_no_adapter_is_installed(harness, tmp_path, monkeypatch):
+    fake_dsh(tmp_path, monkeypatch)
+    pinned(tmp_path, monkeypatch)
+    said = dsh.protection("0.3.0-rc.4", [], {"dsh record": "ok"})
+    assert said[0] == "warn" and "its adapter is not installed" in said[1]
+    assert claim_line(setup.install_dsh(setup.REPO, dry_run=True)) == said[1] and not record()
+
+
+def test_where_the_pinned_interpreter_cannot_read_dshs_log_the_install_claims_nothing(harness, tmp_path, monkeypatch, capsys):
+    """The run's release, the adapter in the desktop profile and setup's own check of the installed files: still no
+    claim, since the doctor's `dsh record` line warns, and the line says so as the doctor's does."""
+    fake_dsh(tmp_path, monkeypatch)
+    pinned(tmp_path, monkeypatch, reads=False)
+    said = dsh.protection("0.3.0-rc.4", ["desktop", "web"], {**READ, "dsh record": "warn"})
+    assert said[0] == "warn" and "its dsh record line is warn" in said[1]
+    assert setup.main(["dsh"]) == 0 and claim_line(capsys.readouterr().out.splitlines()) == said[1]
+    assert claim_line(setup.install_dsh(setup.REPO)) == said[1]
+    doctor = {c.name: c for c in setup.doctor.dsh_checks(paths.home())}["dsh"]
+    assert (doctor.status, doctor.detail.startswith(said[1] + "; ")) == ("warn", True)
+
+
+def test_an_adapter_of_another_release_than_setups_own_claims_nothing(harness, two_releases, tmp_path, monkeypatch):
+    """Installed from a source of another release, the bytes are verified and the doctor's `dsh plugin` line warns that
+    the runtime is another release: the line claims nothing, and names it."""
+    fake_dsh(tmp_path, monkeypatch)
+    pinned(tmp_path, monkeypatch)
+    source, _ = two_releases
+    said = dsh.protection("0.3.0-rc.4", ["desktop", "web"], {**READ, "dsh plugin": "warn"})
+    assert said[0] == "warn" and "its dsh plugin line is warn" in said[1]
+    assert claim_line(setup.install_dsh(source)) == said[1]
+    assert claim_line(setup.install_dsh(source)) == said[1]  # the verified repeat
+    assert {c.name: c for c in setup.doctor.dsh_checks(paths.home())}["dsh plugin"].status == "warn"
+
+
+def test_a_dsh_that_says_no_version_is_refused_before_anything_changes(harness, tmp_path, monkeypatch, capsys):
+    log = fake_dsh(tmp_path, monkeypatch, version="not-a-version")
+    assert setup.main(["dsh"]) == 1
+    out = capsys.readouterr().out
+    assert "(none read)" in out and dsh.ENGINES in out and calls(log) == ["--version"] and not record()
+    assert "synthesis claims protection" not in out
 
 
 def test_a_dsh_outside_the_line_the_adapter_is_written_for_is_refused_before_anything_changes(harness, tmp_path, monkeypatch,
