@@ -44,13 +44,15 @@ def context(capsys, session, prompt="carry on"):
 
 
 def outcomes():
+    """The rows of asks settled; test_ask_windows.py holds the rows of the states before and after."""
     path = paths.approvals() / "outcomes.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return [row for row in rows if row["outcome"] not in ("asked", "told", "used", "returned")]
 
 
 def later(monkeypatch):
     """Past every window: the next request filed drops the ones before it."""
-    ahead = time.time() + 2 * approvals.TTL_SECONDS + 60
+    ahead = time.time() + approvals.REPLY_SECONDS + approvals.START_SECONDS + 60
     monkeypatch.setattr(approvals, "time", SimpleNamespace(time=lambda: ahead))
 
 
@@ -60,9 +62,9 @@ def test_an_ask_in_another_chat_is_named_where_the_principal_is_typing_until_it_
     assert approvals.waiting("elsewhere") == [] and "waiting in other chats" not in context(capsys, other)  # held, not yet asked
     say(asker, f"This send waits for you. Please type approve {code}.", ago=130)
     (row,) = approvals.waiting("elsewhere")
-    assert row[0] == "asker" and row[1] == ["send"] and row[3] > 0 and row[4] == row[2] + approvals.TTL_SECONDS
+    assert row[0] == "asker" and row[1] == ["send"] and row[3] > 0 and row[4] == row[2] + approvals.REPLY_SECONDS
     said = context(capsys, other)
-    assert "approval asks waiting in other chats" in said and "1 ask(s)" in said and "min left" in said
+    assert "approval asks waiting in other chats" in said and "1 ask(s)" in said and "23 h left" in said
     assert code not in said and "Receipt one" not in said  # the code and the text stay in the chat that asked
     assert "waiting in other chats" not in context(capsys, asker)  # its own ask is no news there
     write(asker, {"type": "user", "sessionId": "asker", "origin": {"kind": "human"},

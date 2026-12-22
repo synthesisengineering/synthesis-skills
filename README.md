@@ -67,7 +67,9 @@ What PreToolUse holds:
   such as HTML email with whole paragraphs, and call anyone your `preferred_names` lists
   by the name they go by when the call identifies them. Then the agent shows you the exact text and
   recipient, and you type `approve <code>` in your own message. The approval covers that
-  exact call once and expires after 15 minutes. To approve several calls at once, type the
+  exact call once, and the call must start within 15 minutes of your typing. A request waits a day for
+  your answer; one tied to the moment (a browser or computer-use step, a message with a time in its words,
+  a same-day meeting, a rapid redeploy, a temporary address) waits 15 minutes from when you are told. To approve several calls at once, type the
   word once and the codes after it on the same line: `approve <code> <code>`. Only the UserPromptSubmit hook can grant
   it, because it reads the prompt you typed, which the agent cannot write.
 - **Deploys** (`wrangler deploy`, `vercel --prod`, `netlify deploy --prod`,
@@ -138,7 +140,7 @@ to get past the check. It then runs the repository's own hooks. Setup asks befor
 | `synthesis handoff -m "<message>"` | Commit only the changes inside this session's claims, running every hook, and publish only this session's own commits, from a clean worktree of the upstream when the checkout holds other sessions' work or the upstream moved on. Ends `READY`, or `NOT READY` with what blocks it. |
 | `synthesis approvals` | List sends and deploys waiting for your approval. |
 | `synthesis approvals waiting` | List what you have been asked in every Claude Code and Codex chat and have not answered: the chat, the kind of action and the time left, never a code. Once an ask has waited two minutes, the chat you are typing in says so in one line. |
-| `synthesis approvals stats` | Count what became of the requests of the last 30 days (`--days` for another span), and how many asks ran out of time. |
+| `synthesis approvals stats` | Count what became of the requests of the last 30 days (`--days` for another span), how many asks ran out of time, how long answers and approved actions took, and how many approvals were never used. |
 | `synthesis audio status\|on\|off\|busy` | Whether a spoken alert may play now, and why: quiet in weekday working hours, heard in the evening and weekend windows only while a fresh free/busy read shows no meeting under way, quiet when the calendar cannot be read (the windows are `audio` in the chief-of-staff preferences). `on --until <time>` plays early for at most a day, `off` sets the mute flag, `busy --read <file>` keeps the busy times of a free/busy answer or a calendar read, never a title. Banners and on-screen reports are unaffected. |
 | `synthesis doctor` | Check the runtime, each harness's installed plugin, hook wiring and trust, and Codex's settings. `--latest` also asks whether a newer release exists. |
 | `synthesis install`, `synthesis uninstall` | Install the runtime from a plugin folder, or remove what install wrote while keeping config and the board. |

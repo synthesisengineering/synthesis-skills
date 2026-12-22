@@ -191,8 +191,15 @@ listed. Once one has waited two minutes, the UserPromptSubmit hook says so in on
 other chat, on each prompt until it is answered. On macOS the end of any hook event also posts one
 banner with the count of such asks and nothing else, once for each change in which ones they are.
 `synthesis approvals stats` counts what became of the requests settled in the last 30 days
-(`--days` for another span): granted, expired, typed late, rejected or withdrawn, how many
-asks ran out of time, by kind, and how long an answer took.
+(`--days` for another span): granted, expired, typed late, rejected, withdrawn or ended by a
+change, how many asks ran out of time, by kind, how long an answer took, how long an approved
+action took to start, and how many approvals were never used.
+A request waits a day for its answer. One tied to the moment waits 15 minutes from when its chat
+told the person, which must itself come within 15 minutes of the filing: a browser or computer-use
+step, and the kinds `send-time`, `send-same-day`, `deploy-rapid`, `typed`, `typed-input`, `tunnel`
+and `temporary-address`. Where the telling cannot be read (a DeepSeek chat), it ends 15 minutes after the
+filing. The deadline a hold prints for such a request is the one counted from its filing. Once the person
+has typed an approval, the action must start within 15 minutes, whatever its kind.
 Type `withdraw <code>` in the chat before dispatch to cancel the request.
 The guard spends an approval on the exact action. A different recipient, input file or
 permission requires its own preview. Recheck the account, current task and any stated
@@ -211,8 +218,8 @@ doctor's seal check are their own part). `approvals/` holds `grants/` (one file 
 grant), `requests/` (those the hook files), `effects/` (grants the hook applies itself),
 `granted.jsonl` (each typed code the hook spent: the code, what it granted, when the
 principal typed it, and the record and line that showed it), `outcomes.jsonl` (one line for
-each settled request: what became of it, its kinds, its chat and its times, never its code or
-its text), `records/` (each session's
+each change of a request's state (`asked`, `told`, how it ended, `used`, and `returned` for a use taken
+back because another check held the call): its kinds, its chat and its times, never its code or its text), `records/` (each session's
 record, as the prompt hook names it), `sends/` (the window, the day's ledger, batches,
 their spends and code records, the sender's tickets), `deploys/`, `desktop/`, `typed/`,
 `imessage-sends/`, `stop/`, `release-grants/`, `browser.json` (the latest browser selection), `browser-homes/` (that of

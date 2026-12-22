@@ -93,7 +93,7 @@ def _same(reason, tool: str) -> str:
         assert code, reason
         request = paths.read_json(approvals._request_file(code[1]))
         assert request["session"] == SESSION
-        deadline = datetime.fromtimestamp(request["at"] + 900).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+        deadline = datetime.fromtimestamp(request["at"] + 24 * 3600).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
         suffix = f" Reply by {deadline}."
         assert reason.count(" Reply by ") == 1 and reason.endswith(suffix), reason
         reason = reason.removesuffix(suffix).replace(code[0], f"{HELD} <code>")
