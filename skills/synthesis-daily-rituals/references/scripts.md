@@ -45,6 +45,13 @@ than half-reading it.
 | `python3 -s <rituals>/scripts/messenger_messages.py parse --text <saved value> [--read-at <ISO time>] [--inbox NAME] [--since DAY-OR-MOMENT] [--opened N] [--empty] [--end] [--json]` | `Messenger, <inbox>: N conversations read from the list, back to <day>; K end with someone else (U unread); Messenger suggests a follow-up on G; none opened`, then a line naming a chat open during the read, then one line per chat that ends with someone else and one per nudged chat | 1 when the read stopped short of `--since`, no row read shows an age, or a row could not be read; 2 for text that is not the extractor's, another inbox's grid or none, a sign-in page, security check or PIN prompt, `--empty` over rows or with no grid and no empty panel, or `--end` with the list not at its bottom |
 | `python3 -s <rituals>/scripts/ritual_workers.py list\|coverage [--date D] [--json]` | the registry, or `coverage: <workspace> <run type> <finished> (<outcome>) · <workspace> pending · ...` | 2 on a registry it refuses |
 
+After it records a day-end, `ritual_state.py record` also prints `approval asks still waiting: none`, or the count and a
+line for each, `  <project>: <kinds>, asked N min ago, ends YYYY-MM-DD HH:MM <zone>` (`N h ago` from two hours on), never
+an ask's text or its code. An ordinary ask waits a day from its filing,
+and one tied to the moment waits 15 minutes from its telling. `approval asks still waiting: not
+known, since this shell cannot read them (<why>)` means nothing was listed. None of it enters the record, and it never
+changes the exit code.
+
 ## Files the scripts keep
 
 - Each host's ritual history (5.20.0). A record commits nothing. The hourly `synthesis sessions sync`

@@ -5135,6 +5135,220 @@ PLUGIN_BUDGET += 1 + 5 + 5 + 3
 CORE_BUDGET += 122 + 22 + 25
 PLUGIN_BUDGET += 122 + 22 + 25
 
+# 5.75.0, approvals someone who works in several chats at once can keep up with (A93, 2026-12-22: in five weeks of one
+# person's records about one ask in five ran out of its 15 minutes). An ordinary ask waits a day; a browser or
+# computer-use step, a send that names a clock time and a line that presses keys keep 15 minutes from the telling, and
+# an approved action still starts within 15 minutes of the typing. What an approval binds is checked when it is spent,
+# and an ask ends when that changes; past 15 minutes the exact stored call is handed back. What waits in other chats is
+# said once for each change, one banner carries only a count, a chat can withdraw its own ask, and day close lists what
+# waits. A message between the principal's own chats is reviewed with no code, and more plain reads are proven. Each
+# change of an ask's state leaves a row, which `approvals stats` counts. 819 more lines of the core and 839 of the whole
+# plugin, in the three blocks that follow, and each ceiling rises by that. approvals.py takes 283. TTL_SECONDS, the one
+# window of 15 minutes, goes (-1). START_SECONDS, the 15 minutes from the typing to the action's start, which an ask
+# tied to the moment waits too, 1. REPLY_SECONDS, the day an ordinary ask waits, 1. MOMENT, the kinds of ask tied to the
+# moment, 2: its comment 1 and its line 1. STANDING, the kinds that are read and never spent, 1. FACTS, what a call's
+# subject binds beside the call (files, commits, remote tips), 1. CALL_LIMIT, the most of a call's JSON a request keeps,
+# 1. _tied, whether an ask is tied to the moment, by its kind or by the guard's mark, 5: its def 1, its docstring 1, its
+# return 1 and the 2 blank lines after it. _ends, when an ask's time to answer ends, 12: its def 1, its docstring 2, the
+# time of filing 1, an ask that names none 2, the day 2, the telling and the 15 minutes from it 2 and the 2 blank lines
+# after it. _until, when the ask a decision answered ended, 6: its def 1, its docstring 1, the times the decision
+# recorded 1, its return 1 and the 2 blank lines after it. _lapses, when a decision whose typing no record shows ends,
+# 6: its def 1, its docstring 1, when the hook received it 1, its return 1 and the 2 blank lines after it.
+# reply_deadline, whose check of the time reads _ends, gives back a line (-1): the check in 2 lines where there were 3.
+# of_the_moment, the context the browser and computer-use checks run in, which marks what is filed inside and asks the
+# mark of what is spent inside, 12: its decorator and def 2; its docstring 2; the mark read and set 2; the try, its
+# yield and the mark put back 4; and the 2 blank lines after it. judging, the context that names the call being judged,
+# for the request to keep, 13: its decorator and def 2; its docstring 3; the call read and set 2; the try, its yield and
+# the call put back 4; and the 2 blank lines after it. _kept_call, the exact call a request keeps, or its SHA-256 and
+# size where it is too long or types words, 13: its def 1, its docstring 3, the call 1, the cases that keep nothing 2,
+# whether it types words 1, its bytes 1, what is kept 2 and the 2 blank lines after it. _call_text, a call as one JSON
+# text, 4: its def 1, its return 1 and the 2 blank lines after it. request, which takes the mark of the moment, 5: its
+# docstring, on the mark and on the facts 2; the facts its subject binds 1; and the mark, and the facts with the key of
+# the call without them, in the entry 2. _file_request, which files the request, 6: what changed since an earlier ask of
+# the call 1; a folder only its owner reads, since a request can hold a private message 3; the write, now of a record
+# built first in the 2 lines that wrote it 1; and the row of the ask 1. _end_changed, which ends this chat's asks and
+# unused approvals of the same call once what they bind has changed, 18: its def 1; its docstring 3; the new facts by
+# the call's key 1; the loop over the records 1; the record read 1; another chat's or a shell's left alone 2; what moved
+# 2; where something did, its file, its row and its note 4; its return 1; and the 2 blank lines after it. _moved, the
+# words for what differs between two asks' facts, 14: its def 1; its docstring 1; the start 1; the loop over the kinds
+# of fact and its two sides 2; the loop over the items that differ 1; the commits, the branch and what it is called 3;
+# the sentence 2; its return, six at most 1; and the 2 blank lines after it. short, a checkout by its folder's name, 6:
+# its def 1, its docstring 1, the split at a named branch 1, its return 1 and the 2 blank lines after it. since_then,
+# the sentence a hold adds when its request replaced an ask, 6: its def 1, its docstring 1, the request's note 1, its
+# return 1 and the 2 blank lines after it. _expire, which now gives each request its own end, 1: the times and folders
+# in 1 line where there were 2 (-1); a spent code kept as long as any ask could wait, with its comment 3; the request
+# read 1; the grace after an ask's end in 2 lines where there were 3 (-1); and the request no longer read here (-1).
+# told, which first gives the telling the request keeps, 7: its docstring 2; the kept telling 2; where an earlier read
+# ended 1; and how far this read reached, handed back 2. TOLD_STEP, how much more must be read before a request notes
+# it, 3: its line 1 and the 2 blank lines after it. keep_tellings, which keeps with each waiting request when its chat
+# told the principal, or how far the record was read, 22: its def 1, its docstring 4, the codes found told 1, the loop
+# and its suppress 2, the request read 2, its telling 1, the code counted as told 1, nothing new to keep 2, the lock and
+# the test that the request is unchanged 2, the write 1, the row of the telling 2, its return 1 and the 2 blank lines
+# after it. _row, the one writer of outcomes.jsonl, a row for each change of an ask's state, 15: its def 1; its
+# docstring 3; the suppress, since a count never costs a decision 1; the time asked and the kinds 2; a record that names
+# neither 2; the row 2; the file opened and written 2; and the 2 blank lines after it. _outcome, which now hands its row
+# to _row, gives back 4 lines (-4): the check of the record and the row it wrote (-8), the telling 1, the row of a
+# telling no prompt had kept 2 and the row of the outcome 1. changed, the row of an ask that ended because what it binds
+# changed, 7: its def 1, its docstring 2, the suppress 1, the row 1 and the 2 blank lines after it. _asks_since, each
+# settled ask joined from its rows, 22: its def 1; its docstring 1; the asks 1; the file, its lines and a line that
+# cannot be read 3; the row's fields 3; the ask it belongs to 2; its kinds and its telling 2; its filing 2; its use, or
+# a use taken back 2; its end 2; its return 1; and the 2 blank lines after it. _spread, a median and a share within a
+# bound, 6: its def 1, its docstring 1, the times sorted 1, its return 1 and the 2 blank lines after it. stats, which
+# counts asks in place of rows and says how long an approved action took to start, 2: its docstring 2; the reading of
+# the rows, now _asks_since's, in 1 line where there were 6 (-5); the approvals an action was due from, and their starts
+# 3; each kind's line in 2 lines where there were 3 (-1); the answer time in 2 where there were 3 (-1); the time to
+# start 2; and the approvals never used 2. age, how long ago, in minutes or hours, 6: its def 1, its docstring 1, the
+# minutes 1, its return 1 and the 2 blank lines after it. withdraw_asks, which withdraws a chat's own asks and unused
+# approvals, all of them or those of one action, 23: its def 1, its docstring 3, the lists it fills 1, the lock 1, the
+# waiting requests that can still be answered 4, the approvals not yet used 4, the approvals joined to the asks 1, the
+# loop that withdraws each that matches and says its kind and age 5, its return 1 and the 2 blank lines after it.
+# _withdraw_one, which leaves a row for an approval withdrawn before its use, 2: the case and the row. _acknowledged,
+# what the answer to a typed code says: the action's age and, past 15 minutes, the exact stored call, 18: its def 1; its
+# docstring 2; the age 1; its words 1; an ask within its 15 minutes 2; the call kept 1; for a send, the live thread to
+# read first 2; the call handed back 2; a call too large to keep, or that types words 3; its return 1; and the 2 blank
+# lines after it. _receive, which takes the answer, 4: the mark of the moment in the decision 1, the facts and their key
+# kept in the grant 1 and the stored call after what was granted 2. answered, the command's own check of its approval,
+# 11: an approval typed whose 15 minutes to start are over, ended here so that the retry files a new ask, with the 2
+# comment lines that say why 7; the row of the grant 2; the times and the call kept when the code's other requests stay
+# 1; and the row of the use 1. put_back, which leaves a row when a use is taken back, 2: the test and the row. consume,
+# which takes a step tied to the moment only on a grant whose ask was marked so, 4: the comment that says why 2, the
+# test 1 and the row of the use 1. apply, which leaves the row of an effect the hook applied, 1: the row. PROPOSALS
+# keeps its one line: the 2 blank lines that followed it now follow CALL_LIMIT. waiting, stage_send, staged_send,
+# granted, _backing, outstanding and ready read the new windows in their own lines.
+CORE_BUDGET += 283
+PLUGIN_BUDGET += 283
+
+# 5.75.0 also, where an ask is told, withdrawn and listed (A93): 156 more lines of the core and 176 of the whole plugin.
+# banner.py, a new file, takes 105. Its docstring, which says what the banner never names and when it posts, 9: its text
+# 8 and the blank line after it 1. Its imports, the json, sys and time modules, approvals and paths, 8: the annotations
+# import 1, the three modules 3, synthesis's own 1 and its blank lines 3. WAITED, how long an ask stands told and
+# unanswered before it counts, 1. EVERY, the seconds between two looks, 1. LAST, the last hour, when a chat is told once
+# more, 1. SECONDS, the most a look may take of a hook, 3: its line 1 and the 2 blank lines after it. _Over, the
+# exception that ends a look at its deadline, 4: its class line 1, its pass 1 and the 2 blank lines after it. _over, the
+# signal's handler that raises it, 4: its def 1, the raise 1 and the 2 blank lines after it. _kept, which reads a small
+# memory under a lock no hook waits for, and writes what the caller's judgment hands back, 23: its def 1; its docstring
+# 2; the import of fcntl 1; the file opened 1; the lock, or the answer where another hook holds it 4; the memory read,
+# empty where it is damaged 5; the judgment 1; the write 5; its return 1; and the 2 blank lines after it. _changed, how
+# many asks have waited, when they are not the ones the last look found, 12: its def 1, its docstring 2, the judgment's
+# def 1, the time now and of the last look 1, a look too soon 2, the asks that have waited 1, the judgment's return 1,
+# the memory asked 1 and the 2 blank lines after it. news, whether a chat is to be told of what waits in others: for
+# each change, and once more in an ask's last hour, 14: its def 1; its docstring 2; the judgment's def 1; the time 1;
+# what it is told of now 1; the other chats' memory still live 1; the judgment's return 1; the memory asked, and told
+# where it cannot be read or kept 4; and the 2 blank lines after it. look, which the hook runs as it ends, and which
+# posts the banner where one is due, 25: its def 1; its docstring 3; another system or a hook already late 2; the
+# pending asks, and none 3; the import of signal 1; the hook's own answer sent first 1; the handler 1; the try and its
+# timer 2; the count and its test 2; the import of subprocess 1; the words, a count alone 1; the banner posted 2; an
+# error that never costs the hook its answer 2; and the timer and the handler put back 3. board.py takes 1.
+# AUTOPILOT_WAKE, how a run's scheduled prompt begins, so that the hook knows one from the principal's typing, 1. cli.py
+# takes 4. cmd_approvals, whose lines name the withdrawal, 3: the refusal outside the hook in 2 lines where there was 1
+# (1); and the line after a prepared action that says how to withdraw an ask, where the harness can 2. parser, which
+# takes `withdraw` among the actions, 1: --all. _asks prints the day beside each time in its own lines. decisions.py
+# takes 36. GUIDE, the words each chat is given on asking, 1: the withdrawal of an ask that no longer applies.
+# _proposal, the action a chat prepared, read the same way for a review and a withdrawal, 23: its def 1; its docstring
+# 1; the import 1; the chat and its harness 3; the staged record, its kind and its folder 3; the proposal and its tool
+# 2; the tools it refuses 5; a shell line that runs a review 4; its return 1; and the 2 blank lines after it. review,
+# which now reads the action through _proposal, gives back 11 lines (-11): the reading moved out (-17); the call to it
+# and what it returns 2; and a call of a harness's own send tool, its text reviewed and no code asked 4. withdraw, which
+# ends this chat's own asks of one prepared action, or all of them, and grants nothing, 23: its def 1; its docstring 2;
+# the import 1; the chat and what cannot be read 1; a harness that cannot preview 2; the refusal where what waits cannot
+# be read 2; the action's own digests, looked up as the guard would ask for it 7; the withdrawal 1; nothing found 3; its
+# return 1; and the 2 blank lines after it. hook.py takes 10. _elsewhere_note, which speaks once for each change, 5: the
+# question to banner.news and its answer 2; a blank line 1; and left, the time left in hours or minutes 2.
+# user_prompt_submit, the prompt's hook, 3: the tellings kept before any answer counts 1; and the test that the prompt
+# is the principal's own typing, not a wake or a helper's report 2. main, which ends each event with the banner's look,
+# 2: the import and the call. Beyond the core, ritual_state.py takes 20. asks, what still waits for approval as the day
+# closes, printed and never recorded, 18: its def 1; its docstring 3; the import 1; what waits read, with its try and an
+# error said 6; the line where it cannot be read 2; the list 3; and the 2 blank lines after it. cmd_record, which prints
+# it at day end, 2: the test and the print. autopilot_cli.py takes its wake's first words from board.py in the same
+# line.
+CORE_BUDGET += 105 + 1 + 4 + 36 + 10
+PLUGIN_BUDGET += 105 + 1 + 4 + 36 + 10 + 20
+
+# 5.75.0 also, what the guard binds, what it marks as tied to the moment, and what it no longer asks about (A93): 380
+# more lines of the core, all in guards.py, and each ceiling rises by that. _judged_send, the check of a send, 1:
+# whether its words name a clock time. _names_a_time, whether a message's own words, not a quoted header's, name one, 6:
+# its def 1, its docstring 2, its return 1 and the 2 blank lines after it. check_deploy, which binds what is published,
+# 2: the commits, tips and unread parts, read once 1; and a repository whose folder the shell fills in 1. _published,
+# the commit of each checkout and named branch a push or deploy publishes, and the remote tip each follows, by local
+# reads, 32: its def 1; its docstring 4; the lists it fills 1; the loop over the commands 1; the push and its checkout,
+# or neither 5; the branches and tags it names 4; a push of what cannot be listed 2; the names kept by checkout 1; the
+# loop over the checkouts and the current branch 2; each name's commit 4; the tip 4; its return 1; and the 2 blank lines
+# after it. _tip, the remote-tracking branch the current branch follows, and its commit, 13: its def 1, its docstring 3,
+# a detached HEAD 2, the upstream's name 1, one that has none or cannot be read 2, its commit 1, its return 1 and the 2
+# blank lines after it. _commit, the commit a name is in a checkout, 6: its def 1, its docstring 1, git's answer 1, its
+# return 1 and the 2 blank lines after it. _bound, the sentence that says what the approval binds to, 3: the remote tips
+# named 1; and a move of one, and what could not be read, which keeps the ask to 15 minutes 2. check_pr_gate, which
+# binds a direct push the same way, 4: the checkouts 1, what they publish 1, a checkout that cannot be read 1 and the
+# folders on a line of their own 1. GIT_READS, the git subcommands that only read, 1: five more of them. EARLY_ANSWER
+# and NOTHING, the switch a test turns off to read every program whole, and the answer that a program writes nothing, 1.
+# OPENS_TO_WRITE, an open's mode that writes, 1. TREES, the calls that make a thing whose own write is a file, 1.
+# _python_writes, which now answers early for a program that calls nothing that writes or starts anything, 43: each
+# call's answer kept, with the blank line after it 2; asked, which reads that memory, and the def of reaches, which it
+# held before 5; named_as, what a call is by its own words, shared by the early answer and the loop 12; trees and a
+# blank line 2; quiet, a call that can neither write nor start anything 14; the early answer 2; the plain calls by
+# identity 1; each function's calls to a parent's __init__, found once 4; the calls that make an object of each class,
+# found once 3; a blank line 1; the objects of a class and its kin read from them 1; the naming that moved out of the
+# loop to named_as (-8); the file a GIT_ variable has git trace to 2; a git read that _git_reads proves 1; and the mark
+# that the program starts a command 1. DOCKER_READS, docker's subcommands that list or print, 1. GIT_GREP_RUNS, git
+# grep's pager behind other letters, 1. GIT_LISTS, the git subcommands that list in one form and write in another, with
+# the options of the listing form, 11: its comment 3 and its lines 8. SED_FLAGS, sed's options that take no value on
+# either system, 1. SED_IN_PLACE, its in-place option, 3: its line 1 and the 2 blank lines after it. _sed_scripts, which
+# refuses an option the two seds may read apart, 8: its docstring 2 and the words read in 15 lines where there were 9
+# (6). _as_written, whether the shell hands a program its text as the line spells it, 10: its def 1, its docstring 4, a
+# text the shell fills nothing in 2, its return 1 and the 2 blank lines after it. _spelled_as, whether each place the
+# line holds a text is read as the end of one word, 13: its def 1; its docstring 1; the texts to read 1; the loop 1; the
+# lexer, and a line it cannot read 4; the words that end so 1; the substitutions and heredocs inside 1; its return 1;
+# and the 2 blank lines after it. _sed_writes, which reads a sed script whole, 2: a delimiter inside brackets that two
+# seds read apart. _awk_reads, which proves an awk program only as the line spells it, 2: its docstring 1 and the option
+# values the shell fills in 1. _git_reads, which proves git's listing forms, 19: its docstring 3; the one return that
+# judged them (-2); an option that writes or runs 2; remote's reading forms 3; ls-remote's one 2; a subcommand with no
+# listing form, or a word that may become an option 3; worktree's and stash's list 4; and the options given, and the
+# return where all of them list 4. _docker_reads, which proves docker's listing commands over the local socket, 30: its
+# def 1; its docstring 4; the import of hashlib 1; another subcommand, or a variable that moves docker 3; the program
+# found and its configuration folder 2; a blank line 1; read, a configuration file or none 7; the configuration, refused
+# where it names a plugin or the program is no compiled one 3; the context, and the default one 3; the endpoint of
+# another 2; its return 1; and the 2 blank lines after it. _runs_on, whether Python goes on to run its input once its
+# program ends, 14: its def 1; its docstring 2; the start 1; the loop over Python's own options 2; -i, or a word the
+# shell fills in 2; the end of them 2; the step to the next 1; its return 1; and the 2 blank lines after it.
+# _hides_a_module, whether the folder a module runs from holds a file Python would import in place of its own, 12: its
+# def 1; its docstring 2; the folder 1; its files and those the line writes, or one that cannot be read 4; the names
+# they would take 1; its return 1; and the 2 blank lines after it. _unread, which finds what a line runs that the guard
+# has not read, 6: the Python modules that only print, in 7 lines where there were 3 (4); a sed script that the shell
+# changes 1; and docker's reads 1. KEPT_FROM and KEPT_MOST, how long a text is looked up before it is read, and how many
+# proofs are kept, 3: their line 1 and the 2 blank lines after them. _kept_proofs, the sealed file of them, 4: its def
+# 1, its return 1 and the 2 blank lines after it. _proof_of, the hash a reading is kept under, of all it was made from,
+# 12: its def 1, its docstring 3, the imports 3, synthesis's own files 1, the rest of what it rests on 1, its return 1
+# and the 2 blank lines after it. _read_whole, which reads a long script once and keeps the answer that it writes
+# nothing, 27: its def 1; its docstring 5; whether it is long 1; a kept answer whose paths still lead where they did 5;
+# the call's own marks set aside 1; the reading, and the marks put back 5; the answer kept, the newest 500 of them 6;
+# its return 1; and the 2 blank lines after it. _self_grant, the check of what a shell line runs, 3: whether Python runs
+# on past its program 1, the hold's words for that 1, git's reads in 1 line where there were 2 (-1) and the file a git
+# read's trace writes 2. check_desktop, marked of_the_moment, 1: the decorator. check_driven, marked the same, 1: the
+# decorator. _sends, whether a call is a send, 2: a message to the principal's own chat, or to the chat's own thread,
+# which is none. CHAT_MESSAGES, the tools that message another chat and the arguments each may be given, 6: the
+# section's comment 4 and its lines 2. APP_MESSAGE, the desktop app's own such tool, 1. OWN_THREAD, the tools that
+# attach to a chat's own thread, with their arguments, 3. HARNESS_SENDS, Claude Code's own tools that send, which its
+# hook is not called for, 4: its comment 3 and its line 1. ANSWER, the words that answer an approval, 3: its line 1 and
+# the 2 blank lines after it. _kept_chat, whether the prompt hook recorded a chat of this id on this machine, 8: its def
+# 1, its docstring 2, the import 1, the chat's note 1, its return 1 and the 2 blank lines after it. _own_chat, whether a
+# call messages one of the principal's own chats, 14: its def 1, its docstring 4, the app's tool 2, another tool or an
+# argument not named 2, a Claude Code session 2, a Codex thread 1 and the 2 blank lines after it. _own_thread, whether a
+# call attaches to its own chat's thread, 6: its def 1, its docstring 2, its return 1 and the 2 blank lines after it.
+# _names_code, whether a text holds a pending code, 5: its def 1, its docstring 1, its return 1 and the 2 blank lines
+# after it. check_chat_message, the review of a message to one of those chats, 5: its def 1, its docstring 1, its return
+# 1 and the 2 blank lines after it. review_chat_text, the review itself, which refuses a code or words that answer one,
+# 12: its def 1, its docstring 2, the import 1, the text 1, approvals that cannot be read 2, the refusal 3 and the 2
+# blank lines after it. check_outgoing, the check of a shell line that sends, 1: whether it presses keys or names a
+# time. guarded, whether a tool is checked at all, 1: Claude Code's own sends. _types, whether a tool types words, which
+# no record keeps, 5: its def 1, its docstring 1, its return 1 and the 2 blank lines after it. check, which adds what
+# changed to a hold, its deadline last, 6: the answer read for its code in 7 lines where it was returned in 1. The 4
+# comment lines counted with CHAT_MESSAGES stand below _file_refs, and the 4 above PLISTS, which stood below _git_reads,
+# now stand below _docker_reads: neither pair of functions takes them. Changed in their own lines, with none more: _void
+# and _released, _shows (it calls _read_whole), _CALL, GIT_RUNS, SYNTHESIS_WRITES, check_self_grant, _review_reference
+# and _check (a withdrawal beside a review) and _connector (the review of a chat's message).
+CORE_BUDGET += 380
+PLUGIN_BUDGET += 380
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

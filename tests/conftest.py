@@ -6,6 +6,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -36,6 +37,61 @@ def no_tag_check_reaches_github(monkeypatch):
     fails. A test that needs GitHub's answer mocks it (test_guard_git_runs_nothing.py)."""
     from synthesis import guards
     monkeypatch.setattr(guards, "TAGS_ASKED", "https://127.0.0.1:1/{}.git", raising=False)
+
+
+EARLY = {"compared": 0, "early": 0, "late": 0, "differed": 0}  # over the whole run, for its last lines
+WHOLE_READING_SECONDS = 20.0
+
+
+@pytest.fixture(autouse=True)
+def early_answers(monkeypatch):
+    """Every program a test has the guard read that is found to hold no write is read again with the early answer off
+    (guards.EARLY_ANSWER), under a time limit of its own, and the test fails at its end if the whole reading says
+    anything else. The two must agree, or the early answer lets through what the guard's reader would hold. What
+    differs is collected, never raised inside the guard's call, where a caller may catch it. The second reading leaves
+    the call as it found it: its memory is a copy, and the call's deadline moves by what the reading took."""
+    from synthesis import guards
+    differ = []
+
+    def watch(read):
+        def reading(*args, **more):
+            found = read(*args, **more)
+            if not guards.EARLY_ANSWER or tuple(found) != (False, False):
+                return found
+            kept, began = dict(guards._CALL), guards.time.monotonic()
+            until = began + WHOLE_READING_SECONDS
+            whole = {**more, "until": until} if len(args) < 8 else more
+            guards._CALL.update({k: v.copy() if isinstance(v, (dict, list, set)) else v for k, v in kept.items()}, until=until)
+            guards.EARLY_ANSWER = False
+            EARLY["compared"] += 1
+            EARLY["early"] += found is guards.NOTHING
+            try:
+                again = read(*args[:7], *([until] if len(args) > 7 else []), **whole)
+            except TimeoutError:
+                again = None
+                EARLY["late"] += 1
+            except RecursionError:
+                again = "too deep to follow"
+            finally:
+                guards.EARLY_ANSWER = True
+                guards._CALL.clear()
+                guards._CALL.update(kept)
+                if isinstance(kept.get("until"), float):
+                    guards._CALL["until"] += guards.time.monotonic() - began
+            if again is not None and again != (False, False):
+                EARLY["differed"] += 1
+                differ.append(f"the whole reading says {again!r} of: {args[0][:2000]}")
+            return found
+        return reading
+    monkeypatch.setattr(guards, "_python_writes", watch(guards._python_writes))
+    yield SimpleNamespace(watch=watch, differ=differ, counts=EARLY)
+    assert not differ, "an early answer the whole reading does not give (make `quiet` in guards._python_writes stricter):\n" + "\n---\n".join(differ)
+
+
+def pytest_terminal_summary(terminalreporter):
+    if EARLY["compared"]:
+        terminalreporter.write_line("programs read again whole: {compared}, {early} of them answered early; {differed} differed, {late} ran out of "
+                                    "time".format(**EARLY))
 
 
 @pytest.fixture

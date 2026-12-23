@@ -243,9 +243,9 @@ def test_busy_recovery_offers_only_current_previews_and_preserves_late_evidence(
     monkeypatch.setattr(approvals.time, "time", lambda: now)
     first = guards.check(SLACK, CALL, {}, session=session).split("the code ")[1][:6]
     saved = approvals._request_file(first).read_bytes()
-    now += 620
+    now += 24 * 3600 - 280
     second = guards.check(SLACK, {**CALL, "message": "Second note."}, {}, session=session).split("the code ")[1][:6]
-    deadline = datetime.fromtimestamp(now + 900).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+    deadline = datetime.fromtimestamp(now + 24 * 3600).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
     now += 300
     assert "confirmation card" not in prompt_hook(path, f"approve {first}")
     note = prompt_hook(path, f"approve {first} {second}")

@@ -165,11 +165,12 @@ exact text or command and to ask them to type approve followed by the code; it n
 prints the two together. The UserPromptSubmit hook finds the code in the person's
 prompt and records a grant. The next identical call spends the grant once, and only if
 the harness's own transcript of the session shows the person typing approve and that
-code after the request was filed. The first preview starts a 15-minute reply window.
-Retrying the identical request in its chat preserves the code and its original deadline.
-The first verified submission starts a separate 15-minute window to begin the action.
-For a preview issued at 10:00, an answer submitted at 10:14 can reach the hook at 10:16
-and authorize a start through 10:29. A duplicate reply does not extend that time.
+code after the request was filed. The first preview starts the reply window: a day, or
+15 minutes for a request tied to the moment (below). Retrying the identical request in its
+chat preserves the code and its original deadline. The first verified submission starts a
+separate 15-minute window to begin the action. For a request tied to the moment whose chat
+told the person at 10:00, an answer submitted at 10:14 can reach the hook at 10:16 and
+authorize a start through 10:29. A duplicate reply does not extend that time.
 An on-time start can finish later. Each code in an answer is checked independently.
 
 In Codex, a typed message in a desktop or mobile turn the person started can qualify
@@ -188,11 +189,37 @@ chat told them and the reply deadline. It never shows a code or a request's text
 in the chat that asked. A request counts as asked once its chat's own record shows the agent
 naming its code in a message or a question card; a hold the agent answered another way is not
 listed. Once one has waited two minutes, the UserPromptSubmit hook says so in one line in every
-other chat, on each prompt until it is answered.
+other chat: once for each change in which asks wait there, and once more for an ask that comes
+under its last hour, never on every prompt. On macOS the end of any hook event also posts one
+banner with the count of such asks and nothing else, once for each change in which ones they are.
 `synthesis approvals stats` counts what became of the requests settled in the last 30 days
-(`--days` for another span): granted, expired, typed late, rejected or withdrawn, how many
-asks ran out of time, by kind, and how long an answer took.
+(`--days` for another span): granted, expired, typed late, rejected, withdrawn or ended by a
+change, how many asks ran out of time, by kind, how long an answer took, how long an approved
+action took to start, and how many approvals were never used.
+A request waits a day for its answer. One tied to the moment waits 15 minutes from when its chat
+told the person, which must itself come within 15 minutes of the filing: a browser or computer-use
+step, and the kinds `send-time`, `send-same-day`, `deploy-rapid`, `typed`, `typed-input`, `tunnel`
+and `temporary-address`; a send whose words name a clock time, whatever its kind; a shell line that
+presses keys, clicks or runs code in another app; and a push or deploy whose commits the guard cannot
+read, which its hold says. Where the telling cannot be read (a DeepSeek chat), it ends 15 minutes after the
+filing. The deadline a hold prints for such a request is the one counted from its filing. Once the person
+has typed an approval, the action must start within 15 minutes, whatever its kind.
+
+An approval also binds what the call depends on, read from this machine alone: the bytes of each file it
+names, and for a direct push or a deploy the commit of each checkout's `HEAD`, of any other branch the
+push names, and of the remote-tracking branch the current branch follows. When one has changed by the
+time the call is made, the guard asks again and says what changed, and the chat's earlier request for
+that call and any unused approval of it end, each with a `changed` row. A request of another chat, or
+one a shell filed, is not ended so.
+The hook keeps with each request the exact call it judged (tool, input and folder), up to 8 KB of JSON,
+or its SHA-256 and size past that and for a step that types into a page, an app or a terminal. The note a chat gets when the person approves names the action and
+how long ago it was asked. Past 15 minutes the note also carries that exact call, to be made unchanged,
+and for a send tells the chat to read the live thread first and to come back with the difference if it
+moved.
 Type `withdraw <code>` in the chat before dispatch to cancel the request.
+The chat ends its own ask with `synthesis approvals withdraw <reference>`, the reference its
+preparation printed, or all of them with `synthesis approvals withdraw --all`. The hook answers
+either line as it answers a review, runs nothing, grants nothing and prints no code.
 The guard spends an approval on the exact action. A different recipient, input file or
 permission requires its own preview. Recheck the account, current task and any stated
 conditions at dispatch. After an uncertain result, check the provider for the exact
@@ -210,8 +237,8 @@ doctor's seal check are their own part). `approvals/` holds `grants/` (one file 
 grant), `requests/` (those the hook files), `effects/` (grants the hook applies itself),
 `granted.jsonl` (each typed code the hook spent: the code, what it granted, when the
 principal typed it, and the record and line that showed it), `outcomes.jsonl` (one line for
-each settled request: what became of it, its kinds, its chat and its times, never its code or
-its text), `records/` (each session's
+each change of a request's state (`asked`, `told`, how it ended, `used`, and `returned` for a use taken
+back because another check held the call): its kinds, its chat and its times, never its code or its text), `records/` (each session's
 record, as the prompt hook names it), `sends/` (the window, the day's ledger, batches,
 their spends and code records, the sender's tickets), `deploys/`, `desktop/`, `typed/`,
 `imessage-sends/`, `stop/`, `release-grants/`, `browser.json` (the latest browser selection), `browser-homes/` (that of
@@ -1156,7 +1183,10 @@ stay open, and no hook running as that same user can close them:
   beside it (one the standard library imports, as `argparse` imports `gettext`), compiled
   code made for one of its own modules, or a `usercustomize.py` or `.pth` file in the user's
   own site folder runs unseen; a run of the release passes `-s`, which leaves out the user's
-  own site folder.
+  own site folder. A standard module run with `-m` to print (`json.tool`, `json`, `tokenize`,
+  `ast`, `dis`, and `zipfile` or `tarfile` asked to list) is passed only when Python is told to
+  leave the user's folders out (`-I`, or `-P` with `-E`), or where the folder it runs in holds
+  no file or package named like one of Python's own modules.
 - Crafted: a file planted in the interpreter's own site-packages (a `.pth` file, a site
   customization) or in a standard library the user can write (a Homebrew Python's) runs
   inside a trusted run of the release; it closes when trusted runs use the sealed

@@ -663,8 +663,8 @@ def _asks(action: str, days: float) -> int:
     for sid, kinds, _, when, until in rows:
         chat = board.load(sid)
         print("  ".join((f"{chat.project or 'no project'} ({chat.harness or 'unknown'})" if chat else sid[:8], ", ".join(kinds),
-                         "told " + time.strftime("%H:%M", time.localtime(when)),
-                         "reply by " + time.strftime("%H:%M:%S %Z", time.localtime(until)))))
+                         "told " + time.strftime("%Y-%m-%d %H:%M", time.localtime(when)),
+                         "reply by " + time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(until)))))
     print("Each is answered in the chat that asked, where its code counts." if rows else "No approval ask is waiting in any chat.")
     return 0
 
@@ -677,7 +677,8 @@ def cmd_approvals(args) -> int:
     session = _shell(args)
     if getattr(args, "action", ""):
         if args.action != "prepare" or not args.file:
-            print("Nothing ran. Prepare a private JSON file first. Only the installed hook can review it.", file=sys.stderr)
+            print("Nothing ran. Prepare a private JSON file first. Only the installed hook can review it or withdraw an ask, "
+                  "from the complete command on a line of its own.", file=sys.stderr)
             return 1
         if paths.harness() == "dsh":  # its sandbox refuses the write a preparation makes, and the guard's hold is the ask (C9)
             print("Nothing ran. A DeepSeek chat prepares nothing: make the call the principal asked for, and when the guard "
@@ -702,6 +703,8 @@ def cmd_approvals(args) -> int:
         print("  ".join(part for part in (code, state, when, summary) if part))
     if rows:
         print("To decline before dispatch, type reject followed by the code in this chat. You can also type withdraw followed by the code. Use the provider receipt to confirm delivery.")
+        if paths.harness() not in ("dsh", "muse"):  # neither can preview an action, so neither withdraws one so
+            print("An ask that no longer applies: run its review command with withdraw in place of review, or synthesis approvals withdraw --all.")
     else:
         print("No outstanding approvals in this chat.")
     return 0
@@ -927,7 +930,8 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_searches)
     s = sub.add_parser("approvals", help="list pending decisions, what waits in every chat (waiting), what became of the "
                        "requests (stats), or prepare a tool preview without running it")
-    s.add_argument("action", nargs="?", choices=("prepare", "review", "waiting", "stats"))
+    s.add_argument("action", nargs="?", choices=("prepare", "review", "withdraw", "waiting", "stats"))
+    s.add_argument("--all", action="store_true", help="for withdraw: every ask of this chat, answered by the hook")
     s.add_argument("--days", type=float, default=30.0, help="for stats: how many days back (default: 30)")
     s.add_argument("file", nargs="?", help="private JSON file to prepare, or the resulting reference for the hook")
     s.set_defaults(fn=cmd_approvals)

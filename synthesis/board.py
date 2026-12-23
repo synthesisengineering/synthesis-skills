@@ -412,6 +412,7 @@ def message_heading(message: dict) -> str:
     return f"from {message['from']} to {message['to']}{receipt}"
 
 
+AUTOPILOT_WAKE = "Autopilot wake for the plan at "  # how a run's scheduled prompt begins (synthesis-autopilot's wake_prompt)
 NUDGE = "A board message is waiting for this session. Run `synthesis inbox` to read it."  # a wake's text, fixed: nothing else
 WAKE_GRACE = 60  # the seconds a harness has to deliver a wake once the turn it was queued behind has ended
 

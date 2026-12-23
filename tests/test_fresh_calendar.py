@@ -1335,7 +1335,7 @@ def test_local_calendar_attribution_is_used_only_for_the_calendar_check(monkeypa
     class RequestNeeded(Exception):
         pass
 
-    def needs_request(kind, subject, summary):
+    def needs_request(kind, subject, summary, moment=False):
         assert kind == "send" and subject["tool"] == tool
         raise RequestNeeded
 

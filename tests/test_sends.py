@@ -200,7 +200,7 @@ def test_a_shell_prepares_a_window_before_the_guard_requests_consent(principal, 
     shown = sends.review_proposal(words[3], "S-principal")
     assert "3 sends in 2 h, jira" in shown and sends.window() == {}
     assert sends.review_proposal(words[3], "S-principal") == shown
-    expired = time.time() + approvals.TTL_SECONDS + 1
+    expired = time.time() + approvals.START_SECONDS + 1
     monkeypatch.setattr(time, "time", lambda: expired)
     with pytest.raises(ValueError, match="could not be verified"):
         sends.review_proposal(words[3], "S-principal")

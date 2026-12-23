@@ -48,9 +48,11 @@ sheet; if you are tempted to add a fourth line, it belongs on the sheet.
 
 ## Codes expire
 
-The message guard drops an approval request 15 minutes after filing it. If the principal opens
-the sheet later, the codes in line 3 may be gone: make each blocked call again (a retry inside
-the window keeps its code; after it, the guard files a new one) and post a fresh codes line. The
+The message guard drops an approval request a day after filing it, and one tied to the moment (a
+browser or computer-use step, a message that names a clock time) 15 minutes after the principal is
+told of it. If the principal opens the sheet after that, the codes in line 3 may be gone: make each
+blocked call again (a retry inside the window keeps its code; after it, the guard files a new one)
+and post a fresh codes line. The
 sheet does not change, because it never held a code. A row the principal marked "Don't send it"
 or "Not now" gets no code at all.
 

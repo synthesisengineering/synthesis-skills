@@ -71,11 +71,16 @@ A blocked deploy files a request under a random code, which the principal types 
 `approve <code>`; the block message says "approve followed by the code", never the two
 together. The approval binds the exact command text and the commit the HEAD of each checkout it deploys is at: HEAD
 moving before the run voids it. Since 5.20.1 the hold says so, naming each checkout and its HEAD, so the same command
-after a commit, or from a checkout at another commit, meeting a new code is not a surprise. A build deploy's target is what it
+after a commit, or from a checkout at another commit, meeting a new code is not a surprise. Since 5.75.0 the approval
+of a push also binds the commit of each other branch the push names and the remote-tracking branch the current branch
+follows, as this machine last fetched it: when one has moved by the time of the run, the guard asks again, says what
+changed, and ends the chat's earlier request for that command. A push whose branches the guard cannot read whole (every
+branch, a mirror, every tag, a pattern or a variable in what it names) waits 15 minutes, not a day, and its hold says
+so. A build deploy's target is what it
 publishes: `gh release create -R owner/repo` that repository, `npm publish <path>` that package, anything
 else the folder it runs in. Until 2026-10-30 it was always the folder, so a release run from an unrelated
-checkout bound that checkout's HEAD and set off its rapid-redeploy brake. It lets one run through within
-15 minutes. A command that deploys the same site twice (`git push && git push`) is
+checkout bound that checkout's HEAD and set off its rapid-redeploy brake. It lets one run through, begun within
+15 minutes of the principal's typing. A command that deploys the same site twice (`git push && git push`) is
 refused outright: one approval covers one publish. `synthesis approvals` lists what is
 waiting. There is no command to approve: only the principal's own prompt grants, and the
 grant is used only when the harness's transcript shows that prompt (M5, 2026-10-05: an

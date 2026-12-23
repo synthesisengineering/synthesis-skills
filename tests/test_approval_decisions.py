@@ -122,7 +122,7 @@ def test_foreign_chat_wrong_folder_expiry_and_tampering_cannot_issue_a_code(
     file.write_bytes(saved.replace(b"sibling", b"stranger"))
     assert "could not be verified" in shown(line, sender_session)
     file.write_bytes(saved)
-    later = time.time() + approvals.TTL_SECONDS + 2
+    later = time.time() + approvals.START_SECONDS + 2
     monkeypatch.setattr(approvals.time, "time", lambda: later)
     assert "could not be verified" in shown(line, sender_session)
     assert not approvals.pending()

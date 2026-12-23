@@ -869,6 +869,11 @@ def test_the_turn_end_check_holds_a_stopped_run_and_names_what_moved_after_the_c
     assert "start nothing new until the principal answers" in stop("S3", session_crons=[{"id": "c1"}])
 
 
+def test_the_wake_prompt_begins_with_the_words_the_prompt_hook_knows_a_wake_by():
+    from synthesis import board
+    assert cli.wake_prompt("<plan>").startswith(board.AUTOPILOT_WAKE + "<plan>. ")
+
+
 def test_the_wake_prompt_the_re_entry_protocol_rule_8_and_the_decision_protocol_hold_the_counts_stop():
     """Review round 1, finding 1: the hourly wake said to continue the next open item, and rule 8 and the decision
     protocol said never to block the whole run on one question. The count's stop is the one exception."""

@@ -44,13 +44,15 @@ def context(capsys, session, prompt="carry on"):
 
 
 def outcomes():
+    """The rows of asks settled; test_ask_windows.py holds the rows of the states before and after."""
     path = paths.approvals() / "outcomes.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return [row for row in rows if row["outcome"] not in ("asked", "told", "used", "returned")]
 
 
 def later(monkeypatch):
     """Past every window: the next request filed drops the ones before it."""
-    ahead = time.time() + 2 * approvals.TTL_SECONDS + 60
+    ahead = time.time() + approvals.REPLY_SECONDS + approvals.START_SECONDS + 60
     monkeypatch.setattr(approvals, "time", SimpleNamespace(time=lambda: ahead))
 
 
@@ -60,9 +62,9 @@ def test_an_ask_in_another_chat_is_named_where_the_principal_is_typing_until_it_
     assert approvals.waiting("elsewhere") == [] and "waiting in other chats" not in context(capsys, other)  # held, not yet asked
     say(asker, f"This send waits for you. Please type approve {code}.", ago=130)
     (row,) = approvals.waiting("elsewhere")
-    assert row[0] == "asker" and row[1] == ["send"] and row[3] > 0 and row[4] == row[2] + approvals.TTL_SECONDS
+    assert row[0] == "asker" and row[1] == ["send"] and row[3] > 0 and row[4] == row[2] + approvals.REPLY_SECONDS
     said = context(capsys, other)
-    assert "approval asks waiting in other chats" in said and "1 ask(s)" in said and "min left" in said
+    assert "approval asks waiting in other chats" in said and "1 ask(s)" in said and "23 h left" in said
     assert code not in said and "Receipt one" not in said  # the code and the text stay in the chat that asked
     assert "waiting in other chats" not in context(capsys, asker)  # its own ask is no news there
     write(asker, {"type": "user", "sessionId": "asker", "origin": {"kind": "human"},
@@ -151,14 +153,37 @@ def test_a_question_card_tells_in_either_harness(compiled_runtime):
     assert approvals.told("2abcde", mine) > 0 and approvals.told("1abcde", mine) == 0.0  # a command that names a code asks no one
 
 
-def test_an_ask_two_minutes_old_is_named_on_every_prompt_and_never_to_the_chat_its_thread_works_in(capsys, compiled_runtime):
-    asker, other, parent = chat("asker"), chat("elsewhere"), chat("parent")
+def test_an_ask_two_minutes_old_is_named_once_and_never_to_the_chat_its_thread_works_in(capsys, compiled_runtime):
+    asker, other, parent, third = chat("asker"), chat("elsewhere"), chat("parent"), chat("third")
     fresh = held(asker, "Receipt fresh")
     say(asker, f"Please type approve {fresh}.")
     assert "waiting in other chats" not in context(capsys, other) and len(approvals.waiting("elsewhere")) == 1  # listed, not yet said
     code = held(asker)
     say(asker, f"Please type approve {code}.", ago=130)
-    assert all("(1 ask(s)" in context(capsys, other) for _ in range(2))  # a wake's prompt uses up no line
+    assert "(1 ask(s)" in context(capsys, other) and "waiting in other chats" not in context(capsys, other)  # once for each change
     board.touch("asker", root="parent", project="fixture", harness="codex")
     assert "waiting in other chats" not in context(capsys, parent)  # its own thread asks through it
-    assert "fixture in codex (1 ask(s)" in context(capsys, other)
+    assert "fixture in codex (1 ask(s)" in context(capsys, third)  # not told yet
+
+def test_a_prompt_the_principal_did_not_type_is_not_told_and_uses_no_telling_up(capsys, compiled_runtime):
+    asker, other = chat("asker"), chat("elsewhere")
+    code = held(asker)
+    say(asker, f"Please type approve {code}.", ago=130)
+    wake = board.AUTOPILOT_WAKE + "/plans/run.md. Read that plan before anything else."
+    report = "<task-notification>\n<summary>A helper finished its run.</summary>\n</task-notification>"
+    for prompt in (wake, "\n  " + wake, report, report + "\n" + report):
+        assert "waiting in other chats" not in context(capsys, other, prompt), prompt
+    assert "(1 ask(s)" in context(capsys, other)  # the first prompt he types is told, once
+    assert "waiting in other chats" not in context(capsys, other)
+
+
+def test_a_board_wake_shows_its_mail_and_is_not_told(capsys, compiled_runtime):
+    asker, other = chat("asker"), chat("elsewhere")
+    board.touch("asker", project="fixture", harness="claude-code")
+    board.touch("elsewhere", project="fixture", harness="claude-code")
+    code = held(asker)
+    say(asker, f"Please type approve {code}.", ago=130)
+    board.message("elsewhere", "asker", "synthetic mail")
+    said = context(capsys, other, board.NUDGE)
+    assert "synthetic mail" in said and "waiting in other chats" not in said
+    assert "(1 ask(s)" in context(capsys, other)

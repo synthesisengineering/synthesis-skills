@@ -646,7 +646,8 @@ READ_HEREDOC = "python3 - {R} <<'EOF'\nimport json, sys\nprint(len(open(sys.argv
 def test_a_read_only_heredoc_from_a_clean_folder_passes_without_isolation(world):
     assert _verdict(world, READ_HEREDOC.format(**_raw(world))) is None
     assert _verdict(world, "python3 -c 'import sys; print(open(sys.argv[1]).read()[:9])' {R}".format(**_raw(world))) is None
-    assert _verdict(world, "python3 -m json.tool {R}".format(**_raw(world))) is None
+    (world["work"] / "clean").mkdir()  # the work folder holds the copy.py other tests run, named like a module of Python's own
+    assert _verdict(world, "cd clean && python3 -m json.tool {R}".format(**_raw(world))) is None
 
 
 def test_a_module_that_could_stand_in_or_a_path_variable_on_the_line_waits_and_the_hold_says_how_to_need_none(world):
@@ -902,7 +903,8 @@ def _writers_in(root: Path) -> set:
 
 
 GUARD_WRITERS = {"guards._record_deploys", "guards._swap", "guards._void", "guards.answered", "guards.settle",
-                 "guards._note_guests"}  # A59: the same-day rule's record of events given guests
+                 "guards._note_guests",  # A59: the same-day rule's record of events given guests
+                 "guards._read_whole"}  # the readings of long scripts it keeps in the sealed folder
 
 
 def test_the_writers_the_guard_knows_are_the_ones_synthesis_has():

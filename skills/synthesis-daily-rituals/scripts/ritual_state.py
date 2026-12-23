@@ -704,6 +704,24 @@ def commitments(workspace: str, day: str, outcome: str, sweep=None) -> str:
     return "\ncommitments: " + ("; ".join(said) if said else f"{report['commitments']} open in the newest plan, each with a date or a park") + unread
 
 
+def asks() -> str:
+    """What still waits for the principal's approval as the day closes: a count, then each ask's project, kind, age and
+    end, never its text or its code. Printed and never recorded, since the asks may be other workspaces'. State this shell
+    cannot read is said, never taken for none."""
+    from synthesis import approvals, board
+    try:
+        blocked = approvals.unreadable()
+        rows = [] if blocked else approvals.waiting()
+        chats = {row[0]: board.load(row[0]) for row in rows}
+    except (OSError, ValueError, TypeError) as exc:
+        blocked = str(exc)
+    if blocked:
+        return f"approval asks still waiting: not known, since this shell cannot read them ({blocked})"
+    return "\n".join([f"approval asks still waiting: {len(rows) or 'none'}"] + [
+        f"  {getattr(chats[chat], 'project', '') or 'no project'}: {', '.join(kinds)}, asked {approvals.age(told)} ago, "
+        f"ends {datetime.fromtimestamp(ends).astimezone():%Y-%m-%d %H:%M %Z}" for chat, kinds, _, told, ends in rows])
+
+
 def cmd_record(args) -> int:
     check_workspace(args.workspace, "record --direction <direction> --workspace <workspace> --date YYYY-MM-DD")
     if not _is_day(args.date):  # 20261111 or 2026-W46-3, a date to Python 3.11, names no day a listing or a view finds
@@ -744,6 +762,8 @@ def cmd_record(args) -> int:
         record["counts"] = counts
     append(record)
     print(f"recorded {args.direction} {args.workspace} {args.date} ({args.outcome})\n{critical}\n{carried_by(args.workspace)}")
+    if args.direction == "day-end":
+        print(asks())
     return 0
 
 

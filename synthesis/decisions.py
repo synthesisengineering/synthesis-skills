@@ -16,7 +16,8 @@ GUIDE = ("Ask once. Before asking about a guarded action, use synthesis approval
          "(tool, input, recommend, why, if_approved, if_rejected), then its review command. Show the exact action "
          "and deadline. Say 'I recommend approving/rejecting because …', 'If you approve …' and 'If you reject …'. "
          "Offer both approve and reject with the same code, free text only. No preliminary yes. Never run an "
-         "action to find out whether it needs a code.")
+         "action to find out whether it needs a code. Withdraw an ask as soon as it no longer applies: run its review "
+         "command with withdraw in place of review.")
 # In a DeepSeek chat, whose sandbox refuses the write a preparation makes, the guard's hold is the ask (C9), and the call
 # comes first: told to run no command first, a model made no call and wrote a hold of its own (2026-12-21).
 DSH_GUIDE = ("Ask once. In this DeepSeek chat, make the call the principal asked for and let the guard decide whether it "
@@ -125,8 +126,8 @@ def prepare(filename, session):
     return shlex.join([str(paths.home() / "bin/synthesis"), "approvals", "review", reference])
 
 
-def review(reference, config, cwd, session):
-    """The outer call always stops. Inspect the proposed inputs without running them or reserving a grant."""
+def _proposal(reference, cwd, session):
+    """The action a chat prepared, read as the hook reads it for a review or a withdrawal: that chat's own, in its folder."""
     from synthesis import guards
     sid = str(session.get("session_id") or "")
     if approvals.CALL or not sid or approvals._muse(session):
@@ -137,15 +138,50 @@ def review(reference, config, cwd, session):
     data = validate(staged["subject"]["proposal"], session)
     tool, given = data["tool"], data["input"]
     if (not (guards.shell_tool(tool) or guards.file_tool(tool) or tool.startswith("mcp__")
-             or tool in guards.DSH_CHANGES or tool == "run_code")
+             or tool in guards.DSH_CHANGES or tool in guards.HARNESS_SENDS or tool == "run_code")
             or tool == guards.BROWSER + "select_browser" or guards.desktop_tool(tool).startswith("request_")
             or tool in guards.STDIN_TOOLS or guards.code_mode_script(tool, given, session)):
-        raise ValueError("use a supported shell, file or connector action. Never try the action to find out if it runs")
+        raise ValueError("use a supported shell, file, connector or message action. Never try the action to find out if it runs")
     if guards.shell_tool(tool):
         command = guards.shell_command(given)
         if not command or guards._runs_review(command, cwd):
             raise ValueError("review one action, never another review command")
-    with approvals.one_code(preview=True) as call:
+    return sid, data
+
+
+def withdraw(reference, config, cwd, session):
+    """The outer call always stops. End this chat's own asks of one prepared action, or all of them (`--all`): it files
+    nothing, grants nothing and shows no code."""
+    from synthesis import guards
+    sid, keys, blocked = str(session.get("session_id") or ""), None, approvals.unreadable()
+    if approvals.CALL or not sid or not approvals.IN_HOOK or approvals._muse(session) or paths.harness(session) == "dsh":
+        raise ValueError("a withdrawal needs the original chat in a harness that can preview")
+    if blocked:
+        raise ValueError(f"what waits cannot be read ({blocked})")
+    if reference != "--all":
+        sid, data = _proposal(reference, cwd, session)
+        with approvals.one_code(preview=True) as call:
+            call["lookup"] = True
+            if data["tool"] not in guards.HARNESS_SENDS:
+                guards._check(data["tool"], data["input"], config, cwd, session)
+        keys = {entry.get("key") or entry["digest"] for entry in call["entries"]}  # the call, whatever its files hold now
+    said = approvals.withdraw_asks(sid, keys)
+    if not said:
+        return "Nothing ran. " + ("No ask waits in this chat." if keys is None else "No ask of that action, as it stands now, waits "
+                                  "in this chat. If the files or state it rests on changed, withdraw --all ends every ask of this chat.")
+    return "Nothing ran. Withdrawn, and granted nothing:\n" + "\n".join(said) + "\nDo not ask for the same action again under a new code."
+
+
+def review(reference, config, cwd, session):
+    """The outer call always stops. Inspect the proposed inputs without running them or reserving a grant."""
+    from synthesis import guards
+    sid, data = _proposal(reference, cwd, session)
+    tool, given = data["tool"], data["input"]
+    if tool in guards.HARNESS_SENDS:  # never an ask the live call would not make: the hook is not called for it
+        reason = guards.review_chat_text(given) if tool == "SendMessage" else None
+        return ("No action taken. " + reason if reason else
+                f"No Synthesis code required: this hook is not called for {tool}. Nothing ran. The harness may ask its own permission.")
+    with approvals.judging(tool, given, cwd, guards._types(tool), proposed=True), approvals.one_code(preview=True) as call:
         reason = guards._check(tool, given, config, cwd, session)
         if not reason:
             return ("No Synthesis code required by this hook. Nothing ran. Check any separate installer or provider "
@@ -166,4 +202,4 @@ def review(reference, config, cwd, session):
             f"If you approve, {data['if_approved']}\nIf you reject, {data['if_rejected']}\n"
             f"Exact {tool} input in {cwd}\n"
             f"{json.dumps(given, ensure_ascii=False, allow_nan=False)}\n"
-            f"Guard checks\n{reason.replace(phrase, 'the same decision code')}")
+            f"Guard checks\n{reason.replace(phrase, 'the same decision code')}{approvals.since_then(code)}")
