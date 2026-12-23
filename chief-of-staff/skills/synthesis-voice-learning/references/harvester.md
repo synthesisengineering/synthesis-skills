@@ -65,7 +65,7 @@ script settled no text, taken from the send its code let through, whose digest t
 | `approved-unchanged` | The identical call went on his code (the ledger's `approval`); a batch entry that was spent; a plan's draft, or a Gmail draft, whose sent message is the same words |
 | `edit-requested` | A prompt of his that went on with it came after it (his words, or a pointer to them), then a new version of the same conversation |
 | `superseded` | A new version came with no words of his between (the agent revised, or a drafts folder's later commit); or an agent sent other words than a plan's draft |
-| `expired-reasked` | The identical call was shown again under a new code: the first had expired (a retry inside the 15 minutes keeps its code and is no new version) |
+| `expired-reasked` | The identical call was shown again under a new code: the first had expired (a retry while the first still waits keeps its code and is no new version) |
 | `reasked-unbacked` | The identical call was shown again under a new code because his approval could not be backed by the record (an `unbacked` hold) |
 | `replaced-batch`, `replaced-window` | The conversation's next send went by a batch or a send window, whatever its words |
 | `edited-himself` | A draft he sent himself in other words: a plan's, a drafts folder's, a Gmail draft's |

@@ -32,7 +32,11 @@ from pathlib import Path
 from synthesis import paths
 from synthesis.patterns import LazyPattern
 
-TTL_SECONDS = 15 * 60
+START_SECONDS = 15 * 60  # from the principal's typing to the action's start; and how long an ask tied to the moment waits
+REPLY_SECONDS = 24 * 3600  # from an ordinary ask's filing to its answer (the principal's ruling of 2026-12-22)
+# The kinds tied to the moment, beside every ask filed for a browser or computer-use step (`of_the_moment`).
+MOMENT = frozenset({"send-time", "send-same-day", "deploy-rapid", "typed", "typed-input", "tunnel", "temporary-address"})
+STANDING = frozenset({"temporary-address", "sessions-lost", "message-gap-review"})  # read by `granted` and never spent
 ONE = r"\d[0-9a-f]{5}\b"  # the shape request() issues: no English word fits
 GAP = "[ \\t\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000]"  # a space inside a line; a line break is not one
 NOT = r"(?:n['’]t|\b(?:not|never|no|cannot|dont|cant|wont))"  # "don't approve ...": group 1 of CODE when it stands before
@@ -75,6 +79,8 @@ SHELL = " (a request a shell command filed, in its own words)"  # how a grant of
 EFFECTS = frozenset({"disclosure-line", "send-window", "send-batch"})
 SEALED_SENDS = frozenset({"send-window", "send-batch"})
 PROPOSALS = SEALED_SENDS | {"tool-preview"}
+FACTS = ("files", "heads", "tips")  # what a call's subject binds beside the call itself: its files' bytes, commits, remote tips
+CALL_LIMIT = 8 << 10  # the most of an asked call's JSON kept with its request, in bytes; past it, its SHA-256 and size
 
 
 def digest(kind: str, subject) -> str:
@@ -105,16 +111,44 @@ def _request_file(code: str) -> Path:
     return sealed if hooks(code) or sealed.exists() else paths.requests() / f"{code}.json"
 
 
+def _tied(data: dict) -> bool:
+    """Whether an ask is tied to the moment: one of its kinds is, or the guard marked it so when it was filed."""
+    return any(e["kind"] in MOMENT or e.get("moment") for e in _entries(data))
+
+
+def _ends(code: str, data: dict) -> float:
+    """When an ask's time to answer ends: a day from its filing; for one tied to the moment 15 minutes from its telling,
+    or from its filing where no telling within 15 minutes of that can be read. 0.0 where it names no time of filing."""
+    asked = data.get("at")
+    if type(asked) not in (float, int):
+        return 0.0
+    if not _tied(data):
+        return asked + REPLY_SECONDS
+    when = told(code, data)
+    return (max(asked, when) if when <= asked + START_SECONDS else asked) + START_SECONDS
+
+
+def _until(decision: dict) -> float:
+    """When the ask a typed code answered ended, as its decision recorded it; the short window where it names none."""
+    asked, until = float(decision.get("asked", 0)), decision.get("until")
+    return until if type(until) in (float, int) and asked <= until <= asked + REPLY_SECONDS else asked + START_SECONDS
+
+
+def _lapses(decision: dict) -> float:
+    """When a decision whose typing no record shows ends: with its ask, or 15 minutes after the hook received it."""
+    at = decision.get("at")
+    return min(_until(decision), at + START_SECONDS) if type(at) in (float, int) else _until(decision)
+
+
 def reply_deadline(code: str, session_id: str) -> str:
     """Display only. Retaining a request to verify delayed evidence does not reopen it for replies."""
     from datetime import datetime
     data = paths.read_json(_request_file(code))
-    asked = data.get("at")
-    if (not _owned(data, session_id) or type(asked) not in (float, int)
-            or not 0 < asked <= time.time() <= asked + TTL_SECONDS
+    asked, ends = data.get("at"), _ends(code, data)
+    if (not _owned(data, session_id) or not ends or not 0 < asked <= time.time() <= ends
             or (_dir("answered") / f"{code}.json").exists()):
         return ""
-    return datetime.fromtimestamp(asked + TTL_SECONDS).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+    return datetime.fromtimestamp(ends).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
 
 
 def how(code: str) -> str:
@@ -137,6 +171,48 @@ def issuing(session):
         _ISSUER.session = previous
 
 
+@contextlib.contextmanager
+def of_the_moment():
+    """Every request filed inside is tied to the moment, and every grant spent inside must come from one that was: the
+    guard's browser and computer-use checks run inside it, so the tool decides the mark and never the agent's words."""
+    previous = getattr(_ISSUER, "moment", False)
+    _ISSUER.moment = True
+    try:
+        yield
+    finally:
+        _ISSUER.moment = previous
+
+
+@contextlib.contextmanager
+def judging(tool: str, given, cwd: str | None, types: bool, proposed: bool = False):
+    """The call the guard judges, which each request the hook files inside keeps (`_kept_call`): the outermost, or the one a
+    review proposes. `types`: a browser or computer-use step or terminal input, whose words, a password among them, are
+    never stored."""
+    previous = getattr(_ISSUER, "call", None)
+    _ISSUER.call = previous if previous and not proposed else ({"tool": tool, "input": given, "cwd": cwd or ""}, types)
+    try:
+        yield
+    finally:
+        _ISSUER.call = previous
+
+
+def _kept_call(entries: list) -> dict:
+    """The exact call a request asks for, kept with it; its SHA-256 and size where it is past CALL_LIMIT or types words into
+    a page, an app or a terminal. Nothing for what the hook applies itself (EFFECTS): there the call judged was the
+    review's, and no call follows the approval."""
+    call, types = getattr(_ISSUER, "call", None) or (None, False)
+    if not IN_HOOK or not call or all(e["kind"] in EFFECTS for e in entries):
+        return {}
+    types = types or any(e["kind"] in ("typed", "typed-input") for e in entries)
+    raw = _call_text(call).encode("utf-8", "surrogatepass")
+    return {"call": call if len(raw) <= CALL_LIMIT and not types else {"tool": call["tool"], "cwd": call["cwd"],
+                                                         "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw)}}
+
+
+def _call_text(call: dict) -> str:
+    return json.dumps(call, sort_keys=True, ensure_ascii=False)
+
+
 def _issuer() -> str:
     return getattr(_ISSUER, "session", "") or paths.session_id()
 
@@ -154,7 +230,7 @@ def stage_send(kind: str, subject, batch=None) -> str:
     now = time.time()
     for old in folder.glob("*.send-draft"):
         try:
-            if old.lstat().st_mtime < now - TTL_SECONDS:
+            if old.lstat().st_mtime < now - START_SECONDS:
                 old.unlink()
         except FileNotFoundError:
             pass
@@ -193,7 +269,7 @@ def staged_send(reference: str, session_id: str) -> dict:
             raise ValueError
         data = json.loads(raw)
         if (not isinstance(data, dict) or data.get("kind") not in PROPOSALS or data.get("session") != session_id
-                or not 0 <= time.time() - float(data["at"]) < TTL_SECONDS
+                or not 0 <= time.time() - float(data["at"]) < START_SECONDS
                 or digest(data["kind"], [session_id, data["subject"]]) != reference):
             raise ValueError
     except (KeyError, OSError, TypeError, ValueError, RecursionError):
@@ -217,11 +293,16 @@ def pending() -> list[str]:
     return list(dict.fromkeys(p.stem for folder in _folders() for p in folder.glob("*.json") if _request_file(p.stem) == p))
 
 
-def request(kind: str, subject, summary: str, carry: dict | None = None) -> str:
+def request(kind: str, subject, summary: str, carry: dict | None = None, *, moment: bool = False) -> str:
     """File a pending request and return the code the principal types. A retry keeps the code the principal
     was already shown. Inside `one_code` the request joins the call's, filed together under one code when it ends. A
-    request of a kind in EFFECTS carries its subject, and `carry` what else the hook needs to apply it."""
+    request of a kind in EFFECTS carries its subject, and `carry` what else the hook needs to apply it. `moment` ties
+    it to the moment whatever its kind; `consume` is then given it too. One whose subject binds FACTS keeps them, and the
+    key of the call without them, so that a later ask of the same call finds it once they change (`_end_changed`)."""
+    facts = {k: dict(subject[k]) for k in FACTS if k in subject} if isinstance(subject, dict) else {}
     entry = {"kind": kind, "digest": digest(kind, subject), "summary": summary,
+             **({"moment": True} if moment or kind in MOMENT or getattr(_ISSUER, "moment", False) else {}),
+             **({"key": digest("", {k: v for k, v in subject.items() if k not in FACTS}), "facts": facts} if facts else {}),
              **({"subject": subject, **(carry or {})} if kind in EFFECTS else {})}
     if CALL:
         CALL[0]["entries"] += [] if any(e["digest"] == entry["digest"] for e in CALL[0]["entries"]) else [entry]
@@ -253,16 +334,66 @@ def _file_request(entries: list, code: str) -> str:
     for path in folder.glob("*.json"):
         data = paths.read_json(path)
         if (hooks(path.stem) is IN_HOOK and _owned(data, me) and
-                0 <= now - float(data.get("at", 0)) <= TTL_SECONDS and
-                sorted(e["digest"] for e in _entries(data)) == keys and not (_dir("answered") / path.name).exists()):
+                sorted(e["digest"] for e in _entries(data)) == keys and
+                float(data.get("at", 0)) <= now <= _ends(path.stem, data) and not (_dir("answered") / path.name).exists()):
             if me and not data.get("session"):
                 paths.write_json(path, {**data, "session": me})
             return path.stem  # an unchanged retry keeps the original presentation time and preview
     while (folder / f"{code}.json").exists() or (_dir("answered") / f"{code}.json").exists():
         code = _new_code()
-    paths.write_json(folder / f"{code}.json", {**entries[0], "at": now, "session": me, **_record_end(me),
-                                               **({"also": entries[1:]} if entries[1:] else {}), **({} if IN_HOOK else {"by": "shell"})})
+    since = _end_changed(entries, me) if IN_HOOK and me else ""
+    filed = {**entries[0], "at": now, "session": me, **_record_end(me), **({"also": entries[1:]} if entries[1:] else {}),
+             **({} if IN_HOOK else {"by": "shell"}), **_kept_call(entries), **({"since": since} if since else {})}
+    if IN_HOOK:  # a request can hold a whole private message
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(0o700)
+    paths.write_json(folder / f"{code}.json", filed)
+    _row(filed, "asked")
     return code
+
+
+def _end_changed(entries: list, me: str) -> str:
+    """End this chat's asks, waiting or approved and unused, of the calls these entries ask for whose files, commits or
+    remote tips have changed since, and say what changed since the newest of them. One of another chat, or one a shell
+    filed, is left alone; a code that carried other requests beside such a one ends whole."""
+    fresh, ended = {e["key"]: e["facts"] for e in entries if e.get("key")}, []
+    for path in [p for name in ("requests", "effects", "grants") for p in _dir(name).glob("*.json")] if fresh else []:
+        data = paths.read_json(path)
+        if data.get("session") != me or data.get("shell") or data.get("by") == "shell":
+            continue
+        moved = [_moved(e["facts"], fresh[e["key"]]) for e in _entries(data)
+                 if e.get("key") in fresh and e.get("facts") != fresh[e["key"]]]
+        if moved:
+            path.unlink(missing_ok=True)
+            changed(data)
+            ended.append((float(data.get("asked") or data.get("at") or 0), moved[0]))
+    return max(ended)[1] if ended else ""
+
+
+def _moved(old, new: dict) -> str:
+    """What differs between the facts two asks of one call bound: which file's bytes, which commit, which remote tip."""
+    said, old = [], old if isinstance(old, dict) else {}
+    for name in FACTS:
+        was, now = (side.get(name) if isinstance(side.get(name), dict) else {} for side in (old, new))
+        for item in sorted(k for k in {*was, *now} if was.get(k) != now.get(k)):
+            (ref, before), (there, after) = (str(side.get(item) or "").rpartition(" ")[::2] for side in (was, now))
+            branch = (there or ref).replace("refs/remotes/", "", 1)
+            what = (f"the remote branch {branch or 'tip'} in {short(item)}" if name == "tips" else f"the commit of {short(item)}")
+            said.append(f"the bytes of {item}" if name == "files" else
+                        f"{what} is {after[:10] or 'not readable'}, and was {before[:10] or 'not readable'}")
+    return "; ".join(said[:6]) + (f"; and {len(said) - 6} more" if len(said) > 6 else "")
+
+
+def short(place: str) -> str:
+    """A checkout by its folder's name; `<branch> of <folder>` for a branch a push names there."""
+    branch, sep, root = place.rpartition(" of /")
+    return f"{branch} of {os.path.basename(root)}" if sep else os.path.basename(place)
+
+
+def since_then(code: str) -> str:
+    """For the hold of a request that replaced an ask of the same call: what changed; "" where it replaced none."""
+    moved = paths.read_json(_request_file(code)).get("since")
+    return f" Changed since this call was last asked for: {moved}. That ask, and any approval of it, has ended." if moved else ""
 
 
 CALL: list = []  # while one call is judged (`one_code`): {"shown": the code its requests said, "entries": them, "code"}
@@ -297,24 +428,25 @@ def _entries(data: dict) -> list:
 
 
 def _expire() -> None:
-    """Remove records after their useful life (R8.3). A process that cannot write the sealed
-    folder drops only the requests beside its state."""
-    now = time.time()
-    cutoff = now - TTL_SECONDS
-    for path in (p for folder in (*_folders(), _dir("grants"), _dir("effects"), _dir("answered")) for p in folder.glob("*.json")):
+    """Remove records after their useful life (R8.3): a request at the end of its own window, a grant 15 minutes after it
+    was made. A process that cannot write the sealed folder drops only the requests beside its state."""
+    now, asks, spent = time.time(), _folders(), _dir("answered")
+    for path in (p for folder in (*asks, _dir("grants"), _dir("effects"), spent) for p in folder.glob("*.json")):
         try:
             modified = path.stat().st_mtime
-            if modified >= cutoff:
+            if modified >= now - START_SECONDS:  # nothing ends sooner
                 continue
+            # A spent code stays reserved for as long as any request could wait, so no ended ask outlives its mark.
+            if path.parent == spent and modified >= now - REPLY_SECONDS - 2 * START_SECONDS:
+                continue
+            data = paths.read_json(path) if path.parent in asks else {}
             # Retain an elapsed preview long enough for an on-time native reply to reach the hook.
-            # Its original deadline still governs new answers. A spent code also stays reserved over this interval.
-            if modified >= cutoff - TTL_SECONDS and (path.parent == _dir("answered") or
-                    path.parent in _folders() and cutoff - TTL_SECONDS <= float(paths.read_json(path).get("at", 0)) <= cutoff):
+            # Its original deadline still governs new answers.
+            if data and float(data.get("at", 0)) <= now <= _ends(path.stem, data) + START_SECONDS:
                 continue
-            unanswered = path.parent in _folders() and not (_dir("answered") / path.name).exists()
-            data = paths.read_json(path) if unanswered else {}
+            unanswered = path.parent in asks and not (spent / path.name).exists()
             path.unlink()
-            _outcome(path.stem, data, "expired")  # no answer came in its time: logged once the request is gone
+            _outcome(path.stem, data if unanswered else {}, "expired")  # no answer came in its time: logged once it is gone
         except (FileNotFoundError, PermissionError):
             pass
 
@@ -351,20 +483,27 @@ def _said(record: dict) -> list:
         content, list) else []
 
 
-def told(code: str, data: dict) -> float:
-    """When the asking chat's own record first shows its agent naming this request's code to the principal, read on from
-    where the record ended when the request was filed; 0.0 where the next TOLD_REACH bytes show none, the request names
+def told(code: str, data: dict, reached: list | None = None) -> float:
+    """When the asking chat's own record first shows its agent naming this request's code to the principal: as the request
+    keeps it (`keep_tellings`), else read on from where the record ended when the request was filed, or from where an
+    earlier read ended (`read_to`); 0.0 where the TOLD_REACH bytes after the filing show none, the request names
     no position, or the record cannot be read. A hold the agent answered by another route was never an ask. Claude
-    Code's and Codex's records are read; a chat in another harness shows no telling here."""
-    start, session = data.get("record_end"), str(data.get("session") or "")
-    if type(start) is not int or start < 0 or not session:
+    Code's and Codex's records are read; a chat in another harness shows no telling here. `reached` is given where the
+    last whole line read ends."""
+    if type(data.get("told")) in (float, int) and data["told"] > 0:
+        return data["told"]
+    filed, session, start = data.get("record_end"), str(data.get("session") or ""), data.get("read_to")
+    if type(filed) is not int or filed < 0 or not session:
         return 0.0
+    start = start if type(start) is int and start > filed else filed
     try:
         with open(transcript({"session_id": session}), "rb") as handle:
             handle.seek(max(0, start - 1))
-            after = handle.read(TOLD_REACH + 1)
+            after = handle.read(max(0, filed + TOLD_REACH - start) + 1)
     except OSError:
         return 0.0
+    if reached is not None:
+        reached.append(max(start, max(0, start - 1) + after.rfind(b"\n") + 1))
     for line in after.split(b"\n")[1 if start else 0:] if code.encode() in after else []:  # a line the position cuts is not read
         if code.encode() in line:
             try:
@@ -375,6 +514,31 @@ def told(code: str, data: dict) -> float:
     return 0.0
 
 
+TOLD_STEP = 1 << 16  # a request keeps how far its chat's record was read once this much more held no telling
+
+
+def keep_tellings(codes) -> list:
+    """Keep with each waiting request when its chat told the principal of it, the first time a prompt's hook finds that in
+    the chat's record, so that no later mention of the code moves it and no later event reads for it again; where the
+    record shows none yet, how far it was read. Only a request still there, unchanged and unanswered, is written.
+    Returns the codes whose chats have told him."""
+    known = []
+    for code in codes:
+        with contextlib.suppress(Exception):  # a time that cannot be kept is read again when it is needed
+            file, reached = _request_file(code), []
+            data = paths.read_json(file)
+            when = told(code, data, reached)
+            known += [code] if when else []
+            if data.get("told") or not when and not (reached and reached[0] - max(data["record_end"], data.get("read_to", 0)) >= TOLD_STEP):
+                continue
+            with alone():
+                if paths.read_json(file) == data and not (_dir("answered") / file.name).exists():
+                    paths.write_json(file, {**data, **({"told": when} if when else {"read_to": reached[0]})})
+                    if when:
+                        _row(data, "told", told=when)
+    return known
+
+
 def waiting(me: str = "", codes=None) -> list:
     """What the principal has been asked and has not answered, in every chat but `me`: (session, kinds, asked, told,
     reply-by), the one that ends soonest first. No code and no summary leaves here: a code counts only in its own chat,
@@ -383,54 +547,102 @@ def waiting(me: str = "", codes=None) -> list:
     for code in pending() if codes is None else codes:
         data = paths.read_json(_request_file(code))
         session, asked = str(data.get("session") or ""), data.get("at")
-        if (not session or session == me or type(asked) not in (float, int) or not asked <= now <= asked + TTL_SECONDS
+        if (not session or session == me or type(asked) not in (float, int) or not asked <= now <= (ends := _ends(code, data))
                 or (_dir("answered") / f"{code}.json").exists()):
             continue
         when = told(code, data)
         if when:
-            rows.append((session, sorted({e["kind"] for e in _entries(data)}), asked, when, asked + TTL_SECONDS))
+            rows.append((session, sorted({e["kind"] for e in _entries(data)}), asked, when, ends))
     return sorted(rows, key=lambda row: row[4])
 
 
-def _outcome(code: str, data: dict, outcome: str, typed: float = 0.0) -> None:
-    """One line in outcomes.jsonl when a request is settled: what became of it, its kinds, its chat and its times, never
-    its code or its summary. `stats` counts them, so the share of asks that ran out of time is read from the guard's
-    own record (until 5.74.0 an expired request left none). A reply typed after the window is `late`; one typed after
-    twice the window finds no request to answer, and its request is counted `expired`."""
-    if not _entries(data) or type(data.get("at")) not in (float, int):
-        return
+def _row(data: dict, state: str, **times) -> None:
+    """One line in outcomes.jsonl when a request (or the grant made of it) changes state: the state, its kinds, its chat
+    and its times, never its code, its summary or any text of what it asks. An ask's rows share its chat and the time it
+    was filed. A shell the sandbox confines cannot write it, and leaves none."""
     with contextlib.suppress(Exception):  # a count never costs a decision
-        row = {"outcome": outcome, "kinds": sorted({e["kind"] for e in _entries(data)}), "session": data.get("session", ""),
-               "asked": data["at"], "told": told(code, data), "at": time.time(), **({"typed": typed} if typed else {}),
-               **({"shell": True} if data.get("by") == "shell" else {})}
+        asked = data["asked"] if "asked" in data else data["at"]
+        kinds = sorted({e["kind"] for e in _entries(data)})
+        if not kinds or type(asked) not in (float, int):
+            return
+        row = {"outcome": state, "kinds": kinds, "session": data.get("session", ""), "asked": asked, "told": 0.0,
+               "at": time.time(), **times, **({"shell": True} if data.get("by") == "shell" or data.get("shell") else {})}
         with open(_dir("outcomes.jsonl"), "a", encoding="utf-8") as log:
             log.write(json.dumps(row) + "\n")
 
 
-def stats(days: float = 30.0) -> list:
-    """What became of the requests settled in the last `days`, as lines to print: how many the principal was asked, how
-    each ended, how many ran out of time, by kind, and how long an answer took."""
-    since, rows = time.time() - days * 86400, []
+def _outcome(code: str, data: dict, outcome: str, typed: float = 0.0) -> None:
+    """The row of a request settled, after the row of its telling where no prompt's hook had kept one. `stats` counts them,
+    so the share of asks that ran out of time is read from the guard's own record (until 5.74.0 an expired request left
+    none). A reply typed after the window is `late`; one that comes when the window and its 15 minutes' grace are over
+    finds no request to answer, and its request is counted `expired`."""
+    when = told(code, data) if _entries(data) else 0.0
+    if when and not data.get("told"):
+        _row(data, "told", told=when)
+    _row(data, outcome, told=when, **({"typed": typed} if typed else {}))
+
+
+def changed(data) -> None:
+    """The row of an ask, waiting or approved, that ended because what it depends on changed: `data` is the request's record
+    or its grant's, as an object or as the bytes of its file. It writes the row alone; the caller ends the ask."""
+    with contextlib.suppress(ValueError, TypeError):
+        _row(data if isinstance(data, dict) else json.loads(data), "changed")
+
+
+def _asks_since(since: float) -> list:
+    """Each ask settled since then, joined from its rows: its kinds, when it was told, typed and used, and how it ended."""
+    asks: dict = {}
     with contextlib.suppress(OSError), open(_dir("outcomes.jsonl"), encoding="utf-8") as log:
         for line in log:
-            with contextlib.suppress(ValueError, TypeError):
+            with contextlib.suppress(ValueError, TypeError, KeyError, AttributeError):
                 row = json.loads(line)
-                rows += [row] if float(row["at"]) >= since and float(row["asked"]) > 0 else []
-    asks = [r for r in rows if r.get("told") or r.get("outcome") != "expired"]  # he was told, or he answered
-    missed = [r for r in asks if r.get("outcome") in ("expired", "late")]
-    waits = sorted(r["typed"] - (r.get("told") or r["asked"]) for r in asks if r.get("outcome") == "granted" and r.get("typed"))
-    said = [f"Requests settled in the last {days:g} day(s): {len(rows)}. The principal was asked {len(asks)}; "
-            f"{len(rows) - len(asks)} hold(s) show no ask in the chat's record."]
-    said += [f"  {name}: {count}" for name in ("granted", "expired", "late", "rejected", "withdrawn", "delayed")
-             for count in [sum(1 for r in asks if r.get("outcome") == name)] if count]
+                state, at, asked, kinds = row["outcome"], float(row["at"]), float(row["asked"]), set(row["kinds"])
+                when, typed = float(row.get("told") or 0), float(row.get("typed") or 0)
+                ask = asks.setdefault((row.get("session"), asked), {"asked": asked, "kinds": set(), "told": 0.0, "typed": 0.0,
+                                                                    "used": 0.0, "filed": False, "end": "", "at": 0.0})
+                ask["kinds"] |= kinds
+                ask["told"] = ask["told"] or when
+                if state == "asked":
+                    ask["filed"] = True
+                elif state in ("used", "returned"):  # returned: the call it let through was held by another check
+                    ask["used"], ask["typed"] = (ask["used"] or at) if state == "used" else 0.0, typed or ask["typed"]
+                elif state != "told":
+                    ask.update(end=state, at=at, typed=ask["typed"] or typed)
+    return [ask for ask in asks.values() if ask["end"] and ask["at"] >= since and ask["asked"] > 0]
+
+
+def _spread(times: list, bound: float) -> tuple:
+    """(the median of these times, in minutes; the share of them within `bound` seconds, in percent)."""
+    times, half = sorted(times), len(times) // 2
+    return (times[half] + times[-half - 1]) / 120, 100 * sum(1 for t in times if t <= bound) / len(times)
+
+
+def stats(days: float = 30.0) -> list:
+    """What became of the requests settled in the last `days`, as lines to print: how many the principal was asked, how
+    each ended, how many ran out of time, by kind, how long an answer took, how long an approved action took to start,
+    and how many approvals were never used. An approval whose filing left no row (one before the rows of use began, or a
+    confined shell's) or that no action spends (STANDING) is left out of the last two."""
+    settled, lost = _asks_since(time.time() - days * 86400), ("expired", "late")
+    asks = [a for a in settled if a["told"] or a["end"] != "expired"]  # he was told, or he answered
+    missed = [a for a in asks if a["end"] in lost]
+    waits = [max(0.0, a["typed"] - (a["told"] or a["asked"])) for a in asks if a["end"] not in lost + ("withdrawn", "delayed") and a["typed"]]
+    due = [a for a in asks if a["filed"] and a["kinds"] - STANDING and (a["used"] or a["end"] in ("granted", "delayed")
+                                                                       and time.time() > a["typed"] + START_SECONDS)]
+    starts = [max(0.0, a["used"] - a["typed"]) for a in due if a["used"]]
+    said = [f"Requests settled in the last {days:g} day(s): {len(settled)}. The principal was asked {len(asks)}; "
+            f"{len(settled) - len(asks)} hold(s) show no ask in the chat's record."]
+    said += [f"  {name}: {count}" for name in ("granted", "expired", "late", "rejected", "withdrawn", "changed", "delayed")
+             for count in [sum(1 for a in asks if a["end"] == name)] if count]
     if asks:
         said.append(f"Ran out of time: {len(missed)} of {len(asks)} ({100 * len(missed) / len(asks):.0f}%).")
-        said += [f"  {kind}: asked {len(of)}, ran out of time {sum(1 for r in of if r.get('outcome') in ('expired', 'late'))}"
-                 for kind in sorted({k for r in asks for k in r.get("kinds") or []})
-                 for of in [[r for r in asks if kind in (r.get("kinds") or [])]]]
+        said += [f"  {kind}: asked {len(of)}, ran out of time {sum(1 for a in of if a['end'] in lost)}"
+                 for kind in sorted({k for a in asks for k in a["kinds"]}) for of in [[a for a in asks if kind in a["kinds"]]]]
     if waits:
-        said.append(f"Answered in a median {waits[len(waits) // 2] / 60:.1f} min; "
-                    f"{100 * sum(1 for w in waits if w <= 300) / len(waits):.0f}% within 5 min.")
+        said.append("Answered in a median {:.1f} min; {:.0f}% within 15 min.".format(*_spread(waits, 900)))
+    if starts:
+        said.append("Used a median {:.1f} min after the approval; {:.0f}% within 3 min.".format(*_spread(starts, 180)))
+    if due:
+        said.append(f"Approved and never used: {len(due) - len(starts)} of {len(due)}.")
     return said
 
 
@@ -682,6 +894,35 @@ def withdraw_from_prompt(prompt, record, me, turn, codex):
         return [_withdraw_one(code, me, match[3].lower() == "reject") for code in codes]
 
 
+def age(since: float) -> str:
+    """How long ago, in minutes, or in hours from two of them on."""
+    minutes = max(0, int((time.time() - since) // 60))
+    return f"{minutes // 60} h" if minutes >= 120 else f"{minutes} min"
+
+
+def withdraw_asks(me: str, keys=None) -> list:
+    """Withdraw a chat's own asks: each request of its that can still be answered and each approval not yet used, or only
+    those of the action whose requests have exactly these digests (for a request that binds FACTS, the key of its call,
+    so that an ask is found after they change). A line for each says its kind and age, never its code."""
+    asks, granted, said = {}, {}, []
+    with alone():
+        for code in pending():
+            data = paths.read_json(_request_file(code))
+            if me and data.get("session") == me and reply_deadline(code, me):
+                asks[code] = (_entries(data), data["at"], "waiting")
+        for path in (p for folder in ("grants", "effects") for p in sorted(_dir(folder).glob("*.json"))):
+            data = paths.read_json(path)
+            if me and data.get("session") == me and not _withdrawn(data):
+                granted.setdefault(data["code"], []).append(data)
+        asks.update((code, (each, float(each[0].get("asked") or 0), "approved, not used")) for code, each in granted.items())
+        for code, (entries, asked, state) in asks.items():
+            has = {e.get("key") or e.get("digest") for e in entries}
+            if keys is None or keys and (has <= keys if code in granted else has == keys):  # a part of an approval may be used
+                _withdraw_one(code, me, reject=False)
+                said.append(f"{', '.join(sorted({str(e.get('kind')) for e in entries}))}, asked {age(asked)} ago ({state})")
+    return said
+
+
 def _withdraw_one(code, me, reject):
     """Under the dispatch lock, report the outcome of each code independently."""
     marker = _dir("answered") / f"{code}.json"
@@ -692,6 +933,8 @@ def _withdraw_one(code, me, reject):
     if pending_data.get("session") == me:
         files.append(request_file)
         _outcome(code, pending_data, "rejected" if reject else "withdrawn", time.time())
+    elif files:  # approved and not yet used
+        _row(paths.read_json(files[0]), "rejected" if reject else "withdrawn")
     if not files:
         if prior.get("session") == me:
             if prior.get("withdrawn"):
@@ -728,6 +971,24 @@ def grant_from_prompt(prompt: str, transcript_path: str = "", session_id: str = 
     return said
 
 
+def _acknowledged(data: dict, now: float, shell: bool) -> tuple:
+    """(how long ago the approved action was asked for; past 15 minutes, what the chat does first and the exact call the
+    guard kept with the ask, so that nothing rests on the chat's memory of it). A shell's own words are never repeated as it."""
+    age = max(0, int(now - float(data.get("at", now))) // 60)
+    asked = f", asked {f'{age // 60} h {age % 60} min' if age >= 60 else f'{age} min' if age else 'less than a minute'} ago"
+    if now - float(data.get("at", now)) <= START_SECONDS:
+        return asked, ""
+    call = data.get("call") if not shell and isinstance(data.get("call"), dict) else {}
+    then = (" Read the live thread first: if it moved since the ask, do not send, and come back with the difference."
+            if any(e["kind"].split("-")[0] == "send" for e in _entries(data)) else "")
+    if "input" in call:
+        then += f" Make this exact call, unchanged: {_call_text(call)}"
+    elif call:
+        then += (f" The call to {call.get('tool')} was too large to keep, or types words, which are never kept ({call.get('size')} bytes of JSON, SHA-256 {call.get('sha256')}): "
+                 "make it unchanged from the preview shown with the ask.")
+    return asked, then
+
+
 def _receive(code, me, transcript_path, ended, held, dsh=False):
     """Receive each reply independently. Only the harness record can authorize dispatch."""
     now = time.time()
@@ -739,8 +1000,8 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
         if held is not None and data and not _owned(data, me):
             held.append("That request belongs to another chat. Its original preview is still available there.")
         return []
-    asked = float(data.get("at", 0))
-    if data and (not 0 <= now - asked < 2 * TTL_SECONDS or dsh and now >= asked + TTL_SECONDS):
+    asked, ends = float(data.get("at", 0)), _ends(code, data)
+    if data and (not asked <= now < ends + START_SECONDS or dsh and now >= ends):
         if held is not None:
             held.append(again(code) if dsh else f"Code {code} has expired. A new preview is required.")
         if dsh:  # no record of it can be on time, so the code is spent and its request goes, as an expired one does
@@ -749,13 +1010,14 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
             pending_file.unlink(missing_ok=True)
         return []
     shell, said = pending_file.parent == paths.requests(), []
-    late = now >= asked + TTL_SECONDS
-    decision = {"code": code, "asked": asked, "at": now, "session": me, "shell": shell, **ended}
-    verified = not late
+    late, typed = now >= ends, now
+    decision = {"code": code, "asked": asked, "until": ends, "at": now, "session": me, "shell": shell, **ended,
+                **({"moment": True} if _tied(data) else {})}
+    verified, (age, then) = not late, _acknowledged(data, now, shell) if held is not None else ("", "")
     if data and late:
         decision["delayed"] = True
         shown, _, reason = _backing(decision, {"session_id": me, "transcript_path": transcript_path})
-        verified = bool(shown)
+        verified, typed = bool(shown), shown[0] if shown else now
         if not verified and held is not None:
             held.append(f"Code {code}: {reason}. Only a recorded on-time submission can be used.")
         if reason == EXPIRED:
@@ -776,14 +1038,17 @@ def _receive(code, me, transcript_path, ended, held, dsh=False):
             previous = paths.read_json(target)
             if not _owned(previous, me) or (not verified and not (
                     _same_decision(previous, me, entry["kind"], entry["digest"]) and
-                    now > previous["asked"] + 2 * TTL_SECONDS)):
+                    now > _until(previous) + START_SECONDS)):
                 continue  # a delayed reply can replace only a decision past both possible windows
         paths.write_json(target, {**(entry if effect else {}), "kind": entry["kind"], "digest": entry["digest"],
-                                  "summary": entry.get("summary", ""), **decision})
+                                  "summary": entry.get("summary", ""), **{k: entry[k] for k in ("key", "facts") if k in entry},
+                                  **decision})
         if verified:
             label = f" (code {code})" if held is not None else ""
-            said.append(entry.get("summary", "") + SHELL * shell + label)
-    _outcome(code, data, "granted" if verified else "delayed", now)
+            said.append(entry.get("summary", "") + SHELL * shell + label + age)
+    if said and then:
+        said[-1] += "." + then
+    _outcome(code, data, "granted" if verified else "delayed", typed)
     paths.write_json(answered_file, {"left": [], "session": me})
     pending_file.unlink(missing_ok=True)
     return said
@@ -1028,7 +1293,7 @@ def granted(kind: str, subject, session: dict | None = None, why: list | None = 
     whenever it is read, or that each call it lets through still waits on on its own. With `why`, a grant there that the
     record does not back adds the reason to it."""
     data = grant(kind, subject, session)
-    if data.get("kind") != kind or time.time() - float(data.get("at", 0)) > TTL_SECONDS or _muse(session):
+    if data.get("kind") != kind or time.time() - float(data.get("at", 0)) > START_SECONDS or _muse(session):
         return False
     shown, _, problem = _backing(data, session)
     if why is not None and not shown:
@@ -1051,20 +1316,31 @@ def answered(kind: str, subject, session: dict | None = None) -> bool:
                 spent and (not _owned(spent, me) or key not in spent.get("left", []))):
             continue
         try:
-            decision = {"asked": data.get("at", 0), "code": code, "session": me}
-            shown, _, _ = _backing(decision, session)
+            decision = {"asked": data.get("at", 0), "until": _ends(code, data), "code": code, "session": me}
+            shown, _, problem = _backing(decision, session)
             if not shown:
+                if problem == EXPIRED and not spent and time.time() <= decision["until"]:
+                    # Typed, and its 15 minutes to start are over. The first typing decides, so no later one could count:
+                    # the ask ends here, and the retry files a new one instead of meeting this one until its day is over.
+                    with contextlib.suppress(OSError):
+                        first = showing(record, code, float(decision["asked"]), me, session=session, until=time.time())
+                        file.unlink()
+                        _outcome(code, data, "granted", first[0] if first else 0.0)
                 continue
             with alone():
-                if paths.read_json(file) != data or paths.read_json(_dir("answered") / f"{code}.json") != spent or time.time() > shown[0] + TTL_SECONDS:
+                if paths.read_json(file) != data or paths.read_json(_dir("answered") / f"{code}.json") != spent or time.time() > shown[0] + START_SECONDS:
                     continue
+                if not spent:
+                    _outcome(code, data, "granted", shown[0])
                 rest = [e for e in _entries(data) if e["digest"] != key]  # the code's other requests stay for their own checks
                 paths.write_json(_dir("answered") / f"{code}.json", {"session": me, "left": [e["digest"] for e in rest if not spent or
                                                                               e["digest"] in spent.get("left", [])]})
                 if rest:
-                    paths.write_json(file, {**rest[0], "at": data.get("at", 0), "session": me, "also": rest[1:]})
+                    paths.write_json(file, {**rest[0], "also": rest[1:], "session": me, **({"moment": True} if _tied(data) else {}),
+                                            **{k: data[k] for k in ("at", "record_end", "read_to", "told", "by", "call", "since") if k in data}})
                 else:
                     file.unlink(missing_ok=True)
+                _row({**data, "kind": kind, "also": []}, "used", typed=shown[0])
                 return True
         except PermissionError as exc:
             raise _sealed(exc) from None
@@ -1152,6 +1428,8 @@ def put_back(items: list) -> None:
             finally:
                 os.close(handle)
             os.link(made, path)
+            if Path(path).parent == _dir("grants"):
+                _row(paths.read_json(path), "returned")  # the call was held after all: its use is taken back
         except OSError:
             pass  # a newer file of the same thing is in place: nothing to put back
         finally:
@@ -1180,7 +1458,7 @@ def _same_decision(data, me, kind, key):
             and type(data.get("asked")) in (float, int) and data["asked"] > 0 and not _withdrawn(data))
 
 
-def consume(kind: str, subject, session: dict | None = None) -> bool:
+def consume(kind: str, subject, session: dict | None = None, *, moment: bool = False) -> bool:
     """True once for a live grant of exactly this subject that the principal's own prompt backs. The
     grant is read before it is spent, so a deadline that ends the read leaves it for the identical retry (2026-11-15:
     two grants were spent, then the read ran past the hook's 4 s); a grant that does not hold, or that the record does
@@ -1189,10 +1467,10 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
     key = digest(kind, subject)
     path = _decision_file("grants", key, me)
     if previewing():
-        if path.exists():
+        if path.exists() and not CALL[0].get("lookup"):  # a withdrawal only asks which digests the call has
             # A late answer may have reached the hook before the native record. Reading it never spends a decision.
             data = paths.read_json(path)
-            if (not _same_decision(data, me, kind, key) or time.time() <= data["asked"] + TTL_SECONDS
+            if (not _same_decision(data, me, kind, key) or time.time() <= _lapses(data)
                     or _backing(data, session)[2] != EXPIRED):
                 raise ValueError("A decision already exists. Check synthesis approvals and the result before any retry.")
         return False
@@ -1209,7 +1487,10 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
     data = data if isinstance(data, dict) else {}
     if not _owned(data, me):
         return False
-    shown, record, problem = _backing(data, session) if data.get("kind") == kind else (None, "", EXPIRED)
+    # A browser or computer-use step, and any call given as tied to the moment, takes only a grant whose ask was marked so: a
+    # shell writes its own requests, and one that names such a step without the mark must not give it a day.
+    fits = data.get("kind") == kind and (_tied(data) or not (moment or getattr(_ISSUER, "moment", False)))
+    shown, record, problem = _backing(data, session) if fits else (None, "", EXPIRED)
     with alone():
         try:
             if path.read_bytes() != before:
@@ -1224,14 +1505,15 @@ def consume(kind: str, subject, session: dict | None = None) -> bool:
         if _spend(path) != before or _withdrawn(data):
             return False
         if shown:
-            if time.time() > shown[0] + TTL_SECONDS:
+            if time.time() > shown[0] + START_SECONDS:
                 return False
             SPENT.append((path, before))
             _ledger(data, record, shown)
+            _row(data, "used", typed=shown[0])
             return True
         if problem == EXPIRED:
             return False
-    raise Unverified(unbacked(problem, request(kind, subject, str(data.get("summary", "")))))
+    raise Unverified(unbacked(problem, request(kind, subject, str(data.get("summary", "")), moment=moment)))
 
 
 EXPIRED = "the reply or its last-start deadline expired"
@@ -1246,8 +1528,8 @@ def _withdrawn(data):
 def _backing(data: dict, session: dict | None) -> tuple:
     """(where the session's own record shows the principal typing this grant's code since it was asked for, or None;
     the record; why it does not, or '')."""
-    record, asked, now, turns = transcript(session), float(data.get("asked", 0)), time.time(), []
-    if (not _owned(data, paths.session_id(session) or _issuer()) or not 0 <= now - asked <= 2 * TTL_SECONDS
+    record, asked, until, now, turns = transcript(session), float(data.get("asked", 0)), _until(data), time.time(), []
+    if (not _owned(data, paths.session_id(session) or _issuer()) or not asked <= now <= until + START_SECONDS
             or not re.fullmatch(ONE, str(data.get("code") or "")) or _withdrawn(data)):
         return None, record, EXPIRED
     try:
@@ -1259,9 +1541,9 @@ def _backing(data: dict, session: dict | None) -> tuple:
         return None, record, f"the session's transcript could not be read ({exc})"
     # Native records can round their time to a whole second. Use the first qualifying record, including on retry.
     now = time.time()
-    if not shown and data.get("delayed") and now <= asked + 2 * TTL_SECONDS:
+    if not shown and data.get("delayed") and now <= until + START_SECONDS:
         return None, record, AWAITING
-    if (shown and (shown[0] > asked + TTL_SECONDS or not -1 <= now - shown[0] <= TTL_SECONDS)) or (not shown and now > asked + TTL_SECONDS):
+    if (shown and (shown[0] > until or not -1 <= now - shown[0] <= START_SECONDS)) or (not shown and now > _lapses(data)):
         return None, record, EXPIRED
     return shown, record, "" if shown else (f"{record} shows its code typed only in a turn begun by {begun_by(turns[0])}, and in "
                                             "Codex a typed approval counts only in a turn the principal began (A39)" if turns
@@ -1308,7 +1590,7 @@ def outstanding(session: dict) -> list:
         data = paths.read_json(file)
         if data.get("session", "") != me:
             continue
-        deadline = float(data.get("at") or 0) + TTL_SECONDS
+        deadline = _ends(code, data)
         state = "Reply by" if now <= deadline else "Reply deadline passed"
         source = SHELL if file.parent == paths.requests() else ""
         rows.extend((code, state, deadline, entry.get("summary", "") + source) for entry in _entries(data)
@@ -1319,7 +1601,7 @@ def outstanding(session: dict) -> list:
             if data.get("session") != me:
                 continue
             if folder == "answered":
-                if data.get("withdrawn"):
+                if data.get("withdrawn") and file.stat().st_mtime >= now - 2 * START_SECONDS:  # kept a day, news for half an hour
                     state = ("Withdrawal recorded · check provider receipt" if data.get("check_dispatch") else
                              "Rejected before dispatch" if data.get("rejected") else "Withdrawn before dispatch")
                     rows.append((file.stem, state, None, ""))
@@ -1331,10 +1613,10 @@ def outstanding(session: dict) -> list:
                 continue
             shown, _, reason = _backing(data, session) if not _muse(session) else (None, "", "")
             if shown:
-                state, deadline = "Approved · start by", shown[0] + TTL_SECONDS
+                state, deadline = "Approved · start by", shown[0] + START_SECONDS
             else:
                 state = "Approval expired" if reason == EXPIRED else "Awaiting native confirmation · reply by"
-                deadline = None if reason == EXPIRED else float(data.get("asked", 0)) + TTL_SECONDS
+                deadline = None if reason == EXPIRED else _until(data)
             rows.append((data.get("code", ""), state, deadline, data.get("summary", "") + SHELL * bool(data.get("shell"))))
     return rows
 
@@ -1357,7 +1639,7 @@ def ready(session: dict | None) -> list:
     record = transcript(session) if waiting and not _muse(session) else ""
     for path in waiting if record else []:
         data = paths.read_json(path)
-        if (data.get("session") != me or data.get("kind") not in EFFECTS or time.time() - float(data.get("at", 0)) > TTL_SECONDS
+        if (data.get("session") != me or data.get("kind") not in EFFECTS or time.time() - float(data.get("at", 0)) > START_SECONDS
                 or (data["kind"] in SEALED_SENDS and data.get("shell") is not False)
                 or digest(data["kind"], data.get("subject")) != data.get("digest")
                 or path != _decision_file("effects", data["digest"], me)):
@@ -1371,7 +1653,7 @@ def apply(path: Path, data: dict, shown: tuple, record: str, effect) -> str:
     """Spend one waiting effect grant and apply it (`effect(data)`, what it says it did); one another hook took first is
     left alone, and one whose effect fails is put back for the next hook event to try again."""
     with alone():
-        if paths.read_json(path) != data or _withdrawn(data) or time.time() > shown[0] + TTL_SECONDS:
+        if paths.read_json(path) != data or _withdrawn(data) or time.time() > shown[0] + START_SECONDS:
             return ""
         before = _spend(path)
         if before is None:
@@ -1382,4 +1664,5 @@ def apply(path: Path, data: dict, shown: tuple, record: str, effect) -> str:
         put_back([(path, before)])
         raise
     _ledger(data, record, shown)
+    _row(data, "used", typed=shown[0])
     return said
