@@ -378,6 +378,7 @@ def test_new_correspondence_target_starts_at_workspace_backfill(tmp_path, surfac
 
 @pytest.mark.parametrize("surface,seen,new", [
     ("messages", "imessage", "whatsapp"),
+    ("linkedin", "focused", "other"),
     ("messenger", "chats", "requests"),
 ])
 def test_first_message_store_or_inbox_read_covers_its_own_history(tmp_path, surface, seen, new):
@@ -392,15 +393,6 @@ def test_first_message_store_or_inbox_read_covers_its_own_history(tmp_path, surf
     assert result.returncode == 0, result.stderr
     window = json.loads(result.stdout)
     assert window["from"] is None and window["bootstrap"]
-
-
-def test_a_retired_surface_has_no_window_watermark_deferral_or_place_in_the_gate(tmp_path):
-    for argv in (("window", "--surface", "linkedin"), ("advance", "--surface", "linkedin", "--through", "now"),
-                 ("defer", "--surface", "linkedin", "--reason", "not read"), ("status", "--surface", "linkedin"),
-                 ("status", "--surface", "slack", "--target", "linkedin:focused")):
-        result = run_cli(tmp_path, argv[0], "--workspace", WS, *argv[1:])
-        assert result.returncode == 2 and result.stdout == "", argv
-        assert "linkedin is retired: no ritual reads it" in result.stderr and "linkedin-sync.yaml" in result.stderr
 
 
 # --- a surface that carries targets cannot be advanced wholesale (v2.34.0) --------------------

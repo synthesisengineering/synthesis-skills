@@ -6,13 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [5.76.0] - 2026-12-23
 
+### Added
+
+- LinkedIn replies can go in a batch you approve with one code, beside Messenger, text message and connector sends. You read every person and text in one listing and type one code; each reply then goes once, exactly as written, within 12 hours. An entry names the conversation by its address, `linkedin.com/messaging/thread/<id>`. Its reply is one browser step that loads the conversation, types the words, and presses Send only when the page is that conversation, the box holds exactly those words, and nothing is attached or marked as a reply or an edit. Otherwise it sends nothing and reports which check failed. A single reply on LinkedIn or Messenger still goes on a code of its own.
+- `synthesis sends composer-focus` prints a page script that waits for a conversation’s message box and puts the cursor in it. LinkedIn opens a conversation with the cursor elsewhere, so typed words would go nowhere. The script types, clicks and sends nothing.
+- The correspondence skill has the steps for answering a LinkedIn or Messenger message, in `references/linkedin-and-messenger.md`: open the conversation the daily read listed, read it, write the reply, ask once with the exact words, send, and read it back. It also says what each reported problem means and what to do about it.
+
 ### Changed
 
+- `synthesis sends batch` refuses a LinkedIn or Messenger entry in a session without Claude Code’s `browser_batch`, such as a Codex session, before it asks for your code. A batch opened there could never have sent that entry. The refusal says to make the reply alone, on a code of its own, or to prepare the batch in a Claude Code session.
 - A release no longer waits for the merged commit's own test run when the pull request's run already tested the same files. While that run has not ended, the release tool accepts the pull request's run in its place, only where GitHub and a fresh clone show all of this: the release commit is that pull request's merge and left its files as they were; merging its head into each commit `main` held meanwhile gives the same files, so the run tested them whichever commit it began against; the pull request was into `main` throughout, from a branch of this repository; and every run for its head passed, the pull request's own in every job, none skipped. The release's output names the run it went by. Anything not shown, and any failed run of the release commit, waits for that commit's own run as before. An install by tag follows the same rule.
-
-### Removed
-
-- The daily rituals no longer read LinkedIn messages. LinkedIn does not allow software that automates activity on its site and can restrict a member's account for it. The reader, its reference and its checklist steps are gone from day start, day end, the mid-day sync and the day sweep; the retired text is kept word for word in the skill's `references/preserved-linkedin-messages.md`. `sync_watermark.py` refuses the `linkedin` surface and says what to delete, and the day sweep's plan names a `.agents/linkedin-sync.yaml` that is still declared. Work from what you hand over yourself: an export, LinkedIn's notification emails, pasted text.
 
 ## [5.75.0] - 2026-12-22
 

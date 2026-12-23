@@ -88,6 +88,12 @@ under SKILL.md's 8,000 bytes, one whole section moved, word for word:
 The Contents line for references/gates-and-sending.md now says to read it "before composing any message", not only a
 reply: a new post or email is composed under the same gates. Version 4.7.0 became 4.8.0.
 
+## Added in 4.9.0
+
+[linkedin-and-messenger.md](linkedin-and-messenger.md) is new: answering a message on LinkedIn or on Facebook Messenger, from
+the open conversation to the read back, one reply or several on one code. SKILL.md names it in Contents. Nothing moved
+and nothing was removed. Version 4.8.0 became 4.9.0.
+
 ## The full description
 
 The description in SKILL.md's frontmatter was shortened to fit Claude Code's skill listing (BACKLOG C6, 2026-11-20); this is the full description it replaced, word for word.

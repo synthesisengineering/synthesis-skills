@@ -12709,28 +12709,29 @@ def _sends_key(chords: str, apps: dict) -> bool:
     return False
 
 
-# A batch's Messenger entry goes in one step (the third round of 5.24.0's review, #1, #2, #3 and #6: a check read in one
-# call and a Return pressed in another left room for a page script, a typist or another session between them): one
-# browser_batch on a tab already showing the conversation, which loads its address there again (what any earlier script
-# did to the page goes with it), types the words, and last runs the entry's send script (sends.send_script), which reads
-# the composer and sends in the same synchronous run. On a Messenger site's tab, whose pages share the chat's origin, no
-# page script runs but the shipped read-only ones and that send script: any other can change what the send reads or
-# sends, then or later. On every other messaging site's page none runs but the shipped read-only ones (5.24.0, round 4
-# of this review, #3: `el['cli' + 'ck']()` clicked Send on Slack, WhatsApp, LinkedIn, Gmail and X, where a script was read
-# for a click, a submit or a key). Refused, not held: the 60 days to 2026-11-15 held 178 other scripts on those pages, all
-# in 4 sessions, 173 of which the old rule passed, so a code for each would have asked the principal 173 times about
-# scripts no one can read for what they do; the browser's own read tools (get_page_text, read_page, find) read a page
-# with no code, and a click goes through the computer tool with a summary that says what it does.
+# A batch's Messenger or LinkedIn entry goes in one step (the third round of 5.24.0's review, #1, #2, #3 and #6: a check
+# read in one call and a Return pressed in another left room for a page script, a typist or another session between
+# them): one browser_batch on a tab already showing the conversation, which loads its address there again (what any
+# earlier script did to the page goes with it), puts the cursor in the box where a page loads with it elsewhere
+# (LinkedIn, A96), types the words, and last runs the entry's send script (sends.send_script), which reads the composer
+# and sends in the same synchronous run. On a Messenger site's tab, whose pages share the chat's origin, no page script
+# runs but the shipped read-only ones and that send script: any other can change what the send reads or sends, then or
+# later. Refused, not held: a code for each would ask the principal about scripts no one can read for what they do; the
+# browser's own read tools (get_page_text, read_page, find) read a page with no code, and a click goes through the
+# computer tool with a summary that says what it does. On every other messaging site's page, LinkedIn's among them, one
+# that acts waits for its code and one the guard cannot read is refused (5.24.0, _refused_scripts); there too any but
+# the shipped ones leaves its tab unfit for a send step.
 PAGE_READERS = (("synthesis-daily-rituals", "messenger_messages.py"), ("synthesis-message-exports", "chat_page.py"))
 STEP_KEYS = {"shift+return", "shift+enter", "cmd+a", "ctrl+a", "delete", "backspace"}  # a line break, and clearing the box
 
 
 def _read_only_scripts() -> set:
-    """The page scripts the plugin ships that only read a page, as their own commands print them: the composer check, and
-    5.23.0's extractors (messenger_messages.py prints one for each inbox it names)."""
+    """The page scripts the plugin ships that only read a page, as their own commands print them: the composer check, the
+    one that puts the cursor in a conversation's box, and 5.23.0's extractors (messenger_messages.py prints one for each
+    inbox it names)."""
     import ast
     from synthesis import sends
-    found = {sends.COMPOSER_CHECK}
+    found = {sends.COMPOSER_CHECK, sends.COMPOSER_FOCUS}
     for skill, name in PAGE_READERS:
         try:
             tree = ast.parse(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", skill,
@@ -12750,7 +12751,7 @@ def _messenger_site(address: str) -> bool:
     Messenger's, where the browser lands on a chat (m.me, fb.com, fb.me, Business Suite's inbox; round 4, #2)."""
     from synthesis import sends
     page = _web_app(address) if address and address != UNKNOWN_PAGE else None
-    return bool(address) and (any(_on_site(address, site) for site, _, _ in sends.CONVERSATIONS)
+    return bool(address) and (any(_on_site(address, site) for site, _, chan in sends.CONVERSATIONS if chan == "messenger")
                               or bool(page and "messenger" in page[1][0].split("+")))
 
 
@@ -12910,7 +12911,7 @@ def _refused_scripts(name: str, tool: str, tool_input: dict, session: dict | Non
         other = text and not (step and n == len(steps) - 1) and sends.SEND_MARK not in text and text not in (
             readers := _read_only_scripts() if readers is None else readers)
         if text and sends.SEND_MARK in text and not (step and n == len(steps) - 1):
-            return ("This page script is a batch's Messenger send, which runs only as the last step of its send step: one "
+            return ("This page script is a batch's send script, which runs only as the last step of its send step: one "
                     "browser_batch that navigates its tab, already on the entry's conversation, to that address, types the words "
                     "there and runs the script `synthesis sends script` prints.")
         if other and tab in moved and (moved[tab] == "strict" or _unread_script(text) or _script_acts(text)):  # a read after a
@@ -12954,9 +12955,10 @@ def _refused_scripts(name: str, tool: str, tool_input: dict, session: dict | Non
 
 
 def _send_step(tool: str, tool_input: dict, session: dict | None):
-    """(channel, conversation, its send script) when this browser_batch is a batch's Messenger send step: first a navigate,
+    """(channel, conversation, its send script) when this browser_batch is a batch's browser send step: first a navigate,
     on a tab it names, to a conversation's https address with no query or fragment, which loads the page again; then on
-    that tab only words typed with no line break, the keys of STEP_KEYS and waits; last a page script there. The tab must
+    that tab only words typed with no line break, the keys of STEP_KEYS, waits and the shipped script that puts the
+    cursor in the box (A96: LinkedIn loads with it elsewhere); last a page script there. The tab must
     already show that conversation in this session's newest list of tabs, so the load changes no address any session's
     guard reads. None where no step holds the send mark; else why the step is refused."""
     import urllib.parse
@@ -12964,10 +12966,10 @@ def _send_step(tool: str, tool_input: dict, session: dict | None):
     steps = [(str(s.get("name", "")), s.get("input")) for s in tool_input.get("actions") or [] if isinstance(s, dict)]
     if not any(isinstance(given, dict) and sends.SEND_MARK in str(given.get("text") or "") for _, given in steps):
         return None
-    refused = ("This browser_batch runs a batch's Messenger send script, but not as its send step: first a navigate, on the "
+    refused = ("This browser_batch runs a batch's send script, but not as its send step: first a navigate, on the "
                "tab that already shows the entry's conversation, to that conversation's https address (no query or fragment); "
-               "then on that tab only the words typed (shift+Return for a line break, select-all and Delete to clear) and "
-               "waits; last, exactly the script `synthesis sends script` prints for the entry.")
+               "then on that tab only the words typed (shift+Return for a line break, select-all and Delete to clear), waits "
+               "and the script `synthesis sends composer-focus` prints; last, exactly the script `synthesis sends script` prints for the entry.")
     if len(steps) < 2 or not all(isinstance(given, dict) for _, given in steps):
         return refused
     (first, go), (last, run) = steps[0], steps[-1]
@@ -12977,10 +12979,11 @@ def _send_step(tool: str, tool_input: dict, session: dict | None):
         loads = first == "navigate" and bool(tab) and "#" not in url and split.scheme == "https" and not split.query
     except ValueError:
         loads = False
-    typing = all(kind == "computer" and str(given.get("tabId") or "") == tab and (
+    typing = all(str(given.get("tabId") or "") == tab and (kind == "javascript_tool" and given.get("action") == "javascript_exec" and str(
+        given.get("text") or "").strip() == sends.COMPOSER_FOCUS or kind == "computer" and (
         given.get("action") == "type" and not re.search(r"[\r\n]", str(given.get("text") or "")) or given.get("action") == "wait"
         or given.get("action") == "key" and str(given.get("text") or "").strip() != "" and all(
-            chord in STEP_KEYS for chord in str(given.get("text") or "").lower().split())) for kind, given in steps[1:-1])
+            chord in STEP_KEYS for chord in str(given.get("text") or "").lower().split()))) for kind, given in steps[1:-1])
     shown = _shared_tabs(session, tool.rpartition("__")[0])[0].get(tab, "")  # a sub-agent's own list too (round 5, #5)
     if not (loads and place and typing and last == "javascript_tool" and run.get("action") == "javascript_exec"
             and str(run.get("tabId") or "") == tab and sends.conversation(shown) == place):
@@ -13004,7 +13007,7 @@ def _batch_send(tool: str, tool_input: dict, step: tuple, config: dict, session:
     timed = _time_without_calendar([entry["text"]], config, session)
     if timed and timed.startswith("fresh_calendar"):
         return timed
-    subject, summary = {"tool": tool, "input": tool_input}, f"{tool} on {place}: a batch's Messenger send"
+    subject, summary = {"tool": tool, "input": tool_input}, f"{tool} on {place}: a batch's {chan} send"
     with approvals.alone():  # each entry goes once, whichever call asks first
         released = timed is not None and approvals.consume("send-time", subject, session)
         how = sends.batch_spend(match, session, spend=released or not timed, after=_after)
@@ -13013,8 +13016,8 @@ def _batch_send(tool: str, tool_input: dict, step: tuple, config: dict, session:
             return timed.replace("{code}", approvals.how(code))
     if not how:
         return ("This send step matches no entry this session can spend (spent, closed, past its 12 hours, opened by another "
-                "session, or its code not in this session's record): a Messenger send outside a batch is the Return after the "
-                "words, on the principal's code.")
+                "session, or its code not in this session's record): a send outside a batch is the Return after the words, or on "
+                "LinkedIn the click on Send, on the principal's code.")
     _logged("browser", tool, summary, how, session, {"record": str((session or {}).get("transcript_path") or ""),  # what its script did
                                                      "call": str((session or {}).get("tool_use_id") or ""), "since": time.time()})
     _void("send-time", subject)
@@ -13031,7 +13034,7 @@ def check_desktop(name: str, tool: str, tool_input: dict, config: dict, session:
             asked = {_bundle(a, apps) for a in tool_input["apps"]} - {""}
             paths.write_json(record, {"apps": sorted(set(paths.read_json(record).get("apps", [])) | asked), "at": time.time()})
         return None
-    if name.startswith("browser"):  # a batch's Messenger send step, and the page scripts a page takes (5.24.0)
+    if name.startswith("browser"):  # a batch's browser send step, and the page scripts a page takes (5.24.0)
         step = _send_step(tool, tool_input, session) if name == "browser_batch" else None
         refused = step if isinstance(step, str) else _refused_scripts(name, tool, tool_input, session, step)
         if refused or step:

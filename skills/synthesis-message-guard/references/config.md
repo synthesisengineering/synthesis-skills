@@ -615,18 +615,20 @@ with nothing else:
 {"batch": "replies-2026-11-14", "project": "inbox-backlog", "entries": [
   {"tool": "mcp__slack__slack_send_message", "input": {"channel_id": "D0123", "message": "Thanks, Tuesday works."}},
   {"channel": "messenger", "to": "facebook.com/messages/e2ee/t/1000000001", "text": "Thanks, Tuesday works."},
+  {"channel": "linkedin", "to": "linkedin.com/messaging/thread/2-abc123==", "text": "Thanks, Tuesday works."},
   {"channel": "messages", "to": "+15550100", "text": "On my way."},
   {"channel": "messages", "members": ["+15550101", "+15550102"], "service": "SMS", "chat": "chat-9", "text": "Landed."}]}
 ```
 
 A connector call is the tool's exact name, as the hook of the session that sends the batch names the call (below), and
-its exact input. A browser send on Messenger is the conversation's
+its exact input. A browser send, on Messenger or since 5.76.0 on LinkedIn, is the conversation's
 address in its one canonical form (`facebook.com/messages/t/<id>`, `facebook.com/messages/e2ee/t/<id>`,
-`messenger.com/t/<id>` or `messenger.com/e2ee/t/<id>`, with nothing before or after it) and the exact text. A send by
+`messenger.com/t/<id>`, `messenger.com/e2ee/t/<id>` or `linkedin.com/messaging/thread/<id>`, with nothing before or
+after it) and the exact text; LinkedIn's `thread/new`, a draft to nobody yet, is no conversation. A send by
 the local messages sender (`messages_send.py`) is the handle `--to` takes and the text, or for `--members` each
 member's handle once, the chat's service and its chat id, as the sender's own approval names them, and the text; a
 connector entry never names the sender's own tools (`imessage_send`, `messages_send`), which would carry its photo, nor a
-computer-use, driven browser's, shell or file tool (a computer-use call's sends are bound by a Messenger entry or by no
+computer-use, driven browser's, shell or file tool (a computer-use call's sends are bound by a browser entry or by no
 batch; since 5.26.1 that includes Codex's computer-use REPL, `mcp__cua_repl__js`, which a batch took as a connector
 call, and a driven browser's tool, which the guard judges on its page and never spent an entry for). One
 entry goes to each conversation (an address, a handle, a chat, or for a connector call the recipient fields its input
@@ -679,8 +681,9 @@ entry the send path would never spend is refused as the batch is prepared, with 
 asked to open it (2026-11-19: a forward carrying the original's attachments was opened and could not be spent): one
 that fetches or reads as above, one that names a file by `sha256:<hex>:<path>` reference, one whose words a rule of the
 principal's settings refuses, and one that puts a meeting on today; make that call alone, for its own code, or mend its
-words. A messages entry binds what the sender's own approval binds; a photo beside it
-is outside every batch. A Messenger entry is sent in one step, a single `browser_batch` (the review's third round: a
+words. Since 5.76.0 so is a browser entry in a session without Claude Code's `browser_batch`, a Codex session for one,
+where no step could send it: make that reply alone, for its own code, or prepare the batch in a Claude Code session. A messages entry binds what the sender's own approval binds; a photo beside it
+is outside every batch. A Messenger or LinkedIn entry is sent in one step, a single `browser_batch` (the review's third round: a
 check read in one call and a Return pressed in another left room between them for a page script that rewrote what the
 check reported, a typist the guard could not see, and another session):
 
@@ -699,7 +702,10 @@ check reported, a typist the guard could not see, and another session):
 2. **The words typed** on that tab, and nothing else: typing with no line break, shift+Return for each line break,
    select-all with Delete or Backspace to clear, and waits. No click and no other key: Return sends the box as it stands,
    and the composer's neighbours are send controls themselves (`Send a like` sends a thumbs-up; the coordinator's live
-   read of 2026-11-14).
+   read of 2026-11-14). Before the words the step may also run the script `synthesis sends composer-focus` prints,
+   exactly as printed (5.76.0), and on LinkedIn it needs to: that page loads a conversation with the cursor outside its
+   box (read live on 2026-12-23), so typed words would go nowhere. The script waits up to ten seconds for the one box
+   and puts the cursor in it; it types, clicks and sends nothing.
 3. **Last, the send script**, exactly as `synthesis sends script --entry <digest prefix>:<its number>` prints it for
    the entry, run with the JavaScript tool on that tab. It holds the conversation and the SHA-256 of the entry's words,
    and in one synchronous run, so nothing can act between the read and the send, it:
@@ -724,19 +730,32 @@ check reported, a typist the guard could not see, and another session):
      `Send`. It returns one JSON report: the address, whether the conversation and the words matched, the counts, the
      controls it found, whether it sent, and the box's text right after (empty when Messenger took the words at once).
 
+**On LinkedIn** (5.76.0, its page read live on 2026-12-23) the same scripts read that page's own form. The box is the one
+whose label names a message (`Write a message…`), and the composer is the form around it. Each paragraph of the box is a
+line and an empty one a blank line; a box that holds anything else matches no words. What is staged is media, whatever
+the form's attachment list holds, and a control whose name opens with a removal; the icons of its file drop zone are
+not. A mark is what it is on Messenger, any heading in the form, and a control whose name opens with a reply or an edit.
+A control's name is its label or, for a button with none, its words, and only its opening counts, since `Attach a file
+to your conversation with <Name>` holds a person's name. The script clicks the form's one enabled button named exactly
+`Send`; where the box is set to send by Enter and shows no such button, it sends nothing. A reply to one message has not
+been read live there.
+
 `synthesis sends composer-check` prints the same reading as a script that sends nothing, for a look at the page. On a
 Messenger site's tab (a page of facebook.com or messenger.com or a host under them, which share the chat's origin, or
 of a host the guard counts as Messenger's, where the browser lands on a chat: m.me, fb.com, fb.me and Business Suite's
 inbox), by this call's own navigates, this session's newest list of tabs, or another active session's list when that
-is the newest of all that name the tab, no page script runs but the shipped read-only ones (the composer check, and the
-extractors `messenger_messages.py` and `chat_page.py` print) and the send script as the last step of its send step; any
+is the newest of all that name the tab, no page script runs but the shipped read-only ones (the composer check, the one
+that puts the cursor in the box, and the extractors `messenger_messages.py` and `chat_page.py` print) and the send
+script as the last step of its send step; any
 other, whichever browser tool runs it (Claude in Chrome's, the built-in pane's, and a driven browser's
 `browser_evaluate` and `browser_run_code_unsafe`), and a navigate to a `javascript:` address too, read as a URL parser
 reads it, from any of them, alone or in a batch, is refused at its own call, since it can change what the send reads or
 what a click sends, then or later. A page no list of tabs names (a tab not listed yet, one a navigate sent where no host
 is named, or a page a driven browser's record does not show) takes none either, since it may be a Messenger site's (the
 third round's opener ran on such a tab), and the refusal says to read the page first, by a list of tabs or a snapshot
-(main's word for such a page since its review round 2). A step that may move a tab is a navigate, a click, a key, a
+(main's word for such a page since its review round 2). A LinkedIn page takes the rule of every other messaging site's
+page instead (below): a script that reads runs, one that acts waits for its own code and one the guard cannot read is
+refused; any but the shipped ones leaves the tab unfit for a send step (step 1). A step that may move a tab is a navigate, a click, a key, a
 drag, words typed with a line break, a form value or an upload, but not one on a local app's page or a navigate to one
 (review round 6, #4, as ruled: a local page that sends the tab on is on the open list, so a click and then a script
 that clicks Save in the principal's own app runs); and a page script that can navigate, on any page: a location change
@@ -760,8 +779,9 @@ A pane batch on a local app that clicks and then reads runs. Of the 3,708 browse
 those days, the guard with these rules refuses 57 (49 scripts on a Messenger site's tab, none of them the plugin's own,
 and those 8 batches) and tells 1 to read its page first, where main's rule alone refuses none (above).
 The guard spends the entry when it lets the step through, so a step whose script then finds the page wrong sends
-nothing, and that entry needs a new code: the principal's code per call (the Return after the words) or a new batch. A
-conversation is a page's site and path, its trailing slash and query left off: the
+nothing, and that entry needs a new code: the principal's code per call (the Return after the words, or on LinkedIn the
+click on Send) or a new batch. A
+conversation is a page's site and path, its trailing slash and query left off: Messenger's
 four forms above are four distinct conversations (every chat facebook.com lists links to `/messages/e2ee/t/<id>/`), and
 a send on one never spends an entry for another. Each entry sends once, decided under the send guard's lock; only within
 12 hours of the principal typing the batch's code (what `synthesis sends status` names as its end); and only from the
@@ -791,7 +811,7 @@ it, since the agent writes those (the review's third round: its own sentence nam
 repeating both after the principal typed the code held a granted batch). A code typed for anything else backs
 nothing, so batch state alone is never a grant. Each send is
 written to an append-only spends ledger and to the day's ledger as `batch:<digest prefix>:<index>`, so `synthesis
-sends log` shows it for "On your behalf". A Messenger send step's line is read with its send script's own report from
+sends log` shows it for "On your behalf". A browser send step's line is read with its send script's own report from
 the session's record: `synthesis sends log` names one whose script declined as not sent, and one with no report yet as
 unconfirmed (review round 4's notes: the line named a message the script then declined to send). Another session's
 call voids a send step only when it went to the same browser, names the step's tab or none, can change the page (not
@@ -800,9 +820,9 @@ own `Created new tab. Tab ID: N` (the words every one of 89 such results in 60 d
 `Executed on tabId` the tab it made).
 
 **Every other check runs first.** The register scan, the format rules, an address that can change
-(`temporary_addresses`) and a time in the words (`fresh_calendar`) hold an entry as they hold any message, a Messenger
+(`temporary_addresses`) and a time in the words (`fresh_calendar`) hold an entry as they hold any message, a browser
 entry's words included: an entry that names a clock time still needs a fresh calendar read when it goes, or the
-hold's own code, which spends the entry with the send. For a Messenger entry that code binds the exact send step: its
+hold's own code, which spends the entry with the send. For a browser entry that code binds the exact send step: its
 conversation's address, and its script, which holds the words' digest. A meeting placed on today is never covered
 (`same_day_meetings`). No shell post is a batch's entry: the messages sender asks the guard itself.
 

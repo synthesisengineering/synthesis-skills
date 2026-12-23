@@ -98,7 +98,7 @@ only the grid named for the inbox being read, and a row with no text is never co
    and the coverage (`threads`, `oldest`, `since`, `opened`, `unreadable`, `complete`, `through`).
 5. Record the read: `python3 -s <rituals>/scripts/sync_watermark.py advance --workspace <W> --surface messenger --target
    <inbox> --through <read time> --coverage <the --json output>`. The watermark moves only with a complete read's
-   coverage.
+   coverage, as LinkedIn's does.
 6. The coverage line goes in the plan's sync state, word for word. It names no one.
 
 ## What is owed
@@ -112,7 +112,8 @@ only the grid named for the inbox being read, and a row with no text is never co
   read opens no chat.
 
 A reply is a send like any other: it goes through the correspondence skill, and the send guard holds it for the
-principal's code (Messenger is on its list of messaging sites). The ritual itself sends nothing.
+principal's code (Messenger is on its list of messaging sites). The ritual itself sends nothing. The steps, for one
+reply and for several on one code: `synthesis-agent-correspondence`, references/linkedin-and-messenger.md.
 
 ## What the list does not give
 

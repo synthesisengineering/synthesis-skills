@@ -5349,12 +5349,14 @@ PLUGIN_BUDGET += 105 + 1 + 4 + 36 + 10 + 20
 CORE_BUDGET += 380
 PLUGIN_BUDGET += 380
 
-# 5.76.0 the daily rituals stop reading LinkedIn, and the release tool lets a pull request's own passing run stand for
-# its merge's while that one has not ended (A94, A95). The core is unchanged. PLUGIN, 118 fewer. Removed, 238:
-# linkedin_messages.py, the reader of LinkedIn's conversation list, whole. sync_watermark.py, 14: RETIRED, the surfaces
-# no ritual reads, 3 (its comment 2, its line 1); _read, which refuses one, 7 (its def 1, its 4 lines and the 2 blank
-# lines after it); its call in window, advance, defer and status, 4. day_sweep.py, 2: the plan's "retired" entry 1 and
-# the 2 lines that print it, less the reader's import 1. release.py, 104: the header's sentence on the rule 2; BASES,
+# 5.76.0 LinkedIn replies join the reviewed batch, and the release tool lets a pull request's own passing run stand for
+# its merge's while that one has not ended (A96, A95). CORE, 27 more. sends.py, 24: CONVERSATIONS 2 (LinkedIn's row 1,
+# its note 1); _BOX, which finds the box and its composer for the reading and for the cursor's script, 2, and the note
+# on LinkedIn's form 4; _READ 4 (the words that name a removal 1, the box's words read by paragraph 3); COMPOSER_FOCUS,
+# the script that puts the cursor in the box, 6 (its note 2); an entry's refusal 1 and the batch's request 1, which name
+# LinkedIn; _reviewable 4, which refuses a browser entry in a harness with no browser_batch. guards.py, 3: the docstrings of _read_only_scripts 1 and _send_step 1, and the step's check, which lets the
+# cursor's script through, 1. PLUGIN, 131 more: those 27, and 104 of the release tool.
+# release.py, 104: the header's sentence on the rule 2; BASES,
 # the bound, 1, and BASE_MOVES, the question put to GitHub, 5 (its comment 2, its 3 lines); _gh, one read of GitHub
 # tried again after a server error, 10 (its def 1, its docstring 1, the loop 5, its return 1 and the 2 blank lines after
 # it); ci_state 3 (24 lines where it was 21: its loop is _gh's, and it asks pull_request_run, refuses with its reason
@@ -5363,7 +5365,8 @@ PLUGIN_BUDGET += 380
 # 5, the pull request's own 3, their jobs 6, its return 2 and the 2 blank lines after it); other_files, what the fresh
 # clone must show, 30 (its def 1, its docstring 5, the clone made 4 and removed 3, its read of git 3, the merge and its
 # files 5, the commits main has 3, the merge into each 3, its return 1 and the 2 blank lines after it).
-PLUGIN_BUDGET += -238 + 14 + 2 + 104
+CORE_BUDGET += 24 + 3
+PLUGIN_BUDGET += 24 + 3 + 104
 
 
 def test_core_stays_within_its_budget():

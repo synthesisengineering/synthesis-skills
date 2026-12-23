@@ -571,14 +571,16 @@ def describe(w: dict) -> str:
 
 # A page whose address names one conversation: (site, and every host under it; the path that names it; channel, as the
 # guard names the site's pages). An encrypted chat's path and a plain one's are two conversations (2026-11-14: every
-# chat facebook.com lists links to /messages/e2ee/t/<id>/), and so are the two sites'.
+# chat facebook.com lists links to /messages/e2ee/t/<id>/), and so are the two sites'. LinkedIn's thread/new is an empty
+# draft, no conversation (A96: a live one reads /messaging/thread/2-<letters, digits and =>/).
 CONVERSATIONS = (("facebook.com", r"/messages/(?:e2ee/)?t/[\w.-]+", "messenger"),
-                 ("messenger.com", r"/(?:e2ee/)?t/[\w.-]+", "messenger"))
+                 ("messenger.com", r"/(?:e2ee/)?t/[\w.-]+", "messenger"),
+                 ("linkedin.com", r"/messaging/thread/(?!new$)[\w=-]+", "linkedin"))
 HANDLE = LazyPattern(r"\+[1-9][0-9]{6,14}|[^\s@,]+@[^\s@,]+\.[^\s@,]+")  # what messages_send.py takes: +<country code><number>, or an address
 KINDS = ('none of the four kinds: a connector call {"tool", "input"}, a browser send {"channel", "to", "text"}, and a '
          'messages send by --to {"channel": "messages", "to", "text"} or by --members {"channel": "messages", "members", '
          '"service", "chat", "text"}, each with nothing else')
-# What a Messenger entry's send reads of the page, shared by the read-only check (`synthesis sends composer-check`) and
+# What a browser entry's send reads of the page, shared by the read-only check (`synthesis sends composer-check`) and
 # the send script, so a live read shows exactly what a send reads. The box is the one contenteditable textbox labelled
 # `Write to ...` or for a message, with the placeholder `Aa`, or a Lexical editor (the coordinator's live read of
 # 2026-11-14: `Write to <Name>`, `Aa`, Lexical, in no form); the composer around it is its nearest ancestor that holds
@@ -587,27 +589,43 @@ KINDS = ('none of the four kinds: a connector call {"tool", "input"}, a browser 
 # outside a control (a file's icon) and a control labelled to remove, close, cancel, delete or discard (the third
 # round, #6); marks count text that opens with `Replying to`, `Edit`, `Editing`, `Cancel reply` or `Cancel edit`, a
 # control labelled for a reply or an edit, a quotation, and a heading outside the composer (inside it only by those
-# words: it always holds a hidden `Compose` heading). Inline counts images in the box.
-_READ = ("const boxes = [...document.querySelectorAll('[contenteditable=\"true\"][role=\"textbox\"]')]; "
+# words: it always holds a hidden `Compose` heading). Inline counts images in the box. On LinkedIn (A96, live 2026-12-23)
+# the box, `Write a message…`, sits in a form, which is the composer: staged counts what its attachment list holds too,
+# not the icons of its drop zone; any heading in it is a mark; a button is named by its label or its words, and a word
+# that names a removal, a reply or an edit counts where the name opens with it, since `Attach a file to your conversation
+# with <Name>` holds the person's name; each line of the words is a paragraph of the box, and an empty one a blank line.
+_BOX = ("const linked = /(^|\\.)linkedin\\.com\\.?$/i.test(location.hostname); "
+         "const boxes = [...document.querySelectorAll('[contenteditable=\"true\"][role=\"textbox\"]')]; "
          "const fits = b => /^write to|message/i.test(b.getAttribute('aria-label') || '') || "
          "b.getAttribute('aria-placeholder') === 'Aa' || b.hasAttribute('data-lexical-editor'); "
-         "const found = boxes.filter(fits); const box = found.length === 1 ? found[0] : null; let area = box && "
-         "box.parentElement; while (area && ![...area.querySelectorAll('[aria-label*=\"send\" i], [aria-label*=\"file\" i], "
-         "[aria-label*=\"attach\" i]')].some(e => !box.contains(e))) area = area.parentElement; "
-         "const label = e => e.getAttribute('aria-label') || ''; const near = area ? [...(area.parentElement || area)"
-         ".querySelectorAll('*')].filter(e => !box.contains(e) && !e.contains(box)) : null; "
+         "const found = boxes.filter(fits); const box = found.length === 1 ? found[0] : null; "
+         "let area = box && (linked ? box.closest('form') : box.parentElement); while (!linked && area && ![...area."
+         "querySelectorAll('[aria-label*=\"send\" i], [aria-label*=\"file\" i], [aria-label*=\"attach\" i]')].some(e => !box.contains(e))) area = area.parentElement; ")
+_READ = (_BOX + "const label = e => e.getAttribute('aria-label') || linked && /^button$/i.test(e.tagName) && e.innerText || ''; "
+         "const near = area ? [...(linked ? area : area.parentElement || area).querySelectorAll('*')].filter(e => !box.contains(e) "
+         "&& !e.contains(box) && !(linked && e.closest('[class*=\"drag-and-drop\"]'))) : null; "
          "const staged = near && near.filter(e => /^(img|video|audio|canvas|object|embed|iframe|picture)$/i.test(e.tagName) || "
          "/^svg$/i.test(e.tagName) && !e.closest('[role=\"button\"], [role=\"link\"], button, a') || "
-         "/remove|close|cancel|delete|discard/i.test(label(e))).length; "
+         "linked && e.parentElement.closest('[class*=\"attachment-list\"]') || (linked ? /^\\s*(remove|close|cancel|delete|discard|"
+         "dismiss)\\b/i : /remove|close|cancel|delete|discard/i).test(label(e))).length; "
          "const marks = near && near.filter(e => /^\\s*(replying to|edit(ing)?|cancel (reply|edit))\\b/i.test(e.innerText || '') || "
-         "/reply|edit/i.test(label(e)) || e.tagName === 'BLOCKQUOTE' || !area.contains(e) && (e.getAttribute('role') === "
-         "'heading' || /^H[1-6]$/.test(e.tagName))).length; "
-         "const inline = box && box.querySelectorAll('img, svg, picture, canvas, video, [role=\"img\"]').length; ")
-COMPOSER_MARK = "synthesis-composer-6"
+         "(linked ? /^\\s*(reply|edit)(ing)?\\b/i : /reply|edit/i).test(label(e)) || e.tagName === 'BLOCKQUOTE' || (linked || !area.contains(e)) "
+         "&& (e.getAttribute('role') === 'heading' || /^H[1-6]$/.test(e.tagName))).length; "
+         "const inline = box && box.querySelectorAll('img, svg, picture, canvas, video, [role=\"img\"]').length; "
+         "const lines = linked && box ? [...box.childNodes] : []; const words = !box ? null : !linked ? box.innerText.replace("
+         "/\\n$/, '') : lines.length && lines.every(p => p.tagName === 'P') ? lines.map(p => p.innerText.replace(/\\n$/, '')).join("
+         "'\\n') : null; ")
+COMPOSER_MARK = "synthesis-composer-7"
 COMPOSER_CHECK = ("(() => { " + _READ + "return JSON.stringify({check: '" + COMPOSER_MARK + "', url: location.href, box: "
-                  "found.length > 1 ? 'ambiguous' : box ? 'found' : 'none', text: box ? box.innerText : null, focused: !!box && "
+                  "found.length > 1 ? 'ambiguous' : box ? 'found' : 'none', text: box ? box.innerText : null, words, focused: !!box && "
                   "box.contains(document.activeElement), staged: !box ? null : area ? staged : 'unknown', marks: !box ? null : "
                   "area ? marks : 'unknown', inline: box ? inline : null, boxes: boxes.length}); })()")
+# LinkedIn loads a conversation with the cursor outside its box, and a send step holds no click (A96, live 2026-12-23):
+# this waits up to ten seconds for the one box and puts the cursor in it. It types, clicks and sends nothing.
+COMPOSER_FOCUS = ("await (async () => { const end = Date.now() + 10000; for (;;) { " + _BOX + "const ready = !!(box && area); if (ready) "
+                  "box.focus(); if (ready || Date.now() > end) return JSON.stringify({focus: '" + COMPOSER_MARK + "', url: location.href, "
+                  "box: ready ? 'found' : 'none', focused: ready && box.contains(document.activeElement)}); "
+                  "await new Promise(done => setTimeout(done, 250)); } })()")
 # SHA-256 of a text's UTF-8, synchronous (crypto.subtle answers later, and the send must be one run).
 _SHA = ("const sha = s => { const K = [], H = [], b = [...new TextEncoder().encode(s)], n = b.length * 8; "
         "for (let p = 2, c = 0; c < 64; p++) { let prime = true; for (let d = 2; d * d <= p; d++) if (p % d === 0) { prime = false; "
@@ -620,16 +638,16 @@ _SHA = ("const sha = s => { const K = [], H = [], b = [...new TextEncoder().enco
         "(v[4] & v[5] ^ ~v[4] & v[6]) + K[i] + w[i] | 0, u = (r(v[0], 2) ^ r(v[0], 13) ^ r(v[0], 22)) + (v[0] & v[1] ^ "
         "v[0] & v[2] ^ v[1] & v[2]) | 0; v.pop(); v.unshift(t + u | 0); v[4] = v[4] + t | 0; } "
         "for (let i = 0; i < 8; i++) H[i] = H[i] + v[i] | 0; } return H.map(x => (x >>> 0).toString(16).padStart(8, '0')).join(''); }; ")
-# A Messenger entry's send (the third round of 5.24.0's review, #1, #2, #3 and #6): one synchronous run that reads the
-# composer, compares its words to the entry's by digest, and clicks the one control labelled `Press enter to send` or
+# A browser entry's send (the third round of 5.24.0's review, #1, #2, #3 and #6): one synchronous run that reads the
+# composer, compares its words to the entry's by digest, and clicks the one control named `Press enter to send` or
 # `Send` only when the page is the entry's conversation, its words are the entry's and nothing is staged or marked, so no
 # typist, other session or later script acts between the read and the send. It runs last in the send step.
-SEND_MARK = "synthesis-send-1"
+SEND_MARK = "synthesis-send-2"
 SEND_SCRIPT = ("(() => { const want = __WANT__; " + _READ + _SHA + "const host = location.hostname.replace(/\\.$/, ''); "
                "const site = " + json.dumps([site for site, _, _ in CONVERSATIONS]) + ".find(s => host === s || host.endsWith('.' + s)); "
-               "const here = site ? site + location.pathname.replace(/\\/+$/, '') : ''; const words = box ? box.innerText.replace("
-               "/\\n$/, '') : null; const same = words !== null && sha(words) === want.digest; const controls = area ? "
-               "[...area.querySelectorAll('[aria-label]')].filter(e => !box.contains(e) && /^(press enter to send|send)$/i.test("
+               "const here = site ? site + location.pathname.replace(/\\/+$/, '') : ''; "
+               "const same = words !== null && sha(words) === want.digest; const controls = area ? [...area.querySelectorAll(linked ? "
+               "'button' : '[aria-label]')].filter(e => !box.contains(e) && !e.disabled && /^(press enter to send|send)$/i.test("
                "label(e).trim())) : []; const sent = here === want.to && same && staged === 0 && marks === 0 && inline === 0 && "
                "controls.length === 1; if (sent) controls[0].click(); return JSON.stringify({send: '" + SEND_MARK + "', url: "
                "location.href, conversation: here === want.to, box: found.length > 1 ? 'ambiguous' : box ? 'found' : 'none', "
@@ -677,12 +695,16 @@ def read_batch(file: str) -> dict:
 
 def _reviewable(batch, origin: dict | None = None) -> dict:
     batch = checked(batch)
-    harness = sending_harness(origin) if any("tool" in entry for entry in batch["entries"]) else ""
+    harness = sending_harness(origin) if any(entry.get("channel") != "messages" for entry in batch["entries"]) else ""
     for n, entry in enumerate(batch["entries"], 1):
         if "tool" in entry:
             problem = connector_name_problem(entry["tool"], harness) or _unspendable(entry["tool"], entry["input"])
-            if problem:
-                raise ValueError(f"entry {n} {problem}")
+        else:  # a browser entry's one step is a browser_batch, which no other harness has: opened there, it never goes (A96)
+            problem = "" if entry["channel"] == "messages" or harness in ("claude-code", "unknown") else (
+                "goes by one browser_batch, which only Claude Code's browser tools have: from this session make that reply alone, "
+                "for its own code, or prepare the batch in a Claude Code session")
+        if problem:
+            raise ValueError(f"entry {n} {problem}")
     return batch
 
 
@@ -784,7 +806,8 @@ def _entry_problem(entry) -> str:
             "names no handle --to takes: +<country code><number> or an address")
     return "" if isinstance(entry["to"], str) and conversation(entry["to"]) == (entry["channel"], entry["to"]) else (
         "names no conversation in the one form the guard compares, for its channel: facebook.com/messages/t/<id>, "
-        "facebook.com/messages/e2ee/t/<id>, messenger.com/t/<id> or messenger.com/e2ee/t/<id>, channel messenger")
+        "facebook.com/messages/e2ee/t/<id>, messenger.com/t/<id> or messenger.com/e2ee/t/<id>, channel messenger, or "
+        "linkedin.com/messaging/thread/<id>, channel linkedin")
 
 
 def _unspendable(tool: str, given: dict) -> str:
@@ -874,11 +897,12 @@ def batch_request(batch: dict, file: str) -> str:
             f"exactly as written, within {MAX_HOURS} hours, from the session the principal types the code in. Show the principal "
             f"this whole list as it stands (each text quoted, every hidden character as its code) and ask them to type "
             f"{approvals.how(code)} to open exactly it; {APPLIED}." + (
-                " Each Messenger entry then goes as one browser_batch on a tab this session made with tabs_create and navigated "
-                "to its conversation: a navigate to that address on the tab, its words typed there (shift+Return for a line "
-                "break), and last the page script `synthesis sends script --entry <digest prefix>:<its number>` prints, which "
-                "sends only those words; a Return there, or a click with no summary or one that says it sends, waits for its own code."
-                if any(e.get("channel") == "messenger" for e in batch["entries"]) else "") + f"\n{batch_listing(batch, show=True)}")
+                " Each Messenger or LinkedIn entry then goes as one browser_batch on a tab this session made with tabs_create and "
+                "navigated to its conversation: a navigate to that address on the tab, on LinkedIn the script `synthesis sends "
+                "composer-focus` prints, its words typed there (shift+Return for a line break), and last the page script `synthesis "
+                "sends script --entry <digest prefix>:<its number>` prints, which sends only those words; a Return there, or a click "
+                "with no summary or one that says it sends, waits for its own code."
+                if any(e.get("channel") in ("messenger", "linkedin") for e in batch["entries"]) else "") + f"\n{batch_listing(batch, show=True)}")
 
 
 def batch_listing(batch: dict, show: bool = False) -> str:
@@ -1209,7 +1233,7 @@ def call_entry(entry: dict, tool: str, tool_input: dict) -> bool:
 
 
 def send_script(entry: dict) -> str:
-    """The page script that sends a Messenger entry: the shipped send script, holding the entry's conversation and the
+    """The page script that sends a browser entry: the shipped send script, holding the entry's conversation and the
     SHA-256 of its words (each line ending written as \\n), as `synthesis sends script` prints it and the guard compares it."""
     digest = hashlib.sha256(_plain(entry["text"]).encode("utf-8")).hexdigest()
     return SEND_SCRIPT.replace("__WANT__", json.dumps({"to": entry["to"], "digest": digest}))
@@ -1221,7 +1245,7 @@ def send_script(entry: dict) -> str:
 def log(chan: str, tool: str, summary: str, how: str, session: dict | None = None, check: dict | None = None) -> str:
     """One line per send the guard let through, for the daily plan's "On your behalf". Returns its mark (the day and
     its id), for `undo` when the call it belongs to is then held. `check` names where the send's own report will be (a
-    Messenger send step's record and call), which the ledger reads for whether it sent."""
+    browser send step's record and call), which the ledger reads for whether it sent."""
     import uuid
     from synthesis import approvals
     if approvals.previewing():
@@ -1258,7 +1282,7 @@ def _rows(day: str) -> list:
 
 def ledger(day: str) -> list:
     """The sends of a day that went: a send its call's hold undid is left out, and so are the lines about sends; a
-    Messenger send step's line says whether its send script clicked (`sent`: true or false), from the script's own
+    browser send step's line says whether its send script clicked (`sent`: true or false), from the script's own
     report in the session's record, or None while no report is there (round 4's notes: the line named a message the
     script then declined to send)."""
     rows = _rows(day)
