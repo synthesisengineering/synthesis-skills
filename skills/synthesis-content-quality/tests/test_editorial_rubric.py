@@ -3,6 +3,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,8 @@ QUALITY = HERE.parent
 ROOT = QUALITY.parents[1]
 STYLE = ROOT / "skills/synthesis-model-writing-patterns"
 RUBRIC = QUALITY / "assets/editorial-rubric-v1.json"
+# When this rubric is replaced, copy it and its .sha256 file to assets/archive/<version>/, link both from
+# tools/slop-detection/manifest.md with the digest, and add the version and digest to `kept` below.
 SHA256 = "6f9e38aa2d160d1a776d03df3ebfb9f954aca51a6a03fc31a49a0e51bb68857c"
 CASE = {
     "draft": "The west landing will reopen on June 18. Until then, walk to the east landing.",
@@ -76,6 +79,27 @@ class EditorialRubricTests(unittest.TestCase):
         names = [rule["id"] for rule in data["evidenceRules"]]
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(a["question"].strip() for a in data["axes"]))
+
+    def test_superseded_rubric_versions_stay_available_for_replay(self):
+        kept = {"1.0.0": "c20cdb5df7947c1a27c5e78a2fdb9ca7916eb20574a633b292d2888dcd279ed1"}
+        current = json.loads(RUBRIC.read_text())
+        self.assertNotIn(current["version"], kept)
+        self.assertEqual(sorted(p.name for p in (RUBRIC.parent / "archive").iterdir() if p.is_dir()), sorted(kept))
+        manifest_path = ROOT / "tools/slop-detection/manifest.md"
+        manifest = manifest_path.read_text()
+        links = {(manifest_path.parent / link).resolve() for link in re.findall(r"\]\(([^)#]+)\)", manifest)}
+        for version, digest in kept.items():
+            with self.subTest(version=version):
+                copy_ = RUBRIC.parent / "archive" / version / RUBRIC.name
+                digest_file = copy_.with_suffix(".sha256")
+                self.assertEqual(sorted(p.name for p in copy_.parent.iterdir() if not p.name.startswith(".")), sorted([copy_.name, digest_file.name]))
+                self.assertEqual(hashlib.sha256(copy_.read_bytes()).hexdigest(), digest)
+                self.assertEqual(digest_file.read_bytes(), f"{digest}  {RUBRIC.name}\n".encode())
+                data = json.loads(copy_.read_text())
+                self.assertEqual((data["schema"], data["version"]), ("synthesis-editorial-rubric/1", version))
+                self.assertNotEqual(digest, SHA256)
+                self.assertLessEqual({copy_.resolve(), digest_file.resolve()}, links)
+                self.assertIn(digest, manifest)
 
     def test_packaged_command_explains_input_without_a_draft(self):
         result = subprocess.run([sys.executable, str(QUALITY / "scripts/editorial_prompt.py"), "--help"],
