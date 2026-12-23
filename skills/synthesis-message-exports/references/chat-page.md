@@ -28,14 +28,18 @@ rituals never open a chat; this fallback does, once, on the principal's word.
 2. Scroll the message log up until messages from before the day asked for show; older messages load as the log scrolls
    up.
 3. `python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-message-exports/scripts/chat_page.py" extractor` prints the script. Run it with the browser's JavaScript tool and save what
-   the tool returns, as it returns it, to a file in the private folder or the session's scratch folder, never in a
+   the tool prints, as it prints it, to a file in the private folder or the session's scratch folder, never in a
    repository: it holds whole messages. The script reads the log labeled `Messages in conversation with <Name>`: for
    each message, the labels of its article (`Enter, Message sent <date>, <time> by <Sender>: <text>` and
    `At <date>, <time>, <Sender>: <text>`), and for any other item its text; the page's address, clock and time zone;
    and each dialog's heading, never its text. It clicks, types, scrolls and sends nothing, so the browser guard lets it
-   through as a read.
+   through as a read. The browser tool cuts a string at 1,000 characters, so each label comes in pieces parted at a
+   space, which `save` joins.
 4. If the log drops what it scrolled past, run the extractor at each screen, each read overlapping the one before by
-   two messages or more, and pass them all to one `save`. Reads that share fewer than two messages are not one read:
+   two messages or more, and pass them all to one `save`. A log longer than one read holds (the browser tool prints
+   51,200 characters: about 150 short messages) is read the same way: the script then starts at the first message on
+   screen and takes what fits. Read once with the oldest message at the top, scroll until the last message read is
+   there, and read again. Reads that share fewer than two messages are not one read:
    the coverage stops where they meet, and a single message they share may be two identical messages from one minute,
    so it is written once and held for a person.
 5. `python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-message-exports/scripts/chat_page.py" save READ [READ ...] --out PRIVATE_FOLDER --since YYYY-MM-DD --principal "NAME"`,
@@ -48,8 +52,9 @@ Exit 0: saved, the day asked for reached, nothing held. Exit 1: saved, but short
 not read or held for a person; scroll further up, read again and save again, which adds only what is new. Exit 2:
 refused, nothing written: a `--since` that is no day, a file that is not the extractor's, a sign-in page, a security
 check or a PIN prompt (**stop and tell the principal**), a page that is no chat's own address, a time zone this Python
-does not know, reads of two chats, two transcripts that hold this chat, or an `--into` transcript that is another
-conversation's.
+does not know (Chrome gives some places an older name, as `Asia/Calcutta`; the package `tzdata-legacy` on Debian and
+Ubuntu, or Python's `tzdata`, adds those), reads of two chats, two transcripts that hold this chat, or an `--into`
+transcript that is another conversation's.
 
 ## What `save` prints
 
@@ -63,7 +68,7 @@ the newest read, and whether that reaches the day asked for. **A day is reached 
 read**: a read whose oldest message is that day's evening says `it stops short of <day>, the day asked for: scroll the
 log further up and read again`. It adds where reads do not overlap by two messages, `N could not be read` for a message
 whose labels are in no known shape or disagree, `N held for a person (...)` for what may be a message but cannot be
-written safely (below), and `N notices and N without text not written`. The notice is the item where a chat became end-to-end
+written safely (below), `N later messages did not fit in the newest read` with what to do about them, and `N notices and N without text not written`. The notice is the item where a chat became end-to-end
 encrypted: it carries a message's label, sent at time zero in the browser's zone (in New York, December 31, 1969, 7:00
 PM) by `a participant`, and stands where the chat became encrypted, not at its start; it is never written and reaches
 no day. `not joined: <file>: <why>` names a transcript that held one of the read's messages but is not this chat's. The
@@ -71,6 +76,9 @@ last line names the transcript, `new`, `extended` or `unchanged`, and the counts
 
 Held for a person, never written and never dropped:
 
+- a message the browser tool withheld: it keeps back a string that looks like a key, or that holds `=` with `;` or `&`
+  as a link with several parameters does. Read it on the page with `read_page` or `get_page_text`; never rework the
+  script to get past the mark;
 - a message whose label is dated before 2004-02-04, which carries no date;
 - an item whose labels match no message (the encryption notice is the only labeled item that is no message);
 - a possible twin where two reads meet at a single message;

@@ -5349,12 +5349,14 @@ PLUGIN_BUDGET += 105 + 1 + 4 + 36 + 10 + 20
 CORE_BUDGET += 380
 PLUGIN_BUDGET += 380
 
-# 5.76.0 the daily rituals stop reading LinkedIn, and the release tool lets a pull request's own passing run stand for
-# its merge's while that one has not ended (A94, A95). The core is unchanged. PLUGIN, 118 fewer. Removed, 238:
-# linkedin_messages.py, the reader of LinkedIn's conversation list, whole. sync_watermark.py, 14: RETIRED, the surfaces
-# no ritual reads, 3 (its comment 2, its line 1); _read, which refuses one, 7 (its def 1, its 4 lines and the 2 blank
-# lines after it); its call in window, advance, defer and status, 4. day_sweep.py, 2: the plan's "retired" entry 1 and
-# the 2 lines that print it, less the reader's import 1. release.py, 104: the header's sentence on the rule 2; BASES,
+# 5.76.0 LinkedIn replies join the reviewed batch, and the release tool lets a pull request's own passing run stand for
+# its merge's while that one has not ended (A96, A95). CORE, 27 more. sends.py, 24: CONVERSATIONS 2 (LinkedIn's row 1,
+# its note 1); _BOX, which finds the box and its composer for the reading and for the cursor's script, 2, and the note
+# on LinkedIn's form 4; _READ 4 (the words that name a removal 1, the box's words read by paragraph 3); COMPOSER_FOCUS,
+# the script that puts the cursor in the box, 6 (its note 2); an entry's refusal 1 and the batch's request 1, which name
+# LinkedIn; _reviewable 4, which refuses a browser entry in a harness with no browser_batch. guards.py, 3: the docstrings of _read_only_scripts 1 and _send_step 1, and the step's check, which lets the
+# cursor's script through, 1. PLUGIN, 131 more: those 27, and 104 of the release tool.
+# release.py, 104: the header's sentence on the rule 2; BASES,
 # the bound, 1, and BASE_MOVES, the question put to GitHub, 5 (its comment 2, its 3 lines); _gh, one read of GitHub
 # tried again after a server error, 10 (its def 1, its docstring 1, the loop 5, its return 1 and the 2 blank lines after
 # it); ci_state 3 (24 lines where it was 21: its loop is _gh's, and it asks pull_request_run, refuses with its reason
@@ -5363,7 +5365,22 @@ PLUGIN_BUDGET += 380
 # 5, the pull request's own 3, their jobs 6, its return 2 and the 2 blank lines after it); other_files, what the fresh
 # clone must show, 30 (its def 1, its docstring 5, the clone made 4 and removed 3, its read of git 3, the merge and its
 # files 5, the commits main has 3, the merge into each 3, its return 1 and the 2 blank lines after it).
-PLUGIN_BUDGET += -238 + 14 + 2 + 104
+CORE_BUDGET += 24 + 3
+PLUGIN_BUDGET += 24 + 3 + 104
+
+# And every page script within what the browser tool hands back (A96, seen live on 2026-12-23: it cut a report returned
+# as one string at 1,000 characters). CORE, 3 more: sends.py, the note on why each script returns an object. PLUGIN, 127
+# more: those 3, 40, 46 and 38. messenger_messages.py, 40: the docstring 2; WITHHELD 1; the extractor 18 (hundreds 1, a
+# row's lines 5, the page's lines 3, a row's text read once 1, the room left in one read 6, the rows and those left out
+# 2); loaded 7 (its docstring 1, the parts joined and a cut read refused 6); entry 5 (a name kept back 3, whose words
+# were kept back 2); parse 6 (--end refused with rows left out 2, the line's words on withheld and left-out rows 2 and on
+# a read that holds no more 2); a row's mark 1. chat_page.py, 46: the docstring 3; the extractor 17 (hundreds and pieces
+# 2, the labels in pieces 2, the page's lines 3, the first message read and the room left 10); WITHHELD 1 and its count's
+# words 1; loaded 17 (its docstring 1, the tabs after the value 6, a cut read refused 4, the pieces joined 6); read_chat
+# 5 (a withheld message 3, each read's end 2); the coverage line 2. conftest.py, 38: browser_tool_prints, what that tool
+# prints for a script's result, for the three test files that hand one on (its docstring 6, its 2 blank lines).
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3 + 40 + 46 + 38
 
 
 def test_core_stays_within_its_budget():

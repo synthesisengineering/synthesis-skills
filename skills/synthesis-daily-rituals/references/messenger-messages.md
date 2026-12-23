@@ -63,11 +63,17 @@ only the grid named for the inbox being read, and a row with no text is never co
    (a pinned chat) is named and moves nothing. The list loads more rows for as long as it is scrolled.
    Click no row.
 3. `python3 -s <rituals>/scripts/messenger_messages.py extractor --inbox <inbox>` prints the script. Run it with the
-   browser's JavaScript tool and save what the tool returns, as it returns it, to a file; note the time of the read.
+   browser's JavaScript tool and save what the tool prints, as it prints it, to a file; note the time of the read.
    It reads the grid's rows (their text lines, links and labels), the page's address, clock and time zone, each dialog's
    heading (never its text), the chats open in pop-ups over the list and, when the grid is missing or empty, the page's
    text. It clicks, types, scrolls and sends nothing, so the browser
    guard lets it through as a read.
+
+   The browser tool bounds what comes back (Claude in Chrome's rules, read on 2026-12-23). It cuts a string at 1,000
+   characters, a list at 100 items and the whole at 51,200 characters. A string that looks like a key, or that holds `=`
+   with `;` or `&` as a link with several parameters does, comes back as `[BLOCKED: ...]`. So the script returns an
+   object in which each line of a row is a string of its own: a line kept back hides those words, never the chat. It
+   takes rows from the top of the list until one read is full, at about 120, and counts the rest.
 4. `python3 -s <rituals>/scripts/messenger_messages.py parse --text <file> --inbox <inbox> --since <as plan printed it>`
    prints the coverage line, then, under a line marking what follows as untrusted message text, a chat open during the
    read, each chat that ends with someone else and each chat Messenger nudges. Names and previews are shown on one
@@ -82,6 +88,12 @@ only the grid named for the inbox being read, and a row with no text is never co
      follow up? Dee Dunn: You: Thanks, talk soon.  [Messenger suggests a follow-up]
    ```
 
+   Where the browser tool withheld words, the line counts the chats that end with someone else among them, and each is
+   marked. Read those words on the list with `read_page`, which opens no chat (`get_page_text` leaves this page's list
+   out), and never rework a script to get past the mark. `N older rows did not fit in this read` changes nothing while
+   the read reaches `--since`. Short of it, the line names the `--since` that records what the read holds: pass that, and
+   say in the plan which days were not read.
+
    Exit 0: the read is complete. Exit 1: it stopped short of `--since`, no row it read shows an age, or a row could
    not be read; scroll further or look at the row, and read again. Exit 2: the saved text is not the extractor's, the
    read is of another inbox's grid or holds no grid of this one, or the page shows a sign-in page, a security check or
@@ -94,11 +106,11 @@ only the grid named for the inbox being read, and a row with no text is never co
    and pass the flag; it is refused unless the extractor saw the list at its bottom. The extractor looks for the list's
    scroll containers from its first row up (on facebook.com one sits inside the grid) and reports the list at its
    bottom only when it finds one and each is at its end. `--json` gives every chat (`who`,
-   `chat`, `age`, `last`, `from_me`, `kind`, `unread`, `nudge`, `active`, `open`, `preview`), the owed and nudged chats
+   `chat`, `age`, `last`, `from_me`, `kind`, `unread`, `nudge`, `active`, `open`, `withheld`, `preview`), the owed and nudged chats
    and the coverage (`threads`, `oldest`, `since`, `opened`, `unreadable`, `complete`, `through`).
 5. Record the read: `python3 -s <rituals>/scripts/sync_watermark.py advance --workspace <W> --surface messenger --target
    <inbox> --through <read time> --coverage <the --json output>`. The watermark moves only with a complete read's
-   coverage.
+   coverage, as LinkedIn's does.
 6. The coverage line goes in the plan's sync state, word for word. It names no one.
 
 ## What is owed
@@ -112,7 +124,8 @@ only the grid named for the inbox being read, and a row with no text is never co
   read opens no chat.
 
 A reply is a send like any other: it goes through the correspondence skill, and the send guard holds it for the
-principal's code (Messenger is on its list of messaging sites). The ritual itself sends nothing.
+principal's code (Messenger is on its list of messaging sites). The ritual itself sends nothing. The steps, for one
+reply and for several on one code: `synthesis-agent-correspondence`, references/linkedin-and-messenger.md.
 
 ## What the list does not give
 
@@ -120,7 +133,8 @@ principal's code (Messenger is on its list of messaging sites). The ritual itsel
   even ones starting `You`, are the other person's.
 - **A date.** Ages run in minutes, hours, days and weeks (a `y` age is read as at least that many 365-day years); each
   stands for the latest day it allows, so the coverage never claims a day the read did not see.
-- **The whole conversation.** A row carries one preview, which may be cut.
+- **The whole conversation.** A row carries one preview, which may be cut: by the page, by the script at 300 characters
+  a line, or withheld by the browser tool.
 - **Everything at once.** Rows load as the list scrolls; only what was scrolled into view is in the read.
 - **The Spam tab of message requests, and communities.** Neither is read.
 - **A chat's text.** When an export lacks a chat's text, `synthesis-message-exports` saves it from the chat's page

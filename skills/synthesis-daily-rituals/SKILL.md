@@ -9,7 +9,7 @@ depends_on:
   - synthesis-checkpoint
 metadata:
   author: "Rajiv Pant"
-  version: "3.33.0"
+  version: "3.34.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -32,7 +32,7 @@ metadata:
 10. **Observe around live sessions:** claim only the files you write, fast-forward only unheld branches, never repair or re-run another session's work, release claims at the end.
 11. **Native memory stays on.** Durable entries move into synthesis records archive-first; raw memory files are never deleted or edited.
 12. **A critical deadline is never one item among many.** Tag a deadline whose miss cannot be undone `**Critical:** <class>` the day it is first seen. From seven days out it opens every plan and brief in its own section; it never lapses and closes only on evidence or the principal's own words; `ritual_state.py record` refuses while one is past due.
-13. **The rituals never read LinkedIn.** LinkedIn does not allow software that automates activity on its site and can restrict a member's account for it, so no ritual opens LinkedIn in a browser; work from what the principal hands over: an export, LinkedIn's notification emails, pasted text.
+13. **LinkedIn's conversation list is read from the new-message view, never the bare messaging page,** which opens the newest conversation and marks it read. Scroll back to the day the plan names and stop there. Open a thread only when its preview cannot show whether something is owed, and name each one opened.
 14. **An in-person event needs its travel.** Where travel checks apply, run `travel_check.py` for the days ahead. An open leg blocks a clean record. Day-start, Day Sweep or day-end may record partial with each issue and next action in the dated plan. Take departure and return times in plans and drafts from the blocks.
 15. **A choice in the plan is put with a recommendation, and with what it costs when it would commit the principal's time.** `ritual_state.py record` refuses while an open item that offers options lacks either (2026-11-11).
 16. **What another person relies on is checked first, at every ritual:** run `relied_on.py`. A `DOWN` line opens the plan and the reply before anything else. It is an incident: the principal is told first, the people affected only on the principal's approval. A `NOT CHECKED` line is said first too, never read as all clear.
@@ -54,8 +54,8 @@ metadata:
 - [references/sync-watermarks.md](references/sync-watermarks.md): the watermark contract and the Google Chat target set. Read before any sync.
 - [references/decay-sweep.md](references/decay-sweep.md): deadline tags, identity and the sweep's coverage. Read at Day-End Step 4b.
 - [references/critical-deadlines.md](references/critical-deadlines.md): the Critical tag, its section in the plan, alerts, closure on evidence, and the plan folders each workspace declares. Read at day-start, at every sweep, and the day such a deadline is first seen.
+- [references/linkedin-messages.md](references/linkedin-messages.md): LinkedIn messages as a declared surface: the declaration, the read from the new-message view, the coverage line, what is owed. Read before a sync in a workspace that declares it.
 - [references/messenger-messages.md](references/messenger-messages.md): Messenger as a declared surface: the three inboxes, the read without opening a chat, the coverage line, what is owed. Read before a sync in a workspace that declares it.
-- [references/preserved-linkedin-messages.md](references/preserved-linkedin-messages.md): the LinkedIn message read retired in 3.33.0, word for word, with the reason. Read only to review the retirement.
 - [references/mailbox-manifest.md](references/mailbox-manifest.md): `.agents/mailboxes.yaml` and the mailbox states. Read before an email sweep.
 - [references/ownership-routing.md](references/ownership-routing.md): which workspace owns an item, and which side of a conflict moves. Read at the catch-up read.
 - [references/ritual-worker-contract.md](references/ritual-worker-contract.md): desk and workers, artifacts, plan storage separation. Read when a workers registry exists.

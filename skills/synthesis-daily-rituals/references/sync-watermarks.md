@@ -64,7 +64,7 @@ python3 -s <rituals>/scripts/sync_watermark.py status  --workspace <W> --surface
   `oldest=<epoch> latest=<epoch>`. The `oldest` is what the read call takes;
   copy it, never derive it. With `--target`, the window follows that target's
   own watermark. On the first read of a mailbox, a Slack conversation, a Google
-  Chat space, a Messenger inbox, or a local messaging app, read back
+  Chat space, a LinkedIn or Messenger inbox, or a local messaging app, read back
   to the workspace's backfill bound. Other targets with
   no saved read can use the surface watermark, which the output identifies. A bootstrap
   window (nothing written yet) says to read to the workspace's backfill bound
@@ -145,12 +145,15 @@ store is the single-slot shape again. Stores written before v5 sit at
   owed items and forbids "unanswered" on a read older than the run.
 - `scripts/mailboxes.py report` judges each due mailbox from the same store:
   advanced this run, deferred with a reason, or BLIND.
-- `scripts/messenger_messages.py` reads Messenger's chat list, whose
+- `scripts/linkedin_messages.py` reads LinkedIn's conversation list, whose
+  `linkedin` watermark (one target per inbox) moves only with that reader's
+  coverage: a list that loads as it scrolls is read only as far back as it was
+  scrolled, the same rule as a local message store
+  ([linkedin-messages.md](linkedin-messages.md)).
+- `scripts/messenger_messages.py` reads Messenger's chat list the same way: its
   `messenger` watermark (one target per inbox: `chats`, `requests`, `archived`)
-  moves only with that reader's coverage: a list that loads as it scrolls is read
-  only as far back as it was scrolled, the same rule as a local message store, and
-  the coverage dates each row the
-  latest its age allows ([messenger-messages.md](messenger-messages.md)). The list reader's coverage names its inbox, so
+  moves only with that reader's coverage, and the coverage dates each row the
+  latest its age allows ([messenger-messages.md](messenger-messages.md)). Each list reader's coverage names its inbox, so
   `advance` takes it for that inbox's target alone, never another inbox's or
   the surface's, and `plan` counts an inbox read only through its own
   watermark. A read with no `--since` carries no `through`.

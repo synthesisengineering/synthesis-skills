@@ -237,6 +237,12 @@ def test_two_entries_for_one_conversation_are_refused():
     ("https://www.facebook.com/messages/t/1/photos", None), ("https://www.facebook.com/Messages/t/1", None),
     ("https://www.facebook.com/messages/t/%31", None), ("+15550100", None),
     ("https://www.facebook.com/messages/t/١٢٣", None),
+    ("https://www.linkedin.com/messaging/thread/2-YWJjZGVm-MTIzNA==/", ("linkedin", "linkedin.com/messaging/thread/2-YWJjZGVm-MTIzNA==")),
+    ("https://uk.linkedin.com/messaging/thread/2-abc==?x=1", ("linkedin", "linkedin.com/messaging/thread/2-abc==")),
+    ("https://www.linkedin.com/messaging/thread/new/", None),  # an empty draft
+    ("https://www.linkedin.com/messaging/thread/new/?inboxType=SECONDARY", None), ("https://www.linkedin.com/messaging/", None),
+    ("https://www.linkedin.com/messaging/thread/2-abc==/extra", None), ("https://www.linkedin.com/messaging/thread/2-abc%3D%3D/", None),
+    ("https://www.linkedin.com/in/pat-example/", None), ("https://notlinkedin.com/messaging/thread/2-abc==/", None),
 ])
 def test_a_page_address_is_read_as_its_site_and_path(address, place):
     """The coordinator, 2026-11-14: an encrypted chat's address and a plain one's are two conversations, and so are the
@@ -506,7 +512,7 @@ def opened(url=E2EE, tab=7) -> dict:
 
 
 def step(entry=CHAT, tab=7, url=None, words=None, script=None, middle=None, after=()) -> dict:
-    """A batch's Messenger send as one browser_batch: load the conversation's address on the tab again, type the words,
+    """A batch's browser send as one browser_batch: load the conversation's address on the tab again, type the words,
     run the entry's send script there, last."""
     go = {"name": "navigate", "input": {"url": url or f"https://www.{entry['to']}/", "tabId": tab}}
     typing = middle if middle is not None else [
@@ -728,6 +734,9 @@ class El {
   contains(o) { for (let e = o; e; e = e.parentElement) if (e === this) return true; return false; }
   closest(s) { for (let e = this; e; e = e.parentElement) if (matches(e, s)) return e; return null; }
   get innerText() { return this.text; }
+  get childNodes() { return this.kids; }
+  get disabled() { return 'disabled' in this.attrs; }
+  focus() { document.activeElement = this; }
   click() { clicks.push(this.getAttribute('aria-label') || this.tagName); }
   querySelectorAll(s) { const out = []; const walk = e => e.kids.forEach(k => { if (matches(k, s)) out.push(k); walk(k); });
     walk(this); return out; }
@@ -758,8 +767,9 @@ def _on_page(page: str, script: str) -> str:
     runtime = shutil.which("bun") or shutil.which("node")
     if not runtime:
         pytest.skip("Bun or Node is needed to run the composer's scripts against a page")
-    program = (FAKE_DOM + page + "\nconst document = {querySelectorAll: s => body.querySelectorAll(s), activeElement: focus};"
-               "\nconst location = new URL(href);\nconst report = " + script + ";\nconsole.log(JSON.stringify({report, clicks}));")
+    program = ("(async () => {" + FAKE_DOM + page + "\nconst document = {querySelectorAll: s => body.querySelectorAll(s), activeElement: "
+               "focus};\nconst location = new URL(href);\nconst report = " + script + ";\nconst focused = document.activeElement === (typeof "
+               "box === 'undefined' ? null : box);\nconsole.log(JSON.stringify({report, clicks, focused}));\n})();")
     done = subprocess.run([runtime, "-"], input=program, capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
     return done.stdout
@@ -782,13 +792,13 @@ def test_a_failed_composer_runtime_reports_its_error_and_runs_only_once(monkeypa
 
 def _composer_on(page: str) -> dict:
     """The shipped check's report on a page built by `page` (JavaScript that sets `body`, `focus` and `href`)."""
-    return json.loads(json.loads(_on_page(page, sends.COMPOSER_CHECK))["report"])
+    return json.loads(_on_page(page, sends.COMPOSER_CHECK))["report"]
 
 
 def _send_on(page: str, entry=CHAT) -> tuple:
     """(the entry's send script's report, the controls it clicked) on a page built by `page`."""
     done = json.loads(_on_page(page, sends.send_script(entry)))
-    return json.loads(done["report"]), done["clicks"]
+    return done["report"], done["clicks"]
 
 
 # The live shapes (the coordinator's reads of 2026-11-14 and -15): in plain mode the composer is its parent's only
@@ -872,7 +882,7 @@ def test_the_send_scripts_digest_is_sha256_of_the_words():
 
 def test_the_composer_check_reads_the_live_messenger_box():
     report = _composer_on(LIVE_ROW.format(text=json.dumps("\n"), more="", focus="body"))
-    assert report == {"check": sends.COMPOSER_MARK, "url": E2EE, "box": "found", "text": "\n", "focused": False,
+    assert report == {"check": sends.COMPOSER_MARK, "url": E2EE, "box": "found", "text": "\n", "words": "", "focused": False,
                       "staged": 0, "marks": 0, "inline": 0, "boxes": 1}
     typed = _composer_on(LIVE_ROW.format(text=json.dumps(REPLY + "\n"), more="", focus="box"))
     assert typed["text"] == REPLY + "\n" and typed["focused"] is True and typed["staged"] == 0
@@ -906,6 +916,8 @@ def test_the_request_says_how_a_messenger_entry_is_sent():
     assert "synthesis sends script" in reason and "browser_batch" in reason and "Return" in reason
     alone = batch_file([CALL], name="mail-only")
     assert "synthesis sends script" not in sends.batch_request(sends.read_batch(str(alone)), str(alone))
+    other = batch_file([NOTE], name="linkedin-only")
+    assert "synthesis sends composer-focus" in sends.batch_request(sends.read_batch(str(other)), str(other))
 
 
 def test_a_return_or_a_click_on_a_messenger_tab_spends_no_entry():
@@ -1361,7 +1373,7 @@ LIVE_REPLY = ("const box = el('div', LIVE, [], '\\n');"
 def test_the_hidden_compose_heading_inside_the_composer_is_no_mark():
     """The live read of synthesis-composer-4: a plain composer read one mark, its own hidden `Compose` heading."""
     plain = _composer_on(LIVE_REPLY.replace("CHILDREN", "[composer]").replace("const focus = box", "const focus = body"))
-    assert plain == {"check": sends.COMPOSER_MARK, "url": E2EE, "box": "found", "text": "\n", "focused": False,
+    assert plain == {"check": sends.COMPOSER_MARK, "url": E2EE, "box": "found", "text": "\n", "words": "", "focused": False,
                      "staged": 0, "marks": 0, "inline": 0, "boxes": 1}
     assert _composer_on(LIVE_REPLY.replace("CHILDREN", f"[{LIVE_BANNER}, composer]"))["marks"] > 0
     for heading in ("el('h3', {}, [], 'Replying to Pat')", "el('div', {role: 'heading'}, [], 'Editing message')"):
@@ -1387,6 +1399,194 @@ def test_the_composer_check_reads_reply_mode_from_the_banner_beside_the_composer
     assert report["marks"] > 0 and report["box"] == "found" and report["focused"] is True and report["text"] == "\n"
     plain = on("el('div', {}, [el('span', {}, [], 'Pat Example')])")
     assert plain["marks"] == 0 and plain["staged"] == 0  # a sibling that is no banner marks nothing
+
+
+# --- LinkedIn's conversations (A96, 2026-12-23) -------------------------------------------------------------------
+# The page as it was read live that day: one contenteditable textbox labelled `Write a message…` in a form, which is the
+# composer; each line of its words a paragraph, whose own innerText the box's doubles the breaks of; three icons loose in
+# the form's drop zone, an empty attachment list, buttons for a photo and a file that name the person, and a Send button
+# with no label, off while the box is empty. The conversation, its photos, headings and `Reply to this message` buttons lie
+# outside the form. The page loads with the cursor outside the box, and typing on it went nowhere until a click or a focus.
+THREAD = "https://www.linkedin.com/messaging/thread/2-YWJjZGVm-MTIzNA==/"
+NOTE = {"channel": "linkedin", "to": "linkedin.com/messaging/thread/2-YWJjZGVm-MTIzNA==", "text": REPLY}
+FORM = ("const para = t => el('p', {}, t ? [] : [el('br')], t || '\\n'); const lines = LINES;"
+        "const box = el('div', {contenteditable: 'true', role: 'textbox', 'aria-label': 'Write a message…'}, lines.map(para), "
+        "lines.map(t => t || '\\n').join('\\n\\n'));"
+        "const button = l => el('button', {'aria-label': l}, [el('svg')]);"
+        "const form = el('form', {class: 'msg-form'}, [el('div', {class: 'msg-form__attachment-drag-and-drop'}, [el('svg'), el('svg'), "
+        "el('svg')]), el('div', {class: 'msg-form__attachment-list'}, [STAGED]), el('div', {}, [INSIDE el('div', {}, [box])]), "
+        "el('footer', {}, [...['Attach an image to your conversation with Edie Reply', 'Attach a file to your conversation with "
+        "Edie Reply', 'Open GIF Keyboard', 'Open Emoji Keyboard'].map(button), el('button', {type: 'submit'}, [], 'Send')])]);"
+        "const body = el('body', {}, [el('main', {}, [el('div', {}, [el('img', {src: 'photo.jpg'}), el('h2', {}, [], 'Edie Reply'), "
+        "button('Reply to this message')]), form]) BESIDE]); const focus = body; const href = HREF;")
+
+
+def linkedin(lines=(REPLY,), staged="", inside="", beside="", href=THREAD) -> str:
+    return (FORM.replace("LINES", json.dumps(list(lines))).replace("STAGED", staged).replace("INSIDE", inside)
+            .replace("BESIDE", beside).replace("HREF", json.dumps(href)))
+
+
+SENDS = "el('button', {type: 'submit'}, [], 'Send')"
+LINKEDIN_PAGES = {  # a page, and whether the send script sends NOTE's words on it
+    "plain": (linkedin(), True),
+    "one-character-more": (linkedin([REPLY + "!"]), False),
+    "a-draft-left-before-the-words": (linkedin(["Earlier words." + REPLY]), False),
+    "a-blank-line-after-the-words": (linkedin([REPLY, ""]), False),
+    "an-empty-box": (linkedin([""]), False),
+    "words-outside-a-paragraph": (linkedin().replace("lines.map(para)", "[el('div', {}, [], lines[0])]"), False),
+    "an-emoji-drawn-in-the-box": (linkedin().replace("lines.map(para)", "[el('p', {}, [el('img', {alt: 'x'})], lines[0])]"), False),
+    "a-file-in-the-attachment-list": (linkedin(staged="el('div', {}, [], 'lease.pdf')"), False),
+    "a-photo-in-the-form": (linkedin(inside="el('div', {}, [el('img', {src: 'blob:x'})]),"), False),
+    "a-preview-with-a-dismiss-button": (linkedin(inside="el('div', {}, [button('Dismiss preview')]),"), False),
+    "a-reply-heading": (linkedin(inside="el('div', {}, [el('h3', {}, [], 'Edie Reply'), el('p', {}, [], 'Can you wire it?')]),"), False),
+    "a-reply-quotation": (linkedin(inside="el('blockquote', {}, [], 'Can you wire it?'),"), False),
+    "words-that-say-a-reply": (linkedin(inside="el('span', {}, [], 'Replying to Edie'),"), False),
+    "another-conversation": (linkedin(href="https://www.linkedin.com/messaging/thread/2-b3RoZXI=/"), False),
+    "a-draft-to-nobody": (linkedin(href="https://www.linkedin.com/messaging/thread/new/"), False),
+    "another-site": (linkedin(href="https://www.linkedin.com.example.org/messaging/thread/2-YWJjZGVm-MTIzNA==/"), False),
+    "send-is-off": (linkedin().replace(SENDS, "el('button', {type: 'submit', disabled: ''}, [], 'Send')"), False),
+    "return-is-what-sends": (linkedin().replace(SENDS, "el('span', {}, [], 'Press Enter to Send')"), False),
+    "a-second-conversation-open": (linkedin(beside=", el('form', {}, [el('div', {contenteditable: 'true', role: 'textbox', "
+                                                   "'aria-label': 'Write a message…'}, [], '')])"), False),
+}
+
+
+@pytest.mark.parametrize("page", sorted(LINKEDIN_PAGES))
+def test_the_send_script_sends_on_linkedin_only_when_all_is_as_approved(page):
+    built, goes = LINKEDIN_PAGES[page]
+    report, clicked = _send_on(built, NOTE)
+    assert report["send"] == sends.SEND_MARK and report["sent"] is goes and clicked == (["BUTTON"] if goes else []), report
+
+
+@pytest.mark.parametrize("lines, words, goes", [
+    (["First line.", "Second line."], "First line.\nSecond line.", True),
+    (["First.", "", "After a blank."], "First.\n\nAfter a blank.", True),
+    (["First.", "After a blank."], "First.\n\nAfter a blank.", False),
+    (["The page is https://example.com/ and it is short."], "The page is https://example.com/ and it is short.", True),
+])
+def test_linkedins_lines_are_paragraphs_and_an_empty_one_is_a_blank_line(lines, words, goes):
+    report, clicked = _send_on(linkedin(lines), {**NOTE, "text": words})
+    assert report["sent"] is goes and bool(clicked) is goes, report
+
+
+def test_the_composer_check_reads_the_live_linkedin_box():
+    empty = _composer_on(linkedin([""]))
+    assert empty == {"check": sends.COMPOSER_MARK, "url": THREAD, "box": "found", "text": "\n", "words": "", "focused": False,
+                     "staged": 0, "marks": 0, "inline": 0, "boxes": 1}
+    typed = _composer_on(linkedin(["Line one", "line two", "", "after a blank"]))
+    assert typed["words"] == "Line one\nline two\n\nafter a blank" and typed["staged"] == typed["marks"] == 0
+
+
+@pytest.mark.parametrize("page, found", [(linkedin([""]), True), (ready(), True), (linkedin().replace("'Write a message…'", "'Search'"), False)],
+                         ids=["linkedin", "messenger", "no-message-box"])
+def test_the_focus_script_puts_the_cursor_in_the_one_box_and_does_nothing_else(page, found):
+    """LinkedIn loads a conversation with the cursor outside its box, and a send step holds no click."""
+    quick = sends.COMPOSER_FOCUS.replace("+ 10000", "+ 300")  # a page with no box is waited on for ten seconds
+    done = json.loads(_on_page(page.replace("const focus = box", "const focus = body"), quick))
+    report = done["report"]
+    assert report["box"] == ("found" if found else "none") and report["focused"] is done["focused"] is found and done["clicks"] == []
+
+
+CURSOR = {"name": "javascript_tool", "input": {"action": "javascript_exec", "text": sends.COMPOSER_FOCUS, "tabId": 7}}
+
+
+def note(entry=NOTE, first=CURSOR, words=None) -> dict:
+    """A LinkedIn entry's send step: the load, the cursor put in the box, the words, the send script."""
+    return step(entry, middle=[first, {"name": "computer", "input": {"action": "type", "text": words or entry["text"], "tabId": 7}}])
+
+
+def test_a_linkedin_entry_goes_once_as_one_send_step_and_its_ledger_line_says_whether_it_sent():
+    data = granted([NOTE])
+    opened(THREAD)
+    assert guards.check(CHROME, note(), CONFIG, session={**SESSION, "transcript_path": str(RECORD), "tool_use_id": "toolu_note"}) is None
+    line = today()[-1]
+    assert line["how"] == f"batch:{data['digest'][:12]}:0" and "a batch's linkedin send" in line["summary"] and line["sent"] is None
+    report = _send_on(linkedin(), NOTE)[0]
+    _record({"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_note", "content": [{"type": "text", "text": json.dumps(report)}]}]}})
+    assert today()[-1]["sent"] is True
+    assert sent(note())  # spent
+
+
+@pytest.mark.parametrize("words", ["Thanks; Tuesday & Thursday both work.", "The page is https://example.com/a?b=1&c=2, if it helps.",
+                                   "A long one. " * 120 + "Done."], ids=["two-signs", "a-link", "a-long-reply"])
+@pytest.mark.parametrize("mine", [NOTE, CHAT], ids=["linkedin", "messenger"])
+def test_a_send_report_comes_through_the_browser_tool_whole(mine, words, browser_tool_prints):
+    """A LinkedIn conversation's address ends in `==`, and the browser tool keeps back a string that holds `=` with `;` or
+    `&`: as one string the report was lost for any reply with either sign, and the ledger said the send was unconfirmed."""
+    entry = {**mine, "text": words}
+    granted([entry])
+    opened(THREAD if mine is NOTE else E2EE)
+    call = note(entry) if mine is NOTE else step(entry)
+    assert guards.check(CHROME, call, CONFIG, session={**SESSION, "transcript_path": str(RECORD), "tool_use_id": "toolu_reply"}) is None
+    page = linkedin([words]) if mine is NOTE else ready(text=words + "\n")
+    printed = browser_tool_prints(_send_on(page, entry)[0])
+    _record({"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_reply", "content": [{"type": "text", "text": printed}]}]}})
+    assert today()[-1]["sent"] is True, printed
+    check = json.loads(browser_tool_prints(_composer_on(page)))
+    assert (check["box"], check["staged"], check["marks"]) == ("found", 0, 0)  # the counts stand whatever the box holds
+
+
+@pytest.mark.parametrize("change", ["the-script-changed", "another-script", "on-another-tab", "a-click-instead"])
+def test_only_the_shipped_focus_script_may_come_before_the_words(change):
+    granted([NOTE])
+    opened(THREAD)
+    script = {"the-script-changed": sends.COMPOSER_FOCUS.replace("250", "251"), "another-script": "document.title"}.get(change)
+    first = {**CURSOR, "input": {**CURSOR["input"], **({"text": script} if script else {"tabId": 8})}}
+    if change == "a-click-instead":
+        first = {"name": "computer", "input": {"action": "left_click", "ref": "ref_5", "tabId": 7, "action_summary": "Clicks the box"}}
+    assert sent(note(first=first)), change
+    assert not any(e["how"].startswith("batch") for e in today())
+    assert sent(note()) is None
+
+
+def test_the_shipped_scripts_leave_a_linkedin_tab_fit_for_the_send_and_another_script_does_not():
+    granted([NOTE])
+    session = opened(THREAD)
+    for shipped in (sends.COMPOSER_CHECK, sends.COMPOSER_FOCUS):
+        assert guards.check(SCRIPT, {"action": "javascript_exec", "text": shipped, "tabId": 7}, CONFIG, session=session) is None
+        ran(SCRIPT, {"action": "javascript_exec", "text": shipped, "tabId": 7})
+    ran(SCRIPT, {"action": "javascript_exec", "text": "document.title", "tabId": 7})
+    assert "page script" in sent(note())
+    made(tab=9)
+    listed(THREAD, tab=9)
+    for shipped in (sends.COMPOSER_CHECK, sends.COMPOSER_FOCUS):
+        ran(SCRIPT, {"action": "javascript_exec", "text": shipped, "tabId": 9})
+    again = json.loads(json.dumps(note()).replace('"tabId": 7', '"tabId": 9'))
+    assert sent(again) is None
+
+
+def test_the_batch_examples_in_the_references_are_batches_with_an_entry_for_each_site():
+    for skill, name in (("synthesis-message-guard", "config.md"),
+                        ("synthesis-agent-correspondence", "linkedin-and-messenger.md")):
+        text = (ROOT / "skills" / skill / "references" / name).read_text(encoding="utf-8")
+        example = json.loads(text[text.index('{"batch": "replies-'):].split("\n```")[0])
+        assert {"linkedin", "messenger"} <= {e.get("channel") for e in sends.checked(example)["entries"]}, name
+
+
+def test_a_linkedin_entry_passes_every_check_a_message_passes():
+    late = {**NOTE, "text": "So sorry for the delay, Tuesday works."}
+    granted([late], name="late-words")
+    opened(THREAD)
+    assert "can't go out as written" in sent(note(late))
+
+
+def test_a_single_linkedin_reply_waits_for_its_own_code():
+    """Outside a batch: the words and the click on Send, or a Return, held for the exact call."""
+    session = opened(THREAD)
+    typing = {"name": "computer", "input": {"action": "type", "text": REPLY, "tabId": 7, "action_summary": "Types the reply to Edie"}}
+    click = {"name": "computer", "input": {"action": "left_click", "ref": "ref_5", "tabId": 7, "action_summary": "Clicks Send"}}
+    for last in (click, {"name": "computer", "input": RETURN}):
+        assert held(guards.check(CHROME, {"actions": [typing, last]}, CONFIG, session=session))
+
+
+def test_the_cli_prints_the_focus_script_and_a_linkedin_entrys_send_script():
+    assert _cli("sends", "composer-focus").stdout.strip() == sends.COMPOSER_FOCUS
+    data = granted([CALL, NOTE])
+    assert cli_out("sends", "script", "--entry", f"{data['digest'][:12]}:2") == sends.send_script(NOTE)
+    assert cli_main("sends", "script", "--entry", f"{data['digest'][:12]}:1") == 2
+    assert guards.check("Bash", {"command": "synthesis sends composer-focus"}, CONFIG, cwd=str(FOLDER)) is None
 
 
 OTHER = {"session_id": "S-other", "transcript_path": "/nonexistent/S-other.jsonl"}
@@ -1757,10 +1957,10 @@ def test_the_sender_hands_the_guard_its_own_run(monkeypatch, recipient_check_fil
 
 
 def _reported(sent_it: bool, call: str) -> None:
-    report = json.dumps({"send": sends.SEND_MARK, "url": E2EE, "conversation": True, "box": "found", "words": sent_it,
-                         "staged": 0, "marks": 0, "inline": 0, "controls": 1, "sent": sent_it, "after": "" if sent_it else REPLY})
+    report = {"send": sends.SEND_MARK, "url": E2EE, "conversation": True, "box": "found", "words": sent_it,
+              "staged": 0, "marks": 0, "inline": 0, "controls": 1, "sent": sent_it, "after": "" if sent_it else REPLY}
     _record({"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": call, "content": [{"type": "text", "text": json.dumps(report)}]}]}})
+        {"type": "tool_result", "tool_use_id": call, "content": [{"type": "text", "text": json.dumps(report, indent=2)}]}]}})
 
 
 @pytest.mark.parametrize("outcome", ["sent", "declined", "unread"])
@@ -2456,8 +2656,21 @@ def test_a_connector_entry_is_refused_outside_a_claude_code_or_codex_session(mon
             monkeypatch.setenv("MUSE_SESSION_ID", "S-muse")
         with pytest.raises(ValueError, match="entry 1 names a connector's tool.*no Claude Code or Codex session"):
             sends.read_batch(str(batch_file([CALL])))
-        assert sends.read_batch(str(batch_file([CHAT, TEXT, GROUP])))
+        assert sends.read_batch(str(batch_file([TEXT, GROUP] if muse else [CHAT, TEXT, GROUP])))
     assert approvals.pending() == []
+
+
+@pytest.mark.parametrize("harness, names", [("codex", "CODEX_THREAD_ID"), ("muse", "MUSE_SESSION_ID"), ("dsh", "DSH_SESSION_ID")])
+def test_a_browser_entry_is_refused_where_no_step_could_send_it(monkeypatch, harness, names):
+    """A96: its one step is a browser_batch, which only Claude Code's browser tools have, so a batch opened in another
+    harness would never spend it."""
+    assert sends.read_batch(str(batch_file([NOTE, CHAT, TEXT])))  # the fixture's session is Claude Code's
+    monkeypatch.setenv("SYNTHESIS_SESSION", "S-elsewhere")
+    monkeypatch.setenv(names, "S-elsewhere")
+    for entry in (NOTE, CHAT):
+        with pytest.raises(ValueError, match="entry 2 goes by one browser_batch.*make that reply alone, for its own code"):
+            sends.read_batch(str(batch_file([TEXT, entry])))
+    assert sends.read_batch(str(batch_file([TEXT, GROUP])))
 
 
 def test_the_sessions_own_record_names_its_harness_before_the_shells_environment(codex, monkeypatch):

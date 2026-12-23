@@ -73,7 +73,7 @@ def when(ms, sep=" "):
 
 
 def item(ms, sender, text, forms=(1, 2), sep=" "):
-    """One message as the extractor saves it: the labels of its article, in the page's two forms."""
+    """One message as the page holds it: the labels of its article, in the page's two forms."""
     stamp = when(ms, sep)
     shapes = {1: f"Enter, Message sent {stamp} by {sender}: {text}", 2: f"At {stamp}, {sender}: {text}"}
     return {"labels": [shapes[form] for form in forms]}
@@ -84,17 +84,28 @@ NOTICE = item(0, "a participant", "New messages and calls are secured with end-t
 PAGE = [NOTICE, item(*M1), item(*M2, forms=(1,), sep=" "), item(*M3, forms=(2,)), item(*M4)]
 
 
-def chat(items, name=ALEX, url=E2EE, zone=ZONE):
-    return {"extractor": "messenger-chat/1", "url": url, "title": "Messenger | Facebook", "zone": zone,
-            "log": f"Messages in conversation with {name}", "items": items, "dialogs": [], "page": ""}
+def hundreds(items):
+    """A list as the extractor returns it: the browser tool keeps the first 100 items of any one list."""
+    return [items[n:n + 100] for n in range(0, len(items), 100)]
+
+
+def as_read(entry):
+    """An item as the extractor returns it: each label in pieces of its own, since the browser tool cuts a long string."""
+    return {f"label{n}": re.findall(r"(?s).{1,900}(?=\s|$)|\S+|\s", label) for n, label in enumerate(entry.get("labels", []))} or entry
+
+
+def chat(items, name=ALEX, url=E2EE, zone=ZONE, below=0):
+    return {"extractor": "messenger-chat/2", "url": url, "title": "Messenger | Facebook", "zone": f"zone {zone}",
+            "log": f"Messages in conversation with {name}", "items": hundreds([as_read(entry) for entry in items]), "below": below,
+            "dialogs": [], "page": []}
 
 
 def save(cp, capsys, tmp_path, reads, *args):
-    """`chat_page.py save` on reads saved as the browser tool returns the extractor's value."""
+    """`chat_page.py save` on reads saved as the browser tool prints the extractor's value: an object's JSON, or its text."""
     paths = []
     for data in reads:
         path = tmp_path / f"read-{len(list(tmp_path.glob('read-*.json')))}.json"
-        path.write_text(json.dumps(json.dumps(data)), encoding="utf-8")
+        path.write_text(data if isinstance(data, str) else json.dumps(data, indent=2), encoding="utf-8")
         paths.append(path)
     code = cp.main(["save", *map(str, paths), *map(str, args)])
     printed = capsys.readouterr()
@@ -264,13 +275,15 @@ def test_a_label_dated_before_2004_02_04_carries_no_date_and_is_held_for_a_perso
 
 @pytest.mark.parametrize("read, says", [
     (dict(chat([]), log=None, url="https://www.facebook.com/login/?next=%2Fmessages%2F",
-          page="Log in to Facebook\nEmail address or phone number\nPassword\n"), "stop and tell the principal"),
+          page=[["Log in to Facebook", "Email address or phone number", "Password"]]), "stop and tell the principal"),
     (dict(chat(PAGE), dialogs=["Enter your PIN to restore your chat history"]), "stop and tell the principal"),
-    (dict(chat([]), log=None, url="https://www.facebook.com/messages/t/", page="Chats\nNo chats selected\n"), "no chat log"),
+    (dict(chat([]), log=None, url="https://www.facebook.com/messages/t/", page=[["Chats", "No chats selected"]]), "no chat log"),
     (dict(chat(PAGE), url="https://www.example.com/messages/e2ee/t/4004/"), "not a Messenger chat"),
-    (dict(chat(PAGE), zone="Mars/Olympus_Mons"), "time zone"),
-    (dict(chat(PAGE), extractor="messenger-list/1"), "not the extractor's saved output"),
-], ids=["sign-in", "pin", "no-chat", "another-site", "zone", "another-extractor"])
+    (dict(chat(PAGE), zone="zone Mars/Olympus_Mons"), "or Python's tzdata adds"),
+    (dict(chat(PAGE), extractor="messenger-list/2"), "not the extractor's saved output"),
+    (json.dumps(chat(PAGE), indent=2)[:700] + "\n[OUTPUT TRUNCATED: Exceeded 50KB limit]", "cut"),
+    (dict(chat(PAGE), items=[[as_read(PAGE[1]), "[TRUNCATED: 9 more items]"]]), "cut"),
+], ids=["sign-in", "pin", "no-chat", "another-site", "zone", "another-extractor", "cut-whole", "cut-list"])
 def test_a_read_it_cannot_trust_is_refused_and_nothing_is_written(cp, capsys, tmp_path, read, says):
     out = tmp_path / "out"
     code, printed = save(cp, capsys, tmp_path, [read], "--out", out, "--principal", CASEY, "--since", "2024-03-06")
@@ -371,7 +384,7 @@ def extractor() -> str:
 
 def test_the_command_line_runs_as_documented():
     script = extractor()
-    assert "messenger-chat/1" in script and "Messages in conversation with" in script
+    assert "messenger-chat/2" in script and "Messages in conversation with" in script
     assert [act for act in ACTS if act in script] == []
     helped = subprocess.run([sys.executable, "-I", str(SCRIPT), "save", "--help"], capture_output=True, text=True, timeout=60)
     assert helped.returncode == 0 and "--principal" in helped.stdout and "--since" in helped.stdout
@@ -424,31 +437,97 @@ def article_html(entry) -> str:
     return f"<div role=\"article\"><div role=\"button\" aria-label=\"{html.escape(first)}\">{inner}</div></div>"
 
 
-@pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
-def test_the_extractor_on_a_page_shaped_like_a_chat_saves_what_save_reads(headless_shell_flags):
+def in_chromium(flags, items, at_top=None, zone=ZONE):
+    """The extractor's value on a page shaped like a chat, its log 400 pixels high; `at_top` is the message scrolled to its
+    top. Nothing touches the network."""
     page = ("<!doctype html><html><head><meta charset=\"utf-8\"><title>Messenger | Facebook</title></head><body>"
             "<div role=\"grid\" aria-label=\"Chats\"><div role=\"row\"><a href=\"/messages/e2ee/t/4004/\">Alex Sample</a>"
-            "</div></div><div role=\"main\"><div role=\"log\" aria-label=\"Messages in conversation with Alex Sample\">"
-            + "".join(map(article_html, PAGE)) + "</div></div><script>var found = " + extractor()
-            + ";\nvar out = document.createElement('pre'); out.id = 'chat-result'; out.textContent = found;"
+            "</div></div><div role=\"main\"><div role=\"log\" aria-label=\"Messages in conversation with Alex Sample\" "
+            "style=\"height: 400px; overflow-y: auto; position: relative\">"
+            + "".join(map(article_html, items)) + "</div></div><script>"
+            + (f"document.querySelector('[role=log]').scrollTop = document.querySelectorAll('[role=article]')[{at_top}].offsetTop;"
+               if at_top is not None else "") + "\nvar found = " + extractor()
+            + ";\nvar out = document.createElement('pre'); out.id = 'chat-result'; out.textContent = JSON.stringify(found);"
             " document.body.appendChild(out);</script></body></html>")
     work = Path(tempfile.mkdtemp(prefix="messenger-chat-", dir="/tmp"))  # Chromium's socket path limit is short
     try:
         probe = work / "probe.html"
         probe.write_text(page, encoding="utf-8")
-        done = subprocess.run([CHROMIUM, "--headless", *headless_shell_flags, "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+        done = subprocess.run([CHROMIUM, "--headless", *flags, "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                                "--disable-extensions", "--disable-background-networking", f"--user-data-dir={work / 'profile'}",
                                "--dump-dom", probe.as_uri()], capture_output=True, text=True, timeout=60,
-                              env=dict(os.environ, TMPDIR=str(work)))
+                              env=dict(os.environ, TMPDIR=str(work), TZ=zone))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     assert done.returncode == 0, done.stderr[-2000:]
     found = re.search(r'<pre id="chat-result">(.*?)</pre>', done.stdout, re.S)
     assert found, "the page did not reach its driver"
-    read = json.loads(html.unescape(found.group(1)))
-    assert read["extractor"] == "messenger-chat/1" and read["log"] == "Messages in conversation with Alex Sample"
-    assert isinstance(read["zone"], str) and read["zone"] and read["dialogs"] == []
-    assert read["items"] == PAGE
+    return json.loads(html.unescape(found.group(1)))
+
+
+@pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
+def test_the_extractor_on_a_page_shaped_like_a_chat_saves_what_save_reads(headless_shell_flags):
+    read = in_chromium(headless_shell_flags, PAGE)
+    assert read["extractor"] == "messenger-chat/2" and read["log"] == "Messages in conversation with Alex Sample"
+    assert read["zone"] == f"zone {ZONE}" and read["dialogs"] == [] and read["below"] == 0
+    assert read["items"] == [[as_read(entry) for entry in PAGE]]
+
+
+# --- what the browser tool hands back (2026-12-23) --------------------------------------------------------------------
+
+
+@pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
+def test_a_long_message_comes_through_the_browser_tool_whole_and_a_withheld_one_is_held(cp, capsys, tmp_path, headless_shell_flags,
+                                                                                          browser_tool_prints):
+    """The browser tool cuts a string at 1,000 characters and keeps back one that holds `=` with `&`: a long message is
+    joined from its pieces, and one with a link of several parameters is counted and never written as the tool's mark."""
+    long = "\n".join(f"Paragraph {n}: " + "a sentence about the plan. " * 9 + "\U0001f389" for n in range(20))
+    link = "Is it this one? https://shop.example.com/lamp?id=7&ref=chat"
+    key = "x" * 1200  # one word longer than a string may be: cut, so not readable
+    items = [item(*M1), item(M1[0] + 60_000, ALEX, long), item(M1[0] + 120_000, ALEX, link), item(M1[0] + 180_000, ALEX, key), item(*M4)]
+    text = browser_tool_prints(dict(in_chromium(headless_shell_flags, items, zone="America/Indiana/Petersburg"), url=E2EE))
+    assert "[OUTPUT TRUNCATED" not in text and "zone America/Indiana" in text
+    out = tmp_path / "out"
+    code, printed = save(cp, capsys, tmp_path, [text], "--out", out, "--since", "2024-03-06")
+    assert code == 1 and "2 withheld by the browser tool" in printed and "could not be read" not in printed, printed
+    written = next(iter(transcripts(out).values()))
+    assert split_fences(written)[1] == [M1[2], long.strip(), M4[2]] and "BLOCKED" not in written and "TRUNCATED" not in written
+
+
+@pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
+def test_a_link_is_never_parted_so_what_the_browser_tool_withholds_stays_withheld(cp, capsys, tmp_path, headless_shell_flags,
+                                                                                    browser_tool_prints):
+    """Each link here falls a letter further along, so a cut every 900 characters would part one between its `=` and its
+    `&` and hand on in two pieces what the tool keeps back whole."""
+    items = [item(*M1)] + [item(M1[0] + n * 60_000, ALEX, "word " * 160 + "x" * n + " https://shop.example.com/lamp?id=7&gift",
+                                forms=(2,)) for n in range(1, 41)]
+    text = browser_tool_prints(dict(in_chromium(headless_shell_flags, items), url=E2EE))
+    code, printed = save(cp, capsys, tmp_path, [text], "--out", tmp_path / "out", "--since", "2024-03-06")
+    assert code == 1 and "page read: 1 message " in printed and "40 withheld by the browser tool" in printed, printed
+
+
+def test_the_tabs_the_browser_tool_lists_after_its_result_may_be_saved_with_it(cp, capsys, tmp_path):
+    printed, asked = json.dumps(chat(PAGE), indent=2), ("--since", "2024-03-06", "--principal", CASEY)
+    tabs = f'\n\nTab Context:\n- Executed on tabId: 7\n- Available tabs:\n  • tabId 7: "Messenger" ("{E2EE}")\n'
+    want = save(cp, capsys, tmp_path, [printed], "--out", tmp_path / "a", *asked)
+    assert "page read: 4 messages" in want[1] and want == save(cp, capsys, tmp_path, [printed + tabs], "--out", tmp_path / "b", *asked)
+    code, said = save(cp, capsys, tmp_path, [printed + "\n" + printed], "--out", tmp_path / "c", *asked)  # two reads in one file
+    assert code == 2 and "not the extractor's saved output" in said
+
+
+@pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")
+def test_a_log_longer_than_one_read_is_read_from_the_top_of_the_screen_down(cp, capsys, tmp_path, headless_shell_flags, browser_tool_prints):
+    items = [item(T0 + n * 60_000, ALEX, f"Message {n}: " + "some words " * 20) for n in range(150)]
+    reads = [dict(in_chromium(headless_shell_flags, items, at_top=n), url=E2EE) for n in (0, 60)]
+    texts, held = [browser_tool_prints(read) for read in reads], [sum(map(len, read["items"])) for read in reads]
+    assert not any("TRUNCATED" in text for text in texts) and held[0] < 150 and reads[0]["below"] == 150 - held[0]
+    assert "Message 60:" in reads[1]["items"][0][0]["label1"][0]
+    out = tmp_path / "out"
+    code, printed = save(cp, capsys, tmp_path, texts[:1], "--out", out, "--since", "2024-03-06", "--dry-run")
+    assert code == 1 and f"{150 - held[0]} later messages did not fit in the newest read" in printed, printed
+    texts.append(browser_tool_prints(dict(in_chromium(headless_shell_flags, items, at_top=120), url=E2EE)))
+    code, printed = save(cp, capsys, tmp_path, texts, "--out", out, "--since", "2024-03-06")
+    assert "page read: 150 messages" in printed and "did not fit" not in printed and "do not overlap" not in printed, printed
 
 
 

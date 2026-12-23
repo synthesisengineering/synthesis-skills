@@ -5,7 +5,7 @@ license: "Apache-2.0"
 depends_on: []
 metadata:
   author: "Rajiv Pant"
-  version: "4.8.0"
+  version: "4.9.0"
   source_repo: "github.com/synthesisengineering/synthesis-skills"
   source_type: "public"
   format: v5
@@ -37,9 +37,10 @@ How an agent drafts and sends correspondence for a principal honestly: which lan
 
 - [references/lanes-and-voice.md](references/lanes-and-voice.md): the core principle, the three lanes, the voice axis and bot-voice composition rules, and review depth with its content limits and routing rules. Read it before choosing a lane or writing in a persona's voice.
 - [references/gates-and-sending.md](references/gates-and-sending.md): channel disclosure, the three gates in full, email construction and verification, staging attachments in the outbox, related skills. Read it before composing any message and again at send time.
+- [references/linkedin-and-messenger.md](references/linkedin-and-messenger.md): answering a LinkedIn or Facebook Messenger message, from the open conversation to the read back, one reply or several on one code. Read it before answering on either site.
 - [references/personas-and-adoption.md](references/personas-and-adoption.md): the persona registry schema, archetype binding with example signatures, adoption steps, and migration from v1 and v2. Read it when configuring personas or writing a signature.
 - [references/persona-registry.example.yaml](references/persona-registry.example.yaml): a commented registry template. Read it when creating a registry.
 - [references/preferred-names.md](references/preferred-names.md): where a preferred name comes from, what stays as the platform requires, keeping the principal's map, the editor pass and the send guard's name check. Read it before greeting or naming anyone in a draft.
-- [references/coverage-map.md](references/coverage-map.md): where each part of the 3.1.2 text now lives, and what moved in 4.8.0.
+- [references/coverage-map.md](references/coverage-map.md): where each part of the 3.1.2 text now lives, what moved in 4.8.0 and what 4.9.0 added.
 - [references/preserved.md](references/preserved.md): sentences replaced in 4.0.1 because they named send-guard machinery v5 removed, and the first-reader paragraph 4.8.0 replaced, verbatim. Read only to review the change.
 - [references/signature-links.md](references/signature-links.md): the persona's name as a named link on each channel, email's HTML anchor, the plain fallback, notation versus wire format, and the send path as part of the channel. Read it before writing a signature.
