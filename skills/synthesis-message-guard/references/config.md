@@ -727,7 +727,9 @@ check reported, a typist the guard could not see, and another session):
      have not been;
    - checks that **the page** is the entry's conversation, by its site and path;
    - and only when all of that holds, clicks the one control in the composer labelled exactly `Press enter to send` or
-     `Send`. It returns one JSON report: the address, whether the conversation and the words matched, the counts, the
+     `Send`. It returns one report, as an object: the browser tool judges each string alone and withholds one that holds
+     `=` with `;` or `&`, and a LinkedIn conversation's address ends in `==`, so as one string the report could be lost
+     with any reply holding either sign. The report gives the address, whether the conversation and the words matched, the counts, the
      controls it found, whether it sent, and the box's text right after (empty when Messenger took the words at once).
 
 **On LinkedIn** (5.76.0, its page read live on 2026-12-23) the same scripts read that page's own form. The box is the one

@@ -615,16 +615,19 @@ _READ = (_BOX + "const label = e => e.getAttribute('aria-label') || linked && /^
          "const lines = linked && box ? [...box.childNodes] : []; const words = !box ? null : !linked ? box.innerText.replace("
          "/\\n$/, '') : lines.length && lines.every(p => p.tagName === 'P') ? lines.map(p => p.innerText.replace(/\\n$/, '')).join("
          "'\\n') : null; ")
+# Each script here returns an object, never one string of JSON: the browser tool judges each string alone, and it keeps
+# back one that holds `=` (a LinkedIn conversation's address ends in it) with `;` or `&`, so a reply's own words could
+# take the whole report with them.
 COMPOSER_MARK = "synthesis-composer-7"
-COMPOSER_CHECK = ("(() => { " + _READ + "return JSON.stringify({check: '" + COMPOSER_MARK + "', url: location.href, box: "
+COMPOSER_CHECK = ("(() => { " + _READ + "return {check: '" + COMPOSER_MARK + "', url: location.href, box: "
                   "found.length > 1 ? 'ambiguous' : box ? 'found' : 'none', text: box ? box.innerText : null, words, focused: !!box && "
                   "box.contains(document.activeElement), staged: !box ? null : area ? staged : 'unknown', marks: !box ? null : "
-                  "area ? marks : 'unknown', inline: box ? inline : null, boxes: boxes.length}); })()")
+                  "area ? marks : 'unknown', inline: box ? inline : null, boxes: boxes.length}; })()")
 # LinkedIn loads a conversation with the cursor outside its box, and a send step holds no click (A96, live 2026-12-23):
 # this waits up to ten seconds for the one box and puts the cursor in it. It types, clicks and sends nothing.
 COMPOSER_FOCUS = ("await (async () => { const end = Date.now() + 10000; for (;;) { " + _BOX + "const ready = !!(box && area); if (ready) "
-                  "box.focus(); if (ready || Date.now() > end) return JSON.stringify({focus: '" + COMPOSER_MARK + "', url: location.href, "
-                  "box: ready ? 'found' : 'none', focused: ready && box.contains(document.activeElement)}); "
+                  "box.focus(); if (ready || Date.now() > end) return {focus: '" + COMPOSER_MARK + "', url: location.href, "
+                  "box: ready ? 'found' : 'none', focused: ready && box.contains(document.activeElement)}; "
                   "await new Promise(done => setTimeout(done, 250)); } })()")
 # SHA-256 of a text's UTF-8, synchronous (crypto.subtle answers later, and the send must be one run).
 _SHA = ("const sha = s => { const K = [], H = [], b = [...new TextEncoder().encode(s)], n = b.length * 8; "
@@ -649,9 +652,9 @@ SEND_SCRIPT = ("(() => { const want = __WANT__; " + _READ + _SHA + "const host =
                "const same = words !== null && sha(words) === want.digest; const controls = area ? [...area.querySelectorAll(linked ? "
                "'button' : '[aria-label]')].filter(e => !box.contains(e) && !e.disabled && /^(press enter to send|send)$/i.test("
                "label(e).trim())) : []; const sent = here === want.to && same && staged === 0 && marks === 0 && inline === 0 && "
-               "controls.length === 1; if (sent) controls[0].click(); return JSON.stringify({send: '" + SEND_MARK + "', url: "
+               "controls.length === 1; if (sent) controls[0].click(); return {send: '" + SEND_MARK + "', url: "
                "location.href, conversation: here === want.to, box: found.length > 1 ? 'ambiguous' : box ? 'found' : 'none', "
-               "words: same, staged, marks, inline, controls: controls.length, sent, after: box ? box.innerText : null}); })()")
+               "words: same, staged, marks, inline, controls: controls.length, sent, after: box ? box.innerText : null}; })()")
 ADDRESS_KEYS = ("to", "cc", "bcc", "channel", "channel_id", "chat_id", "space_id", "space_name", "thread_id", "thread_ts",
                 "user_id", "recipient", "recipients", "issueIdOrKey", "owner", "repo", "pull_number", "issue_number")
 

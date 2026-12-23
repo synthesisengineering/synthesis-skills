@@ -78,6 +78,44 @@ def headless_shell_flags():
     return ["--no-sandbox"] if in_a_sandbox() is True and os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" else []
 
 
+@pytest.fixture
+def browser_tool_prints():
+    """What Claude in Chrome's page-script tool prints for a script's result, as a function of that result.
+
+    Read in the extension's versions 1.0.94 to 1.0.122 and seen live on 2026-12-23. It judges each string alone: one
+    that looks like a key, or holds `=` with `;` or `&`, comes back as [BLOCKED: ...], and one over 1,000 characters is
+    cut. Of a list it keeps the first 100 items, of an object five levels, and of the whole 51,200 characters. A script
+    that returned its report as one JSON string lost all past the first 1,000."""
+    withheld = (("Cookie/query string data", lambda s: "=" in s and (";" in s or "&" in s)),
+                ("JWT token", re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+").fullmatch),
+                ("Base64 encoded data", re.compile(r"[A-Za-z0-9+/]{20,}={0,2}").fullmatch),
+                ("Hex credential", re.compile(r"[a-fA-F0-9]{32,}").fullmatch))
+    key = re.compile(r"password|token|secret|api[_-]?key|auth|credential|private[_-]?key|access[_-]?key|bearer|session", re.I)
+
+    def cut(text, limit, mark):
+        units = text.encode("utf-16-le", "surrogatepass")  # the page counts UTF-16 units
+        return text if len(units) <= 2 * limit else units[:2 * limit].decode("utf-16-le", "replace") + mark
+
+    def kept(value, depth=0):
+        if depth > 5:
+            return "[TRUNCATED: Max depth exceeded]"
+        if isinstance(value, str):
+            why = next((says for says, judge in withheld if judge(value)), None)
+            return f"[BLOCKED: {why}]" if why else cut(value, 1000, "[TRUNCATED: a string stops at 1,000 characters]")
+        if isinstance(value, dict):
+            return {name: "[BLOCKED: Sensitive key]" if key.search(name) else kept(item, depth + 1) for name, item in value.items()}
+        if isinstance(value, list):
+            more = [f"[TRUNCATED: {len(value) - 100} more items]"] if len(value) > 100 else []
+            return [kept(item, depth + 1) for item in value[:100]] + more
+        return value
+
+    def printed(value):
+        text = kept(value) if isinstance(value, str) else json.dumps(kept(value), indent=2, ensure_ascii=False)
+        return cut(text, 51200, "\n[OUTPUT TRUNCATED: Exceeded 50KB limit]")
+
+    return printed
+
+
 def pytest_collection_modifyitems(config, items):
     """SYNTHESIS_SANDBOX_TESTS=elsewhere leaves out the tests that ask for need_sandbox and =only runs no others, so two
     jobs that say one each run every test once. The run's last lines say how many, and the kernel's answer."""

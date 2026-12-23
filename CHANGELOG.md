@@ -17,6 +17,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - `synthesis sends batch` refuses a LinkedIn or Messenger entry in a session without Claude Code’s `browser_batch`, such as a Codex session, before it asks for your code. A batch opened there could never have sent that entry. The refusal says to make the reply alone, on a code of its own, or to prepare the batch in a Claude Code session.
 - A release no longer waits for the merged commit's own test run when the pull request's run already tested the same files. While that run has not ended, the release tool accepts the pull request's run in its place, only where GitHub and a fresh clone show all of this: the release commit is that pull request's merge and left its files as they were; merging its head into each commit `main` held meanwhile gives the same files, so the run tested them whichever commit it began against; the pull request was into `main` throughout, from a branch of this repository; and every run for its head passed, the pull request's own in every job, none skipped. The release's output names the run it went by. Anything not shown, and any failed run of the release commit, waits for that commit's own run as before. An install by tag follows the same rule.
 
+### Fixed
+
+- Messenger's daily read can be saved. Claude in Chrome cuts a string that a page script returns at 1,000 characters, and the read came back as one string, so every read was cut. It now comes back as an object of short strings within that tool's limits. A read the tool cut is refused, never taken as complete. Where the tool keeps back a line that looks like a key or a link with several parameters, the chat still shows, its words are counted as withheld, and the report says how to read them without opening the chat.
+- A Messenger chat saved from its page (`synthesis-message-exports` 1.0.2) comes through the same limits: a long message is put back together whole, one the browser tool withheld is counted and never written, and a log too long for one read is read in parts, with the messages left out counted.
+- The report of a Messenger reply sent in a batch is no longer lost when the reply holds a link with several parameters. The browser tool withheld the whole report, so a reply that had gone out could be listed as unconfirmed.
+- LinkedIn's daily read is saved with the browser's page-text tool. A page script's result, which the steps offered before, would have been cut the same way.
+
 ## [5.75.0] - 2026-12-22
 
 ### Changed

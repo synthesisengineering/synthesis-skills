@@ -5368,6 +5368,20 @@ PLUGIN_BUDGET += 380
 CORE_BUDGET += 24 + 3
 PLUGIN_BUDGET += 24 + 3 + 104
 
+# And every page script within what the browser tool hands back (A96, seen live on 2026-12-23: it cut a report returned
+# as one string at 1,000 characters). CORE, 3 more: sends.py, the note on why each script returns an object. PLUGIN, 127
+# more: those 3, 40, 46 and 38. messenger_messages.py, 40: the docstring 2; WITHHELD 1; the extractor 18 (hundreds 1, a
+# row's lines 5, the page's lines 3, a row's text read once 1, the room left in one read 6, the rows and those left out
+# 2); loaded 7 (its docstring 1, the parts joined and a cut read refused 6); entry 5 (a name kept back 3, whose words
+# were kept back 2); parse 6 (--end refused with rows left out 2, the line's words on withheld and left-out rows 2 and on
+# a read that holds no more 2); a row's mark 1. chat_page.py, 46: the docstring 3; the extractor 17 (hundreds and pieces
+# 2, the labels in pieces 2, the page's lines 3, the first message read and the room left 10); WITHHELD 1 and its count's
+# words 1; loaded 17 (its docstring 1, the tabs after the value 6, a cut read refused 4, the pieces joined 6); read_chat
+# 5 (a withheld message 3, each read's end 2); the coverage line 2. conftest.py, 38: browser_tool_prints, what that tool
+# prints for a script's result, for the three test files that hand one on (its docstring 6, its 2 blank lines).
+CORE_BUDGET += 3
+PLUGIN_BUDGET += 3 + 40 + 46 + 38
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

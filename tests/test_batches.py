@@ -792,13 +792,13 @@ def test_a_failed_composer_runtime_reports_its_error_and_runs_only_once(monkeypa
 
 def _composer_on(page: str) -> dict:
     """The shipped check's report on a page built by `page` (JavaScript that sets `body`, `focus` and `href`)."""
-    return json.loads(json.loads(_on_page(page, sends.COMPOSER_CHECK))["report"])
+    return json.loads(_on_page(page, sends.COMPOSER_CHECK))["report"]
 
 
 def _send_on(page: str, entry=CHAT) -> tuple:
     """(the entry's send script's report, the controls it clicked) on a page built by `page`."""
     done = json.loads(_on_page(page, sends.send_script(entry)))
-    return json.loads(done["report"]), done["clicks"]
+    return done["report"], done["clicks"]
 
 
 # The live shapes (the coordinator's reads of 2026-11-14 and -15): in plain mode the composer is its parent's only
@@ -1483,7 +1483,7 @@ def test_the_focus_script_puts_the_cursor_in_the_one_box_and_does_nothing_else(p
     """LinkedIn loads a conversation with the cursor outside its box, and a send step holds no click."""
     quick = sends.COMPOSER_FOCUS.replace("+ 10000", "+ 300")  # a page with no box is waited on for ten seconds
     done = json.loads(_on_page(page.replace("const focus = box", "const focus = body"), quick))
-    report = json.loads(done["report"])
+    report = done["report"]
     assert report["box"] == ("found" if found else "none") and report["focused"] is done["focused"] is found and done["clicks"] == []
 
 
@@ -1506,6 +1506,26 @@ def test_a_linkedin_entry_goes_once_as_one_send_step_and_its_ledger_line_says_wh
         {"type": "tool_result", "tool_use_id": "toolu_note", "content": [{"type": "text", "text": json.dumps(report)}]}]}})
     assert today()[-1]["sent"] is True
     assert sent(note())  # spent
+
+
+@pytest.mark.parametrize("words", ["Thanks; Tuesday & Thursday both work.", "The page is https://example.com/a?b=1&c=2, if it helps.",
+                                   "A long one. " * 120 + "Done."], ids=["two-signs", "a-link", "a-long-reply"])
+@pytest.mark.parametrize("mine", [NOTE, CHAT], ids=["linkedin", "messenger"])
+def test_a_send_report_comes_through_the_browser_tool_whole(mine, words, browser_tool_prints):
+    """A LinkedIn conversation's address ends in `==`, and the browser tool keeps back a string that holds `=` with `;` or
+    `&`: as one string the report was lost for any reply with either sign, and the ledger said the send was unconfirmed."""
+    entry = {**mine, "text": words}
+    granted([entry])
+    opened(THREAD if mine is NOTE else E2EE)
+    call = note(entry) if mine is NOTE else step(entry)
+    assert guards.check(CHROME, call, CONFIG, session={**SESSION, "transcript_path": str(RECORD), "tool_use_id": "toolu_reply"}) is None
+    page = linkedin([words]) if mine is NOTE else ready(text=words + "\n")
+    printed = browser_tool_prints(_send_on(page, entry)[0])
+    _record({"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_reply", "content": [{"type": "text", "text": printed}]}]}})
+    assert today()[-1]["sent"] is True, printed
+    check = json.loads(browser_tool_prints(_composer_on(page)))
+    assert (check["box"], check["staged"], check["marks"]) == ("found", 0, 0)  # the counts stand whatever the box holds
 
 
 @pytest.mark.parametrize("change", ["the-script-changed", "another-script", "on-another-tab", "a-click-instead"])
@@ -1937,10 +1957,10 @@ def test_the_sender_hands_the_guard_its_own_run(monkeypatch, recipient_check_fil
 
 
 def _reported(sent_it: bool, call: str) -> None:
-    report = json.dumps({"send": sends.SEND_MARK, "url": E2EE, "conversation": True, "box": "found", "words": sent_it,
-                         "staged": 0, "marks": 0, "inline": 0, "controls": 1, "sent": sent_it, "after": "" if sent_it else REPLY})
+    report = {"send": sends.SEND_MARK, "url": E2EE, "conversation": True, "box": "found", "words": sent_it,
+              "staged": 0, "marks": 0, "inline": 0, "controls": 1, "sent": sent_it, "after": "" if sent_it else REPLY}
     _record({"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": call, "content": [{"type": "text", "text": json.dumps(report)}]}]}})
+        {"type": "tool_result", "tool_use_id": call, "content": [{"type": "text", "text": json.dumps(report, indent=2)}]}]}})
 
 
 @pytest.mark.parametrize("outcome", ["sent", "declined", "unread"])
