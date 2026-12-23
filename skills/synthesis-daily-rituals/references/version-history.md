@@ -16,6 +16,18 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.33.0 — LinkedIn is no longer read
+
+v3.33.0 retires the LinkedIn message read that v3.8.0 added. LinkedIn does not allow third-party software or browser
+extensions that automate activity on its website, and says that members who use such tools risk having their accounts
+restricted or shut down. A ritual that reads the conversation list in the principal's signed-in browser is such a
+tool, and it put that account at risk on every run. Binding rule 13 now says the rituals never read LinkedIn: the
+principal reads it, and an agent works from an export, LinkedIn's notification emails or text the principal pastes.
+`linkedin_messages.py` and its tests are gone. `sync_watermark.py` refuses the `linkedin` surface, and a sweep's plan
+lists no LinkedIn inbox: where a workspace still declares `.agents/linkedin-sync.yaml`, the plan says in one line
+that the file is no longer read. The reference file and every retired line are kept word for word in
+[preserved-linkedin-messages.md](preserved-linkedin-messages.md). Messenger's read is unchanged.
+
 ## v3.32.0 — A further heading read by name, the count on a passing result, a link compared by its file
 
 On 2026-12-20 an operations seat ran a full comparison on the released check and reported three limits, each apart
@@ -206,7 +218,7 @@ read, the focused one and the other one, where messages from people the account 
 to are filed; each has its own address and its own watermark target. The read opens LinkedIn's
 new-message view, because the bare messaging page opens the newest conversation by
 itself and marks it read, and it stops at a named day, because the list loads older conversations
-for as long as it is scrolled ([linkedin-messages.md](linkedin-messages.md)). A principal had found
+for as long as it is scrolled ([linkedin-messages.md](preserved-linkedin-messages.md)). A principal had found
 messages there that no ritual had shown him. The deadline sweep also reads folders a workspace declares as
 `records_dirs` (drafts, a ledger): nine draft files and a ledger carried their own `**Decays:**`
 lines and were never read. A plan outranks a record.

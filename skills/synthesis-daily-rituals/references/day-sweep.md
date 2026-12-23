@@ -35,14 +35,14 @@ same [scripts](scripts.md) as the mid-day sync.
    thread predates the window. For a mailbox or conversation that has never
    been read, use the workspace's backfill bound and report the earliest time
    covered. Keep a partial enumeration visible as a gap in the plan.
-   The plan lists each due mailbox and each LinkedIn or Messenger inbox named by
+   The plan lists each due mailbox and each Messenger inbox named by
    this workspace’s declaration. A newly included inbox appears on its first sweep.
 2. **Every declared source, from its last verified read.** Open the run:
    `python3 -s <rituals>/scripts/sync_watermark.py begin --workspace <W> --label day-sweep`. Read each source the plan
    lists the way the mid-day sync reads it, each `oldest` from `sync_watermark.py window` and each saved read recorded
    with `advance`: Slack (`/synthesis-slack-sync`), Google Chat (`gchat_preflight.py`), each due mailbox through
    `mailboxes.py`, its inbound mail and the principal's own sent mail, every messaging platform and inbox the workspace
-   declares (LinkedIn, Messenger, local messages through `synthesis-local-messaging`), meeting notes and transcripts
+   declares (Messenger, local messages through `synthesis-local-messaging`), meeting notes and transcripts
    (`synthesis-meeting-transcripts`, Step 0), document comments, and the recordings below. Each source keeps its own
    read and custody rules. A source that fails or reads stale is deferred with its reason (`defer`; `unreachable: ...`
    when its transport failed) and named as a gap: its watermark stays where it was, and the healthy sources go on.

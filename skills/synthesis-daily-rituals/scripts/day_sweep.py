@@ -40,7 +40,6 @@ from urllib.parse import unquote
 sys.dont_write_bytecode = True  # an installed plugin must stay byte-identical; Muse verifies its bundle
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decay_sweep  # noqa: E402  (it finds the synthesis runtime, or says that it cannot)
-import linkedin_messages  # noqa: E402
 import mailboxes  # noqa: E402
 import meeting_briefs as briefs  # noqa: E402
 import messenger_messages  # noqa: E402
@@ -97,7 +96,7 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
                               "state": "held" if held else "read" if through else "never read",
                               "deferral": deferral.get("reason") if held else None, "sent_mail": surface == "email"})
     configured = {"email": due} if due is not None else {}
-    for surface, reader in (("linkedin", linkedin_messages), ("messenger", messenger_messages)):
+    for surface, reader in (("messenger", messenger_messages),):
         declaration = agents / f"{surface}-sync.yaml"
         if declaration.is_file():
             owner, inboxes = reader.declared_inboxes(declaration)
@@ -108,7 +107,7 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
         for target in targets:
             add(surface, target)
     for surface, entry in sorted(store["surfaces"].items()):
-        if surface in configured:  # the workspace decides which inboxes are due in this sweep
+        if surface in configured or surface in watermarks.RETIRED:  # the workspace decides which inboxes are due
             continue
         for target in sorted(entry.get("targets") or {}):
             add(surface, target)
@@ -133,6 +132,7 @@ def plan(workspace: str, root: Path, now: datetime, seats: bool) -> dict:
             "cleanup": (Path.home() / ".synthesis" / "inbox-cleanup" / "scopes.yaml").is_file(),
             "recordings": recorder and recorder["provider"].strip(), "concurrent_seats": seats,
             "travel": (int(travel.get("days", 7)) if isinstance(travel, dict) else 7) if travel else None,
+            "retired": sorted(s for s in watermarks.RETIRED if (agents / f"{s}-sync.yaml").is_file()),
             "skipped": {"repositories": repos}}
 
 
@@ -141,6 +141,8 @@ def plan_text(found: dict) -> list:
     lines = [f"day sweep {found['sweep']} today for {found['workspace']} at {when:%a %Y-%m-%d %H:%M}"
              + (f" (the last at {found['last'][11:16]})" if found["last"] else "")]
     lines.extend(f"DISCOVER  {surface:<34} {DISCOVERY[surface]}" for surface in found["discover"])
+    lines.extend(f"RETIRED   {surface:<34} .agents/{surface}-sync.yaml is still declared; no ritual reads {surface} any more"
+                 for surface in found["retired"])
     for row in found["sources"]:
         since = f"from {watermarks.human(datetime.fromisoformat(row['from']))}" if row["from"] else ""
         lines.append(f"{dict(read='READ', held='HELD').get(row['state'], 'NEW'):<9}{row['key']:<34}" + (

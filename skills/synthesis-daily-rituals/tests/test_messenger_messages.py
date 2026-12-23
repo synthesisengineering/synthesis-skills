@@ -254,7 +254,7 @@ def test_the_text_report_is_the_coverage_line_then_the_chats_owed_then_the_nudge
 
 
 def test_the_watermark_moves_only_with_the_readers_coverage(tmp_path):
-    """The list loads as it scrolls, so a read covers only as far back as it was scrolled, like LinkedIn's."""
+    """The list loads as it scrolls, so a read covers only as far back as it was scrolled."""
     spec = importlib.util.spec_from_file_location("sync_watermark", SCRIPTS / "sync_watermark.py")
     marks = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(marks)

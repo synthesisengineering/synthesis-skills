@@ -174,7 +174,10 @@ alone can do after the variable changes: run every job again.
   from a checkout's copy, or the tool run any other way, waits for the principal's code. The checkout only says what is
   released: the tool refuses unless the tree is clean, the manifests and CHANGELOG agree, HEAD is the tip of GitHub's
   `main` (read with git's own config left out; a tag of the version GitHub already has must name HEAD), the version is
-  no older than the running runtime or GitHub's highest version tag, and CI passed for HEAD there. It then makes a fresh clone of the
+  no older than the running runtime or GitHub's highest version tag, and CI passed for HEAD there. While HEAD's own run
+  has not ended, the run of the pull request whose merge HEAD is stands for it, only where GitHub and a fresh clone show
+  that it tested exactly HEAD's files and passed every job, none skipped; the release skill's reference lists what must
+  be shown, and what is not shown waits for HEAD's own run. It then makes a fresh clone of the
   repository from GitHub at that commit in the protected releases folder, and everything after comes from that clone.
   It holds the release train (a board claim on the main checkout's `CHANGELOG.md`; another live session holding it
   means another release is under way, and the script names it), builds and checks the five collections from the
@@ -208,7 +211,7 @@ alone can do after the variable changes: run every job again.
   exits 0; a hook approval only the person can give in a harness (Codex asks again only when a release changes a
   declaration in its own `hooks.json`, or an upgrade changes how it hashes one) is named as waiting, not counted.
 - `~/.synthesis/v5/bin/synthesis-release --install-only --tag v<version>` installs a released tag from a fresh clone of
-  it, after drift: GitHub must serve the tag on its `main` with CI passed, and nothing older than the running runtime or
+  it, after drift: GitHub must serve the tag on its `main` with CI passed (by the same rule), and nothing older than the running runtime or
   GitHub's highest version tag installs. On a new Mac, where no runtime is installed yet, the checkout's copy runs it
   (`python3 skills/synthesis-skills-manager/scripts/release.py --install-only --tag v<version>`).
 - Releasing 5.31.0, the first version whose release tool builds the collections with its fresh clone's own
