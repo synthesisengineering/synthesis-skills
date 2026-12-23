@@ -4,6 +4,13 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.76.1] - 2026-12-23
+
+### Fixed
+
+- Messenger's daily read takes an empty archive for what it is. The page puts its words `No archived chats` in a row of the list. That row was counted as a chat that could not be read, so an empty archive never had a complete read. With `--empty` it now has one.
+- The health check of something other people rely on may name a file in the home folder with `~`. `synthesis doctor` asks for that form, since the ritual config goes from Mac to Mac, but the check was started without it being filled in, so an entry written as the doctor asks was reported down.
+
 ## [5.76.0] - 2026-12-23
 
 ### Added

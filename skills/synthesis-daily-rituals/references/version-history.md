@@ -16,6 +16,17 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.34.1 — An empty archive, and the home folder in a service's check
+
+The released extractor's first read of all three Messenger inboxes, on 2026-12-23, found the archive empty: its panel
+holds the grid, and the grid one row with the page's words `No archived chats`. `parse` counted that row as a chat it
+could not read. A row that holds the inbox's own empty words and no link, options button or age is now the page saying
+the inbox is empty, and `--empty` makes that a complete read. A chat that bears those words as its name is still a chat.
+
+The same evening the doctor's home paths check failed a `relied_on` entry that named its script by the full home path,
+and asked for `~`. `relied_on.py` starts a check with no shell, so an entry written that way would have been down for
+ever. A `~` that starts a word is now the home folder, put in before the guard judges the words.
+
 ## v3.34.0 — Where a reply to a listed message is written and sent
 
 The references on LinkedIn's and Messenger's lists now name the steps for answering a message on either site
