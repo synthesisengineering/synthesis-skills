@@ -5349,6 +5349,22 @@ PLUGIN_BUDGET += 105 + 1 + 4 + 36 + 10 + 20
 CORE_BUDGET += 380
 PLUGIN_BUDGET += 380
 
+# 5.76.0 the daily rituals stop reading LinkedIn, and the release tool lets a pull request's own passing run stand for
+# its merge's while that one has not ended (A94, A95). The core is unchanged. PLUGIN, 118 fewer. Removed, 238:
+# linkedin_messages.py, the reader of LinkedIn's conversation list, whole. sync_watermark.py, 14: RETIRED, the surfaces
+# no ritual reads, 3 (its comment 2, its line 1); _read, which refuses one, 7 (its def 1, its 4 lines and the 2 blank
+# lines after it); its call in window, advance, defer and status, 4. day_sweep.py, 2: the plan's "retired" entry 1 and
+# the 2 lines that print it, less the reader's import 1. release.py, 104: the header's sentence on the rule 2; BASES,
+# the bound, 1, and BASE_MOVES, the question put to GitHub, 5 (its comment 2, its 3 lines); _gh, one read of GitHub
+# tried again after a server error, 10 (its def 1, its docstring 1, the loop 5, its return 1 and the 2 blank lines after
+# it); ci_state 3 (24 lines where it was 21: its loop is _gh's, and it asks pull_request_run, refuses with its reason
+# or prints the run it went by); pull_request_run, what GitHub must show, 53 (its def 1, its docstring 7, its read 2,
+# the pull request GitHub names 8, its base never moved 8, the files 3, the branch's pull requests 6, the head's runs
+# 5, the pull request's own 3, their jobs 6, its return 2 and the 2 blank lines after it); other_files, what the fresh
+# clone must show, 30 (its def 1, its docstring 5, the clone made 4 and removed 3, its read of git 3, the merge and its
+# files 5, the commits main has 3, the merge into each 3, its return 1 and the 2 blank lines after it).
+PLUGIN_BUDGET += -238 + 14 + 2 + 104
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

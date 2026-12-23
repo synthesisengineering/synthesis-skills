@@ -1279,20 +1279,33 @@ def test_a_manifest_that_cannot_be_read_stops_the_plan(tmp_path, monkeypatch):
 
 def test_sweep_lists_each_configured_social_inbox_including_its_first_read(tmp_path, monkeypatch):
     root = workspace(tmp_path, monkeypatch)
-    agents = root / ".agents"
-    (agents / "linkedin-sync.yaml").write_text("workspace: desk\n", encoding="utf-8")
-    (agents / "messenger-sync.yaml").write_text("workspace: desk\ninboxes: [chats, requests]\n", encoding="utf-8")
+    (root / ".agents" / "messenger-sync.yaml").write_text("workspace: desk\ninboxes: [chats, requests]\n", encoding="utf-8")
     previous = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=2)
-    for surface, inbox in (("linkedin", "focused"), ("messenger", "chats"), ("messenger", "archived")):
-        WATERMARKS.advance(WS, surface, previous.isoformat(), [inbox], now=previous,
+    for inbox in ("chats", "archived"):
+        WATERMARKS.advance(WS, "messenger", previous.isoformat(), [inbox], now=previous,
                            coverage={"inbox": inbox, "coverage": {"through": previous.isoformat()}})
-    sources = rows(plan(tmp_path))
-    for key in ("linkedin:focused", "messenger:chats"):
-        assert datetime.fromisoformat(sources[key]["from"]) == previous
-    for key in ("linkedin:other", "messenger:requests"):
-        assert sources[key]["state"] == "never read" and sources[key]["from"] is None
+    found = plan(tmp_path)
+    sources = rows(found)
+    assert datetime.fromisoformat(sources["messenger:chats"]["from"]) == previous and found["retired"] == []
+    assert sources["messenger:requests"]["state"] == "never read" and sources["messenger:requests"]["from"] is None
     assert "messenger:archived" not in sources
     assert WATERMARKS.window(WS, "messenger", "archived")["oldest"] == int(previous.timestamp())
+
+
+def test_sweep_reads_no_retired_surface_and_says_so_where_one_is_still_declared(tmp_path, monkeypatch):
+    root = workspace(tmp_path, monkeypatch)
+    (root / ".agents" / "linkedin-sync.yaml").write_text("workspace: desk\n", encoding="utf-8")
+    previous = datetime.now(TZ).replace(microsecond=0) - timedelta(hours=2)
+    with monkeypatch.context() as before:  # a watermark kept from when the surface was still read
+        before.setattr(WATERMARKS, "RETIRED", frozenset())
+        WATERMARKS.advance(WS, "linkedin", previous.isoformat(), ["focused"], now=previous)
+    found = plan(tmp_path)
+    assert found["retired"] == ["linkedin"] and not [key for key in rows(found) if key.startswith("linkedin")]
+    said = run(tmp_path, "plan", "--workspace", WS).stdout
+    assert ".agents/linkedin-sync.yaml is still declared; no ritual reads linkedin any more" in said
+    (root / ".agents" / "linkedin-sync.yaml").unlink()
+    found = plan(tmp_path)
+    assert found["retired"] == [] and not [key for key in rows(found) if key.startswith("linkedin")]
 
 
 def test_sweep_holds_a_social_inbox_declaration_for_another_workspace(tmp_path, monkeypatch):

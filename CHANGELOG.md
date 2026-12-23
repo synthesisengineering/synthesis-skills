@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [5.76.0] - 2026-12-23
+
+### Changed
+
+- A release no longer waits for the merged commit's own test run when the pull request's run already tested the same files. While that run has not ended, the release tool accepts the pull request's run in its place, only where GitHub and a fresh clone show all of this: the release commit is that pull request's merge and left its files as they were; merging its head into each commit `main` held meanwhile gives the same files, so the run tested them whichever commit it began against; the pull request was into `main` throughout, from a branch of this repository; and every run for its head passed, the pull request's own in every job, none skipped. The release's output names the run it went by. Anything not shown, and any failed run of the release commit, waits for that commit's own run as before. An install by tag follows the same rule.
+
+### Removed
+
+- The daily rituals no longer read LinkedIn messages. LinkedIn does not allow software that automates activity on its site and can restrict a member's account for it. The reader, its reference and its checklist steps are gone from day start, day end, the mid-day sync and the day sweep; the retired text is kept word for word in the skill's `references/preserved-linkedin-messages.md`. `sync_watermark.py` refuses the `linkedin` surface and says what to delete, and the day sweep's plan names a `.agents/linkedin-sync.yaml` that is still declared. Work from what you hand over yourself: an export, LinkedIn's notification emails, pasted text.
+
 ## [5.75.0] - 2026-12-22
 
 ### Changed

@@ -29,8 +29,8 @@ or receipt is required (2026-10-01: requiring them stopped every bookmark).
     sync_watermark.py window  --workspace W --surface S [--target T]
     sync_watermark.py advance --workspace W --surface S --through TS [--target T ...] [--surface-level]
                               [--coverage FILE]   (required for a local message store: imessage, whatsapp;
-                                                   and for linkedin and messenger, whose lists are read only as far
-                                                   as they scrolled)
+                                                   and for messenger, whose list is read only as far
+                                                   as it scrolled)
     sync_watermark.py defer   --workspace W --surface S [--target T] --reason TEXT
     sync_watermark.py status  --workspace W --surface S ... [--target S:T ...] [--targets-from FILE]
                               [--since run|TS] [--max-age 4h]
@@ -58,9 +58,12 @@ DEFERRAL_MAX_AGE = timedelta(days=1)  # an indefinite silence is how a gap becom
 # Stores read on this Mac hold only what their app last synced, so their watermark moves no further than the reader
 # read (its coverage.through). 2026-10-26: a quit WhatsApp's store held messages only to Sat 07:26, its watermark was
 # advanced by hand to the window's end, 20:45, and nothing in between was ever read.
-# LinkedIn's conversation list and Messenger's chat list are the same kind of source: each loads as it scrolls, so a
-# read covers only as far back as it was scrolled, and `linkedin_messages.py` and `messenger_messages.py` state that reach.
-LOCAL_STORES = frozenset({"messages", "imessage", "whatsapp", "sms", "linkedin", "messenger"})
+# Messenger's chat list is the same kind of source: it loads as it scrolls, so a read covers only as far back as it
+# was scrolled, and `messenger_messages.py` states that reach.
+LOCAL_STORES = frozenset({"messages", "imessage", "whatsapp", "sms", "messenger"})
+# No ritual reads LinkedIn: it does not allow software that automates activity on its site, and can restrict the
+# member's account for it. A watermark kept from before stays in the store, never due and never moved.
+RETIRED = frozenset({"linkedin"})
 OWN_READ_SURFACES = LOCAL_STORES | {"slack", "gchat", "email"}
 _EPOCH = re.compile(r"\A([1-9]\d{9})(?:\.\d+)?\Z")  # ten digits, no leading zero
 _EPOCH_MS = re.compile(r"\A[1-9]\d{12}\Z")
@@ -190,6 +193,13 @@ def _key(surface: str, target: str | None = None) -> str:
     return surface if target is None else f"{surface}:{target}"
 
 
+def _read(*surfaces: str) -> None:
+    gone = sorted(RETIRED.intersection(surfaces))
+    if gone:
+        raise ValueError(f"{gone[0]} is retired: no ritual reads it. Leave it out of the declared set and delete "
+                         f".agents/{gone[0]}-sync.yaml")
+
+
 def read_start(data: dict, surface: str, target: str | None):
     through = _stored(_entry(data, surface, target).get("through"))
     if through:
@@ -231,6 +241,7 @@ def begin(workspace: str, label: str = "", now: datetime | None = None, home: Pa
 
 def window(workspace: str, surface: str, target: str | None = None, now: datetime | None = None,
            home: Path | None = None) -> dict:
+    _read(surface)
     data = load(workspace, home)
     cutoff = _stored((data.get("run") or {}).get("cutoff"))
     clock = now or now_local()
@@ -278,6 +289,7 @@ def advance(workspace: str, surface: str, through: str, targets=(), now: datetim
             home: Path | None = None, surface_level: bool = False, coverage=None) -> dict:
     """Record a successful write; never backwards, never into the future, and a local message store never past
     what its reader read."""
+    _read(surface)
     moment = now or now_local()
     targets = [_checked(t) for t in targets]  # every id before anything is written
     new = parse_moment(through, moment)
@@ -320,6 +332,7 @@ def advance(workspace: str, surface: str, through: str, targets=(), now: datetim
 
 def defer(workspace: str, surface: str, reason: str, target: str | None = None,
           now: datetime | None = None, home: Path | None = None) -> dict:
+    _read(surface)
     if not reason.strip():
         raise ValueError("a deferral requires a reason")
     _checked(target)
@@ -353,6 +366,7 @@ def status(workspace: str, surfaces=(), targets: dict | None = None, *, since=No
     data = load(workspace, home)
     targets = targets or {}
     names = sorted(set(surfaces) | set(targets))
+    _read(*names)
     if not names:
         raise ValueError("status requires the declared surface set: every surface with --surface and every "
                          "target with --target or --targets-from; an empty set cannot vouch for a ritual")
@@ -423,8 +437,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--through", required=True, help=moment_help)
             p.add_argument("--target", action="append", default=[])
             p.add_argument("--surface-level", action="store_true")
-            p.add_argument("--coverage", help="the reader's output (JSON); required for imessage, whatsapp, "
-                           "linkedin and messenger, whose watermark stops at its coverage.through")
+            p.add_argument("--coverage", help="the reader's output (JSON); required for imessage, whatsapp "
+                           "and messenger, whose watermark stops at its coverage.through")
         if name == "defer":
             p.add_argument("--reason", required=True)
         if name == "status":

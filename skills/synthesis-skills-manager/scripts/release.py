@@ -24,6 +24,8 @@ Stages, each gating the next:
      newest entry is this version; HEAD the tip of GitHub's main, read with git's own config left out, and the
      version's tag there (if any) HEAD; nothing older than the running runtime or GitHub's latest release; CI passed
      for HEAD on that repository. An install names a tag GitHub serves, CI passed for it, no older than either.
+     While the commit's own run has not ended, the run of the pull request whose merge it is stands for it, only
+     where GitHub and a fresh clone show that it tested exactly these files and passed every job (`pull_request_run`).
   2. A fresh clone of the repository from GitHub at that commit, in the protected releases folder. An install's tag
      must be on its main there.
   3. Release train: a board claim on the main checkout's CHANGELOG.md. Another live session
@@ -95,6 +97,12 @@ CANONICAL_URL = f"https://github.com/{CANONICAL}.git"
 BUILD = "skills/synthesis-skills-manager/scripts/build_collections.py"  # the collections' build, the clone's own copy
 TAG = re.compile(r"v\d+\.\d+\.\d+")
 STALE_CLONE = 6 * 3600  # seconds: no release runs this long, so an older clone whose run is gone is left over
+BASES = 20  # the most commits main may hold that a pull request's head does not, for its run to stand for its merge's
+# The events that say a pull request's base was changed, or moved back while it was open: a run before one tested a
+# merge into something main no longer is.
+BASE_MOVES = ("query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest("
+              "number:$number){timelineItems(first:1,itemTypes:[BASE_REF_CHANGED_EVENT,"
+              "AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT,BASE_REF_FORCE_PUSHED_EVENT]){nodes{__typename}}}}}")
 FORMULA = "Formula/synthesis.rb"
 FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 # GitHub's own server errors, which the same request usually gets past a moment later. An error body GitHub sends
@@ -151,25 +159,121 @@ def retrying(stage, *args, attempts: int = 3, wait: float = 20, sleep=time.sleep
             sleep(wait * attempt)
 
 
-def ci_state(repo: Path, sha: str, run=setup.run, sleep=time.sleep) -> tuple:
-    """(passed, detail) for HEAD's CI on GitHub. Unknown is not passed."""
+def _gh(run, sleep, repo: Path, *argv: str) -> tuple:
+    """(what a `gh` read printed, parsed, or None; its last line), read again after a GitHub server error."""
     for attempt in range(1, 4):
-        proc = run(["gh", "run", "list", "-R", f"github.com/{CANONICAL}", "--commit", sha, "--json",
-                    "status,conclusion,workflowName", "--limit", "50"], 60, cwd=str(repo))
+        proc = run(["gh", *argv], 60, cwd=str(repo))
         if proc.returncode == 0 or attempt == 3 or not TRANSIENT.search(setup._tail(proc)):
             break
         sleep(10 * attempt)
-    runs = setup._json(proc.stdout) if proc.returncode == 0 else None
+    return (setup._json(proc.stdout) if proc.returncode == 0 else None), setup._tail(proc)
+
+
+def ci_state(repo: Path, sha: str, run=setup.run, sleep=time.sleep) -> tuple:
+    """(passed, detail) for HEAD's CI on GitHub. Unknown is not passed. While HEAD's own run has not ended, the run of
+    the pull request whose merge HEAD is stands for it, where GitHub and a fresh clone show that it tested HEAD's files."""
+    runs, tail = _gh(run, sleep, repo, "run", "list", "-R", f"github.com/{CANONICAL}", "--commit", sha, "--json",
+                     "status,conclusion,workflowName", "--limit", "50")
     if not isinstance(runs, list):
-        return False, f"cannot read CI for {sha[:12]} (is gh installed and signed in?): {setup._tail(proc)}"
+        return False, f"cannot read CI for {sha[:12]} (is gh installed and signed in?): {tail}"
     if not runs:
         return False, f"no CI run for {sha[:12]} yet; push it and wait for CI"
     pending = [r.get("workflowName", "?") for r in runs if r.get("status") != "completed"]
     failed = [r.get("workflowName", "?") for r in runs if r.get("status") == "completed"
               and r.get("conclusion") not in ("success", "skipped", "neutral")]
-    if pending or failed:
-        return False, f"CI for {sha[:12]}: running {pending or 'none'}, failed {failed or 'none'}"
-    return True, f"CI passed for {sha[:12]} ({len(runs)} run(s))"
+    if not pending and not failed:
+        return True, f"CI passed for {sha[:12]} ({len(runs)} run(s))"
+    detail = f"CI for {sha[:12]}: running {pending or 'none'}, failed {failed or 'none'}"
+    if failed:  # a run of these files that failed is newer evidence than a pull request's run that passed
+        return False, detail
+    stands, how = pull_request_run(repo, sha, set(pending), run, sleep)
+    if not stands:
+        return False, f"{detail}; the pull request's run does not stand for it: {how}"
+    print(how, flush=True)  # the release's own output names the run it went by
+    return True, how
+
+
+def pull_request_run(repo: Path, sha: str, workflows: set, run=setup.run, sleep=time.sleep) -> tuple:
+    """(stands, detail): whether the pull request whose merge `sha` is had a run of each of `workflows` that tested
+    exactly these files and passed every job. GitHub must name the pull request, into main from a branch of this
+    repository, its base never changed and never moved back; `other_files` must find no other files that a run on its
+    head can have tested; every pull request from that branch must have been into main, since a run on the same commit
+    for another base tested another merge; and every run for the head must have passed, the pull request's own in
+    every job, none skipped. What GitHub or git does not show is not assumed: the release then waits for HEAD's own
+    run, as before."""
+    def read(*argv: str):
+        return _gh(run, sleep, repo, *argv)[0]
+    pulls = read("api", f"repos/{CANONICAL}/commits/{sha}/pulls")
+    merges = [p for p in pulls if isinstance(p, dict) and p.get("merge_commit_sha") == sha] if isinstance(pulls, list) else []
+    pull = merges[0] if len(merges) == 1 else {}
+    source, number, (owner, name) = pull.get("head") or {}, pull.get("number"), CANONICAL.split("/")
+    head, branch = source.get("sha"), source.get("ref")
+    if (not head or not branch or not isinstance(number, int) or (pull.get("base") or {}).get("ref") != "main"
+            or (source.get("repo") or {}).get("full_name") != CANONICAL):
+        return False, f"GitHub names no pull request into main, from a branch of {CANONICAL}, whose merge {sha[:12]} is"
+    moved = read("api", "graphql", "-f", f"query={BASE_MOVES}", "-f", f"owner={owner}", "-f", f"name={name}", "-F",
+                 f"number={number}")
+    try:
+        moves = moved["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+    except (KeyError, TypeError):
+        moves = None
+    if moves != []:
+        return False, f"pull request #{number}'s base is not shown to have been main throughout, never moved back"
+    other = other_files(sha, head)
+    if other:
+        return False, other
+    same = read("api", "--method", "GET", f"repos/{CANONICAL}/pulls", "-f", "state=all", "-f", f"head={owner}:{branch}",
+                "-f", "per_page=100")
+    if (not isinstance(same, list) or not 0 < len(same) < 100
+            or any(not isinstance(p, dict) or (p.get("base") or {}).get("ref") != "main" for p in same)):
+        return False, (f"not every pull request from the branch {branch} is shown to be into main, so a run on "
+                       f"{head[:12]} may have tested another merge")
+    runs = read("run", "list", "-R", f"github.com/{CANONICAL}", "--commit", head, "--json",
+                "databaseId,event,headBranch,status,conclusion,workflowName", "--limit", "50")
+    if (not isinstance(runs, list) or len(runs) >= 50 or any(
+            not isinstance(r, dict) or r.get("status") != "completed" or r.get("conclusion") != "success" for r in runs)):
+        return False, f"not every run for {head[:12]}, the pull request's head, is shown complete and passed"
+    own = [r for r in runs if r.get("event") == "pull_request" and r.get("headBranch") == branch]
+    if not workflows or not workflows <= {r.get("workflowName") for r in own}:
+        return False, f"pull request #{number} has no run of {sorted(workflows)} on {head[:12]}"
+    for one in own:
+        jobs = read("api", f"repos/{CANONICAL}/actions/runs/{one.get('databaseId')}/jobs?filter=latest&per_page=100")
+        listed = jobs.get("jobs") if isinstance(jobs, dict) else None
+        if (not isinstance(listed, list) or not listed or jobs.get("total_count") != len(listed)
+                or any(not isinstance(j, dict) or j.get("conclusion") != "success" for j in listed)):
+            return False, f"run {one.get('databaseId')} of pull request #{number} is not shown to have passed every job"
+    return True, (f"CI passed for the files of {sha[:12]} in pull request #{number}'s run on {head[:12]} ({len(own)} "
+                  f"run(s), every job); its own run has not ended")
+
+
+def other_files(sha: str, head: str) -> str:
+    """Why a pull request's run on `head` may have tested other files than the merge `sha` holds; nothing when it
+    cannot have. Read in a fresh clone, GitHub's own objects, as a release builds from one, never in the checkout. Such
+    a run tests `head` merged into main as main stood when the run began. So `sha` must be the merge of `head` that
+    left its files as they were, and merging `head` into each commit main may have stood at since `head` last held it
+    (every commit main has that `head` has not; a bounded number) must give those files again."""
+    try:
+        clone = fresh_clone(sha)
+    except setup.SetupError as exc:
+        return str(exc)
+    try:
+        def out(*args: str):
+            done = git(clone, *args, clean=True)
+            return done.stdout.split() if done.returncode == 0 else None
+        parents = (out("rev-list", "--parents", "-n", "1", sha) or [])[1:]
+        tree = out("rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}")
+        if (len(parents) != 2 or parents[1] != head or not tree
+                or out("rev-parse", "--verify", "--quiet", f"{head}^{{tree}}") != tree):
+            return f"{sha[:12]} is not a merge of {head[:12]} that left its files as they were"
+        since = out("rev-list", f"--max-count={BASES + 1}", parents[0], f"^{head}")
+        if since is None or len(since) > BASES:
+            return f"main holds more than {BASES} commits that {head[:12]} does not, or git cannot list them"
+        for base in since:
+            if out("merge-tree", "--write-tree", base, head) != tree:
+                return f"its run may have begun when main stood at {base[:12]}, where merging {head[:12]} gives other files"
+        return ""
+    finally:
+        remove_clone(clone)
 
 
 def github_state(version: str, run=setup.run) -> dict:

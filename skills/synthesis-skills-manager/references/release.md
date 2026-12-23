@@ -143,7 +143,16 @@ Before anything is pushed it refuses when:
 - the CHANGELOG's newest entry is not that version;
 - the version's tag already names another commit;
 - CI has not passed for HEAD on that repository (read with `gh run list -R
-  github.com/synthesisengineering/synthesis-skills --commit`; unknown is not passed);
+  github.com/synthesisengineering/synthesis-skills --commit`; unknown is not passed). While HEAD's own run has not
+  ended and none of its runs has failed, the run of the pull request whose merge HEAD is stands for it, only where
+  GitHub and a fresh clone show every part of this: GitHub names that pull request, into `main` from a branch of
+  this repository, its base never changed and never moved back; HEAD is the merge of its head that left the head's
+  files as they were; merging the head into each commit `main` has that the head has not (twenty at most) gives
+  those files again, so whichever commit `main` stood at when the run began, it tested these files; every pull
+  request from that branch was into `main`; and every run for the head passed, the pull request's own in every
+  job, none skipped. The release's output then names the run it went by. What is not shown is not assumed: the
+  release waits for HEAD's own run, and a run of HEAD that failed is never stood for. An install by tag follows the
+  same rule;
 - another live session holds the release train;
 - the five collections, built from HEAD's commit by the clone's own `build_collections.py
   --tree` in a process of its own, fail a check, the clone holds no such script, or the
