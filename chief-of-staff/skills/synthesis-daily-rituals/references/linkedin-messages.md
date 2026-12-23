@@ -56,8 +56,9 @@ conversation was opened: `parse` counts and names it, and the plan says so.
    **Stop as soon as an entry dated before the day `plan` named shows.** The list loads older conversations for as long as
    it is scrolled, so a script that scrolls "to the bottom" never arrives: on the first live read one loaded more
    than 500 conversations in about a minute before it was stopped. Click no conversation.
-3. Save the list's text to a file: the list element's text where the browser tool can run a page script, or the
-   whole page's text where it returns that. Note the time of the read.
+3. Save the whole page's text to a file with the browser's page-text tool (`get_page_text` in Claude in Chrome, which
+   gave each inbox's list whole on 2026-12-23). Don't save it from a page script: that tool cuts a script's string at 1,000
+   characters. Note the time of the read.
 4. `python3 -s <rituals>/scripts/linkedin_messages.py parse --text <file> --read-at <ISO time> --inbox <inbox> --since
    <day>` prints the coverage line and the conversations that end with someone else:
 
@@ -95,7 +96,8 @@ The candidates are the conversations that end with someone else. From each previ
 
 A reply is a send like any other: it goes through the correspondence skill, in the lane and with the signature rule
 the principal has set for that site, and the send guard holds it for the principal's code (LinkedIn messaging is on
-its list of messaging sites). The ritual itself sends nothing.
+its list of messaging sites). The ritual itself sends nothing. The steps, for one reply and for several on one code:
+`synthesis-agent-correspondence`, references/linkedin-and-messenger.md.
 
 ## What the list does not give
 

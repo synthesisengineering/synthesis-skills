@@ -6,9 +6,12 @@
     python3 -s "$HOME/.synthesis/v5/current/skills/synthesis-message-exports/scripts/chat_page.py" save READ [READ ...] --out FOLDER --since YYYY-MM-DD [--principal NAME] [--into FILE] [--dry-run]
 
 `extractor` prints the script the browser tool runs on one open chat: it reads the chat's message log and returns each
-message's labels (its time, sender and whole text), the page's clock and time zone and each dialog's heading as JSON,
-and clicks, types and sends nothing. Save what the tool returns, one file per read; a log that drops what it scrolled
-past is read as it scrolls, each read overlapping the next by two messages or more, and the reads saved together.
+message's labels (its time, sender and whole text), the page's clock and time zone and each dialog's heading, and
+clicks, types and sends nothing. Save what the tool prints, one file per read. The tool cuts a string over 1,000
+characters, so a label comes in pieces that `save` joins; it keeps back a string that looks like a key or a link with
+several parameters, so that message is held, never written as the tool's mark. A log longer than one read holds is read
+from the top of the screen down, and one that drops what it scrolled past as it scrolls: each read overlaps the next by
+two messages or more, and the reads are saved together.
 `save` writes their messages in the importer's transcript format and identity scheme, each keyed by the minute the page
 shows and a digest of its text, its block marked as read from the page. A message pairs with an export's by sender,
 minute and text alone, in either order, so nothing is written twice; one that pairs only in part (its minute with other
@@ -42,22 +45,39 @@ import import_messages as im  # noqa: E402  the transcript format, the identity 
 
 EXTRACTOR = r"""(() => {
   const shown = (el) => el.getClientRects().length > 0;
+  const hundreds = (list) => list.length ? [list.slice(0, 100), ...hundreds(list.slice(100))] : [];
+  const pieces = (text) => text.match(/[^]{1,900}(?=\s|$)|\S+|\s/g) || [];  // parted beside a space only: no word is parted
   const log = document.querySelector('[role="log"][aria-label^="Messages in conversation with "]');
-  const out = {extractor: "messenger-chat/1", url: location.href, title: document.title, at: Date.now(),
-               zone: Intl.DateTimeFormat().resolvedOptions().timeZone || null, log: log ? log.getAttribute("aria-label") : null,
-               items: [], dialogs: [], page: ""};
+  const out = {extractor: "messenger-chat/2", url: location.origin + location.pathname, title: document.title, at: Date.now(),
+               zone: "zone " + Intl.DateTimeFormat().resolvedOptions().timeZone, log: log ? log.getAttribute("aria-label") : null,
+               items: [], below: 0, dialogs: [], page: []};
   for (const box of document.querySelectorAll('[role="dialog"], [role="alertdialog"]')) {
     if (!shown(box) || (log && box.contains(log))) continue;
     const heading = box.querySelector('h1, h2, h3, [role="heading"]') || {innerText: (box.innerText || "").trim().split("\n")[0]};
     out.dialogs.push((box.getAttribute("aria-label") || heading.innerText || "").slice(0, 120));  // its heading, never its text
   }
-  for (const item of log ? log.querySelectorAll('[role="article"]') : []) {
+  const articles = log ? [...log.querySelectorAll('[role="article"]')] : [];
+  const read = articles.map((item) => {
     const labels = [...item.querySelectorAll("[aria-label]")].filter((e) => e.closest('[role="article"]') === item)
       .map((e) => e.getAttribute("aria-label")).filter((label) => /^(Enter, Message sent |At [A-Z][a-z]+ \d)/.test(label));
-    out.items.push(labels.length ? {labels} : {text: (item.innerText || "").slice(0, 300)});
+    return labels.length ? Object.fromEntries(labels.map((label, n) => ["label" + n, pieces(label)]))
+      : {text: (item.innerText || "").slice(0, 300)};
+  });
+  if (!log) {
+    const text = (document.body ? document.body.innerText : "").slice(0, 2000);
+    out.page = hundreds(text.split("\n").filter((s) => s.trim()).map((s) => s.slice(0, 900)));
   }
-  if (!log) out.page = (document.body ? document.body.innerText : "").slice(0, 2000);
-  return JSON.stringify(out);
+  const sizes = read.map((item) => JSON.stringify(item, null, 2)).map((s) => s.length + 6 * s.split("\n").length + 2);
+  let room = 48000 - JSON.stringify(out, null, 2).length, from = 0;  // the tool prints 51,200 characters and cuts the rest
+  if (sizes.reduce((sum, size) => sum + size, 0) > room) {  // more than one read holds: from the top of the screen down
+    const top = Math.max(0, log.getBoundingClientRect().top);
+    from = Math.max(0, articles.findIndex((item) => item.getBoundingClientRect().bottom > top));
+  }
+  let to = from;
+  for (; to < read.length && sizes[to] <= room; to += 1) room -= sizes[to];
+  out.items = hundreds(read.slice(from, to));
+  out.below = read.length - to;
+  return out;
 })()"""
 WHEN = (r"(?P<month>[A-Z][a-z]+) (?P<day>\d{1,2}), (?P<year>\d{4}), (?P<hour>\d{1,2}):(?P<minute>\d{2})"
         r"[   ](?P<half>[AP]M)")  # the page puts a narrow no-break space before AM or PM, or a space
@@ -68,8 +88,10 @@ TITLE = re.compile(r"Messages in conversation with (.+)", re.S)
 WALL = re.compile(r"log in|log into|sign in|security check|checkpoint|confirm (?:it'?s|that it'?s) you|captcha|unusual activity"
                   r"|verification code|two-factor|enter (?:your )?pin|restore your chat|temporarily blocked", re.I)
 WALL_PATH = re.compile(r"https://[^/]+/(?:login|checkpoint|two_step_verification|recover)\b")
+WITHHELD = re.compile(r"\[BLOCKED: [^\]]{1,60}\]|.{900,}\[TRUNCATED[^\]]{0,60}\]", re.S)  # the browser tool's marks on a piece
 EARLIEST = "2004-02-04"  # Facebook began: a label dated before it carries no date
-HELD = (("early", f"dated before {EARLIEST}, so with no date"), ("unlabeled", "item whose labels match no message"),
+HELD = (("withheld", "withheld by the browser tool, which keeps back text like a key or a link with several parameters"),
+        ("early", f"dated before {EARLIEST}, so with no date"), ("unlabeled", "item whose labels match no message"),
         ("twins", "possible twin where two reads meet"), ("doubtful", "like one in the transcript in its minute, with other "
                                                                        "words or another sender"))
 
@@ -79,16 +101,33 @@ class Refused(Exception):
 
 
 def loaded(path):
-    """One read as saved: the extractor's JSON, or the JSON string the browser tool returns it as."""
+    """One read as the browser tool printed the extractor's value, with or without the open tabs it lists after it: each
+    item's labels joined from their pieces, or marked withheld where the tool kept one back."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        data = json.loads(data) if isinstance(data, str) else data
+        text = Path(path).read_text(encoding="utf-8").strip()
     except (OSError, ValueError):
+        text = ""
+    try:
+        data, end = json.JSONDecoder().raw_decode(text)
+        data = data if re.match(r"\s*(?:$|Tab Context:)", text[end:]) else None
+    except ValueError:
         data = None
-    if not isinstance(data, dict) or data.get("extractor") != "messenger-chat/1" or not isinstance(data.get("items"), list):
-        raise Refused(f"{os.path.basename(path)} is not the extractor's saved output: save what the browser tool returned for "
+    named = isinstance(data, dict) and data.get("extractor") == "messenger-chat/2"
+    if not named and "[OUTPUT TRUNCATED" not in text:
+        raise Refused(f"{os.path.basename(path)} is not the extractor's saved output: save what the browser tool printed for "
                       "`chat_page.py extractor`")
-    return data
+    lists = [data.get(key) for key in ("items", "page")] if named else [None]
+    if not all(isinstance(many, list) and all(isinstance(part, list) for part in many) for many in lists) or not all(
+            isinstance(item, dict) for part in lists[0] for item in part):
+        raise Refused(f"the browser tool cut {os.path.basename(path)}, so messages may be missing: run the extractor again and save "
+                      "all it prints")
+    items = []
+    for item in (item for part in lists[0] for item in part):
+        labels = [list(map(str, item[key])) for key in item if key.startswith("label")]
+        items.append({"withheld": True} if any(WITHHELD.fullmatch(piece) for label in labels for piece in label)
+                     else {"labels": ["".join(label) for label in labels]})
+    return {**data, "items": items, "page": "\n".join(str(line) for part in lists[1] for line in part),
+            "zone": str(data.get("zone") or "").replace("zone ", "", 1)}
 
 
 def label_of(label, title):
@@ -129,7 +168,8 @@ def read_chat(reads, principal):
     local time the reads cover without a gap from the newest one, and the counts of what was not written. Two reads are
     one only where they share two messages or more; a message they share alone may be a twin, kept once and held."""
     chat, runs = None, []
-    counts = dict.fromkeys(("notices", "textless", "unreadable", "early", "unlabeled", "twins", "gaps", "doubtful"), 0)
+    counts = dict.fromkeys(("notices", "textless", "unreadable", "withheld", "early", "unlabeled", "twins", "gaps", "doubtful"), 0)
+    ends = []  # (each read's newest message, how many later ones did not fit in it)
     for data in reads:
         url = str(data.get("url") or "")
         heads = [str(d).split("\n", 1)[0] for d in data.get("dialogs") or []]  # a dialog by its heading, never message text
@@ -150,11 +190,14 @@ def read_chat(reads, principal):
         try:
             zone = ZoneInfo(str(data.get("zone") or ""))
         except (ValueError, KeyError, OSError):
-            raise Refused(f"the read names no time zone this Python knows ({str(data.get('zone'))[:40]!r}); the page's times "
-                          "are in the browser's own, which the extractor records")
+            raise Refused(f"the page's times are in a time zone this Python does not know ({str(data.get('zone'))[:40]!r}): Chrome "
+                          "gives some places an older name, which the package tzdata-legacy (Debian, Ubuntu) or Python's tzdata adds")
         run = []
         for entry in data["items"]:
-            labels = entry.get("labels") if isinstance(entry, dict) else None
+            labels = entry.get("labels")
+            if entry.get("withheld"):
+                counts["withheld"] += 1
+                continue
             if not labels:
                 counts["unlabeled"] += 1  # an article whose labels match no message may still hold one
                 continue
@@ -182,9 +225,10 @@ def read_chat(reads, principal):
         if run:
             im.keyed({"pages": [run]})  # each read's repeats keep their own ids
             runs.append(run)
+            ends.append((max(m["ts"] for m in run), -(data.get("below") or 0)))
     if not runs:
         raise Refused("the reads hold no message with text: scroll the log until messages show, and read again")
-    merged, chain = {}, []
+    merged, chain, counts["below"] = {}, [], -max(ends)[1]
     for run in sorted(runs, key=lambda run: -max(m["ts"] for m in run)):  # the newest read first: coverage runs back from it
         shared = {m["key"] for m in run} & set(merged)
         if merged and len(shared) < 2:
@@ -284,6 +328,8 @@ def save(args):
              f"it stops short of {since}, the day asked for: scroll the log further up and read again")
           + (f"; the reads do not overlap by two messages at {counts['gaps']} point{'s' * (counts['gaps'] != 1)}, so the "
              "coverage stops where they meet: read again with more overlap" if counts["gaps"] else "")
+          + (f"; {counts['below']} later message{'s' * (counts['below'] != 1)} did not fit in the newest read: scroll down until its "
+             "last message is at the top, read again and save the reads together" if counts["below"] else "")
           + (f"; {counts['unreadable']} could not be read" if counts["unreadable"] else "")
           + (f"; {held} held for a person ({', '.join(f'{counts[key]} {why}' for key, why in HELD if counts[key])})" if held else "")
           + (f"; {' and '.join(left)} not written" if left else ""))
@@ -294,7 +340,7 @@ def save(args):
           f"in it" + (f", {len(doubtful)} held" if doubtful else ""))
     if args.dry_run:
         print("dry run: nothing written")
-    return 0 if reached and not counts["unreadable"] and not held else 1
+    return 0 if reached and not counts["unreadable"] and not counts["below"] and not held else 1
 
 
 def main(argv=None):
@@ -302,7 +348,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("extractor", help="print the read-only script the browser tool runs on the open chat")
     keep = sub.add_parser("save", help="write the saved reads' messages into the transcripts")
-    keep.add_argument("reads", nargs="+", help="each read as saved: what the browser tool returned for the extractor")
+    keep.add_argument("reads", nargs="+", help="each read as saved: what the browser tool printed for the extractor")
     keep.add_argument("--out", required=True, help="the private folder of the transcripts, the one the importer writes")
     keep.add_argument("--since", required=True, help="the day asked for, YYYY-MM-DD: reached once a message from before it is read")
     keep.add_argument("--principal", default="", help="the principal's name as the export writes it, for the page's `You`")

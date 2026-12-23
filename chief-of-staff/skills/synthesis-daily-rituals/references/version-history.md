@@ -16,6 +16,19 @@ briefs, [day-start.md](day-start.md), Step 1a). Each rule keeps its words before
 - Rule 12, a critical deadline is never one item among many: "An enrollment window once closed as one dated row among a hundred."
 - Rule 16, what another person relies on is checked first: "A test two colleagues relied on once stopped, unseen through two check-ins."
 
+## v3.34.0 — Where a reply to a listed message is written and sent
+
+The references on LinkedIn's and Messenger's lists now name the steps for answering a message on either site
+(`synthesis-agent-correspondence`, references/linkedin-and-messenger.md): the conversation opened and read, one approval
+for the exact words, the send, the read back. The daily read itself still opens no Messenger chat and sends nothing.
+3.33.0 was never released.
+
+The first live run of Messenger's extractor through Claude in Chrome, on 2026-12-23, showed that no read could be saved:
+the script returned its report as one JSON string, and the browser tool cuts a string at 1,000 characters. It now
+returns an object of short strings within that tool's bounds ([messenger-messages.md](messenger-messages.md), step 3).
+A read the tool cut is refused, words it withheld are counted and marked, and rows past what one read holds are
+counted. LinkedIn's list is saved with the page-text tool, which gave both inboxes whole the same day.
+
 ## v3.32.0 — A further heading read by name, the count on a passing result, a link compared by its file
 
 On 2026-12-20 an operations seat ran a full comparison on the released check and reported three limits, each apart

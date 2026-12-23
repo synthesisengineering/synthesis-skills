@@ -286,16 +286,16 @@ def cmd_sends(args) -> int:
         return 2
     if args.action == "batch":
         return _batch(args)
-    if args.action == "composer-check":  # what a Messenger entry's send reads of the page, read only
-        print(sends.COMPOSER_CHECK)
+    if args.action in ("composer-check", "composer-focus"):  # what a browser entry's send reads of the page; the cursor put in its box
+        print(sends.COMPOSER_CHECK if args.action == "composer-check" else sends.COMPOSER_FOCUS)
         return 0
-    if args.action == "script":  # the page script that sends one Messenger entry, last in its send step
+    if args.action == "script":  # the page script that sends one browser entry, last in its send step
         prefix, _, number = args.entry.partition(":")
         found = [d for d in sends.batches() if prefix and d["digest"].startswith(prefix.lower())] if number.isdigit() else []
         entries = found[0]["entries"] if len(found) == 1 else []
         entry = entries[int(number) - 1] if 0 < (int(number) if number.isdigit() else 0) <= len(entries) else {}
-        if entry.get("channel") != "messenger":
-            print("name a Messenger entry of one open batch: --entry <digest prefix>:<its number in the listing>", file=sys.stderr)
+        if not sends.conversation(str(entry.get("to") or "")):
+            print("name a Messenger or LinkedIn entry of one open batch: --entry <digest prefix>:<its number in the listing>", file=sys.stderr)
             return 2
         print(sends.send_script(entry))
         return 0
@@ -318,7 +318,7 @@ def cmd_sends(args) -> int:
         print(sends.describe(sends.window()) if sends.window() else "no send window is open")
         print("\n".join(sends.describe_batch(b) for b in sends.batches()) or "no batch is open")
     else:
-        for e in sends.ledger(args.date or time.strftime("%Y-%m-%d")):  # a Messenger send step by what its script did
+        for e in sends.ledger(args.date or time.strftime("%Y-%m-%d")):  # a browser send step by what its script did
             said = {False: "not sent (its send script declined): ", None: "unconfirmed (no report from its send script yet): "}.get(
                 e.get("sent"), "") if "sent" in e else ""
             print(f"{time.strftime('%H:%M', time.localtime(e['at']))}  {e['channel']:<10} {e['how']:<8} {said}{e['summary']}")
@@ -861,14 +861,14 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("audio", help="whether spoken alerts may play now; audio on --until, off, busy --read", add_help=False)
     s.set_defaults(fn=cmd_inbox)
     s = sub.add_parser("sends", help="open, close or show the send window and batches; list the day's sends")
-    s.add_argument("action", choices=["open", "batch", "review", "close", "status", "log", "composer-check", "script", "reader-view", "checked-draft"])
+    s.add_argument("action", choices=["open", "batch", "review", "close", "status", "log", "composer-check", "composer-focus", "script", "reader-view", "checked-draft"])
     s.add_argument("file", nargs="?", default="", help="batch file, or the current short correspondence draft for a reader check")
     s.add_argument("--reader", default="", help="reader-view: the recipient whose visible copy is reviewed")
     s.add_argument("--readings", default="", help="checked-draft: the per-recipient findings for this exact draft")
     s.add_argument("--filed-body", help="checked-draft: compare a saved UTF-8 text body with the reviewed copy")
     s.set_defaults(late="file")
     s.add_argument("--show", action="store_true", help="batch: also print every text in full, and open nothing")
-    s.add_argument("--entry", default="", help="script: <digest prefix>:<entry number>, a Messenger entry of an open batch")
+    s.add_argument("--entry", default="", help="script: <digest prefix>:<entry number>, a browser entry of an open batch")
     s.add_argument("--hours", type=float, default=0, help="how long the window stays open, at most 12")
     s.add_argument("--channels", default="", help="comma-separated: slack,email,chat,calendar,jira,confluence,"
                    "bitbucket,github,docs,notion,web, or all")
