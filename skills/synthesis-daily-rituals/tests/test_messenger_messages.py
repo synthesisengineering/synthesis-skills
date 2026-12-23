@@ -19,8 +19,9 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -494,7 +495,7 @@ def test_the_list_comes_through_the_browser_tool_with_no_chat_lost(tmp_path, mm,
     """Live, 2026-12-23: the browser tool cut the extractor's one string at 1,000 characters, so no read could be saved.
     What it keeps back is one string, never the chat: who, when and who spoke last still show."""
     rows = AWKWARD + [row(f"Person {n}", f"Message number {n}", "1d", str(2000 + n)) for n in range(100)]
-    read = in_chromium(headless_shell_flags, extractor("chats"), rows, [], zone="America/Indiana/Indianapolis")
+    read = in_chromium(headless_shell_flags, extractor("chats"), rows, [], zone="America/Indiana/Petersburg")
     text = browser_tool_prints(on_messenger(read))
     assert "[TRUNCATED" not in text
     code, got = run(tmp_path, text, "--inbox", "chats", "--since", "2026-11-14")
@@ -508,7 +509,20 @@ def test_the_list_comes_through_the_browser_tool_with_no_chat_lost(tmp_path, mm,
     assert threads["1006"]["preview"].startswith("word word") and threads["1006"]["preview"].endswith("[cut here]")
     assert threads["1007"]["preview"].startswith("line 1 line 2 ") and "lines left out]" in threads["1007"]["preview"]
     assert threads["1008"]["age"] == "8h" and threads["1008"]["preview"].encode("utf-8").endswith(b"\xf0\x9f\x8e\x89 [cut here]")
-    assert mm.read_time(mm.loaded(text), "").tzinfo is not None and "Indiana" in mm.loaded(text)["zone"]
+    assert str(mm.read_time(mm.loaded(text), "").tzinfo) == "America/Indiana/Petersburg"
+
+
+def test_a_zone_this_python_does_not_know_is_this_computers_own(mm, monkeypatch):
+    """Chrome gives some places an older name (Asia/Calcutta) that some Linux systems leave out. Dated in UTC, the day a
+    read must reach would begin hours off."""
+    monkeypatch.setenv("TZ", "IST-5:30")
+    time.tzset()
+    try:
+        own = mm.read_time({"at": 1766500000000, "zone": "Asia/Nowhere"}, "")
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert own.utcoffset() == timedelta(hours=5, minutes=30)
 
 
 @pytest.mark.skipif(CHROMIUM is None, reason="no Chromium: set SYNTHESIS_TEST_CHROMIUM, put one on PATH, or install it as AGENTS.md says")

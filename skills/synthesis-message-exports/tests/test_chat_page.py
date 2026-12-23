@@ -279,7 +279,7 @@ def test_a_label_dated_before_2004_02_04_carries_no_date_and_is_held_for_a_perso
     (dict(chat(PAGE), dialogs=["Enter your PIN to restore your chat history"]), "stop and tell the principal"),
     (dict(chat([]), log=None, url="https://www.facebook.com/messages/t/", page=[["Chats", "No chats selected"]]), "no chat log"),
     (dict(chat(PAGE), url="https://www.example.com/messages/e2ee/t/4004/"), "not a Messenger chat"),
-    (dict(chat(PAGE), zone="zone Mars/Olympus_Mons"), "time zone"),
+    (dict(chat(PAGE), zone="zone Mars/Olympus_Mons"), "or Python's tzdata adds"),
     (dict(chat(PAGE), extractor="messenger-list/2"), "not the extractor's saved output"),
     (json.dumps(chat(PAGE), indent=2)[:700] + "\n[OUTPUT TRUNCATED: Exceeded 50KB limit]", "cut"),
     (dict(chat(PAGE), items=[[as_read(PAGE[1]), "[TRUNCATED: 9 more items]"]]), "cut"),
@@ -485,7 +485,7 @@ def test_a_long_message_comes_through_the_browser_tool_whole_and_a_withheld_one_
     link = "Is it this one? https://shop.example.com/lamp?id=7&ref=chat"
     key = "x" * 1200  # one word longer than a string may be: cut, so not readable
     items = [item(*M1), item(M1[0] + 60_000, ALEX, long), item(M1[0] + 120_000, ALEX, link), item(M1[0] + 180_000, ALEX, key), item(*M4)]
-    text = browser_tool_prints(dict(in_chromium(headless_shell_flags, items, zone="America/Indiana/Indianapolis"), url=E2EE))
+    text = browser_tool_prints(dict(in_chromium(headless_shell_flags, items, zone="America/Indiana/Petersburg"), url=E2EE))
     assert "[OUTPUT TRUNCATED" not in text and "zone America/Indiana" in text
     out = tmp_path / "out"
     code, printed = save(cp, capsys, tmp_path, [text], "--out", out, "--since", "2024-03-06")

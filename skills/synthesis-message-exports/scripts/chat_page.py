@@ -190,8 +190,8 @@ def read_chat(reads, principal):
         try:
             zone = ZoneInfo(str(data.get("zone") or ""))
         except (ValueError, KeyError, OSError):
-            raise Refused(f"the read names no time zone this Python knows ({str(data.get('zone'))[:40]!r}); the page's times "
-                          "are in the browser's own, which the extractor records")
+            raise Refused(f"the page's times are in a time zone this Python does not know ({str(data.get('zone'))[:40]!r}): Chrome "
+                          "gives some places an older name, which the package tzdata-legacy (Debian, Ubuntu) or Python's tzdata adds")
         run = []
         for entry in data["items"]:
             labels = entry.get("labels")

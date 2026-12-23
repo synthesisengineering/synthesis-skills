@@ -22,6 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - Messenger's daily read can be saved. Claude in Chrome cuts a string that a page script returns at 1,000 characters, and the read came back as one string, so every read was cut. It now comes back as an object of short strings within that tool's limits. A read the tool cut is refused, never taken as complete. Where the tool keeps back a line that looks like a key or a link with several parameters, the chat still shows, its words are counted as withheld, and the report says how to read them without opening the chat.
 - A Messenger chat saved from its page (`synthesis-message-exports` 1.0.2) comes through the same limits: a long message is put back together whole, one the browser tool withheld is counted and never written, and a log too long for one read is read in parts, with the messages left out counted.
 - The report of a Messenger reply sent in a batch is no longer lost when the reply holds a link with several parameters. The browser tool withheld the whole report, so a reply that had gone out could be listed as unconfirmed.
+- Chrome gives some places an older time zone name (`Asia/Calcutta`), which some Linux systems leave out. Messenger's list read is then dated in this computer's own zone, where it was UTC, and the chat reader's refusal names the package that adds the name.
 - LinkedIn's daily read is saved with the browser's page-text tool. A page script's result, which the steps offered before, would have been cut the same way.
 
 ## [5.75.0] - 2026-12-22

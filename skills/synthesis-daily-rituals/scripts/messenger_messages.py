@@ -41,7 +41,7 @@ import json
 import re
 import sys
 import unicodedata
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -326,7 +326,7 @@ def read_time(data: dict, given: str) -> datetime:
     try:
         zone = ZoneInfo(str(data.get("zone") or ""))
     except (ValueError, KeyError, OSError):
-        zone = moment.tzinfo if moment else timezone.utc
+        zone = moment.tzinfo if moment else datetime.now().astimezone().tzinfo  # the browser is on this computer
     own = datetime.fromtimestamp(at / 1000, tz=zone).replace(microsecond=0)
     if moment and abs((moment - own).total_seconds()) > CLOCK_SLACK.total_seconds():
         stop(f"--read-at {given} is not the read's own clock ({own.isoformat()}): leave --read-at out, or pass the time of "

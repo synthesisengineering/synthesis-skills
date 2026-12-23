@@ -52,8 +52,9 @@ Exit 0: saved, the day asked for reached, nothing held. Exit 1: saved, but short
 not read or held for a person; scroll further up, read again and save again, which adds only what is new. Exit 2:
 refused, nothing written: a `--since` that is no day, a file that is not the extractor's, a sign-in page, a security
 check or a PIN prompt (**stop and tell the principal**), a page that is no chat's own address, a time zone this Python
-does not know, reads of two chats, two transcripts that hold this chat, or an `--into` transcript that is another
-conversation's.
+does not know (Chrome gives some places an older name, as `Asia/Calcutta`; the package `tzdata-legacy` on Debian and
+Ubuntu, or Python's `tzdata`, adds those), reads of two chats, two transcripts that hold this chat, or an `--into`
+transcript that is another conversation's.
 
 ## What `save` prints
 
