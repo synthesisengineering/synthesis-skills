@@ -1001,7 +1001,7 @@ def test_ci_runs_the_supported_deepseek_engine_in_one_hosted_job():
 
 
 def test_only_the_skills_parts_fetch_chrome_and_a_runner_that_provides_it_is_not_made_to():
-    """The browser tests are all in skills' folders, so only those three parts fetch Chrome's headless shell (about 90 MB
+    """The browser tests are all in skills' folders, so only those four parts fetch Chrome's headless shell (about 90 MB
     each time); a self-hosted runner that already provides one, in its own environment, is not made to fetch another."""
     chrome = next(step for step in ci_workflow()["jobs"]["test"]["steps"] if "@puppeteer/browsers" in str(step.get("run", "")))
     assert chrome["if"] == "startsWith(matrix.part, 'skills/')"
