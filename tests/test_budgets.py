@@ -5399,6 +5399,10 @@ PLUGIN_BUDGET += 2 + 2
 CORE_BUDGET += 27 + 3
 PLUGIN_BUDGET += 27 + 3
 
+# And a commit of many files reads the board once for their claims (A98). CORE, 1 more: commit_check.py, that one reading.
+CORE_BUDGET += 1
+PLUGIN_BUDGET += 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET
