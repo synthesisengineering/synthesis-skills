@@ -5452,6 +5452,38 @@ PLUGIN_BUDGET += 3
 CORE_BUDGET += 190 + 44 + 9
 PLUGIN_BUDGET += 190 + 44 + 9
 
+# 5.77.0 Three false holds of an agent's own test runs (A93; 2026-12-24: some 85 codes in ten days). CORE, 37 more, all in
+# guards.py. A property is no file's name, 15: the languages that have properties 1, the pattern of one 1, _no_members 5
+# (its docstring 3) with 4 blank lines, and in _spells the reading made a function, so a name found is looked for again
+# without the properties, 4. A module folder that a program's own function hands back is that folder, 17: `passed`, the
+# argument such a call gives back, 11 and a blank line, its place in `value` 3, and two lines of _path_values' docstring.
+# A variable a JavaScript program only compares, or PATH handed on to the server a test starts, gives no address, 5: the
+# pattern 1 with 2 blank lines, and two lines of _js_sources' docstring.
+CORE_BUDGET += 15 + 17 + 5
+PLUGIN_BUDGET += 15 + 17 + 5
+
+# 5.77.0 A pull request in a repository of the principal's own waited when Codex's GitHub app opened it (A93; 2026-12-24: 33
+# codes in ten days), and a mail or chat send that named such a repository among its arguments did not wait. CORE, 6 more,
+# in sends.py: tool_repo's docstring 3, the repository's whole name 1, one name for all that are given and only for GitHub's
+# tools 1, and its form 1.
+CORE_BUDGET += 6
+PLUGIN_BUDGET += 6
+
+# 5.77.0 A message between the principal's own chats waited when it named this Mac as Codex's app does, `local`, and had no way
+# to name another Mac of theirs (A93; 2026-12-24: 9 and 80 of 99 such codes in ten days). CORE, 5 more, in guards.py's
+# _own_chat: its docstring 1, the host and the thread 1, this Mac's chats 1, the settings' other machines 1, and the note
+# above the tables 1.
+CORE_BUDGET += 5
+PLUGIN_BUDGET += 5
+
+# 5.77.0 The same after an independent reading (A93; 2026-12-24): a protected file's name on a list, under a line that ends in
+# a bracket, was let go as a property, and any tool with GitHub in its name counted as GitHub's. CORE, 8 more. In guards.py 1:
+# a property is told from a file's name where a statement's parts are found, 5 fewer (_no_members with its pattern 8 and
+# _spells 4 out; _joined 5, the pattern 1 and _self_grant 1 in), what a function hands back is read once, 5, and
+# _own_chat's import 1. In sends.py 7: GitHub's tools 1, `listed` 3 with 2 blank lines, and tool_repo's docstring 1.
+CORE_BUDGET += 1 + 7
+PLUGIN_BUDGET += 1 + 7
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

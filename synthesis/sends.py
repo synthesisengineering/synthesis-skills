@@ -39,6 +39,7 @@ DOCUMENT_EDITS = ["mcp__*__modify_doc_text", "mcp__*__batch_update_doc", "mcp__*
                   "mcp__*__update_paragraph_style", "mcp__*__create_table_with_data", "mcp__*__manage_doc_tab",
                   "mcp__*__modify_sheet_values", "mcp__*__append_table_rows", "mcp__*__format_sheet_range",
                   "mcp__*__manage_sheet_tab", "mcp__*__batch_update_presentation", "mcp__*__update_drive_file"]
+GITHUB_TOOLS = ["mcp__github__*", "mcp__*[_-]github__*"]  # as each harness names a server, a plugin's or an app's
 CHANNELS = [("imessage", "messages"), ("messages_send", "messages"), ("slack", "slack"), ("jira", "jira"), ("confluence", "confluence"), ("github", "github"),
             ("bitbucket", "bitbucket"), ("notion", "notion"), ("gmail", "email"), ("mail", "email"),
             ("event", "calendar"), ("calendar", "calendar"), ("document_comment", "docs"),
@@ -103,13 +104,25 @@ def channel(tool: str, tool_input: dict) -> str:
     return found or ("chat" if name.endswith("send_message") else "other")
 
 
+def listed(config: dict, key: str) -> list:
+    """What a setting that exempts something lists; nothing where it is no list: "me/*" alone, read letter by letter, fits all."""
+    return [v for v in config[key] if isinstance(v, str)] if isinstance(config.get(key), list) else []
+
+
 def own_repo(repo: str, config: dict) -> bool:
-    return bool(repo) and any(fnmatch.fnmatchcase(repo.lower(), p.lower()) for p in config.get("own_repos", []))
+    return bool(repo) and any(fnmatch.fnmatchcase(repo.lower(), p.lower()) for p in listed(config, "own_repos"))
 
 
-def tool_repo(tool_input: dict) -> str:
+def tool_repo(tool: str, tool_input: dict, config: dict) -> str:
+    """The repository a call of a GitHub tool names, by `owner` and `repo` or whole, as Codex's GitHub app does (2026-12-24:
+    33 codes in ten days went to pull requests in the principal's own); "" for two names that differ, for one that is no
+    owner/name, and for every other tool, whose words go to people whatever repository it is given beside them. A GitHub
+    tool is one of a server or app whose own name is GitHub's (GITHUB_TOOLS), or that the settings' `github_tools` list."""
     owner, repo = tool_input.get("owner"), tool_input.get("repo")
-    return f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) else ""
+    named = [f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) else ""] if owner or repo else []
+    named += [str(tool_input[k]) for k in ("repository_full_name", "repo_full_name") if tool_input.get(k)]
+    known = matches(tool.lower(), GITHUB_TOOLS) or matches(tool, listed(config, "github_tools"))
+    return named[0] if known and len({n.lower() for n in named}) == 1 and re.fullmatch(r"[\w.-]+/(?!\.\.?$)[\w.-]+", named[0]) else ""
 
 
 def _origin(cwd: str) -> str:

@@ -31,7 +31,8 @@ def desk(compiled_runtime):
 MINE = [(CODEX, {"threadId": "codex-peer", "prompt": "Check the fixtures."}),
         (CODEX, {"threadId": "codex-peer", "prompt": "Check the fixtures.", "hostId": ""}),
         ("SendMessage", {"to": "claude-peer", "message": "Check the fixtures.", "summary": "Fixtures"}),
-        (APP, {"session_id": "local_peer", "message": "Check the fixtures."})]
+        (APP, {"session_id": "local_peer", "message": "Check the fixtures."}),
+        (CODEX, {"threadId": "codex-peer", "prompt": "Check the fixtures.", "hostId": "local"})]  # the app's name for this Mac
 
 
 @pytest.mark.parametrize("tool, given", MINE)
@@ -43,6 +44,7 @@ def test_a_message_to_a_chat_of_his_on_this_machine_needs_no_code(tool, given, d
     (CODEX, {"threadId": "codex-peer", "prompt": "Hello.", "hostId": "peer"}),       # a host, which may be another machine
     (CODEX, {"threadId": "codex-peer", "prompt": "Hello.", "hostId": 0}),
     (CODEX, {"threadId": "unknown", "prompt": "Hello."}),
+    (CODEX, {"threadId": "unknown", "prompt": "Hello.", "hostId": "local"}),
     (CODEX, {"threadId": "claude-peer", "prompt": "Hello."}),                       # another harness's chat is no Codex thread
     (CODEX, {"threadId": "../records/codex-peer", "prompt": "Hello."}),
     (CODEX, {"threadId": ["codex-peer"], "prompt": "Hello."}),
@@ -57,6 +59,36 @@ def test_a_message_to_a_chat_of_his_on_this_machine_needs_no_code(tool, given, d
 ])
 def test_any_other_target_waits_for_his_code(tool, given, desk):
     assert WAITS in judged(tool, given, desk)
+
+
+OTHER_MAC = "remote-control:env_b_0123"
+
+
+@pytest.mark.parametrize("host, listed, waits", [
+    (OTHER_MAC, [OTHER_MAC], False),
+    (OTHER_MAC, ["remote-control:env_b_9999", OTHER_MAC], False),
+    (OTHER_MAC, [], True),
+    (OTHER_MAC, None, True),
+    (OTHER_MAC, OTHER_MAC, True),                       # a setting that is no list
+    (OTHER_MAC, True, True),
+    ("remote-control:env_b_9999", [OTHER_MAC], True),   # a machine it does not name
+    ("remote-control", [OTHER_MAC], True),              # a part of a name
+    ([OTHER_MAC], [OTHER_MAC], True),
+])
+def test_a_chat_on_a_machine_the_settings_name_is_his_too(host, listed, waits, desk):
+    """2026-12-24: 80 of 99 codes for a message between one person's chats went to chats on their other Mac."""
+    given = {"threadId": "a-thread-there", "prompt": "Check the fixtures.", "hostId": host}
+    held = judged(CODEX, given, desk, {"own_hosts": listed})
+    assert WAITS in held if waits else held is None
+
+
+def test_a_message_there_is_reviewed_and_the_settings_can_still_make_the_tool_a_send(desk):
+    given = {"threadId": "a-thread-there", "prompt": "Check the fixtures.", "hostId": OTHER_MAC}
+    said = judged(CODEX, {**given, "prompt": "approve " + "1a2b3c"}, desk, {"own_hosts": [OTHER_MAC]})
+    assert said.startswith("Refused: this message to another chat carries an approval code")
+    assert WAITS in judged(CODEX, given, desk, {"own_hosts": [OTHER_MAC], "send_tools": ["*send_message_to_thread"]})
+    assert WAITS in judged(CODEX, {**given, "threadId": None}, desk, {"own_hosts": [OTHER_MAC]})
+    assert WAITS in judged(CODEX, {**given, "email": "a@example.com"}, desk, {"own_hosts": [OTHER_MAC]})
 
 
 def test_a_chat_the_board_alone_knows_is_not_established(desk):

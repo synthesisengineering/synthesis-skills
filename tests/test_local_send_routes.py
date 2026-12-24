@@ -1000,6 +1000,47 @@ def test_a_host_spelled_on_the_line_or_in_nodes_text_is_that_hosts_too(tmp_path)
     assert "local MCP server" not in shell('curl -s -X POST "https://api.example.com/v1/items/$ID" -d @body.json', cwd=str(tmp_path))
 
 
+# 2026-12-24: two shapes of a project's own tests, behind 15 of its 17 lines still held, were read as posting to an address the
+# environment gives: a test that starts its own server on a port the system picks and hands it PATH, and one that opens its site in the
+# browser a variable picks by name.
+OWN_SERVER = """
+import { spawn } from "node:child_process";
+const child = spawn(process.execPath, ["server.mjs"], {env:{PATH:process.env.PATH, MODE: "test", PORT:"0"}});
+const port = await new Promise((resolve) => child.stdout.once("data", (line) => resolve(String(line).trim())));
+const base = "http://127.0.0.1:" + port;
+await fetch(base + "/v1/reviews", {method:"POST", body:JSON.stringify(input)});
+"""
+
+
+PICKED_BROWSER = """
+const engine = process.env.TEST_BROWSER === "webkit" ? webkit : chromium;
+const site = await openSite({}, engine);
+await fetch(site.url + "/v1/reviews", {method:"POST", body:JSON.stringify(input)});
+"""
+
+
+@pytest.mark.parametrize("program", [OWN_SERVER, PICKED_BROWSER, PICKED_BROWSER.replace('=== "webkit" ? webkit : chromium', "!= 'webkit' ? chromium : webkit")])
+def test_a_test_that_posts_to_the_server_it_starts_needs_no_code(tmp_path, program):
+    (tmp_path / "own.test.mjs").write_text(program, encoding="utf-8")
+    assert shell("node --test own.test.mjs", cwd=str(tmp_path)) == ""
+
+
+@pytest.mark.parametrize("program,old,new", [
+    (OWN_SERVER, 'MODE: "test"', "HOST: process.env.SERVICE_HOST"),  # a variable that may hold an address
+    (OWN_SERVER, 'MODE: "test"', "HOST: process.env.PATH"),  # one handed on as something else
+    (OWN_SERVER, 'MODE: "test"', "HOME: process.env.HOME"),  # another than the program path
+    (OWN_SERVER, "PATH:process.env.PATH, ", "...process.env, "),  # every variable
+    (OWN_SERVER, '"http://127.0.0.1:" + port', "process.env.TMPDIR"),  # one that is the address
+    (PICKED_BROWSER, 'process.env.TEST_BROWSER === "webkit" ? webkit : chromium', 'process.env.TEST_BROWSER || "webkit"'),  # its value itself
+    (PICKED_BROWSER, "? webkit : chromium", "? process.env.TEST_SITE : chromium"),  # another's, picked by it
+    (PICKED_BROWSER, 'TEST_BROWSER === "webkit"', "TEST_BROWSER === process.env.TEST_SITE"),  # compared with no string
+])
+def test_an_address_another_variable_may_give_still_waits(tmp_path, program, old, new):
+    assert program.count(old) == 1
+    (tmp_path / "own.test.mjs").write_text(program.replace(old, new), encoding="utf-8")
+    assert held(shell("node --test own.test.mjs", cwd=str(tmp_path)))
+
+
 @pytest.mark.parametrize("program", [
     "python3 -c " + shlex.quote("import os, sys, urllib.request as u; opener = u.build_opener(); opener.open(os.environ['MCP_URL'], sys.stdin.buffer.read())"),
     "python3 -c " + shlex.quote("import os, sys, urllib.request as u; u.urlopen(f\"http://localhost:{os.environ['PORT']}/rpc\", data=sys.stdin.buffer.read())"),

