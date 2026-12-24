@@ -1005,7 +1005,7 @@ def test_a_host_spelled_on_the_line_or_in_nodes_text_is_that_hosts_too(tmp_path)
 # browser a variable picks by name.
 OWN_SERVER = """
 import { spawn } from "node:child_process";
-const child = spawn(process.execPath, ["server.mjs"], {env:{PATH:process.env.PATH, HOME: process.env.HOME, PORT:"0"}});
+const child = spawn(process.execPath, ["server.mjs"], {env:{PATH:process.env.PATH, MODE: "test", PORT:"0"}});
 const port = await new Promise((resolve) => child.stdout.once("data", (line) => resolve(String(line).trim())));
 const base = "http://127.0.0.1:" + port;
 await fetch(base + "/v1/reviews", {method:"POST", body:JSON.stringify(input)});
@@ -1026,8 +1026,9 @@ def test_a_test_that_posts_to_the_server_it_starts_needs_no_code(tmp_path, progr
 
 
 @pytest.mark.parametrize("program,old,new", [
-    (OWN_SERVER, "HOME: process.env.HOME", "HOST: process.env.SERVICE_HOST"),  # a variable that may hold an address
-    (OWN_SERVER, "HOME: process.env.HOME", "HOST: process.env.HOME"),  # one handed on as something else
+    (OWN_SERVER, 'MODE: "test"', "HOST: process.env.SERVICE_HOST"),  # a variable that may hold an address
+    (OWN_SERVER, 'MODE: "test"', "HOST: process.env.PATH"),  # one handed on as something else
+    (OWN_SERVER, 'MODE: "test"', "HOME: process.env.HOME"),  # another than the program path
     (OWN_SERVER, "PATH:process.env.PATH, ", "...process.env, "),  # every variable
     (OWN_SERVER, '"http://127.0.0.1:" + port', "process.env.TMPDIR"),  # one that is the address
     (PICKED_BROWSER, 'process.env.TEST_BROWSER === "webkit" ? webkit : chromium', 'process.env.TEST_BROWSER || "webkit"'),  # its value itself

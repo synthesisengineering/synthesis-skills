@@ -9533,7 +9533,7 @@ def _path_values(path: str, text: str, where: str) -> tuple:
     key = ("path values", path, text, where)
     if key in _CALL["looks"]:
         return _CALL["looks"][key]
-    tree, tables = _tree(text), {}
+    tree, tables, backs = _tree(text), {}, {}
     nodes = list(ast.walk(tree)) if tree else []
 
     def bound(name):  # the binders of a name, each with what it gives: an assignment its value, a loop each item, an import its source
@@ -9579,17 +9579,22 @@ def _path_values(path: str, text: str, where: str) -> tuple:
         return (name, node.args[1] if isinstance(node, ast.Call) and len(node.args) > 1 else None) if isinstance(name, str) and not tables[
             "writes"] and name not in _CALL.get("line", "") else None
 
-    def passed(node):  # the argument that a call of the file's own function hands back as it came, else None
-        f = next((b for b, _ in bound(getattr(node.func, "id", ""))), None)
+    def handed_back(f):  # the place of the one argument that a function at the file's top level returns as it came, else None
         if type(f) is not ast.FunctionDef or f not in tree.body or len(bound(f.name)) > 1 or bound("*") or f.decorator_list:
             return None
         inside, takers = {id(n): n for n in ast.walk(f) if n is not f}, [a.arg for a in f.args.posonlyargs + f.args.args]
         back = {getattr(n.value, "id", None) for n in inside.values() if isinstance(n, ast.Return)}
-        at = takers.index(min(back)) if len(back) == 1 and back <= set(takers) and isinstance(f.body[-1], ast.Return) else len(node.args)
-        if at >= len(node.args) or any(isinstance(a, ast.Starred) for a in node.args) or any(isinstance(n, (  # with names or answers of its own
+        if len(back) != 1 or not back <= set(takers) or not isinstance(f.body[-1], ast.Return) or any(isinstance(n, (  # with names or answers of its own
                 ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef, ast.Yield, ast.YieldFrom, ast.Global)) or type(n).__name__ == "Match" for n in inside.values()):
             return None
-        return node.args[at] if sum(id(b) in inside for b, _ in bound(takers[at])) == 1 else None  # given nothing else on the way
+        return takers.index(min(back)) if sum(id(b) in inside for b, _ in bound(min(back))) == 1 else None  # given nothing else on the way
+
+    def passed(node, env):  # what a call of such a function gives: the argument it was handed, else None
+        name = getattr(node.func, "id", "")
+        if name not in backs:  # each function is read once
+            backs[name] = handed_back(next((b for b, _ in bound(name)), None))
+        at = None if name in env else backs[name]  # a comprehension's own name is no function of the file's
+        return node.args[at] if at is not None and at < len(node.args) and not any(isinstance(a, ast.Starred) for a in node.args) else None
 
     def value(node, depth=0, env=None):
         env = env or {}
@@ -9635,7 +9640,7 @@ def _path_values(path: str, text: str, where: str) -> tuple:
             got = [value(node.args[0].elt, depth + 1, inside)] + [value(d, depth + 1, env) for d in node.args[1:2] if not (isinstance(d, ast.Constant) and d.value is None)]
             return None if None in got else few([x for g in got for x in g])
         if isinstance(node, ast.Call) and not node.keywords:
-            same = passed(node)
+            same = passed(node, env)
             if same is not None:
                 return value(same, depth + 1, env)
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
@@ -11094,14 +11099,6 @@ LITERAL = _Pattern(r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`[^`\n]*`|(?<![\
 
 
 PROPERTIES = _Pattern(r"(?:node(?:js)?|bun|deno|tsx|ts-node|python|pypy|j?ruby|irb|lua(?:jit)?)[\d.]*$")  # languages where a dot reads a property
-MEMBER = _Pattern(r"(?:[)\]?]|(?<=[\w)\]])!)(?:\s*\n\s*)?\.(?=[A-Za-z_])")  # `get(1).name`, `rows[0].name`, `user?.name`, `user!.name`, or on the next line
-
-
-def _no_members(text: str) -> str:
-    """A program's text with a space for the dot of each property it reads off a call, an index, `?` or `!`: such a name
-    is no file's (2026-12-24: all 110 holds of sixteen days that named a shell's startup file came from a property, as in
-    `(await read()).profile`). A shell's `$(echo ~/).profile` in it is a file's, so a `$(` shortly before keeps the dot."""
-    return MEMBER.sub(lambda m: m[0] if "$(" in text[max(0, m.start() - 200):m.start()] else m[0][:-1].rstrip() + " ", text)
 
 
 def _statements(text: str) -> list:
@@ -11124,21 +11121,26 @@ def _statements(text: str) -> list:
     return [s for s in found + [text[start:]] if s.strip()]
 
 
-def _joined(statement: str, patterns: dict, spellings: list) -> str:
+def _joined(statement: str, patterns: dict, spellings: list, properties: bool = False) -> str:
     """The protected folder one statement spells by the parts of its path, else '': parts in its code or in pieces of a
     path join, and with them those of at most one path written whole; parts of two paths written whole never join, and
     one such path alone counts only where they stand one after another in it (the coordinator, 2026-11-15: a script's
-    path and a page's path on one line spelled the transcripts between them)."""
+    path and a page's path on one line spelled the transcripts between them). In a language with `properties`, one that
+    its code reads off a call, an index, `?` or `!` is no file's name (2026-12-24: all 110 holds of sixteen days that named a
+    shell's startup file came from `(await read()).profile` and its like); in a string, or soon after a `$(`, it may be."""
     low = statement.casefold()  # a part whose text the statement does not hold is not looked for (22.26: some 60 more paths)
     hits = [(part, pattern) for part, (pattern, text) in patterns.items() if text in low]
     if not hits:
         return ""
     whole = [(m.start(), m.end(), m.group().strip("'\"`")) for m in LITERAL.finditer(statement)]
     whole = [(a, b, t) for a, b, t in whole if t[:1] in "/~" and len([s for s in t.split("/") if s]) > 1]
+    read = {m.start() for m in MEMBER.finditer(statement) if m[0][0] == "." and "$(" not in statement[max(0, m.start() - 200):m.start()]
+            } if properties and ".profile" in low else ()
     found: dict = {}
     for part, pattern in hits:
         for m in pattern.finditer(statement):
-            found.setdefault(part, set()).add(next((i for i, (a, b, _) in enumerate(whole) if a <= m.start() < b), -1))
+            if m.start() not in read:
+                found.setdefault(part, set()).add(next((i for i, (a, b, _) in enumerate(whole) if a <= m.start() < b), -1))
     for spelling, root in spellings:
         if not all(part in found for part in spelling):
             continue
@@ -11150,19 +11152,15 @@ def _joined(statement: str, patterns: dict, spellings: list) -> str:
     return ""
 
 
-def _spells(texts: list, words: list, where: str, env: dict, raw: list, linked: list, properties: bool = False) -> str:
+def _spells(texts: list, words: list, where: str, env: dict, raw: list, linked: list, code: tuple = ()) -> str:
     """The protected folder a command names in any spelling, else '': its words as paths that lead into one (or to a
     folder between one and the home folder or a variable's folder), after the shell's own expansions, through `..`,
     a link made beforehand or one the same command makes; and each text (a program, or one word) by the parts of a
     folder's path within one statement (`Path.home() / ".claude" / "projects"`, `$ENV{HOME} . "/" . ".claude"`), after
     a variable that holds it. Parts in two words never join (2026-11-15). What is the agent's own, and material it is
-    sent to work on, is named by no word, and a property is none either in a program whose language has `properties`."""
+    sent to work on, is named by no word, nor by a property of a program whose text is in `code`."""
     patterns, spellings, gates, spelled = _spellings(raw, env)
-
-    def spelt(texts):
-        return next((root for text in texts if text for statement in _statements(text) for root in [_joined(statement, patterns, spellings)] if root), "")
-    named = spelt(texts)
-    named = spelt([_no_members(t) for t in texts]) if named and properties else named
+    named = next((root for text in texts if text for statement in _statements(text) for root in [_joined(statement, patterns, spellings, text in code)] if root), "")
     if named:
         return named
     picks = [(part, True) for w in words[1:] for part in {w, w.split("=", 1)[-1], "".join(re.findall(r"^-[^~/]*([~/].*)", w))} if part]
@@ -11489,7 +11487,8 @@ def _self_grant(command: str, text: str, cwd: str, config: dict | None, depth: i
             kept = [r for r in kept if settings_by_path.get(r, ("",))[0] not in TRUSTED or r in wrote]
         while True:  # a protected file a program's own Python text names only to read it is none it must be proven against (H14 R2-2)
             named = ("input that this guard could not read" if UNREAD_INPUT in head + fed else _spells(  # each word, and each program text, apart
-                [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked, bool(program and PROPERTIES.match(head)))
+                [fed, *([t for _, t in files] or [code])] + words[1:] if program else said, words, where, env, kept, linked,
+                ({"inline": _program(words)[2], "stdin": fed}.get(_program(words)[0], code), *(t for _, t in files)) if program and PROPERTIES.match(head) else ())
                      or (where if any(paths.inside(_real(where), _real(str(r))) for r in (paths.state(), paths.board(), paths.sessions(), paths.approvals(), paths.install_dir())) else "")
                      or (_handed(words, where, names))) if label else ""  # standing where no session works, or what xargs hands it
             texts = [t for t in (fed, *([t for _, t in files] or [code])) if t] if python and program and os.path.isfile(named) else []
@@ -13326,6 +13325,7 @@ CALLED_WITH = _Pattern(r"(?:\b(?:system|popen|run|call|check_call|check_output|g
                          r"|execFile|execFileSync|execa|create_subprocess_shell)\s*\(|\b(?:system|exec)\s+)\s*$")  # a string handed to one starts
 LOOKS_OSA = _Pattern(r"\btell\s+(?:application|app)\b|\bApplication\s*\(|\bdo\s+shell\s+script\b|«", re.I)  # an AppleScript itself
 PROGRAM_STRINGS = _Pattern(r'''[rRbBuUfF]{0,2}(?:"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)''')
+MEMBER = _Pattern(PROGRAM_STRINGS.pattern + r"|(?<=[)\]?!])\.profile(?![\w-])", re.I)  # a string, or `get(1).profile`, `rows[0].profile`, `user?.profile`
 
 
 def _osa_code(text: str, jxa: bool) -> tuple:
@@ -15021,7 +15021,7 @@ def _sends(tool: str, tool_input: dict, config: dict) -> bool:
     2026-10-13), or any server's `send_message` that addresses a mailbox or Chat space (the Gmail connector's
     server name is an id no name pattern can anticipate). Work in the principal's own repositories is not a send."""
     from synthesis import sends
-    if sends.own_repo(sends.tool_repo(tool, tool_input), config):
+    if sends.own_repo(sends.tool_repo(tool, tool_input, config), config):
         return False
     if (_own_chat(tool, tool_input, config) or _own_thread(tool, tool_input)) and not sends.matches(tool, list(config.get("send_tools", []))):
         return False  # his own chat, unless his settings name the tool as a send
@@ -15112,10 +15112,11 @@ def _own_chat(tool: str, tool_input, config: dict) -> bool:
         return False
     if tool == "SendMessage":
         return _kept_chat(tool_input.get("to"), "claude-code")
+    from synthesis import sends
     host, thread = tool_input.get("hostId"), tool_input.get("threadId")
     if host in (None, "", "local"):
         return _kept_chat(thread, "codex")
-    return isinstance(thread, str) and host in list(config.get("own_hosts") or [])
+    return isinstance(thread, str) and host in sends.listed(config, "own_hosts")
 
 
 def _own_thread(tool: str, tool_input) -> bool:
@@ -15902,7 +15903,7 @@ def _js_read(expr: str, text: str) -> list:
     return out
 
 
-NO_SOURCE = _Pattern(r"\bprocess\s*\.\s*env\s*\.\s*[\w$]+\s*[!=]==?\s*(?:\"[^\"\n]*\"|'[^'\n]*')|\b(PATH|HOME|TMPDIR)\s*:\s*process\s*\.\s*env\s*\.\s*\1(?![\w$.])")
+NO_SOURCE = _Pattern(r"\bprocess\s*\.\s*env\s*\.\s*[\w$]+\s*[!=]==?\s*(?:\"[^\"\n]*\"|'[^'\n]*')|\bPATH\s*:\s*process\s*\.\s*env\s*\.\s*PATH(?![\w$.])")
 
 
 def _js_sources(expr: str, text: str, depth: int = 0) -> set:

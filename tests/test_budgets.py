@@ -5476,6 +5476,14 @@ PLUGIN_BUDGET += 6
 CORE_BUDGET += 5
 PLUGIN_BUDGET += 5
 
+# 5.77.0 The same after an independent reading (A93; 2026-12-24): a protected file's name on a list, under a line that ends in
+# a bracket, was let go as a property, and any tool with GitHub in its name counted as GitHub's. CORE, 8 more. In guards.py 1:
+# a property is told from a file's name where a statement's parts are found, 5 fewer (_no_members with its pattern 8 and
+# _spells 4 out; _joined 5, the pattern 1 and _self_grant 1 in), what a function hands back is read once, 5, and
+# _own_chat's import 1. In sends.py 7: GitHub's tools 1, `listed` 3 with 2 blank lines, and tool_repo's docstring 1.
+CORE_BUDGET += 1 + 7
+PLUGIN_BUDGET += 1 + 7
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

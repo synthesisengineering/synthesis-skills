@@ -214,6 +214,7 @@ NOT_HANDED_BACK = {
     "written twice": dict(body="return folder", more="def private(folder):\n    return Path(sys.argv[1])\n\n"),
     "given by its name": dict(body="return folder", given="folder=" + GIVEN),
     "given from a list": dict(body="return folder", given="*[" + GIVEN + "]"),
+    "a name that stands for another": dict(body="return folder", given="next(private(" + GIVEN + ") for private in [Path])"),
 }
 
 

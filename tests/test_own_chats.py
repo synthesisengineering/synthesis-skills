@@ -70,6 +70,7 @@ OTHER_MAC = "remote-control:env_b_0123"
     (OTHER_MAC, [], True),
     (OTHER_MAC, None, True),
     (OTHER_MAC, OTHER_MAC, True),                       # a setting that is no list
+    (OTHER_MAC, True, True),
     ("remote-control:env_b_9999", [OTHER_MAC], True),   # a machine it does not name
     ("remote-control", [OTHER_MAC], True),              # a part of a name
     ([OTHER_MAC], [OTHER_MAC], True),

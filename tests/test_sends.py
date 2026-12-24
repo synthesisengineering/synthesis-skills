@@ -58,6 +58,8 @@ def test_a_jira_comment_waits_for_a_code_and_work_in_an_own_repository_does_not(
     ({"owner": "me-owner"}, True),
     ({"repository_full_name": ["me-owner/tools"]}, True),
     ({"repository_full_name": None}, True),
+    ({"owner": "me-owner", "repo": "tools", "repository_full_name": None}, False),  # a name left empty is none
+    ({"owner": "me-owner", "repo": "tools", "repository_full_name": "Me-Owner/Tools"}, False),
 ])
 def test_codexs_github_app_names_an_own_repository_whole(names, waits):
     """2026-12-24: 33 of one person's codes in ten days went to pull requests in repositories of their own."""
@@ -70,11 +72,37 @@ def test_codexs_github_app_names_an_own_repository_whole(names, waits):
     ("mcp__13d2__slack_send_message", {"channel_id": "C0123456789", "message": "Hello"}),
     ("mcp__85ff__addCommentToJiraIssue", {"issueIdOrKey": "AB-1", "commentBody": "Done."}),
     ("mcp__552d__execute_zapier_write_action", {"action": "send", "params": {"to": "sam@example.com"}}),
+    ("mcp__13d2__share_github_pull_request", {"channel_id": "C0123456789", "message": "Hello"}),  # GitHub in a name, not its service
+    ("mcp__github-digest__send_email", {"to": "sam@example.com", "subject": "Hi", "body": "<p>Hello</p>", "body_format": "html"}),
+    ("mcp__plugin_github-workflows_slack__slack_send_message", {"channel_id": "C0123456789", "message": "Hello"}),
 ])
 def test_a_message_by_another_service_waits_whatever_repository_it_is_given(tool, given):
     """Named among a mail's arguments, a repository of one's own once let the mail go with no code."""
     for names in ({"owner": "me-owner", "repo": "tools"}, {"repository_full_name": "me-owner/tools"}):
         assert "approval" in (guards.check(tool, {**given, **names}, CONFIG) or ""), names
+
+
+PR = {"owner": "me-owner", "repo": "tools", "head": "fix", "base": "main", "title": "Fix", "body": "Fixes the parser."}
+
+
+@pytest.mark.parametrize("tool,listed,waits", [
+    ("mcp__github__create_pull_request", [], False),
+    ("mcp__plugin_github_github__create_pull_request", [], False),
+    ("mcp__claude_ai_GitHub__create_pull_request", [], False),
+    ("mcp__work-github__create_pull_request", [], False),
+    ("mcp__3f0c2b6e-51aa__create_pull_request", [], True),  # a connector named by an id says nothing of its service
+    ("mcp__3f0c2b6e-51aa__create_pull_request", ["mcp__3f0c2b6e-51aa__*"], False),
+    ("mcp__3f0c2b6e-51aa__create_pull_request", "mcp__*", True),  # a setting that is no list
+])
+def test_which_tools_are_githubs(tool, listed, waits):
+    assert ("approval" in (guards.check(tool, PR, {**CONFIG, "github_tools": listed}) or "")) is waits
+    assert "approval" in guards.check(tool, {**PR, "owner": "team"}, {**CONFIG, "github_tools": listed})
+
+
+def test_own_repositories_written_as_no_list_name_none():
+    """Read letter by letter, "me-owner/*" fits every repository there is."""
+    assert "approval" in guards.check("mcp__github__create_pull_request", {**PR, "owner": "team"}, {"own_repos": "me-owner/*"})
+    assert "approval" in guards.check("Bash", {"command": "gh pr comment 3 -R team/app --body Done"}, {"own_repos": "me-owner/*"})
 
 
 @pytest.mark.parametrize("command,posts", [
