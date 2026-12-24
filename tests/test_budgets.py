@@ -5394,6 +5394,13 @@ PLUGIN_BUDGET += 2 + 2
 # takes 3 out of pull_request_run; unserved_jobs 8 (its def 1, its docstring 3, its read 1, its count 1 and the 2 blank
 # lines after it); no_runner 1, which reads the machine's name too.
 PLUGIN_BUDGET += 4 + 8 - 3 + 8 + 1
+# The count of an autopilot run asks when the backlog stands still, and counts released work beside the open items
+# (the principal's request of 2026-12-19). CORE, 12 more, all autopilot.py: FIRST_USE, the mark of released work and its
+# date, 1; tally 8 (its docstring 3, the released item and whether the run has one it could work on 2, the days since the
+# principal's last answer 2, the rule 1); stop_line's reason 3. PLUGIN, those and 1 more in autopilot_cli.py: the words
+# beside the day's count.
+CORE_BUDGET += 12
+PLUGIN_BUDGET += 13
 
 
 def test_core_stays_within_its_budget():

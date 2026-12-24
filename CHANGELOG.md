@@ -6,13 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ## [Unreleased]
 
+### Added
+
+- Autopilot asks when a backlog stands still. A run that has work it could do, but whose open items have had no new low on its last three days, stops and brings you one line: continue, narrow, or stop. The two older rules missed this. New requests that arrive as fast as others close look like steady work: the run adds nothing of its own, and the count never rises two days running. Your answer starts the three days again, days without a wake do not count, and a run whose every open item waits on something outside it is not asked.
+
 ### Fixed
 
+- Shipping lowers an autopilot run's count. Work that is released and waits only for your first real use was counted as open, so a run that shipped a lot could be stopped as one whose open items rose. Mark such an item `[wait: first real use, back <date>]`: each day's count then shows it beside the open items, until the date it comes back to you, a month ahead at most.
 - A release, or an install by tag, no longer stops when GitHub had no machine for some of the merged commit's own test jobs. GitHub cancels such a job before it starts, and the whole run was then read as failed. The release tool now goes by the pull request's own passing run there too, under the same conditions as while the merged commit's run has not ended. A run that failed in any other way still refuses.
 
 ### Changed
 
 - Autopilot's rule for a write whose answer was lost now says when the same write may be sent again: only where the service documents that a repeated key returns the first result. Without that, and without a reliable way to look the write up, the outcome stays unknown and nothing is written a second time. Proposed in [issue 363](https://github.com/synthesisengineering/synthesis-skills/issues/363).
+- The resume skill's step for a checkout that is behind now names `synthesis worktree land`, as the refresh itself does. It named a merge of its own, which does not say what keeps a shared checkout back.
 - The tests that start a sandbox of their own run in one job on GitHub's Mac, on both Pythons one after the other. They took two jobs, each waiting for a Mac of its own.
 
 ## [5.76.1] - 2026-12-23

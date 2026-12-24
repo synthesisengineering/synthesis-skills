@@ -49,6 +49,7 @@ CLOSED_AT = re.compile(r"\bclosed:?\s+(" + WHEN.pattern + ")", re.I)
 MOVED_AT = re.compile(r"\b(?:added|closed):?\s+(" + WHEN.pattern + ")", re.I)
 ALERTED = re.compile(r"\balerted\s+(" + WHEN.pattern + ")", re.I)
 DAY_COUNT = re.compile(r"^\s*[-*+]\s+(\d{4}-\d{2}-\d{2}):\s*(\d+)\b")
+FIRST_USE = re.compile(r"\[wait:\s*first real use\b[^\[\]]*\bback (\d{4}-\d{2}-\d{2})\b[^\[\]]*\]", re.I)  # released; when it comes back
 QUOTED = re.compile("[\"“]([^\"”]*)[\"”]")
 ASKS = "Continue, narrow, or stop?"  # how the count's one line ends, and so how its blocker is known
 
@@ -368,28 +369,33 @@ def _asked(plan: Plan, now: float, waiting: bool = False) -> float | None:
     return max((moment for moment in times if moment is not None and moment <= now + AHEAD), default=None)
 
 
-def _answered(plan: Plan, now: float) -> bool:
-    """Whether the principal's own answer lets the run go on: their reply quoted on the Principal answer: line, then
-    where they gave it and when; the quote's first word continue or narrow; dated after the count blocker's alert,
-    inside the last 24 hours, and not in the future. The agent never writes it from its own judgement."""
+def _answered(plan: Plan, now: float) -> float | None:
+    """When the principal gave the answer that lets the run go on, for 24 hours: their reply quoted on the Principal
+    answer: line, then where they gave it and when; the quote's first word continue or narrow; dated after the count
+    blocker's alert and not in the future. None without one. The agent never writes it from its own judgement."""
     line = plan.field("principal answer")
     quote = QUOTED.search(line)
     word = re.match(r"\W*(\w+)", quote.group(1)) if quote else None
     after = line[quote.end():] if quote else ""
     when, said, asked = WHEN.search(after), _moment(after), _asked(plan, now)
-    return (bool(word) and word.group(1).lower() in ("continue", "narrow") and bool(when)
-            and bool(re.search(r"[^\W\d_]", after[:when.start()])) and said is not None and asked is not None
-            and asked < said <= now + AHEAD and now - said <= WINDOW)
+    given = (word and word.group(1).lower() in ("continue", "narrow") and when
+             and re.search(r"[^\W\d_]", after[:when.start()]) and said is not None and asked is not None)
+    return said if given and asked < said <= now + AHEAD else None
 
 
 def tally(plan: Plan) -> dict:
-    """Principal items closed and self-generated items added in the last 24 hours, the open principal items on the day
-    before yesterday, yesterday and today, and whether the count stops the run: the first outnumbered, each of those
-    days higher than the one before, or an open count blocker alerted (`pending`, so the stop outlasts its window), and
-    no principal answer counts. An item with no origin, or no time the
+    """Principal items closed and self-generated items added in the last 24 hours, the open principal items day by day,
+    and whether the count stops the run: the first outnumbered; the day before yesterday, yesterday and today each
+    higher than the one before; no day of its last three below the lowest it had reached before them, while it has an
+    item it could work on (`still`: the days its count was written, from the principal's last answer on); or an open
+    count blocker alerted (`pending`, so the stop outlasts its window), and no principal answer counts. Released work
+    that waits only for the principal's first real use is counted beside the open items until the day it comes back to
+    them, a month ahead at most. An item with no origin, or no time the
     count can read (one more than five minutes ahead is rejected), is named in `unplaced` and left out, except that
     one of the run's own whose time was written but rejected counts as added now. A plan with no origins counts nothing."""
-    now, counted = time.time(), {"principal": 0, "added": 0, "self": 0, "open": 0, "unplaced": [], "tracked": False}
+    now, counted = time.time(), {"principal": 0, "added": 0, "self": 0, "open": 0, "released": 0, "unplaced": [], "tracked": False}
+    day, could, recorded = datetime.fromtimestamp(now).date(), False, {}
+    run, month = [(day - timedelta(days=back)).isoformat() for back in (2, 1, 0)], (day + timedelta(days=31)).isoformat()
     for position, (done, text) in enumerate(plan.items("checklist"), 1):
         origin = ORIGIN.search(text)
         kind = origin.group(1).lower() if origin else ""
@@ -401,7 +407,9 @@ def tally(plan: Plan) -> dict:
             elif when is None or when > now + AHEAD:
                 counted["unplaced"].append(_label(text, position))
         if kind == "principal" and not done:
-            counted["open"] += 1
+            back = FIRST_USE.match(text)
+            counted["released" if back and run[2] < back[1] <= month else "open"] += 1
+            could = could or not text.lower().startswith("[wait:")
             continue
         stamp = (ADDED_AT if kind == "self" else CLOSED_AT).search(text) if kind else None
         moment = _moment(stamp.group(1)) if stamp else None
@@ -410,17 +418,18 @@ def tally(plan: Plan) -> dict:
             counted["self"] += kind == "self" and stamp is not None  # a written time it cannot trust: added now
         elif now - moment <= WINDOW:
             counted[kind] += 1
-    day, recorded = datetime.fromtimestamp(now).date(), {}
-    run = [(day - timedelta(days=back)).isoformat() for back in (2, 1, 0)]
     for found in map(DAY_COUNT.match, plan.sections.get("backlog count", [])):
         if found:
             recorded.setdefault(found.group(1), int(found.group(2)))
     days = {**recorded, run[2]: recorded.get(run[2], counted["open"])} if counted["tracked"] else {}
-    series = [days[when] for when in run if when in days]
+    series, said = [days[when] for when in run if when in days], _answered(plan, now)
+    since = datetime.fromtimestamp(said).date().isoformat() if said is not None else ""
+    spell = [open_then for when, open_then in sorted(days.items()) if since <= when <= run[2]]
     over, rising = counted["self"] > counted["principal"], len(series) == 3 and series[0] < series[1] < series[2]
+    still = could and len(spell) > 3 and min(spell[-3:]) >= min(spell[:-3])
     pending = _asked(plan, now, waiting=True)  # an open, alerted count blocker: the stop holds past its window
-    counted.update(today=run[2], recorded=recorded, series=series, over=over, rising=rising, pending=pending,
-                   stop=(over or rising or pending is not None) and not _answered(plan, now))
+    counted.update(today=run[2], recorded=recorded, series=series, spell=spell, over=over, rising=rising, still=still, pending=pending,
+                   stop=(over or rising or still or pending is not None) and (said is None or now - said > WINDOW))
     return counted
 
 
@@ -430,6 +439,9 @@ def stop_line(plan: Plan, counted: dict) -> str:
            f"{counted['principal']} of yours"] if counted["over"] else []
     if counted["rising"]:
         why.append(f"your open items in this run rose two days running ({', '.join(map(str, counted['series']))})")
+    elif counted["still"]:
+        why.append(f"your open items in this run have not fallen below {min(counted['spell'][:-3])} in its last three days "
+                   f"({', '.join(map(str, counted['spell'][-3:]))})")
     if counted["pending"] is not None and not why:
         at = datetime.fromtimestamp(counted["pending"]).astimezone().isoformat(timespec="minutes")
         why.append(f"it is still waiting for your answer to the count's question of {at}")

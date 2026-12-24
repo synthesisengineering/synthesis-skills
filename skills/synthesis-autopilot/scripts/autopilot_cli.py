@@ -210,8 +210,9 @@ def cmd_cycle(args) -> int:
     if not _owned(args, plan):
         return 1
     counted, text = tally(plan), plan.text
+    beside = f", {counted['released']} released and waiting for first real use" if counted["released"] else ""
     if counted["tracked"] and counted["today"] not in counted["recorded"]:  # each day's first wake writes the day's count
-        text = append_to_section(text, "Backlog count", [f"- {counted['today']}: {counted['open']} open principal item(s)"])
+        text = append_to_section(text, "Backlog count", [f"- {counted['today']}: {counted['open']} open principal item(s){beside}"])
     line = stop_line(plan, counted) if counted["stop"] else ""
     if line and advanced:
         if text != plan.text:
@@ -239,7 +240,7 @@ def cmd_cycle(args) -> int:
     print(f"cycle recorded ({count} in the ledger)")
     if counted["tracked"]:
         print(f"last 24 hours: {counted['principal']} principal item(s) closed, {counted['self']} self-generated "
-              f"item(s) added; {counted['open']} principal item(s) open")
+              f"item(s) added; {counted['open']} principal item(s) open{beside}")
         if counted["added"]:
             delta = counted["added"] - counted["principal"]
             change = f"{delta} more open" if delta > 0 else f"{-delta} fewer open" if delta else "no reduction"

@@ -713,6 +713,91 @@ def test_two_days_running_means_the_day_before_yesterday_yesterday_and_today(tmp
     assert advance(path) == 0
 
 
+def in_days(n) -> str:
+    return (date.today() + timedelta(days=n)).isoformat()
+
+
+def released(path, *backs, first=50):
+    """Principal items that are released and wait for the principal's first real use, each with the label's words."""
+    edit(path, "## Completion criteria", "".join(
+        f"- [ ] [wait: first real use{back}] {first + n}. Ship part {first + n}: released in 2.1 (origin: principal)\n"
+        for n, back in enumerate(backs)) + "\n## Completion criteria")
+
+
+def test_released_work_waiting_for_its_first_real_use_is_counted_beside_the_open_items(tmp_path, capsys):
+    """A run that shipped four of the principal's items read as one whose open items rose: each waited only for the
+    principal to use it once, and the count had no other word for that than open. Its next first wake would have
+    stopped a run whose own open items had fallen."""
+    path = tagged(tmp_path, still_open=3, days=(2, 3))
+    released(path, f", back {in_days(20)}", f" by the principal; back {in_days(1)}")
+    engage("S1", path)
+    capsys.readouterr()
+    assert advance(path) == 0  # 2, 3 and 3 open, not 2, 3 and 5
+    assert "3 principal item(s) open, 2 released and waiting for first real use" in capsys.readouterr().out
+    assert (f"- {date.today().isoformat()}: 3 open principal item(s), 2 released and waiting for first real use"
+            in autopilot.load(path).sections["backlog count"])
+
+
+def test_released_work_is_open_again_from_the_day_it_comes_back_to_the_principal(tmp_path, capsys):
+    """Counting it beside the open items ends by itself: on its date, and never more than a month ahead. A label with no
+    date the count can read is an open item like any other."""
+    for i, back in enumerate((f", back {in_days(0)}", f", back {in_days(-3)}", f", back {in_days(60)}", "",
+                              ", back 2026-02-31", ", back soon")):
+        path = tagged(tmp_path / str(i), still_open=1)
+        released(path, back)
+        engage("S1", path)
+        capsys.readouterr()
+        assert advance(path) == 0
+        assert "2 principal item(s) open\n" in capsys.readouterr().out, back
+
+
+def test_three_days_without_a_new_low_stop_a_run_that_has_work_it_could_do(tmp_path, capsys):
+    """A backlog stood at 17 to 19 open items for nine days while eight releases went out. New requests came in as fast
+    as others closed, nothing the run did was its own, and no two days running rose, so neither rule asked anything."""
+    path = tagged(tmp_path, still_open=4, closed=(90,), days=(4, 5, 4))
+    engage("S1", path)
+    capsys.readouterr()
+    assert advance(path) == 1
+    assert ("migrate endpoints: your open items in this run have not fallen below 4 in its last three days (5, 4, 4). "
+            "Continue, narrow, or stop?") in capsys.readouterr().err
+    assert "have not fallen below 4 in its last three days (5, 4, 4)" in stop("S1")
+    for i, (days, still_open) in enumerate((((5, 5, 5), 4), ((6, 4, 5), 5), ((4, 4), 4))):  # a new low on each of two; too few days
+        path = tagged(tmp_path / str(i), still_open=still_open, days=days)
+        engage("S1", path)
+        assert advance(path) == 0, days
+
+
+def test_days_on_which_the_run_did_not_work_are_not_days_without_a_new_low(tmp_path):
+    """Three days are three days on which the count was written: a run picked up after two weeks away is not asked why
+    nothing closed while it slept."""
+    path = tagged(tmp_path, still_open=4)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("\n## Backlog count\n\n" + "".join(f"- {in_days(-back)}: {n} open principal item(s)\n"
+                                                         for back, n in ((15, 5), (14, 4))))
+    engage("S1", path)
+    assert advance(path) == 0
+
+
+def test_a_run_whose_every_open_item_waits_on_something_outside_is_not_asked_why_it_stands_still(tmp_path):
+    path = tagged(tmp_path, still_open=0, days=(2, 2, 2))
+    edit(path, "## Completion criteria", "- [ ] [wait: the vendor's reply] 1. Ship part 1 (origin: principal)\n"
+                                         "- [ ] [wait: January 4] 2. Ship part 2 (origin: principal)\n\n## Completion criteria")
+    engage("S1", path)
+    assert advance(path) == 0
+    edit(path, "[wait: January 4]", "[ready: 2.2]")  # one the run could finish
+    assert advance(path) == 1
+
+
+def test_the_principals_answer_starts_the_three_days_again(tmp_path):
+    """Asked on the fourth day, answered "continue": the question comes back after three more days without a new low, not
+    at every day's first wake."""
+    for i, (hours, refused) in enumerate(((1, 0), (30, 0), (47, 0), (100, 1))):
+        path = tagged(tmp_path / str(i), still_open=4, days=(4, 4, 4), asked=hours * 60 + 10, answer=reply(hours * 60))
+        edit(path, f"- [ ] {ASKED}", f"- [x] {ASKED}")
+        engage("S1", path)
+        assert advance(path) == refused, hours
+
+
 def test_both_reasons_go_in_the_one_line(tmp_path, capsys):
     path = tagged(tmp_path, closed=(90,), added=(60, 30), still_open=4, days=(2, 3))
     engage("S1", path)
