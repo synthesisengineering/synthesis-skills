@@ -5387,6 +5387,14 @@ PLUGIN_BUDGET += 3 + 40 + 46 + 38
 # lines where it was 3). relied_on.py, 2: its docstring 1, the home put in for a leading ~ 1.
 PLUGIN_BUDGET += 2 + 2
 
+# 5.77.0 A run of the release commit that failed only because GitHub gave some of its jobs no machine counts as one that
+# has not ended (A95, seen live on 2026-12-23). PLUGIN, 18 more, all release.py: ci_state 4 (its docstring 1, the jobs no
+# machine took 1, the reason it prints 1, the refusal that says to run them again 1); listed_jobs, every job of a run or
+# none, 8 (its def 1, its docstring 1, its read 1, its checks 2, its return 1 and the 2 blank lines after it), which
+# takes 3 out of pull_request_run; unserved_jobs 8 (its def 1, its docstring 3, its read 1, its count 1 and the 2 blank
+# lines after it); no_runner 1, which reads the machine's name too.
+PLUGIN_BUDGET += 4 + 8 - 3 + 8 + 1
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

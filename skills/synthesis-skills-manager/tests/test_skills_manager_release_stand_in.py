@@ -1,5 +1,6 @@
-"""release.py: while the release commit's own CI run has not ended, the run of the pull request whose merge it is
-stands for it, only where GitHub and a fresh clone show that the run tested exactly the release commit's files."""
+"""release.py: while the release commit's own CI run has not ended, or where it failed only because GitHub gave some of its
+jobs no machine, the run of the pull request whose merge it is stands for it, only where GitHub and a fresh clone show
+that the run tested exactly the release commit's files."""
 
 import json
 import re
@@ -92,6 +93,7 @@ def github(merge, head, **changed):
         key = ("own" if f"--commit {merge}" in line else "runs" if f"--commit {head}" in line
                else "pulls" if f"commits/{merge}/pulls" in line else "moves" if "api graphql" in line
                else "jobs" if "/actions/runs/11/jobs?filter=latest&per_page=100" in line
+               else "own jobs" if "/actions/runs/21/jobs?filter=latest&per_page=100" in line
                else "same" if f"head={OWNER}:topic" in line and "state=all" in line else None)
         assert key, line
         asked.append(key)
@@ -127,10 +129,10 @@ def test_an_install_by_tag_is_served_with_no_checkout(merged):
     assert (version, sha, problems) == ("9.9.9", merge, []) and clones["made"] == [merge]
 
 
-def test_a_failed_run_of_the_merge_is_never_stood_for(merged):
+def test_a_run_of_the_merge_that_was_stopped_or_ran_out_of_time_is_never_stood_for(merged):
     repo, merge, head, _, clones = merged()
-    for conclusion in ("failure", "cancelled", "timed_out"):
-        gh = github(merge, head, own=[{"status": "completed", "conclusion": conclusion, "workflowName": "CI"}])
+    for conclusion in ("cancelled", "timed_out", "startup_failure", "action_required", "stale", None):
+        gh = github(merge, head, own=[{"databaseId": 21, "status": "completed", "conclusion": conclusion, "workflowName": "CI"}])
         passed, detail = release.ci_state(repo, merge, run=gh)
         assert not passed and detail.endswith("failed ['CI']") and gh.asked == ["own"] and not clones["made"]
 
@@ -229,6 +231,64 @@ def test_what_github_does_not_show_is_not_assumed(merged, changed, said):
     passed, detail = release.ci_state(repo, merge, run=github(merge, head, **changed))
     assert not passed and "running ['CI']" in detail and "the pull request's run does not stand for it" in detail
     assert said in detail, detail
+
+
+PASSED = {"name": "test (macos-latest, 3.15, tests/)", "conclusion": "success", "runner_name": "mac-1", "steps": [{"number": 1}]}
+UNSERVED = {"name": "need-sandbox", "conclusion": "cancelled", "runner_name": "", "steps": []}
+GATE = {"name": "ci", "conclusion": "failure", "runner_name": "GitHub Actions 5", "steps": [{"number": 1}]}
+
+
+def its_own_run_failed(*jobs, conclusion="failure", total=None):
+    """GitHub's answers for a run of the merge itself that ended without passing, with these jobs."""
+    return {"own": [{"databaseId": 21, "status": "completed", "conclusion": conclusion, "workflowName": "CI"}],
+            "own jobs": {"total_count": len(jobs) if total is None else total, "jobs": list(jobs)}}
+
+
+def test_the_pull_requests_run_stands_when_github_gave_the_merges_own_no_machine(merged, capsys):
+    """On 2026-12-23 an approved release, and then an approved install by tag, were each refused once: every test group
+    of main's own run had passed, and GitHub had no Mac for its sandbox jobs, so the run read as failed."""
+    repo, merge, head, _, _ = merged()
+    gh = github(merge, head, **its_own_run_failed(PASSED, UNSERVED, GATE))
+    passed, detail = release.ci_state(repo, merge, run=gh)
+    assert passed and f"pull request #7's run on {head[:12]}" in detail and detail.endswith("GitHub gave its own run no machine for 1 job(s)")
+    assert gh.asked == ["own", "own jobs", "pulls", "moves", "same", "runs", "jobs"] and detail in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("own", [
+    its_own_run_failed(PASSED, UNSERVED, {**PASSED, "conclusion": "failure"}, GATE),  # a test group failed beside it
+    its_own_run_failed(PASSED, UNSERVED, {**PASSED, "conclusion": "timed_out"}, GATE),
+    its_own_run_failed(PASSED, UNSERVED, {**PASSED, "conclusion": None}, GATE),
+    its_own_run_failed(PASSED, {**UNSERVED, "steps": [{"number": 1}]}, GATE),  # cancelled while it ran
+    its_own_run_failed(PASSED, {**UNSERVED, "runner_name": "mac-2"}, GATE),  # a machine took it, and was lost
+    its_own_run_failed(PASSED, GATE),  # every other job passed, so what failed the summary is not known
+    its_own_run_failed(PASSED, UNSERVED, GATE, conclusion="cancelled"),  # someone stopped the run
+    its_own_run_failed(PASSED, UNSERVED, GATE, total=4),  # a job GitHub did not list
+    its_own_run_failed(PASSED, UNSERVED, "ci"),
+    {**its_own_run_failed(), "own jobs": None},
+    its_own_run_failed(),
+])
+def test_a_run_of_the_merge_that_failed_for_any_other_reason_still_refuses(merged, own):
+    repo, merge, head, _, clones = merged()
+    gh = github(merge, head, **own)
+    assert release.ci_state(repo, merge, run=gh, sleep=lambda _: None) == (
+        False, f"CI for {merge[:12]}: running none, failed ['CI']")
+    assert set(gh.asked) <= {"own", "own jobs"} and not clones["made"]  # no pull request's run is newer evidence than that
+
+
+def test_a_run_no_machine_took_and_no_pull_requests_run_to_stand_for_it_says_what_to_run_again(merged):
+    repo, merge, head, _, _ = merged()
+    gh = github(merge, head, **its_own_run_failed(PASSED, UNSERVED, UNSERVED, GATE), runs=[])
+    passed, detail = release.ci_state(repo, merge, run=gh)
+    assert not passed and "has no run of ['CI']" in detail
+    assert "GitHub gave its own run no machine for 2 job(s): run its failed jobs again" in detail
+
+
+def test_a_run_no_machine_took_beside_one_still_going_needs_both_in_the_pull_requests_runs(merged):
+    repo, merge, head, _, _ = merged()
+    said = its_own_run_failed(PASSED, UNSERVED, GATE)
+    said["own"].append({"databaseId": 22, "status": "in_progress", "conclusion": "", "workflowName": "Pages"})
+    passed, detail = release.ci_state(repo, merge, run=github(merge, head, **said))
+    assert not passed and "has no run of ['CI', 'Pages']" in detail
 
 
 def test_every_workflow_the_merge_runs_needs_its_own_pull_request_run(merged):

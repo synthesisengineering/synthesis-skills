@@ -4,6 +4,16 @@ All notable changes to Synthesis Skills are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A release, or an install by tag, no longer stops when GitHub had no machine for some of the merged commit's own test jobs. GitHub cancels such a job before it starts, and the whole run was then read as failed. The release tool now goes by the pull request's own passing run there too, under the same conditions as while the merged commit's run has not ended. A run that failed in any other way still refuses.
+
+### Changed
+
+- The tests that start a sandbox of their own run in one job on GitHub's Mac, on both Pythons one after the other. They took two jobs, each waiting for a Mac of its own.
+
 ## [5.76.1] - 2026-12-23
 
 ### Fixed
