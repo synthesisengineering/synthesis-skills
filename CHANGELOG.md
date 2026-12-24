@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 
 ### Added
 
+- A file and the Slack post that shares it take one approval code instead of two. Write the post as a batch entry that names its file. You read the words, the place, and the file's name, size and SHA-256 in one listing, and type one code. The bytes then go to Slack only while they are exactly the ones you approved, by `synthesis sends upload`, and the post goes once. An upload slot that expires is replaced on the same code, since nothing is shared until the post itself. It works in Claude Code and Codex.
 - Autopilot asks when a backlog stands still. A run that has work it could do, but whose open items have had no new low on its last three days, stops and brings you one line: continue, narrow, or stop. The two older rules missed this. New requests that arrive as fast as others close look like steady work: the run adds nothing of its own, and the count never rises two days running. Your answer starts the three days again, days without a wake do not count, and a run whose every open item waits on something outside it is not asked.
 
 ### Fixed
@@ -19,6 +20,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Version numbers 
 - A release, or an install by tag, no longer stops when GitHub had no machine for some of the merged commit's own test jobs. GitHub cancels such a job before it starts, and the whole run was then read as failed. The release tool now goes by the pull request's own passing run there too, under the same conditions as while the merged commit's run has not ended. A run that failed in any other way still refuses.
 - Fewer shell lines wait for a code because a word in them looks like a filename pattern the guard cannot match. Git's `HEAD^{commit}` and `HEAD^^`, and a brace list with a pattern in it such as `{1[0-9],2[0-3]}.md`, are now read as the shell reads them. A shortened or indexed variable such as `${name#*:}` or `${names[0]}` is taken for a value, not a pattern. Nine in ten of the words held this way in two weeks of sessions on one Mac are now read.
 - A value shortened twice is read for what it stands for. With `rest=${h#*:}`, the guard read `${rest%%:*}` by the spelling of the first part, and a line that only read files waited for a code. A variable given a value made from its own earlier one (`d=${d%/}`) is now read with the value it had.
+- A shell line is judged with the shell its call names. Codex can run a line in a program the call gives as its shell. Only the line was looked at, so a program of the agent's could have been handed the release line, or a settings change you approved, and run without your code. It is now judged as what runs.
 
 ### Changed
 

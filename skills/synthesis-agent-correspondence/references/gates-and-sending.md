@@ -264,7 +264,8 @@ A Gmail tool that accepts just a draft ID cannot bind a mutable draft at dispatc
 allocation, byte upload and completion tools do not carry one another's authorization. A connector that handles
 all three under one reviewed operation must bind the destination and file bytes, keep the allocated ID, and
 reconcile the actual share before any retry. Use each exposed tool's normal guard when the connector offers
-only separate calls. [Gmail draft lifecycle](https://developers.google.com/workspace/gmail/api/guides/drafts)
+only separate calls. For Slack's three, a reviewed batch does this binding: an entry that names its file takes one
+code for the bytes and the post ([a Slack post with its file](../../synthesis-message-guard/references/config.md)). [Gmail draft lifecycle](https://developers.google.com/workspace/gmail/api/guides/drafts)
 and [Slack file completion](https://docs.slack.dev/reference/methods/files.completeUploadExternal/).
 
 Check which operation actually shares the file. In the Slack connector, `slack_send_message` takes a

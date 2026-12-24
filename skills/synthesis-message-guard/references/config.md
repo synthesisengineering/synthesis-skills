@@ -655,6 +655,39 @@ apps connector, and outside a Claude Code or Codex session (a Muse session gets 
 entry is refused, since no hook's names are known there to check it by: run the command in the session that will send
 it. A spend still compares the name exactly, so no spelling spends an entry written with another.
 
+**A Slack post with its file** (5.77.0). Slack's connector takes a file in three calls: one gives an upload slot, a command
+posts the bytes to the slot's address, and one shares the file with its words. Made one by one, the second and the third
+each wait for a code, though the principal has read the words, the place and the file as one thing (four such posts on
+2026-12-21 took two codes each). In a batch the entry of the third call names the file:
+
+```json
+{"tool": "mcp__slack__slack_complete_file_upload",
+ "input": {"channel_id": "C0EXAMPLE1", "initial_comment": "The field guide, as agreed.", "title": "Field guide"},
+ "file": "/absolute/path/Field guide.pdf"}
+```
+
+The input names the conversation (`channel_id`) and may hold `initial_comment`, `title` and `thread_ts`. It holds no
+`file_id`, since the slot is asked for after the approval, so none expires while the principal reads. The command reads the
+file as it is then: its real path, size and SHA-256 are in the digest and in the listing. An empty file is refused, since
+Slack gives no slot for one. Once the code has opened the batch, in the same chat:
+
+1. Call that connector's `slack_get_file_upload_url`, in the chat itself and not in a sub-agent, with the file's name as
+   `filename`, its size in bytes as `content_length`, and nothing else. It needs no code. Each entry takes a slot of its
+   own: one that was used for another entry is refused.
+2. Run `<synthesis home>/bin/synthesis sends upload <digest prefix>:<the entry's number>:<the file ID>`, by its full path,
+   alone on the line and outside the harness's sandbox, since no shell inside one can use an approval or, in Codex, reach
+   the network. It waits for no second code there. The guard lets it go only for an unsent entry of a batch open in this
+   chat, while the file still has the approved bytes, and with a file ID this chat's own record shows that connector giving
+   for that name and size. The program posts those bytes to the slot's address on files.slack.com, follows no redirect and
+   never prints the address. Give a large file on a slow connection more time than the harness's own limit for a command
+   (two minutes in Claude Code unless the call names another): an upload that was stopped shared nothing and is run again.
+3. Make the call it prints, exactly. It goes once, on the same code. Then read the conversation and the file back.
+
+Nothing is shared before the third step. When a slot has expired (Slack answers 401 after about an hour) or an upload
+failed, ask for a new slot and run the command with its ID: the same code covers it. When the answer of the third step is
+lost, the entry stays spent, so read the conversation back before anything else. This works in Claude Code and Codex, whose
+records hold what the connector answered; elsewhere each call takes its own code.
+
 **Reviewing a batch.** `synthesis sends batch <file>` prints the file path, count, digest and exact command to request review in the same chat within 15 minutes. The digest is the SHA-256 of the canonical UTF-8 JSON with sorted keys and compact separators. `--show` displays the listing without preparing a review. Run the printed review command for the guard’s preview of every recipient and text. Every listing quotes each text as JSON and prints as it
 is a letter, mark, digit, punctuation or symbol, a plain space and a line break; every other character (a control,
 format, separator, private or unassigned one, every other space) is written as its code, and so is any character of
@@ -676,7 +709,8 @@ send. A connector entry binds the whole call, every field of its input, compared
 whose input names anything its connector fetches, reads or carries when it runs (a key naming a url, a uri, a link, a
 path, a file, an attachment, an upload, a download, media, an image, a photo, a picture, video, audio, a voice clip, a
 blob, a sticker, a thumbnail or an avatar; a key that only names one, such as `file_name`, fetches nothing) is never
-covered, since a batch binds words, not what a url, a path or a file holds when the call runs. Since 5.27.1 a connector
+covered, since a batch binds words, not what a url, a path or a file holds when the call runs. The one exception is a
+Slack post whose entry binds its file, above. Since 5.27.1 a connector
 entry the send path would never spend is refused as the batch is prepared, with the reason, so the principal is never
 asked to open it (2026-11-19: a forward carrying the original's attachments was opened and could not be spent): one
 that fetches or reads as above, one that names a file by `sha256:<hex>:<path>` reference, one whose words a rule of the

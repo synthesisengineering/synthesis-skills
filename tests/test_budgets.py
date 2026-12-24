@@ -5433,6 +5433,25 @@ PLUGIN_BUDGET += 1
 CORE_BUDGET += 3
 PLUGIN_BUDGET += 3
 
+# 5.77.0 A Slack post and the file it shares take one code (A70; 2026-12-21: four of them took two each). CORE, 243 more.
+# sends.py, 190: KINDS 1; the reason, the connector's two calls, the slot's pattern and what a hold says of the one-code
+# way 9; _bound, which binds the file an entry names, 12; _changed, whether it is still as it was bound, 9, asked as a batch
+# is reviewed 1; _file_problem, why an entry is no such post, 13 (an empty file 2), and its place in _entry_problem 1; two
+# files to one conversation 1; how to send one, said with the listing, 4; the file in the listing 1; _placed, an entry as
+# its call must be, 4; _mark, one note in a batch's state, 7; _slot 3; _can_go, whether an
+# entry is unsent and its code was typed here, 3; _taken, whether a slot was used for another entry, 5;
+# hand_over, the hook's answer to the upload's line, 24 (its def 1, its docstring 3, the entry it names 8, the slot 7, the
+# file 3, the note 2); _put, the post of the bytes, 23 (its docstring 2, no redirect followed 4, what each failure says 8,
+# the rest 9); upload 28 (its docstring 2, the note taken once and its slot kept for its entry 13, the bytes read and
+# compared 6, what it prints 3, the rest 4); unplaced, what a call still needs before it goes, 17 (its docstring 2); and
+# the 24 blank lines after them. guards.py, 44: slot_address, the connector's own answer in the session's record, 18 (its
+# docstring 3) and 2 blank lines; _file_step 3 and check_file_step 6 with 4 blank lines; in _judged_send the entry of such
+# a call 2 and the call made before its upload 3; what the hold of the bytes by curl says 1; a line judged as the program
+# its call names as the shell would run it 4, and none of the three lines that leave a sandbox with no code when that
+# program is one the user can write 1. cli.py, 9: `sends upload` 7, its option's words 2.
+CORE_BUDGET += 190 + 44 + 9
+PLUGIN_BUDGET += 190 + 44 + 9
+
 
 def test_core_stays_within_its_budget():
     assert _lines((ROOT / "synthesis").glob("*.py")) <= CORE_BUDGET

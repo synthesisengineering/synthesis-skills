@@ -281,6 +281,13 @@ def cmd_sends(args) -> int:
     if args.reader or args.readings:
         print("reader options require reader-view or checked-draft", file=sys.stderr)
         return 2
+    if args.action == "upload":  # the bytes of a file approved with its post, on the go the hook filed for this line (A70)
+        try:
+            print(sends.upload(args.file))
+            return 0
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            print(f"Nothing was shared: {exc}", file=sys.stderr)
+            return 2
     if args.file and args.action != "batch":  # the review of 5.23.0: `sends open -- -h` took -h as a file and opened
         print("a file goes only with `synthesis sends batch`", file=sys.stderr)
         return 2
@@ -861,8 +868,10 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("audio", help="whether spoken alerts may play now; audio on --until, off, busy --read", add_help=False)
     s.set_defaults(fn=cmd_inbox)
     s = sub.add_parser("sends", help="open, close or show the send window and batches; list the day's sends")
-    s.add_argument("action", choices=["open", "batch", "review", "close", "status", "log", "composer-check", "composer-focus", "script", "reader-view", "checked-draft"])
-    s.add_argument("file", nargs="?", default="", help="batch file, or the current short correspondence draft for a reader check")
+    s.add_argument("action", choices=["open", "batch", "review", "close", "status", "log", "composer-check", "composer-focus", "script", "upload", "reader-view",
+                                      "checked-draft"])
+    s.add_argument("file", nargs="?", default="", help="batch file; the current short correspondence draft for a reader check; or upload: "
+                   "<digest prefix>:<entry number>:<file ID>, a post with its file of an open batch")
     s.add_argument("--reader", default="", help="reader-view: the recipient whose visible copy is reviewed")
     s.add_argument("--readings", default="", help="checked-draft: the per-recipient findings for this exact draft")
     s.add_argument("--filed-body", help="checked-draft: compare a saved UTF-8 text body with the reviewed copy")
